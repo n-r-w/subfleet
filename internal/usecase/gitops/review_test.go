@@ -10,9 +10,11 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
+	"github.com/n-r-w/subfleet/internal/domain/settings"
 )
 
 func reviewQuery() web.GitReviewQuery {
@@ -82,7 +84,11 @@ func TestReviewStatus(t *testing.T) {
 				status.CLIStatus, status.LookupStatus = gitops.CLINoRemote, gitops.LookupUnavailable
 			}
 			expectState(t, f, state).After(auth)
-			expectReviewTips(t, f, sourceRef, targetRef, 2)
+			base := targetRef
+			if name == "no-remote" {
+				base = "refs/heads/main"
+			}
+			expectReviewTips(t, f, sourceRef, base, 2)
 			if name != "no-remote" {
 				f.git.EXPECT().RemoteURL(ctx, canonicalRoot, remote).Return(remoteURL, nil)
 				f.reviews.EXPECT().InspectReview(ctx, ReviewInspectRequest{
@@ -111,6 +117,100 @@ func TestReviewStatus(t *testing.T) {
 			assert.ElementsMatch(t, []string{sourceBranch, targetBranch}, got.TargetBranches)
 		})
 	}
+}
+
+// TestReviewTargetRoundTrip uses the same remote base in status, drafting and creation despite a different local base.
+func TestReviewTargetRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a worktree based on local main, with origin/main at a different tip.
+	f := setup(t)
+	ctx := t.Context()
+	const localBase = "refs/heads/main"
+	const trackingTip = "tracking-tip"
+	const count = 2
+	state := checkoutState()
+	state.BaseRef = mo.Some(localBase)
+	binding := checkoutBinding()
+	binding.WorktreeBaseRef = state.BaseRef
+	f.auth.EXPECT().AuthorizeCheckout(ctx, taskID, mo.None[string](), root).Return(binding, nil).Times(3)
+	f.git.EXPECT().InspectState(ctx, canonicalRoot, mo.None[string](), state.BaseRef).Return(state, nil).Times(3)
+	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, sourceRef).Return("local-tip", nil).Times(2)
+	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, localBase).Return("local-base-tip", nil).AnyTimes()
+	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, targetRef).Return(trackingTip, nil).Times(2)
+	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, localBase, sourceRef).Return(3, nil).AnyTimes()
+	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, targetRef, sourceRef).Return(count, nil).Times(3)
+	f.git.EXPECT().RemoteURL(ctx, canonicalRoot, remote).Return(remoteURL, nil).Times(2)
+	f.reviews.EXPECT().InspectReview(ctx, ReviewInspectRequest{
+		RemoteURL:    remoteURL,
+		SourceBranch: sourceBranch,
+		TargetBranch: targetBranch,
+	}).Return(gitops.ReviewStatus{}, nil)
+
+	// Act by inspecting the default source and target names.
+	status, err := f.s.ReviewStatus(ctx, reviewQuery())
+
+	// Assert the default review compares with the hosting remote, not the recorded Changes base.
+	require.NoError(t, err)
+	assert.Equal(t, mo.Some(trackingTip), status.TargetTipOID)
+	assert.Equal(t, count, status.CommitCount)
+
+	// Arrange drafting from the tracking ref selected by status.
+	key := binding.ProjectKey
+	resolved := settings.ResolveNamespace(gitops.ReviewNamespaceSpec(), settings.ScopeProject, key, nil, nil)
+	f.git.EXPECT().ReviewDiffForDraft(ctx, canonicalRoot, sourceRef, targetRef, draftBudget).
+		Return("committed changes", false, nil)
+	f.settings.EXPECT().Resolve(ctx, gitops.NamespaceReview, key).Return(resolved, nil)
+	f.catalog.EXPECT().Backends(ctx).Return([]CatalogBackend{backend("task-writer", writerKind, true)})
+	f.gen.EXPECT().GenerateText(ctx, gomock.Any()).Return("TITLE: Review\n\nBody", nil)
+
+	// Act by round-tripping the selected names into DraftReview.
+	draft, err := f.s.DraftReview(ctx, web.GitDraftReviewCommand{
+		TaskID:       taskID,
+		SessionID:    mo.None[string](),
+		Root:         root,
+		Remote:       status.Remote,
+		SourceBranch: status.SourceBranch,
+		TargetBranch: status.TargetBranch,
+	})
+
+	// Assert that the selected comparison can be drafted.
+	require.NoError(t, err)
+	assert.Equal(t, "Review", draft.Title)
+
+	// Arrange a successful submission of the drafted review to the same project.
+	review := gitops.HostedReview{
+		Number: 1,
+		Title:  draft.Title,
+		URL:    remoteURL + "/pull/1",
+		Draft:  true,
+	}
+	created := f.reviews.EXPECT().CreateReview(ctx, ReviewCreateRequest{
+		RemoteURL:    remoteURL,
+		SourceBranch: sourceBranch,
+		TargetBranch: targetBranch,
+		Title:        draft.Title,
+		Description:  draft.Description,
+		Draft:        true,
+	}).Return(gitops.CreateReviewResult{Review: review}, nil)
+	f.live.EXPECT().NotifyWorkspaceChanged().After(created)
+
+	// Act by submitting with those same names.
+	result, err := f.s.CreateReview(ctx, web.GitCreateReviewCommand{
+		TaskID:       taskID,
+		SessionID:    mo.None[string](),
+		Root:         root,
+		Remote:       status.Remote,
+		SourceBranch: status.SourceBranch,
+		TargetBranch: status.TargetBranch,
+		Title:        draft.Title,
+		Description:  draft.Description,
+		Draft:        true,
+	})
+
+	// Assert the same pair remains reviewable for creation.
+	require.NoError(t, err)
+	assert.Equal(t, review, result.Review)
 }
 
 // TestReviewStatusSelectedSource observes the selected remote branch rather than borrowing HEAD tracking counts.

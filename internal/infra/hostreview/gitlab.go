@@ -15,6 +15,7 @@ const (
 		"You can still generate and copy both fields, then create the MR on GitLab."
 	gitlabReviewMarker    = "/-/merge_requests/"
 	gitlabMR              = "mr"
+	gitlabHead            = "--head"
 	gitlabSource          = "--source-branch"
 	gitlabTarget          = "--target-branch"
 	gitlabOutput          = "--output"
@@ -33,10 +34,10 @@ func gitlabListArgs(req gitopsuc.ReviewInspectRequest) []string {
 	}
 }
 
-// gitlabCreateArgs supplies all review fields without enabling implicit pushes.
+// gitlabCreateArgs pins both projects to the selected remote and does not enable implicit pushes.
 func gitlabCreateArgs(req gitopsuc.ReviewCreateRequest) []string {
 	args := []string{
-		gitlabMR, createCommand, repoFlag, req.RemoteURL,
+		gitlabMR, createCommand, repoFlag, req.RemoteURL, gitlabHead, req.RemoteURL,
 		gitlabSource, req.SourceBranch, gitlabTarget, req.TargetBranch,
 		titleFlag, req.Title, gitlabDescriptionFile, bodyFromStdin, gitlabNoEditor, gitlabYes,
 	}

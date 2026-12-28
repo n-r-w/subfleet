@@ -19,9 +19,11 @@ import (
 //
 //nolint:paralleltest // These scenarios replace the process-wide PATH for exec.LookPath.
 func TestHostedReviewCLI(t *testing.T) {
-	// Arrange a private PATH so the fixture cannot invoke a real hosting CLI.
+	// Arrange a private PATH and a conflicting GitLab head project inherited by the fixture.
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
+	const unrelatedHead = "https://gitlab.com/unrelated/project.git"
+	t.Setenv("GITLAB_HEAD_REPO", unrelatedHead)
 	for _, tc := range []struct {
 		binary, remote, repo, missing, auth, listFlags, createFlags, listJSON, url string
 	}{
@@ -46,8 +48,8 @@ func TestHostedReviewCLI(t *testing.T) {
 				"You can still generate and copy both fields, then create the MR on GitLab.",
 			"Please run glab auth login",
 			"--repo https://gitlab.com/team/sub/repo.git --source-branch topic --target-branch main --output json --per-page 10",
-			"--repo https://gitlab.com/team/sub/repo.git --source-branch topic --target-branch main " +
-				"--title Title --description-file - --no-editor --yes --draft",
+			"--repo https://gitlab.com/team/sub/repo.git --head https://gitlab.com/team/sub/repo.git " +
+				"--source-branch topic --target-branch main --title Title --description-file - --no-editor --yes --draft",
 			`[{"iid":1,"source_project_id":1,"target_project_id":2,"source_branch":"topic","target_branch":"main"},` +
 				`{"iid":2,"title":"Title","web_url":"https://gitlab.com/team/sub/repo/-/merge_requests/2","draft":true,` +
 				`"source_project_id":2,"target_project_id":2,"source_branch":"topic","target_branch":"main"}]`,
@@ -81,7 +83,7 @@ func TestHostedReviewCLI(t *testing.T) {
 			require.Equal(t, tc.auth+"\n", status.CLIReason.OrEmpty())
 
 			// Arrange a CLI that checks non-interactive mode, argv, and the piped body.
-			prompt := `[ "$1" = mr ] || exit 4; `
+			prompt := `[ "$1" = mr ] && [ "$GITLAB_HEAD_REPO" = '` + unrelatedHead + `' ] || exit 4; `
 			if tc.binary == "gh" {
 				prompt = `[ "$1" = pr ] && [ "$GH_PROMPT_DISABLED" = 1 ] || exit 4; `
 			}

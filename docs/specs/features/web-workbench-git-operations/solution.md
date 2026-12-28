@@ -165,7 +165,7 @@ In `api/operator/main.tsp` (all routes tagged `@tag("web")`, with concrete reque
    - `gh pr list --repo <host>/<repoPath> --state open --head <source> --base <target> --json number,title,url,isDraft,headRefName,baseRefName,headRepository,headRepositoryOwner --limit 10` — filters strictly to entries whose head repository matches `<repoPath>` so fork branches never false-match.
    - `gh pr create --repo <host>/<repoPath> --head <source> --base <target> --title <title> --body-file - [--draft]`.
    - `glab mr list --repo <remoteURL> --source-branch <source> --target-branch <target> --output json --per-page 10` — filters to entries where `source_project_id == target_project_id` so fork MRs never false-match.
-   - `glab mr create --repo <remoteURL> --source-branch <source> --target-branch <target> --title <title> --description-file - --no-editor --yes [--draft]`.
+   - `glab mr create --repo <remoteURL> --head <remoteURL> --source-branch <source> --target-branch <target> --title <title> --description-file - --no-editor --yes [--draft]`.
    - Runs with `GH_PROMPT_DISABLED=1`, `NO_PROMPT=1`, `GIT_TERMINAL_PROMPT=0`, 30s timeout. Classifies missing binary (`cli_status: "missing"`, naming Subfleet host), auth failure (`cli_status: "unauthenticated"`), unsupported host (`cli_status: "unsupported_host"`), and lookup/create errors cleanly.
 
 3. **AI Drafting (`internal/usecase/gitops/draft.go`)**:

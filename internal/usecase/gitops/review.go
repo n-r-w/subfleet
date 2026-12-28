@@ -44,9 +44,12 @@ func selectReviewPair(state gitops.CheckoutState, remote, source, target mo.Opti
 	sourceName, sourceTracking := splitReviewRef(state, source.OrElse(branchRef(state.Branch.OrEmpty(), "")))
 	rawTarget := target.OrElse(state.BaseRef.OrElse(state.DefaultBaseRef.OrEmpty()))
 	targetName, targetTracking := splitReviewRef(state, rawTarget)
+	// A recorded base supplies only the default branch name, not the hosted comparison ref.
+	if target.IsNone() {
+		targetTracking = ""
+	}
 	targetRef := branchRef(targetName, targetTracking)
-	if targetTracking == "" && !strings.HasPrefix(rawTarget, headsPrefix) &&
-		(target.IsSome() || !slices.Contains(state.LocalBranches, rawTarget)) {
+	if target.IsNone() || (targetTracking == "" && !strings.HasPrefix(rawTarget, headsPrefix)) {
 		if ref := observedTrackingRef(state, selectedRemote, targetName); ref != "" {
 			targetRef = ref
 		}

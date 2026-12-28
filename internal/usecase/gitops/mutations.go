@@ -123,8 +123,11 @@ func checkCommitState(cmd web.GitCommitCommand, state gitops.CheckoutState) erro
 	}
 }
 
-// commitPushParams binds a follow-up push to an explicit destination or the current upstream.
+// commitPushParams binds a follow-up push from an attached branch to an explicit destination or the current upstream.
 func commitPushParams(root string, cmd web.GitCommitCommand, state gitops.CheckoutState) (PushParams, error) {
+	if state.Detached {
+		return PushParams{}, gitops.ErrDetachedHead
+	}
 	remote := cmd.Remote.OrEmpty()
 	destination := cmd.DestinationBranch.OrEmpty()
 	if !cmd.SetUpstream {
@@ -142,7 +145,7 @@ func commitPushParams(root string, cmd web.GitCommitCommand, state gitops.Checko
 	return params, validatePush(params)
 }
 
-// Push sends HEAD to the reviewed destination without changing the staged index.
+// Push sends the current branch's HEAD to the reviewed destination without changing the staged index.
 func (s *Service) Push(ctx context.Context, cmd web.GitPushCommand) (gitops.PushResult, error) {
 	return mutate(ctx, s, cmd.TaskID, cmd.SessionID, cmd.Root, func(root string) (gitops.PushResult, error) {
 		params := PushParams{
@@ -151,6 +154,16 @@ func (s *Service) Push(ctx context.Context, cmd web.GitPushCommand) (gitops.Push
 		}
 		if err := validatePush(params); err != nil {
 			return gitops.PushResult{}, err
+		}
+		state, err := s.git.InspectState(ctx, root, mo.None[string](), mo.None[string]())
+		if err != nil {
+			return gitops.PushResult{}, err
+		}
+		switch {
+		case state.Detached:
+			return gitops.PushResult{}, gitops.ErrDetachedHead
+		case state.Unborn:
+			return gitops.PushResult{}, gitops.ErrUnbornBranch
 		}
 		return s.git.Push(ctx, params)
 	})

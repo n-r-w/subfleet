@@ -116,13 +116,14 @@ type comparison struct {
 // args builds a diff that cannot use external diff programs or text conversions.
 func (c comparison) args(options ...string) []string {
 	const diffTree, rootCommit, omitCommit, recursive = "diff-tree", "--root", "--no-commit-id", "-r"
+	const firstParent = "--diff-merges=first-parent"
 	const noColor, noRelative, findRenames = "--no-color", "--no-relative", "-M"
 	const srcPrefix, dstPrefix = "--src-prefix=a/", "--dst-prefix=b/"
-	const fixedOptions = 13
+	const fixedOptions = 14
 	args := make([]string, 0, fixedOptions+len(options))
 	switch c.kind {
 	case compareCommit:
-		args = append(args, diffTree, rootCommit, omitCommit, recursive)
+		args = append(args, diffTree, rootCommit, firstParent, omitCommit, recursive)
 	case compareIndex:
 		args = append(args, diffCommand, cached)
 	case compareTrees:

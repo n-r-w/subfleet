@@ -307,6 +307,39 @@ func TestHistoryAndProtectedDrafts(t *testing.T) {
 	}
 }
 
+// TestMergeCommitHistory shows each file introduced by a merge relative to its first parent.
+func TestMergeCommitHistory(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a two-parent merge with a distinct change on each side.
+	root := repo(t, true)
+	s := adapter(t)
+	const mergedFile = "merged.txt"
+	fixtureGit(t, root, "switch", "-qc", "feature")
+	put(t, root, mergedFile, "from feature\n")
+	fixtureGit(t, root, "add", mergedFile)
+	fixtureGit(t, root, "commit", "-qm", "add feature file")
+	fixtureGit(t, root, "switch", "-q", "main")
+	put(t, root, "app", "main only\n")
+	fixtureGit(t, root, "commit", "-qam", "edit app on main")
+	fixtureGit(t, root, "merge", "--no-ff", "-qm", "merge feature", "feature")
+	oid := fixtureGit(t, root, "rev-parse", "HEAD")
+
+	// Act by reading the merge detail and the patch of its introduced file.
+	detail, detailErr := s.CommitDetail(t.Context(), root, oid)
+	file, patch, patchErr := s.CommitFilePatch(t.Context(), root, oid, mergedFile)
+
+	// Assert each response shows the addition relative to main, not the feature parent.
+	require.NoError(t, detailErr)
+	require.Len(t, detail.Files, 1)
+	require.Equal(t, mergedFile, detail.Files[0].Path)
+	require.Equal(t, 1, detail.Files[0].Added.OrEmpty())
+	require.NoError(t, patchErr)
+	require.Equal(t, mergedFile, file.Path)
+	require.Contains(t, patch, "--- /dev/null\n+++ b/"+mergedFile)
+	require.Contains(t, patch, "+from feature\n")
+}
+
 // TestRemoteOperations publishes, fetches and safely pulls or refuses divergent/stale remote updates.
 func TestRemoteOperations(t *testing.T) {
 	t.Parallel()

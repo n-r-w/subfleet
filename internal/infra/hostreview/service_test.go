@@ -8,7 +8,33 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
+	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 )
+
+// TestGitLabCreateArgs pins both projects to the requested GitLab remote.
+func TestGitLabCreateArgs(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a same-project review submission.
+	req := gitopsuc.ReviewCreateRequest{
+		RemoteURL:    "https://gitlab.example/team/repo.git",
+		SourceBranch: "topic",
+		TargetBranch: "main",
+		Title:        "Title",
+		Description:  "Description",
+		Draft:        false,
+	}
+
+	// Act by building the hosting CLI arguments.
+	args := gitlabCreateArgs(req)
+
+	// Assert the source and destination projects are both explicit.
+	require.Equal(t, []string{
+		"mr", "create", "--repo", req.RemoteURL, "--head", req.RemoteURL,
+		"--source-branch", req.SourceBranch, "--target-branch", req.TargetBranch,
+		"--title", req.Title, "--description-file", "-", "--no-editor", "--yes",
+	}, args)
+}
 
 // TestParseRemote covers supported transport forms and preserves nested namespaces.
 func TestParseRemote(t *testing.T) {

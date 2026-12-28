@@ -147,7 +147,14 @@ func TestCommitGuards(t *testing.T) {
 	t.Parallel()
 
 	cases := []string{
-		"message", "conflict", "branch", "index", "missing-index-hash", "empty", "unconfirmed-publication",
+		"message",
+		"conflict",
+		"branch",
+		"index",
+		"missing-index-hash",
+		"empty",
+		"unconfirmed-publication",
+		"detached-push",
 	}
 	for _, name := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -173,6 +180,12 @@ func TestCommitGuards(t *testing.T) {
 				state.IndexHash, cmd.ExpectedIndexHash, want = "", "", gitops.ErrNothingStaged
 			case "unconfirmed-publication":
 				cmd.Push, cmd.SetUpstream, want = true, true, gitops.ErrNoRemote
+			case "detached-push":
+				state.Branch, state.Detached = mo.None[string](), true
+				cmd.ExpectedBranch = mo.None[string]()
+				cmd.Push, cmd.SetUpstream = true, true
+				cmd.Remote, cmd.DestinationBranch = mo.Some(remote), mo.Some(sourceBranch)
+				want = gitops.ErrDetachedHead
 			}
 			if name != "message" {
 				expectState(t, f, state).After(auth)
@@ -314,7 +327,10 @@ func TestPush(t *testing.T) {
 					ForceWithLease:      cmd.ForceWithLease,
 					ExpectedUpstreamOID: cmd.ExpectedUpstreamOID,
 				}
-				pushed := f.git.EXPECT().Push(t.Context(), params).After(auth).Return(want, wantErr)
+				observed := f.git.EXPECT().
+					InspectState(t.Context(), canonicalRoot, mo.None[string](), mo.None[string]()).
+					After(auth).Return(checkoutState(), nil)
+				pushed := f.git.EXPECT().Push(t.Context(), params).After(observed).Return(want, wantErr)
 				if wantErr == nil {
 					f.live.EXPECT().NotifyWorkspaceChanged().After(pushed)
 				}
@@ -332,6 +348,54 @@ func TestPush(t *testing.T) {
 			if wantErr == nil || name == "lease-rejected" {
 				assert.Equal(t, want, got)
 			}
+		})
+	}
+}
+
+// TestPushRequiresAttachedCommit rejects checkout states that cannot publish a local branch.
+func TestPushRequiresAttachedCommit(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name             string
+		detached, unborn bool
+		want             error
+	}{
+		{name: "detached", detached: true, unborn: false, want: gitops.ErrDetachedHead},
+		{name: "unborn", detached: false, unborn: true, want: gitops.ErrUnbornBranch},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange an explicit destination and an unpublishable live checkout.
+			f := setup(t)
+			ctx := t.Context()
+			auth := expectAuthorization(t, f)
+			state := checkoutState()
+			state.Detached, state.Unborn = tc.detached, tc.unborn
+			if tc.detached {
+				state.Branch = mo.None[string]()
+			} else {
+				state.HeadOID = ""
+			}
+			f.git.EXPECT().InspectState(ctx, canonicalRoot, mo.None[string](), mo.None[string]()).
+				After(auth).Return(state, nil)
+			cmd := web.GitPushCommand{
+				TaskID:              taskID,
+				SessionID:           mo.None[string](),
+				Root:                root,
+				Remote:              remote,
+				DestinationBranch:   sourceBranch,
+				SetUpstream:         true,
+				ForceWithLease:      false,
+				ExpectedUpstreamOID: mo.None[string](),
+			}
+
+			// Act by invoking push directly.
+			_, err := f.s.Push(ctx, cmd)
+
+			// Assert the checkout error is returned without attempting a push.
+			require.ErrorIs(t, err, tc.want)
 		})
 	}
 }
