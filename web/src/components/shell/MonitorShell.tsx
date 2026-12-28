@@ -47,7 +47,7 @@ import { useWorkbench } from '../../state/useWorkbench';
 import type { CheckoutWork } from '../changes/ChangesPanel';
 import type { TreeScope } from '../changes/ChangesToolbar';
 import type { ReviewContext, ReviewDraft } from '../changes/reviewPair';
-import { useCheckout } from '../changes/useCheckout';
+import { matchesDiffSelection, useCheckout } from '../changes/useCheckout';
 import { Chats } from '../chats/Chats';
 import { Launch } from '../chats/Launch';
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
@@ -507,12 +507,13 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       open && workspaceTargetKey(open.target) === scopeKey ? open : undefined,
     );
   }, [scopeKey]);
+  const listBase = route.diffBase ?? scope.base;
   const checkout = useCheckout(
     project || snapshot ? checkoutTarget : undefined,
     snapshot,
     (activity.visible && route.panel === 'changes') || !!route.path,
     outcomeCursor,
-    { base: route.diffBase ?? scope.base, commit: route.diffCommit ?? scope.commit },
+    { base: listBase, commit: route.diffCommit ?? scope.commit },
   );
 
   // Only deliberate sidebar navigation opens a closed desktop Inspector.
@@ -552,6 +553,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         theme: themeMode,
         uncommitted: scope.uncommitted,
         search: scope.search,
+        listBase,
       }
     : undefined;
 
@@ -1115,11 +1117,21 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                     clearLocalInspection();
                     if (!panels.desktop) dismiss(true);
                     if (
-                      route.root === targetRoot &&
-                      route.path === path &&
-                      (route.diffLayer ?? 'local') === (options?.layer ?? 'local') &&
-                      route.diffBase === options?.base &&
-                      route.diffCommit === options?.commit
+                      route.root &&
+                      route.path &&
+                      matchesDiffSelection(
+                        {
+                          root: route.root,
+                          path: route.path,
+                          layer: route.diffLayer ?? 'local',
+                          base: route.diffBase,
+                          commit: route.diffCommit,
+                        },
+                        targetRoot,
+                        path,
+                        { ...options, layer: options?.layer ?? 'local' },
+                        true,
+                      )
                     ) {
                       route.closeDiff();
                       return;

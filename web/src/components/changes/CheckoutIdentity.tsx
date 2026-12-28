@@ -7,6 +7,7 @@ import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { WorktreeLabel } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
+import { restrictedPathsNotice } from './changeFiles';
 import { type CheckoutProps, Problem } from './useCheckout';
 
 // Review navigation labels for the root and delegated checkouts.
@@ -152,7 +153,7 @@ export function CheckoutIdentity({
         {data && (
           <>
             {selected?.shared && <div>Shared worktree · Includes changes by others.</div>}
-            {data.restricted && <div>Restricted paths omitted by host policy.</div>}
+            {data.restricted && <div>{restrictedPathsNotice}</div>}
           </>
         )}
         {actions}

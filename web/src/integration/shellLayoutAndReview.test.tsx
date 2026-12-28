@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { checkoutState } from '../components/changes/fixtures.testdata';
 import { MonitorShell } from '../components/shell/MonitorShell';
 import { FeedbackProvider } from '../components/ui/FeedbackProvider';
 import { registerMonitorShellHooks, SAMPLE_SESSIONS, snapshot } from '../test/monitorShell';
@@ -30,6 +31,44 @@ function stubClipboard() {
     else Reflect.deleteProperty(navigator, 'clipboard');
   });
   return writeText;
+}
+
+/** Supplies one local and one committed row to the real Workbench. */
+function reviewComparisonFixture() {
+  const local = {
+    path: 'local.png',
+    preview: 'binary',
+    index: { status: '' },
+    worktree: { status: 'M' },
+  };
+  const request = vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/changes')) {
+      const base = url.searchParams.get('base') ?? 'origin/main';
+      return Response.json({
+        root: '/main',
+        branch: 'feat',
+        git_state: { ...checkoutState, base_ref: base },
+        workspaces: [],
+        files: [local],
+        committed: {
+          base_ref: base,
+          files: [{ path: 'history.png', status: 'M', preview: 'binary' }],
+        },
+      });
+    }
+    if (url.pathname.endsWith('/diff'))
+      return Response.json({ file: local }, { headers: { 'Subfleet-Patch-Version': 'v1' } });
+    if (url.pathname.endsWith('/orch-alpha'))
+      return Response.json({
+        ...detail,
+        task: { ...task, origin: 'registered', physical_cwd: '/main' },
+      });
+    return Response.json(page);
+  });
+  globalThis.fetch = request;
+  return request;
 }
 
 describe('MonitorShell cached data preservation and timestamps', () => {
@@ -206,6 +245,52 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(inspector).queryByRole('button', { name: /a\.ts/ })).toBeNull();
     expect(binaryDiff.getByLabelText('Next file')).toBeDisabled();
     expect(within(inspector).getByRole('button', { name: 'Back to main' })).toBeVisible();
+  });
+
+  // The same effective identity drives row highlighting and click-to-close.
+  it.each(['committed', 'local'])(
+    'closes the highlighted %s comparison on the first click',
+    async (layer) => {
+      // Arrange a cold Workbench URL without an explicit base and list rows with concrete identities.
+      const path = layer === 'committed' ? 'history.png' : 'local.png';
+      reviewComparisonFixture();
+      browse(`/tasks/orch-alpha?panel=changes&root=%2Fmain&diff=${path}&layer=${layer}`);
+      const inspector = screen.getByRole('complementary', { name: 'Inspector' });
+      const row = await within(inspector).findByRole('button', { name: new RegExp(path) });
+      const diff = within(await screen.findByLabelText('Diff'));
+      await diff.findByText('Preview unavailable: binary');
+      expect(row).toHaveAttribute('aria-current', 'true');
+      // Act by clicking the highlighted row once.
+      fireEvent.click(row);
+      // Assert the comparison closes rather than reopening at a concrete base or layer.
+      await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
+    },
+  );
+
+  // A local Workbench row opens standalone with the list's requested comparison base.
+  it('carries the active comparison base into a standalone link for a local file', async () => {
+    // Arrange a remembered non-default base and a local Changes row.
+    localStorage.setItem('subfleet.git.base:["/main","feat"]', 'origin/release');
+    const request = reviewComparisonFixture();
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    onTestFinished(() => open.mockRestore());
+    browse('/tasks/orch-alpha?panel=changes');
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' });
+    const row = await within(inspector).findByRole('button', { name: /local\.png/ });
+    await waitFor(() =>
+      expect(
+        request.mock.calls.some(([input]) => String(input).includes('base=origin%2Frelease')),
+      ).toBe(true),
+    );
+    // Act by selecting the local row and sending it to a new tab.
+    fireEvent.click(row);
+    const diff = within(await screen.findByLabelText('Diff'));
+    await diff.findByText('Preview unavailable: binary');
+    fireEvent.click(diff.getByRole('button', { name: 'Open in new tab' }));
+    // Assert the standalone locator carries the list base, not just the leaf identity.
+    const url = new URL(String(open.mock.calls[0]?.[0]), location.origin);
+    expect(url.searchParams.get('diff')).toBe('local.png');
+    expect(url.searchParams.get('base')).toBe('origin/release');
   });
 
   // Unseen failure takes priority over a later update until the task becomes visible.

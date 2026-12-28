@@ -43,6 +43,8 @@ interface StageDiff {
   uncommitted?: boolean;
   /** Active path filter for file paging. */
   search?: string;
+  /** Requested list base, independent of the selected patch layer. */
+  listBase?: string;
 }
 
 // The URL carries row identity and raw destinations, never a bearer grant.
@@ -259,7 +261,10 @@ export function CenterInspectionStage({
                 onBack={review.closeDiff}
                 onOpenStandalone={() =>
                   window.open(
-                    buildDiffRoute(diff.target, selection),
+                    buildDiffRoute(diff.target, {
+                      ...selection,
+                      base: diff.listBase ?? selection.base,
+                    }),
                     '_blank',
                     'noopener,noreferrer',
                   )

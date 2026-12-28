@@ -174,7 +174,7 @@ export function matchesDiffSelection(
       (includeCombined &&
         selection.layer === 'local' &&
         (scope.layer === 'staged' || scope.layer === 'unstaged'))) &&
-    (selection.base ?? scope.base) === scope.base &&
+    (scope.layer !== 'committed' || (selection.base ?? scope.base) === scope.base) &&
     selection.commit === scope.commit
   );
 }

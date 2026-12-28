@@ -1,6 +1,6 @@
 import { hydratePartialDiff } from '@pierre/diffs';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { type ComponentProps, useEffect, useReducer } from 'react';
+import { type ComponentProps, useEffect, useReducer, useRef, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 
@@ -11,19 +11,42 @@ vi.mock('@pierre/diffs/react', () => ({
     options,
   }: ComponentProps<typeof import('@pierre/diffs/react').FileDiff>) {
     const [, redraw] = useReducer((value: number) => value + 1, 0);
+    const [incremental, setIncremental] = useState(false);
+    const loading = useRef(false);
+    // Like FileDiff, retain incremental disclosure and share one pending hydration per section.
+    const load = () => {
+      if (loading.current || !fileDiff?.isPartial || !options?.loadDiffFiles) return;
+      loading.current = true;
+      void options
+        .loadDiffFiles(fileDiff)
+        .then(
+          (files) => {
+            hydratePartialDiff('merge', fileDiff, files);
+            redraw();
+          },
+          () => setIncremental(false),
+        )
+        .finally(() => {
+          loading.current = false;
+        });
+    };
     useEffect(() => {
-      if (!fileDiff?.isPartial || !options?.expandUnchanged || !options.loadDiffFiles) return;
-      void options.loadDiffFiles(fileDiff).then(
-        (files) => {
-          hydratePartialDiff('merge', fileDiff, files);
-          redraw();
-        },
-        () => {},
-      );
-    }, [fileDiff, options?.expandUnchanged, options?.loadDiffFiles]);
+      if (options?.expandUnchanged) load();
+    });
     return (
       <section aria-label={`${options?.diffStyle} ${options?.overflow} patch`}>
-        {options?.expandUnchanged || fileDiff?.isPartial
+        {options?.loadDiffFiles && (
+          <button
+            type="button"
+            onClick={() => {
+              setIncremental(true);
+              load();
+            }}
+          >
+            Expand gap
+          </button>
+        )}
+        {options?.expandUnchanged || incremental || fileDiff?.isPartial
           ? fileDiff?.additionLines.join('')
           : fileDiff?.hunks
               .map((hunk) =>
@@ -48,11 +71,16 @@ const textContents = {
 };
 
 /** Starts a direct diff with controllable daemon responses. */
-function openDiff() {
+function openDiff({
+  combined = false,
+  historical = false,
+  present = true,
+  restricted = false,
+} = {}) {
   const files = ['a.ts', 'b.ts'].map((path) => ({
     path,
     preview: 'text',
-    index: { status: '' },
+    index: { status: combined ? 'M' : '' },
     worktree: { status: 'M' },
   }));
   const state = {
@@ -60,26 +88,53 @@ function openDiff() {
     version: 'v1',
     contents: Response.json(textContents),
     patchFailure: undefined as Response | undefined,
+    restricted,
+    checkoutRead: undefined as Promise<void> | undefined,
+    patchRead: undefined as Promise<void> | undefined,
+    contentsRead: undefined as Promise<void> | undefined,
+    patch,
   };
   const request = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, 'http://localhost');
-    if (url.pathname.endsWith('/changes'))
-      return Response.json({ root: '/repo', branch: 'main', files: state.files });
+    if (url.pathname.endsWith('/changes')) {
+      await state.checkoutRead;
+      return Response.json({
+        root: '/repo',
+        branch: 'main',
+        files: state.files,
+        restricted: state.restricted,
+        git_state: historical ? { history_error: 'Branch comparison failed' } : undefined,
+        selected_commit:
+          historical && present
+            ? { short_oid: 'abc1234', subject: 'Fix', files: [{ path: 'a.ts', status: 'M' }] }
+            : undefined,
+      });
+    }
     if (url.pathname.endsWith('/contents')) {
       expect(new Headers(init?.headers).get('Subfleet-Patch-Version')).toBe(state.version);
-      expect(url.searchParams.get('section')).toBe('unstaged');
+      await state.contentsRead;
       return state.contents.clone();
     }
+    await state.patchRead;
     return (
       state.patchFailure?.clone() ??
       Response.json(
-        { file: files[0], worktree: patch },
+        {
+          file: files[0],
+          worktree: state.patch,
+          index: combined ? state.patch : undefined,
+          committed: historical ? state.patch : undefined,
+        },
         { headers: state.version ? { 'Subfleet-Patch-Version': state.version } : undefined },
       )
     );
   });
   vi.stubGlobal('fetch', request);
-  window.history.replaceState({}, '', '/tasks/one/diff?root=%2Frepo&diff=a.ts');
+  window.history.replaceState(
+    {},
+    '',
+    `/tasks/one/diff?root=%2Frepo&diff=a.ts${historical ? '&layer=commit&commit=abc1234' : ''}`,
+  );
   render(<App />);
   return {
     state,
@@ -247,6 +302,119 @@ it('preserves the patch and reports a stale expansion after successful checkout 
   expect(request.mock.calls.filter(([url]) => url.endsWith('/changes'))).toHaveLength(2);
   expect(request.mock.calls.filter(([url]) => url.includes('/diff?'))).toHaveLength(1);
 });
+
+// Contents denial must purge the old patch through both phases of a refresh.
+it('waits for fresh checkout and patch reads after a denied contents read', async () => {
+  // Arrange a valid patch, then deny expansion.
+  const { state, request } = openDiff();
+  state.contents = Response.json({ code: 'protected', error: 'protected path' }, { status: 403 });
+  fireEvent.click(await screen.findByRole('button', { name: 'Expand all unmodified lines' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('protected path'));
+  const checkout = holdRead();
+  const freshPatch = holdRead();
+  state.checkoutRead = checkout.promise;
+  state.patchRead = freshPatch.promise;
+  state.patch = patch.replace('+new', '+fresh');
+  // Act by refreshing while both reads are delayed.
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+  await waitFor(() =>
+    expect(request.mock.calls.filter(([url]) => url.endsWith('/changes'))).toHaveLength(2),
+  );
+  // Assert no old hunk reappears before membership is reverified or before the fresh patch settles.
+  expect(screen.queryByLabelText('split wrap patch')).toBeNull();
+  expect(request.mock.calls.filter(([url]) => url.includes('/diff?'))).toHaveLength(1);
+  await act(async () => checkout.release());
+  await waitFor(() =>
+    expect(request.mock.calls.filter(([url]) => url.includes('/diff?'))).toHaveLength(2),
+  );
+  expect(screen.queryByLabelText('split wrap patch')).toBeNull();
+  // Act and assert: only the newly returned patch becomes visible.
+  await act(async () => freshPatch.release());
+  expect(await screen.findByLabelText('split wrap patch')).toHaveTextContent('fresh after');
+});
+
+// Partial filtering permits a listed file but conservatively purges a subsequently omitted one.
+it('opens a listed patch under partial restriction and purges it when omitted', async () => {
+  // Arrange and open a permitted file in a restricted checkout.
+  const { state } = openDiff({ restricted: true });
+  expect(await screen.findByLabelText('split wrap patch')).toHaveTextContent('new after');
+  // Act by refreshing after the permitted file drops out of Changes.
+  state.files = state.files.slice(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+  // Assert the old hunk was removed, not retained as out of date.
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByLabelText('split wrap patch')).toBeNull();
+});
+
+// Independent history diagnostics only block historical comparisons that are unavailable.
+it.each([true, false])('renders a selected commit when membership is %s', async (present) => {
+  // Arrange independent branch-comparison failure and optional selected-commit data.
+  const { request } = openDiff({ historical: true, present });
+  // Act and assert: the selected patch or relevant diagnostic is shown.
+  if (present) {
+    expect(await screen.findByLabelText('split wrap patch')).toBeVisible();
+    expect(screen.getByLabelText('split wrap patch')).toHaveTextContent('new after');
+  } else {
+    expect(await screen.findByRole('alert')).toHaveTextContent('Branch comparison failed');
+    expect(request.mock.calls.some(([url]) => url.includes('/diff?'))).toBe(false);
+  }
+});
+
+// File-wide expansion controls both eligible parts of a partially staged change.
+it('expands and collapses both local sections with one header toggle', async () => {
+  // Arrange a combined patch with two expandable sections.
+  const { request, contentsCount } = openDiff({ combined: true });
+  const rendered = await screen.findAllByLabelText('split wrap patch');
+  // Act by expanding the file once.
+  fireEvent.click(await screen.findByRole('button', { name: 'Expand all unmodified lines' }));
+  // Assert one read per section and both sets of unchanged lines shown.
+  await waitFor(() => {
+    expect(rendered).toHaveLength(2);
+    for (const section of rendered) expect(section).toHaveTextContent('hidden');
+  });
+  expect(
+    request.mock.calls
+      .flatMap(([input]) => new URL(input, 'http://localhost').searchParams.get('section') ?? [])
+      .sort(),
+  ).toEqual(['staged', 'unstaged']);
+  // Act and assert: collapse both without a new contents request.
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse unmodified lines' }));
+  for (const section of screen.getAllByLabelText('split wrap patch'))
+    expect(section).not.toHaveTextContent('hidden');
+  expect(contentsCount()).toBe(2);
+});
+
+// A pending separator read cannot be interrupted by a file-wide toggle.
+it('disables the file-wide toggle until an incremental hydration settles', async () => {
+  // Arrange a pending first contents read.
+  const { state, contentsCount } = openDiff();
+  const contents = holdRead();
+  state.contentsRead = contents.promise;
+  // Act by expanding a single gap.
+  fireEvent.click(await screen.findByRole('button', { name: 'Expand gap' }));
+  // Assert the file-wide action is unavailable during the read.
+  expect(screen.getByRole('button', { name: 'Expand all unmodified lines' })).toBeDisabled();
+  // Act by completing the read and then expanding and collapsing all.
+  await act(async () => contents.release());
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Expand all unmodified lines' })).toBeEnabled(),
+  );
+  expect(screen.getByLabelText('split wrap patch')).toHaveTextContent('hidden');
+  fireEvent.click(screen.getByRole('button', { name: 'Expand all unmodified lines' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse unmodified lines' }));
+  // Assert the separator expansion was reset without fetching again.
+  expect(screen.getByLabelText('split wrap patch')).not.toHaveTextContent('hidden');
+  expect(contentsCount()).toBe(1);
+});
+
+/** Suspends a mock response until the test has inspected the pending UI. */
+function holdRead() {
+  let release = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();

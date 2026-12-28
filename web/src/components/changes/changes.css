@@ -247,39 +247,30 @@
 .sf-git-disclosure[data-actions="true"] > details > summary {
   padding-inline-end: 78px;
 }
-.sf-diff-meta-bar,
-.sf-diff-options {
+.sf-diff-meta-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-block-end: 6px;
+  min-height: 30px;
+  white-space: nowrap;
+}
+.sf-diff-meta-bar > :is(h4, span:not(.sf-layer)) {
+  min-width: 0;
+  margin-block: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sf-diff-checkout {
   margin-inline-start: auto;
+}
+.sf-diff-head .sf-icon-btn.ant-btn.ant-btn-text[aria-pressed="true"]:not(:disabled) {
+  color: var(--sf-text);
+  background: var(--sf-surface-hover);
 }
 .sf-diff-count {
   flex: none;
   font-variant-numeric: tabular-nums;
   color: var(--sf-text-muted);
-}
-.sf-diff-options button,
-.sf-diff-expand {
-  border: 0;
-  border-radius: 4px;
-  padding: 3px 6px;
-  color: inherit;
-  background: transparent;
-  cursor: pointer;
-}
-.sf-diff-expand:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.sf-diff-options button:hover,
-.sf-diff-options button[aria-pressed="true"],
-.sf-diff-expand:hover:not(:disabled) {
-  background: var(--sf-surface-hover);
 }
 .sf-standalone-diff {
   position: relative;
@@ -298,13 +289,12 @@
   /* The region receives focus on selection; individual controls keep their own focus rings. */
   outline: none;
 }
-.sf-standalone-diff > .sf-diff .sf-diff-head {
-  padding-inline-end: 38px;
-}
-.sf-standalone-changes-toggle {
+.sf-standalone-changes-backdrop {
   position: absolute;
-  z-index: 3;
-  inset: 3px 4px auto auto;
+  z-index: 1;
+  inset: 0;
+  border: 0;
+  background: #0005;
 }
 .sf-standalone-changes {
   display: flex;
@@ -321,6 +311,11 @@
   display: grid;
   gap: 8px;
   padding: 8px;
+}
+.sf-standalone-changes-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 .sf-standalone-changes-body,
 .sf-diff-route-error {

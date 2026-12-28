@@ -1,6 +1,9 @@
 import type { DiffOptions } from '../../api/client';
 import type { Changes } from '../../api/types';
 
+/** Notice shown when host policy leaves some paths out of Changes. */
+export const restrictedPathsNotice = 'Restricted paths omitted by host policy.';
+
 /** A named Git layer supported by the file drawer. */
 export type Layer = NonNullable<DiffOptions['layer']>;
 

@@ -116,6 +116,124 @@ it('rejects unknown comparison layers', async () => {
   expect(request).not.toHaveBeenCalled();
 });
 
+// Standalone paging keeps the requested comparison, even while looking at local files.
+it('preserves the list base and count when paging between committed and local rows', async () => {
+  // Arrange distinct default and requested comparison lists.
+  mockComparisons('committed.png&layer=committed&base=release');
+  // Act and assert: page back to the local file, then forward into the same comparison.
+  expect(await screen.findByText('2/3')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Previous file' }));
+  expect(await screen.findByText('1/3')).toBeVisible();
+  expect(new URLSearchParams(location.search).get('base')).toBe('release');
+  fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+  expect(await screen.findByText('2/3')).toBeVisible();
+  expect(new URLSearchParams(location.search).get('base')).toBe('release');
+});
+
+// A stale pin changes only after explicitly selecting the fallback comparison.
+it('recovers a stale pin by selecting the fallback row for the same path', async () => {
+  // Arrange a deleted ref whose list resolves to the default comparison.
+  const request = mockComparisons('committed.png&layer=committed&base=deleted');
+  // Act by waiting for the old locator to be rejected.
+  expect(await screen.findByRole('alert')).toBeVisible();
+  // Assert no implicit patch request uses the fallback.
+  expect(request.mock.calls.some(([url]) => url.includes('/diff?'))).toBe(false);
+  expect(new URLSearchParams(location.search).get('base')).toBe('deleted');
+  // Act by explicitly selecting the fallback row.
+  fireEvent.click(screen.getByRole('button', { name: /committed\.png/ }));
+  // Assert that the URL and patch now use the explicitly chosen comparison.
+  expect(await screen.findByText('Preview unavailable: binary')).toBeVisible();
+  expect(new URLSearchParams(location.search).get('base')).toBe('main');
+});
+
+// Partial filtering leaves permitted rows available for review.
+it('shows permitted rows beside the restricted-path notice', async () => {
+  // Arrange a checkout with both permitted and excluded paths.
+  mockComparisons('local.png&layer=unstaged', { restricted: true });
+  // Act by opening the standalone locator.
+  const sidebar = within(await screen.findByRole('complementary', { name: 'Changes' }));
+  // Assert the omission notice, allowed row and its patch all appear.
+  expect(await screen.findByText(/restricted paths omitted/i)).toBeVisible();
+  expect(sidebar.getByRole('button', { name: /local\.png/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  expect(await screen.findByText('Preview unavailable: binary')).toBeVisible();
+});
+
+// A narrow resize starts with a clear diff and still offers a dismissible Changes overlay.
+it('closes the sidebar on a narrow resize and allows reopening and dismissal', async () => {
+  // Arrange a docked desktop sidebar.
+  vi.stubGlobal('innerWidth', 1440);
+  mockComparisons('local.png&layer=unstaged');
+  expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeVisible();
+  // Act by crossing the breakpoint.
+  vi.stubGlobal('innerWidth', 390);
+  fireEvent(window, new Event('resize'));
+  // Assert the docked sidebar closes and can be reopened on demand.
+  expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Show Changes' }));
+  expect(screen.getByRole('complementary', { name: 'Changes' })).toBeVisible();
+  // Act and assert: Escape dismisses the overlay.
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull();
+});
+
+// An unavailable checkout offers no empty list to filter, but recovery restores the sidebar.
+it('hides the empty Changes sidebar on checkout failure and restores it on refresh', async () => {
+  // Arrange a checkout that is initially unreadable.
+  const status = { failing: true };
+  mockComparisons('local.png&layer=unstaged', status);
+  // Act by waiting for the failure.
+  expect(await screen.findByRole('alert')).toBeVisible();
+  // Assert there is no active list or filter.
+  expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Filter paths' })).toBeNull();
+  // Act and assert: a successful refresh restores the sidebar and filter.
+  status.failing = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+  expect(await screen.findByRole('textbox', { name: 'Filter paths' })).toBeVisible();
+});
+
+/** Opens a binary diff against a controllable Changes response. */
+function mockComparisons(
+  locator: string,
+  status: { restricted?: boolean; failing?: boolean } = {},
+) {
+  const local = {
+    path: 'local.png',
+    index: { status: '' },
+    worktree: { status: 'M' },
+    preview: 'binary',
+  };
+  const committed = { path: 'committed.png', status: 'M', preview: 'binary' };
+  const request = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://localhost');
+    const base = url.searchParams.get('base') === 'release' ? 'release' : 'main';
+    if (url.pathname.endsWith('/changes')) {
+      if (status.failing)
+        return Response.json({ code: 'unavailable', error: 'checkout offline' }, { status: 404 });
+      return Response.json({
+        root: '/repo',
+        branch: 'topic',
+        git_state: {},
+        files: [local],
+        restricted: status.restricted,
+        committed: {
+          base_ref: base,
+          files:
+            base === 'release' ? [committed, { ...committed, path: 'extra.png' }] : [committed],
+        },
+      });
+    }
+    return Response.json({ file: local }, { headers: { 'Subfleet-Patch-Version': 'v1' } });
+  });
+  vi.stubGlobal('fetch', request);
+  window.history.replaceState({}, '', `/projects/one/diff?root=%2Frepo&diff=${locator}`);
+  render(<App />);
+  return request;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState({}, '', '/');

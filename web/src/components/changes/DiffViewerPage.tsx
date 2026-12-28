@@ -1,6 +1,6 @@
-import { MenuOutlined } from '@ant-design/icons';
+import { CloseOutlined, MenuOutlined } from '@ant-design/icons';
 import { Input } from 'antd';
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DiffOptions } from '../../api/client';
 import type { WorkspaceTarget } from '../../api/types';
@@ -8,8 +8,14 @@ import { buildDiffRoute, type DiffSelection, parseDiffSelection } from '../../st
 import { ThemeModeContext } from '../../state/theme';
 import { IconButton } from '../ui/ViewHeader';
 import { ChangesTree } from './ChangesTree';
+import { restrictedPathsNotice } from './changeFiles';
 import { DiffView } from './DiffView';
 import { Problem, useCheckout } from './useCheckout';
+
+/** Below this viewport width Changes opens as an overlay rather than a dock. */
+const narrowWidth = 920;
+/** Standalone sidebar action and accessible control names. */
+const changesLabels = { hide: 'Hide Changes', show: 'Show Changes', dismiss: 'Dismiss Changes' };
 
 /** A direct route has no authority until its checkout can be verified by the daemon. */
 export function DiffViewerPage() {
@@ -43,12 +49,35 @@ function StandaloneDiff({
   const { base, commit, root, uncommitted, baseDir } = selection;
   const checkout = useCheckout(target, undefined, true, 0, { base, commit });
   const [search, setSearch] = useState('');
-  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 920);
+  const [narrow, setNarrow] = useState(() => window.innerWidth < narrowWidth);
+  const [collapsed, setCollapsed] = useState(narrow);
+  const toggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const resize = () => {
+      const next = window.innerWidth < narrowWidth;
+      if (next && !narrow) setCollapsed(true);
+      setNarrow(next);
+    };
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [narrow]);
+  const overlay = narrow && !collapsed && !checkout.isError;
+  useEffect(() => {
+    if (!overlay) return;
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      setCollapsed(true);
+      toggle.current?.focus();
+    };
+    window.addEventListener('keydown', dismissOnEscape);
+    return () => window.removeEventListener('keydown', dismissOnEscape);
+  }, [overlay]);
+  const dismiss = () => {
+    setCollapsed(true);
+    toggle.current?.focus();
+  };
   const changes =
-    checkout.isSuccess &&
-    !checkout.isPlaceholderData &&
-    checkout.data.root === root &&
-    !checkout.data.restricted
+    checkout.isSuccess && !checkout.isPlaceholderData && checkout.data.root === root
       ? checkout.data
       : undefined;
   const open = (nextRoot: string, path: string, scope?: DiffOptions) => {
@@ -57,14 +86,21 @@ function StandaloneDiff({
       root: nextRoot,
       path,
       layer,
-      base: layer === 'committed' ? (base ?? scope?.base) : scope?.base,
+      base: layer === 'committed' ? scope?.base : base,
       commit: scope?.commit,
       uncommitted,
       baseDir,
     };
-    if (path === selection.path && layer === selection.layer && nextRoot === root) return;
+    if (narrow) setCollapsed(true);
+    if (
+      path === selection.path &&
+      layer === selection.layer &&
+      nextRoot === root &&
+      next.base === base &&
+      next.commit === commit
+    )
+      return;
     void navigate(buildDiffRoute(target, next));
-    if (window.innerWidth < 920) setCollapsed(true);
   };
   return (
     <main className="sf-standalone-diff">
@@ -75,47 +111,72 @@ function StandaloneDiff({
         checkout={checkout}
         theme={theme}
         search={search}
-      />
-      <div className="sf-standalone-changes-toggle">
-        <IconButton
-          icon={<MenuOutlined />}
-          label={collapsed ? 'Show Changes' : 'Hide Changes'}
-          aria-expanded={!collapsed}
-          aria-controls="standalone-diff-changes"
-          onClick={() => setCollapsed(!collapsed)}
-        />
-      </div>
-      <aside
-        className="sf-standalone-changes"
-        id="standalone-diff-changes"
-        aria-label="Changes"
-        hidden={collapsed}
-      >
-        <div className="sf-standalone-changes-head">
-          <strong>Changes</strong>
-          <Input
-            size="small"
-            placeholder="Filter paths"
-            aria-label="Filter paths"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            allowClear
-          />
-        </div>
-        <div className="sf-scroll sf-standalone-changes-body">
-          {changes && (
-            <ChangesTree
-              data={changes}
-              selected={selection}
-              search={search}
-              registeredBase={baseDir}
-              uncommitted={!!uncommitted}
-              commit={commit}
-              open={open}
+        exposed={!overlay}
+        changesToggle={
+          !checkout.isError && (
+            <IconButton
+              ref={toggle}
+              icon={<MenuOutlined />}
+              label={collapsed ? changesLabels.show : changesLabels.hide}
+              aria-expanded={!collapsed}
+              aria-controls="standalone-diff-changes"
+              onClick={() => setCollapsed(!collapsed)}
             />
-          )}
-        </div>
-      </aside>
+          )
+        }
+      />
+      {overlay && (
+        <button
+          className="sf-standalone-changes-backdrop"
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          onClick={dismiss}
+        />
+      )}
+      {!checkout.isError && (
+        <aside
+          className="sf-standalone-changes"
+          id="standalone-diff-changes"
+          aria-label="Changes"
+          hidden={collapsed}
+        >
+          <div className="sf-standalone-changes-head">
+            <div className="sf-standalone-changes-title">
+              <strong>Changes</strong>
+              {overlay && (
+                <IconButton
+                  icon={<CloseOutlined />}
+                  label={changesLabels.dismiss}
+                  onClick={dismiss}
+                />
+              )}
+            </div>
+            <Input
+              size="small"
+              placeholder="Filter paths"
+              aria-label="Filter paths"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              allowClear
+            />
+          </div>
+          <div className="sf-scroll sf-standalone-changes-body">
+            {changes?.restricted && <div>{restrictedPathsNotice}</div>}
+            {changes && (
+              <ChangesTree
+                data={changes}
+                selected={selection}
+                search={search}
+                registeredBase={baseDir}
+                uncommitted={!!uncommitted}
+                commit={commit}
+                open={open}
+              />
+            )}
+          </div>
+        </aside>
+      )}
     </main>
   );
 }
