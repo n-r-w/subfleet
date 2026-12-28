@@ -18,10 +18,20 @@ var (
 	ErrProtected    = errors.New("protected path")
 )
 
-// TaskWorkspaces supplies verified task origins and task existence.
-type TaskWorkspaces interface {
+// Workspaces supplies existence and directory verification for supported workspace owners.
+type Workspaces interface {
+	// ResolveTaskDirectory verifies the recorded directory of a visible task.
 	ResolveTaskDirectory(ctx context.Context, taskID string) (string, error)
+	// TaskExists reports whether a task is visible.
 	TaskExists(ctx context.Context, taskID string) (bool, error)
+	// ProjectExists reports whether a project is registered.
+	ProjectExists(ctx context.Context, projectKey string) (bool, error)
+	// ResolveProjectCheckoutDirectory verifies the selected checkout of a registered project.
+	ResolveProjectCheckoutDirectory(
+		ctx context.Context,
+		projectKey string,
+		worktreeID mo.Option[string],
+	) (string, error)
 }
 
 // BrowserFS reads project and host paths under their respective policies.

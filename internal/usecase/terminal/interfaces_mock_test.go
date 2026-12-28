@@ -43,6 +43,36 @@ func (m *MockDirectoryResolver) EXPECT() *MockDirectoryResolverMockRecorder {
 	return m.recorder
 }
 
+// CheckLaunchGuarded mocks base method.
+func (m *MockDirectoryResolver) CheckLaunchGuarded(ctx context.Context, cwd string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CheckLaunchGuarded", ctx, cwd)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CheckLaunchGuarded indicates an expected call of CheckLaunchGuarded.
+func (mr *MockDirectoryResolverMockRecorder) CheckLaunchGuarded(ctx, cwd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckLaunchGuarded", reflect.TypeOf((*MockDirectoryResolver)(nil).CheckLaunchGuarded), ctx, cwd)
+}
+
+// ProjectCheckoutScope mocks base method.
+func (m *MockDirectoryResolver) ProjectCheckoutScope(ctx context.Context, projectKey string, worktreeID mo.Option[string]) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ProjectCheckoutScope", ctx, projectKey, worktreeID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ProjectCheckoutScope indicates an expected call of ProjectCheckoutScope.
+func (mr *MockDirectoryResolverMockRecorder) ProjectCheckoutScope(ctx, projectKey, worktreeID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProjectCheckoutScope", reflect.TypeOf((*MockDirectoryResolver)(nil).ProjectCheckoutScope), ctx, projectKey, worktreeID)
+}
+
 // TaskTerminalScope mocks base method.
 func (m *MockDirectoryResolver) TaskTerminalScope(arg0 context.Context, arg1 string) (string, error) {
 	m.ctrl.T.Helper()
@@ -56,6 +86,21 @@ func (m *MockDirectoryResolver) TaskTerminalScope(arg0 context.Context, arg1 str
 func (mr *MockDirectoryResolverMockRecorder) TaskTerminalScope(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TaskTerminalScope", reflect.TypeOf((*MockDirectoryResolver)(nil).TaskTerminalScope), arg0, arg1)
+}
+
+// VerifyProjectCheckoutDirectory mocks base method.
+func (m *MockDirectoryResolver) VerifyProjectCheckoutDirectory(ctx context.Context, projectKey string, worktreeID mo.Option[string]) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "VerifyProjectCheckoutDirectory", ctx, projectKey, worktreeID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// VerifyProjectCheckoutDirectory indicates an expected call of VerifyProjectCheckoutDirectory.
+func (mr *MockDirectoryResolverMockRecorder) VerifyProjectCheckoutDirectory(ctx, projectKey, worktreeID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyProjectCheckoutDirectory", reflect.TypeOf((*MockDirectoryResolver)(nil).VerifyProjectCheckoutDirectory), ctx, projectKey, worktreeID)
 }
 
 // VerifySessionDirectory mocks base method.

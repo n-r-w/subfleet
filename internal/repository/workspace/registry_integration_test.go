@@ -90,6 +90,9 @@ func TestRegistryRemoval(t *testing.T) {
 	paths, err := repo.ListActiveWorktreePaths(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []string{tree.Path}, paths)
+	guarded, err := repo.CheckoutGuarded(ctx, tree.Path)
+	require.NoError(t, err)
+	require.True(t, guarded)
 	_, err = repo.AdmitWorktreeRemoval(ctx, p.Key, tree.ID)
 	require.ErrorIs(t, err, workspace.ErrWorktreeBusy)
 	collision := worktreeFixture(p, "wt_collision", tree.Path)
@@ -124,6 +127,12 @@ func TestRegistryRemoval(t *testing.T) {
 	first, second := <-outcomes, <-outcomes
 	require.True(t, (first == nil && errors.Is(second, workspace.ErrWorktreeBusy)) ||
 		(second == nil && errors.Is(first, workspace.ErrWorktreeBusy)))
+	guarded, err = repo.CheckoutGuarded(ctx, tree.Path+"/sub")
+	require.NoError(t, err)
+	require.True(t, guarded)
+	guarded, err = repo.CheckoutGuarded(ctx, tree.Path+"-sibling")
+	require.NoError(t, err)
+	require.False(t, guarded)
 
 	// Arrange durable activity changing after admission to exercise the writer's final recheck.
 	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
@@ -162,6 +171,9 @@ func TestRegistryRemoval(t *testing.T) {
 	require.Equal(t, workspace.WorktreeStatusRemoved, removed.Status)
 	require.True(t, removed.RemovedAtMs.IsSome())
 	require.Equal(t, "latest", removed.LastKnownBranch.OrEmpty())
+	guarded, err = repo.CheckoutGuarded(ctx, tree.Path+"/sub")
+	require.NoError(t, err)
+	require.False(t, guarded)
 	paths, err = repo.ListActiveWorktreePaths(ctx)
 	require.NoError(t, err)
 	require.Empty(t, paths)
@@ -242,10 +254,11 @@ func TestRegistryBackfillAndForget(t *testing.T) {
 	}))
 
 	// Act on Forget.
-	affected, err := repo.DeleteExternalWorktree(ctx, p.Key, tree.ID)
-	// Assert association is cleared but task identity is preserved.
+	affected, orphaned, err := repo.DeleteExternalWorktree(ctx, p.Key, tree.ID)
+	// Assert the invisible registration is preserved but no longer owns the forgotten directory.
 	require.NoError(t, err)
 	require.Equal(t, []string{"task"}, affected)
+	require.Equal(t, mo.Some(tree.Path), orphaned)
 	var cleared bool
 	require.NoError(
 		t,
@@ -255,8 +268,22 @@ func TestRegistryBackfillAndForget(t *testing.T) {
 	_, err = repo.GetWorktree(ctx, tree.ID)
 	require.ErrorIs(t, err, workspace.ErrWorktreeNotFound)
 	// Act and assert retries cannot forget a different checkout after the original row is gone.
-	_, err = repo.DeleteExternalWorktree(ctx, p.Key, tree.ID)
+	_, _, err = repo.DeleteExternalWorktree(ctx, p.Key, tree.ID)
 	require.ErrorIs(t, err, workspace.ErrWorktreeNotFound)
+
+	// Arrange the external checkout again, this time with a visible owner of the same directory.
+	require.NoError(t, repo.InsertExternalWorktree(ctx, p, tree))
+	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(
+			ctx,
+			`INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('task','fixture')`,
+		)
+		return err
+	}))
+	// Act on Forget and assert the live directory owner prevents orphaning.
+	_, orphaned, err = repo.DeleteExternalWorktree(ctx, p.Key, tree.ID)
+	require.NoError(t, err)
+	require.True(t, orphaned.IsNone())
 }
 
 // TestRegistryNavigationQueries includes archived origins in backfill without treating them as live work.
@@ -396,9 +423,9 @@ func TestRegistryRejectsInvalidRemoval(t *testing.T) {
 	require.ErrorIs(t, err, workspace.ErrWorktreeNotFound)
 	_, err = repo.AdmitWorktreeRemoval(ctx, p.Key, external.ID)
 	require.ErrorIs(t, err, workspace.ErrWorktreeNotManaged)
-	_, err = repo.DeleteExternalWorktree(ctx, p.Key, managed.ID)
+	_, _, err = repo.DeleteExternalWorktree(ctx, p.Key, managed.ID)
 	require.ErrorIs(t, err, workspace.ErrWorktreeNotExternal)
-	_, err = repo.DeleteExternalWorktree(ctx, "another-project", external.ID)
+	_, _, err = repo.DeleteExternalWorktree(ctx, "another-project", external.ID)
 	require.ErrorIs(t, err, workspace.ErrWorktreeNotFound)
 
 	// Act and assert a real running chat cannot acquire a guard or proceed to drain/finalization.

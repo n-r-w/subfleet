@@ -17,7 +17,7 @@ func TestBrowserUsesTaskOrigin(t *testing.T) {
 	t.Parallel()
 	// Arrange a verified subdirectory and an observed-only task without a project path.
 	ctrl := gomock.NewController(t)
-	tasks, files := NewMockTaskWorkspaces(ctrl), NewMockBrowserFS(ctrl)
+	tasks, files := NewMockWorkspaces(ctrl), NewMockBrowserFS(ctrl)
 	svc := New(tasks, files)
 	ctx := t.Context()
 	gomock.InOrder(tasks.EXPECT().ResolveTaskDirectory(ctx, "project").Return("/checkout/sub", nil),
@@ -56,7 +56,7 @@ func TestProtectedProjectPath(t *testing.T) {
 	t.Parallel()
 	// Arrange a visible task with a denied project file.
 	ctrl := gomock.NewController(t)
-	tasks, files := NewMockTaskWorkspaces(ctrl), NewMockBrowserFS(ctrl)
+	tasks, files := NewMockWorkspaces(ctrl), NewMockBrowserFS(ctrl)
 	svc := New(tasks, files)
 	ctx := t.Context()
 	tasks.EXPECT().ResolveTaskDirectory(ctx, "project").Return("/checkout", nil)

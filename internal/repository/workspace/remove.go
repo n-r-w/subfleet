@@ -4,9 +4,12 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
+	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
@@ -169,12 +172,23 @@ func (s *Service) TaskCheckout(ctx context.Context, id string) (wsuc.TaskCheckou
 	return result, replaceNoRows(err, chat.ErrUnknown)
 }
 
+// CheckoutGuarded reads the process-local launch exclusion on the writer connection.
+func (s *Service) CheckoutGuarded(ctx context.Context, cwd string) (bool, error) {
+	var guarded bool
+	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
+		var err error
+		guarded, err = taskroot.CheckCheckoutGuarded(ctx, tx, cwd, mo.None[string]())
+		return err
+	})
+	return guarded, err
+}
+
 // RegisteredTaskCheckout reads the visible task's own registered checkout, with no observed fallback.
-func (s *Service) RegisteredTaskCheckout(ctx context.Context, id string) (wsuc.TaskCheckout, error) {
+func (s *Service) RegisteredTaskCheckout(ctx context.Context, id string) (checkout.TaskCheckout, error) {
 	const query = `WITH ` + taskroot.VisibleRootsCTE + `
  SELECT coalesce(r.physical_cwd,''),w.id,coalesce(w.project_key,''),coalesce(w.status=?,0) FROM roots r
  LEFT JOIN orchestrators o ON o.id=r.id AND r.standalone=0 LEFT JOIN worktrees w ON w.id=o.worktree_id WHERE r.id=?`
-	var result wsuc.TaskCheckout
+	var result checkout.TaskCheckout
 	err := s.db.Reader.QueryRowContext(ctx, query, workspace.WorktreeStatusRemoved, id).
 		Scan(&result.PhysicalCWD, &result.WorktreeID, &result.ProjectKey, &result.Removed)
 	return result, replaceNoRows(err, chat.ErrUnknown)

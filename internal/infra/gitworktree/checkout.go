@@ -138,7 +138,7 @@ func (s *Service) InspectCheckout(
 // protectedCheckoutError classifies policy refusals for workspace callers while preserving their cause.
 func protectedCheckoutError(err error) error {
 	if hostfile.IsProtected(err) {
-		return errors.Join(wsuc.ErrWorkingDirectoryProtected, err)
+		return errors.Join(workspace.ErrWorkingDirectoryProtected, err)
 	}
 	return err
 }
@@ -192,7 +192,7 @@ func (s *Service) inspectCheckout(
 		}
 		marker := filepath.Join(dir, dotGit)
 		if s.files.IsDenied(marker) {
-			return workspace.CheckoutInfo{}, wsuc.ErrWorkingDirectoryProtected
+			return workspace.CheckoutInfo{}, workspace.ErrWorkingDirectoryProtected
 		}
 		entry, statErr := os.Lstat(marker)
 		if statErr == nil {

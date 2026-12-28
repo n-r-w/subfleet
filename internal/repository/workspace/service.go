@@ -8,6 +8,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
+	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
@@ -20,6 +21,7 @@ type Service struct {
 
 // Service implements workspace registry writes and live branch observation.
 var (
+	_ checkout.Repository               = (*Service)(nil)
 	_ wsuc.Repository                   = (*Service)(nil)
 	_ webmonitor.BranchObservationStore = (*Service)(nil)
 )

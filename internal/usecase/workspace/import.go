@@ -166,7 +166,7 @@ func (s *Service) ImportExternalWorktree(ctx context.Context, key, path string) 
 
 // ForgetExternalWorktree removes the registration only; it deliberately does not resolve or inspect disk paths.
 func (s *Service) ForgetExternalWorktree(ctx context.Context, key, id string) error {
-	affected, err := s.repo.DeleteExternalWorktree(ctx, key, id)
+	affected, _, err := s.repo.DeleteExternalWorktree(ctx, key, id)
 	if err != nil {
 		return err
 	}

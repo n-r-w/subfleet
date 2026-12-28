@@ -104,6 +104,46 @@ func TestBranchDeletionEligibility(t *testing.T) {
 	}
 }
 
+// TestMatchesMain covers canonical main identity and rejects unavailable or foreign checkouts.
+func TestMatchesMain(t *testing.T) {
+	t.Parallel()
+	// Arrange a detached main checkout and variations of its recorded identity.
+	const root, common = "/repo", "/repo/.git"
+	for _, tc := range []struct {
+		name, liveRoot, recordedRoot, recordedCommon string
+		liveCommon                                   mo.Option[string]
+		linked, bare, missing, want                  bool
+	}{
+		{"main", root, root, common, mo.Some(common), false, false, false, true},
+		{"clean paths", root + "/.", root + "/", common, mo.Some(common), false, false, false, true},
+		{"foreign root", root + "-other", root, common, mo.Some(common), false, false, false, false},
+		{"foreign metadata", root, root, common, mo.Some("/other/.git"), false, false, false, false},
+		{"absent live metadata", root, root, common, mo.None[string](), false, false, false, false},
+		{"absent recorded metadata", root, root, "", mo.Some(""), false, false, false, false},
+		{"linked", root, root, common, mo.Some(common), true, false, false, false},
+		{"bare", root, root, common, mo.Some(common), false, true, false, false},
+		{"missing", root, root, common, mo.Some(common), false, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			info := CheckoutInfo{
+				Root:          tc.liveRoot,
+				GitCommonDir:  tc.liveCommon,
+				Branch:        mo.None[string](),
+				HeadOID:       mo.None[string](),
+				IsLinked:      tc.linked,
+				Detached:      true,
+				Bare:          tc.bare,
+				MissingOnDisk: tc.missing,
+			}
+			// Act by matching the live checkout to the recorded project.
+			got := info.MatchesMain(tc.recordedRoot, tc.recordedCommon)
+			// Assert that only the live main identity is admitted.
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
 // TestProjectIsGit derives Git identity solely from presence of shared metadata.
 func TestProjectIsGit(t *testing.T) {
 	t.Parallel()

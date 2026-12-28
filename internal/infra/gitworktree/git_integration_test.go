@@ -146,7 +146,7 @@ func TestResolveMainCheckoutProtectedPaths(t *testing.T) {
 			_, err := s.ResolveMainCheckout(t.Context(), paths.input)
 
 			// Assert policy refusal takes precedence over Git discovery and missing-path errors.
-			require.ErrorIs(t, err, wsuc.ErrWorkingDirectoryProtected)
+			require.ErrorIs(t, err, workspace.ErrWorkingDirectoryProtected)
 			require.True(t, hostfile.IsProtected(err))
 			require.NotErrorIs(t, err, os.ErrNotExist)
 			require.NotErrorIs(t, err, workspace.ErrNotGitProject)
@@ -225,7 +225,7 @@ func TestInspectProtectedCheckout(t *testing.T) {
 			// Act on the allowed checkout root.
 			_, err := s.InspectCheckout(t.Context(), linked)
 			// Assert the policy error is not hidden by discovery fallback.
-			require.ErrorIs(t, err, wsuc.ErrWorkingDirectoryProtected)
+			require.ErrorIs(t, err, workspace.ErrWorkingDirectoryProtected)
 		})
 	}
 }
@@ -268,7 +268,7 @@ func TestInspectCheckoutFallbackPolicy(t *testing.T) {
 			_, err := service.InspectCheckout(t.Context(), linked)
 
 			// Assert the fallback propagates policy refusal to workspace.
-			require.ErrorIs(t, err, wsuc.ErrWorkingDirectoryProtected)
+			require.ErrorIs(t, err, workspace.ErrWorkingDirectoryProtected)
 		})
 	}
 }

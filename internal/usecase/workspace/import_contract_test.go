@@ -95,7 +95,9 @@ func TestForgetAndImportDoNotNotifyOnWriteFailure(t *testing.T) {
 	m.git.EXPECT().InspectCheckout(ctx, path).Return(checkoutFixture(p, path, true, false), nil)
 	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
 	m.repo.EXPECT().InsertExternalWorktree(ctx, p, gomock.Any()).Return(workspace.ErrProjectDeleting)
-	m.repo.EXPECT().DeleteExternalWorktree(ctx, p.Key, "missing").Return(nil, workspace.ErrWorktreeNotFound)
+	m.repo.EXPECT().
+		DeleteExternalWorktree(ctx, p.Key, "missing").
+		Return(nil, mo.None[string](), workspace.ErrWorktreeNotFound)
 
 	// Act and assert the committed-mutation notification is not emitted after either rejection.
 	_, err := m.svc.ImportExternalWorktree(ctx, p.Key, path)

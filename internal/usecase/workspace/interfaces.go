@@ -44,7 +44,12 @@ type Repository interface {
 	SetWorktreeCleanupDiagnostic(context.Context, string, string) error
 	DeleteCreatingWorktree(context.Context, string) error
 	InsertExternalWorktree(context.Context, workspace.Project, workspace.Worktree) error
-	DeleteExternalWorktree(context.Context, string, string) ([]string, error)
+	// DeleteExternalWorktree forgets the row and reports affected tasks and any orphaned path.
+	DeleteExternalWorktree(
+		context.Context,
+		string,
+		string,
+	) (affected []string, orphanedPath mo.Option[string], err error)
 	ListProjectChats(context.Context, string) ([]ProjectChat, error)
 	AdmitWorktreeRemoval(context.Context, string, string) (RemovalAdmission, error)
 	ReleaseWorktreeRemovalGuard(context.Context, string) error
@@ -52,14 +57,10 @@ type Repository interface {
 	VerifyCheckoutIdle(context.Context, string, string) error
 	FinalizeWorktreeRemoval(context.Context, string, string) ([]string, error)
 	TaskCheckout(context.Context, string) (TaskCheckout, error)
-	RegisteredTaskCheckout(context.Context, string) (TaskCheckout, error)
 }
 
 // ErrProjectCleanup identifies a failed attempt to remove an unfinished project directory.
 var ErrProjectCleanup = errors.New("failed to remove partial project")
-
-// ErrWorkingDirectoryProtected means the host path policy rejected a directory.
-var ErrWorkingDirectoryProtected = errors.New("protected working directory")
 
 // DirResolver prepares and observes host directories under the host path policy.
 type DirResolver interface {

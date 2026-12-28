@@ -288,8 +288,7 @@ func (s *Service) inspectProjectMain(ctx context.Context, p workspace.Project) (
 	if err != nil {
 		return workspace.CheckoutInfo{}, err
 	}
-	if observed.MissingOnDisk || observed.Root != p.RootPath || observed.IsLinked || observed.Bare ||
-		observed.GitCommonDir != p.GitCommonDir || p.GitCommonDir.IsNone() {
+	if !observed.MatchesMain(p.RootPath, p.GitCommonDir.OrEmpty()) {
 		return workspace.CheckoutInfo{}, fmt.Errorf(
 			"%w: registered main checkout %q no longer identifies the project",
 			workspace.ErrProjectNotFound,

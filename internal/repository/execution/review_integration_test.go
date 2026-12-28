@@ -24,8 +24,8 @@ import (
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	workspacerepo "github.com/n-r-w/subfleet/internal/repository/workspace"
+	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
-	workspaceuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // TestReviewScope reads a nested checkout independently and rechecks authorization after each selection.
@@ -71,27 +71,17 @@ func TestReviewScope(t *testing.T) {
 	require.NoError(t, err)
 	denied := false
 	files := hostfile.New(func(path string) bool { return denied && strings.HasSuffix(path, "/file") })
-	checkout := gitworktree.New(files, 0)
+	gitInspector := gitworktree.New(files, 0)
 	dirs := projectdir.New(files)
-	tasks := workspaceuc.New(
-		workspaceuc.Options{},
-		workspacerepo.New(state, nil),
-		checkout,
-		dirs,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-	)
+	checkouts := checkout.New(workspacerepo.New(state, nil), dirs, gitInspector)
 	queries := inspection.New(state.Reader)
 	svc := workbench.NewReviewer(
 		queries,
 		projectdir.NewReview(files, ""),
-		checkout,
-		tasks,
-		gitopsinfra.New(files, checkout),
-		tasks,
+		gitInspector,
+		checkouts,
+		gitopsinfra.New(files, gitInspector),
+		checkouts,
 	)
 	task := web.ReviewTarget{
 		TaskID:    "orch-1",

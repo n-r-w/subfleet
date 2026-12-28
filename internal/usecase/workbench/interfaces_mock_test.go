@@ -616,3 +616,18 @@ func (mr *MockWorkspaceCheckoutsMockRecorder) ResolveCheckoutBinding(ctx, checko
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveCheckoutBinding", reflect.TypeOf((*MockWorkspaceCheckouts)(nil).ResolveCheckoutBinding), ctx, checkout)
 }
+
+// ResolveProjectCheckout mocks base method.
+func (m *MockWorkspaceCheckouts) ResolveProjectCheckout(ctx context.Context, projectKey string, worktreeID mo.Option[string]) (ProjectCheckout, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveProjectCheckout", ctx, projectKey, worktreeID)
+	ret0, _ := ret[0].(ProjectCheckout)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveProjectCheckout indicates an expected call of ResolveProjectCheckout.
+func (mr *MockWorkspaceCheckoutsMockRecorder) ResolveProjectCheckout(ctx, projectKey, worktreeID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectCheckout", reflect.TypeOf((*MockWorkspaceCheckouts)(nil).ResolveProjectCheckout), ctx, projectKey, worktreeID)
+}

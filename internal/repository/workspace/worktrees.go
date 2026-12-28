@@ -9,6 +9,8 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
 )
@@ -166,8 +168,9 @@ func (s *Service) DeleteCreatingWorktree(ctx context.Context, id string) error {
 }
 
 // DeleteExternalWorktree forgets a checkout, preserving its chats and all disk state.
-func (s *Service) DeleteExternalWorktree(ctx context.Context, key, id string) ([]string, error) {
+func (s *Service) DeleteExternalWorktree(ctx context.Context, key, id string) ([]string, mo.Option[string], error) {
 	var affected []string
+	var orphanedPath mo.Option[string]
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		tree, err := getWorktree(ctx, tx, id)
 		if err != nil {
@@ -186,13 +189,19 @@ func (s *Service) DeleteExternalWorktree(ctx context.Context, key, id string) ([
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM worktrees WHERE id=?`, id)
+		if _, err = tx.ExecContext(ctx, `DELETE FROM worktrees WHERE id=?`, id); err != nil {
+			return err
+		}
+		orphaned, err := workspacetx.FilterOrphanedDirectoriesTx(ctx, tx, []string{tree.Path})
+		if len(orphaned) != 0 {
+			orphanedPath = mo.Some(tree.Path)
+		}
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("forget external checkout %q: %w", id, err)
+		return nil, mo.None[string](), fmt.Errorf("forget external checkout %q: %w", id, err)
 	}
-	return affected, nil
+	return affected, orphanedPath, nil
 }
 
 // UpdateLastKnownBranch persists an observation only while the registry row is still ready.

@@ -1,0 +1,450 @@
+//go:build !integration
+
+package checkout
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"testing"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
+)
+
+// TestResolveTaskDirectory checks policy before durable and live worktree checks.
+func TestResolveTaskDirectory(t *testing.T) {
+	t.Parallel()
+	// Arrange unavailable roots including a denied path bound to a removed worktree.
+	m := mockCheckout(t)
+	ctx := t.Context()
+	checkout := TaskCheckout{
+		PhysicalCWD: "/registered/sub",
+		WorktreeID:  mo.Some("worktree"),
+		ProjectKey:  "project",
+		Removed:     true,
+	}
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "protected").Return(checkout, nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory(checkout.PhysicalCWD).Return("", workspace.ErrWorkingDirectoryProtected)
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "removed").Return(checkout, nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory(checkout.PhysicalCWD).Return(checkout.PhysicalCWD, nil)
+	checkout.Removed = false
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "stale").Return(checkout, nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory(checkout.PhysicalCWD).Return("/registered/elsewhere", nil)
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "observed-only").Return(TaskCheckout{}, nil)
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "invisible").Return(TaskCheckout{}, chat.ErrUnknown).Times(2)
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "observed-only").Return(TaskCheckout{}, nil)
+
+	// Act on each unavailable registered origin.
+	_, protected := m.svc.ResolveTaskDirectory(ctx, "protected")
+	_, removed := m.svc.ResolveTaskDirectory(ctx, "removed")
+	_, stale := m.svc.ResolveTaskDirectory(ctx, "stale")
+	_, absent := m.svc.ResolveTaskDirectory(ctx, "observed-only")
+	_, unknown := m.svc.ResolveTaskDirectory(ctx, "invisible")
+	// Assert the distinct outcomes without querying Git for an unfit checkout.
+	require.ErrorIs(t, protected, web.ErrBrowserProtectedPath)
+	require.ErrorIs(t, removed, web.ErrBrowserMissingDirectory)
+	require.ErrorIs(t, stale, web.ErrBrowserStaleCheckout)
+	require.ErrorIs(t, absent, web.ErrBrowserNoWorkingDirectory)
+	require.ErrorIs(t, unknown, web.ErrUnknownTask)
+
+	// Act on existence independently of the registered origin.
+	visible, err := m.svc.TaskExists(ctx, "observed-only")
+	// Assert a visible task is eligible for host browsing even with no directory.
+	require.NoError(t, err)
+	require.True(t, visible)
+	visible, err = m.svc.TaskExists(ctx, "invisible")
+	require.NoError(t, err)
+	require.False(t, visible)
+}
+
+// TestResolveTaskDirectoryPreservesBoundSubdirectory verifies the original path inside a live linked worktree.
+func TestResolveTaskDirectoryPreservesBoundSubdirectory(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"file browser", "matching member", "stale member"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a task registered below a linked worktree's root.
+			ctx := t.Context()
+			m := mockCheckout(t)
+			project := projectFixture()
+			worktree := treeFixture(project)
+			subdir := worktree.Path + "/docs"
+			checkout := TaskCheckout{
+				PhysicalCWD: subdir,
+				WorktreeID:  mo.Some(worktree.ID),
+				ProjectKey:  project.Key,
+				Removed:     false,
+			}
+			gomock.InOrder(
+				m.repo.EXPECT().RegisteredTaskCheckout(ctx, "task").Return(checkout, nil),
+				m.dirs.EXPECT().ResolveWorkingDirectory(subdir).Return(subdir, nil),
+				m.repo.EXPECT().GetWorktree(ctx, worktree.ID).Return(worktree, nil),
+				m.repo.EXPECT().GetProject(ctx, project.Key).Return(project, nil),
+				m.git.EXPECT().InspectCheckout(ctx, subdir).Return(workspace.CheckoutInfo{
+					Root:          worktree.Path,
+					GitCommonDir:  project.GitCommonDir,
+					Branch:        worktree.LastKnownBranch,
+					HeadOID:       mo.None[string](),
+					IsLinked:      true,
+					Detached:      false,
+					Bare:          false,
+					MissingOnDisk: false,
+				}, nil),
+			)
+
+			// Act by verifying the root for the file browser or a shared-root member.
+			verify := m.svc.ResolveTaskDirectory
+			if kind != "file browser" {
+				verify = func(ctx context.Context, id string) (string, error) {
+					common := project.GitCommonDir
+					if kind == "stale member" {
+						common = mo.Some("/other/.git")
+					}
+					return m.svc.VerifyTaskTerminalDirectory(ctx, id, common)
+				}
+			}
+			root, err := verify(ctx, "task")
+
+			// Assert one observation checks both policies and preserves the subdirectory.
+			if kind == "stale member" {
+				require.ErrorIs(t, err, web.ErrBrowserStaleCheckout)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, subdir, root)
+		})
+	}
+}
+
+// TestVerifySessionDirectory preserves protection, canonical-path, and Git verification for selected members.
+func TestVerifySessionDirectory(t *testing.T) {
+	t.Parallel()
+	// Arrange recorded member origins with and without Git identity.
+	m := mockCheckout(t)
+	ctx := t.Context()
+	common := mo.Some("/registered/.git")
+	gitFailure := errors.New("checkout information unavailable")
+	m.dirs.EXPECT().ResolveWorkingDirectory("/protected").Return("", workspace.ErrWorkingDirectoryProtected)
+	m.dirs.EXPECT().ResolveWorkingDirectory("/redirected").Return("/replacement", nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory("/plain").Return("/plain", nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory("/git-error").Return("/git-error", nil)
+	m.git.EXPECT().InspectCheckout(ctx, "/git-error").Return(workspace.CheckoutInfo{}, gitFailure)
+
+	// Act by checking the differently recorded paths.
+	_, protected := m.svc.VerifySessionDirectory(ctx, "/protected", common)
+	_, replaced := m.svc.VerifySessionDirectory(ctx, "/redirected", common)
+	_, unavailable := m.svc.VerifySessionDirectory(ctx, "/git-error", common)
+	_, empty := m.svc.VerifySessionDirectory(ctx, "", common)
+	plain, err := m.svc.VerifySessionDirectory(ctx, "/plain", mo.None[string]())
+
+	// Assert only a verified canonical directory without a required Git identity can launch.
+	require.ErrorIs(t, protected, web.ErrBrowserProtectedPath)
+	require.ErrorIs(t, replaced, web.ErrBrowserStaleCheckout)
+	require.ErrorIs(t, unavailable, gitFailure)
+	require.ErrorIs(t, empty, web.ErrBrowserNoWorkingDirectory)
+	require.NoError(t, err)
+	require.Equal(t, "/plain", plain)
+}
+
+// TestResolveCheckoutBinding matches the live root, ignoring removed registrations at the same path.
+func TestResolveCheckoutBinding(t *testing.T) {
+	t.Parallel()
+	// Arrange ready and removed rows for the same checkout path with different bases.
+	ctx := t.Context()
+	m := mockCheckout(t)
+	project := projectFixture()
+	project.Key = projectid.Key(project.GitCommonDir.OrEmpty(), project.RootPath)
+	ready := treeFixture(project)
+	ready.BaseRef = mo.Some("origin/main")
+	removed := ready
+	removed.ID, removed.Status, removed.BaseRef = "wt_removed", workspace.WorktreeStatusRemoved, mo.Some("other")
+	m.repo.EXPECT().GetProject(ctx, project.Key).Return(project, nil)
+	m.repo.EXPECT().ListProjectWorktrees(ctx, project.Key).Return([]workspace.Worktree{ready, removed}, nil)
+
+	// Act on the canonical linked checkout, without giving a historical worktree ID.
+	key, base, err := m.svc.ResolveCheckoutBinding(ctx, checkoutFixture(project, ready.Path, true, false))
+
+	// Assert the returned base belongs to the live checkout identity.
+	require.NoError(t, err)
+	require.Equal(t, mo.Some(project.Key), key)
+	require.Equal(t, ready.BaseRef, base)
+}
+
+// TestProjectExistsAndLaunchGuard checks strict registration independently of a launch exclusion.
+func TestProjectExistsAndLaunchGuard(t *testing.T) {
+	t.Parallel()
+	// Arrange a known project, an unknown project, and registry errors.
+	ctx, m := t.Context(), mockCheckout(t)
+	p := projectFixture()
+	failure := errors.New("registry unavailable")
+	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
+	m.repo.EXPECT().GetProject(ctx, "unregistered").Return(workspace.Project{}, workspace.ErrProjectNotFound)
+	m.repo.EXPECT().GetProject(ctx, "unavailable").Return(workspace.Project{}, failure)
+	m.repo.EXPECT().CheckoutGuarded(ctx, p.RootPath).Return(true, nil)
+	m.repo.EXPECT().CheckoutGuarded(ctx, "/unavailable").Return(false, failure)
+
+	// Act on existence and the independently requested launch check.
+	known, knownErr := m.svc.ProjectExists(ctx, p.Key)
+	unknown, unknownErr := m.svc.ProjectExists(ctx, "unregistered")
+	unavailable, unavailableErr := m.svc.ProjectExists(ctx, "unavailable")
+	guarded, guardErr := m.svc.CheckLaunchGuarded(ctx, p.RootPath)
+	_, failingGuardErr := m.svc.CheckLaunchGuarded(ctx, "/unavailable")
+
+	// Assert no disk probe or fallback is needed and registry errors are preserved.
+	require.NoError(t, knownErr)
+	require.True(t, known)
+	require.NoError(t, unknownErr)
+	require.False(t, unknown)
+	require.ErrorIs(t, unavailableErr, failure)
+	require.False(t, unavailable)
+	require.NoError(t, guardErr)
+	require.True(t, guarded)
+	require.ErrorIs(t, failingGuardErr, failure)
+}
+
+// TestProjectCheckoutScope admits only recorded ready checkouts without probing disk.
+func TestProjectCheckoutScope(t *testing.T) {
+	t.Parallel()
+	// Arrange a project, its ready worktree, and other registrations.
+	ctx, m := t.Context(), mockCheckout(t)
+	p := projectFixture()
+	w := treeFixture(p)
+	foreign, creating, removed := w, w, w
+	foreign.ID, foreign.ProjectKey = "foreign", "other-project"
+	creating.ID, creating.Status = "creating", workspace.WorktreeStatusCreating
+	removed.ID, removed.Status = "removed", workspace.WorktreeStatusRemoved
+	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(6)
+	for _, tree := range []workspace.Worktree{w, foreign, creating, removed} {
+		m.repo.EXPECT().GetWorktree(ctx, tree.ID).Return(tree, nil)
+	}
+	m.repo.EXPECT().GetWorktree(ctx, "missing").Return(workspace.Worktree{}, workspace.ErrWorktreeNotFound)
+	m.repo.EXPECT().GetProject(ctx, "unknown").Return(workspace.Project{}, workspace.ErrProjectNotFound)
+
+	// Act on the known main path, an available binding, and inadmissible selectors.
+	main, mainErr := m.svc.ProjectCheckoutScope(ctx, p.Key, mo.None[string]())
+	linked, linkedErr := m.svc.ProjectCheckoutScope(ctx, p.Key, mo.Some(w.ID))
+	// Assert the recorded paths are returned even when no directory can be probed.
+	require.NoError(t, mainErr)
+	require.Equal(t, p.RootPath, main)
+	require.NoError(t, linkedErr)
+	require.Equal(t, w.Path, linked)
+	for _, id := range []string{foreign.ID, creating.ID, removed.ID, "missing"} {
+		// Act and assert foreign, non-ready, and unknown worktrees are indistinguishable as targets.
+		_, err := m.svc.ProjectCheckoutScope(ctx, p.Key, mo.Some(id))
+		require.ErrorIs(t, err, workspace.ErrWorktreeNotFound)
+	}
+	// Act and assert an unknown project is rejected before resolving the worktree ID.
+	_, err := m.svc.ProjectCheckoutScope(ctx, "unknown", mo.Some(w.ID))
+	require.ErrorIs(t, err, workspace.ErrProjectNotFound)
+}
+
+// TestResolveProjectCheckout verifies bindings for a plain folder, Git main, and linked worktrees.
+func TestResolveProjectCheckout(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"plain", "main", "managed", "external"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a canonical checkout with the registry metadata appropriate to its kind.
+			ctx, m := t.Context(), mockCheckout(t)
+			p := projectFixture()
+			w := treeFixture(p)
+			path, id, base := p.RootPath, mo.None[string](), mo.None[string]()
+			switch kind {
+			case "plain":
+				p.GitCommonDir = mo.None[string]()
+			case "managed", "external":
+				if kind == "external" {
+					w.Ownership, w.BaseRef = workspace.OwnershipExternal, mo.None[string]()
+				}
+				path, id, base = w.Path, mo.Some(w.ID), w.BaseRef
+				m.repo.EXPECT().GetWorktree(ctx, w.ID).Return(w, nil).Times(3)
+			}
+			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(3)
+			m.dirs.EXPECT().ResolveWorkingDirectory(path).Return(path, nil).Times(3)
+			if p.IsGit() {
+				m.git.EXPECT().
+					InspectCheckout(ctx, path).
+					Return(checkoutFixture(p, path, id.IsSome(), false), nil).
+					Times(3)
+			}
+
+			// Act through the Workbench, file browser, and terminal verification ports.
+			binding, err := m.svc.ResolveProjectCheckout(ctx, p.Key, id)
+			files, fileErr := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
+			terminal, terminalErr := m.svc.VerifyProjectCheckoutDirectory(ctx, p.Key, id)
+
+			// Assert no surface substitutes a different directory or invents Git metadata.
+			require.NoError(t, err)
+			require.Equal(t, workbench.ProjectCheckout{
+				ProjectKey:   p.Key,
+				WorktreeID:   id,
+				PhysicalCWD:  path,
+				GitCommonDir: p.GitCommonDir,
+				BaseRef:      base,
+			}, binding)
+			require.NoError(t, fileErr)
+			require.Equal(t, path, files)
+			require.NoError(t, terminalErr)
+			require.Equal(t, path, terminal)
+		})
+	}
+}
+
+// TestProjectCheckoutDirectoryFailures verifies path policy before probing Git identity.
+func TestProjectCheckoutDirectoryFailures(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"plain", "main", "linked"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			// Arrange missing, denied, and redirected paths for the same registered selection.
+			ctx, m := t.Context(), mockCheckout(t)
+			p := projectFixture()
+			path, id := p.RootPath, mo.None[string]()
+			if kind == "plain" {
+				p.GitCommonDir = mo.None[string]()
+			} else if kind == "linked" {
+				w := treeFixture(p)
+				path, id = w.Path, mo.Some(w.ID)
+				m.repo.EXPECT().GetWorktree(ctx, w.ID).Return(w, nil).Times(3)
+			}
+			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(3)
+			gomock.InOrder(
+				m.dirs.EXPECT().ResolveWorkingDirectory(path).Return("", fs.ErrNotExist),
+				m.dirs.EXPECT().ResolveWorkingDirectory(path).Return("", workspace.ErrWorkingDirectoryProtected),
+				m.dirs.EXPECT().ResolveWorkingDirectory(path).Return("/replacement", nil),
+			)
+			// Act on each path failure.
+			_, missing := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
+			_, denied := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
+			_, stale := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
+			// Assert the error retains its category and any underlying cause.
+			require.ErrorIs(t, missing, web.ErrBrowserMissingDirectory)
+			require.ErrorIs(t, missing, fs.ErrNotExist)
+			require.ErrorIs(t, denied, web.ErrBrowserProtectedPath)
+			require.ErrorIs(t, denied, workspace.ErrWorkingDirectoryProtected)
+			require.ErrorIs(t, stale, web.ErrBrowserStaleCheckout)
+		})
+	}
+}
+
+// TestProjectCheckoutGitFailures rejects stale or missing live identities despite a valid directory.
+func TestProjectCheckoutGitFailures(t *testing.T) {
+	t.Parallel()
+	for _, linked := range []bool{false, true} {
+		name := "main"
+		if linked {
+			name = "linked"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a canonical directory with a foreign repository or a vanished checkout.
+			ctx, m := t.Context(), mockCheckout(t)
+			p := projectFixture()
+			path, id := p.RootPath, mo.None[string]()
+			if linked {
+				w := treeFixture(p)
+				path, id = w.Path, mo.Some(w.ID)
+				m.repo.EXPECT().GetWorktree(ctx, w.ID).Return(w, nil).Times(3)
+			}
+			foreign := checkoutFixture(p, path, linked, false)
+			foreign.GitCommonDir = mo.Some("/foreign/.git")
+			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(3)
+			m.dirs.EXPECT().ResolveWorkingDirectory(path).Return(path, nil).Times(3)
+			gomock.InOrder(
+				m.git.EXPECT().InspectCheckout(ctx, path).Return(foreign, nil),
+				m.git.EXPECT().InspectCheckout(ctx, path).Return(workspace.UnavailableCheckout(), nil),
+				m.git.EXPECT().
+					InspectCheckout(ctx, path).
+					Return(workspace.CheckoutInfo{}, workspace.ErrWorkingDirectoryProtected),
+			)
+
+			// Act on each unavailable or invalid checkout observation.
+			_, stale := m.svc.VerifyProjectCheckoutDirectory(ctx, p.Key, id)
+			_, missing := m.svc.VerifyProjectCheckoutDirectory(ctx, p.Key, id)
+			_, denied := m.svc.VerifyProjectCheckoutDirectory(ctx, p.Key, id)
+
+			// Assert repointing and disappearance are classified independently of protection.
+			require.ErrorIs(t, stale, web.ErrBrowserStaleCheckout)
+			require.ErrorIs(t, missing, web.ErrBrowserMissingDirectory)
+			require.ErrorIs(t, denied, web.ErrBrowserProtectedPath)
+		})
+	}
+}
+
+// checkoutMocks provides the read-only checkout service and its mock ports.
+type checkoutMocks struct {
+	svc  *Service
+	repo *MockRepository
+	dirs *MockDirResolver
+	git  *MockGitInspector
+}
+
+// mockCheckout constructs isolated checkout ports and a real verifier.
+func mockCheckout(t *testing.T) checkoutMocks {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	repo, dirs, git := NewMockRepository(ctrl), NewMockDirResolver(ctrl), NewMockGitInspector(ctrl)
+	return checkoutMocks{
+		svc:  New(repo, dirs, git),
+		repo: repo,
+		dirs: dirs,
+		git:  git,
+	}
+}
+
+// checkoutFixture supplies an observation for a canonical checkout path.
+func checkoutFixture(p workspace.Project, path string, linked, absent bool) workspace.CheckoutInfo {
+	return workspace.CheckoutInfo{
+		Root:          path,
+		GitCommonDir:  p.GitCommonDir,
+		Branch:        mo.Some("topic"),
+		HeadOID:       mo.None[string](),
+		IsLinked:      linked,
+		Detached:      false,
+		Bare:          false,
+		MissingOnDisk: absent,
+	}
+}
+
+// projectFixture describes the canonical identity returned by Git inspection.
+func projectFixture() workspace.Project {
+	return workspace.Project{
+		MemoryExcluded: false,
+		Key:            projectid.Key("/repo/.git", "/repo"),
+		Name:           "repo",
+		RootPath:       "/repo",
+		GitCommonDir:   mo.Some("/repo/.git"),
+		Explicit:       false,
+		DisplayName:    mo.None[string](),
+		SetupScript:    mo.None[string](),
+		CreatedAtMs:    90,
+		UpdatedAtMs:    90,
+	}
+}
+
+// treeFixture supplies a persisted worktree with a stable project and original path.
+func treeFixture(p workspace.Project) workspace.Worktree {
+	return workspace.Worktree{
+		ID:                "wt_test",
+		ProjectKey:        p.Key,
+		Path:              "/storage/checkout",
+		Ownership:         workspace.OwnershipManaged,
+		BaseRef:           mo.Some("refs/heads/main"),
+		LastKnownBranch:   mo.Some("topic"),
+		Status:            workspace.WorktreeStatusReady,
+		CreatedBranch:     mo.None[string](),
+		CreatedBranchOID:  mo.None[string](),
+		CleanupDiagnostic: mo.None[string](),
+		CreatedAtMs:       1,
+		UpdatedAtMs:       1,
+		RemovedAtMs:       mo.None[int64](),
+	}
+}

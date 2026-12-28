@@ -56,6 +56,20 @@ type Worktree struct {
 	RemovedAtMs mo.Option[int64]
 }
 
+// CheckReadyForProject requires the worktree to belong to the project and be ready for use.
+func (w Worktree) CheckReadyForProject(projectKey string) error {
+	switch {
+	case w.ProjectKey != projectKey:
+		return ErrWorktreeNotFound
+	case w.Status == WorktreeStatusRemoved:
+		return ErrWorktreeRemoved
+	case w.Status != WorktreeStatusReady:
+		return ErrWorktreeBusy
+	default:
+		return nil
+	}
+}
+
 // ProvisionPhase identifies a step or outcome of asynchronous provisioning.
 type ProvisionPhase string
 

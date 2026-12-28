@@ -10,7 +10,12 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/infra/projectdir"
+	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	ws "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
@@ -54,9 +59,9 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 	_, err = svc.FetchProjectRefs(t.Context(), p.Key, mo.None[string]())
 	require.ErrorIs(t, err, workspace.ErrProjectNotFound)
 
-	// Act on both keyed read surfaces.
+	// Act on the keyed refs and inventory reads.
 	refs, refsErr := svc.ProjectRefs(t.Context(), p.Key)
-	views, viewsErr := svc.ListProjectWorktrees(t.Context(), p.Key, false)
+	views, viewsErr := svc.ListProjectWorktrees(t.Context(), p.Key, true)
 
 	// Assert neither read represents the replacement repository as the registered main checkout.
 	require.ErrorIs(t, refsErr, workspace.ErrProjectNotFound)
@@ -64,6 +69,18 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 	require.NoError(t, viewsErr)
 	require.True(t, views.Main.Checkout.MissingOnDisk)
 	require.True(t, views.Main.Checkout.Branch.IsNone())
+	require.True(t, views.Main.GitStatus.IsNone())
+
+	// Arrange the checkout verifier against the same registry and real host paths.
+	files := hostfile.New()
+	checkouts := checkout.New(repo, projectdir.New(files), gitworktree.New(files, 0))
+	// Act on both recorded discovery and live verification for the replaced path.
+	scope, scopeErr := checkouts.ProjectCheckoutScope(t.Context(), p.Key, mo.None[string]())
+	_, verificationErr := checkouts.VerifyProjectCheckoutDirectory(t.Context(), p.Key, mo.None[string]())
+	// Assert the terminal scope remains reachable but a new shell cannot launch through the symlink.
+	require.NoError(t, scopeErr)
+	require.Equal(t, root, scope)
+	require.ErrorIs(t, verificationErr, web.ErrBrowserStaleCheckout)
 }
 
 // TestRegisteredSeparateGitDirLaunch retains the verified main checkout when launching from a linked worktree.

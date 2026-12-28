@@ -19,32 +19,62 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
-// MockTaskWorkspaces is a mock of TaskWorkspaces interface.
-type MockTaskWorkspaces struct {
+// MockWorkspaces is a mock of Workspaces interface.
+type MockWorkspaces struct {
 	ctrl     *gomock.Controller
-	recorder *MockTaskWorkspacesMockRecorder
+	recorder *MockWorkspacesMockRecorder
 	isgomock struct{}
 }
 
-// MockTaskWorkspacesMockRecorder is the mock recorder for MockTaskWorkspaces.
-type MockTaskWorkspacesMockRecorder struct {
-	mock *MockTaskWorkspaces
+// MockWorkspacesMockRecorder is the mock recorder for MockWorkspaces.
+type MockWorkspacesMockRecorder struct {
+	mock *MockWorkspaces
 }
 
-// NewMockTaskWorkspaces creates a new mock instance.
-func NewMockTaskWorkspaces(ctrl *gomock.Controller) *MockTaskWorkspaces {
-	mock := &MockTaskWorkspaces{ctrl: ctrl}
-	mock.recorder = &MockTaskWorkspacesMockRecorder{mock}
+// NewMockWorkspaces creates a new mock instance.
+func NewMockWorkspaces(ctrl *gomock.Controller) *MockWorkspaces {
+	mock := &MockWorkspaces{ctrl: ctrl}
+	mock.recorder = &MockWorkspacesMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockTaskWorkspaces) EXPECT() *MockTaskWorkspacesMockRecorder {
+func (m *MockWorkspaces) EXPECT() *MockWorkspacesMockRecorder {
 	return m.recorder
 }
 
+// ProjectExists mocks base method.
+func (m *MockWorkspaces) ProjectExists(ctx context.Context, projectKey string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ProjectExists", ctx, projectKey)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ProjectExists indicates an expected call of ProjectExists.
+func (mr *MockWorkspacesMockRecorder) ProjectExists(ctx, projectKey any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProjectExists", reflect.TypeOf((*MockWorkspaces)(nil).ProjectExists), ctx, projectKey)
+}
+
+// ResolveProjectCheckoutDirectory mocks base method.
+func (m *MockWorkspaces) ResolveProjectCheckoutDirectory(ctx context.Context, projectKey string, worktreeID mo.Option[string]) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveProjectCheckoutDirectory", ctx, projectKey, worktreeID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveProjectCheckoutDirectory indicates an expected call of ResolveProjectCheckoutDirectory.
+func (mr *MockWorkspacesMockRecorder) ResolveProjectCheckoutDirectory(ctx, projectKey, worktreeID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectCheckoutDirectory", reflect.TypeOf((*MockWorkspaces)(nil).ResolveProjectCheckoutDirectory), ctx, projectKey, worktreeID)
+}
+
 // ResolveTaskDirectory mocks base method.
-func (m *MockTaskWorkspaces) ResolveTaskDirectory(ctx context.Context, taskID string) (string, error) {
+func (m *MockWorkspaces) ResolveTaskDirectory(ctx context.Context, taskID string) (string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ResolveTaskDirectory", ctx, taskID)
 	ret0, _ := ret[0].(string)
@@ -53,13 +83,13 @@ func (m *MockTaskWorkspaces) ResolveTaskDirectory(ctx context.Context, taskID st
 }
 
 // ResolveTaskDirectory indicates an expected call of ResolveTaskDirectory.
-func (mr *MockTaskWorkspacesMockRecorder) ResolveTaskDirectory(ctx, taskID any) *gomock.Call {
+func (mr *MockWorkspacesMockRecorder) ResolveTaskDirectory(ctx, taskID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveTaskDirectory", reflect.TypeOf((*MockTaskWorkspaces)(nil).ResolveTaskDirectory), ctx, taskID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveTaskDirectory", reflect.TypeOf((*MockWorkspaces)(nil).ResolveTaskDirectory), ctx, taskID)
 }
 
 // TaskExists mocks base method.
-func (m *MockTaskWorkspaces) TaskExists(ctx context.Context, taskID string) (bool, error) {
+func (m *MockWorkspaces) TaskExists(ctx context.Context, taskID string) (bool, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "TaskExists", ctx, taskID)
 	ret0, _ := ret[0].(bool)
@@ -68,9 +98,9 @@ func (m *MockTaskWorkspaces) TaskExists(ctx context.Context, taskID string) (boo
 }
 
 // TaskExists indicates an expected call of TaskExists.
-func (mr *MockTaskWorkspacesMockRecorder) TaskExists(ctx, taskID any) *gomock.Call {
+func (mr *MockWorkspacesMockRecorder) TaskExists(ctx, taskID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TaskExists", reflect.TypeOf((*MockTaskWorkspaces)(nil).TaskExists), ctx, taskID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TaskExists", reflect.TypeOf((*MockWorkspaces)(nil).TaskExists), ctx, taskID)
 }
 
 // MockBrowserFS is a mock of BrowserFS interface.

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"path/filepath"
 	"time"
 
 	"github.com/samber/mo"
@@ -113,6 +114,12 @@ func UnavailableCheckout() CheckoutInfo {
 		Bare:          false,
 		MissingOnDisk: true,
 	}
+}
+
+// MatchesMain verifies the live path and repository of a registered main checkout.
+func (c CheckoutInfo) MatchesMain(rootPath, common string) bool {
+	return !c.MissingOnDisk && !c.IsLinked && !c.Bare && c.Root != "" && rootPath != "" && common != "" &&
+		filepath.Clean(c.Root) == filepath.Clean(rootPath) && c.GitCommonDir == mo.Some(common)
 }
 
 // MatchesLinked verifies the live path and repository of a registered linked checkout.

@@ -11,7 +11,7 @@ import (
 
 // Service coordinates browser operations around a verified task origin.
 type Service struct {
-	tasks TaskWorkspaces
+	tasks Workspaces
 	files BrowserFS
 }
 
@@ -21,7 +21,7 @@ var (
 )
 
 // New supplies the registered task and filesystem ports.
-func New(tasks TaskWorkspaces, files BrowserFS) *Service {
+func New(tasks Workspaces, files BrowserFS) *Service {
 	return &Service{
 		tasks: tasks,
 		files: files,

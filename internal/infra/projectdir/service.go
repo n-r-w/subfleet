@@ -17,12 +17,14 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
-	"github.com/n-r-w/subfleet/internal/usecase/workspace"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 const (
@@ -40,9 +42,11 @@ var outsideRepository = regexp.MustCompile(
 // Service provides physical working-directory paths and Git repository identities.
 type Service struct{ files *hostfile.Service }
 
+// Service implements host directory resolution for both launch and checkout verification.
 var (
 	_ workbench.Directories           = (*Service)(nil)
-	_ workspace.DirResolver           = (*Service)(nil)
+	_ checkout.DirResolver            = (*Service)(nil)
+	_ wsuc.DirResolver                = (*Service)(nil)
 	_ workflow.ProjectDirResolver     = (*Service)(nil)
 	_ orchestrator.ProjectDirResolver = (*Service)(nil)
 	_ executionuc.ProjectDirResolver  = (*Service)(nil)

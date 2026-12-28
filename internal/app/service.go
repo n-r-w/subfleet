@@ -49,6 +49,7 @@ import (
 	workspacerepo "github.com/n-r-w/subfleet/internal/repository/workspace"
 	workstagerepo "github.com/n-r-w/subfleet/internal/repository/workstage"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
@@ -228,7 +229,8 @@ func New(
 	}
 	homeDir := projectdir.HomePath().OrEmpty()
 	browser := projectdir.NewBrowser(hostFiles, homeDir)
-	fileBrowser := filebrowser.New(workspaces, browser)
+	checkouts := checkout.New(workspaceStore, dirs, git)
+	fileBrowser := filebrowser.New(checkouts, browser)
 	webFiles := webfile.New(hostFiles, time.Now, homeDir, fileBrowser)
 	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
@@ -248,9 +250,9 @@ func New(
 		queries,
 		projectdir.NewReview(hostFiles, homeDir),
 		git,
-		workspaces,
+		checkouts,
 		gitOpsAdapter,
-		workspaces,
+		checkouts,
 	)
 	gitOps := gitopsuc.New(reviewer, gitOpsAdapter, hostreview.New(), writers, settings, agents, observations)
 	registrations := registration.New(db)
@@ -286,7 +288,7 @@ func New(
 		return nil, errors.Join(fmt.Errorf("restore pending stops: %w", restoreErr), closeStartup())
 	}
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
-	terminals := terminaluc.New(workspaces, queries, ptyterm.New())
+	terminals := terminaluc.New(checkouts, queries, ptyterm.New())
 	webCtrl := webcontroller.New(
 		monitor,
 		webFiles,

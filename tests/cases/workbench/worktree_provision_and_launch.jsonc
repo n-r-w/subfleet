@@ -92,8 +92,12 @@
     {"id":"blocked-project","kind":"action","handler":"CallHTTP","request":{"method":"DELETE","path":"/api/v1/web/projects/{project}","path_params":{"project":"{{steps.add.response.body.key}}"}},"expect_mode":"partial","expect":{"status":409,"body":{"code":"managed_worktrees_remaining","managed_worktrees_count":1}}},
     {"id":"branch-rename","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.ready.response.body.worktree.path}}","args":["branch","-m","wt/renamed"],"allow_failure":false}},
     {"id":"worktree-choices","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/worktrees"},"expect_mode":"partial","expect":{"status":200,"body":[{"id":"{{steps.ready.response.body.worktree.id}}","branch":"wt/renamed","path":"{{steps.ready.response.body.worktree.path}}"}]}},
+    // Arrange an unsaved change on the main checkout without touching the registered worktree.
+    {"id":"dirty-main","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.repo.response.cwd}}","name":".gitignore","content":"*\n!.gitignore\n# Main status probe\n"}},
+    // Act by requesting Git status and assert the live main and linked checkout counts.
     {"id":"status","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/worktrees","query":{"include_status":["true"]},"path_params":{"project":"{{steps.add.response.body.key}}"}},
-      "expect_mode":"partial","expect":{"status":200,"body":{"worktrees":[{"id":"{{steps.ready.response.body.worktree.id}}","status":{"ignored_present":true,"modified_count":0}}]}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"main_checkout":{"status":{"modified_count":1}},"worktrees":[{"id":"{{steps.ready.response.body.worktree.id}}","status":{"ignored_present":true,"modified_count":0}}]}}},
+    {"id":"restore-main-ignore","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.repo.response.cwd}}","name":".gitignore","content":"*\n!.gitignore\n"}},
 
     // Act with two managed chats sharing the worktree and a separate main chat; assert branch search and checkout filters.
     {"id":"open-chat-ready","kind":"prepare","handler":"OpenSSE","request":{"name":"chat-ready","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
@@ -202,8 +206,8 @@
     {"id":"replaced-refs","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/git-refs","path_params":{"project":"{{steps.add.response.body.key}}"}},
       // Assert refs are refused, the main row hides the foreign branch and the sibling remains visible.
       "expect_mode":"partial","expect":{"status":404,"body":{"code":"project_not_found"}}},
-    {"id":"replaced-worktrees","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/worktrees","path_params":{"project":"{{steps.add.response.body.key}}"}},
-      "expect_mode":"partial","expect":{"status":200,"body":{"main_checkout":{"missing_on_disk":true,"branch":{"$absent":true}},"worktrees":[{"id":"{{steps.direct-ready.response.body.worktree.id}}"}]}}},
+    {"id":"replaced-worktrees","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/worktrees","query":{"include_status":["true"]},"path_params":{"project":"{{steps.add.response.body.key}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"main_checkout":{"missing_on_disk":true,"branch":{"$absent":true},"status":{"$absent":true}},"worktrees":[{"id":"{{steps.direct-ready.response.body.worktree.id}}"}]}}},
     {"id":"restore-main","kind":"prepare","handler":"WorktreeAlias","request":{"path":"{{steps.repo.response.cwd}}","target":"{{steps.foreign.response.cwd}}","undo":true}},
 
     // Act by removing the direct checkout and deleting the project; assert the repository survives and the registry is empty.

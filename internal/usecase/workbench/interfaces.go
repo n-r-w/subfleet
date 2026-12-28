@@ -127,8 +127,28 @@ type GitInspector interface {
 	CommitFilePatch(ctx context.Context, root, commit, path string) (file gitops.CommittedFile, patch string, err error)
 }
 
-// WorkspaceCheckouts reads registry bindings for an already observed live checkout.
+// ProjectCheckout identifies a verified directory and its optional Git binding.
+type ProjectCheckout struct {
+	// ProjectKey identifies the registered project.
+	ProjectKey string
+	// WorktreeID identifies the selected linked checkout, absent for main.
+	WorktreeID mo.Option[string]
+	// PhysicalCWD is the canonical checkout directory.
+	PhysicalCWD string
+	// GitCommonDir is the registered repository identity, absent for plain folders.
+	GitCommonDir mo.Option[string]
+	// BaseRef is the recorded comparison base, when available.
+	BaseRef mo.Option[string]
+}
+
+// WorkspaceCheckouts verifies registered project checkouts and reads live checkout bindings.
 type WorkspaceCheckouts interface {
+	// ResolveProjectCheckout verifies a selected registered project checkout.
+	ResolveProjectCheckout(
+		ctx context.Context,
+		projectKey string,
+		worktreeID mo.Option[string],
+	) (ProjectCheckout, error)
 	// ResolveCheckoutBinding identifies the containing project and matching worktree base.
 	ResolveCheckoutBinding(
 		ctx context.Context,

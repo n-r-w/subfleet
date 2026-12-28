@@ -202,6 +202,8 @@ func TestProvisionAndRemove(t *testing.T) {
 	light, err := s.ListProjectWorktrees(ctx, p.Key, false)
 	// Assert both report the same checkout, with Git status only in the full view.
 	require.NoError(t, err)
+	require.True(t, full.Main.GitStatus.IsSome())
+	require.True(t, light.Main.GitStatus.IsNone())
 	require.Len(t, projects, 1)
 	require.Equal(t, 1, projects[0].ReadyWorktrees)
 	inspected, err := s.InspectPath(ctx, w.Path)

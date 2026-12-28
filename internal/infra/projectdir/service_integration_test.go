@@ -11,9 +11,9 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
-	"github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // TestResolveWorkingDirectory checks physical paths and preserves filesystem failures.

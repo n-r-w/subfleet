@@ -122,6 +122,11 @@ func TestProjectWorktreeStatusIsolatesBrokenCheckouts(t *testing.T) {
 		Return(checkoutFixture(p, p.RootPath, false, false), nil)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{broken, unreadable, healthy}, nil)
 	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
+	m.git.EXPECT().InspectWorktreeStatus(ctx, StatusParams{
+		RepoRoot:     p.RootPath,
+		WorktreePath: p.RootPath,
+		BaseRef:      mo.None[string](),
+	}).Return(workspace.WorktreeGitStatus{}, nil)
 	m.git.EXPECT().InspectCheckout(gomock.Any(), broken.Path).Return(workspace.CheckoutInfo{}, failure)
 	for _, tree := range []workspace.Worktree{unreadable, healthy} {
 		m.git.EXPECT().InspectCheckout(gomock.Any(), tree.Path).
@@ -142,6 +147,7 @@ func TestProjectWorktreeStatusIsolatesBrokenCheckouts(t *testing.T) {
 
 	// Assert the broken checkout is unavailable, the unreadable preview is omitted, and the healthy preview remains.
 	require.NoError(t, err)
+	require.True(t, views.Main.GitStatus.IsSome())
 	require.Len(t, views.Worktrees, 3)
 	require.True(t, views.Worktrees[0].Checkout.MissingOnDisk)
 	require.True(t, views.Worktrees[1].GitStatus.IsNone())
@@ -237,7 +243,7 @@ func TestActivePlainProjectCanBeReadButNotSetUp(t *testing.T) {
 	require.ErrorIs(t, err, workspace.ErrNotGitProject)
 
 	// Arrange the plain project now known by an explicit registration.
-	m.repo.EXPECT().GetProject(gomock.Any(), key).Return(p.Project, nil).Times(3)
+	m.repo.EXPECT().GetProject(gomock.Any(), key).Return(p.Project, nil).Times(4)
 	// Act and assert Git-only discovery, refs, and provisioning cannot treat a plain folder as a checkout.
 	_, err = m.svc.DiscoverExternalWorktrees(ctx, key)
 	require.ErrorIs(t, err, workspace.ErrNotGitProject)
@@ -245,28 +251,14 @@ func TestActivePlainProjectCanBeReadButNotSetUp(t *testing.T) {
 	require.ErrorIs(t, err, workspace.ErrNotGitProject)
 	_, err = m.svc.StartProvision(ctx, provisionRequestFixture(key))
 	require.ErrorIs(t, err, workspace.ErrNotGitProject)
-}
 
-// TestResolveCheckoutBinding matches the live root, ignoring removed registrations at the same path.
-func TestResolveCheckoutBinding(t *testing.T) {
-	t.Parallel()
-	// Arrange ready and removed rows for the same checkout path with different bases.
-	ctx := t.Context()
-	m := mockWorkspace(t)
-	project := projectFixture()
-	project.Key = projectid.Key(project.GitCommonDir.OrEmpty(), project.RootPath)
-	ready := treeFixture(project)
-	ready.BaseRef = mo.Some("origin/main")
-	removed := ready
-	removed.ID, removed.Status, removed.BaseRef = "wt_removed", workspace.WorktreeStatusRemoved, mo.Some("other")
-	m.repo.EXPECT().GetProject(ctx, project.Key).Return(project, nil)
-	m.repo.EXPECT().ListProjectWorktrees(ctx, project.Key).Return([]workspace.Worktree{ready, removed}, nil)
-
-	// Act on the canonical linked checkout, without giving a historical worktree ID.
-	key, base, err := m.svc.ResolveCheckoutBinding(ctx, checkoutFixture(project, ready.Path, true, false))
-
-	// Assert the returned base belongs to the live checkout identity.
+	// Arrange the folder's light checkout observation and request its full inventory.
+	m.git.EXPECT().InspectCheckout(ctx, root).Return(workspace.CheckoutInfo{}, nil)
+	m.repo.EXPECT().ListProjectWorktrees(ctx, key).Return(nil, nil)
+	m.repo.EXPECT().ListProjectChats(ctx, key).Return(nil, nil)
+	// Act on the full inventory.
+	views, err := m.svc.ListProjectWorktrees(ctx, key, true)
+	// Assert the non-Git project does not yield Git status.
 	require.NoError(t, err)
-	require.Equal(t, mo.Some(project.Key), key)
-	require.Equal(t, ready.BaseRef, base)
+	require.True(t, views.Main.GitStatus.IsNone())
 }

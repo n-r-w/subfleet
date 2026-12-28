@@ -103,12 +103,13 @@ func (mr *MockRepositoryMockRecorder) DeleteCreatingWorktree(arg0, arg1 any) *go
 }
 
 // DeleteExternalWorktree mocks base method.
-func (m *MockRepository) DeleteExternalWorktree(arg0 context.Context, arg1, arg2 string) ([]string, error) {
+func (m *MockRepository) DeleteExternalWorktree(arg0 context.Context, arg1, arg2 string) ([]string, mo.Option[string], error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "DeleteExternalWorktree", arg0, arg1, arg2)
 	ret0, _ := ret[0].([]string)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret1, _ := ret[1].(mo.Option[string])
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
 }
 
 // DeleteExternalWorktree indicates an expected call of DeleteExternalWorktree.
@@ -338,21 +339,6 @@ func (m *MockRepository) MarkWorktreeReady(arg0 context.Context, arg1, arg2 stri
 func (mr *MockRepositoryMockRecorder) MarkWorktreeReady(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkWorktreeReady", reflect.TypeOf((*MockRepository)(nil).MarkWorktreeReady), arg0, arg1, arg2)
-}
-
-// RegisteredTaskCheckout mocks base method.
-func (m *MockRepository) RegisteredTaskCheckout(arg0 context.Context, arg1 string) (TaskCheckout, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RegisteredTaskCheckout", arg0, arg1)
-	ret0, _ := ret[0].(TaskCheckout)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// RegisteredTaskCheckout indicates an expected call of RegisteredTaskCheckout.
-func (mr *MockRepositoryMockRecorder) RegisteredTaskCheckout(arg0, arg1 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RegisteredTaskCheckout", reflect.TypeOf((*MockRepository)(nil).RegisteredTaskCheckout), arg0, arg1)
 }
 
 // ReleaseWorktreeRemovalGuard mocks base method.

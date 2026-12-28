@@ -9,7 +9,7 @@ import (
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=terminal -build_constraint=!integration
 
-// DirectoryResolver separates recorded task scope from live launch policy.
+// DirectoryResolver separates recorded checkout scope from live launch policy.
 type DirectoryResolver interface {
 	// VerifyTaskTerminalDirectory verifies the registered checkout and any additional member identity.
 	VerifyTaskTerminalDirectory(context.Context, string, mo.Option[string]) (string, error)
@@ -17,6 +17,12 @@ type DirectoryResolver interface {
 	TaskTerminalScope(context.Context, string) (string, error)
 	// VerifySessionDirectory verifies the selected member's recorded origin.
 	VerifySessionDirectory(context.Context, string, mo.Option[string]) (string, error)
+	// ProjectCheckoutScope returns the recorded project checkout directory without probing disk.
+	ProjectCheckoutScope(ctx context.Context, projectKey string, worktreeID mo.Option[string]) (string, error)
+	// VerifyProjectCheckoutDirectory verifies the live directory of a registered project checkout.
+	VerifyProjectCheckoutDirectory(ctx context.Context, projectKey string, worktreeID mo.Option[string]) (string, error)
+	// CheckLaunchGuarded reports whether the directory is excluded from new launches.
+	CheckLaunchGuarded(ctx context.Context, cwd string) (bool, error)
 }
 
 var (
