@@ -5,6 +5,7 @@ package filebrowser
 import (
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -33,20 +34,25 @@ func TestBrowserUsesTaskOrigin(t *testing.T) {
 	tasks.EXPECT().TaskExists(ctx, "missing").Return(false, nil)
 
 	// Act on the task's Project tree.
-	tree, err := svc.TaskFileTree(ctx, "project", "", false)
+	tree, err := svc.FileTree(ctx, web.FileBrowserTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "project",
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
+	}, "", false)
 	// Assert the project is anchored to the registered subdirectory.
 	require.NoError(t, err)
 	require.Equal(t, "/checkout/sub", tree.RootPath)
 	// Act on Project and Host selections for a task with no registered directory.
-	_, projectErr := svc.ResolveProjectFile(ctx, "host", "notes.txt")
-	path, hostErr := svc.ResolveHostFile(ctx, "host", "~/notes.txt")
+	_, projectErr := svc.ResolveProjectFile(ctx, taskOpenOwner("host"), "notes.txt")
+	path, hostErr := svc.ResolveHostFile(ctx, taskOpenOwner("host"), "~/notes.txt")
 	// Assert only Project admission needs a registered base.
 	require.ErrorIs(t, projectErr, web.ErrBrowserNoWorkingDirectory)
 	require.NoError(t, hostErr)
 	require.Equal(t, "/home/notes.txt", path)
 
 	// Act on a Host selection for an unknown task.
-	_, err = svc.ResolveHostFile(ctx, "missing", "/notes.txt")
+	_, err = svc.ResolveHostFile(ctx, taskOpenOwner("missing"), "/notes.txt")
 	// Assert admission stops before probing the path.
 	require.ErrorIs(t, err, web.ErrUnknownTask)
 }
@@ -62,7 +68,16 @@ func TestProtectedProjectPath(t *testing.T) {
 	tasks.EXPECT().ResolveTaskDirectory(ctx, "project").Return("/checkout", nil)
 	files.EXPECT().ValidateProjectFile(ctx, "/checkout", "private").Return("", ErrProtected)
 	// Act on a browser file selection.
-	_, err := svc.ResolveProjectFile(ctx, "project", "private")
+	_, err := svc.ResolveProjectFile(ctx, taskOpenOwner("project"), "private")
 	// Assert the grant boundary reports denial, not an ordinary filesystem error.
 	require.ErrorIs(t, err, webfile.ErrDenied)
+}
+
+// taskOpenOwner identifies a task for the file-admission tests.
+func taskOpenOwner(id string) webfile.BrowserOpenOwner {
+	return webfile.BrowserOpenOwner{
+		OriginKind: web.FileOriginTask,
+		OwnerID:    id,
+		WorktreeID: mo.None[string](),
+	}
 }

@@ -16,8 +16,8 @@ import (
 // recentCommitLimit bounds the inline commit list in the Changes response.
 const recentCommitLimit = 50
 
-// readHistory enriches a successful local read without making it depend on history.
-func (s *Reviewer) readHistory(
+// readTaskHistory retains the live binding of a chat checkout before reading history.
+func (s *Reviewer) readTaskHistory(
 	ctx context.Context,
 	result *web.Changes,
 	selected reviewCheckout,
@@ -28,7 +28,17 @@ func (s *Reviewer) readHistory(
 	if bindingErr == nil {
 		result.ProjectKey, worktreeBase, bindingErr = s.bindings.ResolveCheckoutBinding(ctx, selected.info)
 	}
-	root := selected.Root.OrEmpty()
+	s.readHistory(ctx, result, selected.Root.OrEmpty(), worktreeBase, base, commit, bindingErr)
+}
+
+// readHistory enriches a successful local read without making it depend on history.
+func (s *Reviewer) readHistory(
+	ctx context.Context,
+	result *web.Changes,
+	root string,
+	worktreeBase, base, commit mo.Option[string],
+	bindingErr error,
+) {
 	state, inspectErr := s.git.InspectState(ctx, root, base, worktreeBase)
 	var historyErr error
 	if inspectErr == nil {
@@ -63,25 +73,49 @@ func (s *Reviewer) readCommits(
 	return errors.Join(committedErr, recentErr, selectedErr)
 }
 
-// selectedReviewRoot rechecks the supplied root as a precondition after task membership and disk discovery.
+// reviewRoot identifies the checked root and carries the already verified project binding, if any.
+type reviewRoot struct {
+	path       string            // Live Git top-level directory.
+	projectKey mo.Option[string] // Verified registered owner, absent for task selection.
+	baseRef    mo.Option[string] // Project checkout's recorded comparison base.
+}
+
+// selectedReviewRoot rechecks the supplied root as a precondition after checkout discovery.
 func (s *Reviewer) selectedReviewRoot(
 	ctx context.Context,
 	target web.ReviewTarget,
 	expectedRoot string,
-) (string, error) {
-	origins, i, err := s.resolve(ctx, target)
-	if err != nil {
-		return "", err
+) (reviewRoot, error) {
+	var selected reviewRoot
+	if target.Kind == web.TargetKindProject {
+		project, err := s.resolveGitProject(ctx, target)
+		if err != nil {
+			return reviewRoot{}, err
+		}
+		selected = reviewRoot{
+			path:       project.PhysicalCWD,
+			projectKey: mo.Some(project.ProjectKey),
+			baseRef:    project.BaseRef,
+		}
+	} else {
+		origins, i, err := s.resolve(ctx, target)
+		if err != nil {
+			return reviewRoot{}, err
+		}
+		root, err := s.files.Worktree(ctx, origins[i].PhysicalCWD)
+		if err != nil {
+			return reviewRoot{}, err
+		}
+		selected = reviewRoot{
+			path:       root,
+			projectKey: mo.None[string](),
+			baseRef:    mo.None[string](),
+		}
 	}
-	origin := origins[i]
-	root, err := s.files.Worktree(ctx, origin.PhysicalCWD)
-	if err != nil {
-		return "", err
+	if selected.path != expectedRoot {
+		return reviewRoot{}, review.ErrStale
 	}
-	if root != expectedRoot {
-		return "", review.ErrStale
-	}
-	return root, nil
+	return selected, nil
 }
 
 // inspectReviewCheckout rejects a root that changed between directory discovery and Git observation.
@@ -98,18 +132,31 @@ func (s *Reviewer) inspectReviewCheckout(ctx context.Context, root string) (work
 
 // AuthorizeCheckout resolves the verified live checkout, rather than a historical task binding.
 func (s *Reviewer) AuthorizeCheckout(
-	ctx context.Context, taskID string, sessionID mo.Option[string], expectedRoot string,
+	ctx context.Context,
+	target gitopsuc.CheckoutAuthTarget,
 ) (gitopsuc.AuthorizedCheckout, error) {
-	root, err := s.selectedReviewRoot(ctx, web.ReviewTarget{
+	owner := web.ReviewTarget{
 		Kind:       web.TargetKindTask,
-		TaskID:     taskID,
-		SessionID:  sessionID,
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
-	}, expectedRoot)
+		TaskID:     target.TaskID.OrEmpty(),
+		SessionID:  target.SessionID,
+		ProjectKey: target.ProjectKey.OrEmpty(),
+		WorktreeID: target.WorktreeID,
+	}
+	if target.ProjectKey.IsSome() {
+		owner.Kind = web.TargetKindProject
+	}
+	selected, err := s.selectedReviewRoot(ctx, owner, target.ExpectedRoot)
 	if err != nil {
 		return gitopsuc.AuthorizedCheckout{}, err
 	}
+	if selected.projectKey.IsSome() {
+		return gitopsuc.AuthorizedCheckout{
+			Root:            selected.path,
+			ProjectKey:      selected.projectKey,
+			WorktreeBaseRef: selected.baseRef,
+		}, nil
+	}
+	root := selected.path
 	info, err := s.inspectReviewCheckout(ctx, root)
 	if err != nil {
 		return gitopsuc.AuthorizedCheckout{}, err
@@ -130,31 +177,31 @@ func (s *Reviewer) Diff(
 	ctx context.Context, target web.ReviewTarget, expectedRoot, path string,
 	layer gitops.DiffLayer, base, commit mo.Option[string],
 ) (web.ReviewDiff, error) {
-	root, err := s.selectedReviewRoot(ctx, target, expectedRoot)
+	selected, err := s.selectedReviewRoot(ctx, target, expectedRoot)
 	if err != nil {
 		return web.ReviewDiff{}, err
 	}
 	switch layer {
 	case "", gitops.DiffLayerLocal, gitops.DiffLayerStaged, gitops.DiffLayerUnstaged:
-		diff, patchErr := s.files.Patch(ctx, root, path)
+		diff, patchErr := s.files.Patch(ctx, selected.path, path)
 		return web.ReviewDiff{
 			Diff:           diff,
 			Committed:      mo.None[string](),
 			CommittedLayer: mo.None[review.Layer](),
 		}, patchErr
 	case gitops.DiffLayerCommitted:
-		ref, baseErr := s.reviewBase(ctx, root, base)
+		ref, baseErr := s.reviewBase(ctx, selected, base)
 		if baseErr != nil {
 			return web.ReviewDiff{}, baseErr
 		}
-		file, patch, patchErr := s.git.CommittedPatch(ctx, root, ref, path)
+		file, patch, patchErr := s.git.CommittedPatch(ctx, selected.path, ref, path)
 		// A missing pinned ref is stale; never fall back to another comparison.
 		if base.IsSome() && errors.Is(patchErr, gitops.ErrInvalidRef) {
 			patchErr = errors.Join(review.ErrStale, patchErr)
 		}
 		return historicalDiff(file, patch, patchErr)
 	case gitops.DiffLayerCommit:
-		file, patch, patchErr := s.git.CommitFilePatch(ctx, root, commit.OrEmpty(), path)
+		file, patch, patchErr := s.git.CommitFilePatch(ctx, selected.path, commit.OrEmpty(), path)
 		return historicalDiff(file, patch, patchErr)
 	default:
 		return web.ReviewDiff{}, workspace.ErrInvalidRequest
@@ -162,19 +209,22 @@ func (s *Reviewer) Diff(
 }
 
 // reviewBase admits the checkout and reuses Changes base selection only for unpinned reads.
-func (s *Reviewer) reviewBase(ctx context.Context, root string, requested mo.Option[string]) (string, error) {
-	info, err := s.inspectReviewCheckout(ctx, root)
-	if err != nil {
-		return "", err
-	}
-	_, base, err := s.bindings.ResolveCheckoutBinding(ctx, info)
-	if err != nil {
-		return "", err
+func (s *Reviewer) reviewBase(ctx context.Context, selected reviewRoot, requested mo.Option[string]) (string, error) {
+	base := selected.baseRef
+	if selected.projectKey.IsNone() {
+		info, err := s.inspectReviewCheckout(ctx, selected.path)
+		if err != nil {
+			return "", err
+		}
+		_, base, err = s.bindings.ResolveCheckoutBinding(ctx, info)
+		if err != nil {
+			return "", err
+		}
 	}
 	if ref, ok := requested.Get(); ok {
 		return ref, nil
 	}
-	state, err := s.git.InspectState(ctx, root, mo.None[string](), base)
+	state, err := s.git.InspectState(ctx, selected.path, mo.None[string](), base)
 	if err != nil {
 		return "", err
 	}

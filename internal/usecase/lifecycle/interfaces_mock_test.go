@@ -318,15 +318,27 @@ func (m *MockFiles) EXPECT() *MockFilesMockRecorder {
 }
 
 // RevokeOrigins mocks base method.
-func (m *MockFiles) RevokeOrigins(arg0, arg1 []string) {
+func (m *MockFiles) RevokeOrigins(taskIDs, sessionIDs []string) {
 	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "RevokeOrigins", arg0, arg1)
+	m.ctrl.Call(m, "RevokeOrigins", taskIDs, sessionIDs)
 }
 
 // RevokeOrigins indicates an expected call of RevokeOrigins.
-func (mr *MockFilesMockRecorder) RevokeOrigins(arg0, arg1 any) *gomock.Call {
+func (mr *MockFilesMockRecorder) RevokeOrigins(taskIDs, sessionIDs any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevokeOrigins", reflect.TypeOf((*MockFiles)(nil).RevokeOrigins), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevokeOrigins", reflect.TypeOf((*MockFiles)(nil).RevokeOrigins), taskIDs, sessionIDs)
+}
+
+// RevokeProject mocks base method.
+func (m *MockFiles) RevokeProject(projectKey string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "RevokeProject", projectKey)
+}
+
+// RevokeProject indicates an expected call of RevokeProject.
+func (mr *MockFilesMockRecorder) RevokeProject(projectKey any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevokeProject", reflect.TypeOf((*MockFiles)(nil).RevokeProject), projectKey)
 }
 
 // MockWorkflows is a mock of Workflows interface.

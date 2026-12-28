@@ -11,18 +11,24 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
 // SearchLimit bounds the number of returned project matches.
 const SearchLimit = 100
 
-// TaskFileTree lists one directory in the task's verified working directory.
-func (s *Service) TaskFileTree(
+// FileTree lists one directory in the verified working directory.
+func (s *Service) FileTree(
 	ctx context.Context,
-	taskID, path string,
+	target web.FileBrowserTarget, path string,
 	includeIgnored bool,
 ) (web.ProjectTreeResult, error) {
-	root, err := s.tasks.ResolveTaskDirectory(ctx, taskID)
+	origin := target.Origin()
+	root, err := s.checkoutDirectory(ctx, webfile.BrowserOpenOwner{
+		OriginKind: origin.Kind,
+		OwnerID:    origin.ID,
+		WorktreeID: target.WorktreeID,
+	})
 	if err != nil {
 		return web.ProjectTreeResult{}, listingError(err)
 	}
@@ -38,16 +44,21 @@ func (s *Service) TaskFileTree(
 	}, nil
 }
 
-// SearchTaskFiles returns ranked entries in the task's verified working directory.
-func (s *Service) SearchTaskFiles(
+// SearchFiles returns ranked entries in the verified working directory.
+func (s *Service) SearchFiles(
 	ctx context.Context,
-	taskID, query string,
+	target web.FileBrowserTarget, query string,
 	includeIgnored bool,
 ) (web.ProjectSearchResult, error) {
 	if strings.ContainsRune(query, 0) {
 		return web.ProjectSearchResult{}, web.ErrBrowserInvalidInput
 	}
-	root, err := s.tasks.ResolveTaskDirectory(ctx, taskID)
+	origin := target.Origin()
+	root, err := s.checkoutDirectory(ctx, webfile.BrowserOpenOwner{
+		OriginKind: origin.Kind,
+		OwnerID:    origin.ID,
+		WorktreeID: target.WorktreeID,
+	})
 	if err != nil {
 		return web.ProjectSearchResult{}, listingError(err)
 	}

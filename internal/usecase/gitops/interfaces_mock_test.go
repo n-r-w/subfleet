@@ -46,18 +46,18 @@ func (m *MockCheckoutAuthorizer) EXPECT() *MockCheckoutAuthorizerMockRecorder {
 }
 
 // AuthorizeCheckout mocks base method.
-func (m *MockCheckoutAuthorizer) AuthorizeCheckout(ctx context.Context, taskID string, sessionID mo.Option[string], expectedRoot string) (AuthorizedCheckout, error) {
+func (m *MockCheckoutAuthorizer) AuthorizeCheckout(ctx context.Context, target CheckoutAuthTarget) (AuthorizedCheckout, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AuthorizeCheckout", ctx, taskID, sessionID, expectedRoot)
+	ret := m.ctrl.Call(m, "AuthorizeCheckout", ctx, target)
 	ret0, _ := ret[0].(AuthorizedCheckout)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // AuthorizeCheckout indicates an expected call of AuthorizeCheckout.
-func (mr *MockCheckoutAuthorizerMockRecorder) AuthorizeCheckout(ctx, taskID, sessionID, expectedRoot any) *gomock.Call {
+func (mr *MockCheckoutAuthorizerMockRecorder) AuthorizeCheckout(ctx, target any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthorizeCheckout", reflect.TypeOf((*MockCheckoutAuthorizer)(nil).AuthorizeCheckout), ctx, taskID, sessionID, expectedRoot)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthorizeCheckout", reflect.TypeOf((*MockCheckoutAuthorizer)(nil).AuthorizeCheckout), ctx, target)
 }
 
 // MockGitExecutor is a mock of GitExecutor interface.

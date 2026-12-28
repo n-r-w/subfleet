@@ -76,9 +76,35 @@ func checkoutBinding() AuthorizedCheckout {
 	}
 }
 
+// taskCheckout constructs a chat selection for direct Git operation tests.
+func taskCheckout(task string, session mo.Option[string], expectedRoot string) web.GitCheckoutTarget {
+	return web.GitCheckoutTarget{
+		Review: web.ReviewTarget{
+			Kind:       web.TargetKindTask,
+			TaskID:     task,
+			SessionID:  session,
+			ProjectKey: "",
+			WorktreeID: mo.None[string](),
+		},
+		Root: expectedRoot,
+	}
+}
+
+// taskAuthorization builds the corresponding expectation at the authorization port.
+func taskAuthorization(task string, session mo.Option[string], expectedRoot string) CheckoutAuthTarget {
+	return CheckoutAuthTarget{
+		TaskID:       mo.Some(task),
+		SessionID:    session,
+		ProjectKey:   mo.None[string](),
+		WorktreeID:   mo.None[string](),
+		ExpectedRoot: expectedRoot,
+	}
+}
+
+// expectAuthorization admits the default chat checkout.
 func expectAuthorization(t *testing.T, f fixture) *gomock.Call {
 	t.Helper()
-	return f.auth.EXPECT().AuthorizeCheckout(t.Context(), taskID, mo.None[string](), root).
+	return f.auth.EXPECT().AuthorizeCheckout(t.Context(), taskAuthorization(taskID, mo.None[string](), root)).
 		Return(checkoutBinding(), nil)
 }
 
@@ -145,16 +171,16 @@ func TestCheckoutMutationsSerializeByPhysicalRoot(t *testing.T) {
 	firstPaths, aliasPaths, separatePaths := []string{"first"}, []string{"alias"}, []string{"another"}
 	firstStarted, firstFinished := make(chan struct{}), make(chan struct{})
 	aliasAuthorized, separateFinished := make(chan struct{}), make(chan struct{})
-	f.auth.EXPECT().AuthorizeCheckout(ctx, taskID, session, root).Return(checkoutBinding(), nil)
-	f.auth.EXPECT().AuthorizeCheckout(ctx, taskID, session, aliasRoot).DoAndReturn(
-		func(context.Context, string, mo.Option[string], string) (AuthorizedCheckout, error) {
+	f.auth.EXPECT().AuthorizeCheckout(ctx, taskAuthorization(taskID, session, root)).Return(checkoutBinding(), nil)
+	f.auth.EXPECT().AuthorizeCheckout(ctx, taskAuthorization(taskID, session, aliasRoot)).DoAndReturn(
+		func(context.Context, CheckoutAuthTarget) (AuthorizedCheckout, error) {
 			close(aliasAuthorized)
 			return checkoutBinding(), nil
 		},
 	)
 	separate := checkoutBinding()
 	separate.Root = separateRoot
-	f.auth.EXPECT().AuthorizeCheckout(ctx, taskID, session, separateRoot).Return(separate, nil)
+	f.auth.EXPECT().AuthorizeCheckout(ctx, taskAuthorization(taskID, session, separateRoot)).Return(separate, nil)
 	f.git.EXPECT().Stage(ctx, canonicalRoot, firstPaths, false).DoAndReturn(
 		func(context.Context, string, []string, bool) error {
 			close(firstStarted)
@@ -189,11 +215,9 @@ func TestCheckoutMutationsSerializeByPhysicalRoot(t *testing.T) {
 	done := make(chan error, 3)
 	stage := func(requestedRoot string, paths []string) {
 		done <- f.s.Stage(ctx, web.GitPathSelectionCommand{
-			TaskID:    taskID,
-			SessionID: session,
-			Root:      requestedRoot,
-			Paths:     paths,
-			All:       false,
+			Checkout: taskCheckout(taskID, session, requestedRoot),
+			Paths:    paths,
+			All:      false,
 		})
 	}
 	go stage(root, firstPaths)

@@ -23,7 +23,7 @@ func TestBrowserHTTP(t *testing.T) {
 	browser := NewMockFileBrowserUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, browser, nil, nil, nil, nil)
 	browser.EXPECT().
-		TaskFileTree(gomock.Any(), "task", "dir", false).
+		FileTree(gomock.Any(), taskFileBrowserTarget("task"), "dir", false).
 		Return(ProjectTreeResult{}, ErrBrowserStaleCheckout)
 	browser.EXPECT().
 		ListHostEntries(gomock.Any(), "/tmp", false, true, mo.Some("")).
@@ -68,7 +68,7 @@ func TestOpenWebFileHTTP(t *testing.T) {
 	files := NewMockFileUsecase(gomock.NewController(t))
 	svc := New(nil, files, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	files.EXPECT().OpenBrowserFile(gomock.Any(), OpenBrowserFileRequest{
-		TaskID: "task",
+		Target: taskFileBrowserTarget("task"),
 		Scope:  OpenFileHost,
 		Path:   "/private",
 	}).Return(FileInspectView{}, ErrFileGrantInvalid)

@@ -71,9 +71,55 @@ const (
 	OpenFileHost    OpenFileScope = "host"
 )
 
-// OpenBrowserFileRequest opens a path and attributes its grant to a task.
+// FileBrowserTarget selects the owner and checkout for a browser request.
+type FileBrowserTarget struct {
+	Kind       TargetKind        // Whether the directory belongs to a task or registered project.
+	TaskID     string            // Task owning a chat request.
+	ProjectKey string            // Registered project owning a Project View request.
+	WorktreeID mo.Option[string] // Linked checkout instead of the project's main directory.
+}
+
+// Origin returns the file-grant identity of the selected owner, regardless of checkout.
+func (t FileBrowserTarget) Origin() FileOrigin {
+	if t.Kind == TargetKindProject {
+		return FileOrigin{
+			Kind: FileOriginProject,
+			ID:   t.ProjectKey,
+		}
+	}
+	return FileOrigin{
+		Kind: FileOriginTask,
+		ID:   t.TaskID,
+	}
+}
+
+// taskFileBrowserTarget selects a task's verified working directory.
+func taskFileBrowserTarget(id string) FileBrowserTarget {
+	return FileBrowserTarget{
+		Kind:       TargetKindTask,
+		TaskID:     id,
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
+	}
+}
+
+// projectFileBrowserTarget validates the same project selector used by Changes and Terminal.
+func projectFileBrowserTarget(key string, worktree *string) (FileBrowserTarget, error) {
+	target, err := projectReviewTarget(key, worktree)
+	if err != nil {
+		return FileBrowserTarget{}, err
+	}
+	return FileBrowserTarget{
+		Kind:       target.Kind,
+		TaskID:     "",
+		ProjectKey: target.ProjectKey,
+		WorktreeID: target.WorktreeID,
+	}, nil
+}
+
+// OpenBrowserFileRequest opens a path and attributes its grant to its selected owner.
 type OpenBrowserFileRequest struct {
-	TaskID string        // Task owning the resulting grant.
-	Scope  OpenFileScope // Project or host resolution boundary.
-	Path   string        // Path within the specified scope.
+	Target FileBrowserTarget // Owner and optional checkout for resolving the file.
+	Scope  OpenFileScope     // Project or host resolution boundary.
+	Path   string            // Path within the specified scope.
 }

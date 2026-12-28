@@ -28,7 +28,9 @@ func TestPathMutations(t *testing.T) {
 			paths := []string{"file"}
 			session := mo.Some("session")
 			ctx := t.Context()
-			authorized := f.auth.EXPECT().AuthorizeCheckout(ctx, taskID, session, root).Return(checkoutBinding(), nil)
+			authorized := f.auth.EXPECT().
+				AuthorizeCheckout(ctx, taskAuthorization(taskID, session, root)).
+				Return(checkoutBinding(), nil)
 			changed := f.live.EXPECT().NotifyWorkspaceChanged()
 
 			// Act on each distinct path mutation.
@@ -39,11 +41,9 @@ func TestPathMutations(t *testing.T) {
 				err = f.s.Stage(
 					ctx,
 					web.GitPathSelectionCommand{
-						TaskID:    taskID,
-						SessionID: session,
-						Root:      root,
-						Paths:     paths,
-						All:       false,
+						Checkout: taskCheckout(taskID, session, root),
+						Paths:    paths,
+						All:      false,
 					},
 				)
 			case "unstage":
@@ -51,11 +51,9 @@ func TestPathMutations(t *testing.T) {
 				err = f.s.Unstage(
 					ctx,
 					web.GitPathSelectionCommand{
-						TaskID:    taskID,
-						SessionID: session,
-						Root:      root,
-						Paths:     nil,
-						All:       true,
+						Checkout: taskCheckout(taskID, session, root),
+						Paths:    nil,
+						All:      true,
 					},
 				)
 			case "discard":
@@ -67,11 +65,9 @@ func TestPathMutations(t *testing.T) {
 				err = f.s.Discard(
 					ctx,
 					web.GitPathSelectionCommand{
-						TaskID:    taskID,
-						SessionID: session,
-						Root:      root,
-						Paths:     paths,
-						All:       false,
+						Checkout: taskCheckout(taskID, session, root),
+						Paths:    paths,
+						All:      false,
 					},
 				)
 			case "delete":
@@ -82,10 +78,8 @@ func TestPathMutations(t *testing.T) {
 				)
 				var result gitops.DeleteUntrackedResult
 				result, err = f.s.DeleteUntracked(ctx, web.GitDeleteUntrackedCommand{
-					TaskID:    taskID,
-					SessionID: session,
-					Root:      root,
-					Paths:     paths,
+					Checkout: taskCheckout(taskID, session, root),
+					Paths:    paths,
 				})
 				// Assert the returned list contains the actual deleted leaves.
 				assert.Equal(t, paths, result.DeletedPaths)
@@ -113,10 +107,8 @@ func TestDeleteUntrackedPartialFailure(t *testing.T) {
 
 	// Act by deleting the confirmed leaves.
 	got, err := f.s.DeleteUntracked(ctx, web.GitDeleteUntrackedCommand{
-		TaskID:    taskID,
-		SessionID: mo.None[string](),
-		Root:      root,
-		Paths:     paths,
+		Checkout: taskCheckout(taskID, mo.None[string](), root),
+		Paths:    paths,
 	})
 
 	// Assert the caller sees both the original failure and the already-applied deletion.
@@ -140,18 +132,16 @@ func TestUnauthorizedAndFailedMutations(t *testing.T) {
 			f := setup(t)
 			failure := errors.New("operation failed")
 			cmd := web.GitPathSelectionCommand{
-				TaskID:    taskID,
-				SessionID: mo.None[string](),
-				Root:      root,
-				Paths:     nil,
-				All:       true,
+				Checkout: taskCheckout(taskID, mo.None[string](), root),
+				Paths:    nil,
+				All:      true,
 			}
 			if authorized {
 				expectAuthorization(t, f)
 				f.git.EXPECT().Stage(t.Context(), canonicalRoot, nil, true).Return(failure)
 			} else {
 				f.auth.EXPECT().
-					AuthorizeCheckout(t.Context(), taskID, cmd.SessionID, root).
+					AuthorizeCheckout(t.Context(), taskAuthorization(taskID, cmd.Checkout.Review.SessionID, root)).
 					Return(AuthorizedCheckout{}, failure)
 			}
 
@@ -166,9 +156,7 @@ func TestUnauthorizedAndFailedMutations(t *testing.T) {
 
 func commitCommand() web.GitCommitCommand {
 	return web.GitCommitCommand{
-		TaskID:            taskID,
-		SessionID:         mo.None[string](),
-		Root:              root,
+		Checkout:          taskCheckout(taskID, mo.None[string](), root),
 		Message:           "  Keep staged edits \n",
 		ExpectedBranch:    mo.Some(sourceBranch),
 		ExpectedIndexHash: indexHash,
@@ -343,9 +331,7 @@ func TestPush(t *testing.T) {
 			f := setup(t)
 			auth := expectAuthorization(t, f)
 			cmd := web.GitPushCommand{
-				TaskID:              taskID,
-				SessionID:           mo.None[string](),
-				Root:                root,
+				Checkout:            taskCheckout(taskID, mo.None[string](), root),
 				Remote:              remote,
 				DestinationBranch:   sourceBranch,
 				SetUpstream:         name == "publish",
@@ -433,9 +419,7 @@ func TestPushRequiresAttachedCommit(t *testing.T) {
 			f.git.EXPECT().InspectState(ctx, canonicalRoot, mo.None[string](), mo.None[string]()).
 				After(auth).Return(state, nil)
 			cmd := web.GitPushCommand{
-				TaskID:              taskID,
-				SessionID:           mo.None[string](),
-				Root:                root,
+				Checkout:            taskCheckout(taskID, mo.None[string](), root),
 				Remote:              remote,
 				DestinationBranch:   sourceBranch,
 				SetUpstream:         true,
@@ -490,10 +474,8 @@ func TestRemoteAndBranchMutations(t *testing.T) {
 				got, err = f.s.Fetch(
 					ctx,
 					web.GitFetchCommand{
-						TaskID:    taskID,
-						SessionID: session,
-						Root:      root,
-						Remote:    selected,
+						Checkout: taskCheckout(taskID, session, root),
+						Remote:   selected,
 					},
 				)
 				// Assert the refreshed remote on success.
@@ -514,9 +496,7 @@ func TestRemoteAndBranchMutations(t *testing.T) {
 				}
 				var got gitops.PullResult
 				got, err = f.s.Pull(ctx, web.GitPullCommand{
-					TaskID:    taskID,
-					SessionID: session,
-					Root:      root,
+					Checkout: taskCheckout(taskID, session, root),
 				})
 				// Assert the fast-forward result, or no change on divergence.
 				assert.Equal(t, want, got)
@@ -538,11 +518,9 @@ func TestRemoteAndBranchMutations(t *testing.T) {
 				}
 				var got gitops.CheckoutResult
 				got, err = f.s.Checkout(ctx, web.GitCheckoutCommand{
-					TaskID:    taskID,
-					SessionID: session,
-					Root:      root,
-					Branch:    branch,
-					Create:    create,
+					Checkout: taskCheckout(taskID, session, root),
+					Branch:   branch,
+					Create:   create,
 				})
 				// Assert the branch selected on success.
 				if wantErr == nil {

@@ -97,21 +97,22 @@ type TranscriptFileLink struct {
 	LineEnd mo.Option[int]
 }
 
-// FileOrigin identifies the conversation that authorized a file and its nested links.
+// FileOrigin identifies the owner that authorized a file and its nested links.
 type FileOrigin struct {
 	// Kind indicates whether ID refers to a task or a session.
 	Kind FileOriginKind
-	// ID is the task or session identifier that granted access.
+	// ID is the task ID, session ID, or registered project key that owns the grant.
 	ID string
 }
 
-// FileOriginKind distinguishes task IDs from delegated session IDs.
+// FileOriginKind distinguishes the owners of browser and transcript grants.
 type FileOriginKind string
 
-// Return destinations of transcript file grants.
+// Supported file-grant owner kinds.
 const (
 	FileOriginTask    FileOriginKind = "task"
 	FileOriginSession FileOriginKind = "session"
+	FileOriginProject FileOriginKind = "project"
 )
 
 // FilePreviewKind identifies the presentation offered by inspection.

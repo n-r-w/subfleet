@@ -43,33 +43,33 @@ func (m *MockBrowserPathResolver) EXPECT() *MockBrowserPathResolverMockRecorder 
 }
 
 // ResolveHostFile mocks base method.
-func (m *MockBrowserPathResolver) ResolveHostFile(ctx context.Context, taskID, hostPath string) (string, error) {
+func (m *MockBrowserPathResolver) ResolveHostFile(ctx context.Context, owner BrowserOpenOwner, hostPath string) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ResolveHostFile", ctx, taskID, hostPath)
+	ret := m.ctrl.Call(m, "ResolveHostFile", ctx, owner, hostPath)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ResolveHostFile indicates an expected call of ResolveHostFile.
-func (mr *MockBrowserPathResolverMockRecorder) ResolveHostFile(ctx, taskID, hostPath any) *gomock.Call {
+func (mr *MockBrowserPathResolverMockRecorder) ResolveHostFile(ctx, owner, hostPath any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveHostFile", reflect.TypeOf((*MockBrowserPathResolver)(nil).ResolveHostFile), ctx, taskID, hostPath)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveHostFile", reflect.TypeOf((*MockBrowserPathResolver)(nil).ResolveHostFile), ctx, owner, hostPath)
 }
 
 // ResolveProjectFile mocks base method.
-func (m *MockBrowserPathResolver) ResolveProjectFile(ctx context.Context, taskID, relPath string) (string, error) {
+func (m *MockBrowserPathResolver) ResolveProjectFile(ctx context.Context, owner BrowserOpenOwner, relPath string) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ResolveProjectFile", ctx, taskID, relPath)
+	ret := m.ctrl.Call(m, "ResolveProjectFile", ctx, owner, relPath)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ResolveProjectFile indicates an expected call of ResolveProjectFile.
-func (mr *MockBrowserPathResolverMockRecorder) ResolveProjectFile(ctx, taskID, relPath any) *gomock.Call {
+func (mr *MockBrowserPathResolverMockRecorder) ResolveProjectFile(ctx, owner, relPath any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectFile", reflect.TypeOf((*MockBrowserPathResolver)(nil).ResolveProjectFile), ctx, taskID, relPath)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectFile", reflect.TypeOf((*MockBrowserPathResolver)(nil).ResolveProjectFile), ctx, owner, relPath)
 }
 
 // MockHostFileReader is a mock of HostFileReader interface.

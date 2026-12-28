@@ -9,28 +9,41 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
-// Service coordinates browser operations around a verified task origin.
+// Service coordinates browser operations around a verified directory or host path.
 type Service struct {
-	tasks Workspaces
-	files BrowserFS
+	checkouts Workspaces
+	files     BrowserFS
 }
 
+// The browser serves Workbench listings and admits browser-selected paths for file grants.
 var (
 	_ web.FileBrowserUsecase      = (*Service)(nil)
 	_ webfile.BrowserPathResolver = (*Service)(nil)
 )
 
-// New supplies the registered task and filesystem ports.
-func New(tasks Workspaces, files BrowserFS) *Service {
+// New supplies the checkout and filesystem ports.
+func New(checkouts Workspaces, files BrowserFS) *Service {
 	return &Service{
-		tasks: tasks,
-		files: files,
+		checkouts: checkouts,
+		files:     files,
 	}
 }
 
-// ResolveProjectFile verifies a task's base and admits a file within it.
-func (s *Service) ResolveProjectFile(ctx context.Context, taskID, relPath string) (string, error) {
-	root, err := s.tasks.ResolveTaskDirectory(ctx, taskID)
+// checkoutDirectory verifies the selected task or registered project checkout.
+func (s *Service) checkoutDirectory(ctx context.Context, owner webfile.BrowserOpenOwner) (string, error) {
+	if owner.OriginKind == web.FileOriginProject {
+		return s.checkouts.ResolveProjectCheckoutDirectory(ctx, owner.OwnerID, owner.WorktreeID)
+	}
+	return s.checkouts.ResolveTaskDirectory(ctx, owner.OwnerID)
+}
+
+// ResolveProjectFile verifies the owner's base and admits a file within it.
+func (s *Service) ResolveProjectFile(
+	ctx context.Context,
+	owner webfile.BrowserOpenOwner,
+	relPath string,
+) (string, error) {
+	root, err := s.checkoutDirectory(ctx, owner)
 	if err != nil {
 		return "", err
 	}
@@ -38,14 +51,14 @@ func (s *Service) ResolveProjectFile(ctx context.Context, taskID, relPath string
 	return path, admissionError(err)
 }
 
-// ResolveHostFile confirms attribution to an existing task without requiring its checkout.
-func (s *Service) ResolveHostFile(ctx context.Context, taskID, hostPath string) (string, error) {
-	exists, err := s.tasks.TaskExists(ctx, taskID)
-	if err != nil {
+// ResolveHostFile confirms attribution without requiring the owner's checkout on disk.
+func (s *Service) ResolveHostFile(
+	ctx context.Context,
+	owner webfile.BrowserOpenOwner,
+	hostPath string,
+) (string, error) {
+	if err := s.verifyHostOwner(ctx, owner); err != nil {
 		return "", err
-	}
-	if !exists {
-		return "", web.ErrUnknownTask
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", ctxErr
@@ -58,6 +71,22 @@ func (s *Service) ResolveHostFile(ctx context.Context, taskID, hostPath string) 
 		return "", web.ErrBrowserInvalidInput
 	}
 	return path, nil
+}
+
+// verifyHostOwner requires the declared owner without looking up any checkout.
+func (s *Service) verifyHostOwner(ctx context.Context, owner webfile.BrowserOpenOwner) error {
+	if owner.OriginKind == web.FileOriginProject {
+		exists, err := s.checkouts.ProjectExists(ctx, owner.OwnerID)
+		if err == nil && !exists {
+			return web.ErrUnknownProject
+		}
+		return err
+	}
+	exists, err := s.checkouts.TaskExists(ctx, owner.OwnerID)
+	if err == nil && !exists {
+		return web.ErrUnknownTask
+	}
+	return err
 }
 
 // admissionError translates filesystem failures to the grant admission contract.

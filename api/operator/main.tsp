@@ -2410,7 +2410,8 @@ model WebMentions {
 }
 
 model WebReviewProblem {
-  code: "unknown_task" | "unknown_session" | "unknown_directory" | "missing_directory" |
+  code: "unknown_task" | "unknown_session" | "unknown_project" | "unknown_worktree" |
+    "unknown_directory" | "missing_directory" |
     "git_unavailable" | "not_repository" | "stale" | "protected" | "read_error";
   error: string;
 }
@@ -2506,6 +2507,17 @@ op getChanges(
 ): WebChanges | WebReviewFailure;
 
 @get
+@route("/api/v1/web/projects/{projectKey}/changes")
+@operationId("GetProjectChanges")
+@tag("web")
+op getProjectChanges(
+  @path projectKey: string,
+  @query worktree_id?: string,
+  @query base?: string,
+  @query commit?: string,
+): WebChanges | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+
+@get
 @route("/api/v1/web/tasks/{id}/diff")
 @operationId("GetDiff")
 @tag("web")
@@ -2515,6 +2527,21 @@ op getDiff(
   @query root: string,
   @query path: string,
   @query session_id?: string,
+  @query layer?: WebGitDiffLayer,
+  @query base?: string,
+  @query commit?: string,
+): WebDiff | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/web/projects/{projectKey}/diff")
+@operationId("GetProjectDiff")
+@tag("web")
+op getProjectDiff(
+  @path projectKey: string,
+  /** Expected root from Changes, not authority to select a checkout. */
+  @query root: string,
+  @query path: string,
+  @query worktree_id?: string,
   @query layer?: WebGitDiffLayer,
   @query base?: string,
   @query commit?: string,
@@ -2602,6 +2629,8 @@ union WebGitErrorCode {
   same_branch: "same_branch",
   unknown_task: "unknown_task",
   unknown_session: "unknown_session",
+  unknown_project: "unknown_project",
+  unknown_worktree: "unknown_worktree",
   unknown_directory: "unknown_directory",
   missing_directory: "missing_directory",
   not_repository: "not_repository",
@@ -2631,9 +2660,23 @@ model WebGitCheckoutTarget {
   root: string;
 }
 
-model WebGitPathSelection extends WebGitCheckoutTarget {
+/** Project Git commands use the registered checkout selector and the observed root as a precondition. */
+model WebProjectGitCheckoutTarget {
+  worktree_id?: string;
+  root: string;
+}
+
+alias WebGitPathSelectionFields = {
   paths?: string[];
   all?: boolean;
+};
+
+model WebGitPathSelection extends WebGitCheckoutTarget {
+  ...WebGitPathSelectionFields;
+}
+
+model WebProjectGitPathSelection extends WebProjectGitCheckoutTarget {
+  ...WebGitPathSelectionFields;
 }
 
 model WebGitActionResult {}
@@ -2711,10 +2754,18 @@ model WebWritingBackendsResponse {
   backends: WebWritingBackend[];
 }
 
-model WebGitReviewPair extends WebGitCheckoutTarget {
+alias WebGitReviewPairFields = {
   remote?: string;
   source_branch: string;
   target_branch: string;
+};
+
+model WebGitReviewPair extends WebGitCheckoutTarget {
+  ...WebGitReviewPairFields;
+}
+
+model WebProjectGitReviewPair extends WebProjectGitCheckoutTarget {
+  ...WebGitReviewPairFields;
 }
 
 @post
@@ -2724,10 +2775,22 @@ model WebGitReviewPair extends WebGitCheckoutTarget {
 op gitStage(@path id: string, @body body: WebGitPathSelection): WebGitActionSuccess | WebGitFailure;
 
 @post
+@route("/api/v1/web/projects/{projectKey}/git/stage")
+@operationId("ProjectGitStage")
+@tag("web")
+op projectGitStage(@path projectKey: string, @body body: WebProjectGitPathSelection): WebGitActionSuccess | WebGitFailure;
+
+@post
 @route("/api/v1/web/tasks/{id}/git/unstage")
 @operationId("GitUnstage")
 @tag("web")
 op gitUnstage(@path id: string, @body body: WebGitPathSelection): WebGitActionSuccess | WebGitFailure;
+
+@post
+@route("/api/v1/web/projects/{projectKey}/git/unstage")
+@operationId("ProjectGitUnstage")
+@tag("web")
+op projectGitUnstage(@path projectKey: string, @body body: WebProjectGitPathSelection): WebGitActionSuccess | WebGitFailure;
 
 @post
 @route("/api/v1/web/tasks/{id}/git/discard")
@@ -2735,8 +2798,22 @@ op gitUnstage(@path id: string, @body body: WebGitPathSelection): WebGitActionSu
 @tag("web")
 op gitDiscard(@path id: string, @body body: WebGitPathSelection): WebGitActionSuccess | WebGitFailure;
 
-model WebGitDeleteUntrackedRequest extends WebGitCheckoutTarget {
+@post
+@route("/api/v1/web/projects/{projectKey}/git/discard")
+@operationId("ProjectGitDiscard")
+@tag("web")
+op projectGitDiscard(@path projectKey: string, @body body: WebProjectGitPathSelection): WebGitActionSuccess | WebGitFailure;
+
+alias WebGitDeleteUntrackedFields = {
   paths: string[];
+};
+
+model WebGitDeleteUntrackedRequest extends WebGitCheckoutTarget {
+  ...WebGitDeleteUntrackedFields;
+}
+
+model WebProjectGitDeleteUntrackedRequest extends WebProjectGitCheckoutTarget {
+  ...WebGitDeleteUntrackedFields;
 }
 
 model WebGitDeleteUntrackedResult {
@@ -2749,7 +2826,13 @@ model WebGitDeleteUntrackedResult {
 @tag("web")
 op gitDeleteUntracked(@path id: string, @body body: WebGitDeleteUntrackedRequest): WebGitDeleteUntrackedResult | WebGitFailure;
 
-model WebGitCommitRequest extends WebGitCheckoutTarget {
+@post
+@route("/api/v1/web/projects/{projectKey}/git/delete-untracked")
+@operationId("ProjectGitDeleteUntracked")
+@tag("web")
+op projectGitDeleteUntracked(@path projectKey: string, @body body: WebProjectGitDeleteUntrackedRequest): WebGitDeleteUntrackedResult | WebGitFailure;
+
+alias WebGitCommitFields = {
   message: string;
   expected_branch?: string;
   expected_index_hash: string;
@@ -2757,6 +2840,14 @@ model WebGitCommitRequest extends WebGitCheckoutTarget {
   remote?: string;
   destination_branch?: string;
   set_upstream?: boolean;
+};
+
+model WebGitCommitRequest extends WebGitCheckoutTarget {
+  ...WebGitCommitFields;
+}
+
+model WebProjectGitCommitRequest extends WebProjectGitCheckoutTarget {
+  ...WebGitCommitFields;
 }
 
 model WebGitCommitResult {
@@ -2774,12 +2865,26 @@ model WebGitCommitResult {
 @tag("web")
 op gitCommit(@path id: string, @body body: WebGitCommitRequest): WebGitCommitResult | WebGitFailure;
 
-model WebGitPushRequest extends WebGitCheckoutTarget {
+@post
+@route("/api/v1/web/projects/{projectKey}/git/commit")
+@operationId("ProjectGitCommit")
+@tag("web")
+op projectGitCommit(@path projectKey: string, @body body: WebProjectGitCommitRequest): WebGitCommitResult | WebGitFailure;
+
+alias WebGitPushFields = {
   remote: string;
   destination_branch: string;
   set_upstream?: boolean;
   force_with_lease?: boolean;
   expected_upstream_oid?: string;
+};
+
+model WebGitPushRequest extends WebGitCheckoutTarget {
+  ...WebGitPushFields;
+}
+
+model WebProjectGitPushRequest extends WebProjectGitCheckoutTarget {
+  ...WebGitPushFields;
 }
 
 model WebGitPushResult {
@@ -2795,8 +2900,22 @@ model WebGitPushResult {
 @tag("web")
 op gitPush(@path id: string, @body body: WebGitPushRequest): WebGitPushResult | WebGitFailure;
 
-model WebGitFetchRequest extends WebGitCheckoutTarget {
+@post
+@route("/api/v1/web/projects/{projectKey}/git/push")
+@operationId("ProjectGitPush")
+@tag("web")
+op projectGitPush(@path projectKey: string, @body body: WebProjectGitPushRequest): WebGitPushResult | WebGitFailure;
+
+alias WebGitFetchFields = {
   remote?: string;
+};
+
+model WebGitFetchRequest extends WebGitCheckoutTarget {
+  ...WebGitFetchFields;
+}
+
+model WebProjectGitFetchRequest extends WebProjectGitCheckoutTarget {
+  ...WebGitFetchFields;
 }
 
 model WebGitFetchResult {
@@ -2809,6 +2928,12 @@ model WebGitFetchResult {
 @tag("web")
 op gitFetch(@path id: string, @body body: WebGitFetchRequest): WebGitFetchResult | WebGitFailure;
 
+@post
+@route("/api/v1/web/projects/{projectKey}/git/fetch")
+@operationId("ProjectGitFetch")
+@tag("web")
+op projectGitFetch(@path projectKey: string, @body body: WebProjectGitFetchRequest): WebGitFetchResult | WebGitFailure;
+
 model WebGitPullResult {
   previous_head_oid: string;
   head_oid: string;
@@ -2820,9 +2945,23 @@ model WebGitPullResult {
 @tag("web")
 op gitPull(@path id: string, @body body: WebGitCheckoutTarget): WebGitPullResult | WebGitFailure;
 
-model WebGitCheckoutRequest extends WebGitCheckoutTarget {
+@post
+@route("/api/v1/web/projects/{projectKey}/git/pull")
+@operationId("ProjectGitPull")
+@tag("web")
+op projectGitPull(@path projectKey: string, @body body: WebProjectGitCheckoutTarget): WebGitPullResult | WebGitFailure;
+
+alias WebGitCheckoutFields = {
   branch: string;
   create?: boolean;
+};
+
+model WebGitCheckoutRequest extends WebGitCheckoutTarget {
+  ...WebGitCheckoutFields;
+}
+
+model WebProjectGitCheckoutRequest extends WebProjectGitCheckoutTarget {
+  ...WebGitCheckoutFields;
 }
 
 model WebGitCheckoutResult {
@@ -2836,10 +2975,24 @@ model WebGitCheckoutResult {
 @tag("web")
 op gitCheckout(@path id: string, @body body: WebGitCheckoutRequest): WebGitCheckoutResult | WebGitFailure;
 
-model WebGitCreateReviewRequest extends WebGitReviewPair {
+@post
+@route("/api/v1/web/projects/{projectKey}/git/checkout")
+@operationId("ProjectGitCheckout")
+@tag("web")
+op projectGitCheckout(@path projectKey: string, @body body: WebProjectGitCheckoutRequest): WebGitCheckoutResult | WebGitFailure;
+
+alias WebGitCreateReviewFields = {
   title: string;
   description: string;
   draft: boolean;
+};
+
+model WebGitCreateReviewRequest extends WebGitReviewPair {
+  ...WebGitCreateReviewFields;
+}
+
+model WebProjectGitCreateReviewRequest extends WebProjectGitReviewPair {
+  ...WebGitCreateReviewFields;
 }
 
 model WebGitCreateReviewResult {
@@ -2852,8 +3005,22 @@ model WebGitCreateReviewResult {
 @tag("web")
 op gitCreateReview(@path id: string, @body body: WebGitCreateReviewRequest): WebGitCreateReviewResult | WebGitFailure;
 
-model WebGitDraftCommitRequest extends WebGitCheckoutTarget {
+@post
+@route("/api/v1/web/projects/{projectKey}/git/review")
+@operationId("ProjectGitCreateReview")
+@tag("web")
+op projectGitCreateReview(@path projectKey: string, @body body: WebProjectGitCreateReviewRequest): WebGitCreateReviewResult | WebGitFailure;
+
+alias WebGitDraftCommitFields = {
   expected_index_hash: string;
+};
+
+model WebGitDraftCommitRequest extends WebGitCheckoutTarget {
+  ...WebGitDraftCommitFields;
+}
+
+model WebProjectGitDraftCommitRequest extends WebProjectGitCheckoutTarget {
+  ...WebGitDraftCommitFields;
 }
 
 model WebGitDraftCommitResult {
@@ -2868,6 +3035,12 @@ model WebGitDraftCommitResult {
 @tag("web")
 op gitDraftCommit(@path id: string, @body body: WebGitDraftCommitRequest): WebGitDraftCommitResult | WebGitFailure;
 
+@post
+@route("/api/v1/web/projects/{projectKey}/git/draft-commit")
+@operationId("ProjectGitDraftCommit")
+@tag("web")
+op projectGitDraftCommit(@path projectKey: string, @body body: WebProjectGitDraftCommitRequest): WebGitDraftCommitResult | WebGitFailure;
+
 model WebGitDraftReviewResult {
   title: string;
   description: string;
@@ -2880,6 +3053,12 @@ model WebGitDraftReviewResult {
 @tag("web")
 op gitDraftReview(@path id: string, @body body: WebGitReviewPair): WebGitDraftReviewResult | WebGitFailure;
 
+@post
+@route("/api/v1/web/projects/{projectKey}/git/draft-review")
+@operationId("ProjectGitDraftReview")
+@tag("web")
+op projectGitDraftReview(@path projectKey: string, @body body: WebProjectGitReviewPair): WebGitDraftReviewResult | WebGitFailure;
+
 @get
 @route("/api/v1/web/tasks/{id}/git/review")
 @operationId("GitReviewStatus")
@@ -2888,6 +3067,19 @@ op gitReviewStatus(
   @path id: string,
   @query root: string,
   @query session_id?: string,
+  @query remote?: string,
+  @query source?: string,
+  @query target?: string,
+): WebGitReviewStatus | WebGitFailure;
+
+@get
+@route("/api/v1/web/projects/{projectKey}/git/review")
+@operationId("ProjectGitReviewStatus")
+@tag("web")
+op projectGitReviewStatus(
+  @path projectKey: string,
+  @query root: string,
+  @query worktree_id?: string,
   @query remote?: string,
   @query source?: string,
   @query target?: string,
@@ -3250,7 +3442,7 @@ model WebFileBrowserEntry {
 
 /** Bounded listing of immediate children of a project directory. */
 model WebProjectTreeResponse {
-  /** Absolute path of the chat's verified working directory. */
+  /** Absolute path of the verified working directory. */
   root_path: string;
   /** Directory path relative to the project root, empty at the root. */
   path: string;
@@ -3262,7 +3454,7 @@ model WebProjectTreeResponse {
 
 /** Bounded search results within a project's verified working directory. */
 model WebProjectSearchResponse {
-  /** Absolute path of the chat's verified working directory. */
+  /** Absolute path of the verified working directory. */
   root_path: string;
   /** Matching files and directories. */
   entries: WebFileBrowserEntry[];
@@ -3288,8 +3480,12 @@ model WebHostEntriesResponse {
 
 /** Request to open a file from the Workbench file browser. */
 model WebOpenFileRequest {
-  /** Task to which the file grant is attributed. */
-  task_id: string;
+  /** Task to which the file grant is attributed, when opening from a chat. */
+  task_id?: string;
+  /** Registered project to which the file grant is attributed, when opening from Project View. */
+  project_key?: string;
+  /** Linked checkout selection, allowed only for a project-relative open from Project View. */
+  worktree_id?: string;
   /** Boundary within which the file is opened. */
   scope: WebOpenFileScope;
   /** Project-relative path, or absolute or home-relative host path. */
@@ -3301,6 +3497,8 @@ model WebOpenFileRequest {
   "x-enum-varnames",
   #[
     "WebFileBrowserErrorUnknownTask",
+    "WebFileBrowserErrorUnknownProject",
+    "WebFileBrowserErrorUnknownWorktree",
     "WebFileBrowserErrorNotFound",
     "WebFileBrowserErrorNoWorkingDirectory",
     "WebFileBrowserErrorMissingDirectory",
@@ -3313,6 +3511,8 @@ model WebOpenFileRequest {
 )
 enum WebFileBrowserErrorCode {
   unknown_task,
+  unknown_project,
+  unknown_worktree,
   not_found,
   no_working_directory,
   missing_directory,
@@ -3357,12 +3557,40 @@ op getTaskFileTree(
 ): WebProjectTreeResponse | WebProjectFileListingFailure;
 
 @get
+@route("/api/v1/web/projects/{projectKey}/files/tree")
+@operationId("GetProjectFileTree")
+@tag("web")
+@doc("List immediate children of a directory inside the selected project checkout.")
+op getProjectFileTree(
+  @path projectKey: string,
+  @query worktree_id?: string,
+  /** Slash-relative directory path; omit for the root. */
+  @query path?: string,
+  /** Include entries ignored by Git. */
+  @query include_ignored?: boolean = false,
+): WebProjectTreeResponse | WebProjectFileListingFailure;
+
+@get
 @route("/api/v1/web/tasks/{id}/files/search")
 @operationId("SearchTaskFiles")
 @tag("web")
 @doc("Search files and directories inside the task's verified working directory.")
 op searchTaskFiles(
   @path id: string,
+  /** Name or path query. */
+  @query q?: string,
+  /** Include entries ignored by Git. */
+  @query include_ignored?: boolean = false,
+): WebProjectSearchResponse | WebProjectFileListingFailure;
+
+@get
+@route("/api/v1/web/projects/{projectKey}/files/search")
+@operationId("SearchProjectFiles")
+@tag("web")
+@doc("Search files and directories inside the selected project checkout.")
+op searchProjectFiles(
+  @path projectKey: string,
+  @query worktree_id?: string,
   /** Name or path query. */
   @query q?: string,
   /** Include entries ignored by Git. */
@@ -3418,6 +3646,8 @@ enum WebFilePreviewKind {
     "WebFileErrorNonRegularFile",
     "WebFileErrorInternalError",
     "WebFileErrorUnknownTask",
+    "WebFileErrorUnknownProject",
+    "WebFileErrorUnknownWorktree",
     "WebFileErrorNoWorkingDirectory",
     "WebFileErrorMissingDirectory",
     "WebFileErrorStaleCheckout"
@@ -3430,15 +3660,18 @@ enum WebFileErrorCode {
   non_regular_file,
   internal_error,
   unknown_task,
+  unknown_project,
+  unknown_worktree,
   no_working_directory,
   missing_directory,
   stale_checkout,
 }
 
-@extension("x-enum-varnames", #["WebFileOriginTask", "WebFileOriginSession"])
+@extension("x-enum-varnames", #["WebFileOriginTask", "WebFileOriginSession", "WebFileOriginProject"])
 enum WebFileOriginKind {
   task,
   session,
+  project,
 }
 
 /** The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links. */

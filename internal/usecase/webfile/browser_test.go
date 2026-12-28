@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -21,13 +22,24 @@ func TestOpenBrowserFile(t *testing.T) {
 	resolver := NewMockBrowserPathResolver(ctrl)
 	svc := New(reader, time.Now, "", resolver)
 	ctx := t.Context()
-	resolver.EXPECT().ResolveProjectFile(ctx, "task", "blocked.txt").Return("", ErrDenied)
+	owner := BrowserOpenOwner{
+		OriginKind: web.FileOriginTask,
+		OwnerID:    "task",
+		WorktreeID: mo.None[string](),
+	}
+	target := web.FileBrowserTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "task",
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
+	}
+	resolver.EXPECT().ResolveProjectFile(ctx, owner, "blocked.txt").Return("", ErrDenied)
 	origin := web.FileOrigin{
 		Kind: web.FileOriginTask,
 		ID:   "task",
 	}
 	gomock.InOrder(
-		resolver.EXPECT().ResolveHostFile(ctx, "task", "/notes.txt").Return("/notes.txt", nil),
+		resolver.EXPECT().ResolveHostFile(ctx, owner, "/notes.txt").Return("/notes.txt", nil),
 		reader.EXPECT().IsDenied("/notes.txt").Return(false),
 		reader.EXPECT().Open(ctx, "/notes.txt").Return(HostFile{
 			Path:    "/notes.txt",
@@ -38,12 +50,12 @@ func TestOpenBrowserFile(t *testing.T) {
 
 	// Act on project and host selections.
 	_, denied := svc.OpenBrowserFile(ctx, web.OpenBrowserFileRequest{
-		TaskID: "task",
+		Target: target,
 		Scope:  web.OpenFileProject,
 		Path:   "blocked.txt",
 	})
 	view, err := svc.OpenBrowserFile(ctx, web.OpenBrowserFileRequest{
-		TaskID: "task",
+		Target: target,
 		Scope:  web.OpenFileHost,
 		Path:   "/notes.txt",
 	})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/samber/mo"
@@ -68,7 +69,10 @@ func (s *Service) AvailableFiles(ctx context.Context, tokens []string) []string 
 
 // RevokeOrigins invalidates file grants for committed deletions without changing host files.
 func (s *Service) RevokeOrigins(taskIDs, sessionIDs []string) {
-	s.grants.revoke(taskIDs, sessionIDs)
+	s.grants.revoke(func(origin web.FileOrigin) bool {
+		return (origin.Kind == web.FileOriginTask && slices.Contains(taskIDs, origin.ID)) ||
+			(origin.Kind == web.FileOriginSession && slices.Contains(sessionIDs, origin.ID))
+	})
 }
 
 // IssueGrant checks path policy without opening the referenced file.

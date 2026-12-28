@@ -71,9 +71,31 @@ func (s *Service) GetChanges(
 ) (webapi.GetChangesResponseObject, error) {
 	v, err := s.reviewer.Changes(ctx, reviewTarget(req.Id, req.Params.SessionId),
 		mo.PointerToOption(req.Params.Base), mo.PointerToOption(req.Params.Commit))
-	workspaces := make([]webapi.WebReviewWorkspace, len(v.Workspaces))
-	for i := range v.Workspaces {
-		w := &v.Workspaces[i]
+	if err == nil {
+		return webapi.GetChanges200JSONResponse(mapChanges(v)), nil
+	}
+	detail, status := changesError(v, err)
+	switch status {
+	case http.StatusNotFound:
+		return webapi.GetChanges404JSONResponse(detail), nil
+	case http.StatusForbidden:
+		return webapi.GetChanges403JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.GetChanges409JSONResponse(detail), nil
+	case http.StatusUnprocessableEntity:
+		return webapi.GetChanges422JSONResponse(detail), nil
+	case http.StatusServiceUnavailable:
+		return webapi.GetChanges503JSONResponse(detail), nil
+	default:
+		return webapi.GetChanges500JSONResponse(detail), nil
+	}
+}
+
+// mapReviewWorkspaces projects task navigation rows and keeps an empty result as an array.
+func mapReviewWorkspaces(input []ReviewWorkspace) []webapi.WebReviewWorkspace {
+	workspaces := make([]webapi.WebReviewWorkspace, len(input))
+	for i := range input {
+		w := &input[i]
 		var problem *webapi.WebReviewProblem
 		if w.Err != nil {
 			code, _ := reviewCode(w.Err)
@@ -92,60 +114,54 @@ func (s *Service) GetChanges(
 			Problem:      problem,
 		}
 	}
-	if err == nil {
-		var state *webapi.WebGitCheckoutState
-		if gitState, ok := v.GitState.Get(); ok {
-			state = new(mapGitCheckoutState(gitState))
-		}
-		var committed *webapi.WebCommittedChanges
-		if comparison, ok := v.Committed.Get(); ok {
-			committed = new(mapCommittedChanges(comparison))
-		}
-		var recent *[]webapi.WebGitCommitSummary
-		if commits, ok := v.RecentCommits.Get(); ok {
-			recent = new(lo.Map(commits, mapGitCommitSummary))
-		}
-		var selected *webapi.WebGitCommitDetail
-		if commit, ok := v.SelectedCommit.Get(); ok {
-			selected = new(mapGitCommitDetail(commit))
-		}
-		return webapi.GetChanges200JSONResponse{
-			Root:            v.Root,
-			RootBranch:      v.RootBranch.ToPointer(),
-			RootPath:        optionalStringPtr(v.RootPath),
-			Branch:          v.Branch.ToPointer(),
-			Unborn:          v.Unborn,
-			Restricted:      v.Restricted,
-			Files:           lo.Map(v.Files, func(f review.Change, _ int) webapi.WebChange { return mapChange(f) }),
-			Workspaces:      workspaces,
-			InitialGitError: v.InitialGitError.ToPointer(),
-			ProjectKey:      v.ProjectKey.ToPointer(),
-			GitState:        state,
-			Committed:       committed,
-			RecentCommits:   recent,
-			SelectedCommit:  selected,
-		}, nil
+	return workspaces
+}
+
+// mapChanges maps local and optional history results to the shared response.
+func mapChanges(v Changes) webapi.WebChanges {
+	var state *webapi.WebGitCheckoutState
+	if gitState, ok := v.GitState.Get(); ok {
+		state = new(mapGitCheckoutState(gitState))
 	}
-	detail, status := reviewError(err)
-	if len(workspaces) != 0 {
-		detail.Workspaces = &workspaces
+	var committed *webapi.WebCommittedChanges
+	if comparison, ok := v.Committed.Get(); ok {
+		committed = new(mapCommittedChanges(comparison))
+	}
+	var recent *[]webapi.WebGitCommitSummary
+	if commits, ok := v.RecentCommits.Get(); ok {
+		recent = new(lo.Map(commits, mapGitCommitSummary))
+	}
+	var selected *webapi.WebGitCommitDetail
+	if commit, ok := v.SelectedCommit.Get(); ok {
+		selected = new(mapGitCommitDetail(commit))
+	}
+	return webapi.WebChanges{
+		Root:            v.Root,
+		RootBranch:      v.RootBranch.ToPointer(),
+		RootPath:        optionalStringPtr(v.RootPath),
+		Branch:          v.Branch.ToPointer(),
+		Unborn:          v.Unborn,
+		Restricted:      v.Restricted,
+		Files:           lo.Map(v.Files, func(f review.Change, _ int) webapi.WebChange { return mapChange(f) }),
+		Workspaces:      mapReviewWorkspaces(v.Workspaces),
+		InitialGitError: v.InitialGitError.ToPointer(),
+		ProjectKey:      v.ProjectKey.ToPointer(),
+		GitState:        state,
+		Committed:       committed,
+		RecentCommits:   recent,
+		SelectedCommit:  selected,
+	}
+}
+
+// changesError retains any checkout navigation or root diagnostics from a partial response.
+func changesError(v Changes, err error) (detail webapi.WebReviewError, status int) {
+	detail, status = reviewError(err)
+	if len(v.Workspaces) != 0 {
+		detail.Workspaces = new(mapReviewWorkspaces(v.Workspaces))
 	}
 	detail.InitialGitError = v.InitialGitError.ToPointer()
 	detail.RootBranch, detail.RootPath = v.RootBranch.ToPointer(), optionalStringPtr(v.RootPath)
-	switch status {
-	case http.StatusNotFound:
-		return webapi.GetChanges404JSONResponse(detail), nil
-	case http.StatusForbidden:
-		return webapi.GetChanges403JSONResponse(detail), nil
-	case http.StatusConflict:
-		return webapi.GetChanges409JSONResponse(detail), nil
-	case http.StatusUnprocessableEntity:
-		return webapi.GetChanges422JSONResponse(detail), nil
-	case http.StatusServiceUnavailable:
-		return webapi.GetChanges503JSONResponse(detail), nil
-	default:
-		return webapi.GetChanges500JSONResponse(detail), nil
-	}
+	return detail, status
 }
 
 // GetDiff rechecks membership and the checkout before serving either patch.
@@ -154,20 +170,9 @@ func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) 
 	diff, err := s.reviewer.Diff(ctx, reviewTarget(req.Id, p.SessionId), p.Root, p.Path,
 		gitops.DiffLayer(lo.FromPtr(p.Layer)), mo.PointerToOption(p.Base), mo.PointerToOption(p.Commit))
 	if err == nil {
-		var committedLayer *webapi.WebChangeLayer
-		if layer, ok := diff.CommittedLayer.Get(); ok {
-			committedLayer = new(mapLayer(layer))
-		}
-		return webapi.GetDiff200JSONResponse{
-			File:           mapChange(diff.File),
-			Index:          diff.Index,
-			Worktree:       diff.Worktree,
-			Committed:      diff.Committed.ToPointer(),
-			CommittedLayer: committedLayer,
-		}, nil
+		return webapi.GetDiff200JSONResponse(mapReviewDiff(diff)), nil
 	}
-	if !errors.Is(err, review.ErrStale) && (errors.Is(err, gitops.ErrInvalidRef) ||
-		errors.Is(err, gitops.ErrInvalidPath) || errors.Is(err, workspace.ErrInvalidRequest)) {
+	if invalidDiffRequest(err) {
 		return webapi.GetDiff400JSONResponse{Error: err.Error()}, nil
 	}
 	detail, status := reviewError(err)
@@ -185,6 +190,27 @@ func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) 
 	default:
 		return webapi.GetDiff500JSONResponse(detail), nil
 	}
+}
+
+// mapReviewDiff preserves both working layers and any historical patch.
+func mapReviewDiff(diff ReviewDiff) webapi.WebDiff {
+	var committedLayer *webapi.WebChangeLayer
+	if layer, ok := diff.CommittedLayer.Get(); ok {
+		committedLayer = new(mapLayer(layer))
+	}
+	return webapi.WebDiff{
+		File:           mapChange(diff.File),
+		Index:          diff.Index,
+		Worktree:       diff.Worktree,
+		Committed:      diff.Committed.ToPointer(),
+		CommittedLayer: committedLayer,
+	}
+}
+
+// invalidDiffRequest distinguishes malformed inputs from a comparison that went stale.
+func invalidDiffRequest(err error) bool {
+	return !errors.Is(err, review.ErrStale) && (errors.Is(err, gitops.ErrInvalidRef) ||
+		errors.Is(err, gitops.ErrInvalidPath) || errors.Is(err, workspace.ErrInvalidRequest))
 }
 
 // mapChange converts a domain Git change entry into its Web API model.
@@ -227,6 +253,10 @@ func reviewError(err error) (detail webapi.WebReviewError, status int) {
 // reviewCode maps known review domain errors to machine-readable codes and HTTP statuses.
 func reviewCode(err error) (code webapi.WebReviewErrorCode, status int) {
 	switch {
+	case errors.Is(err, ErrUnknownProject), errors.Is(err, workspace.ErrProjectNotFound):
+		return webapi.WebReviewErrorCodeUnknownProject, http.StatusNotFound
+	case errors.Is(err, ErrUnknownWorktree), errors.Is(err, workspace.ErrWorktreeNotFound):
+		return webapi.WebReviewErrorCodeUnknownWorktree, http.StatusNotFound
 	case errors.Is(err, ErrUnknownTask):
 		return webapi.WebReviewErrorCodeUnknownTask, http.StatusNotFound
 	case errors.Is(err, ErrUnknownSession):

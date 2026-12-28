@@ -13,7 +13,10 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/samber/lo"
+
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // HTTP routing, header, media type, and Content-Security-Policy constants for file serving.
@@ -74,21 +77,17 @@ func (s *Service) GetWebFileAvailability(
 	return webapi.GetWebFileAvailability200JSONResponse(s.files.AvailableFiles(ctx, req.Params.Token)), nil
 }
 
-// OpenWebFile inspects a file selected in the browser and issues a task grant.
+// OpenWebFile inspects a file selected in the browser and issues a grant for its owner.
 func (s *Service) OpenWebFile(
 	ctx context.Context,
 	req webapi.OpenWebFileRequestObject,
 ) (webapi.OpenWebFileResponseObject, error) {
-	if req.Body == nil || !req.Body.Scope.Valid() || strings.TrimSpace(req.Body.TaskId) == "" ||
-		req.Body.Path == "" || strings.ContainsRune(req.Body.Path, 0) {
-		const invalidRequest = "task_id, a valid scope, and a path are required"
-		return webapi.OpenWebFile400JSONResponse{Error: invalidRequest}, nil
+	cmd, err := browserOpenRequest(req.Body)
+	if err != nil {
+		//nolint:nilerr // Errors are returned in the generated HTTP response.
+		return webapi.OpenWebFile400JSONResponse{Error: err.Error()}, nil
 	}
-	view, err := s.files.OpenBrowserFile(ctx, OpenBrowserFileRequest{
-		TaskID: req.Body.TaskId,
-		Scope:  OpenFileScope(req.Body.Scope),
-		Path:   req.Body.Path,
-	})
+	view, err := s.files.OpenBrowserFile(ctx, cmd)
 	if err == nil {
 		return webapi.OpenWebFile200JSONResponse(fileResponse(view)), nil
 	}
@@ -110,10 +109,47 @@ func (s *Service) OpenWebFile(
 	}
 }
 
+// browserOpenRequest validates the declared owner separately from the path scope.
+func browserOpenRequest(body *webapi.WebOpenFileRequest) (OpenBrowserFileRequest, error) {
+	if body == nil || !body.Scope.Valid() || body.Path == "" || strings.ContainsRune(body.Path, 0) {
+		return OpenBrowserFileRequest{}, errors.New("a valid scope and path are required")
+	}
+	if (body.TaskId == nil) == (body.ProjectKey == nil) {
+		return OpenBrowserFileRequest{}, errors.New("exactly one of task_id and project_key is required")
+	}
+	scope := OpenFileScope(body.Scope)
+	if body.WorktreeId != nil && (body.ProjectKey == nil || scope != OpenFileProject) {
+		return OpenBrowserFileRequest{}, errors.New("worktree_id requires project_key and project scope")
+	}
+	var target FileBrowserTarget
+	if body.ProjectKey != nil {
+		var err error
+		target, err = projectFileBrowserTarget(*body.ProjectKey, body.WorktreeId)
+		if err != nil {
+			return OpenBrowserFileRequest{}, err
+		}
+	} else {
+		id := lo.FromPtr(body.TaskId)
+		if strings.TrimSpace(id) == "" {
+			return OpenBrowserFileRequest{}, errors.New("task_id must not be blank")
+		}
+		target = taskFileBrowserTarget(id)
+	}
+	return OpenBrowserFileRequest{
+		Target: target,
+		Scope:  scope,
+		Path:   body.Path,
+	}, nil
+}
+
 // browserOpenError extends token error handling with browser admission failures.
 func browserOpenError(err error) (int, webapi.WebFileErrorDetail) {
 	status, detail := fileError(err)
 	switch {
+	case errors.Is(err, ErrUnknownProject), errors.Is(err, workspace.ErrProjectNotFound):
+		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorUnknownProject
+	case errors.Is(err, ErrUnknownWorktree), errors.Is(err, workspace.ErrWorktreeNotFound):
+		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorUnknownWorktree
 	case errors.Is(err, ErrUnknownTask):
 		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorUnknownTask
 	case errors.Is(err, ErrBrowserNoWorkingDirectory):

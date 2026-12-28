@@ -4,7 +4,6 @@ import (
 	"container/list"
 	"crypto/rand"
 	"encoding/base64"
-	"slices"
 	"sync"
 	"time"
 
@@ -18,9 +17,9 @@ const (
 	tokenBytes       = 16
 )
 
-// grantKey uniquely identifies a file grant within one transcript or task origin.
+// grantKey uniquely identifies a file grant within one origin.
 type grantKey struct {
-	origin web.FileOrigin // Source session or task that referenced the file.
+	origin web.FileOrigin // Owner of the file grant.
 	path   string         // Resolved host path authorized by the grant.
 }
 
@@ -101,13 +100,12 @@ func (s *grantStore) lookup(token string) (grantKey, bool) {
 	return g.key, true
 }
 
-// revoke invalidates both indexes for the specified origin kinds and IDs.
-func (s *grantStore) revoke(taskIDs, sessionIDs []string) {
+// revoke invalidates both indexes for all matching origins.
+func (s *grantStore) revoke(matches func(web.FileOrigin) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for key, el := range s.byKey {
-		if (key.origin.Kind == web.FileOriginTask && slices.Contains(taskIDs, key.origin.ID)) ||
-			(key.origin.Kind == web.FileOriginSession && slices.Contains(sessionIDs, key.origin.ID)) {
+		if matches(key.origin) {
 			s.remove(el)
 		}
 	}
@@ -118,4 +116,11 @@ func (s *grantStore) remove(el *list.Element) {
 	g := s.order.Remove(el).(*grant)
 	delete(s.byToken, g.token)
 	delete(s.byKey, g.key)
+}
+
+// RevokeProject invalidates all grants issued for a permanently deleted project.
+func (s *Service) RevokeProject(projectKey string) {
+	s.grants.revoke(func(origin web.FileOrigin) bool {
+		return origin.Kind == web.FileOriginProject && origin.ID == projectKey
+	})
 }

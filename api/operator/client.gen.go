@@ -263,6 +263,22 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	ArchiveProject(ctx context.Context, projectKey string, body ArchiveProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetProjectChanges performs a GET /api/v1/web/projects/{projectKey}/changes (the `GetProjectChanges` operationId) request.
+	GetProjectChanges(ctx context.Context, projectKey string, params *GetProjectChangesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetProjectDiff performs a GET /api/v1/web/projects/{projectKey}/diff (the `GetProjectDiff` operationId) request.
+	GetProjectDiff(ctx context.Context, projectKey string, params *GetProjectDiffParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SearchProjectFiles performs a GET /api/v1/web/projects/{projectKey}/files/search (the `SearchProjectFiles` operationId) request.
+	//
+	// Search files and directories inside the selected project checkout.
+	SearchProjectFiles(ctx context.Context, projectKey string, params *SearchProjectFilesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetProjectFileTree performs a GET /api/v1/web/projects/{projectKey}/files/tree (the `GetProjectFileTree` operationId) request.
+	//
+	// List immediate children of a directory inside the selected project checkout.
+	GetProjectFileTree(ctx context.Context, projectKey string, params *GetProjectFileTreeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// FetchProjectGitRefsWithBody performs a POST /api/v1/web/projects/{projectKey}/git-fetch (the `FetchProjectGitRefs` operationId) request,
 	// with any type of body and a specified content type.
 	FetchProjectGitRefsWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -273,6 +289,105 @@ type ClientInterface interface {
 
 	// GetProjectGitRefs performs a GET /api/v1/web/projects/{projectKey}/git-refs (the `GetProjectGitRefs` operationId) request.
 	GetProjectGitRefs(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitCheckoutWithBody performs a POST /api/v1/web/projects/{projectKey}/git/checkout (the `ProjectGitCheckout` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitCheckoutWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitCheckout performs a POST /api/v1/web/projects/{projectKey}/git/checkout (the `ProjectGitCheckout` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitCheckout(ctx context.Context, projectKey string, body ProjectGitCheckoutJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitCommitWithBody performs a POST /api/v1/web/projects/{projectKey}/git/commit (the `ProjectGitCommit` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitCommitWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitCommit performs a POST /api/v1/web/projects/{projectKey}/git/commit (the `ProjectGitCommit` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitCommit(ctx context.Context, projectKey string, body ProjectGitCommitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitDeleteUntrackedWithBody performs a POST /api/v1/web/projects/{projectKey}/git/delete-untracked (the `ProjectGitDeleteUntracked` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitDeleteUntrackedWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitDeleteUntracked performs a POST /api/v1/web/projects/{projectKey}/git/delete-untracked (the `ProjectGitDeleteUntracked` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitDeleteUntracked(ctx context.Context, projectKey string, body ProjectGitDeleteUntrackedJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitDiscardWithBody performs a POST /api/v1/web/projects/{projectKey}/git/discard (the `ProjectGitDiscard` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitDiscardWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitDiscard performs a POST /api/v1/web/projects/{projectKey}/git/discard (the `ProjectGitDiscard` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitDiscard(ctx context.Context, projectKey string, body ProjectGitDiscardJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitDraftCommitWithBody performs a POST /api/v1/web/projects/{projectKey}/git/draft-commit (the `ProjectGitDraftCommit` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitDraftCommitWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitDraftCommit performs a POST /api/v1/web/projects/{projectKey}/git/draft-commit (the `ProjectGitDraftCommit` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitDraftCommit(ctx context.Context, projectKey string, body ProjectGitDraftCommitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitDraftReviewWithBody performs a POST /api/v1/web/projects/{projectKey}/git/draft-review (the `ProjectGitDraftReview` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitDraftReviewWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitDraftReview performs a POST /api/v1/web/projects/{projectKey}/git/draft-review (the `ProjectGitDraftReview` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitDraftReview(ctx context.Context, projectKey string, body ProjectGitDraftReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitFetchWithBody performs a POST /api/v1/web/projects/{projectKey}/git/fetch (the `ProjectGitFetch` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitFetchWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitFetch performs a POST /api/v1/web/projects/{projectKey}/git/fetch (the `ProjectGitFetch` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitFetch(ctx context.Context, projectKey string, body ProjectGitFetchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitPullWithBody performs a POST /api/v1/web/projects/{projectKey}/git/pull (the `ProjectGitPull` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitPullWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitPull performs a POST /api/v1/web/projects/{projectKey}/git/pull (the `ProjectGitPull` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitPull(ctx context.Context, projectKey string, body ProjectGitPullJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitPushWithBody performs a POST /api/v1/web/projects/{projectKey}/git/push (the `ProjectGitPush` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitPushWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitPush performs a POST /api/v1/web/projects/{projectKey}/git/push (the `ProjectGitPush` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitPush(ctx context.Context, projectKey string, body ProjectGitPushJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitReviewStatus performs a GET /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitReviewStatus` operationId) request.
+	ProjectGitReviewStatus(ctx context.Context, projectKey string, params *ProjectGitReviewStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitCreateReviewWithBody performs a POST /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitCreateReview` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitCreateReviewWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitCreateReview performs a POST /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitCreateReview` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitCreateReview(ctx context.Context, projectKey string, body ProjectGitCreateReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitStageWithBody performs a POST /api/v1/web/projects/{projectKey}/git/stage (the `ProjectGitStage` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitStageWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitStage performs a POST /api/v1/web/projects/{projectKey}/git/stage (the `ProjectGitStage` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitStage(ctx context.Context, projectKey string, body ProjectGitStageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitUnstageWithBody performs a POST /api/v1/web/projects/{projectKey}/git/unstage (the `ProjectGitUnstage` operationId) request,
+	// with any type of body and a specified content type.
+	ProjectGitUnstageWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectGitUnstage performs a POST /api/v1/web/projects/{projectKey}/git/unstage (the `ProjectGitUnstage` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ProjectGitUnstage(ctx context.Context, projectKey string, body ProjectGitUnstageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UpdateProjectMemoryWithBody performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request,
 	// with any type of body and a specified content type.
@@ -1302,6 +1417,62 @@ func (c *Client) ArchiveProject(ctx context.Context, projectKey string, body Arc
 	return c.Client.Do(req)
 }
 
+// GetProjectChanges performs a GET /api/v1/web/projects/{projectKey}/changes (the `GetProjectChanges` operationId) request.
+func (c *Client) GetProjectChanges(ctx context.Context, projectKey string, params *GetProjectChangesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProjectChangesRequest(c.Server, projectKey, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetProjectDiff performs a GET /api/v1/web/projects/{projectKey}/diff (the `GetProjectDiff` operationId) request.
+func (c *Client) GetProjectDiff(ctx context.Context, projectKey string, params *GetProjectDiffParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProjectDiffRequest(c.Server, projectKey, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SearchProjectFiles performs a GET /api/v1/web/projects/{projectKey}/files/search (the `SearchProjectFiles` operationId) request.
+//
+// Search files and directories inside the selected project checkout.
+func (c *Client) SearchProjectFiles(ctx context.Context, projectKey string, params *SearchProjectFilesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSearchProjectFilesRequest(c.Server, projectKey, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetProjectFileTree performs a GET /api/v1/web/projects/{projectKey}/files/tree (the `GetProjectFileTree` operationId) request.
+//
+// List immediate children of a directory inside the selected project checkout.
+func (c *Client) GetProjectFileTree(ctx context.Context, projectKey string, params *GetProjectFileTreeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProjectFileTreeRequest(c.Server, projectKey, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // FetchProjectGitRefsWithBody performs a POST /api/v1/web/projects/{projectKey}/git-fetch (the `FetchProjectGitRefs` operationId) request,
 // with any type of body and a specified content type.
 func (c *Client) FetchProjectGitRefsWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1333,6 +1504,355 @@ func (c *Client) FetchProjectGitRefs(ctx context.Context, projectKey string, bod
 // GetProjectGitRefs performs a GET /api/v1/web/projects/{projectKey}/git-refs (the `GetProjectGitRefs` operationId) request.
 func (c *Client) GetProjectGitRefs(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetProjectGitRefsRequest(c.Server, projectKey)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitCheckoutWithBody performs a POST /api/v1/web/projects/{projectKey}/git/checkout (the `ProjectGitCheckout` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitCheckoutWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitCheckoutRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitCheckout performs a POST /api/v1/web/projects/{projectKey}/git/checkout (the `ProjectGitCheckout` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitCheckout(ctx context.Context, projectKey string, body ProjectGitCheckoutJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitCheckoutRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitCommitWithBody performs a POST /api/v1/web/projects/{projectKey}/git/commit (the `ProjectGitCommit` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitCommitWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitCommitRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitCommit performs a POST /api/v1/web/projects/{projectKey}/git/commit (the `ProjectGitCommit` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitCommit(ctx context.Context, projectKey string, body ProjectGitCommitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitCommitRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitDeleteUntrackedWithBody performs a POST /api/v1/web/projects/{projectKey}/git/delete-untracked (the `ProjectGitDeleteUntracked` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitDeleteUntrackedWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitDeleteUntrackedRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitDeleteUntracked performs a POST /api/v1/web/projects/{projectKey}/git/delete-untracked (the `ProjectGitDeleteUntracked` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitDeleteUntracked(ctx context.Context, projectKey string, body ProjectGitDeleteUntrackedJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitDeleteUntrackedRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitDiscardWithBody performs a POST /api/v1/web/projects/{projectKey}/git/discard (the `ProjectGitDiscard` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitDiscardWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitDiscardRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitDiscard performs a POST /api/v1/web/projects/{projectKey}/git/discard (the `ProjectGitDiscard` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitDiscard(ctx context.Context, projectKey string, body ProjectGitDiscardJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitDiscardRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitDraftCommitWithBody performs a POST /api/v1/web/projects/{projectKey}/git/draft-commit (the `ProjectGitDraftCommit` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitDraftCommitWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitDraftCommitRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitDraftCommit performs a POST /api/v1/web/projects/{projectKey}/git/draft-commit (the `ProjectGitDraftCommit` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitDraftCommit(ctx context.Context, projectKey string, body ProjectGitDraftCommitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitDraftCommitRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitDraftReviewWithBody performs a POST /api/v1/web/projects/{projectKey}/git/draft-review (the `ProjectGitDraftReview` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitDraftReviewWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitDraftReviewRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitDraftReview performs a POST /api/v1/web/projects/{projectKey}/git/draft-review (the `ProjectGitDraftReview` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitDraftReview(ctx context.Context, projectKey string, body ProjectGitDraftReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitDraftReviewRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitFetchWithBody performs a POST /api/v1/web/projects/{projectKey}/git/fetch (the `ProjectGitFetch` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitFetchWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitFetchRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitFetch performs a POST /api/v1/web/projects/{projectKey}/git/fetch (the `ProjectGitFetch` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitFetch(ctx context.Context, projectKey string, body ProjectGitFetchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitFetchRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitPullWithBody performs a POST /api/v1/web/projects/{projectKey}/git/pull (the `ProjectGitPull` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitPullWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitPullRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitPull performs a POST /api/v1/web/projects/{projectKey}/git/pull (the `ProjectGitPull` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitPull(ctx context.Context, projectKey string, body ProjectGitPullJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitPullRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitPushWithBody performs a POST /api/v1/web/projects/{projectKey}/git/push (the `ProjectGitPush` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitPushWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitPushRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitPush performs a POST /api/v1/web/projects/{projectKey}/git/push (the `ProjectGitPush` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitPush(ctx context.Context, projectKey string, body ProjectGitPushJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitPushRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitReviewStatus performs a GET /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitReviewStatus` operationId) request.
+func (c *Client) ProjectGitReviewStatus(ctx context.Context, projectKey string, params *ProjectGitReviewStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitReviewStatusRequest(c.Server, projectKey, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitCreateReviewWithBody performs a POST /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitCreateReview` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitCreateReviewWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitCreateReviewRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitCreateReview performs a POST /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitCreateReview` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitCreateReview(ctx context.Context, projectKey string, body ProjectGitCreateReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitCreateReviewRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitStageWithBody performs a POST /api/v1/web/projects/{projectKey}/git/stage (the `ProjectGitStage` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitStageWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitStageRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitStage performs a POST /api/v1/web/projects/{projectKey}/git/stage (the `ProjectGitStage` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitStage(ctx context.Context, projectKey string, body ProjectGitStageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitStageRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitUnstageWithBody performs a POST /api/v1/web/projects/{projectKey}/git/unstage (the `ProjectGitUnstage` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ProjectGitUnstageWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitUnstageRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ProjectGitUnstage performs a POST /api/v1/web/projects/{projectKey}/git/unstage (the `ProjectGitUnstage` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ProjectGitUnstage(ctx context.Context, projectKey string, body ProjectGitUnstageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectGitUnstageRequest(c.Server, projectKey, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4760,6 +5280,374 @@ func NewArchiveProjectRequestWithBody(server string, projectKey string, contentT
 	return req, nil
 }
 
+// NewGetProjectChangesRequest constructs an http.Request for the GetProjectChanges method
+func NewGetProjectChangesRequest(server string, projectKey string, params *GetProjectChangesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/changes"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.WorktreeId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Base != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "base", *params.Base, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Commit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "commit", *params.Commit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetProjectDiffRequest constructs an http.Request for the GetProjectDiff method
+func NewGetProjectDiffRequest(server string, projectKey string, params *GetProjectDiffParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/diff"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "root", params.Root, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "path", params.Path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.WorktreeId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Layer != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "layer", *params.Layer, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Base != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "base", *params.Base, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Commit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "commit", *params.Commit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSearchProjectFilesRequest constructs an http.Request for the SearchProjectFiles method
+func NewSearchProjectFilesRequest(server string, projectKey string, params *SearchProjectFilesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/files/search"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.WorktreeId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Q != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.IncludeIgnored != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include_ignored", *params.IncludeIgnored, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetProjectFileTreeRequest constructs an http.Request for the GetProjectFileTree method
+func NewGetProjectFileTreeRequest(server string, projectKey string, params *GetProjectFileTreeParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/files/tree"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.WorktreeId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Path != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "path", *params.Path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.IncludeIgnored != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include_ignored", *params.IncludeIgnored, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewFetchProjectGitRefsRequest calls the generic FetchProjectGitRefs builder with application/json body
 func NewFetchProjectGitRefsRequest(server string, projectKey string, body FetchProjectGitRefsJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -4837,6 +5725,675 @@ func NewGetProjectGitRefsRequest(server string, projectKey string) (*http.Reques
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewProjectGitCheckoutRequest calls the generic ProjectGitCheckout builder with application/json body
+func NewProjectGitCheckoutRequest(server string, projectKey string, body ProjectGitCheckoutJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitCheckoutRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitCheckoutRequestWithBody constructs an http.Request for the ProjectGitCheckout method, with any body, and a specified content type
+func NewProjectGitCheckoutRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/checkout"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectGitCommitRequest calls the generic ProjectGitCommit builder with application/json body
+func NewProjectGitCommitRequest(server string, projectKey string, body ProjectGitCommitJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitCommitRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitCommitRequestWithBody constructs an http.Request for the ProjectGitCommit method, with any body, and a specified content type
+func NewProjectGitCommitRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/commit"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectGitDeleteUntrackedRequest calls the generic ProjectGitDeleteUntracked builder with application/json body
+func NewProjectGitDeleteUntrackedRequest(server string, projectKey string, body ProjectGitDeleteUntrackedJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitDeleteUntrackedRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitDeleteUntrackedRequestWithBody constructs an http.Request for the ProjectGitDeleteUntracked method, with any body, and a specified content type
+func NewProjectGitDeleteUntrackedRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/delete-untracked"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectGitDiscardRequest calls the generic ProjectGitDiscard builder with application/json body
+func NewProjectGitDiscardRequest(server string, projectKey string, body ProjectGitDiscardJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitDiscardRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitDiscardRequestWithBody constructs an http.Request for the ProjectGitDiscard method, with any body, and a specified content type
+func NewProjectGitDiscardRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/discard"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectGitDraftCommitRequest calls the generic ProjectGitDraftCommit builder with application/json body
+func NewProjectGitDraftCommitRequest(server string, projectKey string, body ProjectGitDraftCommitJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitDraftCommitRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitDraftCommitRequestWithBody constructs an http.Request for the ProjectGitDraftCommit method, with any body, and a specified content type
+func NewProjectGitDraftCommitRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/draft-commit"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectGitDraftReviewRequest calls the generic ProjectGitDraftReview builder with application/json body
+func NewProjectGitDraftReviewRequest(server string, projectKey string, body ProjectGitDraftReviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitDraftReviewRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitDraftReviewRequestWithBody constructs an http.Request for the ProjectGitDraftReview method, with any body, and a specified content type
+func NewProjectGitDraftReviewRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/draft-review"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectGitFetchRequest calls the generic ProjectGitFetch builder with application/json body
+func NewProjectGitFetchRequest(server string, projectKey string, body ProjectGitFetchJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitFetchRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitFetchRequestWithBody constructs an http.Request for the ProjectGitFetch method, with any body, and a specified content type
+func NewProjectGitFetchRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/fetch"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectGitPullRequest calls the generic ProjectGitPull builder with application/json body
+func NewProjectGitPullRequest(server string, projectKey string, body ProjectGitPullJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitPullRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitPullRequestWithBody constructs an http.Request for the ProjectGitPull method, with any body, and a specified content type
+func NewProjectGitPullRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/pull"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectGitPushRequest calls the generic ProjectGitPush builder with application/json body
+func NewProjectGitPushRequest(server string, projectKey string, body ProjectGitPushJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitPushRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitPushRequestWithBody constructs an http.Request for the ProjectGitPush method, with any body, and a specified content type
+func NewProjectGitPushRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/push"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectGitReviewStatusRequest constructs an http.Request for the ProjectGitReviewStatus method
+func NewProjectGitReviewStatusRequest(server string, projectKey string, params *ProjectGitReviewStatusParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/review"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "root", params.Root, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.WorktreeId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Remote != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "remote", *params.Remote, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Source != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "source", *params.Source, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Target != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "target", *params.Target, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectGitCreateReviewRequest calls the generic ProjectGitCreateReview builder with application/json body
+func NewProjectGitCreateReviewRequest(server string, projectKey string, body ProjectGitCreateReviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitCreateReviewRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitCreateReviewRequestWithBody constructs an http.Request for the ProjectGitCreateReview method, with any body, and a specified content type
+func NewProjectGitCreateReviewRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/review"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectGitStageRequest calls the generic ProjectGitStage builder with application/json body
+func NewProjectGitStageRequest(server string, projectKey string, body ProjectGitStageJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitStageRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitStageRequestWithBody constructs an http.Request for the ProjectGitStage method, with any body, and a specified content type
+func NewProjectGitStageRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/stage"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectGitUnstageRequest calls the generic ProjectGitUnstage builder with application/json body
+func NewProjectGitUnstageRequest(server string, projectKey string, body ProjectGitUnstageJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectGitUnstageRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewProjectGitUnstageRequestWithBody constructs an http.Request for the ProjectGitUnstage method, with any body, and a specified content type
+func NewProjectGitUnstageRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/git/unstage"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -9250,6 +10807,30 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	ArchiveProjectWithResponse(ctx context.Context, projectKey string, body ArchiveProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*ArchiveProjectResponse, error)
 
+	// GetProjectChangesWithResponse performs a GET /api/v1/web/projects/{projectKey}/changes (the `GetProjectChanges` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetProjectChangesWithResponse(ctx context.Context, projectKey string, params *GetProjectChangesParams, reqEditors ...RequestEditorFn) (*GetProjectChangesResponse, error)
+
+	// GetProjectDiffWithResponse performs a GET /api/v1/web/projects/{projectKey}/diff (the `GetProjectDiff` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetProjectDiffWithResponse(ctx context.Context, projectKey string, params *GetProjectDiffParams, reqEditors ...RequestEditorFn) (*GetProjectDiffResponse, error)
+
+	// SearchProjectFilesWithResponse performs a GET /api/v1/web/projects/{projectKey}/files/search (the `SearchProjectFiles` operationId) request.
+	//
+	// Search files and directories inside the selected project checkout.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SearchProjectFilesWithResponse(ctx context.Context, projectKey string, params *SearchProjectFilesParams, reqEditors ...RequestEditorFn) (*SearchProjectFilesResponse, error)
+
+	// GetProjectFileTreeWithResponse performs a GET /api/v1/web/projects/{projectKey}/files/tree (the `GetProjectFileTree` operationId) request.
+	//
+	// List immediate children of a directory inside the selected project checkout.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetProjectFileTreeWithResponse(ctx context.Context, projectKey string, params *GetProjectFileTreeParams, reqEditors ...RequestEditorFn) (*GetProjectFileTreeResponse, error)
+
 	// FetchProjectGitRefsWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git-fetch (the `FetchProjectGitRefs` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -9264,6 +10845,131 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetProjectGitRefsWithResponse(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*GetProjectGitRefsResponse, error)
+
+	// ProjectGitCheckoutWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/checkout (the `ProjectGitCheckout` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitCheckoutWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitCheckoutResponse, error)
+
+	// ProjectGitCheckoutWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/checkout (the `ProjectGitCheckout` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitCheckoutWithResponse(ctx context.Context, projectKey string, body ProjectGitCheckoutJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitCheckoutResponse, error)
+
+	// ProjectGitCommitWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/commit (the `ProjectGitCommit` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitCommitWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitCommitResponse, error)
+
+	// ProjectGitCommitWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/commit (the `ProjectGitCommit` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitCommitWithResponse(ctx context.Context, projectKey string, body ProjectGitCommitJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitCommitResponse, error)
+
+	// ProjectGitDeleteUntrackedWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/delete-untracked (the `ProjectGitDeleteUntracked` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitDeleteUntrackedWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitDeleteUntrackedResponse, error)
+
+	// ProjectGitDeleteUntrackedWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/delete-untracked (the `ProjectGitDeleteUntracked` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitDeleteUntrackedWithResponse(ctx context.Context, projectKey string, body ProjectGitDeleteUntrackedJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitDeleteUntrackedResponse, error)
+
+	// ProjectGitDiscardWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/discard (the `ProjectGitDiscard` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitDiscardWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitDiscardResponse, error)
+
+	// ProjectGitDiscardWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/discard (the `ProjectGitDiscard` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitDiscardWithResponse(ctx context.Context, projectKey string, body ProjectGitDiscardJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitDiscardResponse, error)
+
+	// ProjectGitDraftCommitWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/draft-commit (the `ProjectGitDraftCommit` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitDraftCommitWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitDraftCommitResponse, error)
+
+	// ProjectGitDraftCommitWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/draft-commit (the `ProjectGitDraftCommit` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitDraftCommitWithResponse(ctx context.Context, projectKey string, body ProjectGitDraftCommitJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitDraftCommitResponse, error)
+
+	// ProjectGitDraftReviewWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/draft-review (the `ProjectGitDraftReview` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitDraftReviewWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitDraftReviewResponse, error)
+
+	// ProjectGitDraftReviewWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/draft-review (the `ProjectGitDraftReview` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitDraftReviewWithResponse(ctx context.Context, projectKey string, body ProjectGitDraftReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitDraftReviewResponse, error)
+
+	// ProjectGitFetchWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/fetch (the `ProjectGitFetch` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitFetchWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitFetchResponse, error)
+
+	// ProjectGitFetchWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/fetch (the `ProjectGitFetch` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitFetchWithResponse(ctx context.Context, projectKey string, body ProjectGitFetchJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitFetchResponse, error)
+
+	// ProjectGitPullWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/pull (the `ProjectGitPull` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitPullWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitPullResponse, error)
+
+	// ProjectGitPullWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/pull (the `ProjectGitPull` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitPullWithResponse(ctx context.Context, projectKey string, body ProjectGitPullJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitPullResponse, error)
+
+	// ProjectGitPushWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/push (the `ProjectGitPush` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitPushWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitPushResponse, error)
+
+	// ProjectGitPushWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/push (the `ProjectGitPush` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitPushWithResponse(ctx context.Context, projectKey string, body ProjectGitPushJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitPushResponse, error)
+
+	// ProjectGitReviewStatusWithResponse performs a GET /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitReviewStatus` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitReviewStatusWithResponse(ctx context.Context, projectKey string, params *ProjectGitReviewStatusParams, reqEditors ...RequestEditorFn) (*ProjectGitReviewStatusResponse, error)
+
+	// ProjectGitCreateReviewWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitCreateReview` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitCreateReviewWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitCreateReviewResponse, error)
+
+	// ProjectGitCreateReviewWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitCreateReview` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitCreateReviewWithResponse(ctx context.Context, projectKey string, body ProjectGitCreateReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitCreateReviewResponse, error)
+
+	// ProjectGitStageWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/stage (the `ProjectGitStage` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitStageWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitStageResponse, error)
+
+	// ProjectGitStageWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/stage (the `ProjectGitStage` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitStageWithResponse(ctx context.Context, projectKey string, body ProjectGitStageJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitStageResponse, error)
+
+	// ProjectGitUnstageWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/unstage (the `ProjectGitUnstage` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ProjectGitUnstageWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitUnstageResponse, error)
+
+	// ProjectGitUnstageWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/unstage (the `ProjectGitUnstage` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ProjectGitUnstageWithResponse(ctx context.Context, projectKey string, body ProjectGitUnstageJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitUnstageResponse, error)
 
 	// UpdateProjectMemoryWithBodyWithResponse performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request,
 	// with any type of body and a specified content type.
@@ -11890,6 +13596,352 @@ func (r ArchiveProjectResponse) ContentType() string {
 	return ""
 }
 
+type GetProjectChangesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebChanges
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebReviewError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebReviewError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebReviewError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebReviewError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebReviewError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebReviewError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetProjectChangesResponse) GetJSON200() *WebChanges {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetProjectChangesResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetProjectChangesResponse) GetJSON403() *WebReviewError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetProjectChangesResponse) GetJSON404() *WebReviewError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetProjectChangesResponse) GetJSON409() *WebReviewError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetProjectChangesResponse) GetJSON422() *WebReviewError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetProjectChangesResponse) GetJSON500() *WebReviewError {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetProjectChangesResponse) GetJSON503() *WebReviewError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetProjectChangesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetProjectChangesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetProjectChangesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetProjectChangesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetProjectDiffResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebDiff
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebReviewError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebReviewError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebReviewError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebReviewError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebReviewError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebReviewError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetProjectDiffResponse) GetJSON200() *WebDiff {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetProjectDiffResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetProjectDiffResponse) GetJSON403() *WebReviewError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetProjectDiffResponse) GetJSON404() *WebReviewError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetProjectDiffResponse) GetJSON409() *WebReviewError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetProjectDiffResponse) GetJSON422() *WebReviewError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetProjectDiffResponse) GetJSON500() *WebReviewError {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetProjectDiffResponse) GetJSON503() *WebReviewError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetProjectDiffResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetProjectDiffResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetProjectDiffResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetProjectDiffResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SearchProjectFilesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebProjectSearchResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebFileBrowserError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebFileBrowserError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebFileBrowserError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebFileBrowserError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebFileBrowserError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SearchProjectFilesResponse) GetJSON200() *WebProjectSearchResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SearchProjectFilesResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r SearchProjectFilesResponse) GetJSON403() *WebFileBrowserError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r SearchProjectFilesResponse) GetJSON404() *WebFileBrowserError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SearchProjectFilesResponse) GetJSON409() *WebFileBrowserError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r SearchProjectFilesResponse) GetJSON422() *WebFileBrowserError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r SearchProjectFilesResponse) GetJSON500() *WebFileBrowserError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r SearchProjectFilesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SearchProjectFilesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SearchProjectFilesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SearchProjectFilesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetProjectFileTreeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebProjectTreeResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebFileBrowserError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebFileBrowserError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebFileBrowserError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebFileBrowserError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebFileBrowserError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetProjectFileTreeResponse) GetJSON200() *WebProjectTreeResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetProjectFileTreeResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetProjectFileTreeResponse) GetJSON403() *WebFileBrowserError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetProjectFileTreeResponse) GetJSON404() *WebFileBrowserError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetProjectFileTreeResponse) GetJSON409() *WebFileBrowserError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetProjectFileTreeResponse) GetJSON422() *WebFileBrowserError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetProjectFileTreeResponse) GetJSON500() *WebFileBrowserError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetProjectFileTreeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetProjectFileTreeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetProjectFileTreeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetProjectFileTreeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type FetchProjectGitRefsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -12022,6 +14074,1267 @@ func (r GetProjectGitRefsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetProjectGitRefsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitCheckoutResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitCheckoutResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitCheckoutResponse) GetJSON200() *WebGitCheckoutResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitCheckoutResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitCheckoutResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitCheckoutResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitCheckoutResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitCheckoutResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitCheckoutResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitCheckoutResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitCheckoutResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitCheckoutResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitCheckoutResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitCheckoutResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitCheckoutResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitCommitResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitCommitResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitCommitResponse) GetJSON200() *WebGitCommitResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitCommitResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitCommitResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitCommitResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitCommitResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitCommitResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitCommitResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitCommitResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitCommitResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitCommitResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitCommitResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitCommitResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitCommitResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitDeleteUntrackedResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitDeleteUntrackedResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitDeleteUntrackedResponse) GetJSON200() *WebGitDeleteUntrackedResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitDeleteUntrackedResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitDeleteUntrackedResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitDeleteUntrackedResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitDeleteUntrackedResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitDeleteUntrackedResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitDeleteUntrackedResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitDeleteUntrackedResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitDeleteUntrackedResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitDeleteUntrackedResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitDeleteUntrackedResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitDeleteUntrackedResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitDeleteUntrackedResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitDiscardResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitActionResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitDiscardResponse) GetJSON200() *WebGitActionResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitDiscardResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitDiscardResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitDiscardResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitDiscardResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitDiscardResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitDiscardResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitDiscardResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitDiscardResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitDiscardResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitDiscardResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitDiscardResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitDiscardResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitDraftCommitResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitDraftCommitResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitDraftCommitResponse) GetJSON200() *WebGitDraftCommitResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitDraftCommitResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitDraftCommitResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitDraftCommitResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitDraftCommitResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitDraftCommitResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitDraftCommitResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitDraftCommitResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitDraftCommitResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitDraftCommitResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitDraftCommitResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitDraftCommitResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitDraftCommitResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitDraftReviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitDraftReviewResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitDraftReviewResponse) GetJSON200() *WebGitDraftReviewResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitDraftReviewResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitDraftReviewResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitDraftReviewResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitDraftReviewResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitDraftReviewResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitDraftReviewResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitDraftReviewResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitDraftReviewResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitDraftReviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitDraftReviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitDraftReviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitDraftReviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitFetchResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitFetchResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitFetchResponse) GetJSON200() *WebGitFetchResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitFetchResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitFetchResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitFetchResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitFetchResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitFetchResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitFetchResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitFetchResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitFetchResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitFetchResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitFetchResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitFetchResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitFetchResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitPullResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitPullResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitPullResponse) GetJSON200() *WebGitPullResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitPullResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitPullResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitPullResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitPullResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitPullResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitPullResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitPullResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitPullResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitPullResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitPullResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitPullResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitPullResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitPushResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitPushResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitPushResponse) GetJSON200() *WebGitPushResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitPushResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitPushResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitPushResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitPushResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitPushResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitPushResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitPushResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitPushResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitPushResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitPushResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitPushResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitPushResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitReviewStatusResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitReviewStatus
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitReviewStatusResponse) GetJSON200() *WebGitReviewStatus {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitReviewStatusResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitReviewStatusResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitReviewStatusResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitReviewStatusResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitReviewStatusResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitReviewStatusResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitReviewStatusResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitReviewStatusResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitReviewStatusResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitReviewStatusResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitReviewStatusResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitReviewStatusResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitCreateReviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitCreateReviewResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitCreateReviewResponse) GetJSON200() *WebGitCreateReviewResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitCreateReviewResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitCreateReviewResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitCreateReviewResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitCreateReviewResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitCreateReviewResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitCreateReviewResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitCreateReviewResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitCreateReviewResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitCreateReviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitCreateReviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitCreateReviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitCreateReviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitStageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitActionResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitStageResponse) GetJSON200() *WebGitActionResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitStageResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitStageResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitStageResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitStageResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitStageResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitStageResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitStageResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitStageResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitStageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitStageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitStageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitStageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ProjectGitUnstageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebGitActionResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebGitError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebGitError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebGitError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebGitError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebGitError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebGitError
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *WebGitError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebGitError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ProjectGitUnstageResponse) GetJSON200() *WebGitActionResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ProjectGitUnstageResponse) GetJSON400() *WebGitError {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ProjectGitUnstageResponse) GetJSON403() *WebGitError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ProjectGitUnstageResponse) GetJSON404() *WebGitError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ProjectGitUnstageResponse) GetJSON409() *WebGitError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ProjectGitUnstageResponse) GetJSON422() *WebGitError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ProjectGitUnstageResponse) GetJSON500() *WebGitError {
+	return r.JSON500
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r ProjectGitUnstageResponse) GetJSON502() *WebGitError {
+	return r.JSON502
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ProjectGitUnstageResponse) GetJSON503() *WebGitError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ProjectGitUnstageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectGitUnstageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectGitUnstageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ProjectGitUnstageResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -17853,6 +21166,54 @@ func (c *ClientWithResponses) ArchiveProjectWithResponse(ctx context.Context, pr
 	return ParseArchiveProjectResponse(rsp)
 }
 
+// GetProjectChangesWithResponse performs a GET /api/v1/web/projects/{projectKey}/changes (the `GetProjectChanges` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetProjectChangesWithResponse(ctx context.Context, projectKey string, params *GetProjectChangesParams, reqEditors ...RequestEditorFn) (*GetProjectChangesResponse, error) {
+	rsp, err := c.GetProjectChanges(ctx, projectKey, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProjectChangesResponse(rsp)
+}
+
+// GetProjectDiffWithResponse performs a GET /api/v1/web/projects/{projectKey}/diff (the `GetProjectDiff` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetProjectDiffWithResponse(ctx context.Context, projectKey string, params *GetProjectDiffParams, reqEditors ...RequestEditorFn) (*GetProjectDiffResponse, error) {
+	rsp, err := c.GetProjectDiff(ctx, projectKey, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProjectDiffResponse(rsp)
+}
+
+// SearchProjectFilesWithResponse performs a GET /api/v1/web/projects/{projectKey}/files/search (the `SearchProjectFiles` operationId) request.
+//
+// Search files and directories inside the selected project checkout.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SearchProjectFilesWithResponse(ctx context.Context, projectKey string, params *SearchProjectFilesParams, reqEditors ...RequestEditorFn) (*SearchProjectFilesResponse, error) {
+	rsp, err := c.SearchProjectFiles(ctx, projectKey, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSearchProjectFilesResponse(rsp)
+}
+
+// GetProjectFileTreeWithResponse performs a GET /api/v1/web/projects/{projectKey}/files/tree (the `GetProjectFileTree` operationId) request.
+//
+// List immediate children of a directory inside the selected project checkout.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetProjectFileTreeWithResponse(ctx context.Context, projectKey string, params *GetProjectFileTreeParams, reqEditors ...RequestEditorFn) (*GetProjectFileTreeResponse, error) {
+	rsp, err := c.GetProjectFileTree(ctx, projectKey, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProjectFileTreeResponse(rsp)
+}
+
 // FetchProjectGitRefsWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git-fetch (the `FetchProjectGitRefs` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -17884,6 +21245,281 @@ func (c *ClientWithResponses) GetProjectGitRefsWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseGetProjectGitRefsResponse(rsp)
+}
+
+// ProjectGitCheckoutWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/checkout (the `ProjectGitCheckout` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitCheckoutWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitCheckoutResponse, error) {
+	rsp, err := c.ProjectGitCheckoutWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitCheckoutResponse(rsp)
+}
+
+// ProjectGitCheckoutWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/checkout (the `ProjectGitCheckout` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitCheckoutWithResponse(ctx context.Context, projectKey string, body ProjectGitCheckoutJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitCheckoutResponse, error) {
+	rsp, err := c.ProjectGitCheckout(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitCheckoutResponse(rsp)
+}
+
+// ProjectGitCommitWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/commit (the `ProjectGitCommit` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitCommitWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitCommitResponse, error) {
+	rsp, err := c.ProjectGitCommitWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitCommitResponse(rsp)
+}
+
+// ProjectGitCommitWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/commit (the `ProjectGitCommit` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitCommitWithResponse(ctx context.Context, projectKey string, body ProjectGitCommitJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitCommitResponse, error) {
+	rsp, err := c.ProjectGitCommit(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitCommitResponse(rsp)
+}
+
+// ProjectGitDeleteUntrackedWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/delete-untracked (the `ProjectGitDeleteUntracked` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitDeleteUntrackedWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitDeleteUntrackedResponse, error) {
+	rsp, err := c.ProjectGitDeleteUntrackedWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitDeleteUntrackedResponse(rsp)
+}
+
+// ProjectGitDeleteUntrackedWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/delete-untracked (the `ProjectGitDeleteUntracked` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitDeleteUntrackedWithResponse(ctx context.Context, projectKey string, body ProjectGitDeleteUntrackedJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitDeleteUntrackedResponse, error) {
+	rsp, err := c.ProjectGitDeleteUntracked(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitDeleteUntrackedResponse(rsp)
+}
+
+// ProjectGitDiscardWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/discard (the `ProjectGitDiscard` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitDiscardWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitDiscardResponse, error) {
+	rsp, err := c.ProjectGitDiscardWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitDiscardResponse(rsp)
+}
+
+// ProjectGitDiscardWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/discard (the `ProjectGitDiscard` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitDiscardWithResponse(ctx context.Context, projectKey string, body ProjectGitDiscardJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitDiscardResponse, error) {
+	rsp, err := c.ProjectGitDiscard(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitDiscardResponse(rsp)
+}
+
+// ProjectGitDraftCommitWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/draft-commit (the `ProjectGitDraftCommit` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitDraftCommitWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitDraftCommitResponse, error) {
+	rsp, err := c.ProjectGitDraftCommitWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitDraftCommitResponse(rsp)
+}
+
+// ProjectGitDraftCommitWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/draft-commit (the `ProjectGitDraftCommit` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitDraftCommitWithResponse(ctx context.Context, projectKey string, body ProjectGitDraftCommitJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitDraftCommitResponse, error) {
+	rsp, err := c.ProjectGitDraftCommit(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitDraftCommitResponse(rsp)
+}
+
+// ProjectGitDraftReviewWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/draft-review (the `ProjectGitDraftReview` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitDraftReviewWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitDraftReviewResponse, error) {
+	rsp, err := c.ProjectGitDraftReviewWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitDraftReviewResponse(rsp)
+}
+
+// ProjectGitDraftReviewWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/draft-review (the `ProjectGitDraftReview` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitDraftReviewWithResponse(ctx context.Context, projectKey string, body ProjectGitDraftReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitDraftReviewResponse, error) {
+	rsp, err := c.ProjectGitDraftReview(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitDraftReviewResponse(rsp)
+}
+
+// ProjectGitFetchWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/fetch (the `ProjectGitFetch` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitFetchWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitFetchResponse, error) {
+	rsp, err := c.ProjectGitFetchWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitFetchResponse(rsp)
+}
+
+// ProjectGitFetchWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/fetch (the `ProjectGitFetch` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitFetchWithResponse(ctx context.Context, projectKey string, body ProjectGitFetchJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitFetchResponse, error) {
+	rsp, err := c.ProjectGitFetch(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitFetchResponse(rsp)
+}
+
+// ProjectGitPullWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/pull (the `ProjectGitPull` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitPullWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitPullResponse, error) {
+	rsp, err := c.ProjectGitPullWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitPullResponse(rsp)
+}
+
+// ProjectGitPullWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/pull (the `ProjectGitPull` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitPullWithResponse(ctx context.Context, projectKey string, body ProjectGitPullJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitPullResponse, error) {
+	rsp, err := c.ProjectGitPull(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitPullResponse(rsp)
+}
+
+// ProjectGitPushWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/push (the `ProjectGitPush` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitPushWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitPushResponse, error) {
+	rsp, err := c.ProjectGitPushWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitPushResponse(rsp)
+}
+
+// ProjectGitPushWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/push (the `ProjectGitPush` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitPushWithResponse(ctx context.Context, projectKey string, body ProjectGitPushJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitPushResponse, error) {
+	rsp, err := c.ProjectGitPush(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitPushResponse(rsp)
+}
+
+// ProjectGitReviewStatusWithResponse performs a GET /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitReviewStatus` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitReviewStatusWithResponse(ctx context.Context, projectKey string, params *ProjectGitReviewStatusParams, reqEditors ...RequestEditorFn) (*ProjectGitReviewStatusResponse, error) {
+	rsp, err := c.ProjectGitReviewStatus(ctx, projectKey, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitReviewStatusResponse(rsp)
+}
+
+// ProjectGitCreateReviewWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitCreateReview` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitCreateReviewWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitCreateReviewResponse, error) {
+	rsp, err := c.ProjectGitCreateReviewWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitCreateReviewResponse(rsp)
+}
+
+// ProjectGitCreateReviewWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/review (the `ProjectGitCreateReview` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitCreateReviewWithResponse(ctx context.Context, projectKey string, body ProjectGitCreateReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitCreateReviewResponse, error) {
+	rsp, err := c.ProjectGitCreateReview(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitCreateReviewResponse(rsp)
+}
+
+// ProjectGitStageWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/stage (the `ProjectGitStage` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitStageWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitStageResponse, error) {
+	rsp, err := c.ProjectGitStageWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitStageResponse(rsp)
+}
+
+// ProjectGitStageWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/stage (the `ProjectGitStage` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitStageWithResponse(ctx context.Context, projectKey string, body ProjectGitStageJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitStageResponse, error) {
+	rsp, err := c.ProjectGitStage(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitStageResponse(rsp)
+}
+
+// ProjectGitUnstageWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/unstage (the `ProjectGitUnstage` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitUnstageWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectGitUnstageResponse, error) {
+	rsp, err := c.ProjectGitUnstageWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitUnstageResponse(rsp)
+}
+
+// ProjectGitUnstageWithResponse performs a POST /api/v1/web/projects/{projectKey}/git/unstage (the `ProjectGitUnstage` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ProjectGitUnstageWithResponse(ctx context.Context, projectKey string, body ProjectGitUnstageJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectGitUnstageResponse, error) {
+	rsp, err := c.ProjectGitUnstage(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectGitUnstageResponse(rsp)
 }
 
 // UpdateProjectMemoryWithBodyWithResponse performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request,
@@ -20729,6 +24365,292 @@ func ParseArchiveProjectResponse(rsp *http.Response) (*ArchiveProjectResponse, e
 	return response, nil
 }
 
+// ParseGetProjectChangesResponse parses an HTTP response from a GetProjectChangesWithResponse call
+func ParseGetProjectChangesResponse(rsp *http.Response) (*GetProjectChangesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetProjectChangesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebChanges
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetProjectDiffResponse parses an HTTP response from a GetProjectDiffWithResponse call
+func ParseGetProjectDiffResponse(rsp *http.Response) (*GetProjectDiffResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetProjectDiffResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebDiff
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSearchProjectFilesResponse parses an HTTP response from a SearchProjectFilesWithResponse call
+func ParseSearchProjectFilesResponse(rsp *http.Response) (*SearchProjectFilesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SearchProjectFilesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebProjectSearchResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetProjectFileTreeResponse parses an HTTP response from a GetProjectFileTreeWithResponse call
+func ParseGetProjectFileTreeResponse(rsp *http.Response) (*GetProjectFileTreeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetProjectFileTreeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebProjectTreeResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseFetchProjectGitRefsResponse parses an HTTP response from a FetchProjectGitRefsWithResponse call
 func ParseFetchProjectGitRefsResponse(rsp *http.Response) (*FetchProjectGitRefsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -20831,6 +24753,1072 @@ func ParseGetProjectGitRefsResponse(rsp *http.Response) (*GetProjectGitRefsRespo
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitCheckoutResponse parses an HTTP response from a ProjectGitCheckoutWithResponse call
+func ParseProjectGitCheckoutResponse(rsp *http.Response) (*ProjectGitCheckoutResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitCheckoutResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitCheckoutResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitCommitResponse parses an HTTP response from a ProjectGitCommitWithResponse call
+func ParseProjectGitCommitResponse(rsp *http.Response) (*ProjectGitCommitResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitCommitResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitCommitResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitDeleteUntrackedResponse parses an HTTP response from a ProjectGitDeleteUntrackedWithResponse call
+func ParseProjectGitDeleteUntrackedResponse(rsp *http.Response) (*ProjectGitDeleteUntrackedResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitDeleteUntrackedResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitDeleteUntrackedResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitDiscardResponse parses an HTTP response from a ProjectGitDiscardWithResponse call
+func ParseProjectGitDiscardResponse(rsp *http.Response) (*ProjectGitDiscardResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitDiscardResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitActionResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitDraftCommitResponse parses an HTTP response from a ProjectGitDraftCommitWithResponse call
+func ParseProjectGitDraftCommitResponse(rsp *http.Response) (*ProjectGitDraftCommitResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitDraftCommitResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitDraftCommitResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitDraftReviewResponse parses an HTTP response from a ProjectGitDraftReviewWithResponse call
+func ParseProjectGitDraftReviewResponse(rsp *http.Response) (*ProjectGitDraftReviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitDraftReviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitDraftReviewResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitFetchResponse parses an HTTP response from a ProjectGitFetchWithResponse call
+func ParseProjectGitFetchResponse(rsp *http.Response) (*ProjectGitFetchResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitFetchResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitFetchResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitPullResponse parses an HTTP response from a ProjectGitPullWithResponse call
+func ParseProjectGitPullResponse(rsp *http.Response) (*ProjectGitPullResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitPullResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitPullResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitPushResponse parses an HTTP response from a ProjectGitPushWithResponse call
+func ParseProjectGitPushResponse(rsp *http.Response) (*ProjectGitPushResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitPushResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitPushResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitReviewStatusResponse parses an HTTP response from a ProjectGitReviewStatusWithResponse call
+func ParseProjectGitReviewStatusResponse(rsp *http.Response) (*ProjectGitReviewStatusResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitReviewStatusResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitReviewStatus
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitCreateReviewResponse parses an HTTP response from a ProjectGitCreateReviewWithResponse call
+func ParseProjectGitCreateReviewResponse(rsp *http.Response) (*ProjectGitCreateReviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitCreateReviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitCreateReviewResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitStageResponse parses an HTTP response from a ProjectGitStageWithResponse call
+func ParseProjectGitStageResponse(rsp *http.Response) (*ProjectGitStageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitStageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitActionResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectGitUnstageResponse parses an HTTP response from a ProjectGitUnstageWithResponse call
+func ParseProjectGitUnstageResponse(rsp *http.Response) (*ProjectGitUnstageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectGitUnstageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebGitActionResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebGitError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

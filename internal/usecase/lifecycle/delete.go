@@ -72,6 +72,9 @@ func (s *Service) delete(
 		s.files.RevokeOrigins(deleted.TaskIDs, deleted.SessionIDs)
 		s.workflows.ForgetDeleted(deleted.SessionIDs, deleted.RunIDs)
 	}
+	if projectKey, ok := deleted.ProjectDeleted.Get(); ok {
+		s.files.RevokeProject(projectKey)
+	}
 	if s.terminals != nil && len(deleted.OrphanedDirectories) != 0 {
 		s.terminals.CloseDirectories(context.WithoutCancel(ctx), deleted.OrphanedDirectories)
 	}

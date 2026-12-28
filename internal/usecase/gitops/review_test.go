@@ -19,12 +19,10 @@ import (
 
 func reviewQuery() web.GitReviewQuery {
 	return web.GitReviewQuery{
-		TaskID:    taskID,
-		SessionID: mo.None[string](),
-		Root:      root,
-		Remote:    mo.None[string](),
-		Source:    mo.None[string](),
-		Target:    mo.None[string](),
+		Checkout: taskCheckout(taskID, mo.None[string](), root),
+		Remote:   mo.None[string](),
+		Source:   mo.None[string](),
+		Target:   mo.None[string](),
 	}
 }
 
@@ -144,7 +142,10 @@ func TestReviewTargetRoundTrip(t *testing.T) {
 	state.BaseRef = mo.Some(localBase)
 	binding := checkoutBinding()
 	binding.WorktreeBaseRef = state.BaseRef
-	f.auth.EXPECT().AuthorizeCheckout(ctx, taskID, mo.None[string](), root).Return(binding, nil).Times(3)
+	f.auth.EXPECT().
+		AuthorizeCheckout(ctx, taskAuthorization(taskID, mo.None[string](), root)).
+		Return(binding, nil).
+		Times(3)
 	f.git.EXPECT().InspectState(ctx, canonicalRoot, mo.None[string](), state.BaseRef).Return(state, nil).Times(3)
 	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, sourceRef).Return("local-tip", nil).Times(2)
 	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, localBase).Return("local-base-tip", nil).AnyTimes()
@@ -176,9 +177,7 @@ func TestReviewTargetRoundTrip(t *testing.T) {
 
 	// Act by round-tripping the selected names into DraftReview.
 	draft, err := f.s.DraftReview(ctx, web.GitDraftReviewCommand{
-		TaskID:       taskID,
-		SessionID:    mo.None[string](),
-		Root:         root,
+		Checkout:     taskCheckout(taskID, mo.None[string](), root),
 		Remote:       status.Remote,
 		SourceBranch: status.SourceBranch,
 		TargetBranch: status.TargetBranch,
@@ -207,9 +206,7 @@ func TestReviewTargetRoundTrip(t *testing.T) {
 
 	// Act by submitting with those same names.
 	result, err := f.s.CreateReview(ctx, web.GitCreateReviewCommand{
-		TaskID:       taskID,
-		SessionID:    mo.None[string](),
-		Root:         root,
+		Checkout:     taskCheckout(taskID, mo.None[string](), root),
 		Remote:       status.Remote,
 		SourceBranch: status.SourceBranch,
 		TargetBranch: status.TargetBranch,
@@ -338,9 +335,7 @@ func TestCreateReview(t *testing.T) {
 			expectAuthorization(t, f)
 			state := checkoutState()
 			cmd := web.GitCreateReviewCommand{
-				TaskID:       taskID,
-				SessionID:    mo.None[string](),
-				Root:         root,
+				Checkout:     taskCheckout(taskID, mo.None[string](), root),
 				Remote:       mo.None[string](),
 				SourceBranch: sourceBranch,
 				TargetBranch: targetBranch,

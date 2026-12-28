@@ -5,6 +5,10 @@ import (
 	"context"
 	"errors"
 	"io"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=webfile -build_constraint=!integration
@@ -17,10 +21,19 @@ var (
 	ErrNonRegular = errors.New("non-regular host file")
 )
 
+// BrowserOpenOwner identifies a validated owner and optional checkout for file admission.
+type BrowserOpenOwner struct {
+	OriginKind web.FileOriginKind // Whether the grant is attributed to a task or project.
+	OwnerID    string             // Task identifier or registered project key.
+	WorktreeID mo.Option[string]  // Linked checkout selector for project-relative opens.
+}
+
 // BrowserPathResolver admits requested paths before any browser grant is issued.
 type BrowserPathResolver interface {
-	ResolveProjectFile(ctx context.Context, taskID, relPath string) (string, error)
-	ResolveHostFile(ctx context.Context, taskID, hostPath string) (string, error)
+	// ResolveProjectFile verifies a checkout and admits a path within it.
+	ResolveProjectFile(ctx context.Context, owner BrowserOpenOwner, relPath string) (string, error)
+	// ResolveHostFile verifies the owner and admits a host path.
+	ResolveHostFile(ctx context.Context, owner BrowserOpenOwner, hostPath string) (string, error)
 }
 
 // HostFileReader checks policy without I/O during projection and again when opening.

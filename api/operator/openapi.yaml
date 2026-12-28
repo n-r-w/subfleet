@@ -1526,6 +1526,333 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebArchiveRequest'
+  /api/v1/web/projects/{projectKey}/changes:
+    get:
+      operationId: GetProjectChanges
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: worktree_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: base
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: commit
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebChanges'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+      tags:
+        - web
+  /api/v1/web/projects/{projectKey}/diff:
+    get:
+      operationId: GetProjectDiff
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: root
+          in: query
+          required: true
+          description: Expected root from Changes, not authority to select a checkout.
+          schema:
+            type: string
+          explode: false
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: worktree_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: layer
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/WebGitDiffLayer'
+          explode: false
+        - name: base
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: commit
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebDiff'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+      tags:
+        - web
+  /api/v1/web/projects/{projectKey}/files/search:
+    get:
+      operationId: SearchProjectFiles
+      description: Search files and directories inside the selected project checkout.
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: worktree_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: q
+          in: query
+          required: false
+          description: Name or path query.
+          schema:
+            type: string
+          explode: false
+        - name: include_ignored
+          in: query
+          required: false
+          description: Include entries ignored by Git.
+          schema:
+            type: boolean
+            default: false
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectSearchResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+      tags:
+        - web
+  /api/v1/web/projects/{projectKey}/files/tree:
+    get:
+      operationId: GetProjectFileTree
+      description: List immediate children of a directory inside the selected project checkout.
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: worktree_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: path
+          in: query
+          required: false
+          description: Slash-relative directory path; omit for the root.
+          schema:
+            type: string
+          explode: false
+        - name: include_ignored
+          in: query
+          required: false
+          description: Include entries ignored by Git.
+          schema:
+            type: boolean
+            default: false
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectTreeResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+      tags:
+        - web
   /api/v1/web/projects/{projectKey}/git-fetch:
     post:
       operationId: FetchProjectGitRefs
@@ -1616,6 +1943,965 @@ paths:
                 $ref: '#/components/schemas/WebWorkspaceError'
       tags:
         - web
+  /api/v1/web/projects/{projectKey}/git/checkout:
+    post:
+      operationId: ProjectGitCheckout
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitCheckoutResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitCheckoutRequest'
+  /api/v1/web/projects/{projectKey}/git/commit:
+    post:
+      operationId: ProjectGitCommit
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitCommitResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitCommitRequest'
+  /api/v1/web/projects/{projectKey}/git/delete-untracked:
+    post:
+      operationId: ProjectGitDeleteUntracked
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitDeleteUntrackedResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitDeleteUntrackedRequest'
+  /api/v1/web/projects/{projectKey}/git/discard:
+    post:
+      operationId: ProjectGitDiscard
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitActionResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitPathSelection'
+  /api/v1/web/projects/{projectKey}/git/draft-commit:
+    post:
+      operationId: ProjectGitDraftCommit
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitDraftCommitResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitDraftCommitRequest'
+  /api/v1/web/projects/{projectKey}/git/draft-review:
+    post:
+      operationId: ProjectGitDraftReview
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitDraftReviewResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitReviewPair'
+  /api/v1/web/projects/{projectKey}/git/fetch:
+    post:
+      operationId: ProjectGitFetch
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitFetchResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitFetchRequest'
+  /api/v1/web/projects/{projectKey}/git/pull:
+    post:
+      operationId: ProjectGitPull
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitPullResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitCheckoutTarget'
+  /api/v1/web/projects/{projectKey}/git/push:
+    post:
+      operationId: ProjectGitPush
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitPushResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitPushRequest'
+  /api/v1/web/projects/{projectKey}/git/review:
+    post:
+      operationId: ProjectGitCreateReview
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitCreateReviewResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitCreateReviewRequest'
+    get:
+      operationId: ProjectGitReviewStatus
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: root
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: worktree_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: remote
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: source
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: target
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitReviewStatus'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+  /api/v1/web/projects/{projectKey}/git/stage:
+    post:
+      operationId: ProjectGitStage
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitActionResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitPathSelection'
+  /api/v1/web/projects/{projectKey}/git/unstage:
+    post:
+      operationId: ProjectGitUnstage
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitActionResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectGitPathSelection'
   /api/v1/web/projects/{projectKey}/memory:
     put:
       operationId: UpdateProjectMemory
@@ -7475,6 +8761,8 @@ components:
       type: string
       enum:
         - unknown_task
+        - unknown_project
+        - unknown_worktree
         - not_found
         - no_working_directory
         - missing_directory
@@ -7486,6 +8774,8 @@ components:
       description: Machine-readable failure code for file browser listings and search.
       x-enum-varnames:
         - WebFileBrowserErrorUnknownTask
+        - WebFileBrowserErrorUnknownProject
+        - WebFileBrowserErrorUnknownWorktree
         - WebFileBrowserErrorNotFound
         - WebFileBrowserErrorNoWorkingDirectory
         - WebFileBrowserErrorMissingDirectory
@@ -7512,6 +8802,8 @@ components:
         - non_regular_file
         - internal_error
         - unknown_task
+        - unknown_project
+        - unknown_worktree
         - no_working_directory
         - missing_directory
         - stale_checkout
@@ -7523,6 +8815,8 @@ components:
         - WebFileErrorNonRegularFile
         - WebFileErrorInternalError
         - WebFileErrorUnknownTask
+        - WebFileErrorUnknownProject
+        - WebFileErrorUnknownWorktree
         - WebFileErrorNoWorkingDirectory
         - WebFileErrorMissingDirectory
         - WebFileErrorStaleCheckout
@@ -7560,9 +8854,11 @@ components:
       enum:
         - task
         - session
+        - project
       x-enum-varnames:
         - WebFileOriginTask
         - WebFileOriginSession
+        - WebFileOriginProject
     WebFilePreviewKind:
       type: string
       enum:
@@ -7923,6 +9219,8 @@ components:
         - same_branch
         - unknown_task
         - unknown_session
+        - unknown_project
+        - unknown_worktree
         - unknown_directory
         - missing_directory
         - not_repository
@@ -8609,13 +9907,18 @@ components:
     WebOpenFileRequest:
       type: object
       required:
-        - task_id
         - scope
         - path
       properties:
         task_id:
           type: string
-          description: Task to which the file grant is attributed.
+          description: Task to which the file grant is attributed, when opening from a chat.
+        project_key:
+          type: string
+          description: Registered project to which the file grant is attributed, when opening from Project View.
+        worktree_id:
+          type: string
+          description: Linked checkout selection, allowed only for a project-relative open from Project View.
         scope:
           allOf:
             - $ref: '#/components/schemas/WebOpenFileScope'
@@ -8718,6 +10021,120 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebProject'
+    WebProjectGitCheckoutRequest:
+      type: object
+      required:
+        - branch
+      properties:
+        branch:
+          type: string
+        create:
+          type: boolean
+      allOf:
+        - $ref: '#/components/schemas/WebProjectGitCheckoutTarget'
+    WebProjectGitCheckoutTarget:
+      type: object
+      required:
+        - root
+      properties:
+        worktree_id:
+          type: string
+        root:
+          type: string
+      description: Project Git commands use the registered checkout selector and the observed root as a precondition.
+    WebProjectGitCommitRequest:
+      type: object
+      required:
+        - message
+        - expected_index_hash
+      properties:
+        message:
+          type: string
+        expected_branch:
+          type: string
+        expected_index_hash:
+          type: string
+        push:
+          type: boolean
+        remote:
+          type: string
+        destination_branch:
+          type: string
+        set_upstream:
+          type: boolean
+      allOf:
+        - $ref: '#/components/schemas/WebProjectGitCheckoutTarget'
+    WebProjectGitCreateReviewRequest:
+      type: object
+      required:
+        - title
+        - description
+        - draft
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        draft:
+          type: boolean
+      allOf:
+        - $ref: '#/components/schemas/WebProjectGitReviewPair'
+    WebProjectGitDeleteUntrackedRequest:
+      type: object
+      required:
+        - paths
+      properties:
+        paths:
+          type: array
+          items:
+            type: string
+      allOf:
+        - $ref: '#/components/schemas/WebProjectGitCheckoutTarget'
+    WebProjectGitDraftCommitRequest:
+      type: object
+      required:
+        - expected_index_hash
+      properties:
+        expected_index_hash:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebProjectGitCheckoutTarget'
+    WebProjectGitFetchRequest:
+      type: object
+      properties:
+        remote:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebProjectGitCheckoutTarget'
+    WebProjectGitPathSelection:
+      type: object
+      properties:
+        paths:
+          type: array
+          items:
+            type: string
+        all:
+          type: boolean
+      allOf:
+        - $ref: '#/components/schemas/WebProjectGitCheckoutTarget'
+    WebProjectGitPushRequest:
+      type: object
+      required:
+        - remote
+        - destination_branch
+      properties:
+        remote:
+          type: string
+        destination_branch:
+          type: string
+        set_upstream:
+          type: boolean
+        force_with_lease:
+          type: boolean
+        expected_upstream_oid:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebProjectGitCheckoutTarget'
     WebProjectGitRefs:
       type: object
       required:
@@ -8747,6 +10164,20 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/WebBranchOccupancy'
+    WebProjectGitReviewPair:
+      type: object
+      required:
+        - source_branch
+        - target_branch
+      properties:
+        remote:
+          type: string
+        source_branch:
+          type: string
+        target_branch:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebProjectGitCheckoutTarget'
     WebProjectInspection:
       type: object
       required:
@@ -8816,7 +10247,7 @@ components:
       properties:
         root_path:
           type: string
-          description: Absolute path of the chat's verified working directory.
+          description: Absolute path of the verified working directory.
         entries:
           type: array
           items:
@@ -8900,7 +10331,7 @@ components:
       properties:
         root_path:
           type: string
-          description: Absolute path of the chat's verified working directory.
+          description: Absolute path of the verified working directory.
         path:
           type: string
           description: Directory path relative to the project root, empty at the root.
@@ -9119,6 +10550,8 @@ components:
           enum:
             - unknown_task
             - unknown_session
+            - unknown_project
+            - unknown_worktree
             - unknown_directory
             - missing_directory
             - git_unavailable

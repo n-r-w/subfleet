@@ -86,7 +86,8 @@ func TestDeleteBatchScope(t *testing.T) {
 			store, execution := NewMockStore(ctrl), NewMockExecution(ctrl)
 			live := NewMockLive(ctrl)
 			terminals := NewMockTerminals(ctrl)
-			svc := New(store, execution, live, NewMockFiles(ctrl), NewMockWorkflows(ctrl), nil, terminals)
+			files := NewMockFiles(ctrl)
+			svc := New(store, execution, live, files, NewMockWorkflows(ctrl), nil, terminals)
 			selection := Selection{
 				Task:         "",
 				Project:      tc.project,
@@ -111,6 +112,7 @@ func TestDeleteBatchScope(t *testing.T) {
 			)
 			if deleted.ProjectDeleted.IsSome() {
 				gomock.InOrder(
+					files.EXPECT().RevokeProject(tc.project),
 					terminals.EXPECT().CloseDirectories(context.WithoutCancel(ctx), deleted.OrphanedDirectories),
 					live.EXPECT().NotifyWorkspaceChanged(),
 				)

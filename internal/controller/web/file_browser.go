@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // GetTaskFileTree lists one directory in the task's project.
@@ -16,9 +17,9 @@ func (s *Service) GetTaskFileTree(
 	ctx context.Context,
 	req webapi.GetTaskFileTreeRequestObject,
 ) (webapi.GetTaskFileTreeResponseObject, error) {
-	v, err := s.fileBrowser.TaskFileTree(
+	v, err := s.fileBrowser.FileTree(
 		ctx,
-		req.Id,
+		taskFileBrowserTarget(req.Id),
 		lo.FromPtr(req.Params.Path),
 		lo.FromPtr(req.Params.IncludeIgnored),
 	)
@@ -52,9 +53,9 @@ func (s *Service) SearchTaskFiles(
 	ctx context.Context,
 	req webapi.SearchTaskFilesRequestObject,
 ) (webapi.SearchTaskFilesResponseObject, error) {
-	v, err := s.fileBrowser.SearchTaskFiles(
+	v, err := s.fileBrowser.SearchFiles(
 		ctx,
-		req.Id,
+		taskFileBrowserTarget(req.Id),
 		lo.FromPtr(req.Params.Q),
 		lo.FromPtr(req.Params.IncludeIgnored),
 	)
@@ -148,6 +149,10 @@ func browserErrorCode(err error) (int, webapi.WebFileBrowserErrorCode) {
 	switch {
 	case errors.Is(err, ErrBrowserInvalidInput):
 		return http.StatusBadRequest, ""
+	case errors.Is(err, ErrUnknownProject), errors.Is(err, workspace.ErrProjectNotFound):
+		return http.StatusNotFound, webapi.WebFileBrowserErrorUnknownProject
+	case errors.Is(err, ErrUnknownWorktree), errors.Is(err, workspace.ErrWorktreeNotFound):
+		return http.StatusNotFound, webapi.WebFileBrowserErrorUnknownWorktree
 	case errors.Is(err, ErrUnknownTask):
 		return http.StatusNotFound, webapi.WebFileBrowserErrorUnknownTask
 	case errors.Is(err, ErrBrowserNotFound):

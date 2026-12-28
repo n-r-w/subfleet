@@ -57,9 +57,11 @@ func checkBrowserParity(t *testing.T, endpoint viewerEndpoint, cwd, protected st
 
 	// Act on a normal host file with no registered Project origin for this task.
 	opened, err := client.OpenWebFileWithResponse(ctx, operator.WebOpenFileRequest{
-		TaskId: id,
-		Scope:  operator.WebOpenFileScopeHost,
-		Path:   filepath.Join(cwd, "source.go"),
+		TaskId:     &id,
+		ProjectKey: nil,
+		WorktreeId: nil,
+		Scope:      operator.WebOpenFileScopeHost,
+		Path:       filepath.Join(cwd, "source.go"),
 	})
 	// Assert the new grant uses the usual task attribution.
 	require.NoError(t, err)
@@ -85,9 +87,11 @@ func checkBrowserParity(t *testing.T, endpoint viewerEndpoint, cwd, protected st
 	for _, path := range []string{filepath.Join(cwd, "alias.txt"), filepath.Join(cwd, "protected-folder", "absent")} {
 		// Act on protected aliases before requesting a host grant.
 		blocked, err := client.OpenWebFileWithResponse(ctx, operator.WebOpenFileRequest{
-			TaskId: id,
-			Scope:  operator.WebOpenFileScopeHost,
-			Path:   path,
+			TaskId:     &id,
+			ProjectKey: nil,
+			WorktreeId: nil,
+			Scope:      operator.WebOpenFileScopeHost,
+			Path:       path,
 		})
 		// Assert policy results cannot distinguish direct, aliased or missing protected targets.
 		require.NoError(t, err)

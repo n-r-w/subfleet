@@ -35,7 +35,7 @@ func (s *Service) mutatePaths(
 	ctx context.Context, cmd web.GitPathSelectionCommand,
 	run func(context.Context, string, []string, bool) error,
 ) error {
-	_, err := mutate(ctx, s, cmd.TaskID, cmd.SessionID, cmd.Root, func(root string) (struct{}, error) {
+	_, err := mutate(ctx, s, cmd.Checkout, func(root string) (struct{}, error) {
 		return struct{}{}, run(ctx, root, cmd.Paths, cmd.All)
 	})
 	return err
@@ -46,7 +46,7 @@ func (s *Service) DeleteUntracked(
 	ctx context.Context,
 	cmd web.GitDeleteUntrackedCommand,
 ) (gitops.DeleteUntrackedResult, error) {
-	return mutate(ctx, s, cmd.TaskID, cmd.SessionID, cmd.Root, func(root string) (gitops.DeleteUntrackedResult, error) {
+	return mutate(ctx, s, cmd.Checkout, func(root string) (gitops.DeleteUntrackedResult, error) {
 		paths, err := s.git.DeleteUntracked(ctx, root, cmd.Paths)
 		if err != nil && len(paths) > 0 {
 			// Completed deletions still change the workspace when a later removal fails.
@@ -58,7 +58,7 @@ func (s *Service) DeleteUntracked(
 
 // Commit records the reviewed staged snapshot independently of any subsequent push outcome.
 func (s *Service) Commit(ctx context.Context, cmd web.GitCommitCommand) (gitops.CommitResult, error) {
-	auth, err := s.authorizer.AuthorizeCheckout(ctx, cmd.TaskID, cmd.SessionID, cmd.Root)
+	auth, err := s.authorizeCheckout(ctx, cmd.Checkout)
 	if err != nil {
 		return gitops.CommitResult{}, err
 	}
@@ -155,7 +155,7 @@ func commitPushParams(root string, cmd web.GitCommitCommand, state gitops.Checko
 
 // Push sends the current branch's HEAD to the reviewed destination without changing the staged index.
 func (s *Service) Push(ctx context.Context, cmd web.GitPushCommand) (gitops.PushResult, error) {
-	return mutate(ctx, s, cmd.TaskID, cmd.SessionID, cmd.Root, func(root string) (gitops.PushResult, error) {
+	return mutate(ctx, s, cmd.Checkout, func(root string) (gitops.PushResult, error) {
 		params := PushParams{
 			Root:                root,
 			Remote:              cmd.Remote,
@@ -197,7 +197,7 @@ func validatePush(params PushParams) error {
 
 // Fetch updates tracking refs without integrating the fetched commits.
 func (s *Service) Fetch(ctx context.Context, cmd web.GitFetchCommand) (gitops.FetchResult, error) {
-	return mutate(ctx, s, cmd.TaskID, cmd.SessionID, cmd.Root, func(root string) (gitops.FetchResult, error) {
+	return mutate(ctx, s, cmd.Checkout, func(root string) (gitops.FetchResult, error) {
 		if remote, explicit := cmd.Remote.Get(); explicit && strings.TrimSpace(remote) == "" {
 			return gitops.FetchResult{}, gitops.ErrNoRemote
 		}
@@ -207,14 +207,14 @@ func (s *Service) Fetch(ctx context.Context, cmd web.GitFetchCommand) (gitops.Fe
 
 // Pull updates the checked-out branch by fast-forward only.
 func (s *Service) Pull(ctx context.Context, cmd web.GitPullCommand) (gitops.PullResult, error) {
-	return mutate(ctx, s, cmd.TaskID, cmd.SessionID, cmd.Root, func(root string) (gitops.PullResult, error) {
+	return mutate(ctx, s, cmd.Checkout, func(root string) (gitops.PullResult, error) {
 		return s.git.PullFFOnly(ctx, root)
 	})
 }
 
 // Checkout switches to or creates the reviewed branch without discarding local changes.
 func (s *Service) Checkout(ctx context.Context, cmd web.GitCheckoutCommand) (gitops.CheckoutResult, error) {
-	return mutate(ctx, s, cmd.TaskID, cmd.SessionID, cmd.Root, func(root string) (gitops.CheckoutResult, error) {
+	return mutate(ctx, s, cmd.Checkout, func(root string) (gitops.CheckoutResult, error) {
 		if strings.TrimSpace(cmd.Branch) == "" {
 			return gitops.CheckoutResult{}, fmt.Errorf("checkout branch is required: %w", gitops.ErrInvalidRef)
 		}
@@ -226,12 +226,10 @@ func (s *Service) Checkout(ctx context.Context, cmd web.GitCheckoutCommand) (git
 func mutate[T any](
 	ctx context.Context,
 	s *Service,
-	taskID string,
-	sessionID mo.Option[string],
-	root string,
+	target web.GitCheckoutTarget,
 	run func(string) (T, error),
 ) (T, error) {
-	auth, err := s.authorizer.AuthorizeCheckout(ctx, taskID, sessionID, root)
+	auth, err := s.authorizeCheckout(ctx, target)
 	if err != nil {
 		var empty T
 		return empty, err

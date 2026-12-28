@@ -504,11 +504,13 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	}
 	// Assert the file browser operations and composer suggestions share the generated entry contracts.
 	assertFileBrowserContract(t, map[string]*webOperation{
-		"GetTaskFileTree": contract.Paths["/api/v1/web/tasks/{id}/files/tree"].Get,
-		"SearchTaskFiles": contract.Paths["/api/v1/web/tasks/{id}/files/search"].Get,
-		"ListHostEntries": contract.Paths["/api/v1/web/fs/entries"].Get,
-		"OpenWebFile":     contract.Paths["/api/v1/web/files/open"].Post,
-		"GetMentions":     contract.Paths["/api/v1/web/tasks/{id}/mentions"].Get,
+		"GetTaskFileTree":    contract.Paths["/api/v1/web/tasks/{id}/files/tree"].Get,
+		"SearchTaskFiles":    contract.Paths["/api/v1/web/tasks/{id}/files/search"].Get,
+		"GetProjectFileTree": contract.Paths["/api/v1/web/projects/{projectKey}/files/tree"].Get,
+		"SearchProjectFiles": contract.Paths["/api/v1/web/projects/{projectKey}/files/search"].Get,
+		"ListHostEntries":    contract.Paths["/api/v1/web/fs/entries"].Get,
+		"OpenWebFile":        contract.Paths["/api/v1/web/files/open"].Post,
+		"GetMentions":        contract.Paths["/api/v1/web/tasks/{id}/mentions"].Get,
 	}, contract.Components.Schemas)
 
 	schemas := contract.Components.Schemas
@@ -591,6 +593,8 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 			"WebFileErrorNonRegularFile",
 			"WebFileErrorInternalError",
 			"WebFileErrorUnknownTask",
+			"WebFileErrorUnknownProject",
+			"WebFileErrorUnknownWorktree",
 			"WebFileErrorNoWorkingDirectory",
 			"WebFileErrorMissingDirectory",
 			"WebFileErrorStaleCheckout",
@@ -681,8 +685,9 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		"WebFilePreviewKind": {"markdown", "html", "text", "image", "pdf", "oversized", "binary"},
 		"WebFileErrorCode": {
 			"grant_invalid", "file_not_found", "permission_denied", "non_regular_file", "internal_error",
-			"unknown_task", "no_working_directory", "missing_directory", "stale_checkout",
+			"unknown_task", "unknown_project", "unknown_worktree", "no_working_directory", "missing_directory", "stale_checkout",
 		},
+		"WebFileOriginKind":           {"task", "session", "project"},
 		"WebSessionStatus":            {"starting", "running", "idle", "suspended", "error"},
 		"WebSessionOutcome":           {"completed", "failed", "stopped"},
 		"TranscriptPatchOp":           {"append", "update"},
@@ -721,6 +726,16 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 		{"GetTaskFileTree", "WebProjectTreeResponse", "WebFileBrowserError", []string{"id", "path", "include_ignored"}, true},
 		{"SearchTaskFiles", "WebProjectSearchResponse", "WebFileBrowserError", []string{"id", "q", "include_ignored"}, true},
 		{
+			"GetProjectFileTree", "WebProjectTreeResponse", "WebFileBrowserError",
+			[]string{"projectKey", "worktree_id", "path", "include_ignored"},
+			true,
+		},
+		{
+			"SearchProjectFiles", "WebProjectSearchResponse", "WebFileBrowserError",
+			[]string{"projectKey", "worktree_id", "q", "include_ignored"},
+			true,
+		},
+		{
 			"ListHostEntries",
 			"WebHostEntriesResponse",
 			"WebFileBrowserError",
@@ -747,7 +762,7 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 		var names []string
 		for _, param := range op.Parameters {
 			names = append(names, param.Name)
-			if param.Name == "id" {
+			if param.Name == "id" || param.Name == "projectKey" {
 				require.True(t, param.Required)
 				require.Equal(t, "path", param.In)
 			} else {
@@ -775,7 +790,7 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 		"WebProjectSearchResponse": {"root_path", "entries", "truncated"},
 		"WebHostEntriesResponse":   {"path", "is_root", "home_path", "entries", "truncated"},
 		"WebFileBrowserEntry":      {"name", "path", "abs_path", "kind"},
-		"WebOpenFileRequest":       {"task_id", "scope", "path"},
+		"WebOpenFileRequest":       {"scope", "path"},
 		"WebFileBrowserError":      {"code", "error"},
 		"WebMentions":              {"base_path", "items", "truncated"},
 		"WebMentionItem":           {"abs_path", "name", "kind"},
@@ -806,6 +821,9 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 		require.Len(t, kind, 1, model)
 		require.Equal(t, schemaRef+"WebFileEntryKind", kind[0].Ref)
 	}
+	for _, selector := range []string{"task_id", "project_key", "worktree_id"} {
+		require.Equal(t, "string", schemas["WebOpenFileRequest"].Properties[selector].Type)
+	}
 	scope := schemas["WebOpenFileRequest"].Properties["scope"].AllOf
 	require.Len(t, scope, 1)
 	require.Equal(t, schemaRef+"WebOpenFileScope", scope[0].Ref)
@@ -823,11 +841,12 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 		{
 			"WebFileBrowserErrorCode",
 			[]string{
-				"unknown_task", "not_found", "no_working_directory", "missing_directory", "stale_checkout",
-				"protected_path", "permission_denied", "not_directory", "internal_error",
+				"unknown_task", "unknown_project", "unknown_worktree", "not_found", "no_working_directory",
+				"missing_directory", "stale_checkout", "protected_path", "permission_denied", "not_directory", "internal_error",
 			},
 			[]string{
-				"WebFileBrowserErrorUnknownTask", "WebFileBrowserErrorNotFound", "WebFileBrowserErrorNoWorkingDirectory",
+				"WebFileBrowserErrorUnknownTask", "WebFileBrowserErrorUnknownProject", "WebFileBrowserErrorUnknownWorktree",
+				"WebFileBrowserErrorNotFound", "WebFileBrowserErrorNoWorkingDirectory",
 				"WebFileBrowserErrorMissingDirectory", "WebFileBrowserErrorStaleCheckout", "WebFileBrowserErrorProtectedPath",
 				"WebFileBrowserErrorPermissionDenied", "WebFileBrowserErrorNotDirectory", "WebFileBrowserErrorInternalError",
 			},

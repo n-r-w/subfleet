@@ -22,9 +22,7 @@ const draftBudget = 100 * 1024
 
 func draftCommitCommand() web.GitDraftCommitCommand {
 	return web.GitDraftCommitCommand{
-		TaskID:            taskID,
-		SessionID:         mo.None[string](),
-		Root:              root,
+		Checkout:          taskCheckout(taskID, mo.None[string](), root),
 		ExpectedIndexHash: indexHash,
 	}
 }
@@ -234,9 +232,7 @@ func TestDraftReviewSelectedPair(t *testing.T) {
 					return tc.output, nil
 				})
 			cmd := web.GitDraftReviewCommand{
-				TaskID:       taskID,
-				SessionID:    mo.None[string](),
-				Root:         root,
+				Checkout:     taskCheckout(taskID, mo.None[string](), root),
 				Remote:       mo.None[string](),
 				SourceBranch: "selected",
 				TargetBranch: targetBranch,
@@ -274,9 +270,7 @@ func TestDraftReviewGuards(t *testing.T) {
 			expectAuthorization(t, f)
 			expectState(t, f, checkoutState())
 			cmd := web.GitDraftReviewCommand{
-				TaskID:       taskID,
-				SessionID:    mo.None[string](),
-				Root:         root,
+				Checkout:     taskCheckout(taskID, mo.None[string](), root),
 				Remote:       mo.None[string](),
 				SourceBranch: sourceBranch,
 				TargetBranch: targetBranch,

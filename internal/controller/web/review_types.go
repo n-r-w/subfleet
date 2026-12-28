@@ -1,6 +1,9 @@
 package web
 
 import (
+	"errors"
+	"strings"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
@@ -28,6 +31,23 @@ type ReviewTarget struct {
 	ProjectKey string
 	// WorktreeID selects a registered linked checkout instead of the main directory.
 	WorktreeID mo.Option[string]
+}
+
+// projectReviewTarget validates the project path and optional linked checkout selector.
+func projectReviewTarget(key string, worktree *string) (ReviewTarget, error) {
+	if strings.TrimSpace(key) == "" {
+		return ReviewTarget{}, errors.New("project key must not be blank")
+	}
+	if worktree != nil && strings.TrimSpace(*worktree) == "" {
+		return ReviewTarget{}, errors.New("worktree ID must not be blank")
+	}
+	return ReviewTarget{
+		Kind:       TargetKindProject,
+		TaskID:     "",
+		SessionID:  mo.None[string](),
+		ProjectKey: key,
+		WorktreeID: mo.PointerToOption(worktree),
+	}, nil
 }
 
 // Mentions contains path suggestions and their reference base.

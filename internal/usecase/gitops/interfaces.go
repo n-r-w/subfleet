@@ -21,15 +21,19 @@ type AuthorizedCheckout struct {
 	WorktreeBaseRef mo.Option[string] // Base ref recorded for the matched worktree.
 }
 
-// CheckoutAuthorizer verifies that a task or session owns the requested checkout.
+// CheckoutAuthTarget identifies the selected owner and expected root for authorization.
+type CheckoutAuthTarget struct {
+	TaskID       mo.Option[string] // Owning task for chat operations.
+	SessionID    mo.Option[string] // Selected task member, if any.
+	ProjectKey   mo.Option[string] // Registered owner for project operations.
+	WorktreeID   mo.Option[string] // Selected linked checkout of the registered project, if any.
+	ExpectedRoot string            // Caller-observed Git top level; never used to locate the checkout.
+}
+
+// CheckoutAuthorizer verifies that the declared owner admits operations on the expected checkout.
 type CheckoutAuthorizer interface {
 	// AuthorizeCheckout resolves the live checkout and checks its root against the request.
-	AuthorizeCheckout(
-		ctx context.Context,
-		taskID string,
-		sessionID mo.Option[string],
-		expectedRoot string,
-	) (AuthorizedCheckout, error)
+	AuthorizeCheckout(ctx context.Context, target CheckoutAuthTarget) (AuthorizedCheckout, error)
 }
 
 // PushParams pins the remote destination and any reviewed lease to a checkout.

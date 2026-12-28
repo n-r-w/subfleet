@@ -18,20 +18,33 @@ type gitErrorResponse struct {
 
 // The shared error response is accepted by every generated Git route.
 var (
-	_ webapi.GitCheckoutResponseObject        = (*gitErrorResponse)(nil)
-	_ webapi.GitCommitResponseObject          = (*gitErrorResponse)(nil)
-	_ webapi.GitCreateReviewResponseObject    = (*gitErrorResponse)(nil)
-	_ webapi.GitDeleteUntrackedResponseObject = (*gitErrorResponse)(nil)
-	_ webapi.GitDiscardResponseObject         = (*gitErrorResponse)(nil)
-	_ webapi.GitDraftCommitResponseObject     = (*gitErrorResponse)(nil)
-	_ webapi.GitDraftReviewResponseObject     = (*gitErrorResponse)(nil)
-	_ webapi.GitFetchResponseObject           = (*gitErrorResponse)(nil)
-	_ webapi.GitPullResponseObject            = (*gitErrorResponse)(nil)
-	_ webapi.GitPushResponseObject            = (*gitErrorResponse)(nil)
-	_ webapi.GitReviewStatusResponseObject    = (*gitErrorResponse)(nil)
-	_ webapi.GitStageResponseObject           = (*gitErrorResponse)(nil)
-	_ webapi.GitUnstageResponseObject         = (*gitErrorResponse)(nil)
-	_ webapi.GitWritingBackendsResponseObject = (*gitErrorResponse)(nil)
+	_ webapi.GitCheckoutResponseObject               = (*gitErrorResponse)(nil)
+	_ webapi.GitCommitResponseObject                 = (*gitErrorResponse)(nil)
+	_ webapi.GitCreateReviewResponseObject           = (*gitErrorResponse)(nil)
+	_ webapi.GitDeleteUntrackedResponseObject        = (*gitErrorResponse)(nil)
+	_ webapi.GitDiscardResponseObject                = (*gitErrorResponse)(nil)
+	_ webapi.GitDraftCommitResponseObject            = (*gitErrorResponse)(nil)
+	_ webapi.GitDraftReviewResponseObject            = (*gitErrorResponse)(nil)
+	_ webapi.GitFetchResponseObject                  = (*gitErrorResponse)(nil)
+	_ webapi.GitPullResponseObject                   = (*gitErrorResponse)(nil)
+	_ webapi.GitPushResponseObject                   = (*gitErrorResponse)(nil)
+	_ webapi.GitReviewStatusResponseObject           = (*gitErrorResponse)(nil)
+	_ webapi.GitStageResponseObject                  = (*gitErrorResponse)(nil)
+	_ webapi.GitUnstageResponseObject                = (*gitErrorResponse)(nil)
+	_ webapi.GitWritingBackendsResponseObject        = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitStageResponseObject           = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitUnstageResponseObject         = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitDiscardResponseObject         = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitDeleteUntrackedResponseObject = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitCommitResponseObject          = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitPushResponseObject            = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitFetchResponseObject           = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitPullResponseObject            = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitCheckoutResponseObject        = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitReviewStatusResponseObject    = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitCreateReviewResponseObject    = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitDraftCommitResponseObject     = (*gitErrorResponse)(nil)
+	_ webapi.ProjectGitDraftReviewResponseObject     = (*gitErrorResponse)(nil)
 )
 
 // gitFailure preserves captured diagnostics and classifies known failures before command errors.
@@ -175,5 +188,70 @@ func (r gitErrorResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) err
 
 // VisitGitDraftReviewResponse writes the shared Git failure for this operation.
 func (r gitErrorResponse) VisitGitDraftReviewResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitStageResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitStageResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitUnstageResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitUnstageResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitDiscardResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitDiscardResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitDeleteUntrackedResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitDeleteUntrackedResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitCommitResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitCommitResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitPushResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitPushResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitFetchResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitFetchResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitPullResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitPullResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitCheckoutResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitCheckoutResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitReviewStatusResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitReviewStatusResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitCreateReviewResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitCreateReviewResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitDraftCommitResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitDraftCommitResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitProjectGitDraftReviewResponse writes the shared Git failure for this project operation.
+func (r gitErrorResponse) VisitProjectGitDraftReviewResponse(w http.ResponseWriter) error {
 	return r.write(w)
 }

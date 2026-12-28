@@ -35,7 +35,7 @@ const (
 
 // DraftCommit generates an editable message for exactly the reviewed staged snapshot.
 func (s *Service) DraftCommit(ctx context.Context, cmd web.GitDraftCommitCommand) (gitops.DraftCommitResult, error) {
-	auth, err := s.authorizer.AuthorizeCheckout(ctx, cmd.TaskID, cmd.SessionID, cmd.Root)
+	auth, err := s.authorizeCheckout(ctx, cmd.Checkout)
 	if err != nil {
 		return gitops.DraftCommitResult{}, err
 	}
@@ -56,7 +56,7 @@ func (s *Service) DraftCommit(ctx context.Context, cmd web.GitDraftCommitCommand
 
 // DraftReview generates editable review text from the selected committed comparison, without consulting the host.
 func (s *Service) DraftReview(ctx context.Context, cmd web.GitDraftReviewCommand) (gitops.DraftReviewResult, error) {
-	auth, err := s.authorizer.AuthorizeCheckout(ctx, cmd.TaskID, cmd.SessionID, cmd.Root)
+	auth, err := s.authorizeCheckout(ctx, cmd.Checkout)
 	if err != nil {
 		return gitops.DraftReviewResult{}, err
 	}

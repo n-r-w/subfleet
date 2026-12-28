@@ -133,9 +133,12 @@ type Live interface {
 	ForgetTasks([]string, []string)
 }
 
-// Files invalidates grants originating from deleted tasks and sessions.
+// Files invalidates grants attributed to deleted owners.
 type Files interface {
-	RevokeOrigins([]string, []string)
+	// RevokeOrigins invalidates grants for the deleted tasks and sessions.
+	RevokeOrigins(taskIDs, sessionIDs []string)
+	// RevokeProject invalidates grants attributed to a deleted registered project.
+	RevokeProject(projectKey string)
 }
 
 // Workflows removes process-local diagnostics for deleted records.

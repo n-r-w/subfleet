@@ -124,7 +124,7 @@ func observedTrackingRef(state gitops.CheckoutState, remote, name string) string
 
 // ReviewStatus observes local readiness and checks hosting capabilities and existing requests for the pair.
 func (s *Service) ReviewStatus(ctx context.Context, cmd web.GitReviewQuery) (gitops.ReviewStatus, error) {
-	auth, err := s.authorizer.AuthorizeCheckout(ctx, cmd.TaskID, cmd.SessionID, cmd.Root)
+	auth, err := s.authorizeCheckout(ctx, cmd.Checkout)
 	if err != nil {
 		return gitops.ReviewStatus{}, err
 	}
@@ -261,7 +261,7 @@ func targetBranches(state gitops.CheckoutState, remote string) []string {
 
 // CreateReview submits only a distinct, reviewable branch pair whose source is published and synchronized.
 func (s *Service) CreateReview(ctx context.Context, cmd web.GitCreateReviewCommand) (gitops.CreateReviewResult, error) {
-	auth, err := s.authorizer.AuthorizeCheckout(ctx, cmd.TaskID, cmd.SessionID, cmd.Root)
+	auth, err := s.authorizeCheckout(ctx, cmd.Checkout)
 	if err != nil {
 		return gitops.CreateReviewResult{}, err
 	}

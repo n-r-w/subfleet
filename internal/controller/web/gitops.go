@@ -15,7 +15,14 @@ func (s *Service) GitStage(
 	ctx context.Context,
 	req webapi.GitStageRequestObject,
 ) (webapi.GitStageResponseObject, error) {
-	if err := s.gitOps.Stage(ctx, gitPathSelection(req.Id, *req.Body)); err != nil {
+	if err := s.gitOps.Stage(
+		ctx,
+		gitPathSelection(
+			taskGitCheckoutTarget(req.Id, req.Body.SessionId, req.Body.Root),
+			req.Body.Paths,
+			req.Body.All,
+		),
+	); err != nil {
 		return gitFailure(err, false), nil
 	}
 	return webapi.GitStage200JSONResponse{}, nil
@@ -26,7 +33,14 @@ func (s *Service) GitUnstage(
 	ctx context.Context,
 	req webapi.GitUnstageRequestObject,
 ) (webapi.GitUnstageResponseObject, error) {
-	if err := s.gitOps.Unstage(ctx, gitPathSelection(req.Id, *req.Body)); err != nil {
+	if err := s.gitOps.Unstage(
+		ctx,
+		gitPathSelection(
+			taskGitCheckoutTarget(req.Id, req.Body.SessionId, req.Body.Root),
+			req.Body.Paths,
+			req.Body.All,
+		),
+	); err != nil {
 		return gitFailure(err, false), nil
 	}
 	return webapi.GitUnstage200JSONResponse{}, nil
@@ -37,20 +51,25 @@ func (s *Service) GitDiscard(
 	ctx context.Context,
 	req webapi.GitDiscardRequestObject,
 ) (webapi.GitDiscardResponseObject, error) {
-	if err := s.gitOps.Discard(ctx, gitPathSelection(req.Id, *req.Body)); err != nil {
+	if err := s.gitOps.Discard(
+		ctx,
+		gitPathSelection(
+			taskGitCheckoutTarget(req.Id, req.Body.SessionId, req.Body.Root),
+			req.Body.Paths,
+			req.Body.All,
+		),
+	); err != nil {
 		return gitFailure(err, false), nil
 	}
 	return webapi.GitDiscard200JSONResponse{}, nil
 }
 
-// gitPathSelection maps the shared stage, unstage and discard request body.
-func gitPathSelection(taskID string, body webapi.WebGitPathSelection) GitPathSelectionCommand {
+// gitPathSelection maps the shared stage, unstage and discard inputs.
+func gitPathSelection(target GitCheckoutTarget, paths *[]string, all *bool) GitPathSelectionCommand {
 	return GitPathSelectionCommand{
-		TaskID:    taskID,
-		SessionID: mo.PointerToOption(body.SessionId),
-		Root:      body.Root,
-		Paths:     lo.FromPtr(body.Paths),
-		All:       lo.FromPtr(body.All),
+		Checkout: target,
+		Paths:    lo.FromPtr(paths),
+		All:      lo.FromPtr(all),
 	}
 }
 
@@ -60,10 +79,8 @@ func (s *Service) GitDeleteUntracked(
 ) (webapi.GitDeleteUntrackedResponseObject, error) {
 	body := req.Body
 	result, err := s.gitOps.DeleteUntracked(ctx, GitDeleteUntrackedCommand{
-		TaskID:    req.Id,
-		SessionID: mo.PointerToOption(body.SessionId),
-		Root:      body.Root,
-		Paths:     body.Paths,
+		Checkout: taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
+		Paths:    body.Paths,
 	})
 	if err != nil {
 		return gitFailure(err, false), nil
@@ -78,9 +95,7 @@ func (s *Service) GitCommit(
 ) (webapi.GitCommitResponseObject, error) {
 	body := req.Body
 	result, err := s.gitOps.Commit(ctx, GitCommitCommand{
-		TaskID:            req.Id,
-		SessionID:         mo.PointerToOption(body.SessionId),
-		Root:              body.Root,
+		Checkout:          taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
 		Message:           body.Message,
 		ExpectedBranch:    mo.EmptyableToOption(lo.FromPtr(body.ExpectedBranch)),
 		ExpectedIndexHash: body.ExpectedIndexHash,
@@ -92,23 +107,14 @@ func (s *Service) GitCommit(
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
-	return webapi.GitCommit200JSONResponse{
-		Committed:     result.Committed,
-		CommitOid:     result.CommitOID,
-		ShortOid:      result.ShortOID,
-		PushSucceeded: result.PushSucceeded.ToPointer(),
-		PushError:     result.PushError.ToPointer(),
-		PushErrorKind: pushErrorKind(result.PushErrorKind),
-	}, nil
+	return webapi.GitCommit200JSONResponse(mapGitCommit(result)), nil
 }
 
 // GitPush pushes to the named remote and branch using the reviewed lease when requested.
 func (s *Service) GitPush(ctx context.Context, req webapi.GitPushRequestObject) (webapi.GitPushResponseObject, error) {
 	body := req.Body
 	result, err := s.gitOps.Push(ctx, GitPushCommand{
-		TaskID:              req.Id,
-		SessionID:           mo.PointerToOption(body.SessionId),
-		Root:                body.Root,
+		Checkout:            taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
 		Remote:              body.Remote,
 		DestinationBranch:   body.DestinationBranch,
 		SetUpstream:         lo.FromPtr(body.SetUpstream),
@@ -118,12 +124,7 @@ func (s *Service) GitPush(ctx context.Context, req webapi.GitPushRequestObject) 
 	if err != nil {
 		return gitFailure(err, true), nil
 	}
-	return webapi.GitPush200JSONResponse{
-		Remote:            result.Remote,
-		DestinationBranch: result.DestinationBranch,
-		SetUpstream:       result.SetUpstream,
-		ErrorKind:         pushErrorKind(result.ErrorKind),
-	}, nil
+	return webapi.GitPush200JSONResponse(mapGitPush(result)), nil
 }
 
 // pushErrorKind preserves absence of a push classification.
@@ -139,10 +140,8 @@ func (s *Service) GitFetch(
 ) (webapi.GitFetchResponseObject, error) {
 	body := req.Body
 	result, err := s.gitOps.Fetch(ctx, GitFetchCommand{
-		TaskID:    req.Id,
-		SessionID: mo.PointerToOption(body.SessionId),
-		Root:      body.Root,
-		Remote:    mo.PointerToOption(body.Remote),
+		Checkout: taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
+		Remote:   mo.PointerToOption(body.Remote),
 	})
 	if err != nil {
 		return gitFailure(err, true), nil
@@ -154,17 +153,12 @@ func (s *Service) GitFetch(
 func (s *Service) GitPull(ctx context.Context, req webapi.GitPullRequestObject) (webapi.GitPullResponseObject, error) {
 	body := req.Body
 	result, err := s.gitOps.Pull(ctx, GitPullCommand{
-		TaskID:    req.Id,
-		SessionID: mo.PointerToOption(body.SessionId),
-		Root:      body.Root,
+		Checkout: taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
 	})
 	if err != nil {
 		return gitFailure(err, true), nil
 	}
-	return webapi.GitPull200JSONResponse{
-		PreviousHeadOid: result.PreviousHeadOID,
-		HeadOid:         result.HeadOID,
-	}, nil
+	return webapi.GitPull200JSONResponse(mapGitPull(result)), nil
 }
 
 // GitCheckout selects or creates the named local branch.
@@ -174,19 +168,14 @@ func (s *Service) GitCheckout(
 ) (webapi.GitCheckoutResponseObject, error) {
 	body := req.Body
 	result, err := s.gitOps.Checkout(ctx, GitCheckoutCommand{
-		TaskID:    req.Id,
-		SessionID: mo.PointerToOption(body.SessionId),
-		Root:      body.Root,
-		Branch:    body.Branch,
-		Create:    lo.FromPtr(body.Create),
+		Checkout: taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
+		Branch:   body.Branch,
+		Create:   lo.FromPtr(body.Create),
 	})
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
-	return webapi.GitCheckout200JSONResponse{
-		Branch:  result.Branch,
-		Created: result.Created,
-	}, nil
+	return webapi.GitCheckout200JSONResponse(mapGitCheckout(result)), nil
 }
 
 // GitReviewStatus reports hosting readiness and an existing review for the selected pair.
@@ -195,43 +184,15 @@ func (s *Service) GitReviewStatus(
 ) (webapi.GitReviewStatusResponseObject, error) {
 	p := req.Params
 	result, err := s.gitOps.ReviewStatus(ctx, GitReviewQuery{
-		TaskID:    req.Id,
-		SessionID: mo.PointerToOption(p.SessionId),
-		Root:      p.Root,
-		Remote:    mo.PointerToOption(p.Remote),
-		Source:    mo.PointerToOption(p.Source),
-		Target:    mo.PointerToOption(p.Target),
+		Checkout: taskGitCheckoutTarget(req.Id, p.SessionId, p.Root),
+		Remote:   mo.PointerToOption(p.Remote),
+		Source:   mo.PointerToOption(p.Source),
+		Target:   mo.PointerToOption(p.Target),
 	})
 	if err != nil {
 		return gitFailure(err, true), nil
 	}
-	var existing *webapi.WebGitHostedReview
-	if value, ok := result.Existing.Get(); ok {
-		existing = new(mapHostedReview(value))
-	}
-	return webapi.GitReviewStatus200JSONResponse{
-		Provider:        webapi.WebGitReviewProvider(result.Provider),
-		Host:            result.Host.ToPointer(),
-		Repo:            result.Repo.ToPointer(),
-		Remote:          result.Remote.ToPointer(),
-		CliName:         result.CLIName.ToPointer(),
-		CliStatus:       webapi.WebGitReviewCLIStatus(result.CLIStatus),
-		CliReason:       result.CLIReason.ToPointer(),
-		SourceBranch:    result.SourceBranch,
-		TargetBranch:    result.TargetBranch,
-		SourceTipOid:    result.SourceTipOID.ToPointer(),
-		TargetTipOid:    result.TargetTipOID.ToPointer(),
-		SourcePublished: result.SourcePublished,
-		SourceAhead:     apiCount(result.SourceAhead),
-		SourceBehind:    apiCount(result.SourceBehind),
-		SameBranch:      result.SameBranch,
-		CommitCount:     apiCount(result.CommitCount),
-		Existing:        existing,
-		LookupStatus:    webapi.WebGitReviewLookupStatus(result.LookupStatus),
-		LookupError:     result.LookupError.ToPointer(),
-		SourceBranches:  lo.CoalesceSliceOrEmpty(result.SourceBranches),
-		TargetBranches:  lo.CoalesceSliceOrEmpty(result.TargetBranches),
-	}, nil
+	return webapi.GitReviewStatus200JSONResponse(mapGitReviewStatus(result)), nil
 }
 
 // GitCreateReview submits the reviewed title and description to the host.
@@ -240,9 +201,7 @@ func (s *Service) GitCreateReview(
 ) (webapi.GitCreateReviewResponseObject, error) {
 	body := req.Body
 	result, err := s.gitOps.CreateReview(ctx, GitCreateReviewCommand{
-		TaskID:       req.Id,
-		SessionID:    mo.PointerToOption(body.SessionId),
-		Root:         body.Root,
+		Checkout:     taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
 		Remote:       mo.PointerToOption(body.Remote),
 		SourceBranch: body.SourceBranch,
 		TargetBranch: body.TargetBranch,
@@ -291,19 +250,13 @@ func (s *Service) GitDraftCommit(
 ) (webapi.GitDraftCommitResponseObject, error) {
 	body := req.Body
 	result, err := s.gitOps.DraftCommit(ctx, GitDraftCommitCommand{
-		TaskID:            req.Id,
-		SessionID:         mo.PointerToOption(body.SessionId),
-		Root:              body.Root,
+		Checkout:          taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
 		ExpectedIndexHash: body.ExpectedIndexHash,
 	})
 	if err != nil {
 		return gitFailure(err, true), nil
 	}
-	return webapi.GitDraftCommit200JSONResponse{
-		Message:   result.Message,
-		IndexHash: result.IndexHash,
-		Truncated: result.Truncated,
-	}, nil
+	return webapi.GitDraftCommit200JSONResponse(mapGitDraftCommit(result)), nil
 }
 
 // GitDraftReview generates an editable title and description for the selected comparison.
@@ -312,9 +265,7 @@ func (s *Service) GitDraftReview(
 ) (webapi.GitDraftReviewResponseObject, error) {
 	body := req.Body
 	result, err := s.gitOps.DraftReview(ctx, GitDraftReviewCommand{
-		TaskID:       req.Id,
-		SessionID:    mo.PointerToOption(body.SessionId),
-		Root:         body.Root,
+		Checkout:     taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
 		Remote:       mo.PointerToOption(body.Remote),
 		SourceBranch: body.SourceBranch,
 		TargetBranch: body.TargetBranch,
@@ -322,9 +273,92 @@ func (s *Service) GitDraftReview(
 	if err != nil {
 		return gitFailure(err, true), nil
 	}
-	return webapi.GitDraftReview200JSONResponse{
+	return webapi.GitDraftReview200JSONResponse(mapGitDraftReview(result)), nil
+}
+
+// mapGitCommit maps the operation result shared by both checkout owners.
+func mapGitCommit(result gitops.CommitResult) webapi.WebGitCommitResult {
+	return webapi.WebGitCommitResult{
+		Committed:     result.Committed,
+		CommitOid:     result.CommitOID,
+		ShortOid:      result.ShortOID,
+		PushSucceeded: result.PushSucceeded.ToPointer(),
+		PushError:     result.PushError.ToPointer(),
+		PushErrorKind: pushErrorKind(result.PushErrorKind),
+	}
+}
+
+// mapGitPush maps the operation result shared by both checkout owners.
+func mapGitPush(result gitops.PushResult) webapi.WebGitPushResult {
+	return webapi.WebGitPushResult{
+		Remote:            result.Remote,
+		DestinationBranch: result.DestinationBranch,
+		SetUpstream:       result.SetUpstream,
+		ErrorKind:         pushErrorKind(result.ErrorKind),
+	}
+}
+
+// mapGitPull maps the operation result shared by both checkout owners.
+func mapGitPull(result gitops.PullResult) webapi.WebGitPullResult {
+	return webapi.WebGitPullResult{
+		PreviousHeadOid: result.PreviousHeadOID,
+		HeadOid:         result.HeadOID,
+	}
+}
+
+// mapGitCheckout maps the operation result shared by both checkout owners.
+func mapGitCheckout(result gitops.CheckoutResult) webapi.WebGitCheckoutResult {
+	return webapi.WebGitCheckoutResult{
+		Branch:  result.Branch,
+		Created: result.Created,
+	}
+}
+
+// mapGitReviewStatus maps the operation result shared by both checkout owners.
+func mapGitReviewStatus(result gitops.ReviewStatus) webapi.WebGitReviewStatus {
+	var existing *webapi.WebGitHostedReview
+	if value, ok := result.Existing.Get(); ok {
+		existing = new(mapHostedReview(value))
+	}
+	return webapi.WebGitReviewStatus{
+		Provider:        webapi.WebGitReviewProvider(result.Provider),
+		Host:            result.Host.ToPointer(),
+		Repo:            result.Repo.ToPointer(),
+		Remote:          result.Remote.ToPointer(),
+		CliName:         result.CLIName.ToPointer(),
+		CliStatus:       webapi.WebGitReviewCLIStatus(result.CLIStatus),
+		CliReason:       result.CLIReason.ToPointer(),
+		SourceBranch:    result.SourceBranch,
+		TargetBranch:    result.TargetBranch,
+		SourceTipOid:    result.SourceTipOID.ToPointer(),
+		TargetTipOid:    result.TargetTipOID.ToPointer(),
+		SourcePublished: result.SourcePublished,
+		SourceAhead:     apiCount(result.SourceAhead),
+		SourceBehind:    apiCount(result.SourceBehind),
+		SameBranch:      result.SameBranch,
+		CommitCount:     apiCount(result.CommitCount),
+		Existing:        existing,
+		LookupStatus:    webapi.WebGitReviewLookupStatus(result.LookupStatus),
+		LookupError:     result.LookupError.ToPointer(),
+		SourceBranches:  lo.CoalesceSliceOrEmpty(result.SourceBranches),
+		TargetBranches:  lo.CoalesceSliceOrEmpty(result.TargetBranches),
+	}
+}
+
+// mapGitDraftCommit maps the operation result shared by both checkout owners.
+func mapGitDraftCommit(result gitops.DraftCommitResult) webapi.WebGitDraftCommitResult {
+	return webapi.WebGitDraftCommitResult{
+		Message:   result.Message,
+		IndexHash: result.IndexHash,
+		Truncated: result.Truncated,
+	}
+}
+
+// mapGitDraftReview maps the operation result shared by both checkout owners.
+func mapGitDraftReview(result gitops.DraftReviewResult) webapi.WebGitDraftReviewResult {
+	return webapi.WebGitDraftReviewResult{
 		Title:       result.Title,
 		Description: result.Description,
 		Truncated:   result.Truncated,
-	}, nil
+	}
 }

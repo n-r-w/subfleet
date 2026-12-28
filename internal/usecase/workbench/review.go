@@ -87,6 +87,9 @@ func (s *Reviewer) Changes(
 ) (web.Changes, error) {
 	ctx, cancel := context.WithTimeout(ctx, reviewTimeout)
 	defer cancel()
+	if target.Kind == web.TargetKindProject {
+		return s.projectChanges(ctx, target, base, commit)
+	}
 	origins, i, err := s.resolve(ctx, target)
 	if err != nil {
 		return web.Changes{}, err
@@ -113,7 +116,7 @@ func (s *Reviewer) Changes(
 	}
 	result.Status, err = s.files.Status(ctx, selected.Root.OrEmpty())
 	if err == nil {
-		s.readHistory(ctx, &result, selected, base, commit)
+		s.readTaskHistory(ctx, &result, selected, base, commit)
 	}
 	return result, err
 }

@@ -508,7 +508,9 @@ const (
 	WebFileBrowserErrorPermissionDenied   WebFileBrowserErrorCode = "permission_denied"
 	WebFileBrowserErrorProtectedPath      WebFileBrowserErrorCode = "protected_path"
 	WebFileBrowserErrorStaleCheckout      WebFileBrowserErrorCode = "stale_checkout"
+	WebFileBrowserErrorUnknownProject     WebFileBrowserErrorCode = "unknown_project"
 	WebFileBrowserErrorUnknownTask        WebFileBrowserErrorCode = "unknown_task"
+	WebFileBrowserErrorUnknownWorktree    WebFileBrowserErrorCode = "unknown_worktree"
 )
 
 // Valid indicates whether the value is a known member of the WebFileBrowserErrorCode enum.
@@ -530,7 +532,11 @@ func (e WebFileBrowserErrorCode) Valid() bool {
 		return true
 	case WebFileBrowserErrorStaleCheckout:
 		return true
+	case WebFileBrowserErrorUnknownProject:
+		return true
 	case WebFileBrowserErrorUnknownTask:
+		return true
+	case WebFileBrowserErrorUnknownWorktree:
 		return true
 	default:
 		return false
@@ -565,7 +571,9 @@ const (
 	WebFileErrorNonRegularFile     WebFileErrorCode = "non_regular_file"
 	WebFileErrorPermissionDenied   WebFileErrorCode = "permission_denied"
 	WebFileErrorStaleCheckout      WebFileErrorCode = "stale_checkout"
+	WebFileErrorUnknownProject     WebFileErrorCode = "unknown_project"
 	WebFileErrorUnknownTask        WebFileErrorCode = "unknown_task"
+	WebFileErrorUnknownWorktree    WebFileErrorCode = "unknown_worktree"
 )
 
 // Valid indicates whether the value is a known member of the WebFileErrorCode enum.
@@ -587,7 +595,11 @@ func (e WebFileErrorCode) Valid() bool {
 		return true
 	case WebFileErrorStaleCheckout:
 		return true
+	case WebFileErrorUnknownProject:
+		return true
 	case WebFileErrorUnknownTask:
+		return true
+	case WebFileErrorUnknownWorktree:
 		return true
 	default:
 		return false
@@ -596,6 +608,7 @@ func (e WebFileErrorCode) Valid() bool {
 
 // Defines values for WebFileOriginKind.
 const (
+	WebFileOriginProject WebFileOriginKind = "project"
 	WebFileOriginSession WebFileOriginKind = "session"
 	WebFileOriginTask    WebFileOriginKind = "task"
 )
@@ -603,6 +616,8 @@ const (
 // Valid indicates whether the value is a known member of the WebFileOriginKind enum.
 func (e WebFileOriginKind) Valid() bool {
 	switch e {
+	case WebFileOriginProject:
+		return true
 	case WebFileOriginSession:
 		return true
 	case WebFileOriginTask:
@@ -698,8 +713,10 @@ const (
 	WebGitErrorCodeStaleIndex          WebGitErrorCode = "stale_index"
 	WebGitErrorCodeUnbornBranch        WebGitErrorCode = "unborn_branch"
 	WebGitErrorCodeUnknownDirectory    WebGitErrorCode = "unknown_directory"
+	WebGitErrorCodeUnknownProject      WebGitErrorCode = "unknown_project"
 	WebGitErrorCodeUnknownSession      WebGitErrorCode = "unknown_session"
 	WebGitErrorCodeUnknownTask         WebGitErrorCode = "unknown_task"
+	WebGitErrorCodeUnknownWorktree     WebGitErrorCode = "unknown_worktree"
 	WebGitErrorCodeUnresolvedConflicts WebGitErrorCode = "unresolved_conflicts"
 )
 
@@ -754,9 +771,13 @@ func (e WebGitErrorCode) Valid() bool {
 		return true
 	case WebGitErrorCodeUnknownDirectory:
 		return true
+	case WebGitErrorCodeUnknownProject:
+		return true
 	case WebGitErrorCodeUnknownSession:
 		return true
 	case WebGitErrorCodeUnknownTask:
+		return true
+	case WebGitErrorCodeUnknownWorktree:
 		return true
 	case WebGitErrorCodeUnresolvedConflicts:
 		return true
@@ -1146,8 +1167,10 @@ const (
 	WebReviewErrorCodeReadError        WebReviewErrorCode = "read_error"
 	WebReviewErrorCodeStale            WebReviewErrorCode = "stale"
 	WebReviewErrorCodeUnknownDirectory WebReviewErrorCode = "unknown_directory"
+	WebReviewErrorCodeUnknownProject   WebReviewErrorCode = "unknown_project"
 	WebReviewErrorCodeUnknownSession   WebReviewErrorCode = "unknown_session"
 	WebReviewErrorCodeUnknownTask      WebReviewErrorCode = "unknown_task"
+	WebReviewErrorCodeUnknownWorktree  WebReviewErrorCode = "unknown_worktree"
 )
 
 // Valid indicates whether the value is a known member of the WebReviewErrorCode enum.
@@ -1167,9 +1190,13 @@ func (e WebReviewErrorCode) Valid() bool {
 		return true
 	case WebReviewErrorCodeUnknownDirectory:
 		return true
+	case WebReviewErrorCodeUnknownProject:
+		return true
 	case WebReviewErrorCodeUnknownSession:
 		return true
 	case WebReviewErrorCodeUnknownTask:
+		return true
+	case WebReviewErrorCodeUnknownWorktree:
 		return true
 	default:
 		return false
@@ -1185,8 +1212,10 @@ const (
 	WebReviewProblemCodeReadError        WebReviewProblemCode = "read_error"
 	WebReviewProblemCodeStale            WebReviewProblemCode = "stale"
 	WebReviewProblemCodeUnknownDirectory WebReviewProblemCode = "unknown_directory"
+	WebReviewProblemCodeUnknownProject   WebReviewProblemCode = "unknown_project"
 	WebReviewProblemCodeUnknownSession   WebReviewProblemCode = "unknown_session"
 	WebReviewProblemCodeUnknownTask      WebReviewProblemCode = "unknown_task"
+	WebReviewProblemCodeUnknownWorktree  WebReviewProblemCode = "unknown_worktree"
 )
 
 // Valid indicates whether the value is a known member of the WebReviewProblemCode enum.
@@ -1206,9 +1235,13 @@ func (e WebReviewProblemCode) Valid() bool {
 		return true
 	case WebReviewProblemCodeUnknownDirectory:
 		return true
+	case WebReviewProblemCodeUnknownProject:
+		return true
 	case WebReviewProblemCodeUnknownSession:
 		return true
 	case WebReviewProblemCodeUnknownTask:
+		return true
+	case WebReviewProblemCodeUnknownWorktree:
 		return true
 	default:
 		return false
@@ -3281,11 +3314,17 @@ type WebOpenFileRequest struct {
 	// Path Project-relative path, or absolute or home-relative host path.
 	Path string `json:"path"`
 
+	// ProjectKey Registered project to which the file grant is attributed, when opening from Project View.
+	ProjectKey *string `json:"project_key,omitempty"`
+
 	// Scope Boundary within which the file is opened.
 	Scope WebOpenFileScope `json:"scope"`
 
-	// TaskId Task to which the file grant is attributed.
-	TaskId string `json:"task_id"`
+	// TaskId Task to which the file grant is attributed, when opening from a chat.
+	TaskId *string `json:"task_id,omitempty"`
+
+	// WorktreeId Linked checkout selection, allowed only for a project-relative open from Project View.
+	WorktreeId *string `json:"worktree_id,omitempty"`
 }
 
 // WebOpenFileScope Path boundary used when opening a file in the browser.
@@ -3340,6 +3379,85 @@ type WebProjectDetail struct {
 	SetupScript         *string `json:"setup_script,omitempty"`
 }
 
+// WebProjectGitCheckoutRequest defines model for WebProjectGitCheckoutRequest.
+type WebProjectGitCheckoutRequest struct {
+	Branch     string  `json:"branch"`
+	Create     *bool   `json:"create,omitempty"`
+	Root       string  `json:"root"`
+	WorktreeId *string `json:"worktree_id,omitempty"`
+}
+
+// WebProjectGitCheckoutTarget Project Git commands use the registered checkout selector and the observed root as a precondition.
+type WebProjectGitCheckoutTarget struct {
+	Root       string  `json:"root"`
+	WorktreeId *string `json:"worktree_id,omitempty"`
+}
+
+// WebProjectGitCommitRequest defines model for WebProjectGitCommitRequest.
+type WebProjectGitCommitRequest struct {
+	DestinationBranch *string `json:"destination_branch,omitempty"`
+	ExpectedBranch    *string `json:"expected_branch,omitempty"`
+	ExpectedIndexHash string  `json:"expected_index_hash"`
+	Message           string  `json:"message"`
+	Push              *bool   `json:"push,omitempty"`
+	Remote            *string `json:"remote,omitempty"`
+	Root              string  `json:"root"`
+	SetUpstream       *bool   `json:"set_upstream,omitempty"`
+	WorktreeId        *string `json:"worktree_id,omitempty"`
+}
+
+// WebProjectGitCreateReviewRequest defines model for WebProjectGitCreateReviewRequest.
+type WebProjectGitCreateReviewRequest struct {
+	Description  string  `json:"description"`
+	Draft        bool    `json:"draft"`
+	Remote       *string `json:"remote,omitempty"`
+	Root         string  `json:"root"`
+	SourceBranch string  `json:"source_branch"`
+	TargetBranch string  `json:"target_branch"`
+	Title        string  `json:"title"`
+	WorktreeId   *string `json:"worktree_id,omitempty"`
+}
+
+// WebProjectGitDeleteUntrackedRequest defines model for WebProjectGitDeleteUntrackedRequest.
+type WebProjectGitDeleteUntrackedRequest struct {
+	Paths      []string `json:"paths"`
+	Root       string   `json:"root"`
+	WorktreeId *string  `json:"worktree_id,omitempty"`
+}
+
+// WebProjectGitDraftCommitRequest defines model for WebProjectGitDraftCommitRequest.
+type WebProjectGitDraftCommitRequest struct {
+	ExpectedIndexHash string  `json:"expected_index_hash"`
+	Root              string  `json:"root"`
+	WorktreeId        *string `json:"worktree_id,omitempty"`
+}
+
+// WebProjectGitFetchRequest defines model for WebProjectGitFetchRequest.
+type WebProjectGitFetchRequest struct {
+	Remote     *string `json:"remote,omitempty"`
+	Root       string  `json:"root"`
+	WorktreeId *string `json:"worktree_id,omitempty"`
+}
+
+// WebProjectGitPathSelection defines model for WebProjectGitPathSelection.
+type WebProjectGitPathSelection struct {
+	All        *bool     `json:"all,omitempty"`
+	Paths      *[]string `json:"paths,omitempty"`
+	Root       string    `json:"root"`
+	WorktreeId *string   `json:"worktree_id,omitempty"`
+}
+
+// WebProjectGitPushRequest defines model for WebProjectGitPushRequest.
+type WebProjectGitPushRequest struct {
+	DestinationBranch   string  `json:"destination_branch"`
+	ExpectedUpstreamOid *string `json:"expected_upstream_oid,omitempty"`
+	ForceWithLease      *bool   `json:"force_with_lease,omitempty"`
+	Remote              string  `json:"remote"`
+	Root                string  `json:"root"`
+	SetUpstream         *bool   `json:"set_upstream,omitempty"`
+	WorktreeId          *string `json:"worktree_id,omitempty"`
+}
+
 // WebProjectGitRefs defines model for WebProjectGitRefs.
 type WebProjectGitRefs struct {
 	// DefaultBranch Short name of the protected default branch, if known.
@@ -3350,6 +3468,15 @@ type WebProjectGitRefs struct {
 	MainCheckoutBranch *string                       `json:"main_checkout_branch,omitempty"`
 	Occupancy          map[string]WebBranchOccupancy `json:"occupancy"`
 	RemoteBranches     []WebGitRef                   `json:"remote_branches"`
+}
+
+// WebProjectGitReviewPair defines model for WebProjectGitReviewPair.
+type WebProjectGitReviewPair struct {
+	Remote       *string `json:"remote,omitempty"`
+	Root         string  `json:"root"`
+	SourceBranch string  `json:"source_branch"`
+	TargetBranch string  `json:"target_branch"`
+	WorktreeId   *string `json:"worktree_id,omitempty"`
 }
 
 // WebProjectInspection defines model for WebProjectInspection.
@@ -3401,7 +3528,7 @@ type WebProjectSearchResponse struct {
 	// Entries Matching files and directories.
 	Entries []WebFileBrowserEntry `json:"entries"`
 
-	// RootPath Absolute path of the chat's verified working directory.
+	// RootPath Absolute path of the verified working directory.
 	RootPath string `json:"root_path"`
 
 	// Truncated Whether search results may be incomplete because the scan budget or result cap was reached.
@@ -3444,7 +3571,7 @@ type WebProjectTreeResponse struct {
 	// Path Directory path relative to the project root, empty at the root.
 	Path string `json:"path"`
 
-	// RootPath Absolute path of the chat's verified working directory.
+	// RootPath Absolute path of the verified working directory.
 	RootPath string `json:"root_path"`
 
 	// Truncated Whether the listing limit omitted entries.
@@ -4606,6 +4733,55 @@ type DeleteProject409JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// GetProjectChangesParams defines parameters for GetProjectChanges.
+type GetProjectChangesParams struct {
+	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Base       *string `form:"base,omitempty" json:"base,omitempty"`
+	Commit     *string `form:"commit,omitempty" json:"commit,omitempty"`
+}
+
+// GetProjectDiffParams defines parameters for GetProjectDiff.
+type GetProjectDiffParams struct {
+	// Root Expected root from Changes, not authority to select a checkout.
+	Root       string           `form:"root" json:"root"`
+	Path       string           `form:"path" json:"path"`
+	WorktreeId *string          `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Layer      *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
+	Base       *string          `form:"base,omitempty" json:"base,omitempty"`
+	Commit     *string          `form:"commit,omitempty" json:"commit,omitempty"`
+}
+
+// SearchProjectFilesParams defines parameters for SearchProjectFiles.
+type SearchProjectFilesParams struct {
+	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+
+	// Q Name or path query.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// IncludeIgnored Include entries ignored by Git.
+	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+}
+
+// GetProjectFileTreeParams defines parameters for GetProjectFileTree.
+type GetProjectFileTreeParams struct {
+	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+
+	// Path Slash-relative directory path; omit for the root.
+	Path *string `form:"path,omitempty" json:"path,omitempty"`
+
+	// IncludeIgnored Include entries ignored by Git.
+	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+}
+
+// ProjectGitReviewStatusParams defines parameters for ProjectGitReviewStatus.
+type ProjectGitReviewStatusParams struct {
+	Root       string  `form:"root" json:"root"`
+	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Remote     *string `form:"remote,omitempty" json:"remote,omitempty"`
+	Source     *string `form:"source,omitempty" json:"source,omitempty"`
+	Target     *string `form:"target,omitempty" json:"target,omitempty"`
+}
+
 // GetWebProjectSettingsParams defines parameters for GetWebProjectSettings.
 type GetWebProjectSettingsParams struct {
 	Namespace *string `form:"namespace,omitempty" json:"namespace,omitempty"`
@@ -4856,6 +5032,42 @@ type ArchiveProjectJSONRequestBody = WebArchiveRequest
 
 // FetchProjectGitRefsJSONRequestBody defines body for FetchProjectGitRefs for application/json ContentType.
 type FetchProjectGitRefsJSONRequestBody = WebGitFetch
+
+// ProjectGitCheckoutJSONRequestBody defines body for ProjectGitCheckout for application/json ContentType.
+type ProjectGitCheckoutJSONRequestBody = WebProjectGitCheckoutRequest
+
+// ProjectGitCommitJSONRequestBody defines body for ProjectGitCommit for application/json ContentType.
+type ProjectGitCommitJSONRequestBody = WebProjectGitCommitRequest
+
+// ProjectGitDeleteUntrackedJSONRequestBody defines body for ProjectGitDeleteUntracked for application/json ContentType.
+type ProjectGitDeleteUntrackedJSONRequestBody = WebProjectGitDeleteUntrackedRequest
+
+// ProjectGitDiscardJSONRequestBody defines body for ProjectGitDiscard for application/json ContentType.
+type ProjectGitDiscardJSONRequestBody = WebProjectGitPathSelection
+
+// ProjectGitDraftCommitJSONRequestBody defines body for ProjectGitDraftCommit for application/json ContentType.
+type ProjectGitDraftCommitJSONRequestBody = WebProjectGitDraftCommitRequest
+
+// ProjectGitDraftReviewJSONRequestBody defines body for ProjectGitDraftReview for application/json ContentType.
+type ProjectGitDraftReviewJSONRequestBody = WebProjectGitReviewPair
+
+// ProjectGitFetchJSONRequestBody defines body for ProjectGitFetch for application/json ContentType.
+type ProjectGitFetchJSONRequestBody = WebProjectGitFetchRequest
+
+// ProjectGitPullJSONRequestBody defines body for ProjectGitPull for application/json ContentType.
+type ProjectGitPullJSONRequestBody = WebProjectGitCheckoutTarget
+
+// ProjectGitPushJSONRequestBody defines body for ProjectGitPush for application/json ContentType.
+type ProjectGitPushJSONRequestBody = WebProjectGitPushRequest
+
+// ProjectGitCreateReviewJSONRequestBody defines body for ProjectGitCreateReview for application/json ContentType.
+type ProjectGitCreateReviewJSONRequestBody = WebProjectGitCreateReviewRequest
+
+// ProjectGitStageJSONRequestBody defines body for ProjectGitStage for application/json ContentType.
+type ProjectGitStageJSONRequestBody = WebProjectGitPathSelection
+
+// ProjectGitUnstageJSONRequestBody defines body for ProjectGitUnstage for application/json ContentType.
+type ProjectGitUnstageJSONRequestBody = WebProjectGitPathSelection
 
 // UpdateProjectMemoryJSONRequestBody defines body for UpdateProjectMemory for application/json ContentType.
 type UpdateProjectMemoryJSONRequestBody = WebProjectMemoryUpdate

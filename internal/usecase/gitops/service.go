@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
@@ -136,4 +138,15 @@ func writingCandidates(
 		return cmp.Compare(a.Name, b.Name)
 	})
 	return eligible
+}
+
+// authorizeCheckout maps the Workbench selection to the checkout authorization port.
+func (s *Service) authorizeCheckout(ctx context.Context, target web.GitCheckoutTarget) (AuthorizedCheckout, error) {
+	return s.authorizer.AuthorizeCheckout(ctx, CheckoutAuthTarget{
+		TaskID:       mo.TupleToOption(target.Review.TaskID, target.Review.Kind == web.TargetKindTask),
+		SessionID:    target.Review.SessionID,
+		ProjectKey:   mo.TupleToOption(target.Review.ProjectKey, target.Review.Kind == web.TargetKindProject),
+		WorktreeID:   target.Review.WorktreeID,
+		ExpectedRoot: target.Root,
+	})
 }

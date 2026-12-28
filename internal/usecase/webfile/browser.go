@@ -8,25 +8,28 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 )
 
-// OpenBrowserFile issues a task-scoped grant and inspects the selected file.
+// OpenBrowserFile issues a grant attributed to the declared owner and inspects the selected file.
 func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRequest) (web.FileInspectView, error) {
+	origin := req.Target.Origin()
+	owner := BrowserOpenOwner{
+		OriginKind: origin.Kind,
+		OwnerID:    origin.ID,
+		WorktreeID: req.Target.WorktreeID,
+	}
 	var path string
 	var err error
 	switch req.Scope {
 	case web.OpenFileProject:
-		path, err = s.resolver.ResolveProjectFile(ctx, req.TaskID, req.Path)
+		path, err = s.resolver.ResolveProjectFile(ctx, owner, req.Path)
 	case web.OpenFileHost:
-		path, err = s.resolver.ResolveHostFile(ctx, req.TaskID, req.Path)
+		path, err = s.resolver.ResolveHostFile(ctx, owner, req.Path)
 	default:
 		return web.FileInspectView{}, web.ErrBrowserInvalidInput
 	}
 	if err != nil {
 		return web.FileInspectView{}, browserAdmissionError(err)
 	}
-	token := s.IssueGrant(web.FileOrigin{
-		Kind: web.FileOriginTask,
-		ID:   req.TaskID,
-	}, path)
+	token := s.IssueGrant(origin, path)
 	return s.InspectFile(ctx, token)
 }
 

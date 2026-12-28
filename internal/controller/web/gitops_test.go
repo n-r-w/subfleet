@@ -29,9 +29,7 @@ func TestGitCommitHTTP(t *testing.T) {
         "destination_branch":"main","set_upstream":true}`
 	const stderr = "  remote rejected update  \nline two\n"
 	cmd := GitCommitCommand{
-		TaskID:            "task",
-		SessionID:         mo.Some("member"),
-		Root:              "/checkout",
+		Checkout:          taskGitCheckoutTarget("task", mo.Some("member").ToPointer(), "/checkout"),
 		Message:           "Ready",
 		ExpectedBranch:    mo.Some("main"),
 		ExpectedIndexHash: "fingerprint",
@@ -173,36 +171,26 @@ func TestGitOperationHTTP(t *testing.T) {
 	const target = `{"root":"/checkout"}`
 	const paths = `{"root":"/checkout","paths":["one.go"]}`
 	mock.EXPECT().Stage(gomock.Any(), GitPathSelectionCommand{
-		TaskID:    taskID,
-		SessionID: mo.None[string](),
-		Root:      root,
-		Paths:     nil,
-		All:       true,
+		Checkout: taskGitCheckoutTarget(taskID, nil, root),
+		Paths:    nil,
+		All:      true,
 	}).Return(nil)
 	mock.EXPECT().Unstage(gomock.Any(), GitPathSelectionCommand{
-		TaskID:    taskID,
-		SessionID: mo.None[string](),
-		Root:      root,
-		Paths:     []string{path},
-		All:       false,
+		Checkout: taskGitCheckoutTarget(taskID, nil, root),
+		Paths:    []string{path},
+		All:      false,
 	}).Return(nil)
 	mock.EXPECT().Discard(gomock.Any(), GitPathSelectionCommand{
-		TaskID:    taskID,
-		SessionID: mo.None[string](),
-		Root:      root,
-		Paths:     []string{path},
-		All:       false,
+		Checkout: taskGitCheckoutTarget(taskID, nil, root),
+		Paths:    []string{path},
+		All:      false,
 	}).Return(nil)
 	mock.EXPECT().DeleteUntracked(gomock.Any(), GitDeleteUntrackedCommand{
-		TaskID:    taskID,
-		SessionID: mo.None[string](),
-		Root:      root,
-		Paths:     []string{path},
+		Checkout: taskGitCheckoutTarget(taskID, nil, root),
+		Paths:    []string{path},
 	}).Return(gitops.DeleteUntrackedResult{DeletedPaths: []string{path}}, nil)
 	mock.EXPECT().Push(gomock.Any(), GitPushCommand{
-		TaskID:              taskID,
-		SessionID:           mo.None[string](),
-		Root:                root,
+		Checkout:            taskGitCheckoutTarget(taskID, nil, root),
 		Remote:              "origin",
 		DestinationBranch:   "topic",
 		SetUpstream:         false,
@@ -215,25 +203,19 @@ func TestGitOperationHTTP(t *testing.T) {
 		ErrorKind:         mo.None[gitops.PushErrorKind](),
 	}, nil)
 	mock.EXPECT().Fetch(gomock.Any(), GitFetchCommand{
-		TaskID:    taskID,
-		SessionID: mo.None[string](),
-		Root:      root,
-		Remote:    mo.None[string](),
+		Checkout: taskGitCheckoutTarget(taskID, nil, root),
+		Remote:   mo.None[string](),
 	}).Return(gitops.FetchResult{Remote: "origin"}, nil)
 	mock.EXPECT().Pull(gomock.Any(), GitPullCommand{
-		TaskID:    taskID,
-		SessionID: mo.None[string](),
-		Root:      root,
+		Checkout: taskGitCheckoutTarget(taskID, nil, root),
 	}).Return(gitops.PullResult{
 		PreviousHeadOID: "old",
 		HeadOID:         "new",
 	}, nil)
 	mock.EXPECT().Checkout(gomock.Any(), GitCheckoutCommand{
-		TaskID:    taskID,
-		SessionID: mo.None[string](),
-		Root:      root,
-		Branch:    "topic",
-		Create:    true,
+		Checkout: taskGitCheckoutTarget(taskID, nil, root),
+		Branch:   "topic",
+		Create:   true,
 	}).Return(gitops.CheckoutResult{
 		Branch:  "topic",
 		Created: true,
@@ -265,10 +247,8 @@ func TestGitOperationHTTP(t *testing.T) {
 
 	// Arrange a path that is now tracked instead of the confirmed untracked leaf.
 	mock.EXPECT().DeleteUntracked(gomock.Any(), GitDeleteUntrackedCommand{
-		TaskID:    taskID,
-		SessionID: mo.None[string](),
-		Root:      root,
-		Paths:     []string{path},
+		Checkout: taskGitCheckoutTarget(taskID, nil, root),
+		Paths:    []string{path},
 	}).Return(gitops.DeleteUntrackedResult{}, gitops.ErrNotUntracked)
 	// Act on the stale selection and assert the distinct conflict code.
 	rejected := workspaceHTTP(t, svc, http.MethodPost, prefix+"delete-untracked", paths)
@@ -294,12 +274,10 @@ func TestGitWritingHTTP(t *testing.T) {
 		Draft:  true,
 	}
 	mock.EXPECT().ReviewStatus(gomock.Any(), GitReviewQuery{
-		TaskID:    task,
-		SessionID: mo.None[string](),
-		Root:      root,
-		Remote:    mo.Some(remote),
-		Source:    mo.Some(source),
-		Target:    mo.Some(target),
+		Checkout: taskGitCheckoutTarget(task, nil, root),
+		Remote:   mo.Some(remote),
+		Source:   mo.Some(source),
+		Target:   mo.Some(target),
 	}).Return(gitops.ReviewStatus{
 		Provider:        gitops.ProviderGitHub,
 		Host:            mo.Some("example.test"),
@@ -324,9 +302,7 @@ func TestGitWritingHTTP(t *testing.T) {
 		TargetBranches:  []string{target},
 	}, nil)
 	mock.EXPECT().CreateReview(gomock.Any(), GitCreateReviewCommand{
-		TaskID:       task,
-		SessionID:    mo.None[string](),
-		Root:         root,
+		Checkout:     taskGitCheckoutTarget(task, nil, root),
 		Remote:       mo.Some(remote),
 		SourceBranch: source,
 		TargetBranch: target,
@@ -335,9 +311,7 @@ func TestGitWritingHTTP(t *testing.T) {
 		Draft:        true,
 	}).Return(gitops.CreateReviewResult{Review: review}, nil)
 	mock.EXPECT().DraftCommit(gomock.Any(), GitDraftCommitCommand{
-		TaskID:            task,
-		SessionID:         mo.None[string](),
-		Root:              root,
+		Checkout:          taskGitCheckoutTarget(task, nil, root),
 		ExpectedIndexHash: "hash",
 	}).Return(gitops.DraftCommitResult{
 		Message:   "Commit",
@@ -345,9 +319,7 @@ func TestGitWritingHTTP(t *testing.T) {
 		Truncated: true,
 	}, nil)
 	mock.EXPECT().DraftReview(gomock.Any(), GitDraftReviewCommand{
-		TaskID:       task,
-		SessionID:    mo.None[string](),
-		Root:         root,
+		Checkout:     taskGitCheckoutTarget(task, nil, root),
 		Remote:       mo.Some(remote),
 		SourceBranch: source,
 		TargetBranch: target,

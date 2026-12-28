@@ -22,6 +22,8 @@ const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
   non_regular_file: 'Not a regular file',
   internal_error: openFailureTitle,
   unknown_task: 'Chat not found',
+  unknown_project: 'Project not found',
+  unknown_worktree: 'Worktree not found',
   no_working_directory: 'No working directory',
   missing_directory: 'Working directory not found',
   stale_checkout: 'Checkout changed',
