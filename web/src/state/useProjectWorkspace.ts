@@ -125,12 +125,12 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
     }
     previousMissing.current = { projectKey, ids };
     if (!affected.size) return;
-    void client.invalidateQueries({
-      predicate: ({ queryKey: [family, key] }) =>
-        (family === 'projectFiles' || family === 'projectSearch') &&
-        typeof key === 'string' &&
-        affected.has(key),
-    });
+    const queries = {
+      predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+        isWorkspaceFileQuery(queryKey, (key) => affected.has(key)),
+    };
+    // Cancel pending cold listings first so an older response cannot outlive the availability change.
+    void client.cancelQueries(queries).then(() => client.invalidateQueries(queries));
   }, [client, counts.data, projectKey]);
 
   return {

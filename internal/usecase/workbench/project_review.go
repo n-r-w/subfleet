@@ -31,10 +31,10 @@ func (s *Reviewer) resolveGitProject(ctx context.Context, target web.ReviewTarge
 	return selected, nil
 }
 
-// reviewCheckoutError distinguishes a protected selection from a later Git read failure.
+// reviewCheckoutError classifies a protected checkout selection using the review domain sentinel.
 func reviewCheckoutError(err error) error {
 	if errors.Is(err, workspace.ErrWorkingDirectoryProtected) {
-		return errors.Join(web.ErrBrowserProtectedPath, err)
+		return errors.Join(review.ErrProtected, err)
 	}
 	return err
 }

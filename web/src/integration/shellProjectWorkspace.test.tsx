@@ -18,7 +18,10 @@ const missing = {
 const route = `/projects/${repo.key}`;
 
 /** Serve Web Workbench responses without an external daemon or provider. */
-function daemon(project = repo, override?: (url: URL, init?: RequestInit) => Response | undefined) {
+function daemon(
+  project = repo,
+  override?: (url: URL, init?: RequestInit) => Response | Promise<Response> | undefined,
+) {
   const page = emptyProjectPage(project);
   const main = { path: project.root_path, branch: 'main', chat_count: 0, running_count: 0 };
   const worktrees = [
@@ -235,6 +238,16 @@ describe('Project Workspace in the Workbench', () => {
     const requests = daemon(repo, (url, init) => {
       if (url.pathname.endsWith('/workspace-resolution'))
         return Response.json(JSON.parse(String(init?.body)));
+      if (url.pathname.endsWith('/tasks/started'))
+        return Response.json({
+          task: {
+            ...task,
+            id: 'started',
+            project: { ...repo, name: repo.name, path: repo.root_path },
+          },
+          sessions: [],
+          history: { rows: [], has_older: false, has_newer: false },
+        });
       if (url.pathname.endsWith('/tasks') && init?.method === 'POST') {
         const body = JSON.parse(String(init.body));
         submitted(body);
@@ -460,6 +473,90 @@ describe('Project Workspace in the Workbench', () => {
     fireEvent.click(await inspector().findByRole('button', { name: 'Switch to File system' }));
     // Assert host files are still usable.
     expect(await inspector().findByRole('button', { name: 'host.txt' })).toBeVisible();
+  });
+
+  // Canceling an in-flight cold listing prevents a stale response from outliving checkout loss.
+  it('replaces a delayed initial Files response when availability flips to missing', async () => {
+    // Arrange a linked checkout whose first Files listing resolves only after it disappears.
+    let missingOnDisk = false;
+    let mainChatCount = 0;
+    let releaseFirstTree: (() => void) | undefined;
+    let firstTreeAttempt = true;
+    const requests = daemon(repo, (url, init) => {
+      if (url.pathname.endsWith('/worktrees'))
+        return Response.json({
+          main_checkout: {
+            branch: 'main',
+            path: repo.root_path,
+            chat_count: mainChatCount,
+            running_count: 0,
+          },
+          worktrees: [
+            {
+              ...linked,
+              lifecycle: 'ready',
+              chat_count: 2,
+              running_count: 0,
+              missing_on_disk: missingOnDisk,
+            },
+          ],
+        });
+      if (
+        url.pathname.endsWith('/files/tree') &&
+        url.searchParams.get('worktree_id') === linked.id
+      ) {
+        if (firstTreeAttempt) {
+          firstTreeAttempt = false;
+          return new Promise<Response>((resolve, reject) => {
+            const abort = () => reject(new DOMException('Aborted', 'AbortError'));
+            init?.signal?.addEventListener('abort', abort, { once: true });
+            releaseFirstTree = () => {
+              init?.signal?.removeEventListener('abort', abort);
+              resolve(
+                Response.json({
+                  root_path: linked.path,
+                  path: '',
+                  entries: [
+                    {
+                      kind: 'file',
+                      name: 'guide.md',
+                      path: 'guide.md',
+                      abs_path: `${linked.path}/guide.md`,
+                      ignored: false,
+                    },
+                  ],
+                  truncated: false,
+                }),
+              );
+            };
+          });
+        }
+        return Response.json(
+          { code: 'missing_directory', error: 'Checkout directory unavailable' },
+          { status: 422 },
+        );
+      }
+    });
+    browse(`${route}?checkout=${linked.id}&panel=files`, { browser: true });
+    await connect();
+    await waitFor(() => expect(releaseFirstTree).toBeDefined());
+    // Act by reporting the checkout missing before the first listing settles, then releasing it.
+    missingOnDisk = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', {}));
+    await waitFor(() => expect(center().getByText('Missing on disk')).toBeVisible());
+    act(() => releaseFirstTree?.());
+    // Assert the replacement read reports unavailability and an unrelated count update stays quiet.
+    expect(await inspector().findByRole('alert')).toHaveTextContent(
+      'Checkout directory unavailable',
+    );
+    expect(inspector().queryByRole('button', { name: 'guide.md' })).not.toBeInTheDocument();
+    const filesRequests = () =>
+      requests.mock.calls.filter(([url]) => /\/files\/(tree|search)\b/.test(String(url))).length;
+    const afterLoss = filesRequests();
+    mainChatCount = 1;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    expect(await center().findByText('1 chat')).toBeVisible();
+    expect(filesRequests()).toBe(afterLoss);
   });
 
   // Narrow project selection uncovers the center; explicit menu tabs open as overlays.

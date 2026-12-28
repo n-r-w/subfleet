@@ -262,7 +262,7 @@ func reviewCode(err error) (code webapi.WebReviewErrorCode, status int) {
 		return webapi.WebReviewErrorCodeUnknownTask, http.StatusNotFound
 	case errors.Is(err, ErrUnknownSession):
 		return webapi.WebReviewErrorCodeUnknownSession, http.StatusNotFound
-	case errors.Is(err, review.ErrProtected), errors.Is(err, ErrBrowserProtectedPath):
+	case errors.Is(err, review.ErrProtected):
 		return webapi.WebReviewErrorCodeProtected, http.StatusForbidden
 	case errors.Is(err, review.ErrStale), errors.Is(err, workspace.ErrStaleCheckout):
 		return webapi.WebReviewErrorCodeStale, http.StatusConflict
