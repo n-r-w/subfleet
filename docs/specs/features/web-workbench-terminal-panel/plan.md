@@ -28,7 +28,7 @@ See [solution.md](solution.md#rollout-and-data-migration). Existing `subfleet:ac
 1. **Step 1 — Backend PTY, Terminal Usecase, TypeSpec Contract, Web Controller & Daemon Wiring (`coder`, sequential):**
    - Adds approved Go and npm dependencies (`creack/pty`, `coder/websocket`, `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-web-links`).
    - Defines TypeSpec endpoints and runs `task generate`.
-   - Implements `internal/infra/ptyterm`, `internal/usecase/terminal`, `workspace`/`inspection`/`lifecycle` hooks, `internal/controller/web/terminal*.go`, and `internal/app/service.go` wiring with unit and daemon integration tests.
+   - Implements `internal/infra/ptyterm`, `internal/usecase/terminal`, `workspace`/`inspection`/`lifecycle` hooks, `internal/controller/web/terminal.go` (REST), `terminal_socket.go` (WebSocket), and `internal/app/service.go` wiring with unit and daemon integration tests.
    - Verified before Step 2 starts; early read-only `behavior-assessor` runs on Step 1's backend commit in parallel with Step 2.
 2. **Step 2 — Web Workbench Terminal Tab & Shared Wider Inspector Resize (`coder`, after Step 1; parallel with read-only Step 1 `behavior-assessor`):**
    - Updates `usePanels.ts`, `useReview.ts`, `Chats.tsx`, `BoardCard.tsx`, `TopBar.tsx`, `MonitorShell.tsx`, `vite.config.ts`, `startupPolicy.ts`, `api/client.ts`, and adds lazy `web/src/components/terminal/*` plus Vitest tests.
@@ -85,13 +85,13 @@ All `FRQ.01`–`FRQ.11`, `NRQ.01`–`NRQ.04`, and `SCN.01`–`SCN.07` verified; 
 - Step 3 depends on Steps 1 and 2 (serialized; owns `task build-web` + `task check` so no concurrent Go/Vite build contention occurs).
 
 #### Risks
-- **PTY reader blocking on close (`MEDIUM`):** Mitigated by dedicated `ptyterm` integration test covering idle reader close, foreground job, and final-output-before-exit ordering on Linux.
+- **PTY reader blocking on close (`MEDIUM`):** Mitigated by `internal/infra/ptyterm/service_integration_test.go`, which checks idle reader close, final output before exit, and forced termination of a shell leader that ignores graceful signals.
 - **Cold-load bundle regression (`MEDIUM`):** Mitigated by `startupPolicy.ts` deferred module/CSS enforcement and `vendor-xterm` group checked by `task build-web`.
 - **Race between auto-start POST and chat deletion/switch (`MEDIUM`):** Mitigated by pending-slot registration before directory lookup on backend and scope-matched stale-response guard on frontend.
 
 ## Test Strategy
-- Unit tests (`//go:build !integration` and Vitest): terminal usecase (circbuf replay, single-attachment replacement & revocation, EOF-before-exit, caps, delete/shutdown races), Web controller (REST mapping, WebSocket framing, Origin 403), `usePanels` resize beyond `560 px`, `useReview` route preservation, and `TerminalPane` states (auto-start, empty, exited, error, theme sync).
-- Package/daemon integration tests (`//go:build integration`): `ptyterm` real shell/PTY/resize/cleanup; `internal/app/web_terminal_integration_test.go` (live PTY, reconnect replay, LAN cross-origin 403, chat delete cleanup, daemon shutdown).
+- Unit tests (`//go:build !integration` and Vitest): terminal usecase (circbuf replay, single-attachment replacement & revocation, EOF-before-exit, caps, delete/shutdown races), Web controller (`terminal_test.go`: REST mapping and Origin rejection before attachment), `usePanels` resize beyond `560 px`, `useReview` route preservation, and `TerminalPane` states (auto-start, empty, exited, error, theme sync).
+- Package/daemon integration tests (`//go:build integration`): `ptyterm` real shell/PTY/resize/cleanup; `internal/app/web_terminal_integration_test.go` (live WebSocket framing, resize, replay and ordered exit, LAN cross-origin 403, chat deletion and daemon shutdown).
 - Full E2E (`tests/web_terminal_test.go`): real daemon process + HTTP/WebSocket client exercising REST, PTY I/O, resize, replay, exit code, unavailable dir, and chat deletion.
 - Visual/UX verification: live rendered Web Workbench in Playwright across dark/light themes and desktop/narrow viewports.
 

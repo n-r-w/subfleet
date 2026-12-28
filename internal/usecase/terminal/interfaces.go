@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"errors"
 
 	"github.com/samber/mo"
 )
@@ -18,9 +19,16 @@ type DirectoryResolver interface {
 	VerifySessionDirectory(context.Context, string, mo.Option[string]) (string, error)
 }
 
+var (
+	// ErrUnknownTask indicates that the reader could not find a visible task.
+	ErrUnknownTask = errors.New("unknown task")
+	// ErrUnknownSession indicates that the selected session is not a member of the task.
+	ErrUnknownSession = errors.New("unknown session")
+)
+
 // SessionOriginReader resolves a session only within its owning task.
 type SessionOriginReader interface {
-	// TaskSessionOrigin returns the recorded origin for a visible task member.
+	// TaskSessionOrigin returns a visible member’s recorded origin, ErrUnknownTask, or ErrUnknownSession.
 	TaskSessionOrigin(ctx context.Context, taskID, sessionID string) (SessionOrigin, error)
 }
 
@@ -52,7 +60,7 @@ type PTYSpec struct {
 type PTYProcess interface {
 	// Shell returns the executable used to launch the session.
 	Shell() string
-	// Read receives shell output.
+	// Read receives shell output and returns io.EOF when the output ends normally or the PTY closes.
 	Read([]byte) (int, error)
 	// Write sends input, interrupting a pending write when ctx is canceled.
 	Write(context.Context, []byte) (int, error)

@@ -27,7 +27,12 @@ func (s *Service) lookupScope(ctx context.Context, target web.TerminalTarget) (l
 	}
 	if member, ok := target.SessionID.Get(); ok {
 		origin, lookupErr := s.origins.TaskSessionOrigin(ctx, target.TaskID, member)
-		if lookupErr != nil {
+		switch {
+		case errors.Is(lookupErr, ErrUnknownTask):
+			return launchOrigin{}, web.ErrUnknownTask
+		case errors.Is(lookupErr, ErrUnknownSession):
+			return launchOrigin{}, web.ErrUnknownSession
+		case lookupErr != nil:
 			return launchOrigin{}, lookupErr
 		}
 		if origin.PhysicalCWD == "" {

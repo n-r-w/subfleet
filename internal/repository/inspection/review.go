@@ -8,7 +8,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/usecase/terminal"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
@@ -59,11 +58,11 @@ func (s *Service) TaskSessionOrigin(ctx context.Context, taskID, sessionID strin
 		Scan(&member, &origin.PhysicalCWD, &origin.GitCommonDir)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return terminal.SessionOrigin{}, web.ErrUnknownTask
+		return terminal.SessionOrigin{}, terminal.ErrUnknownTask
 	case err != nil:
 		return terminal.SessionOrigin{}, fmt.Errorf("query terminal session origin: %w", err)
 	case member.IsNone():
-		return terminal.SessionOrigin{}, web.ErrUnknownSession
+		return terminal.SessionOrigin{}, terminal.ErrUnknownSession
 	default:
 		return origin, nil
 	}

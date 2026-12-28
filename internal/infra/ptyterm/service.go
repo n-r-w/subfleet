@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -141,7 +144,15 @@ var _ terminal.PTYProcess = (*process)(nil)
 func (p *process) Shell() string { return p.cmd.Path }
 
 // Read receives PTY output without taking the write lock.
-func (p *process) Read(b []byte) (int, error) { return p.master.Read(b) }
+func (p *process) Read(b []byte) (int, error) {
+	n, err := p.master.Read(b)
+	// Linux reports a closed slave as EIO; closing the master locally reports fs.ErrClosed.
+	if errors.Is(err, io.EOF) || errors.Is(err, fs.ErrClosed) ||
+		(runtime.GOOS == "linux" && errors.Is(err, unix.EIO)) {
+		return n, io.EOF
+	}
+	return n, err
+}
 
 // Write interrupts a blocked write on cancellation without affecting PTY reads.
 func (p *process) Write(ctx context.Context, b []byte) (int, error) {

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,8 +21,10 @@ import (
 
 // TestWebTerminalPTY verifies shell I/O, resize, and output before a nonzero exit.
 func TestWebTerminalPTY(t *testing.T) {
-	t.Parallel()
-	// Arrange a real terminal and continuous output reader.
+	// Arrange a real terminal and continuous output reader, independent of host startup scripts.
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ENV", "/dev/null")
 	dir := t.TempDir()
 	p, err := New().Start(t.Context(), terminal.PTYSpec{
 		Dir:  dir,
@@ -30,7 +33,7 @@ func TestWebTerminalPTY(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, p.Close()) })
-	lines := terminalLines(p)
+	lines := terminalLines(t.Context(), p)
 
 	// Act by resizing and running a command ending with a distinct marker.
 	require.NoError(t, p.Resize(91, 39))
@@ -48,8 +51,10 @@ func TestWebTerminalPTY(t *testing.T) {
 
 // TestWebTerminalPTYCancelWrite verifies canceling backed-up input does not close the terminal.
 func TestWebTerminalPTYCancelWrite(t *testing.T) {
-	t.Parallel()
 	// Arrange a live child that disables echo, signals readiness, and stops reading input.
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ENV", "/dev/null")
 	p, err := New().Start(t.Context(), terminal.PTYSpec{
 		Dir:  t.TempDir(),
 		Cols: 80,
@@ -57,7 +62,7 @@ func TestWebTerminalPTYCancelWrite(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, p.Close()) })
-	lines := terminalLines(p)
+	lines := terminalLines(t.Context(), p)
 	_, err = p.Write(
 		t.Context(),
 		[]byte(
@@ -83,8 +88,10 @@ func TestWebTerminalPTYCancelWrite(t *testing.T) {
 
 // TestWebTerminalPTYCloseReader verifies close releases an idle blocked read.
 func TestWebTerminalPTYCloseReader(t *testing.T) {
-	t.Parallel()
 	// Arrange an idle shell with a reader consuming its prompt.
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ENV", "/dev/null")
 	p, err := New().Start(t.Context(), terminal.PTYSpec{
 		Dir:  t.TempDir(),
 		Cols: 80,
@@ -92,7 +99,7 @@ func TestWebTerminalPTYCloseReader(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, p.Close()) })
-	lines := terminalLines(p)
+	lines := terminalLines(t.Context(), p)
 	_, err = p.Write(t.Context(), []byte("printf 'idle-%s\\n' ready\n"))
 	require.NoError(t, err)
 	waitForLine(t, lines, "idle-ready")
@@ -107,6 +114,8 @@ func TestWebTerminalPTYCloseReader(t *testing.T) {
 		select {
 		case _, ok := <-lines:
 			if !ok {
+				_, readErr := p.Read(make([]byte, 1))
+				require.ErrorIs(t, readErr, io.EOF)
 				return
 			}
 		case <-timeout.C:
@@ -115,14 +124,18 @@ func TestWebTerminalPTYCloseReader(t *testing.T) {
 	}
 }
 
-// terminalLines returns the terminal's short scenario output until EOF.
-func terminalLines(p terminal.PTYProcess) <-chan string {
+// terminalLines returns scenario output until EOF or cancellation.
+func terminalLines(ctx context.Context, p terminal.PTYProcess) <-chan string {
 	lines := make(chan string, 64)
 	go func() {
 		defer close(lines)
 		scanner := bufio.NewScanner(p)
 		for scanner.Scan() {
-			lines <- scanner.Text()
+			select {
+			case lines <- scanner.Text():
+			case <-ctx.Done():
+				return
+			}
 		}
 	}()
 	return lines
@@ -148,8 +161,10 @@ func waitForLine(t *testing.T, lines <-chan string, want string) {
 
 // TestWebTerminalPTYEscalates verifies close reaps a leader that ignores hangup and terminate.
 func TestWebTerminalPTYEscalates(t *testing.T) {
-	// Arrange an explicit shell and a leader that ignores both graceful termination signals.
+	// Arrange a leader that ignores both graceful termination signals.
 	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ENV", "/dev/null")
 	p, err := New().Start(t.Context(), terminal.PTYSpec{
 		Dir:  t.TempDir(),
 		Cols: 80,
@@ -157,7 +172,7 @@ func TestWebTerminalPTYEscalates(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, p.Close()) })
-	lines := terminalLines(p)
+	lines := terminalLines(t.Context(), p)
 	_, err = p.Write(t.Context(), []byte("trap '' HUP TERM; printf 'ignore-%s\\n' ready; exec sleep 15\n"))
 	require.NoError(t, err)
 	waitForLine(t, lines, "ignore-ready")

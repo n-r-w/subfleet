@@ -341,8 +341,12 @@ func TestTerminalUnknownAndMissingScope(t *testing.T) {
 	// Arrange a missing task and a visible task without a registered working directory.
 	svc, dirs, origins, _ := newTerminalTestService(t)
 	dirs.EXPECT().TaskTerminalScope(gomock.Any(), "missing").Return("", web.ErrUnknownTask)
-	dirs.EXPECT().TaskTerminalScope(gomock.Any(), "no-cwd").Return("", web.ErrBrowserNoWorkingDirectory).Times(2)
-	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "no-cwd", "member").Return(SessionOrigin{}, web.ErrUnknownSession)
+	dirs.EXPECT().TaskTerminalScope(gomock.Any(), "no-cwd").Return("", web.ErrBrowserNoWorkingDirectory).Times(5)
+	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "no-cwd", "member").Return(SessionOrigin{}, ErrUnknownSession)
+	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "no-cwd", "root-removed").Return(SessionOrigin{}, ErrUnknownTask)
+	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "no-cwd", "no-recorded-origin").Return(SessionOrigin{}, nil)
+	lookupFailure := errors.New("storage unavailable")
+	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "no-cwd", "lookup-failed").Return(SessionOrigin{}, lookupFailure)
 
 	// Act and assert the two scopes distinguish unknown targets and missing directories.
 	_, err := svc.ListTerminals(t.Context(), web.TerminalTarget{
@@ -362,6 +366,24 @@ func TestTerminalUnknownAndMissingScope(t *testing.T) {
 		SessionID: mo.Some("member"),
 	})
 	require.ErrorIs(t, err, web.ErrUnknownSession)
+
+	// Act and assert that lookup classifies an absent root and preserves other outcomes.
+	_, err = svc.ListTerminals(t.Context(), web.TerminalTarget{
+		TaskID:    "no-cwd",
+		SessionID: mo.Some("root-removed"),
+	})
+	require.ErrorIs(t, err, web.ErrUnknownTask)
+	list, err = svc.ListTerminals(t.Context(), web.TerminalTarget{
+		TaskID:    "no-cwd",
+		SessionID: mo.Some("no-recorded-origin"),
+	})
+	require.NoError(t, err)
+	require.ErrorIs(t, list.LaunchError, web.ErrBrowserNoWorkingDirectory)
+	_, err = svc.ListTerminals(t.Context(), web.TerminalTarget{
+		TaskID:    "no-cwd",
+		SessionID: mo.Some("lookup-failed"),
+	})
+	require.ErrorIs(t, err, lookupFailure)
 }
 
 // newTerminalTestService constructs a registry with generated mocks and bounded cleanup.

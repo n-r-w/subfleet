@@ -45,9 +45,24 @@ function activeTerminal(sessions: WebTerminalSession[], selected: string | undef
 }
 
 /** Operation and canonical scope captured at admission, even if the viewer later detaches. */
-type TabOperation = { scope: string } & (
-  | { kind: 'create'; grid: TerminalGrid }
-  | { kind: 'close'; id: string; last: boolean }
+type TabOperation = {
+  /** Canonical task and working-directory key at the start of the operation. */
+  scope: string;
+} & (
+  | {
+      /** Launches a new shell in the captured scope. */
+      kind: 'create';
+      /** Most recently measured grid, or the default before measurement. */
+      grid: TerminalGrid;
+    }
+  | {
+      /** Closes an existing shell tab. */
+      kind: 'close';
+      /** Daemon ID of the tab to close. */
+      id: string;
+      /** Whether this was the only tab in the scope before the close request. */
+      last: boolean;
+    }
 );
 
 /** Discards route-local selection and observers when the chat or branch changes. */

@@ -78,7 +78,7 @@ func (s *session) snapshot() web.TerminalSession {
 // run drains output before recording a single exit event.
 func (s *session) run(ctx context.Context) {
 	drained := make(chan struct{})
-	go func() { defer close(drained); s.readOutput() }()
+	go func() { defer close(drained); s.readOutput(ctx) }()
 	go func() {
 		defer close(s.done)
 		code, waitErr := s.proc.Wait()
@@ -110,7 +110,7 @@ func (s *session) run(ctx context.Context) {
 }
 
 // readOutput continuously retains output even while no view is attached.
-func (s *session) readOutput() {
+func (s *session) readOutput(ctx context.Context) {
 	buf := make([]byte, terminalChunk)
 	for {
 		n, err := s.proc.Read(buf)
@@ -126,6 +126,9 @@ func (s *session) readOutput() {
 			s.mu.Unlock()
 		}
 		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				slog.WarnContext(ctx, "read terminal output", "terminal_id", s.info.ID, "error", err)
+			}
 			return
 		}
 	}

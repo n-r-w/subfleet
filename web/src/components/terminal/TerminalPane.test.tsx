@@ -193,7 +193,10 @@ it('starts, switches, and closes shells without respawning an explicitly emptied
   expect(revealed).toHaveBeenLastCalledWith({ block: 'nearest', inline: 'nearest' });
   await waitFor(() => expect(Socket.instances.at(-1)?.url).toContain('/2/ws'));
   const activeSocket = required(Socket.instances.at(-1));
+  second.focus();
   act(() => activeSocket.dispatchEvent(new Event('open')));
+  expect(second).toHaveFocus();
+  act(() => activeSocket.message('{"type":"replay_end"}'));
   expect(screen.getByRole('textbox', { name: 'Terminal input' })).toHaveFocus();
   expect(firstSocket?.close).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button', { name: /Shell 1.*running/i }));
@@ -412,18 +415,23 @@ it('suppresses xterm replies until the replay write has drained', async () => {
     done = callback;
   });
 
-  // Act by receiving history and its boundary, then simulate replies from the pending parse.
+  // Act by opening the socket, then receiving history and simulating replies from the pending parse.
+  const input = screen.getByRole('textbox', { name: 'Terminal input' });
+  act(() => link.dispatchEvent(new Event('open')));
+  expect(document.body).toHaveFocus();
   act(() => link.message(Uint8Array.of(0x1b, 0x5b, 0x36, 0x6e).buffer));
   term.data?.('\x1b[1;1R');
   act(() => link.message('{"type":"replay_end"}'));
   term.data?.('\x1b[1;1R');
   term.binary?.('\u00ff');
 
-  // Assert no historical replies were forwarded, even after the marker reached the socket.
+  // Assert neither focus nor historical replies move to the shell before parsing completes.
+  expect(document.body).toHaveFocus();
   expect(link.send).not.toHaveBeenCalled();
 
-  // Act and assert that completing the replay restores text input, enquiries and binary input.
-  required(done)();
+  // Act and assert that completing replay focuses xterm and restores ordinary stdin.
+  act(required(done));
+  expect(input).toHaveFocus();
   term.data?.('ls\n');
   term.data?.('\x1b[1;1R');
   term.binary?.('\u00ff');
@@ -434,6 +442,48 @@ it('suppresses xterm replies until the replay write has drained', async () => {
     [Uint8Array.of(255)],
   ]);
 });
+
+// A user who starts typing elsewhere while attaching keeps keyboard focus.
+it.each([false, true])(
+  'preserves outside focus when replay has history = %s',
+  async (hasReplay) => {
+    // Arrange a pending attachment and an editor outside the terminal.
+    scopes.chat.sessions.push(session('live'));
+    render(<input type="search" aria-label="Search chat" />);
+    workbench();
+    await waitFor(() => expect(Socket.instances).toHaveLength(1));
+    const link = required(Socket.instances[0]);
+    const term = required(xterm.instances[0]);
+    const search = screen.getByRole('searchbox', { name: 'Search chat' });
+    let done: (() => void) | undefined;
+    term.write.mockImplementation((_bytes, callback?: () => void) => {
+      done = callback;
+    });
+
+    // Act by focusing search while loading or while xterm is still parsing history.
+    if (hasReplay) {
+      act(() => {
+        link.dispatchEvent(new Event('open'));
+        link.message(Uint8Array.of(65).buffer);
+        link.message('{"type":"replay_end"}');
+      });
+      search.focus();
+      act(required(done));
+    } else {
+      search.focus();
+      act(() => {
+        link.dispatchEvent(new Event('open'));
+        link.message('{"type":"replay_end"}');
+      });
+    }
+
+    // Assert search keeps focus and the terminal accepts input once explicitly focused.
+    expect(search).toHaveFocus();
+    screen.getByRole('textbox', { name: 'Terminal input' }).focus();
+    term.data?.('ls\n');
+    expect(link.send).toHaveBeenCalledExactlyOnceWith(new TextEncoder().encode('ls\n'));
+  },
+);
 
 // REST exit metadata cannot prove that the connection delivered the retained output.
 it('offers reconnect if an exited tab disconnects before its exit frame', async () => {

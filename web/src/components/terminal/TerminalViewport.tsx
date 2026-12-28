@@ -31,11 +31,26 @@ const viewportLabels = {
   exit: 'Process exited',
 };
 
+/** Control tags shared by the terminal WebSocket reader and writer. */
+const frameType = {
+  /** Delimits replay even when no historical bytes were sent. */
+  replayEnd: 'replay_end',
+  /** Reports the shell's final status. */
+  exit: 'exit',
+  /** Reports an attachment failure. */
+  error: 'error',
+  /** Advertises the browser's current grid. */
+  resize: 'resize',
+} as const;
+
 /** Daemon controls that delimit replay and carry exit status or attachment diagnostics. */
 type TerminalControl =
-  | { /** Marks the end of replay, even when there were no replay bytes. */ type: 'replay_end' }
-  | { type: 'exit' /** Shell's final exit code. */; exit_code: number }
-  | { type: 'error' /** Original daemon diagnostic. */; error: string };
+  | { type: typeof frameType.replayEnd }
+  | { type: typeof frameType.exit /** Shell's final exit code. */; exit_code: number }
+  | { type: typeof frameType.error /** Original daemon diagnostic. */; error: string };
+
+/** Identifies the selected Inspector opener without matching other Workbench buttons. */
+const INSPECTOR_TERMINAL_TAB = 'Terminal';
 
 /** DECTCEM escape sequence that hides the terminal cursor. */
 const HIDE_CURSOR = '\x1b[?25l';
@@ -169,7 +184,7 @@ export function TerminalViewport({
     const resize = (grid: TerminalGrid) => {
       if (link?.readyState !== WebSocket.OPEN || receivedExit || hasExited()) return;
       if (advertisedGrid.cols === grid.cols && advertisedGrid.rows === grid.rows) return;
-      link.send(JSON.stringify({ type: 'resize', ...grid }));
+      link.send(JSON.stringify({ type: frameType.resize, ...grid }));
       advertisedGrid = grid;
     };
 
@@ -184,9 +199,28 @@ export function TerminalViewport({
       );
       link = socket;
       socket.binaryType = 'arraybuffer';
-      const opened = () => {
-        resize({ cols: term.cols, rows: term.rows });
-        if (!receivedExit && !hasExited()) term.focus();
+      const opened = () => resize({ cols: term.cols, rows: term.rows });
+      const markInputReady = () => {
+        if (
+          link !== socket ||
+          socket.readyState !== WebSocket.OPEN ||
+          receivedExit ||
+          hasExited() ||
+          !replaying
+        )
+          return;
+        replaying = false;
+        // Leave focus alone if the user moved to a different control while attaching.
+        const active = document.activeElement;
+        if (
+          !active ||
+          active === document.body ||
+          active.closest('.sf-terminal-pane') ||
+          (active.matches('button.sf-workbench-tab[aria-pressed="true"]') &&
+            active.textContent === INSPECTOR_TERMINAL_TAB)
+        ) {
+          term.focus();
+        }
       };
       const message = (event: MessageEvent) => {
         if (event.data instanceof ArrayBuffer) {
@@ -201,22 +235,20 @@ export function TerminalViewport({
         } catch {
           return;
         }
-        if (frame?.type === 'replay_end') {
+        if (frame?.type === frameType.replayEnd) {
           if (hasReplay) {
             // xterm may still be parsing history and generating enquiry replies.
-            term.write('', () => {
-              if (link === socket) replaying = false;
-            });
+            term.write('', markInputReady);
           } else {
-            replaying = false;
+            markInputReady();
           }
-        } else if (frame?.type === 'exit' && typeof frame.exit_code === 'number') {
+        } else if (frame?.type === frameType.exit && typeof frame.exit_code === 'number') {
           receivedExit = true;
           hideTerminalCursor(term);
           setObservedExit(frame.exit_code);
           setNotice(undefined);
           reportExit(frame.exit_code);
-        } else if (frame?.type === 'error' && typeof frame.error === 'string') {
+        } else if (frame?.type === frameType.error && typeof frame.error === 'string') {
           setNotice(frame.error);
         }
       };

@@ -36,6 +36,7 @@ internal/
     interfaces_mock_test.go
     service.go
     session.go
+    scope.go
     service_test.go
   usecase/workspace/
     task_directory.go                    # Modified: add TaskTerminalScope + VerifySessionDirectory implementing terminal.DirectoryResolver
@@ -46,9 +47,10 @@ internal/
   controller/web/
     interfaces.go                        # Modified: add TerminalUsecase + TerminalAttachment contracts
     service.go                           # Modified: wire terminal use case and register WS route
-    terminal.go                          # New: REST handlers + coder/websocket streaming bridge
+    terminal.go                          # New: terminal REST handlers
+    terminal_socket.go                   # New: coder/websocket streaming bridge
     terminal_types.go                    # New: controller-owned terminal contract types & sentinel errors
-    terminal_test.go                     # New: unit tests for REST + WS framing, Origin check, resize, exit
+    terminal_test.go                     # New: unit tests for REST and Origin rejection before attachment
   app/
     service.go                           # Modified: construct ptyterm + terminal usecase, wire web/lifecycle, BeginShutdown + Close on shutdown
     web_terminal_integration_test.go     # New: daemon-level integration tests (PTY, replay, Origin 403, delete, shutdown)
@@ -120,11 +122,11 @@ Every interface belongs to its consumer package, and every concrete implementati
     - `VerifySessionDirectory(ctx context.Context, physicalCWD string, gitCommonDir mo.Option[string]) (string, error)` (verifies canonical equality, host protection, existence, and optional recorded Git common-dir identity)
     - Implemented by `internal/usecase/workspace.Service` (`var _ terminal.DirectoryResolver = (*Service)(nil)`).
   - `SessionOriginReader`:
-    - `TaskSessionOrigin(ctx context.Context, taskID, sessionID string) (SessionOrigin, error)` (joins `taskroot.VisibleRootsCTE` + `task_owners` + `sessions`, returning recorded `PhysicalCWD` and optional `GitCommonDir`)
+    - `TaskSessionOrigin(ctx context.Context, taskID, sessionID string) (SessionOrigin, error)` (joins `taskroot.VisibleRootsCTE` + `task_owners` + `sessions`, returning recorded `PhysicalCWD` and optional `GitCommonDir`, or the terminal port's `ErrUnknownTask` / `ErrUnknownSession`)
     - Implemented by `internal/repository/inspection.Service` (`var _ terminal.SessionOriginReader = (*Service)(nil)`).
   - `PTYRunner` and `PTYProcess`:
     - `Start(ctx context.Context, spec PTYSpec) (PTYProcess, error)`
-    - `PTYProcess`: `Read([]byte) (int, error)`, `Write(ctx context.Context, data []byte) (int, error)`, `Resize(cols, rows uint16) error`, `Wait() (int, error)`, `Close() error`
+    - `PTYProcess`: `Shell() string`, `Read([]byte) (int, error)`, `Write(ctx context.Context, data []byte) (int, error)`, `Resize(cols, rows uint16) error`, `Wait() (int, error)`, `Close() error`
     - Implemented by `internal/infra/ptyterm.Service` (`var _ terminal.PTYRunner = (*Service)(nil)`) and private `process` (`var _ terminal.PTYProcess = (*process)(nil)`).
 - Daemon lifecycle methods on concrete `*terminal.Service` (wired directly in `internal/app/service.go`, not via an app-only interface):
   - `BeginShutdown()` (stops new launches and closes active attachments immediately so hijacked WebSockets unblock before HTTP drain)
@@ -157,7 +159,7 @@ Dependency direction verification (DAG, zero cycles):
   - `AttachTerminal` acquires the session mutex once, copies `bytes.Clone(ring.Bytes())`, captures any recorded `exitCode`, invalidates and closes any prior active attachment (`Done()` + output channel, incrementing `nextAttachID`), and installs the new bounded buffered channel (`64` chunks) before releasing the mutex. Both `Write` and `Resize` verify the handle is still the active attachment before accessing the PTY.
   - The PTY read loop writes to `circbuf` and delivers to the single active attachment; if the attachment channel is full (stalled viewer), the session invalidates and closes the active attachment so the PTY reader never blocks and the viewer can reconnect with fresh replay.
 - **In-flight admission, task deletion, and daemon shutdown**:
-  - `CreateTerminal` checks `shuttingDown` and total cap and registers a task-scoped pending create slot under the registry lock **before** the first directory lookup, reserving the per-scope cap once the canonical `cwd` is resolved and before spawning the PTY (using a non-request-bound launch context).
+  - `CreateTerminal` checks `shuttingDown` and total cap and registers a task-scoped pending create slot under the registry lock **before** the first directory lookup, reserving the per-scope cap once the canonical `cwd` is resolved and before spawning the PTY. Admission is cancelable by the request; the spawned shell and published output reader are not request-bound.
   - `CloseTasks(ctx, taskIDs)` (called from `lifecycle.delete` after commit and before `live.ForgetTasks`, never on archive or rollback) cancels any in-flight launches for those `taskIDs`, removes matching sessions, and terminates their PTYs. Any racing launch that finishes after cancellation sees its canceled flag under the lock and closes the PTY immediately without publishing it.
   - Daemon shutdown calls `s.terminals.BeginShutdown()` alongside `s.workspaces.BeginShutdown()` (stopping admission and invalidating all active attachments before HTTP drain) and calls `s.terminals.Close(shutdownCtx)` after HTTP drain and before workspace/database close.
 - **Inspector resize (`web/src/state/usePanels.ts`)**:
@@ -173,7 +175,7 @@ Dependency direction verification (DAG, zero cycles):
 - **No new configuration keys** are required. Development Vite proxy (`web/vite.config.ts`) is left untouched; local verification runs against the embedded daemon.
 
 ## Performance and Resource Considerations
-- **Cold-load transfer**: `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-web-links`, and `TerminalPane.css` live exclusively inside the lazy `TerminalPane` chunk enforced by `web/build/startupPolicy.ts`, adding negligible bytes to the initial Workbench bundle.
+- **Cold-load transfer**: The lazy `TerminalPane` dependency graph includes `TerminalPane.css` and a separate `vendor-xterm` group for xterm and its add-ons. `web/build/startupPolicy.ts` enforces exclusion from the initial Workbench load.
 - **Memory & FDs**: Bounded at `256 KiB` ring buffer × `64` max sessions (`<= 16 MiB` ring memory) plus at most one active WebSocket attachment and one PTY master FD per session.
 - **Latency**: Binary WebSocket frames forward PTY reads directly without JSON escaping or base64 overhead.
 
@@ -184,7 +186,7 @@ No database migrations or configuration changes. Existing `subfleet:activity-wid
 - **Origin enforcement (local & LAN)**: Browser WebSocket handshakes use `GET`, which Go's `http.CrossOriginProtection` allows as a safe method. `coder/websocket.Accept` enforces same-authority (`host:port`) browser `Origin` matching against `r.Host` before session attachment, blocking cross-site WebSocket hijacking (`CSWSH`) with HTTP `403` on both local and LAN listeners while allowing non-browser same-host clients without an `Origin` header.
 - **Antigravity auth protection**: All terminal working directories pass through `workspace.Service`'s existing host-file protection (`antigravity.NewAuthPathDenier`), preventing shell launches inside protected auth directories.
 - **CSP compatibility**: Existing `connect-src 'self'` allows same-authority `ws:`/`wss:` upgrades under CSP Level 3; `style-src 'self' 'unsafe-inline'` already permits xterm.js inline styles.
-- **Trust boundary note**: On trusted LAN listeners (`docs/operation.md`), an interactive host shell executes with the operator's host permissions; we will add a brief note in `docs/operation.md` alongside the LAN security guidance during implementation.
+- **Trust boundary note**: See [Trusted LAN access](../../../operation.md#trusted-lan-access) for the risks of exposing an interactive shell with the operator's host permissions.
 
 ## Overengineering and Overspecification Considerations
 - **Complexity**:
