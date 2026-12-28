@@ -66,7 +66,7 @@ func (s *Service) InspectWorktreeStatus(
 	if err != nil {
 		return workspace.WorktreeGitStatus{}, err
 	}
-	listedPath, found := lockedCheckout(&status, entries, root)
+	listedPath, found := lockedCheckout(&status, entries, root, params.RepoRoot == params.WorktreePath)
 	if !found {
 		return workspace.WorktreeGitStatus{}, workspace.ErrWorktreeNotFound
 	}
@@ -172,23 +172,30 @@ func applyTrackedStatus(status *workspace.WorktreeGitStatus, kind, xy, sub strin
 	}
 }
 
-// lockedCheckout applies the lock flag and returns the matching raw inventory path.
+// lockedCheckout applies the lock flag and returns the matching raw inventory path for branch exclusion.
 func lockedCheckout(
 	status *workspace.WorktreeGitStatus,
 	entries []workspace.LinkedWorktreeEntry,
 	root string,
+	verifiedMain bool,
 ) (string, bool) {
+	var match workspace.LinkedWorktreeEntry
 	for _, entry := range entries {
 		path := entry.Path
 		if path != root && !entry.Bare && !entry.Prunable {
 			path, _ = physicalDirectory(path)
 		}
 		if path == root {
-			status.Locked = entry.Locked
-			return entry.Path, true
+			match = entry
+			break
+		}
+		// With separate metadata, Git can list the metadata directory instead of the verified main root.
+		if verifiedMain && entry.IsMain && !entry.Bare {
+			match = entry
 		}
 	}
-	return "", false
+	status.Locked = match.Locked
+	return match.Path, match.Path != ""
 }
 
 // readCommitStatus evaluates reachability and delegates attached-branch policy to one decision path.

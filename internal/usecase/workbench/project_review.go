@@ -10,7 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
-// resolveGitProject verifies the registered checkout and rejects a plain project directory.
+// resolveGitProject verifies that the registered checkout is still Git's working-tree root.
 func (s *Reviewer) resolveGitProject(ctx context.Context, target web.ReviewTarget) (ProjectCheckout, error) {
 	selected, err := s.bindings.ResolveProjectCheckout(ctx, target.ProjectKey, target.WorktreeID)
 	if err != nil {
@@ -19,7 +19,13 @@ func (s *Reviewer) resolveGitProject(ctx context.Context, target web.ReviewTarge
 	if selected.GitCommonDir.IsNone() {
 		return ProjectCheckout{}, review.ErrNotRepository
 	}
-	// The checkout port verifies that the registered physical path is the live Git top level.
+	root, err := s.files.Worktree(ctx, selected.PhysicalCWD)
+	if err != nil {
+		return ProjectCheckout{}, err
+	}
+	if root != selected.PhysicalCWD {
+		return ProjectCheckout{}, review.ErrStale
+	}
 	return selected, nil
 }
 

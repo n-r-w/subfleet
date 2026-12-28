@@ -83,17 +83,35 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 	require.ErrorIs(t, verificationErr, web.ErrBrowserStaleCheckout)
 }
 
-// TestRegisteredSeparateGitDirLaunch retains the verified main checkout when launching from a linked worktree.
+// TestRegisteredSeparateGitDirLaunch checks main status and linked launch against separate Git metadata.
 func TestRegisteredSeparateGitDirLaunch(t *testing.T) {
 	t.Parallel()
 	// Arrange an explicitly registered main checkout whose metadata is stored outside it.
 	svc, _, signals := newWorkspace(t)
 	root, metadata := canonicalTemp(t), filepath.Join(canonicalTemp(t), "metadata")
 	runGit(t, root, "init", "-qb", "main", "--separate-git-dir", metadata)
-	runGit(t, root, "commit", "-qm", "initial", "--allow-empty")
+	tracked := filepath.Join(root, "tracked.txt")
+	require.NoError(t, os.WriteFile(tracked, []byte("initial\n"), 0o600))
+	runGit(t, root, "add", "--", "tracked.txt")
+	runGit(t, root, "commit", "-qm", "initial")
 	project, err := svc.AddProject(t.Context(), root, "")
 	require.NoError(t, err)
 	p := project.Project
+	require.NoError(t, os.WriteFile(tracked, []byte("edited\n"), 0o600))
+
+	// Act by requesting the light inventory and the inventory with Git status.
+	light, lightErr := svc.ListProjectWorktrees(t.Context(), p.Key, false)
+	detailed, detailedErr := svc.ListProjectWorktrees(t.Context(), p.Key, true)
+
+	// Assert the tracked edit is counted only in the detailed inventory.
+	require.NoError(t, lightErr)
+	require.True(t, light.Main.GitStatus.IsNone())
+	require.NoError(t, detailedErr)
+	status, ok := detailed.Main.GitStatus.Get()
+	require.True(t, ok, "detailed inventory should include main checkout status")
+	require.Equal(t, 1, status.ModifiedCount)
+
+	// Arrange to observe completion of the linked worktree operation.
 	_, wake := signals.WorkspaceState()
 
 	// Act by provisioning a worktree and resolving the project for a new task using that worktree.
