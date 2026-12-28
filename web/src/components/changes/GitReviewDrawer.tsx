@@ -1,6 +1,6 @@
 import { CopyOutlined, StopOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Input, Select, Spin } from 'antd';
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { type GitSchemas, git } from '../../api/git';
 import { copyText } from '../../utils/clipboard';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
@@ -44,20 +44,28 @@ export default function GitReviewDrawer({
   const status = query.data;
   const canonical = status && canonicalReviewPair(pair, status);
   const identity = canonical && status ? reviewPairKey(canonical, status) : undefined;
+  const activeIdentity = useRef(identity);
+  useLayoutEffect(() => {
+    activeIdentity.current = identity;
+  }, [identity]);
   const request = useDraftRequest(identity ?? '');
   const [copied, setCopied] = useState<string>();
-  const [createdReview, setCreatedReview] = useState<HostedReview | undefined>();
   const authoritativeLookup =
     status?.lookup_status === 'found' || status?.lookup_status === 'not_found'
       ? query.dataUpdatedAt
       : undefined;
-  const [receiptPair, setReceiptPair] = useState(identity);
-  const [receiptLookup, setReceiptLookup] = useState(authoritativeLookup);
+  const [receipt, setReceipt] = useState<{
+    /** Canonical pair that produced the receipt. */ pair?: string;
+    /** Definitive lookup timestamp captured alongside the receipt. */ lookup?: number;
+    /** Newly created review shown until a fresh definitive lookup replaces it. */
+    review?: HostedReview;
+  }>({ pair: identity, lookup: authoritativeLookup });
   // Only a new definitive lookup or a different pair supersedes this drawer's receipt.
-  if (receiptPair !== identity || (authoritativeLookup && authoritativeLookup !== receiptLookup)) {
-    setReceiptPair(identity);
-    setReceiptLookup(authoritativeLookup);
-    setCreatedReview(undefined);
+  if (
+    receipt.pair !== identity ||
+    (authoritativeLookup && authoritativeLookup !== receipt.lookup)
+  ) {
+    setReceipt({ pair: identity, lookup: authoritativeLookup });
   }
   const draft = (identity && drafts.get(identity)) || emptyReviewDraft;
   const save = (patch: Partial<ReviewDraft>) => {
@@ -69,6 +77,7 @@ export default function GitReviewDrawer({
     save(next);
   };
   const kind = reviewKind(status?.provider ?? context.status?.provider);
+  const createdReview = receipt.pair === identity ? receipt.review : undefined;
   const existing = createdReview ?? status?.existing;
   const cliReady = status?.cli_status === 'ready';
   const submitReady =
@@ -115,8 +124,13 @@ export default function GitReviewDrawer({
         draft: draft.draft,
       });
       save({ submitting: false });
-      setCreatedReview(result.review);
-      void query.refetch();
+      // Ignore late receipts after the drawer has moved to another host or branch pair.
+      if (activeIdentity.current === identity) {
+        setReceipt((current) =>
+          current.pair === identity ? { ...current, review: result.review } : current,
+        );
+        void query.refetch();
+      }
     } catch (reason) {
       save({
         submitting: false,

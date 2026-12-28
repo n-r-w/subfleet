@@ -82,6 +82,83 @@ it('isolates drafts and submission state when only the host changes', async () =
   await waitFor(() => expect(screen.getByRole('button', { name: 'Create MR' })).toBeEnabled());
 });
 
+// A late creation response for an earlier host must not overwrite the current host's confirmed link.
+it('ignores a late creation receipt after an in-place host change', async () => {
+  // Arrange deferred creation on host A, then an in-place refresh to host B.
+  const client = new QueryClient();
+  let status: typeof reviewStatus = { ...reviewStatus, host: 'gitlab.a.example' };
+  let resolveA!: (response: Response) => void;
+  let posts = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((_input, options) => {
+      if (options?.method !== 'POST') return Promise.resolve(Response.json(status));
+      posts += 1;
+      if (posts === 1) return new Promise<Response>((resolve) => (resolveA = resolve));
+      status = {
+        ...status,
+        lookup_status: 'found',
+        existing: {
+          number: 77,
+          title: 'Host B MR',
+          url: 'https://gitlab.b.example/77',
+          draft: false,
+        },
+      };
+      return Promise.resolve(Response.json({ review: status.existing }));
+    }),
+  );
+  openReview(status, client);
+
+  // Act by starting creation on host A, refreshing to host B without unmounting, and confirming B.
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), {
+    target: { value: 'Host A MR' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Create MR' }));
+  await waitFor(() => expect(posts).toBe(1));
+
+  status = { ...reviewStatus, host: 'gitlab.b.example' };
+  await act(async () => {
+    await client.invalidateQueries();
+  });
+  const titleB = await screen.findByRole('textbox', { name: 'Title' });
+  await waitFor(() => expect(titleB).toHaveValue(''));
+  await waitFor(() => expect(titleB).toBeEnabled());
+  fireEvent.change(titleB, { target: { value: 'Host B MR' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create MR' }));
+  const linkB = await screen.findByRole('link', { name: /Open MR !77/ });
+  expect(linkB).toHaveAttribute('href', 'https://gitlab.b.example/77');
+
+  // Act by resolving host A's creation after B is active while any follow-up lookup would error.
+  status = {
+    ...reviewStatus,
+    host: 'gitlab.b.example',
+    lookup_status: 'error',
+    existing: undefined,
+  };
+  await act(async () => {
+    resolveA(
+      Response.json({
+        review: {
+          number: 55,
+          title: 'Host A MR',
+          url: 'https://gitlab.a.example/55',
+          draft: false,
+        },
+      }),
+    );
+    await Promise.resolve();
+  });
+
+  // Assert host B's confirmed review link remains active.
+  await waitFor(() =>
+    expect(screen.getByRole('link', { name: /Open MR !77/ })).toHaveAttribute(
+      'href',
+      'https://gitlab.b.example/77',
+    ),
+  );
+});
+
 // A known request replaces all creation fields.
 it('opens an existing MR instead of creating a duplicate', async () => {
   // Arrange
