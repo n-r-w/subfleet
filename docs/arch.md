@@ -121,6 +121,8 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: owns project creation and registration, checkout inventory, verified registered task-directory resolution, worktree provisioning and guarded removal.
   - Consumes: `Repository` (`repository/workspace`), `DirResolver` (`infra/projectdir`), `GitAdapter` (`infra/gitworktree`), `OperationOutputs` (`infra/operationoutput`), `CatalogConfig` (`usecase/catalog`), `ExecutionReleaser` (`usecase/execution`), and `LiveNotifier` (`usecase/live`).
   - Provides: `controller/web.ProjectUsecase`, `usecase/workbench.Workspaces`, `usecase/workbench.TaskDirectoryVerifier`, and `usecase/filebrowser.TaskWorkspaces`.
+- `internal/domain/settings` and `internal/usecase/settings`: define typed preference namespaces and resolve defaults, global values, and project overrides. The use case validates changes before persistence.
+- `internal/domain/gitops` and `internal/usecase/gitops`: model Git state and operation results, authorize checkout mutations, and coordinate hosted reviews and drafting with the resolved writing preferences.
 - `internal/usecase/fleet`:
   - Coordinates Stop across an admitted set of active attempts under a managed root or delegated branch. Execution owns per-target cancellation, settlement and recovery. Stop progress survives restart.
 - `internal/usecase/webmonitor`:
@@ -151,6 +153,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: owner-scoped run lookup, operator summaries, unique starts and atomic revision changes including replacement.
 - `internal/repository/workspace`:
   - Persists projects, worktree identities and checkout lifecycle state.
+- `internal/repository/settings`: stores explicit global and project preferences in SQLite; project preferences are removed with their project.
 - `internal/repository/sqlite`:
   - Purpose: generic SQLite WAL pool initialization, Goose migrations, and transaction execution with zero use-case or domain imports.
 - `internal/repository/visibility`:
@@ -167,6 +170,8 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: validates and resolves physical directories, discovers Git common directories, prepares and probes managed workspace paths, and supplies policy-checked project tree/search, host single-folder listing, and `@` direct path completion.
 - `internal/infra/gitworktree`:
   - Purpose: initializes and clones repositories, observes full Git refs and physical checkout identity, performs worktree operations, and runs project setup scripts with a supplied output stream.
+- `internal/infra/gitops`: inspects Git state and performs checkout-level Git operations against the local repository and its configured remotes.
+- `internal/infra/hostreview`: discovers and creates GitHub and GitLab reviews through the host's `gh` and `glab` executables.
 - `internal/infra/operationoutput`:
   - Purpose: stores private temporary setup and fetch output, supplies bounded previews, and opens and cleans up retained logs on request.
 - `internal/infra/antigravity`:
@@ -187,6 +192,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: stateful I/O observability adapter using `slog.NewJSONHandler` with the `gopkg.in/natefinch/lumberjack.v2` rotating file writer in `state_dir` (stripping raw terminal screen snapshots from JSONL logs) plus optional foreground stderr output, controlled via a shared `*slog.LevelVar` wired by `internal/app`.
 - `internal/infra/driver`:
   - Purpose: backend-specific adapters (`pi`, `codex`, `acp` + `acp/generic` + consolidated `acp/antigravity`, `tmux` + `tmux/antigravity`) and focused shared driver packages: `infra/driver/proc` (`LookPath`, detached POSIX process groups, opt-in launch-marker process-tree teardown, `AgentEnv`, bounded `RunCaptured` and full-stdout `RunWithStdout` probe execution), `infra/driver/compat` (`ProbeVersion`, `ProbeExecutable`, `Compatibility[T]` SemVer routing table), `infra/driver/manageddef` (atomic symlink-safe `ManagedDefinitionStore` used solely by `acp` and `tmux`), and narrowed `infra/driver/common` (CLI selectors, tool payload helpers, instruction reading, and generic bounded offset log-tail reader). Each driver exposes a stateless `NewConfigDecoder(...)` (wired before YAML parsing, validating `extra_args` via its default route) alongside its runtime `New(...)` constructor, and owns its CLI version compatibility table (or unversioned executable probe for `acp/generic`) mapping version boundaries to typed operation sets, stable `handler_id` bindings, and `ValidateSaved` restore validator (tolerating unknown JSON fields for forward compatibility).
+  - The `pi` and `codex` drivers implement the optional `TextGenerator` capability for isolated Git drafting without starting a coding session.
   - `infra/driver/acp` owns the reusable stdio JSON-RPC 2.0 ACP transport, framing, handshake, session acquisition/resumption, non-blocking submission/steering, in-turn retry scheduling, bounded cancellation, post-bind startup artifact cleanup delegation (`SweepStaleArtifacts`), and the consumer-owned `Profile` / `Session` contract (`generic` and `antigravity`) with optional capability boundaries (`SessionOpener`, `TurnRetrier`, `ManagedDefinitionProfile` using the disjoint `subfleet-acp-<role>-<hash>.md` prefix, `OptionFallbackProfile`, and `StartupCleaner`). `infra/driver/acp/antigravity` owns its backend/role settings (`agents_dir`, `use_agent`, `startup_retry_*`, `verification_retry_*`), private per-launch diagnostic logs under its injected `<state_dir>/acp-logs` directory, startup retry loop, transient verification retry policy, raw notice capture, and vendor option fallbacks.
   - `infra/driver/tmux` owns `HandleEpoch` stamping, `DriverEvent` emission, tmux pane lifecycle and recovery, optional managed-agent materialization/pruning (`subfleet-<role>-<hash>.md` via `ManagedDefinitionProfile`), and opaque per-launch profile runtime state behind `Profile` / `Session`, while `infra/driver/tmux/antigravity` owns its backend/role settings (`data_dir`, `agents_dir`, `use_agent`, `mode`), private launch logs under its injected `<state_dir>/tmux-logs` directory, display label, version routes, `.md` definition rendering, and pure profile observations without importing `internal/usecase/execution`. Both `infra/driver/tmux` and `infra/driver/acp` implement `usecase/daemon.ManagedAgentManager`.
 - `internal/pkg`:

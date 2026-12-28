@@ -214,6 +214,7 @@ func TestRuntimeCases(t *testing.T) {
 		"CheckSocketDecoy":        itestkit.BindComponent(agyFixture, (*antigravity.Fixture).CheckSocketDecoy),
 		"ConnectStdioMCP":         itestkit.JSONHandler(stdioConnector(binary, false)),
 		"ConnectManagedCodexMCP":  itestkit.JSONHandler(stdioConnector(binary, true)),
+		"PrepareGitOperationCLIs": itestkit.JSONHandler(prepareGitOperationCLIs(binary)),
 		"PrepareGitCheckout":      itestkit.JSONHandler(prepareGitCheckout),
 		"WorktreeGit":             itestkit.JSONHandler(worktreeGit),
 		"WorktreeFile":            itestkit.JSONHandler(worktreeFile),
