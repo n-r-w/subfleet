@@ -1,0 +1,1936 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RM34 · Subscription Quota Display</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1b33'/%3E%3Cpath d='M33 19A12 12 0 0 1 45 31' fill='none' stroke='%2338bdf8' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M33 10A21 21 0 0 1 54 31' fill='none' stroke='%234ade80' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* Reviewer chrome: strictly outside .rv-frame */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 12px;
+    padding: 6px 14px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 11.5px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12px; white-space: nowrap; }
+  .rv-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 3px 8px;
+    border-radius: 5px;
+    font: 500 11px/1.2 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 12px 14px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%;
+    max-width: 1280px;
+    min-height: 540px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    transition: max-width 150ms ease;
+
+    /* Exact Subfleet Dark Theme tokens (web/src/styles.css) */
+    color-scheme: dark;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-accent: #1677ff;
+    --sf-link: #79c0ff;
+    --sf-prompt-bg: #171f29;
+    --sf-err-border: #f5222d;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-cat-active: #60a5fa;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Quota semantic tokens */
+    --sf-q-track: color-mix(in srgb, var(--sf-border) 68%, transparent);
+    --sf-q-ok: color-mix(in srgb, var(--sf-hl-addition) 76%, #2ea043);
+    --sf-q-warn: #d29922;
+    --sf-q-crit: #f85149;
+    --sf-q-tick: color-mix(in srgb, var(--sf-text) 85%, transparent);
+    --sf-q-popover-bg: #1c2128;
+    --sf-q-popover-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--sf-border);
+    --sf-q-seg-bg: #12171e;
+    --sf-q-seg-active: #27313f;
+
+    background: var(--sf-bg);
+    color: var(--sf-text);
+  }
+  .rv-frame[data-theme="light"] {
+    /* Exact Subfleet Light Theme tokens (web/src/styles.css) */
+    color-scheme: light;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-btn-bg: #f6f8fa;
+    --sf-btn-border: #b6bec8;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-accent: #1677ff;
+    --sf-link: #0550ae;
+    --sf-prompt-bg: #eaeff6;
+    --sf-err-border: #cf1322;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-cat-active: #2563eb;
+
+    --sf-q-track: color-mix(in srgb, var(--sf-border) 72%, transparent);
+    --sf-q-ok: #1f883d;
+    --sf-q-warn: #bf8700;
+    --sf-q-crit: #cf222e;
+    --sf-q-tick: color-mix(in srgb, var(--sf-text) 82%, transparent);
+    --sf-q-popover-bg: #ffffff;
+    --sf-q-popover-shadow: 0 10px 28px rgba(31, 35, 40, 0.16), 0 0 0 1px var(--sf-border);
+    --sf-q-seg-bg: #f0f4f8;
+    --sf-q-seg-active: #ffffff;
+  }
+  .rv-frame[data-viewport="narrow"] { max-width: 720px; }
+
+  .rv-callout {
+    flex: none;
+    padding: 7px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* =========================================================
+     Simulated Subfleet Web Workbench (faithful to styles.css)
+     ========================================================= */
+  .sf-app-shell {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-size: 13px;
+  }
+
+  /* TopBar: exact 34px height */
+  .sf-topbar {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 34px;
+    padding: 0 6px;
+    gap: 4px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    z-index: 20;
+  }
+  .sf-topbar-left,
+  .sf-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .sf-topbar-right { flex: none; }
+  .sf-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--sf-text);
+    flex: none;
+  }
+  .sf-connection {
+    display: flex;
+    align-items: center;
+    height: 26px;
+    flex: none;
+  }
+  .sf-status-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--sf-hl-addition);
+    background: color-mix(in srgb, var(--sf-hl-addition) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--sf-hl-addition) 36%, transparent);
+  }
+  .sf-view-header-divider {
+    width: 1px;
+    height: 16px;
+    background: var(--sf-border);
+    margin-inline: 3px;
+    flex: none;
+  }
+  .sf-icon-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    flex: none;
+  }
+  .sf-icon-btn:hover {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-icon-btn[aria-expanded="true"] {
+    background: var(--sf-surface-active);
+    color: var(--sf-hl-value);
+    border-color: color-mix(in srgb, var(--sf-accent) 45%, var(--sf-border));
+  }
+  .sf-icon-btn.sf-danger-icon { color: var(--sf-hl-keyword); }
+  .sf-icon-btn.sf-danger-icon:hover {
+    background: color-mix(in srgb, var(--sf-hl-keyword) 12%, transparent);
+    color: var(--sf-hl-keyword);
+  }
+  .sf-sidebar-badge {
+    position: absolute;
+    top: -2px;
+    right: -4px;
+    min-width: 13px;
+    padding: 0 2px;
+    line-height: 13px;
+    border-radius: 7px;
+    background: var(--sf-surface);
+    font-size: 9px;
+    font-weight: 700;
+    text-align: center;
+  }
+  .sf-sidebar-badge[data-state="active"] { color: var(--sf-hl-value); }
+  .sf-sidebar-badge[data-state="finished"] { color: var(--sf-hl-addition); }
+
+  /* =========================================================
+     PROPOSED: Quota Strip in TopBar-Left (Bars + Reset Time)
+     ========================================================= */
+  .sf-quota-anchor {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .sf-quota-anchor[hidden],
+  .sf-view-header-divider[hidden] {
+    display: none;
+  }
+  .sf-quota-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 26px;
+    padding: 0 7px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--sf-text);
+    font: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sf-quota-trigger:hover {
+    background: var(--sf-surface-hover);
+  }
+  .sf-quota-trigger[aria-expanded="true"] {
+    background: var(--sf-surface-active);
+    border-color: color-mix(in srgb, var(--sf-accent) 45%, var(--sf-border));
+  }
+  .sf-quota-trigger:focus-visible {
+    outline: 2px solid var(--sf-accent);
+    outline-offset: 1px;
+  }
+  .sf-q-full {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .sf-q-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sf-q-sep {
+    width: 1px;
+    height: 12px;
+    background: color-mix(in srgb, var(--sf-border) 75%, transparent);
+    flex: none;
+  }
+  .sf-q-name {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--sf-text-muted);
+    letter-spacing: -0.01em;
+    line-height: 1;
+  }
+  .sf-q-item.is-stale .sf-q-name,
+  .sf-q-item.is-stale .sf-q-bt-stack {
+    opacity: 0.62;
+  }
+  .sf-q-stale-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    height: 12px;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--sf-hl-warning);
+    line-height: 1;
+  }
+
+  .sf-q-bt-stack {
+    display: inline-flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+  }
+  .sf-q-bt-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 10px;
+  }
+  .sf-q-bt-row.is-single {
+    height: 14px;
+  }
+  .sf-q-bt-track {
+    position: relative;
+    width: 40px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--sf-q-track);
+  }
+  .sf-q-bt-row.is-single .sf-q-bt-track {
+    height: 5px;
+  }
+  .sf-q-bt-track.is-exhausted-empty {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sf-q-crit) 65%, transparent);
+    background: color-mix(in srgb, var(--sf-q-crit) 14%, transparent);
+  }
+  .sf-q-bar-fill {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    border-radius: 2px;
+  }
+  .sf-q-pace-tick {
+    position: absolute;
+    top: -1.5px;
+    bottom: -1.5px;
+    width: 1.5px;
+    border-radius: 1px;
+    background: var(--sf-q-tick);
+    transform: translateX(-0.75px);
+    box-shadow: 0 0 0 1px var(--sf-surface);
+    pointer-events: none;
+  }
+  .sf-q-bt-time {
+    font-size: 9.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--sf-text-muted);
+    line-height: 1;
+    min-width: 20px;
+    text-align: left;
+  }
+  .sf-q-bt-time.is-crit { color: var(--sf-q-crit); font-weight: 600; }
+  .sf-q-bt-time.is-warn { color: var(--sf-q-warn); font-weight: 600; }
+
+  /* Narrow viewport compact summary */
+  .sf-q-compact-pill {
+    display: none;
+    align-items: center;
+    gap: 5px;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-q-full { display: none; }
+  .rv-frame[data-viewport="narrow"] .sf-q-compact-pill { display: inline-flex; }
+  .sf-q-compact-pct {
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+
+  /* =========================================================
+     PROPOSED: Unified Quota Popover
+     ========================================================= */
+  .sf-quota-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    width: 356px;
+    max-width: calc(100vw - 24px);
+    background: var(--sf-q-popover-bg);
+    border-radius: 8px;
+    box-shadow: var(--sf-q-popover-shadow);
+    z-index: 40;
+    overflow: hidden;
+    color: var(--sf-text);
+  }
+  .sf-quota-popover[hidden] { display: none; }
+
+  .sf-qp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px 8px 12px;
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-qp-head-left {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .sf-qp-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sf-text);
+    line-height: 1.25;
+  }
+  .sf-qp-updated {
+    font-size: 10.5px;
+    color: var(--sf-text-muted);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+  }
+  .sf-qp-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+
+  .sf-qp-mode {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 6px;
+    background: var(--sf-q-seg-bg);
+    border: 1px solid var(--sf-border);
+    gap: 1px;
+  }
+  .sf-qp-mode-btn {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 11px/1.2 inherit;
+    padding: 3px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sf-qp-mode-btn:hover { color: var(--sf-text); }
+  .sf-qp-mode-btn[aria-pressed="true"] {
+    background: var(--sf-q-seg-active);
+    color: var(--sf-text);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  }
+
+  .sf-qp-refresh.is-spinning svg {
+    animation: sf-spin 0.7s linear infinite;
+  }
+  @keyframes sf-spin { to { transform: rotate(360deg); } }
+
+  .sf-qp-body {
+    max-height: 420px;
+    overflow-y: auto;
+  }
+  .sf-qp-provider {
+    padding: 10px 12px;
+  }
+  .sf-qp-provider + .sf-qp-provider {
+    border-top: 1px solid var(--sf-border);
+  }
+  .sf-qp-provider-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 7px;
+  }
+  .sf-qp-provider-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sf-text);
+  }
+  .sf-qp-plan {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--sf-text-muted);
+  }
+  .sf-qp-stale-tag {
+    font-size: 10.5px;
+    color: var(--sf-hl-warning);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sf-qp-group + .sf-qp-group { margin-top: 9px; }
+  .sf-qp-group-name {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--sf-text-muted);
+    margin-bottom: 4px;
+    display: inline-block;
+    cursor: default;
+  }
+
+  .sf-qp-row {
+    display: grid;
+    grid-template-columns: 48px 1fr 36px 56px;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 0;
+  }
+  .sf-qp-win {
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    white-space: nowrap;
+  }
+  .sf-qp-track {
+    position: relative;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--sf-q-track);
+  }
+  .sf-qp-track.is-exhausted-empty {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sf-q-crit) 65%, transparent);
+    background: color-mix(in srgb, var(--sf-q-crit) 12%, transparent);
+  }
+  .sf-qp-fill {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    border-radius: 3px;
+  }
+  .sf-qp-tick {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    width: 1.5px;
+    border-radius: 1px;
+    background: var(--sf-q-tick);
+    transform: translateX(-0.75px);
+    box-shadow: 0 0 0 1px var(--sf-q-popover-bg);
+  }
+  .sf-qp-pct {
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .sf-qp-reset {
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .sf-qp-reset.is-crit { color: var(--sf-q-crit); font-weight: 500; }
+
+  .sf-qp-meta {
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--sf-text-muted);
+  }
+  .sf-qp-error {
+    margin-top: 6px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--sf-hl-keyword);
+    background: color-mix(in srgb, var(--sf-hl-keyword) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--sf-hl-keyword) 28%, transparent);
+  }
+
+  /* =========================================================
+     Settings Popover (faithful to workbench-memory-settings.png + Quota section)
+     ========================================================= */
+  .sf-settings-anchor {
+    position: relative;
+    display: inline-flex;
+  }
+  .sf-settings-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: 320px;
+    max-width: calc(100vw - 24px);
+    max-height: 460px;
+    overflow-y: auto;
+    background: var(--sf-q-popover-bg);
+    border-radius: 8px;
+    box-shadow: var(--sf-q-popover-shadow);
+    z-index: 40;
+    color: var(--sf-text);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sf-settings-popover[hidden] { display: none; }
+
+  .sf-set-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sf-set-section + .sf-set-section {
+    padding-top: 12px;
+    border-top: 1px solid var(--sf-border);
+  }
+  .sf-set-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--sf-text);
+  }
+  .sf-set-radios {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 12.5px;
+  }
+  .sf-set-radio {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    color: var(--sf-text);
+  }
+  .sf-set-radio input { accent-color: var(--sf-accent); margin: 0; }
+  .sf-set-note {
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    line-height: 1.4;
+  }
+  .sf-set-kv {
+    display: grid;
+    grid-template-columns: 112px 1fr;
+    gap: 4px 10px;
+    font-size: 11.5px;
+  }
+  .sf-set-k { color: var(--sf-text-muted); }
+  .sf-set-v { color: var(--sf-text); }
+  .sf-set-btn {
+    width: fit-content;
+    margin-top: 2px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    font: 500 12px/1 inherit;
+    cursor: pointer;
+  }
+
+  /* Proposed Subscription Quota section inside Settings */
+  .sf-set-quota-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sf-set-quota-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .sf-set-quota-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--sf-text);
+  }
+  .sf-switch {
+    position: relative;
+    width: 30px;
+    height: 17px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sf-border);
+    padding: 0;
+    cursor: pointer;
+    flex: none;
+    transition: background 0.14s;
+  }
+  .sf-switch[aria-checked="true"] {
+    background: var(--sf-accent);
+  }
+  .sf-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #ffffff;
+    transition: transform 0.14s;
+  }
+  .sf-switch[aria-checked="true"]::after {
+    transform: translateX(13px);
+  }
+
+  /* =========================================================
+     Surrounding Workbench Context (untouched real Subfleet UI)
+     ========================================================= */
+  .sf-work {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+  .sf-left {
+    width: 248px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+  }
+  .rv-frame[data-viewport="narrow"] .sf-left,
+  .rv-frame[data-viewport="narrow"] .sf-right {
+    display: none;
+  }
+  .sf-side-top {
+    padding: 8px;
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sf-fake-input {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    color: var(--sf-text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+  }
+  .sf-project-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sf-text);
+  }
+  .sf-count {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--sf-text-muted);
+    padding: 0 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sf-border) 45%, transparent);
+    margin-left: 4px;
+  }
+  .sf-chat-card {
+    margin: 2px 6px;
+    padding: 7px 8px;
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .sf-chat-card.is-active {
+    background: var(--sf-surface-active);
+    box-shadow: inset 2px 0 0 var(--sf-accent);
+  }
+  .sf-chat-title {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--sf-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sf-chat-sub {
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .sf-stage-chip {
+    font-size: 10.5px;
+    color: var(--sf-cat-active);
+    background: color-mix(in srgb, var(--sf-cat-active) 12%, transparent);
+    padding: 0 6px;
+    border-radius: 999px;
+  }
+  .sf-side-footer {
+    margin-top: auto;
+    height: 37px;
+    padding: 0 12px;
+    border-top: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+  }
+  .sf-task-header {
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .sf-task-h-left { min-width: 0; }
+  .sf-task-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--sf-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sf-task-meta {
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sf-task-h-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
+
+  .sf-stream {
+    flex: 1;
+    min-height: 0;
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow: hidden;
+  }
+  .sf-prompt {
+    background: var(--sf-prompt-bg);
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 13px;
+    color: var(--sf-text);
+  }
+  .sf-step-row {
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sf-answer {
+    padding-left: 12px;
+    border-left: 2px solid color-mix(in srgb, var(--sf-hl-addition) 55%, var(--sf-border));
+    font-size: 13px;
+    color: var(--sf-text);
+  }
+  .sf-answer p { margin: 0 0 6px; }
+  .sf-answer p:last-child { margin-bottom: 0; }
+  .sf-code-inline {
+    font-family: var(--sf-font-mono);
+    font-size: 11.5px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--sf-border) 42%, transparent);
+  }
+
+  .sf-composer {
+    margin: 0 12px 10px;
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    background: var(--sf-surface);
+    padding: 8px 10px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sf-composer-placeholder {
+    font-size: 12.5px;
+    color: var(--sf-text-muted);
+    min-height: 22px;
+  }
+  .sf-composer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sf-composer-left,
+  .sf-composer-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sf-chip-select {
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+  }
+  .sf-ctx-ring {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    width: 24px;
+    height: 24px;
+    font-size: 8.5px;
+    font-weight: 600;
+    color: var(--sf-text-muted);
+  }
+  .sf-send-btn {
+    height: 26px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--sf-accent);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .sf-right {
+    width: 240px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+  }
+  .sf-tabs {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 36px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--sf-border);
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+  .sf-tab-active {
+    color: var(--sf-text);
+    font-weight: 500;
+    height: 100%;
+    display: inline-flex;
+    align-items: center;
+    border-bottom: 2px solid var(--sf-accent);
+  }
+  .sf-subagent-card {
+    padding: 10px 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .sf-subagent-title { font-size: 12px; font-weight: 500; color: var(--sf-text); }
+  .sf-subagent-role {
+    display: inline-block;
+    width: fit-content;
+    font-size: 10.5px;
+    padding: 0 5px;
+    border-radius: 4px;
+    color: var(--sf-hl-symbol);
+    background: color-mix(in srgb, var(--sf-hl-symbol) 14%, transparent);
+  }
+  .sf-subagent-meta { font-size: 11px; color: var(--sf-text-muted); }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">RM34 · Subscription Quota</span>
+
+    <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">State</span>
+      <div class="rv-seg" data-rv-group="state">
+        <button class="rv-btn" type="button" data-value="healthy" aria-pressed="true">Healthy</button>
+        <button class="rv-btn" type="button" data-value="pacing" aria-pressed="false">Low / Pacing</button>
+        <button class="rv-btn" type="button" data-value="exhausted" aria-pressed="false">Exhausted</button>
+        <button class="rv-btn" type="button" data-value="multi-error" aria-pressed="false">Multi + Error</button>
+        <button class="rv-btn" type="button" data-value="codex-only" aria-pressed="false">Codex Only</button>
+        <button class="rv-btn" type="button" data-value="none" aria-pressed="false">No Quota</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <div class="rv-group">
+        <span class="rv-label">Viewport</span>
+        <div class="rv-seg" data-rv-group="viewport">
+          <button class="rv-btn" type="button" data-value="desktop" aria-pressed="true">Desktop</button>
+          <button class="rv-btn" type="button" data-value="narrow" aria-pressed="false">Narrow</button>
+        </div>
+      </div>
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" aria-label="Simulated Subfleet Web Workbench">
+      <div class="sf-app-shell">
+        <header class="sf-topbar">
+          <div class="sf-topbar-left">
+            <span class="sf-brand">
+              <svg width="21" height="21" viewBox="0 0 64 64" aria-hidden="true">
+                <rect width="64" height="64" rx="14" fill="#0c1b33" />
+                <rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#1e3a5f" stroke-width="2" />
+                <path d="M 33 19 A 12 12 0 0 1 45 31" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round" />
+                <path d="M 33 10 A 21 21 0 0 1 54 31" fill="none" stroke="#4ade80" stroke-width="4.5" stroke-linecap="round" />
+                <path d="M 10 36 L 14 36 L 19 40 L 24 39 L 25 31 C 25.3 29 26.8 28 28.8 28 L 34.2 28 C 36.2 28 37.7 29 38 31 L 39 38 L 46 38 C 50.8 38 54 41.1 54 45.5 C 54 49.9 50.8 53 46 53 L 24 53 C 20 53 17.8 52 16 50 L 14 54 L 10 54 L 12.2 47.2 L 9.5 46.2 C 8.5 45.8 8.5 44.2 9.5 43.8 L 12.2 42.8 Z" fill="#eef6ff" />
+              </svg>
+              <span>Subfleet</span>
+            </span>
+            <div class="sf-connection">
+              <span class="sf-status-pill">Live</span>
+            </div>
+
+            <span class="sf-view-header-divider" id="quota-divider" aria-hidden="true"></span>
+            <div class="sf-quota-anchor" id="quota-anchor">
+              <button
+                type="button"
+                class="sf-quota-trigger"
+                id="quota-trigger"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+                aria-label="Subscription quota"
+              ></button>
+              <div class="sf-quota-popover" id="quota-popover" role="dialog" aria-label="Subscription quota" hidden></div>
+            </div>
+          </div>
+
+          <div class="sf-topbar-right">
+            <button type="button" class="sf-icon-btn" title="Search history (Ctrl+K)" aria-label="Search">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 14 14"/></svg>
+            </button>
+            <button type="button" class="sf-icon-btn" title="Workspace board" aria-label="Workspace board">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="3.2" height="11" rx="0.8"/><rect x="6.4" y="2.5" width="3.2" height="7.5" rx="0.8"/><rect x="10.8" y="2.5" width="3.2" height="9.2" rx="0.8"/></svg>
+            </button>
+            <span class="sf-view-header-divider" aria-hidden="true"></span>
+            <button type="button" class="sf-icon-btn" title="Reload config" aria-label="Reload config">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.5v2.8h-2.8"/></svg>
+            </button>
+            <div class="sf-settings-anchor" id="settings-anchor">
+              <button type="button" class="sf-icon-btn" id="settings-btn" title="Settings" aria-label="Settings" aria-expanded="false">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M6.6 2.2h2.8l.4 1.5a4.6 4.6 0 0 1 1.2.7l1.5-.4 1.4 2.4-1.1 1.1c.1.3.1.7 0 1l1.1 1.1-1.4 2.4-1.5-.4a4.6 4.6 0 0 1-1.2.7l-.4 1.5H6.6l-.4-1.5a4.6 4.6 0 0 1-1.2-.7l-1.5.4-1.4-2.4 1.1-1.1a4.3 4.3 0 0 1 0-1L2.1 6.4 3.5 4l1.5.4a4.6 4.6 0 0 1 1.2-.7z"/></svg>
+              </button>
+              <div class="sf-settings-popover" id="settings-popover" role="dialog" aria-label="Settings" hidden></div>
+            </div>
+            <button type="button" class="sf-icon-btn" id="sim-theme-btn" title="Switch to light theme" aria-label="Toggle theme"></button>
+            <span class="sf-view-header-divider" aria-hidden="true"></span>
+            <button type="button" class="sf-icon-btn" id="toggle-chats" title="Hide chats" aria-label="Chats"></button>
+            <button type="button" class="sf-icon-btn" id="toggle-inspector" title="Hide Activity, Changes, and Files" aria-label="Activity, Changes, and Files"></button>
+          </div>
+        </header>
+
+        <div class="sf-work">
+          <aside class="sf-left" aria-label="Chats">
+            <div class="sf-side-top">
+              <div class="sf-fake-input">Search chats</div>
+            </div>
+            <div class="sf-project-head">
+              <span>subfleet-go <span class="sf-count">3</span></span>
+            </div>
+            <div class="sf-chat-card is-active">
+              <div class="sf-chat-title">Add idempotent retry queue for webhooks</div>
+              <div class="sf-chat-sub">
+                <span>Dec 28, 09:33</span>
+                <span class="sf-stage-chip">In progress</span>
+              </div>
+            </div>
+            <div class="sf-chat-card">
+              <div class="sf-chat-title">Audit ACP startup retry bounds</div>
+              <div class="sf-chat-sub">
+                <span>Dec 27, 16:40</span>
+              </div>
+            </div>
+            <div class="sf-chat-card">
+              <div class="sf-chat-title">Verify SQLite busy timeout</div>
+              <div class="sf-chat-sub">
+                <span>Dec 26, 20:15</span>
+              </div>
+            </div>
+            <div class="sf-side-footer">
+              <span>Archive</span>
+              <span class="sf-count">14</span>
+            </div>
+          </aside>
+
+          <main class="sf-main">
+            <div class="sf-task-header">
+              <div class="sf-task-h-left">
+                <div class="sf-task-title">Add idempotent retry queue for webhooks</div>
+                <div class="sf-task-meta">antigravity · gemini-4-neon · high · ~/dev/nrw/subfleet-go</div>
+              </div>
+              <div class="sf-task-h-right">
+                <button type="button" class="sf-icon-btn sf-danger-icon" title="Stop chat" aria-label="Stop chat">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><rect x="5.7" y="5.7" width="4.6" height="4.6" rx="0.8" fill="currentColor" stroke="none"/></svg>
+                </button>
+                <span class="sf-view-header-divider" aria-hidden="true"></span>
+                <button type="button" class="sf-icon-btn" title="Archive chat" aria-label="Archive chat">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="3" rx="0.8"/><path d="M3.2 6v6.5a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V6"/><path d="M6.3 9h3.4"/></svg>
+                </button>
+                <button type="button" class="sf-icon-btn" title="Delete chat" aria-label="Delete chat">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="sf-stream">
+              <div class="sf-prompt">Implement exponential-backoff retries for outbound webhooks using the coding workflow: investigate callers first, add race tests, then run an independent review.</div>
+              <div class="sf-step-row">
+                <span>Finished · coder · Implement RetryScheduler with jittered backoff and race tests</span>
+              </div>
+              <div class="sf-answer">
+                <p><strong>coder</strong> implemented the retry queue and passed all 14 <span class="sf-code-inline">-race</span> tests. Launched an independent <strong>reviewer</strong> to audit dead-letter transitions and idempotency handling in <span class="sf-code-inline">internal/webhook/retry.go</span>.</p>
+              </div>
+            </div>
+
+            <div class="sf-composer">
+              <div class="sf-composer-placeholder">Write a message...</div>
+              <div class="sf-composer-bar">
+                <div class="sf-composer-left">
+                  <button type="button" class="sf-icon-btn" title="Add" aria-label="Add">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10"/></svg>
+                  </button>
+                  <span class="sf-chip-select">gemini-4-neon ▾</span>
+                  <span class="sf-chip-select">high ▾</span>
+                </div>
+                <div class="sf-composer-right">
+                  <span class="sf-ctx-ring" title="Context window: 42% used">
+                    <svg width="24" height="24" viewBox="0 0 24 24" style="position:absolute;inset:0;transform:rotate(-90deg)">
+                      <circle cx="12" cy="12" r="9.5" fill="none" stroke="var(--sf-border)" stroke-width="2.2" />
+                      <circle cx="12" cy="12" r="9.5" fill="none" stroke="var(--sf-accent)" stroke-width="2.2" stroke-dasharray="59.69" stroke-dashoffset="34.62" stroke-linecap="round" />
+                    </svg>
+                    <span>42%</span>
+                  </span>
+                  <button type="button" class="sf-send-btn">Send ↵</button>
+                </div>
+              </div>
+            </div>
+          </main>
+
+          <aside class="sf-right" aria-label="Inspector">
+            <div class="sf-tabs">
+              <span class="sf-tab-active">Activity</span>
+              <span>Changes</span>
+              <span>Files</span>
+            </div>
+            <div class="sf-subagent-card">
+              <div class="sf-subagent-title">Verify Codex app-server rate-limit schema</div>
+              <span class="sf-subagent-role">investigator</span>
+              <div class="sf-subagent-meta">Dec 28, 09:38, 2m</div>
+            </div>
+            <div class="sf-subagent-card">
+              <div class="sf-subagent-title">Review TopBar responsive breakpoints</div>
+              <span class="sf-subagent-role">reviewer</span>
+              <div class="sf-subagent-meta">Dec 28, 09:44, 1m</div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <span class="rv-callout-scope">Conceptual mockup: fixes TopBar placement, Bars + time + pace tick encoding, Remaining / Used toggle, and Settings visibility switches.</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const frame = document.getElementById('sim-frame');
+  const divider = document.getElementById('quota-divider');
+  const anchor = document.getElementById('quota-anchor');
+  const trigger = document.getElementById('quota-trigger');
+  const popover = document.getElementById('quota-popover');
+  const settingsAnchor = document.getElementById('settings-anchor');
+  const settingsBtn = document.getElementById('settings-btn');
+  const settingsPopover = document.getElementById('settings-popover');
+  const calloutText = document.getElementById('rv-callout-text');
+  const toggleChats = document.getElementById('toggle-chats');
+  const toggleInspector = document.getElementById('toggle-inspector');
+  const simThemeBtn = document.getElementById('sim-theme-btn');
+
+  const controls = {
+    version: 'proposed',
+    state: 'healthy',
+    viewport: 'desktop',
+    theme: 'dark',
+  };
+
+  // Interactive simulated UI state
+  let quotaMode = 'remaining'; // 'remaining' (default) | 'used'
+  let sendingMode = 'queue';
+  let quotaOpen = false;
+  let settingsOpen = false;
+  let refreshing = false;
+  const disabledProviders = new Set();
+
+  const SCENARIOS = {
+    healthy: {
+      updatedAt: '09:58',
+      updatedFull: 'Dec 28, 09:58:12',
+      providers: [
+        {
+          id: 'agy',
+          shortName: 'AGY',
+          name: 'Antigravity',
+          groups: [
+            {
+              name: 'Gemini',
+              models: 'Gemini Neon, Gemini Carbon, Gemini Helium, Gemini Hydrogen, Orchestrator',
+              windows: [
+                { key: '5h', label: '5h', remaining: 97, timeLeftPct: 70, resetShort: '3h', resetFull: '3h:30m', resetAt: 'Dec 28, 13:28' },
+                { key: 'wk', label: 'Weekly', remaining: 80, timeLeftPct: 58, resetShort: '4d', resetFull: '4d 2h', resetAt: 'Jan 1, 12:00' },
+              ],
+            },
+            {
+              name: 'Claude / GPT',
+              models: 'Claude Opus 5.5, Claude Sonnet 5.5',
+              windows: [
+                { key: '5h', label: '5h', remaining: 100, timeLeftPct: null, resetShort: '', resetFull: '', resetAt: '' },
+                { key: 'wk', label: 'Weekly', remaining: 100, timeLeftPct: null, resetShort: '', resetFull: '', resetAt: '' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'codex',
+          shortName: 'Codex',
+          name: 'Codex',
+          plan: 'Prolite',
+          groups: [
+            {
+              name: null,
+              windows: [
+                { key: 'wk', label: 'Weekly', remaining: 93, timeLeftPct: 96, resetShort: '6d', resetFull: '6d 17h', resetAt: 'Jan 4, 03:00' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+
+    pacing: {
+      updatedAt: '09:58',
+      updatedFull: 'Dec 28, 09:58:12',
+      providers: [
+        {
+          id: 'agy',
+          shortName: 'AGY',
+          name: 'Antigravity',
+          groups: [
+            {
+              name: 'Gemini',
+              models: 'Gemini Neon, Gemini Carbon, Gemini Helium, Gemini Hydrogen, Orchestrator',
+              windows: [
+                { key: '5h', label: '5h', remaining: 18, timeLeftPct: 14, resetShort: '42m', resetFull: '42m', resetAt: 'Dec 28, 10:40' },
+                { key: 'wk', label: 'Weekly', remaining: 32, timeLeftPct: 68, resetShort: '4d', resetFull: '4d 18h', resetAt: 'Jan 2, 04:00' },
+              ],
+            },
+            {
+              name: 'Claude / GPT',
+              models: 'Claude Opus 5.5, Claude Sonnet 5.5',
+              windows: [
+                { key: '5h', label: '5h', remaining: 64, timeLeftPct: 55, resetShort: '2h', resetFull: '2h:45m', resetAt: 'Dec 28, 12:43' },
+                { key: 'wk', label: 'Weekly', remaining: 88, timeLeftPct: 72, resetShort: '5d', resetFull: '5d 1h', resetAt: 'Jan 2, 11:00' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'codex',
+          shortName: 'Codex',
+          name: 'Codex',
+          plan: 'Pro',
+          groups: [
+            {
+              name: null,
+              windows: [
+                { key: '5h', label: '5h', remaining: 22, timeLeftPct: 45, resetShort: '2h', resetFull: '2h:15m', resetAt: 'Dec 28, 12:13' },
+                { key: 'wk', label: 'Weekly', remaining: 41, timeLeftPct: 48, resetShort: '3d', resetFull: '3d 9h', resetAt: 'Dec 31, 19:00' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+
+    exhausted: {
+      updatedAt: '09:58',
+      updatedFull: 'Dec 28, 09:58:12',
+      providers: [
+        {
+          id: 'agy',
+          shortName: 'AGY',
+          name: 'Antigravity',
+          groups: [
+            {
+              name: 'Gemini',
+              models: 'Gemini Neon, Gemini Carbon, Gemini Helium, Gemini Hydrogen, Orchestrator',
+              windows: [
+                { key: '5h', label: '5h', remaining: 0, timeLeftPct: 24, resetShort: '1h', resetFull: '1h:12m', resetAt: 'Dec 28, 11:10' },
+                { key: 'wk', label: 'Weekly', remaining: 45, timeLeftPct: 45, resetShort: '3d', resetFull: '3d 4h', resetAt: 'Dec 31, 14:00' },
+              ],
+            },
+            {
+              name: 'Claude / GPT',
+              models: 'Claude Opus 5.5, Claude Sonnet 5.5',
+              windows: [
+                { key: '5h', label: '5h', remaining: 100, timeLeftPct: null, resetShort: '', resetFull: '', resetAt: '' },
+                { key: 'wk', label: 'Weekly', remaining: 100, timeLeftPct: null, resetShort: '', resetFull: '', resetAt: '' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'codex',
+          shortName: 'Codex',
+          name: 'Codex',
+          plan: 'Prolite',
+          groups: [
+            {
+              name: null,
+              windows: [
+                { key: 'wk', label: 'Weekly', remaining: 93, timeLeftPct: 96, resetShort: '6d', resetFull: '6d 17h', resetAt: 'Jan 4, 03:00' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+
+    'multi-error': {
+      updatedAt: '09:58',
+      updatedFull: 'Dec 28, 09:58:12',
+      providers: [
+        {
+          id: 'agy',
+          shortName: 'AGY',
+          name: 'Antigravity',
+          staleAt: '08:40',
+          error: 'Refresh failed: agy usage timed out after 10s. Showing cached snapshot.',
+          groups: [
+            {
+              name: 'Gemini',
+              models: 'Gemini Neon, Gemini Carbon, Gemini Helium, Gemini Hydrogen, Orchestrator',
+              windows: [
+                { key: '5h', label: '5h', remaining: 97, timeLeftPct: 70, resetShort: '3h', resetFull: '3h:30m', resetAt: 'Dec 28, 13:28' },
+                { key: 'wk', label: 'Weekly', remaining: 80, timeLeftPct: 58, resetShort: '4d', resetFull: '4d 2h', resetAt: 'Jan 1, 12:00' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'codex-personal',
+          shortName: 'Codex',
+          name: 'Codex · personal',
+          plan: 'Prolite',
+          groups: [
+            {
+              name: null,
+              windows: [
+                { key: 'wk', label: 'Weekly', remaining: 93, timeLeftPct: 96, resetShort: '6d', resetFull: '6d 17h', resetAt: 'Jan 4, 03:00' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'codex-work',
+          shortName: 'Codex-W',
+          name: 'Codex · work',
+          plan: 'Team',
+          credits: 'Credits: $14.50',
+          groups: [
+            {
+              name: null,
+              windows: [
+                { key: '5h', label: '5h', remaining: 54, timeLeftPct: 38, resetShort: '1h', resetFull: '1h:54m', resetAt: 'Dec 28, 11:52' },
+                { key: 'wk', label: 'Weekly', remaining: 72, timeLeftPct: 51, resetShort: '3d', resetFull: '3d 14h', resetAt: 'Dec 31, 23:59' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+
+    'codex-only': {
+      updatedAt: '09:58',
+      updatedFull: 'Dec 28, 09:58:12',
+      providers: [
+        {
+          id: 'codex',
+          shortName: 'Codex',
+          name: 'Codex',
+          plan: 'Prolite',
+          groups: [
+            {
+              name: null,
+              windows: [
+                { key: 'wk', label: 'Weekly', remaining: 93, timeLeftPct: 96, resetShort: '6d', resetFull: '6d 17h', resetAt: 'Jan 4, 03:00' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+
+    none: {
+      updatedAt: '',
+      providers: [],
+    },
+  };
+
+  function toneColor(remaining) {
+    if (remaining <= 10) return 'var(--sf-q-crit)';
+    if (remaining <= 25) return 'var(--sf-q-warn)';
+    return 'var(--sf-q-ok)';
+  }
+
+  function toneClass(remaining) {
+    if (remaining <= 10) return 'is-crit';
+    if (remaining <= 25) return 'is-warn';
+    return '';
+  }
+
+  function displayPct(win) {
+    return quotaMode === 'used' ? 100 - win.remaining : win.remaining;
+  }
+
+  function displayTickPct(win) {
+    if (win.timeLeftPct === null) return null;
+    return quotaMode === 'used' ? 100 - win.timeLeftPct : win.timeLeftPct;
+  }
+
+  function summarizeProvider(provider) {
+    const byKey = new Map();
+    const order = [];
+    for (const group of provider.groups) {
+      for (const win of group.windows) {
+        if (!byKey.has(win.key)) {
+          byKey.set(win.key, win);
+          order.push(win.key);
+        } else if (win.remaining < byKey.get(win.key).remaining) {
+          byKey.set(win.key, win);
+        }
+      }
+    }
+    return order.map((k) => byKey.get(k));
+  }
+
+  function worstAcrossAll(providers) {
+    let worst = null;
+    for (const p of providers) {
+      for (const w of summarizeProvider(p)) {
+        if (!worst || w.remaining < worst.remaining) {
+          worst = { provider: p.shortName, ...w };
+        }
+      }
+    }
+    return worst;
+  }
+
+  function circleDash(radius, pct) {
+    const c = 2 * Math.PI * radius;
+    const clamped = Math.max(0, Math.min(100, pct));
+    const dash = (clamped / 100) * c;
+    return { c: c.toFixed(2), offset: (c - dash).toFixed(2) };
+  }
+
+  function enabledProviders(scenario) {
+    return scenario.providers.filter((p) => !disabledProviders.has(p.id));
+  }
+
+  function renderTopBarProvider(provider, windows) {
+    const single = windows.length === 1;
+    const rows = windows.map((w) => {
+      const pct = displayPct(w);
+      const tickPct = displayTickPct(w);
+      const color = toneColor(w.remaining);
+      const exhaustedEmpty = quotaMode === 'remaining' && w.remaining === 0;
+      const tick = tickPct !== null
+        ? `<span class="sf-q-pace-tick" style="left:${tickPct}%"></span>`
+        : '';
+      const timeText = w.remaining === 0 && w.resetFull
+        ? w.resetFull
+        : (w.resetShort || w.key);
+      return `
+        <span class="sf-q-bt-row ${single ? 'is-single' : ''}">
+          <span class="sf-q-bt-track ${exhaustedEmpty ? 'is-exhausted-empty' : ''}">
+            ${pct > 0 ? `<span class="sf-q-bar-fill" style="width:${pct}%;background:${color}"></span>` : ''}
+            ${tick}
+          </span>
+          <span class="sf-q-bt-time ${toneClass(w.remaining)}">${timeText}</span>
+        </span>`;
+    }).join('');
+    return `
+      <span class="sf-q-item ${provider.staleAt ? 'is-stale' : ''}">
+        <span class="sf-q-name">${provider.shortName}</span>
+        <span class="sf-q-bt-stack">${rows}</span>
+        ${provider.staleAt ? '<span class="sf-q-stale-mark" title="Stale data">!</span>' : ''}
+      </span>`;
+  }
+
+  function renderCompactNarrow(providers) {
+    const worst = worstAcrossAll(providers);
+    if (!worst) return '';
+    const pct = displayPct(worst);
+    const color = toneColor(worst.remaining);
+    const arc = circleDash(7.2, pct);
+    const text = worst.remaining === 0 && worst.resetFull
+      ? `${pct}% · ${worst.resetFull}`
+      : `${pct}%`;
+    return `
+      <span class="sf-q-compact-pill">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+          <circle cx="9" cy="9" r="7.2" fill="none" stroke="var(--sf-q-track)" stroke-width="2.2"/>
+          ${pct > 0 ? `<circle cx="9" cy="9" r="7.2" fill="none" stroke="${color}" stroke-width="2.2" stroke-dasharray="${arc.c}" stroke-dashoffset="${arc.offset}" stroke-linecap="round" transform="rotate(-90 9 9)"/>` : ''}
+        </svg>
+        <span class="sf-q-compact-pct" style="color:${worst.remaining <= 25 ? color : 'var(--sf-text-muted)'}">${text}</span>
+      </span>`;
+  }
+
+  function renderTrigger(scenario, activeProviders) {
+    if (controls.version === 'current' || activeProviders.length === 0) {
+      divider.hidden = true;
+      anchor.hidden = true;
+      quotaOpen = false;
+      popover.hidden = true;
+      return;
+    }
+    divider.hidden = false;
+    anchor.hidden = false;
+
+    const fullHtml = activeProviders.map((p, idx) => {
+      const windows = summarizeProvider(p);
+      const sep = idx > 0 ? '<span class="sf-q-sep" aria-hidden="true"></span>' : '';
+      return sep + renderTopBarProvider(p, windows);
+    }).join('');
+
+    const modeWord = quotaMode === 'used' ? 'used' : 'remaining';
+    const titleSummary = activeProviders.map((p) => {
+      const wins = summarizeProvider(p).map((w) => `${w.label} ${displayPct(w)}% ${modeWord}${w.resetFull ? ` (${w.resetFull})` : ''}`).join(', ');
+      return `${p.name}: ${wins}`;
+    }).join(' | ');
+
+    trigger.title = titleSummary;
+    trigger.setAttribute('aria-expanded', String(quotaOpen));
+    trigger.innerHTML = `<span class="sf-q-full">${fullHtml}</span>${renderCompactNarrow(activeProviders)}`;
+  }
+
+  function renderPopover(scenario, activeProviders) {
+    popover.hidden = !quotaOpen || controls.version === 'current' || activeProviders.length === 0;
+    if (popover.hidden) return;
+
+    const modeWord = quotaMode === 'used' ? 'used' : 'remaining';
+    const providersHtml = activeProviders.map((p) => {
+      const groupsHtml = p.groups.map((g) => {
+        const rowsHtml = g.windows.map((w) => {
+          const pct = displayPct(w);
+          const tickPct = displayTickPct(w);
+          const color = toneColor(w.remaining);
+          const exhaustedEmpty = quotaMode === 'remaining' && w.remaining === 0;
+          const tick = tickPct !== null
+            ? `<span class="sf-qp-tick" style="left:${tickPct}%"></span>`
+            : '';
+          const paceNote = tickPct !== null
+            ? (quotaMode === 'used' ? ` · ${tickPct}% of window elapsed` : ` · ${tickPct}% of window left`)
+            : '';
+          const tip = w.resetAt
+            ? `${pct}% ${modeWord} · Resets ${w.resetAt} (${w.resetFull} left)${paceNote}`
+            : `${pct}% ${modeWord}`;
+          return `
+            <div class="sf-qp-row" title="${tip}">
+              <span class="sf-qp-win">${w.label}</span>
+              <span class="sf-qp-track ${exhaustedEmpty ? 'is-exhausted-empty' : ''}">
+                ${pct > 0 ? `<span class="sf-qp-fill" style="width:${pct}%;background:${color}"></span>` : ''}
+                ${tick}
+              </span>
+              <span class="sf-qp-pct" style="color:${w.remaining <= 25 ? color : 'var(--sf-text)'}">${pct}%</span>
+              <span class="sf-qp-reset ${w.remaining === 0 ? 'is-crit' : ''}">${w.resetFull || '—'}</span>
+            </div>`;
+        }).join('');
+        return `
+          <div class="sf-qp-group">
+            ${g.name ? `<div class="sf-qp-group-name" title="${g.models || ''}">${g.name}</div>` : ''}
+            ${rowsHtml}
+          </div>`;
+      }).join('');
+
+      return `
+        <section class="sf-qp-provider">
+          <div class="sf-qp-provider-head">
+            <span class="sf-qp-provider-title">
+              ${p.name}
+              ${p.plan ? `<span class="sf-qp-plan">· ${p.plan}</span>` : ''}
+            </span>
+            ${p.staleAt ? `<span class="sf-qp-stale-tag">Stale · ${p.staleAt}</span>` : ''}
+          </div>
+          ${groupsHtml}
+          ${p.credits ? `<div class="sf-qp-meta">${p.credits}</div>` : ''}
+          ${p.error ? `<div class="sf-qp-error">${p.error}</div>` : ''}
+        </section>`;
+    }).join('');
+
+    popover.innerHTML = `
+      <div class="sf-qp-head">
+        <div class="sf-qp-head-left">
+          <span class="sf-qp-title">Subscription quota</span>
+          <span class="sf-qp-updated" title="${scenario.updatedFull}">Updated ${scenario.updatedAt}</span>
+        </div>
+        <div class="sf-qp-head-right">
+          <div class="sf-qp-mode" role="group" aria-label="Quota display mode">
+            <button type="button" class="sf-qp-mode-btn" data-qmode="remaining" aria-pressed="${quotaMode === 'remaining'}" title="Show remaining quota">Remaining</button>
+            <button type="button" class="sf-qp-mode-btn" data-qmode="used" aria-pressed="${quotaMode === 'used'}" title="Show used quota">Used</button>
+          </div>
+          <button type="button" class="sf-icon-btn sf-qp-refresh ${refreshing ? 'is-spinning' : ''}" id="qp-refresh-btn" title="Refresh quotas" aria-label="Refresh quotas">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.5v2.8h-2.8"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="sf-qp-body">${providersHtml}</div>`;
+
+    popover.querySelectorAll('[data-qmode]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        quotaMode = btn.dataset.qmode;
+        sync();
+      });
+    });
+
+    const refreshBtn = document.getElementById('qp-refresh-btn');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (refreshing) return;
+        refreshing = true;
+        renderPopover(scenario, enabledProviders(scenario));
+        setTimeout(() => {
+          refreshing = false;
+          const cur = SCENARIOS[controls.state];
+          renderPopover(cur, enabledProviders(cur));
+        }, 550);
+      });
+    }
+  }
+
+  function renderSettings(scenario) {
+    settingsBtn.setAttribute('aria-expanded', String(settingsOpen));
+    settingsPopover.hidden = !settingsOpen;
+    if (!settingsOpen) return;
+
+    const showQuotaSection = controls.version === 'proposed' && scenario.providers.length > 0;
+    const quotaRowsHtml = scenario.providers.map((p) => {
+      const on = !disabledProviders.has(p.id);
+      return `
+        <div class="sf-set-quota-row">
+          <span class="sf-set-quota-name">
+            ${p.name}
+            ${p.plan ? `<span class="sf-qp-plan">· ${p.plan}</span>` : ''}
+          </span>
+          <button
+            type="button"
+            class="sf-switch"
+            role="switch"
+            aria-checked="${on}"
+            aria-label="Enable ${p.name} quota"
+            data-toggle-provider="${p.id}"
+          ></button>
+        </div>`;
+    }).join('');
+
+    settingsPopover.innerHTML = `
+      <div class="sf-set-section">
+        <div class="sf-set-title">Sending while working</div>
+        <div class="sf-set-radios">
+          <label class="sf-set-radio"><input type="radio" name="sim-send" value="queue" ${sendingMode === 'queue' ? 'checked' : ''}/> Queue</label>
+          <label class="sf-set-radio"><input type="radio" name="sim-send" value="steer" ${sendingMode === 'steer' ? 'checked' : ''}/> Steer</label>
+        </div>
+        <div class="sf-set-note">Steer guides the current reply when supported. Otherwise, messages queue.</div>
+      </div>
+
+      <div class="sf-set-section">
+        <div class="sf-set-title">Memory &amp; Search</div>
+        <div class="sf-set-kv">
+          <span class="sf-set-k">Interactive search</span><span class="sf-set-v">Hybrid</span>
+          <span class="sf-set-k">Embeddings</span><span class="sf-set-v">bge-m3</span>
+          <span class="sf-set-k">Index</span><span class="sf-set-v">4280 indexed chunks</span>
+        </div>
+        <button type="button" class="sf-set-btn">Rebuild index</button>
+      </div>
+
+      ${showQuotaSection ? `
+        <div class="sf-set-section">
+          <div class="sf-set-title">Subscription quota</div>
+          <div class="sf-set-quota-list">${quotaRowsHtml}</div>
+          <div class="sf-set-note">Disabling a subscription stops quota polling and hides it from the top bar.</div>
+        </div>
+      ` : ''}`;
+
+    settingsPopover.querySelectorAll('input[name="sim-send"]').forEach((input) => {
+      input.addEventListener('change', () => {
+        sendingMode = input.value;
+      });
+    });
+
+    settingsPopover.querySelectorAll('[data-toggle-provider]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.toggleProvider;
+        if (disabledProviders.has(id)) disabledProviders.delete(id);
+        else disabledProviders.add(id);
+        sync();
+      });
+    });
+  }
+
+  function renderThemeToggle() {
+    if (controls.theme === 'dark') {
+      simThemeBtn.title = 'Switch to light theme';
+      simThemeBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.5M8 12.9v1.5M1.6 8h1.5M12.9 8h1.5M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1"/></svg>';
+    } else {
+      simThemeBtn.title = 'Switch to dark theme';
+      simThemeBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12.9 9.7A5.2 5.2 0 1 1 6.3 3.1a4.2 4.2 0 0 0 6.6 6.6z"/></svg>';
+    }
+  }
+
+  function renderSidebarToggles() {
+    const narrow = controls.viewport === 'narrow';
+    toggleChats.innerHTML = `
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        ${!narrow ? '<rect x="2.4" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/>' : ''}
+        <rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M7.4 3v14"/>
+      </svg>
+      ${narrow ? '<span class="sf-sidebar-badge" data-state="finished">1</span>' : ''}`;
+    toggleInspector.innerHTML = `
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        ${!narrow ? '<rect x="12.6" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/>' : ''}
+        <rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M12.6 3v14"/>
+      </svg>
+      ${narrow ? '<span class="sf-sidebar-badge" data-state="active">2</span>' : ''}`;
+  }
+
+  function sync() {
+    frame.dataset.theme = controls.theme;
+    frame.dataset.viewport = controls.viewport;
+
+    document.querySelectorAll('[data-rv-group]').forEach((group) => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === controls[key]));
+      });
+    });
+
+    const scenario = SCENARIOS[controls.state];
+    const activeProviders = enabledProviders(scenario);
+    renderThemeToggle();
+    renderSidebarToggles();
+    renderTrigger(scenario, activeProviders);
+    renderPopover(scenario, activeProviders);
+    renderSettings(scenario);
+
+    if (controls.version === 'current') {
+      calloutText.innerHTML = '<strong>Current:</strong> existing Subfleet TopBar (34px) without subscription quota telemetry or quota switches in Settings.';
+    } else if (scenario.providers.length === 0) {
+      calloutText.innerHTML = '<strong>No Quota:</strong> TopBar indicator, divider, and Settings quota section are omitted when no configured backend reports quota.';
+    } else if (activeProviders.length === 0) {
+      calloutText.innerHTML = '<strong>All disabled in Settings:</strong> TopBar quota indicator is hidden while subscriptions stay re-enableable from the Settings popover.';
+    } else {
+      const modeDesc = quotaMode === 'remaining'
+        ? 'Mode: <strong>Remaining</strong> (default)'
+        : 'Mode: <strong>Used</strong>';
+      calloutText.innerHTML = `<strong>Proposed:</strong> Bars + reset time with pace ticks in TopBar-left (${modeDesc}). Click the quota strip for the unified popover, or the Settings gear to toggle subscriptions.`;
+    }
+  }
+
+  trigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    quotaOpen = !quotaOpen;
+    if (quotaOpen) settingsOpen = false;
+    sync();
+  });
+
+  settingsBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    settingsOpen = !settingsOpen;
+    if (settingsOpen) quotaOpen = false;
+    sync();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('.rv-bar')) return;
+    let changed = false;
+    if (quotaOpen && !anchor.contains(e.target)) {
+      quotaOpen = false;
+      changed = true;
+    }
+    if (settingsOpen && !settingsAnchor.contains(e.target)) {
+      settingsOpen = false;
+      changed = true;
+    }
+    if (changed) sync();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (quotaOpen) {
+      quotaOpen = false;
+      sync();
+      trigger.focus();
+    } else if (settingsOpen) {
+      settingsOpen = false;
+      sync();
+      settingsBtn.focus();
+    }
+  });
+
+  simThemeBtn.addEventListener('click', () => {
+    controls.theme = controls.theme === 'dark' ? 'light' : 'dark';
+    sync();
+  });
+
+  document.querySelectorAll('[data-rv-group]').forEach((group) => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (event) => {
+      const btn = event.target.closest('.rv-btn');
+      if (!btn) return;
+      controls[key] = btn.dataset.value;
+      sync();
+    });
+  });
+
+  sync();
+})();
+</script>
+</body>
+</html>
