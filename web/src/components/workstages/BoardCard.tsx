@@ -1,7 +1,7 @@
 import { type DragEventHandler, useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import type { TaskCard } from '../../api/types';
-import { taskPath } from '../../state/useReview';
+import { taskDestination } from '../../state/useReview';
 import { taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
@@ -35,6 +35,7 @@ export function BoardCard({
   onDragEnd,
   onSelect,
 }: BoardCardProps) {
+  const { search } = useLocation();
   const [pickerOpen, setPickerOpen] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   const stage = task.work_stage;
@@ -63,7 +64,7 @@ export function BoardCard({
       <div className="sf-board-card-meta">
         <Link
           className="sf-board-card-link"
-          to={taskPath(task.id)}
+          to={taskDestination(task.id, search)}
           draggable={false}
           aria-label={outcome ? `${title} ${outcome}` : title}
           onClick={(event) => {

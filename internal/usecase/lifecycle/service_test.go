@@ -22,7 +22,7 @@ func TestArchiveProject(t *testing.T) {
 	store := NewMockStore(ctrl)
 	execution := NewMockExecution(ctrl)
 	live := NewMockLive(ctrl)
-	svc := New(store, execution, live, nil, nil, nil)
+	svc := New(store, execution, live, nil, nil, nil, NewMockTerminals(ctrl))
 	ctx := t.Context()
 	selection := Selection{
 		Task:         "",
@@ -67,7 +67,7 @@ func TestRestoreProject(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := NewMockStore(ctrl)
 	live := NewMockLive(ctrl)
-	svc := New(store, NewMockExecution(ctrl), live, nil, nil, nil)
+	svc := New(store, NewMockExecution(ctrl), live, nil, nil, nil, nil)
 	ctx := t.Context()
 	batch := mo.Some([]string{"orch-1", "orch-2"})
 	selection := Selection{

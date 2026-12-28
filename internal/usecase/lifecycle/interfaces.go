@@ -140,3 +140,9 @@ type Files interface {
 type Workflows interface {
 	ForgetDeleted([]string, []string)
 }
+
+// Terminals releases directory-scoped shells after a committed deletion.
+type Terminals interface {
+	// CloseTasks cancels launches and closes all terminals belonging to taskIDs.
+	CloseTasks(ctx context.Context, taskIDs []string)
+}

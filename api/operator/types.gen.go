@@ -1446,6 +1446,66 @@ func (e WebTaskWorkflowStatus) Valid() bool {
 	}
 }
 
+// Defines values for WebTerminalErrorCode.
+const (
+	WebTerminalErrorCodeInvalidInput       WebTerminalErrorCode = "invalid_input"
+	WebTerminalErrorCodeLaunchUnavailable  WebTerminalErrorCode = "launch_unavailable"
+	WebTerminalErrorCodeLimitReached       WebTerminalErrorCode = "limit_reached"
+	WebTerminalErrorCodeMissingDirectory   WebTerminalErrorCode = "missing_directory"
+	WebTerminalErrorCodeNoWorkingDirectory WebTerminalErrorCode = "no_working_directory"
+	WebTerminalErrorCodeProtectedPath      WebTerminalErrorCode = "protected_path"
+	WebTerminalErrorCodeStaleCheckout      WebTerminalErrorCode = "stale_checkout"
+	WebTerminalErrorCodeUnknownSession     WebTerminalErrorCode = "unknown_session"
+	WebTerminalErrorCodeUnknownTask        WebTerminalErrorCode = "unknown_task"
+	WebTerminalErrorCodeUnknownTerminal    WebTerminalErrorCode = "unknown_terminal"
+)
+
+// Valid indicates whether the value is a known member of the WebTerminalErrorCode enum.
+func (e WebTerminalErrorCode) Valid() bool {
+	switch e {
+	case WebTerminalErrorCodeInvalidInput:
+		return true
+	case WebTerminalErrorCodeLaunchUnavailable:
+		return true
+	case WebTerminalErrorCodeLimitReached:
+		return true
+	case WebTerminalErrorCodeMissingDirectory:
+		return true
+	case WebTerminalErrorCodeNoWorkingDirectory:
+		return true
+	case WebTerminalErrorCodeProtectedPath:
+		return true
+	case WebTerminalErrorCodeStaleCheckout:
+		return true
+	case WebTerminalErrorCodeUnknownSession:
+		return true
+	case WebTerminalErrorCodeUnknownTask:
+		return true
+	case WebTerminalErrorCodeUnknownTerminal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTerminalStatus.
+const (
+	WebTerminalStatusExited  WebTerminalStatus = "exited"
+	WebTerminalStatusRunning WebTerminalStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the WebTerminalStatus enum.
+func (e WebTerminalStatus) Valid() bool {
+	switch e {
+	case WebTerminalStatusExited:
+		return true
+	case WebTerminalStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebWorkStageCategory.
 const (
 	WebWorkStageCategoryActive   WebWorkStageCategory = "active"
@@ -4016,6 +4076,49 @@ type WebTasksResponse struct {
 	Total    int              `json:"total"`
 }
 
+// WebTerminalCreateRequest Optional member scope and initial PTY dimensions.
+type WebTerminalCreateRequest struct {
+	Cols      *int32  `json:"cols,omitempty"`
+	Rows      *int32  `json:"rows,omitempty"`
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// WebTerminalError Machine-readable category and diagnostic text.
+type WebTerminalError struct {
+	// Code Reasons a terminal request cannot be completed.
+	Code  WebTerminalErrorCode `json:"code"`
+	Error string               `json:"error"`
+}
+
+// WebTerminalErrorCode Reasons a terminal request cannot be completed.
+type WebTerminalErrorCode string
+
+// WebTerminalListResponse Recorded scope and sessions, even when launches are unavailable.
+type WebTerminalListResponse struct {
+	Cwd *string `json:"cwd,omitempty"`
+
+	// LaunchError Machine-readable category and diagnostic text.
+	LaunchError *WebTerminalError    `json:"launch_error,omitempty"`
+	Sessions    []WebTerminalSession `json:"sessions"`
+}
+
+// WebTerminalSession Metadata for one terminal tab.
+type WebTerminalSession struct {
+	CreatedAt time.Time `json:"created_at"`
+	Cwd       string    `json:"cwd"`
+	ExitCode  *int32    `json:"exit_code,omitempty"`
+	Id        string    `json:"id"`
+	Shell     string    `json:"shell"`
+
+	// Status Lifecycle of a daemon-owned terminal.
+	Status WebTerminalStatus `json:"status"`
+	TaskId string            `json:"task_id"`
+	Title  string            `json:"title"`
+}
+
+// WebTerminalStatus Lifecycle of a daemon-owned terminal.
+type WebTerminalStatus string
+
 // WebTitle defines model for WebTitle.
 type WebTitle struct {
 	OperationId string `json:"operation_id"`
@@ -4657,9 +4760,20 @@ type GetStopScopeParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
+// ListWebTerminalsParams defines parameters for ListWebTerminals.
+type ListWebTerminalsParams struct {
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+}
+
 // SelectWorkflow409JSONResponseBody defines the 409 response body for SelectWorkflow for application/json ContentType.
 type SelectWorkflow409JSONResponseBody struct {
 	union json.RawMessage
+}
+
+// GetWebTerminalSocketParams defines parameters for GetWebTerminalSocket.
+type GetWebTerminalSocketParams struct {
+	Cols *int32 `form:"cols,omitempty" json:"cols,omitempty"`
+	Rows *int32 `form:"rows,omitempty" json:"rows,omitempty"`
 }
 
 // ResolveWorkspace409JSONResponseBody defines the 409 response body for ResolveWorkspace for application/json ContentType.
@@ -4805,6 +4919,9 @@ type EditQueuedMessageMultipartRequestBody = WebUploadWebEditMessage
 
 // ChangeSettingsJSONRequestBody defines body for ChangeSettings for application/json ContentType.
 type ChangeSettingsJSONRequestBody = WebSettings
+
+// CreateWebTerminalJSONRequestBody defines body for CreateWebTerminal for application/json ContentType.
+type CreateWebTerminalJSONRequestBody = WebTerminalCreateRequest
 
 // SetTaskWorkStageJSONRequestBody defines body for SetTaskWorkStage for application/json ContentType.
 type SetTaskWorkStageJSONRequestBody = WebSetTaskWorkStage

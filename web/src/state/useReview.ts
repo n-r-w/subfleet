@@ -18,7 +18,14 @@ export function taskPath(id: string) {
 }
 
 /** Right inspector views, independent of the active review and source links. */
-type InspectorTab = 'activity' | 'changes' | 'files';
+type InspectorTab = 'activity' | 'changes' | 'files' | 'terminal';
+
+/** Carries only an active Terminal tab across explicit chat selections. */
+export function taskDestination(id: string, search: string) {
+  return new URLSearchParams(search).get('panel') === 'terminal'
+    ? `${taskPath(id)}?panel=terminal`
+    : taskPath(id);
+}
 
 // Only semantic opens push. The depth records how far back the original
 // task is, so dismissing a nested review never traps Back at a direct URL.
@@ -28,7 +35,9 @@ export function useReview(task?: string, session?: string) {
   const query = new URLSearchParams(location.search);
   const requested = query.get('panel');
   const panel: InspectorTab =
-    requested === 'changes' || requested === 'files' ? requested : 'activity';
+    requested === 'changes' || requested === 'files' || requested === 'terminal'
+      ? requested
+      : 'activity';
   const worktree = query.get('worktree') || undefined;
   const base = task ? taskPath(task) : '/';
   const inspector = () => {
@@ -70,6 +79,15 @@ export function useReview(task?: string, session?: string) {
     visit(`${task ? base : ''}/sessions/${encodeURIComponent(target)}`, inspector());
   }
   function tab(next: InspectorTab) {
+    // Terminal follows the viewed branch without adding another step to its Back history.
+    if (session && next === 'terminal') {
+      if (next === panel && !query.has('diff') && !query.has('root')) return;
+      query.set('panel', next);
+      query.delete('diff');
+      query.delete('root');
+      visit(location.pathname, query, true, depth, fileDepth);
+      return;
+    }
     if (!session && !path && next === panel) return;
     const params = new URLSearchParams();
     if (next !== 'activity') params.set('panel', next);

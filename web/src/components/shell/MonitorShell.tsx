@@ -62,6 +62,11 @@ const ChangesPanel = lazy(() => import('../changes/ChangesPanel'));
 const WorkspaceBoardOverlay = lazy(() => import('../workstages/WorkspaceBoardOverlay'));
 const BOARD_LOAD_ERROR = 'The workspace board could not be loaded.';
 
+/** The terminal emulator is only loaded for a visible Terminal tab. */
+const TerminalPane = lazy(() => import('../terminal/TerminalPane'));
+/** Inline recovery title when the terminal chunk fails to load. */
+const TERMINAL_LOAD_ERROR = 'The terminal could not be loaded.';
+
 /** History search and find are only loaded when explicitly requested. */
 const GlobalSearchOverlay = lazy(() => import('../memory/GlobalSearchOverlay'));
 const ConversationFindBar = lazy(() => import('../memory/ConversationFindBar'));
@@ -70,7 +75,7 @@ const findLabel = 'Find in conversation';
 const findTitle = `${findLabel} (Ctrl+F)`;
 const dismissLabel = 'Close';
 
-/** Labels for the three inspector destinations. */
+/** Labels for the inspector destinations. */
 const inspectorTabs = {
   activity: 'Activity',
   showActivity: 'Show activity',
@@ -78,6 +83,7 @@ const inspectorTabs = {
   activeCount: (count: number) => `${count} active`,
   changes: 'Changes',
   files: 'Files',
+  terminal: 'Terminal',
 };
 
 // Owns scope review and receipt state for a single session route.
@@ -141,6 +147,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const [leavingDeleted, setLeavingDeleted] = useState<string>();
   const [projectDialog, setProjectDialog] = useState<OpenProjectDialog>();
   const panels = usePanels();
+  const [emptiedTerminalScopes] = useState(() => new Set<string>());
   const [boardOpen, setBoardOpen] = useState(false);
   const boardButtonRef = useRef<HTMLButtonElement>(null);
   const focusBoardFrame = useCallback((frame: HTMLElement | null) => {
@@ -465,6 +472,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
+        (event.target instanceof Element && event.target.closest('.sf-terminal-viewport')) ||
         drawerOpen ||
         Array.from(document.querySelectorAll('[role="dialog"], [role="menu"]')).some(
           (dialog) =>
@@ -855,11 +863,34 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 >
                   {inspectorTabs.files}
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={route.panel === 'terminal'}
+                  className="sf-workbench-tab"
+                  onClick={() => route.tab('terminal')}
+                >
+                  {inspectorTabs.terminal}
+                </button>
               </span>
             )
           }
         >
-          {snapshot && route.panel === 'files' ? (
+          {route.panel === 'terminal' ? (
+            snapshot &&
+            activity.visible && (
+              <ChunkErrorBoundary errorTitle={TERMINAL_LOAD_ERROR}>
+                <Suspense fallback={<ChunkLoading />}>
+                  <TerminalPane
+                    taskId={snapshot.task.id}
+                    sessionId={sessionId}
+                    homePath={homePath}
+                    themeMode={themeMode}
+                    emptiedScopes={emptiedTerminalScopes}
+                  />
+                </Suspense>
+              </ChunkErrorBoundary>
+            )
+          ) : snapshot && route.panel === 'files' ? (
             <FilesPane
               key={snapshot.task.id}
               taskId={snapshot.task.id}

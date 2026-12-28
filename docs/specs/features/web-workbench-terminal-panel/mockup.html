@@ -1,0 +1,1082 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet Web Workbench - RM13 Terminal Tab Mockup</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1b33'/%3E%3Cpath d='M33 19A12 12 0 0 1 45 31' fill='none' stroke='%2338bdf8' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M33 10A21 21 0 0 1 54 31' fill='none' stroke='%234ade80' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    overflow: hidden;
+  }
+
+  /* Reviewer chrome: always dark neutral slate, strictly outside .rv-frame */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 7px 14px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 12px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12.5px; white-space: nowrap; }
+  .rv-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 4px 8px;
+    border-radius: 5px;
+    font: 500 11.5px/1.2 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%;
+    max-width: 1600px;
+    min-height: 520px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    transition: max-width 150ms ease;
+
+    /* Exact Subfleet Web Workbench dark tokens */
+    color-scheme: dark;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-text-secondary: color-mix(in srgb, var(--sf-text) 45%, var(--sf-text-muted));
+    --sf-accent: #1677ff;
+    --sf-link: var(--sf-hl-value);
+    --sf-pane-footer-height: 37px;
+    --sf-code-bg: #0b0e14;
+    --sf-prompt-bg: #171f29;
+    --sf-answer-accent: color-mix(in srgb, var(--sf-hl-addition) 55%, var(--sf-border));
+    --sf-err-border: #f5222d;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-string: #a5d6ff;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-comment: #9da7b3;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-entity-worktree: #f472b6;
+    --sf-entity-workflow: #2dd4bf;
+    --sf-entity-subagent: #c084fc;
+    --sf-tag-live-bg: rgba(46, 160, 67, 0.16);
+    --sf-tag-live-border: rgba(63, 185, 80, 0.45);
+    --sf-tag-live-text: #56d364;
+    --sf-term-bg: #0b0e14;
+    --sf-term-cursor: #79c0ff;
+
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .rv-frame[data-theme="light"] {
+    color-scheme: light;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-btn-bg: #f6f8fa;
+    --sf-btn-border: #b6bec8;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-text-secondary: color-mix(in srgb, var(--sf-text) 45%, var(--sf-text-muted));
+    --sf-accent: #1677ff;
+    --sf-link: var(--sf-hl-value);
+    --sf-code-bg: #f6f8fa;
+    --sf-prompt-bg: #eaeff6;
+    --sf-answer-accent: color-mix(in srgb, var(--sf-hl-addition) 48%, var(--sf-border));
+    --sf-err-border: #cf1322;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-string: #0a3069;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-comment: #59636e;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-entity-worktree: #be185d;
+    --sf-entity-workflow: #0d9488;
+    --sf-entity-subagent: #7c3aed;
+    --sf-tag-live-bg: #dafbe1;
+    --sf-tag-live-border: #82e09b;
+    --sf-tag-live-text: #116329;
+    --sf-term-bg: #f6f8fa;
+    --sf-term-cursor: #0550ae;
+  }
+  .rv-frame[data-viewport="narrow"] { max-width: 760px; }
+
+  .rv-callout {
+    flex: none;
+    padding: 7px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* ================== SIMULATED SUBFLEET WORKBENCH ================== */
+  .sf-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--sf-bg); color: var(--sf-text); position: relative; }
+
+  .sf-icon-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 26px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    font: inherit;
+    transition: background 0.12s, color 0.12s;
+  }
+  .sf-icon-btn:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-icon-btn:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 1px; }
+  .sf-icon-btn[data-tone="quiet-danger"]:hover {
+    color: var(--sf-hl-keyword);
+    background: color-mix(in srgb, var(--sf-hl-keyword) 12%, transparent);
+  }
+  .sf-icon-btn .sf-closed-badge {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: var(--sf-hl-value);
+    color: #0d1117;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 13px;
+    text-align: center;
+  }
+  .rv-frame[data-theme="light"] .sf-icon-btn .sf-closed-badge { color: #ffffff; }
+  .sf-divider { width: 1px; height: 16px; flex: none; background: var(--sf-border); }
+
+  /* TopBar (unchanged controls; no extra Terminal button) */
+  .sf-topbar {
+    flex: none;
+    height: 34px;
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-topbar-left, .sf-topbar-right { display: flex; align-items: center; gap: 5px; }
+  .sf-brand { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; color: var(--sf-text); }
+  .sf-live-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    background: var(--sf-tag-live-bg);
+    border: 1px solid var(--sf-tag-live-border);
+    color: var(--sf-tag-live-text);
+  }
+
+  .sf-work { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
+
+  /* Left Chats Sidebar */
+  .sf-chats {
+    flex: none;
+    width: 260px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--sf-bg);
+    border-right: 1px solid var(--sf-border);
+  }
+  .sf-chats-controls { flex: none; padding: 8px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--sf-border); }
+  .sf-input-fake {
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    color: var(--sf-text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sf-sort-row { display: flex; align-items: center; gap: 4px; }
+  .sf-sort-row .sf-input-fake { flex: 1; color: var(--sf-text); font-size: 11.5px; }
+  .sf-chats-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px; }
+  .sf-project-head { display: flex; align-items: center; gap: 5px; padding: 5px 4px; font-weight: 600; font-size: 12.5px; }
+  .sf-project-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-count-muted { color: var(--sf-text-muted); font-weight: 400; font-size: 11.5px; }
+  .sf-chat-card { padding: 7px 8px; margin: 2px 0 4px; border-radius: 7px; border: 1px solid transparent; cursor: pointer; }
+  .sf-chat-card:hover { background: var(--sf-surface-hover); }
+  .sf-chat-card[data-selected="true"] { background: var(--sf-surface-active); border-color: color-mix(in srgb, var(--sf-accent) 35%, var(--sf-border)); }
+  .sf-chat-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sf-chat-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  .sf-chat-card-sub { padding-left: 20px; margin-top: 2px; display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--sf-text-muted); }
+  .sf-chat-card-time { padding-left: 20px; margin-top: 2px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--sf-text-muted); }
+  .sf-pane-footer {
+    flex: none;
+    height: var(--sf-pane-footer-height);
+    padding: 0 12px;
+    border-top: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+
+  /* Center Chat Pane */
+  .sf-chat-pane {
+    flex: 1 1 auto;
+    min-width: 360px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    overflow: hidden;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-chat-pane { min-width: 0; }
+  .sf-task-head { flex: none; padding: 7px 12px 6px; border-bottom: 1px solid var(--sf-border); }
+  .sf-task-head-row { display: flex; align-items: center; gap: 6px; min-height: 26px; }
+  .sf-task-head-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .sf-task-head-title strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+  .sf-task-head-actions { flex: none; display: flex; align-items: center; gap: 4px; }
+  .sf-task-meta { margin-top: 2px; display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--sf-text-muted); min-width: 0; overflow: hidden; white-space: nowrap; }
+  .sf-worktree-chip { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-text-secondary); flex: none; }
+  .sf-path-trunc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .sf-stream { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .sf-msg-user { background: var(--sf-prompt-bg); border-radius: 8px; padding: 9px 12px; font-size: 13px; }
+  .sf-msg-user a { color: var(--sf-link); text-decoration: underline; text-underline-offset: 2px; }
+  .sf-step-group { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sf-text-muted); min-width: 0; }
+  .sf-step-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; }
+  .sf-msg-assistant { border-left: 2px solid var(--sf-answer-accent); padding: 2px 0 2px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .sf-msg-assistant p { margin: 0; }
+  .sf-msg-assistant ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+  .sf-msg-assistant code { font-family: var(--sf-font-mono); font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--sf-surface); border: 1px solid var(--sf-border); }
+
+  .sf-composer { flex: none; max-height: 60%; display: flex; flex-direction: column; border-top: 1px solid var(--sf-border); }
+  .sf-queue { flex: none; border-bottom: 1px solid var(--sf-border); background: var(--sf-surface); }
+  .sf-queue-head { height: 30px; padding: 0 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sf-text-muted); }
+  .sf-queue-count { padding: 0 6px; border-radius: 999px; background: var(--sf-surface-active); color: var(--sf-text); font-size: 11px; font-weight: 600; }
+  .sf-queue-list { padding: 5px 10px; border-top: 1px solid var(--sf-border); font-size: 12px; display: flex; justify-content: space-between; gap: 8px; }
+  .sf-composer-box { display: flex; flex-direction: column; padding: 8px 10px 7px; gap: 6px; }
+  .sf-draft { min-height: 54px; padding: 2px 4px; font-size: 13px; white-space: pre-wrap; color: var(--sf-text); }
+  .sf-composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .sf-composer-left, .sf-composer-right { display: flex; align-items: center; gap: 6px; }
+  .sf-select-pill { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px; border-radius: 5px; font-size: 12px; color: var(--sf-text-muted); background: transparent; border: 0; }
+  .sf-ctx-ring { width: 24px; height: 24px; border-radius: 999px; border: 2px solid var(--sf-border); border-top-color: var(--sf-accent); display: inline-flex; align-items: center; justify-content: center; font-size: 9px; color: var(--sf-text-muted); }
+  .sf-send-btn { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--sf-accent); color: #ffffff; font: 500 12.5px/1 inherit; cursor: pointer; }
+
+  /* Right Inspector Panel (one shared width across all tabs, wider left resize) */
+  .sf-inspector {
+    position: relative;
+    flex: none;
+    width: 620px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--sf-bg);
+    border-left: 1px solid var(--sf-border);
+  }
+  .sf-splitter {
+    position: absolute;
+    inset-block: 0;
+    left: -2px;
+    width: 5px;
+    cursor: col-resize;
+    z-index: 3;
+    background: transparent;
+  }
+  .sf-splitter:hover, .sf-splitter[data-dragging="true"] { background: var(--sf-accent); }
+
+  .rv-frame[data-viewport="narrow"] .sf-inspector {
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+    width: min(560px, 94%) !important;
+    z-index: 6;
+    box-shadow: -6px 0 24px rgba(0, 0, 0, 0.45);
+  }
+  .rv-frame[data-viewport="narrow"] .sf-chats {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: min(300px, 86%);
+    z-index: 6;
+    box-shadow: 6px 0 24px rgba(0, 0, 0, 0.45);
+  }
+
+  .sf-tabs-bar {
+    flex: none;
+    height: 40px;
+    padding: 0 10px;
+    display: flex;
+    align-items: stretch;
+    gap: 14px;
+    border-bottom: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+  }
+  .sf-tab-btn {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 12.5px/1 inherit;
+    padding: 0 2px;
+    cursor: pointer;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .sf-tab-btn:hover { color: var(--sf-text); }
+  .sf-tab-btn[aria-pressed="true"] { color: var(--sf-text); }
+  .sf-tab-btn[aria-pressed="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--sf-accent); }
+
+  .sf-inspector-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .sf-inspector-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .sf-files-toolbar { flex: none; height: 34px; padding: 0 8px 0 10px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--sf-border); font-size: 12px; }
+  .sf-tree { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; font-size: 12.5px; }
+  .sf-tree-row { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; border-radius: 5px; }
+  .sf-tree-row:hover { background: var(--sf-surface-hover); }
+  .sf-tree-dir { color: var(--sf-text-muted); }
+  .sf-tree-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-diff-m { color: var(--sf-hl-warning); font-family: var(--sf-font-mono); font-size: 11px; font-weight: 600; width: 14px; text-align: center; }
+  .sf-diff-a { color: var(--sf-hl-addition); font-family: var(--sf-font-mono); font-size: 11px; font-weight: 600; width: 14px; text-align: center; }
+
+  /* Terminal tab inside Inspector (no Maximize, no panel Close) */
+  .sf-term-head {
+    flex: none;
+    height: 36px;
+    padding: 0 6px 0 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-term-tabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none; }
+  .sf-term-tabs::-webkit-scrollbar { display: none; }
+  .sf-term-tab {
+    flex: none;
+    height: 26px;
+    padding: 0 6px 0 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 12px/1 var(--sf-font-sans);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    max-width: 160px;
+  }
+  .sf-term-tab:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-term-tab[aria-selected="true"] { background: var(--sf-bg); border-color: var(--sf-border); color: var(--sf-text); }
+  .sf-term-dot { width: 6px; height: 6px; border-radius: 999px; flex: none; background: var(--sf-hl-addition); }
+  .sf-term-dot[data-status="exited"] { background: var(--sf-text-muted); }
+  .sf-term-dot[data-status="failed"] { background: var(--sf-hl-keyword); }
+  .sf-term-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-term-tab-x { width: 16px; height: 16px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: var(--sf-text-muted); font-size: 12px; }
+  .sf-term-tab-x:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+
+  .sf-term-cwd {
+    flex: none;
+    padding: 3px 10px;
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    background: var(--sf-bg);
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .sf-term-cwd-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .sf-term-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 12px;
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--sf-text);
+    background: var(--sf-term-bg);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .t-prompt { color: var(--sf-hl-addition); font-weight: 600; }
+  .t-branch { color: var(--sf-entity-worktree); }
+  .t-cmd { color: var(--sf-text); font-weight: 500; }
+  .t-dim { color: var(--sf-text-muted); }
+  .t-ok { color: var(--sf-hl-addition); }
+  .t-info { color: var(--sf-hl-value); }
+  .t-warn { color: var(--sf-hl-warning); }
+  .t-err { color: var(--sf-hl-keyword); }
+  .t-cursor { display: inline-block; width: 7px; height: 13px; vertical-align: -2px; background: var(--sf-term-cursor); opacity: 0.85; }
+
+  .sf-term-status-bar {
+    flex: none;
+    padding: 6px 10px;
+    border-top: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+  .sf-term-status-actions { display: flex; align-items: center; gap: 6px; }
+  .sf-btn-secondary {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 5px;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    font: 500 11.5px/1 inherit;
+    cursor: pointer;
+  }
+  .sf-btn-secondary:hover { background: var(--sf-surface-hover); }
+  .sf-term-center-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
+    background: var(--sf-bg);
+    color: var(--sf-text-muted);
+  }
+  .sf-term-error-card {
+    max-width: 420px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--sf-err-border) 50%, var(--sf-border));
+    background: color-mix(in srgb, var(--sf-err-border) 8%, var(--sf-surface));
+    color: var(--sf-text);
+    text-align: left;
+    font-size: 12.5px;
+  }
+  .sf-term-error-title { font-weight: 600; color: var(--sf-hl-keyword); margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">RM13 Terminal Tab</span>
+
+    <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">State</span>
+      <div class="rv-seg" data-rv-group="state">
+        <button class="rv-btn" type="button" data-value="running" aria-pressed="true">Running</button>
+        <button class="rv-btn" type="button" data-value="exited" aria-pressed="false">Exited</button>
+        <button class="rv-btn" type="button" data-value="empty" aria-pressed="false">Empty</button>
+        <button class="rv-btn" type="button" data-value="error" aria-pressed="false">Directory Error</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <div class="rv-group">
+        <span class="rv-label">Viewport</span>
+        <div class="rv-seg" data-rv-group="viewport">
+          <button class="rv-btn" type="button" data-value="desktop" aria-pressed="true">Desktop</button>
+          <button class="rv-btn" type="button" data-value="narrow" aria-pressed="false">Narrow</button>
+        </div>
+      </div>
+
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" aria-label="Simulated Subfleet Web Workbench">
+      <div class="sf-shell">
+        <header class="sf-topbar">
+          <div class="sf-topbar-left">
+            <span class="sf-brand">
+              <svg width="20" height="20" viewBox="0 0 64 64" aria-hidden="true">
+                <rect width="64" height="64" rx="14" fill="#0c1b33" />
+                <rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#1e3a5f" stroke-width="2" />
+                <path d="M 33 19 A 12 12 0 0 1 45 31" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round" />
+                <path d="M 33 10 A 21 21 0 0 1 54 31" fill="none" stroke="#4ade80" stroke-width="4.5" stroke-linecap="round" />
+                <path d="M 10 36 L 14 36 L 19 40 L 24 39 L 25 31 C 25.3 29 26.8 28 28.8 28 L 34.2 28 C 36.2 28 37.7 29 38 31 L 39 38 L 46 38 C 50.8 38 54 41.1 54 45.5 C 54 49.9 50.8 53 46 53 L 24 53 C 20 53 17.8 52 16 50 L 14 54 L 10 54 L 12.2 47.2 L 9.5 46.2 C 8.5 45.8 8.5 44.2 9.5 43.8 L 12.2 42.8 Z" fill="#eef6ff" />
+              </svg>
+              <span>Subfleet</span>
+            </span>
+            <span class="sf-live-pill">Live</span>
+          </div>
+          <div class="sf-topbar-right">
+            <button class="sf-icon-btn" type="button" title="Search history (Ctrl+K)" aria-label="Search history">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 14 14"/></svg>
+            </button>
+            <button class="sf-icon-btn" type="button" title="Workspace board" aria-label="Workspace board">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="3" height="11" rx="0.7"/><rect x="6.5" y="2.5" width="3" height="7.5" rx="0.7"/><rect x="11.5" y="2.5" width="3" height="9.5" rx="0.7"/></svg>
+            </button>
+            <span class="sf-divider" aria-hidden="true"></span>
+            <button class="sf-icon-btn" type="button" title="Reload config" aria-label="Reload config">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.5v2.8h-2.8"/></svg>
+            </button>
+            <button class="sf-icon-btn" type="button" title="Settings" aria-label="Settings">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><circle cx="8" cy="8" r="2.1"/><path d="M6.7 1.8h2.6l.4 1.6a4.8 4.8 0 0 1 1.2.7l1.6-.5 1.3 2.2-1.2 1.1a4.9 4.9 0 0 1 0 1.4l1.2 1.1-1.3 2.2-1.6-.5a4.8 4.8 0 0 1-1.2.7l-.4 1.6H6.7l-.4-1.6a4.8 4.8 0 0 1-1.2-.7l-1.6.5-1.3-2.2 1.2-1.1a4.9 4.9 0 0 1 0-1.4L2.2 5.8l1.3-2.2 1.6.5a4.8 4.8 0 0 1 1.2-.7z"/></svg>
+            </button>
+            <button class="sf-icon-btn" id="sf-theme-btn" type="button" title="Switch to light theme" aria-label="Toggle theme"></button>
+            <span class="sf-divider" aria-hidden="true"></span>
+            <button class="sf-icon-btn" id="btn-chats" type="button" aria-label="Chats" aria-expanded="true"></button>
+            <button class="sf-icon-btn" id="btn-inspector" type="button" aria-label="Activity, Changes, Files, and Terminal" aria-expanded="true"></button>
+          </div>
+        </header>
+
+        <div class="sf-work" id="sf-work">
+          <aside class="sf-chats" id="pane-chats" aria-label="Chats">
+            <div class="sf-chats-controls">
+              <div class="sf-input-fake"><span>Search chats</span></div>
+              <div class="sf-sort-row">
+                <div class="sf-input-fake"><span>Projects: Latest · by stage</span><span>▾</span></div>
+                <button class="sf-icon-btn" type="button" title="Filter" aria-label="Filter">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="sf-chats-list">
+              <div class="sf-project-head">
+                <span style="color:var(--sf-text-muted)">▾</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                <span class="sf-project-name">subfleet-go <span class="sf-count-muted">2</span></span>
+              </div>
+              <div class="sf-chat-card" data-selected="true">
+                <div class="sf-chat-card-top">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--sf-hl-value);flex:none"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                  <span class="sf-chat-card-title">PTY terminal session API</span>
+                </div>
+                <div class="sf-chat-card-sub">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--sf-entity-worktree)" stroke-width="2"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="12" cy="19" r="3"/><path d="M6 8v1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8m-6 4v4"/></svg>
+                  <span>terminal</span>
+                </div>
+                <div class="sf-chat-card-time"><span>Dec 28, 01:42</span></div>
+              </div>
+              <div class="sf-chat-card">
+                <div class="sf-chat-card-top">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--sf-text-muted);flex:none"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                  <span class="sf-chat-card-title">Unified in-view find</span>
+                </div>
+                <div class="sf-chat-card-sub">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--sf-entity-workflow)" stroke-width="2"><rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/></svg>
+                  <span>coding · scope</span>
+                </div>
+                <div class="sf-chat-card-time"><span>Dec 28, 01:31</span></div>
+              </div>
+            </div>
+            <div class="sf-pane-footer">Archive <span class="sf-count-muted">120</span></div>
+          </aside>
+
+          <section class="sf-chat-pane" aria-label="Active chat">
+            <header class="sf-task-head">
+              <div class="sf-task-head-row">
+                <div class="sf-task-head-title">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--sf-text-muted);flex:none"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                  <strong>PTY terminal session API</strong>
+                </div>
+                <div class="sf-task-head-actions">
+                  <button class="sf-icon-btn" type="button" title="Find in conversation (Ctrl+F)" aria-label="Find in conversation">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M2 3.5h11.5M2 7h4.8M2 10.5h4.5"/><circle cx="10.8" cy="10" r="2.6"/><path d="M12.7 11.9 14.3 13.6"/></svg>
+                  </button>
+                  <button class="sf-icon-btn" type="button" title="New chat in this worktree" aria-label="New chat in this worktree">+</button>
+                  <button class="sf-icon-btn" type="button" title="Choose workflow" aria-label="Choose workflow">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/></svg>
+                  </button>
+                  <button class="sf-icon-btn" type="button" title="Archive chat" aria-label="Archive chat">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="3" rx="0.8"/><path d="M3 5.5v7a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-7M6.5 8.5h3"/></svg>
+                  </button>
+                  <button class="sf-icon-btn" type="button" data-tone="quiet-danger" title="Delete chat" aria-label="Delete chat">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="sf-task-meta" title="~/.local/state/subfleet/worktrees/subfleet-go/terminal-wt_a9085">
+                <span class="sf-worktree-chip">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--sf-entity-worktree)" stroke-width="2"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="12" cy="19" r="3"/><path d="M6 8v1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8m-6 4v4"/></svg>
+                  <span>terminal</span>
+                </span>
+                <span>·</span>
+                <span>antigravity</span>
+                <span>·</span>
+                <span class="sf-path-trunc">~/.local/state/subfleet/worktrees/subfleet-go/terminal-wt_a9085</span>
+              </div>
+            </header>
+
+            <div class="sf-stream">
+              <div class="sf-msg-user">
+                <a href="#pty" onclick="return false">internal/infra/ptyterm/service.go</a><br />
+                Verify process-group teardown when closing an interactive shell that spawned a child `go test` process.
+              </div>
+              <div class="sf-step-group">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" style="flex:none"><rect x="3" y="4" width="13" height="5" rx="1"/><path d="M6 12h13v4H6m3 3h12"/></svg>
+                <span style="flex:none">read (3), execute (1)</span>
+                <span>·</span>
+                <span class="sf-step-preview">Checked Setsid process group creation and SIGHUP/SIGTERM/SIGKILL escalation</span>
+                <span>›</span>
+              </div>
+              <div class="sf-msg-assistant">
+                <p>Closing the PTY master descriptor now sends <code>SIGHUP</code> and <code>SIGTERM</code> to <code>-pid</code>, waits up to 1 s for exit, and escalates to <code>SIGKILL</code> if any child remains alive.</p>
+                <p>You can run <code>go test -race -tags=integration ./internal/infra/ptyterm/...</code> in the Terminal tab to verify child process cleanup directly.</p>
+              </div>
+            </div>
+
+            <section class="sf-composer" aria-label="Message composer">
+              <div class="sf-queue">
+                <div class="sf-queue-head"><span>▾</span><span>Queue</span><span class="sf-queue-count">1</span></div>
+                <div class="sf-queue-list"><span>Run task check after confirming WebSocket Origin rejection in LAN mode.</span><span style="color:var(--sf-text-muted);font-size:11px">02:14</span></div>
+              </div>
+              <div class="sf-composer-box">
+                <div class="sf-draft">Also verify that reconnecting a background tab replays the 256 KiB ring buffer cleanly after resizing the right panel.</div>
+                <div class="sf-composer-toolbar">
+                  <div class="sf-composer-left">
+                    <button class="sf-icon-btn" type="button" title="Add" aria-label="Add">+</button>
+                    <button class="sf-select-pill" type="button">gemini-4-neon ▾</button>
+                    <button class="sf-select-pill" type="button">xhigh ▾</button>
+                  </div>
+                  <div class="sf-composer-right">
+                    <span class="sf-ctx-ring" title="Context window usage: 18%">18%</span>
+                    <button class="sf-send-btn" type="button">Send ↵</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </section>
+
+          <aside class="sf-inspector" id="pane-inspector" aria-label="Activity">
+            <div class="sf-splitter" id="inspector-splitter" role="separator" aria-orientation="vertical" title="Drag to resize; double-click to reset to 320px"></div>
+            <div class="sf-tabs-bar" id="inspector-tabs">
+              <button class="sf-tab-btn" type="button" data-tab="activity" aria-pressed="false">Activity</button>
+              <button class="sf-tab-btn" type="button" data-tab="changes" aria-pressed="false">Changes</button>
+              <button class="sf-tab-btn" type="button" data-tab="files" aria-pressed="false">Files</button>
+              <button class="sf-tab-btn" type="button" data-tab="terminal" id="tab-btn-terminal" aria-pressed="true">Terminal</button>
+            </div>
+            <div class="sf-inspector-body">
+              <div id="tab-activity" class="sf-inspector-panel" hidden style="padding:10px;color:var(--sf-text-muted)">No active subagents</div>
+
+              <div id="tab-changes" class="sf-inspector-panel" hidden>
+                <div class="sf-files-toolbar"><span>terminal · 3 changed</span><button class="sf-icon-btn" type="button" aria-label="Refresh changes">↻</button></div>
+                <div class="sf-tree">
+                  <div class="sf-tree-row"><span class="sf-diff-m">M</span><span class="sf-tree-label">usePanels.ts</span></div>
+                  <div class="sf-tree-row"><span class="sf-diff-m">M</span><span class="sf-tree-label">MonitorShell.tsx</span></div>
+                  <div class="sf-tree-row"><span class="sf-diff-a">A</span><span class="sf-tree-label">TerminalPane.tsx</span></div>
+                </div>
+              </div>
+
+              <div id="tab-files" class="sf-inspector-panel" hidden>
+                <div class="sf-files-toolbar"><span>Project ▾</span><button class="sf-icon-btn" type="button" aria-label="Refresh files">↻</button></div>
+                <div class="sf-tree">
+                  <div class="sf-tree-row"><span class="sf-tree-dir">▾</span><span class="sf-tree-label">docs</span></div>
+                  <div class="sf-tree-row" style="padding-left:20px"><span class="sf-tree-label">roadmap.md</span></div>
+                  <div class="sf-tree-row"><span class="sf-tree-dir">▸</span><span class="sf-tree-label">internal</span></div>
+                  <div class="sf-tree-row"><span class="sf-tree-dir">▸</span><span class="sf-tree-label">web</span></div>
+                  <div class="sf-tree-row"><span class="sf-tree-label">AGENTS.md</span></div>
+                </div>
+              </div>
+
+              <div id="tab-terminal" class="sf-inspector-panel">
+                <div class="sf-term-head" id="term-head">
+                  <div class="sf-term-tabs" id="term-tabs" role="tablist" aria-label="Terminal sessions"></div>
+                  <button class="sf-icon-btn" id="btn-term-add" type="button" title="New terminal tab" aria-label="New terminal tab">+</button>
+                </div>
+                <div class="sf-term-cwd" id="term-cwd">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--sf-entity-worktree)" stroke-width="2" style="flex:none"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="12" cy="19" r="3"/><path d="M6 8v1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8m-6 4v4"/></svg>
+                  <span class="sf-term-cwd-path" title="~/.local/state/subfleet/worktrees/subfleet-go/terminal-wt_a9085">~/.local/state/subfleet/worktrees/subfleet-go/terminal-wt_a9085</span>
+                </div>
+                <div class="sf-term-body" id="term-body"></div>
+                <div class="sf-term-status-bar" id="term-exit-bar" hidden>
+                  <span>Process exited with code 7</span>
+                  <div class="sf-term-status-actions">
+                    <button class="sf-btn-secondary" id="btn-term-new-from-exit" type="button">New tab</button>
+                    <button class="sf-btn-secondary" id="btn-term-close-from-exit" type="button">Close</button>
+                  </div>
+                </div>
+                <div class="sf-term-center-state" id="term-empty-state" hidden>
+                  <span>No terminal sessions open in this worktree.</span>
+                  <button class="sf-btn-secondary" id="btn-term-start-empty" type="button">New terminal</button>
+                </div>
+                <div class="sf-term-center-state" id="term-error-state" hidden>
+                  <div class="sf-term-error-card" role="alert">
+                    <div class="sf-term-error-title">Terminal unavailable</div>
+                    <div>Working directory is no longer available on disk: ~/.local/state/subfleet/worktrees/subfleet-go/terminal-wt_a9085</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <span class="rv-callout-scope">Conceptual mockup: fixes flows, hierarchy, control placement, and key states; concrete widgets follow idiomatic primitives of the target stack.</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const frame = document.getElementById('sim-frame');
+  const workEl = document.getElementById('sf-work');
+  const calloutText = document.getElementById('rv-callout-text');
+  const paneChats = document.getElementById('pane-chats');
+  const paneInspector = document.getElementById('pane-inspector');
+  const splitter = document.getElementById('inspector-splitter');
+  const tabBtnTerminal = document.getElementById('tab-btn-terminal');
+  const btnChats = document.getElementById('btn-chats');
+  const btnInspector = document.getElementById('btn-inspector');
+  const sfThemeBtn = document.getElementById('sf-theme-btn');
+  const termHead = document.getElementById('term-head');
+  const termTabsEl = document.getElementById('term-tabs');
+  const termCwdEl = document.getElementById('term-cwd');
+  const termBodyEl = document.getElementById('term-body');
+  const termExitBar = document.getElementById('term-exit-bar');
+  const termEmptyState = document.getElementById('term-empty-state');
+  const termErrorState = document.getElementById('term-error-state');
+
+  const controls = {
+    version: 'proposed',
+    state: 'running',
+    viewport: 'desktop',
+    theme: 'dark',
+    chatsOpen: true,
+    inspectorOpen: true,
+    inspectorTab: 'terminal',
+    inspectorWidth: 640,
+    activeTabId: 1,
+    nextTabId: 3,
+    tabs: [
+      {
+        id: 1,
+        name: 'zsh',
+        status: 'running',
+        output: [
+          '<span class="t-prompt">➜</span> <span class="t-info">terminal-wt_a9085</span> <span class="t-branch">(terminal)</span> <span class="t-cmd">go test -race ./internal/usecase/terminal/...</span>',
+          '<span class="t-ok">ok</span>  \tgithub.com/n-r-w/subfleet/internal/usecase/terminal\t0.412s',
+          '<span class="t-prompt">➜</span> <span class="t-info">terminal-wt_a9085</span> <span class="t-branch">(terminal)</span> <span class="t-cmd">git status -sb</span>',
+          '<span class="t-dim">## terminal</span>',
+          '<span class="t-warn"> M</span> web/src/state/usePanels.ts',
+          '<span class="t-warn"> M</span> web/src/components/shell/MonitorShell.tsx',
+          '<span class="t-ok">??</span> web/src/components/terminal/TerminalPane.tsx',
+          '<span class="t-prompt">➜</span> <span class="t-info">terminal-wt_a9085</span> <span class="t-branch">(terminal)</span> <span class="t-cursor"></span>',
+        ].join('\n'),
+      },
+      {
+        id: 2,
+        name: 'zsh 2',
+        status: 'running',
+        output: [
+          '<span class="t-prompt">➜</span> <span class="t-info">terminal-wt_a9085</span> <span class="t-branch">(terminal)</span> <span class="t-cmd">task build-web</span>',
+          '<span class="t-ok">✓</span> built in 2.04s',
+          '<span class="t-dim">Startup: 112.4 KiB entry, 498.1 KiB total (Brotli); lazy CSS isolation passed.</span>',
+          '<span class="t-prompt">➜</span> <span class="t-info">terminal-wt_a9085</span> <span class="t-branch">(terminal)</span> <span class="t-cursor"></span>',
+        ].join('\n'),
+      },
+    ],
+  };
+
+  const EXITED_OUTPUT = [
+    '<span class="t-prompt">➜</span> <span class="t-info">terminal-wt_a9085</span> <span class="t-branch">(terminal)</span> <span class="t-cmd">exit 7</span>',
+    '<span class="t-dim">logout</span>',
+  ].join('\n');
+
+  function iconPaneLeft(open) {
+    return `<svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">${open ? '<rect x="2.4" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/>' : ''}<rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M7.4 3v14"/></svg>`;
+  }
+  function iconPaneRight(open) {
+    return `<svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">${open ? '<rect x="12.6" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/>' : ''}<rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M12.6 3v14"/></svg>`;
+  }
+
+  function callout() {
+    if (controls.version === 'current') {
+      return '<strong>Current:</strong> Right Inspector hosts Activity, Changes, and Files only, capped at 560 px max width, with no embedded terminal.';
+    }
+    const base = `<strong>Proposed (${controls.state}):</strong> Terminal lives as the 4th right Inspector tab with no extra Top Bar button and no Maximize button. One shared width (${controls.inspectorWidth} px) applies across all tabs; drag the left border freely or double-click to reset to 320 px.`;
+    if (controls.state === 'exited') return `${base} Exited sessions remain readable with exit code and New tab / Close actions.`;
+    if (controls.state === 'empty') return `${base} Closing the last tab shows a quiet empty state instead of auto-respawning.`;
+    if (controls.state === 'error') return `${base} Missing or protected directories show an inline alert without spawning a shell.`;
+    return base;
+  }
+
+  function sync() {
+    frame.dataset.theme = controls.theme;
+    frame.dataset.viewport = controls.viewport;
+
+    document.querySelectorAll('[data-rv-group]').forEach((group) => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === controls[key]));
+      });
+    });
+
+    const proposed = controls.version === 'proposed';
+    tabBtnTerminal.hidden = !proposed;
+    if (!proposed && controls.inspectorTab === 'terminal') {
+      controls.inspectorTab = 'files';
+    }
+    if (!proposed) {
+      controls.inspectorWidth = Math.min(controls.inspectorWidth, 560);
+    }
+
+    paneChats.hidden = !controls.chatsOpen;
+    paneInspector.hidden = !controls.inspectorOpen;
+    paneInspector.style.width = `${controls.inspectorWidth}px`;
+
+    document.querySelectorAll('#inspector-tabs .sf-tab-btn').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.tab === controls.inspectorTab));
+    });
+    document.getElementById('tab-activity').hidden = controls.inspectorTab !== 'activity';
+    document.getElementById('tab-changes').hidden = controls.inspectorTab !== 'changes';
+    document.getElementById('tab-files').hidden = controls.inspectorTab !== 'files';
+    document.getElementById('tab-terminal').hidden = controls.inspectorTab !== 'terminal';
+
+    sfThemeBtn.innerHTML = controls.theme === 'dark'
+      ? '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M12.6 3.4l-.9.9M4.3 11.7l-.9.9"/></svg>'
+      : '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 9.9A5.5 5.5 0 0 1 6.1 2.8a5.5 5.5 0 1 0 7.1 7.1z"/></svg>';
+
+    btnChats.innerHTML = iconPaneLeft(controls.chatsOpen);
+    btnChats.setAttribute('aria-expanded', String(controls.chatsOpen));
+    const inspLabel = proposed ? 'Activity, Changes, Files, and Terminal' : 'Activity, Changes, and Files';
+    btnInspector.innerHTML = iconPaneRight(controls.inspectorOpen);
+    btnInspector.setAttribute('aria-expanded', String(controls.inspectorOpen));
+    btnInspector.setAttribute('aria-label', inspLabel);
+    btnInspector.title = (controls.inspectorOpen ? 'Hide ' : 'Show ') + inspLabel;
+
+    // Terminal inner states
+    const isErr = controls.state === 'error';
+    const isEmpty = controls.state === 'empty' || controls.tabs.length === 0;
+    const isExited = controls.state === 'exited';
+    termHead.hidden = isErr;
+    termCwdEl.hidden = isErr;
+    termEmptyState.hidden = isErr || !isEmpty;
+    termErrorState.hidden = !isErr;
+    termBodyEl.hidden = isErr || isEmpty;
+    termExitBar.hidden = isErr || isEmpty || !isExited;
+
+    termTabsEl.innerHTML = '';
+    if (!isEmpty && !isErr) {
+      controls.tabs.forEach((tab) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sf-term-tab';
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', String(tab.id === controls.activeTabId));
+        const dotStatus = isExited && tab.id === controls.activeTabId ? 'failed' : tab.status;
+        btn.innerHTML = `<span class="sf-term-dot" data-status="${dotStatus}"></span><span class="sf-term-tab-name">${tab.name}</span><span class="sf-term-tab-x" data-close-tab="${tab.id}" title="Close tab">×</span>`;
+        btn.addEventListener('click', (e) => {
+          const closeEl = e.target.closest('[data-close-tab]');
+          if (closeEl) {
+            e.stopPropagation();
+            const id = Number(closeEl.dataset.closeTab);
+            controls.tabs = controls.tabs.filter((t) => t.id !== id);
+            if (controls.tabs.length === 0) {
+              controls.state = 'empty';
+            } else if (controls.activeTabId === id) {
+              controls.activeTabId = controls.tabs[0].id;
+            }
+            sync();
+            return;
+          }
+          controls.activeTabId = tab.id;
+          sync();
+        });
+        termTabsEl.appendChild(btn);
+      });
+      const active = controls.tabs.find((t) => t.id === controls.activeTabId) || controls.tabs[0];
+      termBodyEl.innerHTML = isExited ? EXITED_OUTPUT : active.output;
+    }
+
+    calloutText.innerHTML = callout();
+  }
+
+  function addTab() {
+    const id = controls.nextTabId++;
+    controls.tabs.push({
+      id,
+      name: `zsh ${controls.tabs.length + 1}`,
+      status: 'running',
+      output: '<span class="t-prompt">➜</span> <span class="t-info">terminal-wt_a9085</span> <span class="t-branch">(terminal)</span> <span class="t-cursor"></span>',
+    });
+    controls.activeTabId = id;
+    controls.state = 'running';
+    sync();
+  }
+
+  document.querySelectorAll('[data-rv-group]').forEach((group) => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (e) => {
+      const btn = e.target.closest('.rv-btn');
+      if (!btn) return;
+      controls[key] = btn.dataset.value;
+      if (key === 'version') {
+        controls.inspectorTab = controls.version === 'proposed' ? 'terminal' : 'files';
+        controls.inspectorWidth = controls.version === 'proposed' ? 640 : 320;
+      }
+      if (key === 'state' && controls.state !== 'empty' && controls.tabs.length === 0) {
+        addTab();
+        return;
+      }
+      if (key === 'viewport') {
+        controls.chatsOpen = controls.viewport === 'desktop';
+        controls.inspectorOpen = true;
+      }
+      sync();
+    });
+  });
+
+  document.getElementById('inspector-tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('.sf-tab-btn');
+    if (!btn) return;
+    controls.inspectorTab = btn.dataset.tab;
+    sync();
+  });
+  btnChats.addEventListener('click', () => { controls.chatsOpen = !controls.chatsOpen; sync(); });
+  btnInspector.addEventListener('click', () => { controls.inspectorOpen = !controls.inspectorOpen; sync(); });
+  sfThemeBtn.addEventListener('click', () => { controls.theme = controls.theme === 'dark' ? 'light' : 'dark'; sync(); });
+  document.getElementById('btn-term-add').addEventListener('click', addTab);
+  document.getElementById('btn-term-new-from-exit').addEventListener('click', addTab);
+  document.getElementById('btn-term-start-empty').addEventListener('click', addTab);
+  document.getElementById('btn-term-close-from-exit').addEventListener('click', () => {
+    controls.tabs = controls.tabs.filter((t) => t.id !== controls.activeTabId);
+    if (controls.tabs.length === 0) controls.state = 'empty';
+    else { controls.activeTabId = controls.tabs[0].id; controls.state = 'running'; }
+    sync();
+  });
+
+  // Shared wider left resize for all Inspector tabs + double-click reset to 320px
+  splitter.addEventListener('dblclick', () => { controls.inspectorWidth = 320; sync(); });
+  splitter.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    splitter.setPointerCapture(e.pointerId);
+    splitter.dataset.dragging = 'true';
+    const startX = e.clientX;
+    const startW = controls.inspectorWidth;
+    const onMove = (ev) => {
+      const workW = workEl.clientWidth;
+      const leftW = controls.chatsOpen ? 260 : 0;
+      const budget = Math.max(240, workW - leftW - 360);
+      const cap = controls.version === 'proposed' ? budget : Math.min(560, budget);
+      controls.inspectorWidth = Math.max(240, Math.min(cap, Math.round(startW + (startX - ev.clientX))));
+      sync();
+    };
+    const onUp = () => {
+      splitter.dataset.dragging = 'false';
+      splitter.removeEventListener('pointermove', onMove);
+      splitter.removeEventListener('pointerup', onUp);
+    };
+    splitter.addEventListener('pointermove', onMove);
+    splitter.addEventListener('pointerup', onUp);
+  });
+
+  sync();
+})();
+</script>
+</body>
+</html>

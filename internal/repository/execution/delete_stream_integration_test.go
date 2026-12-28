@@ -33,7 +33,7 @@ func TestDeletionInvalidatesOpenStreams(t *testing.T) {
 	repo, views := store.New(db, nil), inspection.New(db.Reader)
 	executor := uc.New(repo, views, nil, nil, nil, signals, nil)
 	files := webfile.New(nil, time.Now, "", nil)
-	service := tasklifecycle.New(lifecycle.New(db, repo), executor, signals, files, &workflow.Service{}, nil)
+	service := tasklifecycle.New(lifecycle.New(db, repo), executor, signals, files, &workflow.Service{}, nil, nil)
 	browser := newCheckoutMonitor(views, signals, nil, files, "")
 	inspect := operator.New(views, signals, nil, nil, nil, nil)
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
@@ -114,7 +114,7 @@ func TestDeleteRetainedRuntimeFailure(t *testing.T) {
 		executor,
 		signals,
 		webfile.New(nil, time.Now, "", nil),
-		&workflow.Service{}, nil,
+		&workflow.Service{}, nil, nil,
 	)
 
 	// Act by confirming the delete, then attempting to release the persisted runtime.

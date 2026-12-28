@@ -21,6 +21,14 @@ import (
 // BuiltDaemon selects the optional executable used by the integration test harness.
 var BuiltDaemon = flag.String("subfleet-binary", "", "absolute path to a built subfleet executable")
 
+// daemonReady describes the bound listeners reported by the CLI.
+type daemonReady struct {
+	// primary is the daemon's loopback listener address.
+	primary string
+	// web is the Workbench listener address, possibly shared with primary.
+	web string
+}
+
 // startBinary starts and observes the real executable using the validated private fixture configuration.
 func (h *Daemon) startBinary(ctx context.Context, binary string) error {
 	if !filepath.IsAbs(binary) {
@@ -42,20 +50,24 @@ func (h *Daemon) startBinary(ctx context.Context, binary string) error {
 		force()
 		return startErr
 	}
-	ready := make(chan string, 1)
+	ready := make(chan daemonReady, 1)
 	done := make(chan error, 1)
 	go observeBinary(cmd, stderr, ready, done, force)
 	limit, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
 	select {
-	case addr := <-ready:
-		endpoint, parseErr := netip.ParseAddrPort(addr)
+	case addresses := <-ready:
+		endpoint, parseErr := netip.ParseAddrPort(addresses.primary)
 		if parseErr != nil || !endpoint.Addr().IsLoopback() || endpoint.Port() == 0 || endpoint.Port() == 7337 {
 			force()
 			<-done
-			return fmt.Errorf("built daemon did not report an isolated loopback address: %q", addr)
+			return fmt.Errorf("built daemon did not report an isolated loopback address: %q", addresses.primary)
 		}
-		h.baseURL = "http://" + addr
+		h.baseURL = "http://" + addresses.primary
+		h.webURL = ""
+		if addresses.web != "" {
+			h.webURL = "http://" + addresses.web
+		}
 		h.cancel = sync.OnceFunc(func() {
 			if signalErr := cmd.Process.Signal(syscall.SIGTERM); signalErr != nil {
 				force()
@@ -76,18 +88,27 @@ func (h *Daemon) startBinary(ctx context.Context, binary string) error {
 var errExitedBeforeReadiness = errors.New("built daemon exited before readiness")
 
 // startupExit classifies the observer's terminal result.
-func startupExit(ready <-chan string, exitErr error) error {
+func startupExit(ready <-chan daemonReady, exitErr error) error {
 	// The observer sends readiness before exit, so an earlier report is already queued.
 	select {
-	case addr := <-ready:
-		return errors.Join(fmt.Errorf("built daemon exited after reporting readiness at %s", addr), exitErr)
+	case addresses := <-ready:
+		return errors.Join(
+			fmt.Errorf("built daemon exited after reporting readiness at %s", addresses.primary),
+			exitErr,
+		)
 	default:
 		return errors.Join(errExitedBeforeReadiness, exitErr)
 	}
 }
 
 // observeBinary reads the CLI readiness diagnostic and reaps the process after its diagnostic stream closes.
-func observeBinary(cmd *exec.Cmd, stderr io.Reader, ready chan<- string, done chan<- error, force context.CancelFunc) {
+func observeBinary(
+	cmd *exec.Cmd,
+	stderr io.Reader,
+	ready chan<- daemonReady,
+	done chan<- error,
+	force context.CancelFunc,
+) {
 	defer force()
 	// A foreground diagnostic can exceed Scanner's token limit when it includes captured backend stderr.
 	reader := bufio.NewReader(stderr)
@@ -99,9 +120,15 @@ func observeBinary(cmd *exec.Cmd, stderr io.Reader, ready chan<- string, done ch
 		line, readErr = reader.ReadString('\n')
 		diagnostics.WriteString(line)
 		if !reported {
-			if _, rest, ok := strings.Cut(line, "msg=\"subfleet listening\" address="); ok {
+			const primaryField, webField = `msg="subfleet listening" address=`, " web_addr="
+			if _, rest, ok := strings.Cut(line, primaryField); ok {
 				if addr, _, _ := strings.Cut(strings.TrimSpace(rest), " "); addr != "" {
-					ready <- addr
+					_, webValue, _ := strings.Cut(rest, webField)
+					web, _, _ := strings.Cut(strings.TrimSpace(webValue), " ")
+					ready <- daemonReady{
+						primary: addr,
+						web:     web,
+					}
 					reported = true
 				}
 			}

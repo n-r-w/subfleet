@@ -22,7 +22,7 @@ func TestReviewCheckoutContext(t *testing.T) {
 	t.Parallel()
 	// Arrange an alternate checkout with a different branch and two represented sessions.
 	r := NewMockReviewUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil)
 	result := Changes{
 		Status:          review.Status{},
 		RootBranch:      mo.Some("root-topic"),
@@ -74,7 +74,7 @@ func TestDiffStaleRef(t *testing.T) {
 	t.Parallel()
 	// Arrange a historical preview whose selected commit no longer resolves.
 	r := NewMockReviewUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil)
 	r.EXPECT().Diff(gomock.Any(), ReviewTarget{
 		TaskID:    "task",
 		SessionID: mo.None[string](),

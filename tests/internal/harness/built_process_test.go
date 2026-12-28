@@ -13,10 +13,13 @@ import (
 func TestStartupExitKeepsEmittedReadiness(t *testing.T) {
 	t.Parallel()
 	// Arrange both observations in their production order before the caller selects either one.
-	ready := make(chan string, 1)
+	ready := make(chan daemonReady, 1)
 	done := make(chan error, 1)
 	cause := errors.New("fixture recovery disposition refused")
-	ready <- "127.0.0.1:19876"
+	ready <- daemonReady{
+		primary: "127.0.0.1:19876",
+		web:     "",
+	}
 	done <- cause
 
 	// Act on the exit branch with a readiness report still queued.

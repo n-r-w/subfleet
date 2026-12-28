@@ -48,6 +48,9 @@ import type {
   WebMemoryStatusResponse,
   WebProjectMemoryReceipt,
   WebProjectMemoryUpdate,
+  WebTerminalCreateRequest,
+  WebTerminalListResponse,
+  WebTerminalSession,
   WorkStage,
   WorkStageDeleteResult,
   WorkStagesResponse,
@@ -90,6 +93,41 @@ export {
 const tasksUrl = `${webUrl}/tasks`;
 /** Collection URL for the operator's work-stage catalog. */
 const workStagesUrl = `${webUrl}/work-stages`;
+
+/** Lists terminals in the worktree resolved for this chat or branch. */
+export function listWebTerminals(taskId: string, sessionId?: string, signal?: AbortSignal) {
+  return requestJson<WebTerminalListResponse>(
+    `${tasksUrl}/${encodeURIComponent(taskId)}/terminals${queryString({ session_id: sessionId })}`,
+    { signal },
+  );
+}
+
+/** Starts a daemon-owned shell in the requested chat or branch scope. */
+export function createWebTerminal(
+  taskId: string,
+  body: WebTerminalCreateRequest,
+  signal?: AbortSignal,
+) {
+  return requestJson<WebTerminalSession>(`${tasksUrl}/${encodeURIComponent(taskId)}/terminals`, {
+    ...jsonBody(body),
+    signal,
+  });
+}
+
+/** Removes a terminal and stops its shell, if still running. */
+export async function closeWebTerminal(terminalId: string, signal?: AbortSignal) {
+  await requestResponse(`${webUrl}/terminals/${encodeURIComponent(terminalId)}`, {
+    method: 'DELETE',
+    signal,
+  });
+}
+
+/** Builds a same-authority attachment URL with optional initial dimensions. */
+export function webTerminalSocketUrl(terminalId: string, cols?: number, rows?: number) {
+  const { protocol, host } = window.location;
+  const scheme = protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${scheme}//${host}${webUrl}/terminals/${encodeURIComponent(terminalId)}/ws${queryString({ cols, rows })}`;
+}
 
 export function launchOptions(signal: AbortSignal) {
   return requestJson<LaunchOptions>('/api/v1/web/launch-options', { signal });

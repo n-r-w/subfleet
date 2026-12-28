@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
+	"github.com/n-r-w/subfleet/internal/usecase/terminal"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -59,6 +60,7 @@ type Service struct {
 
 // Service supplies the workspace operations needed by Workbench.
 var (
+	_ terminal.DirectoryResolver      = (*Service)(nil)
 	_ workbench.Workspaces            = (*Service)(nil)
 	_ workbench.WorkspaceCheckouts    = (*Service)(nil)
 	_ web.ProjectUsecase              = (*Service)(nil)

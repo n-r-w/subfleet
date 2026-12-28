@@ -102,7 +102,7 @@ function SidebarToggle({
 }
 
 /** Views controlled by the right inspector toggle. */
-const inspectorSurfaces = 'Activity, Changes, and Files';
+const inspectorSurfaces = 'Activity, Changes, Files, and Terminal';
 
 // Opens the tabbed Settings modal and restores toolbar focus on dismissal.
 function SendingSettings({
