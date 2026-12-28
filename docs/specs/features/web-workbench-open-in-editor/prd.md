@@ -22,8 +22,8 @@ Let operators open the active chat working directory (including its Git worktree
 - Built-in preset list of external editors with verified local and Remote-SSH URI schemes: **VS Code** (initial default), **VS Code Insiders**, **Cursor**, **Windsurf**, **Antigravity**, **VSCodium**, and **Zed**.
 - Browser-local persistence of the remembered default editor and optional per-browser connection override (`Auto`, `Local`, or custom `SSH host`).
 - Automatic local vs. Remote-SSH link resolution using browser hostname and daemon OS username (`host_user`), with zero required configuration for direct local (`localhost`/`127.0.0.1`/`::1`) and direct LAN/VPN (`http://<host>:<port>`) access.
-- Quiet-chrome split button (`[Editor | ▾]`) in `TaskHeader`, `ProjectWorkspace` header (integrated on top of [Project Workspace](../web-workbench-project-workspace/prd.md)), `FileViewerHeader` (drawer, inline in Project View, and standalone `/files/:token`), and `DiffView` header (`Changes.tsx`).
-- Context-menu `Open in <Editor>` action with a nested preset submenu in sidebar project menus (`ProjectLifecycleMenu`, placed below the internal `Open changes/files/terminal` divider next to `Copy path`), sidebar chat menus (`TaskLifecycleMenu`), and shared file/folder row menus (`ReferenceActions` covering `Files` Project/Host trees, `Changes` tree, and highlighted `FileViewer` lines).
+- Quiet-chrome split button (`[Editor | ▾]`) in `TaskHeader`, `ProjectWorkspace` header (`RM55`), `FileViewerHeader` (center stage and standalone `/files/:token`), and `DiffView` header (center stage and standalone `/tasks/:id/diff` / `/projects/:key/diff` tabs after `RM58`).
+- Context-menu `Open in <Editor>` action with a nested preset submenu in sidebar project menus (`ProjectLifecycleMenu`, alongside `Copy path`), sidebar chat menus (`TaskLifecycleMenu`), and shared file/folder row menus (`ReferenceActions` covering `Files` Project/Host trees, `Changes` tree, and highlighted `FileViewer` lines; excluded from header copy-only `PathCopyMenu` after `RM58`).
 - Inline connection-target footer inside the split-button dropdown showing the effective mode (`Local` or `SSH` target with `auto` / `custom` indicator) and expanding on click to set or reset a custom SSH host or force local mode.
 
 **Out of scope:**
@@ -48,11 +48,11 @@ Let operators open the active chat working directory (including its Git worktree
 - [ ] FRQ.05: Render a quiet-chrome split button (`[<Editor> | ▾]`) in the context-tools group (left of the header divider) of:
   - `TaskHeader` (opens the chat's verified physical working directory, i.e., its linked worktree or checkout directory);
   - `ProjectWorkspace` Project Header (opens the currently selected checkout in Project View, `main` or linked/external worktree);
-  - `FileViewerHeader` across drawer, inline Project View, and standalone `/files/:token` presentations (compact icon+caret form; opens the inspected file and jumps to the active line when selected);
-  - `DiffView` header (compact icon+caret form; opens the inspected diff file).
+  - `FileViewerHeader` across center-stage and standalone `/files/:token` presentations (compact icon+caret form; opens the inspected file and jumps to the active line when selected);
+  - `DiffView` header across center-stage and standalone `/diff` tabs (compact icon+caret form; opens the inspected diff file).
   On narrow headers (`TaskHeader` and `ProjectWorkspace` header), collapse the split button automatically to its compact icon+caret form so titles retain truncation priority.
 - [ ] FRQ.06: Add an `Open in <Default Editor>` action with a nested submenu of all presets to:
-  - sidebar project `⋮` / right-click menus (`ProjectLifecycleMenu`), positioned below the Project Workspace `Open changes / files / terminal` divider alongside `Copy path` (opens the project's canonical root directory);
+  - sidebar project `⋮` / right-click menus (`ProjectLifecycleMenu`), alongside `Copy path` (opens the project's canonical root directory);
   - sidebar chat `⋮` / right-click menus (`TaskLifecycleMenu`), alongside `Copy path` (opens the chat's physical working directory);
   - shared file/folder row menus (`Files` Project tree including root row, `Files` File system browser, `Changes` tree, and `FileViewer` highlighted-line right-click menu), opening the targeted folder, file, or selected line.
 - [ ] FRQ.07: Handle unavailable or missing paths cleanly:
@@ -61,7 +61,7 @@ Let operators open the active chat working directory (including its Git worktree
 - [ ] FRQ.08: Trigger editor deep links without navigating away from Web Workbench, altering browser history, or interrupting active SSE streams or terminal WebSockets.
 
 ### Non-Functional Requirements
-- [ ] NRQ.01: Expose `host_user?: string` via TypeSpec (`api/operator/main.tsp`) and regenerated Go/TypeScript contracts (`task generate`) on existing bootstrap/detail responses that already carry `home_path`, without adding dedicated network round-trips.
+- [ ] NRQ.01: Expose `host_user?: string` via TypeSpec (`api/operator/main.tsp`) and regenerated Go/TypeScript contracts (`task generate`) on existing bootstrap/detail responses that already carry `home_path` as well as `WebChanges` (for standalone `/diff` tabs introduced by `RM58`), without adding dedicated network round-trips.
 - [ ] NRQ.02: Conform to [`docs/guidelines/ui-controls-and-navigation.md`](../../../guidelines/ui-controls-and-navigation.md) and [`docs/guidelines/ui-time-and-metadata.md`](../../../guidelines/ui-time-and-metadata.md): `26px` quiet-chrome header height, zero layout shift on hover or editor switch, accessible labels/tooltips, keyboard navigation, and consistent dark and light theme styling at desktop (`>= 920px`) and narrow (`< 920px`) viewports.
 - [ ] NRQ.03: Preserve Subfleet's startup bundle policy (`task build-web`) and pass `task fmt`, `task lint`, and `task check` (unit, UI, and E2E tests) without regressing `task check` wall time.
 
@@ -74,8 +74,8 @@ Let operators open the active chat working directory (including its Git worktree
 ## Critical Scenarios
 - **SCN.01 (Remote auto-SSH open from Chat Header & editor switching; verifies `FRQ.01`, `FRQ.02`, `FRQ.04`, `FRQ.05`, `FRQ.08`, `NRQ.01`):** Operator accesses Web Workbench at `http://10.222.2.21:7777` against a daemon running as `rvnikulenk`, viewing a chat in linked worktree `/home/rvnikulenk/.subfleet/worktrees/subfleet-go/feat-open-editor`. Clicking `VS Code` emits `vscode://vscode-remote/ssh-remote+rvnikulenk@10.222.2.21/home/rvnikulenk/.subfleet/worktrees/subfleet-go/feat-open-editor/?windowId=_blank` without dropping the live SSE stream. Opening the caret menu and selecting `Cursor` emits the `cursor://...` URI and updates the default label/icon to `Cursor` across `TaskHeader`, sidebar menus, Files, and File Viewer (persisted across reload).
 - **SCN.02 (Local loopback auto-detection & SSH tunnel override; verifies `FRQ.02`, `FRQ.03`, `FRQ.04`):** Operator accesses Web Workbench at `http://127.0.0.1:7777`. By default the dropdown footer shows `Local machine · auto` and generates `vscode://file/.../?windowId=_blank`. Operator clicks the footer row, enters SSH alias `devbox` (for an `ssh -L` tunnel), and applies it; the footer updates to `devbox · custom` and subsequent opens emit `vscode://vscode-remote/ssh-remote+devbox/.../?windowId=_blank`. Clicking `Reset to auto` restores local auto-detection.
-- **SCN.03 (Project View header, checkout switching, and Project context menu; verifies `FRQ.05`, `FRQ.06`, `FRQ.07`):** Operator opens a zero-chat Git project in Project View (`/projects/:projectKey`). Clicking the Project Header split button opens `main`; selecting a linked worktree row in `Checkouts` updates the Project Header button target to that worktree; selecting a missing-on-disk worktree disables the Project Header button with an explanatory tooltip. Opening the sidebar project `⋮` menu shows `Open changes / files / terminal` above the divider and `Open in <Editor> ▸` below the divider next to `Copy path`.
-- **SCN.04 (Files/Changes rows, File Viewer line jump, and Diff View; verifies `FRQ.04`, `FRQ.05`, `FRQ.06`, `FRQ.08`):** Operator opens a file in `File Viewer` (drawer, inline in Project View, or standalone `/files/:token`), selects line `22` (or range `22–30`), and clicks the compact header split button; the emitted URI targets `...service.go:22` without a trailing slash. Right-clicking a folder or file in `Files` or `Changes` offers `Open in <Editor> ▸` above path copy actions; paths with spaces or `#` are percent-encoded per segment.
+- **SCN.03 (Project View header, checkout switching, and Project context menu; verifies `FRQ.05`, `FRQ.06`, `FRQ.07`):** Operator opens a zero-chat Git project in Project View (`/projects/:projectKey`). Clicking the Project Header split button opens `main`; selecting a linked worktree row in `Checkouts` updates the Project Header button target to that worktree; selecting a missing-on-disk worktree disables the Project Header button with an explanatory tooltip. Opening the sidebar project `⋮` menu shows `Open in <Editor> ▸` alongside `Copy path`.
+- **SCN.04 (Files/Changes rows, File Viewer line jump, and Diff View; verifies `FRQ.04`, `FRQ.05`, `FRQ.06`, `FRQ.08`):** Operator opens a file in `File Viewer` (center stage or standalone `/files/:token`), selects line `22` (or range `22–30`), and clicks the compact header split button; the emitted URI targets `...service.go:22` without a trailing slash. Opening a file in `Diff View` (center stage or standalone `/tasks/:id/diff` / `/projects/:key/diff` tab) exposes the compact header split button with the same automatic local/SSH target resolution. Right-clicking a folder or file in `Files` or `Changes` offers `Open in <Editor> ▸` above path copy actions; paths with spaces or `#` are percent-encoded per segment.
 - **SCN.05 (Zed URI formatting & removed worktree handling; verifies `FRQ.01`, `FRQ.04`, `FRQ.07`):** Selecting `Zed` generates `zed://ssh/rvnikulenk@10.222.2.21/<path>/` remotely and `zed://file/<path>/` locally (and `...file.go:22` for a file with line selection). On a chat whose linked worktree is marked removed, `TaskHeader` disables the split button, `TaskLifecycleMenu` omits the open action, and the sidebar project menu still opens the main project root.
 - **SCN.06 (Narrow viewport and dark/light themes; verifies `FRQ.05`, `NRQ.02`):** At `< 920px` width (and narrow headers), `TaskHeader` and `ProjectWorkspace` header split buttons collapse to compact icon+caret width so titles stay readable, and all controls and menus remain legible in both dark and light themes.
 - `NRQ.03`: verified automatically via `task generate`, `task build-web`, `task fmt`, `task lint`, and `task check`.
@@ -84,7 +84,7 @@ Let operators open the active chat working directory (including its Git worktree
 None. Literal `@` in `vscode://vscode-remote/ssh-remote+<user>@<host>/<path>/?windowId=_blank` and line jumps (`:<line>`) were verified directly on macOS VS Code.
 
 ## Technical Supplement
-None. See [solution.md](solution.md) for architecture, API contracts, URI formatting rules, and sequencing with Project Workspace.
+None. See [solution.md](solution.md) for architecture, API contracts, URI formatting rules, and recommended sequencing after Unified Center Review (`RM58`) and before Live Workspace Monitoring (`RM60`).
 
 ## References
 - [problem.md](problem.md)
@@ -92,5 +92,6 @@ None. See [solution.md](solution.md) for architecture, API contracts, URI format
 - [solution.md](solution.md)
 - [mockup.html](mockup.html)
 - [Project Workspace PRD](../web-workbench-project-workspace/prd.md)
+- [Unified Center Review PRD](../web-workbench-unified-center-review/prd.md)
 - [`docs/guidelines/ui-controls-and-navigation.md`](../../../guidelines/ui-controls-and-navigation.md)
 - [`docs/guidelines/ui-time-and-metadata.md`](../../../guidelines/ui-time-and-metadata.md)

@@ -22,7 +22,7 @@ Subfleet Web Workbench runs in a browser against a `subfleet serve` daemon that 
 - `web/src/components/task/TaskHeader.tsx` provides no external-editor action alongside chat lifecycle and workflow controls.
 - `web/src/components/chats/TaskLifecycleMenu.tsx` exposes only `Copy path` on sidebar project headers (`ProjectLifecycleMenu`) and chat cards (`TaskLifecycleMenu`).
 - `web/src/components/files/ReferenceActions.tsx`, `web/src/components/fileviewer/FileViewerHeader.tsx`, and `web/src/components/changes/Changes.tsx` expose only relative/absolute path copying (`Copy relative path`, `Copy absolute path`, `PathCopyButtons`) and in-browser viewing/downloading.
-- `docs/specs/features/web-workbench-project-workspace/prd.md` introduces Project View (`/projects/:projectKey`) and split project headers with internal `Open changes`, `Open files`, and `Open terminal` actions, leaving external-editor launching unaddressed.
+- Project View (`RM55`, `docs/specs/features/web-workbench-project-workspace/prd.md`) lets operators inspect registered projects (`/projects/:projectKey`) and checkouts directly, while `ProjectLifecycleMenu` stays focused on project management actions and `Copy path`, leaving external-editor launching unaddressed.
 - `internal/controller/web/service.go` sets a Content-Security-Policy that does not restrict custom URI navigation (`vscode://`, `cursor://`, `zed://`, etc.), and `api/operator/main.tsp` currently exposes `home_path` without the daemon's OS username needed for zero-config remote SSH URIs.
 
 ## Impact

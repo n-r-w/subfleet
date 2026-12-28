@@ -1,0 +1,2975 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet — Project Groups &amp; Sidebar Filters Mockup</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1b33'/%3E%3Cpath d='M 33 19 A 12 12 0 0 1 45 31' fill='none' stroke='%2338bdf8' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M 33 10 A 21 21 0 0 1 54 31' fill='none' stroke='%234ade80' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M 10 36 L 14 36 L 19 40 L 24 39 L 25 31 C 25.3 29 26.8 28 28.8 28 L 34.2 28 C 36.2 28 37.7 29 38 31 L 39 38 L 46 38 C 50.8 38 54 41.1 54 45.5 C 54 49.9 50.8 53 46 53 L 24 53 C 20 53 17.8 52 16 50 L 14 54 L 10 54 L 12.2 47.2 L 9.5 46.2 C 8.5 45.8 8.5 44.2 9.5 43.8 L 12.2 42.8 Z' fill='%23eef6ff'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* ===== Reviewer Chrome (always dark neutral slate, strictly outside .rv-frame) ===== */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 7px 14px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 12px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12.5px; white-space: nowrap; }
+  .rv-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 4px 7px;
+    border-radius: 5px;
+    font: 500 11.5px/1.2 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 10px 14px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%;
+    max-width: 1280px;
+    min-height: 540px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.48);
+    transition: max-width 150ms ease;
+    position: relative;
+
+    /* Exact Subfleet Dark Tokens (web/src/styles.css) */
+    color-scheme: dark;
+    --sf-cat-research: #a5b4fc;
+    --sf-cat-active: #60a5fa;
+    --sf-cat-waiting: #e3b341;
+    --sf-cat-on-hold: #8b949e;
+    --sf-entity-workflow: #2dd4bf;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-text-secondary: color-mix(in srgb, var(--sf-text) 45%, var(--sf-text-muted));
+    --sf-accent: #1677ff;
+    --sf-link: #79c0ff;
+    --sf-code-bg: #0b0e14;
+    --sf-prompt-bg: #171f29;
+    --sf-answer-accent: color-mix(in srgb, var(--sf-hl-addition) 55%, var(--sf-border));
+    --sf-err-border: #f5222d;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-string: #a5d6ff;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-comment: #9da7b3;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-pane-footer-height: 37px;
+    --sf-float-bg: #1c222b;
+    --sf-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    --sf-backdrop: rgba(4, 7, 12, 0.56);
+
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .rv-frame[data-theme="light"] {
+    /* Exact Subfleet Light Tokens (web/src/styles.css) */
+    color-scheme: light;
+    --sf-cat-research: #4f46e5;
+    --sf-cat-active: #2563eb;
+    --sf-cat-waiting: #b45309;
+    --sf-cat-on-hold: #656d76;
+    --sf-entity-workflow: #0d9488;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-btn-bg: #f6f8fa;
+    --sf-btn-border: #b6bec8;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-accent: #1677ff;
+    --sf-link: #0550ae;
+    --sf-code-bg: #f6f8fa;
+    --sf-prompt-bg: #eaeff6;
+    --sf-err-border: #cf1322;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-string: #0a3069;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-comment: #59636e;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-float-bg: #ffffff;
+    --sf-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+    --sf-backdrop: rgba(15, 23, 42, 0.36);
+  }
+  .rv-frame[data-viewport="narrow"] { max-width: 720px; }
+
+  .rv-callout {
+    flex: none;
+    padding: 7px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* ===== Simulated Subfleet UI ===== */
+  .sf-app-shell {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+  }
+  .sf-app-shell button,
+  .sf-app-shell input,
+  .sf-app-shell select {
+    font-family: inherit;
+  }
+  .sf-app-shell ::-webkit-scrollbar { width: 7px; height: 7px; }
+  .sf-app-shell ::-webkit-scrollbar-track { background: transparent; }
+  .sf-app-shell ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--sf-text-muted) 32%, transparent);
+    border-radius: 999px;
+  }
+
+  /* Quiet Chrome Buttons & Controls */
+  .sf-icon-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    flex: none;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .sf-icon-btn:hover:not(:disabled) {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-icon-btn:focus-visible {
+    outline: 1.5px solid var(--sf-accent);
+    outline-offset: 1px;
+  }
+  .sf-icon-btn[aria-pressed="true"],
+  .sf-icon-btn[aria-expanded="true"] {
+    background: var(--sf-surface-active);
+    color: var(--sf-hl-value);
+  }
+  .sf-icon-btn.sf-danger-hover:hover:not(:disabled) {
+    color: var(--sf-hl-keyword);
+    background: color-mix(in srgb, var(--sf-hl-keyword) 12%, transparent);
+  }
+
+  .sf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sf-btn:hover:not(:disabled) { filter: brightness(1.08); }
+  .sf-btn:disabled { opacity: 0.48; cursor: default; }
+  .sf-btn-primary {
+    background: var(--sf-accent);
+    border-color: transparent;
+    color: #fff;
+  }
+  .sf-btn-danger {
+    color: var(--sf-hl-keyword);
+    border-color: color-mix(in srgb, var(--sf-hl-keyword) 50%, transparent);
+    background: color-mix(in srgb, var(--sf-hl-keyword) 10%, transparent);
+  }
+  .sf-btn-text {
+    background: transparent;
+    border-color: transparent;
+    color: var(--sf-text-muted);
+  }
+  .sf-btn-text:hover:not(:disabled) {
+    filter: none;
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-btn-link {
+    background: transparent;
+    border: 0;
+    padding: 0 2px;
+    color: var(--sf-link);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .sf-btn-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+  /* ===== TopBar (34px exact height) ===== */
+  .sf-topbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 34px;
+    padding: 0 6px;
+    gap: 6px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    z-index: 8;
+    position: relative;
+  }
+  .sf-topbar-left, .sf-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .sf-topbar-left { flex: 1 1 auto; }
+  .sf-topbar-right { flex: none; }
+  .sf-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--sf-text);
+    flex: none;
+  }
+  .sf-status-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--sf-hl-addition);
+    background: color-mix(in srgb, var(--sf-hl-addition) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--sf-hl-addition) 34%, transparent);
+    flex: none;
+  }
+  .sf-divider-v {
+    width: 1px;
+    height: 16px;
+    background: var(--sf-border);
+    margin: 0 2px;
+    flex: none;
+  }
+
+  /* Global Project Group Switcher in TopBar */
+  .sf-group-switcher {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  .sf-group-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    max-width: 230px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .sf-group-trigger:hover {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-group-trigger[aria-expanded="true"] {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+    border-color: var(--sf-border);
+  }
+  .sf-group-trigger[data-scoped="true"] {
+    background: var(--sf-surface-active);
+    color: var(--sf-hl-value);
+    border-color: color-mix(in srgb, var(--sf-accent) 45%, var(--sf-border));
+  }
+  .sf-group-trigger-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .sf-group-clear { width: 22px; height: 22px; border-radius: 5px; }
+  .sf-narrow-hide { display: inline; }
+  .rv-frame[data-viewport="narrow"] .sf-narrow-hide { display: none; }
+  .rv-frame[data-viewport="narrow"] .sf-group-trigger { max-width: 150px; padding: 0 6px; }
+
+  .sf-sidebar-badge {
+    position: absolute;
+    top: -2px;
+    right: -3px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: var(--sf-hl-addition);
+    color: #0b1218;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 14px;
+    text-align: center;
+    box-shadow: 0 0 0 1.5px var(--sf-surface);
+    pointer-events: none;
+  }
+  .rv-frame[data-theme="light"] .sf-sidebar-badge { color: #fff; }
+
+  /* ===== Workspace 3-pane layout ===== */
+  .sf-work {
+    position: relative;
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .sf-side {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--sf-bg);
+    border-right: 1px solid var(--sf-border);
+    width: 292px;
+    position: relative;
+    z-index: 2;
+  }
+  .sf-side.sf-side-right {
+    border-right: 0;
+    border-left: 1px solid var(--sf-border);
+    width: 256px;
+  }
+  .sf-side[hidden] { display: none; }
+  .rv-frame[data-viewport="narrow"] .sf-side-left {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    z-index: 5;
+    width: min(304px, 88%);
+    box-shadow: 0 6px 28px rgba(0, 0, 0, 0.5);
+  }
+  .rv-frame[data-viewport="narrow"] .sf-side-right { display: none; }
+  .sf-drawer-backdrop {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: var(--sf-backdrop);
+    z-index: 4;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-drawer-backdrop[data-open="true"] { display: block; }
+
+  .sf-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    position: relative;
+  }
+
+  /* ===== Sidebar Controls ===== */
+  .sf-chat-tools {
+    flex: none;
+    background: var(--sf-surface);
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: relative;
+  }
+  .sf-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .sf-input-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    height: 26px;
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background: var(--sf-bg);
+    padding: 0 7px;
+    gap: 4px;
+  }
+  .sf-input-wrap:focus-within { border-color: var(--sf-accent); }
+  .sf-input-wrap input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--sf-text);
+    font-size: 12px;
+    padding: 0;
+  }
+  .sf-input-wrap input::placeholder { color: var(--sf-text-muted); }
+  .sf-input-clear {
+    width: 16px;
+    height: 16px;
+    border: 0;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--sf-text-muted) 22%, transparent);
+    color: var(--sf-text-muted);
+    font-size: 11px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex: none;
+  }
+  .sf-input-clear:hover { color: var(--sf-text); background: color-mix(in srgb, var(--sf-text-muted) 35%, transparent); }
+
+  /* Compact Search Scope Prefix */
+  .sf-search-combo {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    height: 26px;
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background: var(--sf-bg);
+    overflow: hidden;
+  }
+  .sf-search-combo:focus-within { border-color: var(--sf-accent); }
+  .sf-search-mode {
+    flex: none;
+    height: 100%;
+    border: 0;
+    border-right: 1px solid var(--sf-border);
+    background-color: color-mix(in srgb, var(--sf-surface) 75%, var(--sf-bg));
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--sf-text-muted) 50%),
+      linear-gradient(135deg, var(--sf-text-muted) 50%, transparent 50%);
+    background-position:
+      calc(100% - 10px) 10px,
+      calc(100% - 6px) 10px;
+    background-size: 4px 4px, 4px 4px;
+    background-repeat: no-repeat;
+    appearance: none;
+    color: var(--sf-text-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 0 20px 0 8px;
+    cursor: pointer;
+    outline: none;
+  }
+  .sf-search-mode:hover { color: var(--sf-text); }
+  .sf-search-mode[data-narrowed="true"] {
+    color: var(--sf-hl-value);
+    background-color: var(--sf-surface-active);
+  }
+  .sf-search-combo input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--sf-text);
+    font-size: 12px;
+    padding: 0 6px;
+  }
+  .sf-search-combo input::placeholder { color: var(--sf-text-muted); }
+  .sf-search-combo .sf-input-clear { margin-right: 5px; }
+
+  .sf-select {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background-color: var(--sf-bg);
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--sf-text-muted) 50%),
+      linear-gradient(135deg, var(--sf-text-muted) 50%, transparent 50%);
+    background-position:
+      calc(100% - 11px) 10px,
+      calc(100% - 7px) 10px;
+    background-size: 4px 4px, 4px 4px;
+    background-repeat: no-repeat;
+    appearance: none;
+    color: var(--sf-text);
+    font-size: 12px;
+    padding: 0 22px 0 8px;
+    outline: none;
+    cursor: pointer;
+  }
+  .sf-select:focus-visible { border-color: var(--sf-accent); }
+
+  .sf-filter-btn-wrap { position: relative; display: inline-flex; flex: none; }
+  .sf-filter-toggle[data-filtered="true"],
+  .sf-filter-toggle[aria-expanded="true"] { color: var(--sf-hl-value); }
+  .sf-filter-toggle[aria-expanded="true"] { background: var(--sf-surface-active); }
+  .sf-filter-toggle[aria-expanded="true"] .sf-filter-icon { transform: rotate(180deg); }
+  .sf-filter-icon { display: block; transition: transform 0.18s ease; }
+  .sf-filter-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: var(--sf-accent);
+    color: #fff;
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 14px;
+    text-align: center;
+    box-shadow: 0 0 0 1.5px var(--sf-surface);
+    pointer-events: none;
+  }
+
+  .sf-active-stages { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .sf-stage-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    max-width: 100%;
+    padding: 0 4px 0 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    background: var(--sf-surface-active);
+    border: 1px solid color-mix(in srgb, var(--sf-accent) 40%, var(--sf-border));
+    color: var(--sf-text);
+  }
+  .sf-stage-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-stage-chip button {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    padding: 0 2px;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    border-radius: 3px;
+  }
+  .sf-stage-chip button:hover { color: var(--sf-text); background: var(--sf-surface-hover); }
+
+  /* Current Version Inline Drawer */
+  .sf-filter-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--sf-border) 60%, transparent);
+    font-size: 12px;
+  }
+  .sf-check-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--sf-text);
+    cursor: pointer;
+    user-select: none;
+  }
+  .sf-check-row input[type="checkbox"] { margin: 0; accent-color: var(--sf-accent); cursor: pointer; }
+  .sf-drawer-stage-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  /* ===== Floating Popovers ===== */
+  .sf-popover {
+    position: absolute;
+    z-index: 30;
+    background: var(--sf-float-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    box-shadow: var(--sf-shadow);
+    color: var(--sf-text);
+    font-size: 12px;
+  }
+  .sf-group-popover { top: 30px; left: 0; width: 250px; padding: 6px; }
+  .sf-pop-search {
+    width: 100%;
+    height: 26px;
+    padding: 0 8px;
+    margin-bottom: 5px;
+    border: 1px solid var(--sf-border);
+    border-radius: 5px;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-size: 12px;
+    outline: none;
+  }
+  .sf-pop-search:focus { border-color: var(--sf-accent); }
+  .sf-pop-list { max-height: 274px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+  .sf-pop-divider { height: 1px; background: color-mix(in srgb, var(--sf-border) 75%, transparent); margin: 5px 0; }
+  .sf-group-opt {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 27px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .sf-group-opt:hover { background: var(--sf-surface-hover); }
+  .sf-group-opt[data-selected="true"] { background: color-mix(in srgb, var(--sf-surface-active) 70%, transparent); }
+  .sf-group-opt-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-group-opt-count { flex: none; font-size: 11px; color: var(--sf-text-muted); font-variant-numeric: tabular-nums; }
+  .sf-group-only {
+    display: none;
+    border: 0;
+    background: var(--sf-btn-bg);
+    color: var(--sf-link);
+    font-size: 10.5px;
+    font-weight: 500;
+    padding: 1px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+    flex: none;
+  }
+  .sf-group-opt:hover .sf-group-only { display: inline-flex; }
+  .sf-group-opt:hover .sf-group-opt-count { display: none; }
+  .sf-group-opt input[type="checkbox"] { margin: 0; accent-color: var(--sf-accent); flex: none; cursor: pointer; }
+  .sf-pop-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 6px;
+    margin-top: 5px;
+    border-top: 1px solid color-mix(in srgb, var(--sf-border) 75%, transparent);
+    gap: 6px;
+  }
+
+  .sf-stage-popover { top: 68px; left: 8px; right: 8px; padding: 8px; }
+  .sf-stage-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--sf-text-muted);
+    padding: 4px 4px 2px;
+  }
+  .sf-stage-group-head button { border: 0; background: transparent; color: var(--sf-link); font-size: 11px; cursor: pointer; padding: 0 2px; }
+  .sf-stage-group-head button:hover { text-decoration: underline; }
+  .sf-stage-opt { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 5px; cursor: pointer; }
+  .sf-stage-opt:hover { background: var(--sf-surface-hover); }
+  .sf-stage-opt input { margin: 0; accent-color: var(--sf-accent); }
+  .sf-fold-note { display: block; font-size: 11px; color: var(--sf-text-muted); margin: 2px 0 0 20px; line-height: 1.35; }
+
+  /* ===== Sidebar List ===== */
+  .sf-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+  .sf-project-section + .sf-project-section { border-top: 1px solid var(--sf-border); }
+  .sf-group {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 2px 6px;
+    font-weight: 600;
+    font-size: 12px;
+    color: color-mix(in srgb, var(--sf-text) 90%, var(--sf-text-muted));
+    background: var(--sf-surface);
+    border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 45%, transparent);
+  }
+  .sf-group-chev {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 24px;
+    margin-inline-end: -4px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    color: inherit;
+    cursor: pointer;
+  }
+  .sf-group-chev:hover { background: var(--sf-surface-hover); }
+  .sf-chevron { flex: none; transition: transform 0.12s; }
+  .sf-group-chev[aria-expanded="true"] .sf-chevron,
+  .sf-parked-toggle[aria-expanded="true"] .sf-chevron { transform: rotate(90deg); }
+  .sf-group-toggle {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 3px 0;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+  }
+  .sf-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-group-actions { display: inline-flex; align-items: center; gap: 1px; flex: none; position: relative; }
+  .sf-count {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--sf-text-muted);
+    opacity: 0.88;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sf-border) 45%, transparent);
+    line-height: 1.45;
+    flex: none;
+  }
+  .sf-match-hl {
+    background: color-mix(in srgb, var(--sf-hl-warning) 30%, transparent);
+    color: var(--sf-text);
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+  .sf-project-path-sub {
+    padding: 2px 10px 4px 28px;
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    font-family: var(--sf-font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--sf-surface) 45%, var(--sf-bg));
+  }
+  .sf-empty-project { color: var(--sf-text-muted); font-size: 11.5px; padding: 5px 12px 8px 34px; }
+
+  .sf-card-wrap { position: relative; margin-left: 16px; }
+  .sf-card-wrap + .sf-card-wrap { border-top: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent); }
+  .sf-card {
+    display: block;
+    width: 100%;
+    font: inherit;
+    font-size: 12px;
+    padding: 5px 10px;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    text-align: left;
+    cursor: pointer;
+  }
+  .sf-card:hover { background: var(--sf-surface-hover); }
+  .sf-card[aria-current="page"] { background: var(--sf-surface-active); box-shadow: inset 3px 0 var(--sf-accent); }
+  .sf-card-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sf-card-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 400;
+    color: color-mix(in srgb, var(--sf-text) 86%, var(--sf-text-muted));
+  }
+  .sf-card[aria-current="page"] .sf-card-title { color: var(--sf-text); }
+  .sf-card[data-unread="true"] .sf-card-title { font-weight: 600; color: var(--sf-text); }
+  .sf-chat-dot { flex: 0 0 7px; height: 7px; border-radius: 50%; background: var(--sf-hl-addition); }
+  .sf-card-meta, .sf-card-time {
+    padding-left: 22px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    margin-top: 1px;
+  }
+  .sf-card-time { justify-content: space-between; }
+  .sf-card-badges { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+  .sf-wf-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    color: var(--sf-entity-workflow);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-stage-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-size: 11px;
+    line-height: 17px;
+    background: color-mix(in srgb, var(--sf-text-muted) 10%, transparent);
+    color: var(--sf-text-muted);
+    white-space: nowrap;
+  }
+  .sf-sub-pill { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-hl-symbol); font-size: 11px; font-weight: 600; }
+
+  .sf-parked-group { margin: 2px 0 4px 16px; border-top: 1px solid color-mix(in srgb, var(--sf-border) 45%, transparent); padding-top: 2px; }
+  .sf-parked-toggle {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    min-height: 24px;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font-size: 11px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .sf-parked-toggle:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-parked-items { margin-left: 12px; padding-left: 4px; border-left: 1px solid color-mix(in srgb, var(--sf-border) 85%, transparent); }
+  .sf-parked-items .sf-card-wrap { margin-left: 0; }
+
+  .sf-archive-footer {
+    flex: none;
+    height: var(--sf-pane-footer-height);
+    border-top: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    display: flex;
+    align-items: center;
+    padding: 0 6px;
+  }
+  .sf-archive-footer button { width: 100%; justify-content: center; }
+  .sf-archive-head { display: flex; align-items: center; gap: 6px; padding-bottom: 4px; border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent); }
+  .sf-empty-pad {
+    padding: 28px 16px;
+    text-align: center;
+    color: var(--sf-text-muted);
+    font-size: 12.5px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .sf-empty-pad p { margin: 0; }
+
+  .sf-menu { position: absolute; top: 26px; right: 0; width: 176px; padding: 4px; z-index: 35; }
+  .sf-menu-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--sf-text);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .sf-menu-item:hover { background: var(--sf-surface-hover); }
+  .sf-menu-item.sf-danger { color: var(--sf-hl-keyword); }
+
+  /* ===== Center Chat Pane ===== */
+  .sf-task-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-task-head-left { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .sf-task-title-line { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; min-width: 0; }
+  .sf-task-meta { font-size: 11.5px; color: var(--sf-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sf-stream { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .sf-prompt-bubble { align-self: flex-end; max-width: 82%; padding: 9px 13px; border-radius: 10px; background: var(--sf-prompt-bg); font-size: 13px; }
+  .sf-answer { padding-left: 12px; border-left: 2px solid var(--sf-answer-accent); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+  .sf-op-row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sf-text-muted); }
+  .sf-composer { flex: none; padding: 8px 12px; border-top: 1px solid var(--sf-border); background: var(--sf-surface); display: flex; flex-direction: column; gap: 6px; }
+  .sf-composer-box { border: 1px solid var(--sf-border); border-radius: 8px; background: var(--sf-bg); padding: 7px 10px; color: var(--sf-text-muted); font-size: 12.5px; min-height: 44px; }
+  .sf-composer-foot { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--sf-text-muted); }
+
+  /* ===== Right Inspector ===== */
+  .sf-insp-tabs { flex: none; display: flex; align-items: center; gap: 2px; padding: 4px 8px; background: var(--sf-surface); border-bottom: 1px solid var(--sf-border); }
+  .sf-insp-tab { border: 0; background: transparent; color: var(--sf-text-muted); font-size: 12px; font-weight: 500; padding: 4px 8px; border-radius: 5px; cursor: pointer; }
+  .sf-insp-tab[aria-selected="true"] { background: var(--sf-surface-active); color: var(--sf-text); }
+  .sf-insp-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1; }
+  .sf-sub-card { padding: 7px 9px; border: 1px solid var(--sf-border); border-radius: 7px; background: var(--sf-surface); display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+
+  /* ===== Workspace Board Overlay ===== */
+  .sf-board-frame { position: absolute; inset: 0; z-index: 6; background: var(--sf-bg); display: flex; flex-direction: column; min-height: 0; }
+  .sf-board-header { flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 10px; background: var(--sf-surface); border-bottom: 1px solid var(--sf-border); flex-wrap: wrap; }
+  .sf-board-header h1 { margin: 0 auto 0 0; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+  .sf-board-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 12px 14px; }
+  .sf-board-grid { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(168px, 1fr)); gap: 8px; }
+  .sf-board-sticky { position: sticky; top: 0; z-index: 2; padding: 8px 0; background: var(--sf-bg); }
+  .sf-board-col-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 12.5px; font-weight: 600; background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 6px; }
+  .sf-board-col-head .sf-count { margin-left: auto; }
+  .sf-swimlane { margin: 0 0 10px; padding: 0; border: 0; border-top: 1px solid var(--sf-border); }
+  .sf-lane-head { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding: 2px; font-size: 12.5px; font-weight: 600; }
+  .sf-lane-left { display: flex; align-items: center; gap: 6px; }
+  .sf-board-cell { display: flex; flex-direction: column; gap: 6px; min-height: 56px; padding: 5px; border: 1px solid var(--sf-border); border-radius: 6px; background: color-mix(in srgb, var(--sf-surface) 66%, var(--sf-bg)); }
+  .sf-board-card { padding: 6px 8px; border: 1px solid var(--sf-border); border-radius: 6px; background: var(--sf-surface); font-size: 12px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+  .sf-board-card:hover { background: var(--sf-surface-hover); }
+  .sf-board-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--sf-text-muted); }
+
+  /* ===== Faithful Subfleet Modals (Project Settings, Global Settings, History Search) ===== */
+  .sf-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    background: var(--sf-backdrop);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 30px 16px 16px;
+    overflow: auto;
+  }
+  .sf-modal {
+    width: 100%;
+    max-width: 720px;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    border-radius: 10px;
+    box-shadow: var(--sf-shadow);
+    overflow: visible;
+    display: flex;
+    flex-direction: column;
+  }
+  .sf-modal-project { max-width: 760px; }
+  .sf-modal-settings { max-width: 660px; }
+  .sf-modal-sm { max-width: 460px; }
+
+  .sf-modal-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px 8px;
+    border-radius: 10px 10px 0 0;
+  }
+  .sf-modal-head strong { flex: 1; font-size: 14px; font-weight: 600; }
+
+  /* Faithful ProjectTabs underline bar */
+  .sf-dialog-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-dialog-tab {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 7px 10px 8px;
+    margin-bottom: -1px;
+    cursor: pointer;
+  }
+  .sf-dialog-tab:hover { color: var(--sf-text); }
+  .sf-dialog-tab[aria-selected="true"] {
+    color: var(--sf-text);
+    border-bottom-color: var(--sf-accent);
+  }
+
+  .sf-dialog-slot {
+    padding: 16px;
+    min-height: 300px;
+    max-height: 390px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .sf-dialog-slot.sf-slot-visible { overflow: visible; }
+  .sf-dialog-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--sf-border);
+  }
+
+  /* Faithful 2-column Project General form (matches user Screenshot 1) */
+  .sf-pg-grid {
+    display: grid;
+    grid-template-columns: 118px minmax(0, 1fr);
+    gap: 12px 14px;
+    align-items: start;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-pg-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .sf-pg-label {
+    font-size: 12.5px;
+    color: var(--sf-text);
+    padding-top: 4px;
+  }
+  .sf-pg-val { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .sf-pg-help { font-size: 11.5px; color: var(--sf-text-muted); }
+
+  /* Multi-select Tag Box for Project Groups (in Project Settings & Add Project) */
+  .sf-multiselect-wrap { position: relative; }
+  .sf-multiselect {
+    min-height: 30px;
+    padding: 3px 26px 3px 6px;
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background-color: var(--sf-bg);
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--sf-text-muted) 50%),
+      linear-gradient(135deg, var(--sf-text-muted) 50%, transparent 50%);
+    background-position:
+      calc(100% - 12px) 12px,
+      calc(100% - 8px) 12px;
+    background-size: 4px 4px, 4px 4px;
+    background-repeat: no-repeat;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+  }
+  .sf-multiselect:hover { border-color: color-mix(in srgb, var(--sf-accent) 45%, var(--sf-border)); }
+  .sf-multiselect[data-open="true"] { border-color: var(--sf-accent); }
+  .sf-ms-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 21px;
+    padding: 0 4px 0 7px;
+    border-radius: 4px;
+    font-size: 12px;
+    background: var(--sf-surface-active);
+    border: 1px solid color-mix(in srgb, var(--sf-accent) 40%, var(--sf-border));
+    color: var(--sf-text);
+  }
+  .sf-ms-tag button {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 2px;
+    border-radius: 3px;
+  }
+  .sf-ms-tag button:hover { color: var(--sf-text); background: var(--sf-surface-hover); }
+  .sf-ms-placeholder { color: var(--sf-text-muted); font-size: 12px; padding: 1px 2px; }
+  .sf-ms-dropdown {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 40;
+    padding: 6px;
+  }
+
+  /* Settings -> Project groups catalog list */
+  .sf-cat-list {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--sf-bg);
+  }
+  .sf-cat-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    min-height: 36px;
+  }
+  .sf-cat-row + .sf-cat-row { border-top: 1px solid color-mix(in srgb, var(--sf-border) 65%, transparent); }
+  .sf-cat-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+  .sf-inline-confirm {
+    padding: 8px 10px;
+    border-top: 1px solid color-mix(in srgb, var(--sf-hl-keyword) 35%, var(--sf-border));
+    background: color-mix(in srgb, var(--sf-hl-keyword) 8%, var(--sf-bg));
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Settings -> General radio group (matches Screenshot 2) */
+  .sf-radio-group { display: flex; align-items: center; gap: 16px; margin-top: 6px; }
+  .sf-radio-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+  .sf-radio-label input { margin: 0; accent-color: var(--sf-accent); }
+
+  /* Global History Search Overlay */
+  .sf-search-modal { overflow: hidden; }
+  .sf-search-top { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--sf-border); }
+  .sf-search-top input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--sf-text); font-size: 13px; }
+  .sf-search-filters { display: flex; flex-direction: column; gap: 7px; padding: 8px 12px; border-bottom: 1px solid var(--sf-border); background: color-mix(in srgb, var(--sf-bg) 45%, var(--sf-surface)); }
+  .sf-search-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .sf-seg-chips { display: inline-flex; flex-wrap: wrap; }
+  .sf-search-chip {
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background: var(--sf-surface);
+    color: var(--sf-text);
+    height: 26px;
+    padding: 0 9px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .sf-seg-chips .sf-search-chip { border-radius: 0; margin-left: -1px; }
+  .sf-seg-chips .sf-search-chip:first-child { margin-left: 0; border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+  .sf-seg-chips .sf-search-chip:last-child { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+  .sf-search-chip[aria-pressed="true"] {
+    background: var(--sf-prompt-bg);
+    color: var(--sf-hl-value);
+    border-color: color-mix(in srgb, var(--sf-accent) 45%, var(--sf-border));
+    position: relative;
+    z-index: 1;
+  }
+  .sf-search-results { overflow-y: auto; max-height: 330px; display: flex; flex-direction: column; }
+  .sf-search-hit { padding: 9px 12px; border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+  .sf-search-hit:hover { background: var(--sf-surface-hover); }
+  .sf-hit-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  .sf-hit-badge { padding: 0 6px; border-radius: 4px; font-size: 11px; background: color-mix(in srgb, var(--sf-border) 48%, transparent); color: var(--sf-text-muted); }
+  .sf-hit-snippet { font-size: 12px; color: var(--sf-text-muted); }
+
+  .sf-stage-icon-active { color: var(--sf-cat-active); }
+  .sf-stage-icon-research { color: var(--sf-cat-research); }
+  .sf-stage-icon-waiting { color: var(--sf-cat-waiting); }
+  .sf-stage-icon-on_hold { color: var(--sf-cat-on-hold); }
+  .sf-stage-icon-unstaged { color: var(--sf-text-muted); opacity: 0.6; }
+  .sf-active-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sf-hl-value); display: inline-block; }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">Project Groups &amp; Filters</span>
+
+    <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">View</span>
+      <div class="rv-seg" data-rv-group="view">
+        <button class="rv-btn" type="button" data-value="workbench" aria-pressed="true">Workbench</button>
+        <button class="rv-btn" type="button" data-value="board" aria-pressed="false">Board</button>
+        <button class="rv-btn" type="button" data-value="search" aria-pressed="false">Search</button>
+        <button class="rv-btn" type="button" data-value="project-settings" aria-pressed="false">Project Settings</button>
+        <button class="rv-btn" type="button" data-value="settings" aria-pressed="false">Settings</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">Scenario</span>
+      <div class="rv-seg" data-rv-group="scenario">
+        <button class="rv-btn" type="button" data-value="all" aria-pressed="true">All</button>
+        <button class="rv-btn" type="button" data-value="scoped" aria-pressed="false">Work</button>
+        <button class="rv-btn" type="button" data-value="multi" aria-pressed="false">Work + Infra</button>
+        <button class="rv-btn" type="button" data-value="search" aria-pressed="false">Search</button>
+        <button class="rv-btn" type="button" data-value="empty" aria-pressed="false">Empty</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <div class="rv-group">
+        <span class="rv-label">Viewport</span>
+        <div class="rv-seg" data-rv-group="viewport">
+          <button class="rv-btn" type="button" data-value="desktop" aria-pressed="true">Desktop</button>
+          <button class="rv-btn" type="button" data-value="narrow" aria-pressed="false">Narrow</button>
+        </div>
+      </div>
+
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" aria-label="Simulated Subfleet Web Workbench">
+      <div class="sf-app-shell" id="sim-root"></div>
+    </section>
+  </main>
+
+  <footer class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <span class="rv-callout-scope">Conceptual mockup: fixes flows, hierarchy, control placement, and key states; concrete widgets follow idiomatic primitives of the target stack.</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const UNGROUPED = '__ungrouped__';
+  const UNSTAGED = '__unstaged__';
+
+  const STAGES = [
+    { id: 'implementing', name: 'Implementing', category: 'active' },
+    { id: 'investigating', name: 'Investigating', category: 'active' },
+    { id: 'rolling-out', name: 'Rolling out', category: 'active' },
+    { id: 'design', name: 'Design', category: 'research' },
+    { id: 'waiting-review', name: 'Waiting review', category: 'waiting' },
+    { id: 'waiting-deploy', name: 'Waiting deploy', category: 'waiting' },
+    { id: 'blocked', name: 'Blocked', category: 'on_hold' },
+    { id: 'deferred', name: 'Deferred', category: 'on_hold' },
+  ];
+
+  const STAGE_CATEGORIES = [
+    { id: 'active', label: 'Active' },
+    { id: 'research', label: 'Research' },
+    { id: 'waiting', label: 'Waiting' },
+    { id: 'on_hold', label: 'On hold' },
+  ];
+
+  const initialGroups = [
+    { id: 'work', name: 'Work' },
+    { id: 'backend', name: 'Backend' },
+    { id: 'frontend', name: 'Frontend' },
+    { id: 'infra', name: 'Infra' },
+    { id: 'personal', name: 'Personal' },
+    { id: 'side', name: 'Side quests' },
+  ];
+
+  // Many-to-many: each project can belong to 0, 1, or multiple groups.
+  const initialProjects = [
+    { key: 'payments-api', name: 'payments-api', path: '~/work/payments-api', groupIds: ['work', 'backend'], archivedCount: 4 },
+    { key: 'checkout-web', name: 'checkout-web', path: '~/work/checkout-web', groupIds: ['work', 'frontend'], archivedCount: 2 },
+    { key: 'auth-service', name: 'auth-service', path: '~/work/auth-service', groupIds: ['work', 'backend'], archivedCount: 1 },
+    { key: 'k8s-manifests', name: 'k8s-manifests', path: '~/work/infra/k8s-manifests', groupIds: ['work', 'infra'], archivedCount: 3 },
+    { key: 'terraform-core', name: 'terraform-core', path: '~/work/infra/terraform-core', groupIds: ['infra'], archivedCount: 0 },
+    { key: 'subfleet-go', name: 'subfleet-go', path: '~/dev/nrw/subfleet-go', groupIds: ['personal', 'backend'], archivedCount: 6 },
+    { key: 'dotfiles', name: 'dotfiles', path: '~/dotfiles', groupIds: [], archivedCount: 1 },
+  ];
+
+  const CHATS = [
+    { id: 't1', projectKey: 'payments-api', title: 'Fix OAuth token refresh retry', stageId: 'implementing', created: 'Dec 28, 22:40', ts: 100, unread: true, working: false, branch: 'fix/oauth-refresh', workflow: null, subagents: 0, external: false },
+    { id: 't2', projectKey: 'payments-api', title: 'Webhook idempotency migration', stageId: 'waiting-review', created: 'Dec 28, 19:15', ts: 92, unread: false, working: false, branch: 'feat/webhook-key', workflow: null, subagents: 0, external: false },
+    { id: 't3', projectKey: 'payments-api', title: 'PCI audit logging schema', stageId: 'blocked', created: 'Dec 27, 16:05', ts: 78, unread: false, working: false, branch: null, workflow: null, subagents: 0, external: false },
+
+    { id: 't4', projectKey: 'checkout-web', title: 'Apple Pay fallback timeout', stageId: 'investigating', created: 'Dec 28, 23:10', ts: 104, unread: false, working: true, branch: 'fix/apple-pay', workflow: null, subagents: 2, external: false },
+    { id: 't5', projectKey: 'checkout-web', title: 'Cart currency switcher RFC', stageId: 'design', created: 'Dec 28, 14:20', ts: 84, unread: false, working: false, branch: null, workflow: null, subagents: 0, external: false },
+
+    { id: 't6', projectKey: 'k8s-manifests', title: 'Canary ingress rollout eu-west', stageId: 'rolling-out', created: 'Dec 28, 21:30', ts: 96, unread: true, working: false, branch: 'release/eu-west', workflow: null, subagents: 0, external: false },
+    { id: 't7', projectKey: 'k8s-manifests', title: 'Rotate cert-manager issuer', stageId: 'waiting-deploy', created: 'Dec 27, 11:45', ts: 70, unread: false, working: false, branch: null, workflow: null, subagents: 0, external: false },
+
+    { id: 't8', projectKey: 'terraform-core', title: 'VPC peering module cleanup', stageId: null, created: 'Dec 26, 18:00', ts: 60, unread: false, working: false, branch: 'chore/vpc', workflow: null, subagents: 0, external: false },
+
+    { id: 't9', projectKey: 'subfleet-go', title: 'Fix FTS5 multi-byte snippet offsets', stageId: 'implementing', created: 'Dec 28, 23:45', ts: 110, unread: false, working: false, branch: 'main', workflow: 'coding · implement', subagents: 1, external: false },
+    { id: 't10', projectKey: 'subfleet-go', title: 'Benchmark FTS5 snippet highlights', stageId: 'design', created: 'Dec 28, 15:10', ts: 86, unread: false, working: false, branch: 'feat/fts-bench', workflow: null, subagents: 0, external: false },
+    { id: 't11', projectKey: 'subfleet-go', title: 'Narrow drawer swipe gesture', stageId: 'deferred', created: 'Dec 25, 10:20', ts: 50, unread: false, working: false, branch: null, workflow: null, subagents: 0, external: false },
+
+    { id: 't12', projectKey: 'dotfiles', title: 'Neovim LSP keymap sync', stageId: null, created: 'Dec 26, 09:12', ts: 55, unread: true, working: false, branch: null, workflow: null, subagents: 0, external: true },
+  ];
+
+  const HISTORY_HITS = [
+    { id: 'h1', projectKey: 'payments-api', chatTitle: 'Fix OAuth token refresh retry', role: 'Assistant', when: 'Dec 28, 22:42', snippet: 'Updated token refresh backoff so concurrent 401 responses coalesce on a single auth refresh call.' },
+    { id: 'h2', projectKey: 'checkout-web', chatTitle: 'Apple Pay fallback timeout', role: 'User', when: 'Dec 28, 23:11', snippet: 'Check whether the auth session cookie expires before the fallback payment sheet mounts.' },
+    { id: 'h3', projectKey: 'k8s-manifests', chatTitle: 'Canary ingress rollout eu-west', role: 'Assistant', when: 'Dec 28, 21:35', snippet: 'Ingress auth annotations now forward X-Auth-Request-User consistently on canary pods.' },
+    { id: 'h4', projectKey: 'subfleet-go', chatTitle: 'Fix FTS5 multi-byte snippet offsets', role: 'Assistant', when: 'Dec 28, 23:46', snippet: 'Verified that auth header redaction and UTF-8 snippet boundaries stay aligned across mixed-script turns.' },
+    { id: 'h5', projectKey: 'dotfiles', chatTitle: 'Neovim LSP keymap sync', role: 'User', when: 'Dec 26, 09:15', snippet: 'SSH agent auth forwarding broke after tmux detach on Linux.' },
+  ];
+
+  const state = {
+    version: 'proposed',       // 'current' | 'proposed'
+    view: 'workbench',         // 'workbench' | 'board' | 'search' | 'project-settings' | 'settings'
+    scenario: 'all',           // 'all' | 'scoped' | 'multi' | 'search' | 'empty'
+    viewport: 'desktop',       // 'desktop' | 'narrow'
+    theme: 'dark',             // 'dark' | 'light'
+
+    groups: structuredClone(initialGroups),
+    projects: structuredClone(initialProjects),
+    selectedGroups: [],        // [] = All groups; union (OR) across selected ids / UNGROUPED
+
+    sidebarOpen: true,
+    inspectorOpen: true,
+    archiveMode: false,
+    selectedChatId: 't9',
+
+    // Sidebar controls
+    search: '',
+    searchMode: 'all',
+    sort: 'latest:stage',
+    selectedStages: [],
+    foldParked: true,
+    expandedParked: new Set(),
+    collapsedProjects: new Set(),
+
+    // Current-version legacy filters
+    currentDrawerOpen: true,
+    legacyProject: '',
+    legacyCheckout: '',
+    legacyHideExternal: false,
+    legacyActiveWorkflow: false,
+
+    // Transient popovers/menus
+    groupPopoverOpen: false,
+    groupPopoverQuery: '',
+    stagePopoverOpen: false,
+    stagePopoverQuery: '',
+    projectMenuKey: null,
+    addProjectOpen: false,
+    addProjectGroups: [],
+    addProjectDropdownOpen: false,
+
+    // Project Settings modal (faithful to Screenshot 1)
+    psProjectKey: 'payments-api',
+    psTab: 'general',
+    psDraftName: 'payments-api',
+    psDraftGroups: ['work', 'backend'],
+    psDropdownOpen: false,
+    psDropdownQuery: '',
+
+    // Global Settings modal (faithful to Screenshot 2)
+    settingsTab: 'groups',     // 'general' | 'groups' | 'memory' | 'git'
+    sendingMode: 'steer',
+    sgNewName: '',
+    sgRenamingId: null,
+    sgRenameDraft: '',
+    sgDeleteConfirmId: null,
+
+    // Board state
+    boardSearch: '',
+    boardUnstaged: false,
+    boardFocusProject: '',
+
+    // History Search state
+    historyQuery: 'auth',
+    historyScope: 'auto',
+    historyProjectKey: 'payments-api',
+    historyExact: false,
+    historyArchived: true,
+    historySubagents: true,
+    historyCategories: new Set(['conversation']),
+  };
+
+  // ===== SVG Icons =====
+  const icons = {
+    logo: `<svg width="20" height="20" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0c1b33"/><rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#1e3a5f" stroke-width="2"/><path d="M 33 19 A 12 12 0 0 1 45 31" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round"/><path d="M 33 10 A 21 21 0 0 1 54 31" fill="none" stroke="#4ade80" stroke-width="4.5" stroke-linecap="round"/><path d="M 10 36 L 14 36 L 19 40 L 24 39 L 25 31 C 25.3 29 26.8 28 28.8 28 L 34.2 28 C 36.2 28 37.7 29 38 31 L 39 38 L 46 38 C 50.8 38 54 41.1 54 45.5 C 54 49.9 50.8 53 46 53 L 24 53 C 20 53 17.8 52 16 50 L 14 54 L 10 54 L 12.2 47.2 L 9.5 46.2 C 8.5 45.8 8.5 44.2 9.5 43.8 L 12.2 42.8 Z" fill="#eef6ff"/></svg>`,
+    layers: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 14 5.4 8 8.6 2 5.4 8 2.2Z"/><path d="M2 8.4 8 11.6 14 8.4"/><path d="M2 11.2 8 14.4 14 11.2"/></svg>`,
+    chevronDown: `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>`,
+    chevronRight: `<svg class="sf-chevron" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>`,
+    search: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.6 10.6 3.2 3.2"/></svg>`,
+    board: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="3" height="11" rx="0.7"/><rect x="6.5" y="2.5" width="3" height="7.5" rx="0.7"/><rect x="11.5" y="2.5" width="3" height="9.5" rx="0.7"/></svg>`,
+    reload: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4"/><path d="M13 2.8v2.7h-2.7"/></svg>`,
+    settings: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.1"/><path d="M6.7 2.2h2.6l.4 1.6a4.6 4.6 0 0 1 1.2.7l1.5-.5 1.3 2.2-1.2 1.1c.1.5.1.9 0 1.4l1.2 1.1-1.3 2.2-1.5-.5a4.6 4.6 0 0 1-1.2.7l-.4 1.6H6.7l-.4-1.6a4.6 4.6 0 0 1-1.2-.7l-1.5.5-1.3-2.2 1.2-1.1a4.7 4.7 0 0 1 0-1.4L2.3 6.2 3.6 4l1.5.5a4.6 4.6 0 0 1 1.2-.7l.4-1.6Z"/></svg>`,
+    archiveBox: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="3" rx="0.8"/><path d="M3.2 5.5v7.2a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V5.5"/><path d="M6.4 8.7h3.2"/></svg>`,
+    sun: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>`,
+    moon: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12.8 10.2A5.2 5.2 0 0 1 5.8 3.2 5.5 5.5 0 1 0 12.8 10.2Z"/></svg>`,
+    paneLeft: (open) => `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6"/>${open ? '<rect x="2.2" y="2.9" width="4.2" height="10.2" rx="1" fill="currentColor" stroke="none"/>' : '<path d="M6 2.6v10.8"/>'}</svg>`,
+    paneRight: (open) => `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6"/>${open ? '<rect x="9.6" y="2.9" width="4.2" height="10.2" rx="1" fill="currentColor" stroke="none"/>' : '<path d="M10 2.6v10.8"/>'}</svg>`,
+    folderAdd: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg>`,
+    filterBars: `<svg class="sf-filter-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M2 4.2h12"/><path d="M4.2 8h7.6"/><path d="M6.4 11.8h3.2"/></svg>`,
+    project: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:var(--sf-text-muted)"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+    projectAccent: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:var(--sf-hl-warning)"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+    chat: (working, external) => external
+      ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:var(--sf-text-muted)"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></svg>`
+      : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:var(--sf-text-muted)"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>${working ? '<circle cx="19" cy="5" r="4" fill="var(--sf-hl-value)" stroke="var(--sf-bg)" stroke-width="1.8"/>' : ''}</svg>`,
+    subagent: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="14.5" rx="3.5"/><path d="M12 6.5V3"/><circle cx="8.5" cy="13.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13.5" r="1.4" fill="currentColor" stroke="none"/></svg>`,
+    workflow: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/></svg>`,
+    plus: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>`,
+    more: `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="3.5" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="8" cy="12.5" r="1.25"/></svg>`,
+    sliders: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/><circle cx="5.5" cy="4" r="1.5" fill="var(--sf-surface)"/><circle cx="10.5" cy="8" r="1.5" fill="var(--sf-surface)"/><circle cx="7" cy="12" r="1.5" fill="var(--sf-surface)"/></svg>`,
+    close: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>`,
+    back: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 8h-9M7 4.2 3.2 8 7 11.8"/></svg>`,
+    edit: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.3 2.7a1.5 1.5 0 0 1 2.1 2.1L5.2 13 2.5 13.5l.5-2.7 8.3-8.1Z"/></svg>`,
+    trash: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>`,
+    stage: (cat, size = 12) => {
+      const cls = `sf-stage-icon-${cat || 'unstaged'}`;
+      const sw = cat === 'research' ? 1.7 : cat ? 1.6 : 1.4;
+      const dash = cat === 'research' ? ' stroke-dasharray="2.6 2.2"' : '';
+      let inner = '';
+      if (cat === 'active') inner = '<path d="M8 2.5A5.5 5.5 0 0 1 8 13.5Z" fill="currentColor" stroke="none"/>';
+      else if (cat === 'waiting') inner = '<path d="M8 5v3.2l2.2 1.3"/>';
+      else if (cat === 'on_hold') inner = '<path d="M6.4 5.7v4.6M9.6 5.7v4.6"/>';
+      return `<svg class="${cls}" style="flex:none" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"${dash}/>${inner}</svg>`;
+    },
+  };
+
+  // ===== Helpers =====
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function highlight(text, q) {
+    if (!q) return esc(text);
+    const idx = text.toLowerCase().indexOf(q.toLowerCase());
+    if (idx < 0) return esc(text);
+    return esc(text.slice(0, idx)) + '<mark class="sf-match-hl">' + esc(text.slice(idx, idx + q.length)) + '</mark>' + esc(text.slice(idx + q.length));
+  }
+
+  function stageById(id) { return STAGES.find((s) => s.id === id); }
+  function groupById(id) { return state.groups.find((g) => g.id === id); }
+  function projectByKey(key) { return state.projects.find((p) => p.key === key); }
+  function projectsInGroup(gid) { return state.projects.filter((p) => p.groupIds.includes(gid)); }
+
+  function isGroupScoped() {
+    return state.version === 'proposed' && state.selectedGroups.length > 0;
+  }
+
+  // Many-to-many union (OR): a project matches if it belongs to ANY selected group,
+  // or if Ungrouped is selected and the project has no groups.
+  function projectInActiveGroups(project) {
+    if (!isGroupScoped()) return true;
+    if (project.groupIds.length === 0) return state.selectedGroups.includes(UNGROUPED);
+    return project.groupIds.some((gid) => state.selectedGroups.includes(gid));
+  }
+
+  function groupScopeLabel() {
+    if (!isGroupScoped()) return 'All groups';
+    const names = state.selectedGroups.map((id) => id === UNGROUPED ? 'Ungrouped' : (groupById(id)?.name ?? id));
+    if (names.length === 1) return names[0];
+    if (names.length === 2) return `${names[0]}, ${names[1]}`;
+    return `${names[0]} +${names.length - 1}`;
+  }
+
+  function groupScopeTooltip() {
+    if (!isGroupScoped()) return 'Project groups: showing all projects';
+    const names = state.selectedGroups.map((id) => id === UNGROUPED ? 'Ungrouped' : (groupById(id)?.name ?? id));
+    return `Active project groups (OR): ${names.join(', ')}`;
+  }
+
+  function visibleProjectsByGlobalScope() { return state.projects.filter(projectInActiveGroups); }
+
+  function stageOrder(stageId) {
+    if (!stageId) return 300;
+    const st = stageById(stageId);
+    const catRank = { active: 100, research: 200, waiting: 400, on_hold: 500 }[st?.category] ?? 300;
+    return catRank + STAGES.indexOf(st);
+  }
+  function isParked(stageId) {
+    const st = stageById(stageId);
+    return st && (st.category === 'waiting' || st.category === 'on_hold');
+  }
+
+  function openProjectSettings(key) {
+    const p = projectByKey(key) || state.projects[0];
+    state.psProjectKey = p.key;
+    state.psTab = 'general';
+    state.psDraftName = p.name;
+    state.psDraftGroups = [...p.groupIds];
+    state.psDropdownOpen = false;
+    state.psDropdownQuery = '';
+    state.projectMenuKey = null;
+    state.view = 'project-settings';
+  }
+
+  function applyScenario(scenario) {
+    state.scenario = scenario;
+    state.groupPopoverOpen = false;
+    state.stagePopoverOpen = false;
+    state.projectMenuKey = null;
+    state.addProjectOpen = false;
+    state.archiveMode = false;
+
+    if (scenario === 'all') {
+      state.selectedGroups = [];
+      state.search = '';
+      state.searchMode = 'all';
+      state.selectedStages = [];
+      state.boardFocusProject = '';
+      state.historyScope = 'auto';
+    } else if (scenario === 'scoped') {
+      state.selectedGroups = ['work'];
+      state.search = '';
+      state.searchMode = 'all';
+      state.selectedStages = [];
+      state.boardFocusProject = '';
+      state.historyScope = 'auto';
+    } else if (scenario === 'multi') {
+      state.selectedGroups = ['work', 'infra'];
+      state.search = '';
+      state.searchMode = 'all';
+      state.selectedStages = ['implementing', 'waiting-review'];
+      state.boardFocusProject = '';
+      state.historyScope = 'auto';
+    } else if (scenario === 'search') {
+      state.selectedGroups = [];
+      state.search = 'auth';
+      state.searchMode = 'all';
+      state.selectedStages = [];
+      state.historyQuery = 'auth';
+    } else if (scenario === 'empty') {
+      state.selectedGroups = ['side'];
+      state.search = '';
+      state.searchMode = 'all';
+      state.selectedStages = [];
+      state.boardFocusProject = '';
+      state.historyScope = 'auto';
+    }
+  }
+
+  function getCallout() {
+    if (state.version === 'current') {
+      if (state.view === 'board') return '<strong>Current Board:</strong> Shows every project with no global group filter; only single-project focus is available.';
+      if (state.view === 'search') return '<strong>Current History Search:</strong> Scope offers Current chat, All projects, or one Project — no group scope.';
+      if (state.view === 'project-settings') return '<strong>Current Project Settings:</strong> General tab holds only Project folder and Project name.';
+      if (state.view === 'settings') return '<strong>Current Settings:</strong> General, Memory &amp; Search, and Git writing tabs — no project group catalog.';
+      return '<strong>Current Sidebar:</strong> Tall filter drawer (All projects, All checkouts, Hide external, Active workflow only) + nested Stages popover; project search is hidden inside "Search chats".';
+    }
+    if (state.view === 'project-settings') {
+      return '<strong>Proposed — Project Settings (General):</strong> Assign a project to 0, 1, or multiple groups right alongside Project name (saved together via Save).';
+    }
+    if (state.view === 'settings') {
+      return '<strong>Proposed — Settings (Project groups tab):</strong> Dedicated tab in global Settings to create, rename, and delete groups; project membership stays owned by Project settings.';
+    }
+    if (state.view === 'board') {
+      return isGroupScoped()
+        ? `<strong>Proposed Board (scoped to ${esc(groupScopeLabel())}):</strong> Union across selected groups (e.g., k8s-manifests in both Work &amp; Infra appears once). Switch groups directly in TopBar.`
+        : '<strong>Proposed Board:</strong> Unchanged 2D board layout, now governed by the TopBar multi-group switcher.';
+    }
+    if (state.view === 'search') {
+      return isGroupScoped()
+        ? `<strong>Proposed History Search (scoped to ${esc(groupScopeLabel())}):</strong> Defaults to active global groups with a one-click "All projects" escape chip. Agent memory_* tools stay unaffected.`
+        : '<strong>Proposed History Search:</strong> Identical to Current when unfiltered; pick groups in TopBar to see group-scoped search.';
+    }
+    if (state.scenario === 'empty' || (isGroupScoped() && visibleProjectsByGlobalScope().length === 0)) {
+      return '<strong>Proposed — Empty Group State:</strong> Clear recovery ("Show all groups") when no projects carry the selected group(s), keeping the open chat intact.';
+    }
+    if (state.search.trim()) {
+      return '<strong>Proposed — Explicit Project &amp; Chat Search:</strong> Defaults to "All" (surfacing matching projects even with 0 chats) with a compact prefix to narrow strictly to "Projects" or "Chats".';
+    }
+    if (isGroupScoped()) {
+      return `<strong>Proposed — Global Group Scope (${esc(groupScopeLabel())}):</strong> Many-to-many union filter applies to Sidebar, Archive, collapsed badge, Board, and History Search while keeping the active chat open.`;
+    }
+    return '<strong>Proposed — Global Groups &amp; Lean Sidebar:</strong> TopBar switches active groups globally; unused drawer filters are removed in favor of a 1-click Stages &amp; folding popover; groups live in Settings and Project settings.';
+  }
+
+  // ===== Renderers =====
+  function renderTopBar() {
+    const scoped = isGroupScoped();
+    const scopedKeys = new Set(visibleProjectsByGlobalScope().map((p) => p.key));
+    const unseenCount = CHATS.filter((c) => c.unread && scopedKeys.has(c.projectKey)).length;
+
+    const groupControl = state.version === 'proposed' ? `
+      <span class="sf-divider-v" aria-hidden="true"></span>
+      <div class="sf-group-switcher">
+        <button type="button" class="sf-group-trigger" data-action="toggle-group-popover"
+          aria-expanded="${state.groupPopoverOpen}"
+          data-scoped="${scoped}"
+          title="${esc(groupScopeTooltip())}">
+          ${icons.layers}
+          <span class="sf-group-trigger-label">${esc(groupScopeLabel())}</span>
+          ${icons.chevronDown}
+        </button>
+        ${scoped ? `<button type="button" class="sf-icon-btn sf-group-clear" data-action="clear-groups" aria-label="Show all project groups" title="Show all project groups">${icons.close}</button>` : ''}
+        ${state.groupPopoverOpen ? renderGroupPopover() : ''}
+      </div>
+    ` : '';
+
+    return `
+      <header class="sf-topbar">
+        <div class="sf-topbar-left">
+          <span class="sf-brand">${icons.logo}<span class="sf-narrow-hide">Subfleet</span></span>
+          <span class="sf-status-pill">Live</span>
+          ${groupControl}
+        </div>
+        <div class="sf-topbar-right">
+          <button type="button" class="sf-icon-btn" data-action="open-search" aria-label="Search history" title="Search conversation history" aria-pressed="${state.view === 'search'}">${icons.search}</button>
+          <button type="button" class="sf-icon-btn" data-action="toggle-board" aria-label="Workspace board" title="Workspace board" aria-pressed="${state.view === 'board'}">${icons.board}</button>
+          <span class="sf-divider-v" aria-hidden="true"></span>
+          <button type="button" class="sf-icon-btn" aria-label="Reload configuration" title="Reload configuration">${icons.reload}</button>
+          <button type="button" class="sf-icon-btn" data-action="open-settings" aria-label="Settings" title="Settings" aria-pressed="${state.view === 'settings'}">${icons.settings}</button>
+          <button type="button" class="sf-icon-btn" data-action="toggle-theme" aria-label="Toggle theme" title="Toggle theme">${state.theme === 'dark' ? icons.sun : icons.moon}</button>
+          <span class="sf-divider-v" aria-hidden="true"></span>
+          <button type="button" class="sf-icon-btn" data-action="toggle-sidebar" aria-label="Toggle Chats sidebar" title="Chats (${unseenCount} updated)" aria-pressed="${state.sidebarOpen}">
+            ${icons.paneLeft(state.sidebarOpen)}
+            ${!state.sidebarOpen && unseenCount > 0 ? `<span class="sf-sidebar-badge">${unseenCount}</span>` : ''}
+          </button>
+          <button type="button" class="sf-icon-btn" data-action="toggle-inspector" aria-label="Toggle Inspector" title="Activity, Changes, Files, and Terminal" aria-pressed="${state.inspectorOpen}">
+            ${icons.paneRight(state.inspectorOpen)}
+          </button>
+        </div>
+      </header>
+    `;
+  }
+
+  function renderGroupPopover() {
+    const q = state.groupPopoverQuery.trim().toLowerCase();
+    const ungroupedCount = state.projects.filter((p) => p.groupIds.length === 0).length;
+    const filteredGroups = state.groups.filter((g) => !q || g.name.toLowerCase().includes(q));
+    const showUngrouped = ungroupedCount > 0 && (!q || 'ungrouped'.includes(q));
+
+    return `
+      <div class="sf-popover sf-group-popover" role="dialog" aria-label="Project groups">
+        <input class="sf-pop-search" type="search" placeholder="Filter groups…" aria-label="Filter groups"
+          value="${esc(state.groupPopoverQuery)}" data-input="group-pop-query" />
+        <div class="sf-pop-list">
+          <div class="sf-group-opt" data-action="clear-groups" data-selected="${state.selectedGroups.length === 0}">
+            <span style="width:13px;text-align:center;color:var(--sf-hl-value);font-weight:700">${state.selectedGroups.length === 0 ? '✓' : ''}</span>
+            <span class="sf-group-opt-label"><strong>All groups</strong></span>
+            <span class="sf-group-opt-count">${state.projects.length}</span>
+          </div>
+          <div class="sf-pop-divider"></div>
+          ${filteredGroups.map((g) => {
+            const count = projectsInGroup(g.id).length;
+            const checked = state.selectedGroups.includes(g.id);
+            return `
+              <div class="sf-group-opt" data-selected="${checked}">
+                <input type="checkbox" ${checked ? 'checked' : ''} data-action="toggle-group" data-group-id="${esc(g.id)}" aria-label="${esc(g.name)}" />
+                <span class="sf-group-opt-label" data-action="toggle-group" data-group-id="${esc(g.id)}">${esc(g.name)}</span>
+                <span class="sf-group-opt-count">${count}</span>
+                <button type="button" class="sf-group-only" data-action="only-group" data-group-id="${esc(g.id)}">Only</button>
+              </div>
+            `;
+          }).join('')}
+          ${showUngrouped ? `
+            <div class="sf-pop-divider"></div>
+            <div class="sf-group-opt" data-selected="${state.selectedGroups.includes(UNGROUPED)}">
+              <input type="checkbox" ${state.selectedGroups.includes(UNGROUPED) ? 'checked' : ''} data-action="toggle-group" data-group-id="${UNGROUPED}" aria-label="Ungrouped" />
+              <span class="sf-group-opt-label" data-action="toggle-group" data-group-id="${UNGROUPED}" style="color:var(--sf-text-muted)">Ungrouped</span>
+              <span class="sf-group-opt-count">${ungroupedCount}</span>
+              <button type="button" class="sf-group-only" data-action="only-group" data-group-id="${UNGROUPED}">Only</button>
+            </div>
+          ` : ''}
+          ${filteredGroups.length === 0 && !showUngrouped ? `<div style="padding:10px 6px;text-align:center;color:var(--sf-text-muted)">No matching groups</div>` : ''}
+        </div>
+        <div class="sf-pop-footer">
+          <button type="button" class="sf-btn-link" data-action="open-settings-groups" style="display:inline-flex;align-items:center;gap:4px">${icons.settings} Manage groups…</button>
+          ${state.selectedGroups.length > 0 ? `<button type="button" class="sf-btn-link" data-action="clear-groups">Reset</button>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderStagePopover() {
+    const q = state.stagePopoverQuery.trim().toLowerCase();
+    const foldDisabled = Boolean(state.search.trim()) || state.selectedStages.length > 0;
+    const showNoStage = !q || 'no stage'.includes(q) || 'unstaged'.includes(q);
+    const groupsHtml = STAGE_CATEGORIES.map((cat) => {
+      const items = STAGES.filter((s) => s.category === cat.id && (!q || s.name.toLowerCase().includes(q) || cat.label.toLowerCase().includes(q)));
+      if (!items.length) return '';
+      const ids = items.map((s) => s.id);
+      const allChecked = ids.every((id) => state.selectedStages.includes(id));
+      return `
+        <div>
+          <div class="sf-stage-group-head">
+            <span>${cat.label}</span>
+            <button type="button" data-action="toggle-stage-cat" data-cat="${cat.id}">${allChecked ? 'Clear' : 'Select all'}</button>
+          </div>
+          ${items.map((st) => `
+            <label class="sf-stage-opt">
+              <input type="checkbox" ${state.selectedStages.includes(st.id) ? 'checked' : ''} data-action="toggle-stage" data-stage-id="${st.id}" />
+              ${icons.stage(st.category, 12)}
+              <span>${esc(st.name)}</span>
+            </label>
+          `).join('')}
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="sf-popover sf-stage-popover" role="dialog" aria-label="Stage filters and view options">
+        <input class="sf-pop-search" type="search" placeholder="Filter stages…" aria-label="Filter stages"
+          value="${esc(state.stagePopoverQuery)}" data-input="stage-pop-query" />
+        <div class="sf-pop-list" style="max-height:215px">
+          ${groupsHtml}
+          ${showNoStage ? `
+            <div class="sf-pop-divider"></div>
+            <label class="sf-stage-opt">
+              <input type="checkbox" ${state.selectedStages.includes(UNSTAGED) ? 'checked' : ''} data-action="toggle-stage" data-stage-id="${UNSTAGED}" />
+              ${icons.stage(null, 12)}
+              <span>No stage</span>
+            </label>
+          ` : ''}
+        </div>
+        <div class="sf-pop-divider"></div>
+        <label class="sf-check-row" style="padding:2px 4px">
+          <input type="checkbox" ${state.foldParked ? 'checked' : ''} data-action="toggle-fold" />
+          <span>Fold waiting &amp; on hold inside projects</span>
+        </label>
+        ${foldDisabled && state.foldParked ? `<span class="sf-fold-note">Paused while stage filter or search is active.</span>` : ''}
+        ${state.selectedStages.length > 0 ? `
+          <div class="sf-pop-footer">
+            <span style="font-size:11px;color:var(--sf-text-muted)">${state.selectedStages.length} selected</span>
+            <button type="button" class="sf-btn-link" data-action="clear-stages">Clear stages</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function renderSidebarControls() {
+    if (state.archiveMode) {
+      const archivedTotal = visibleProjectsByGlobalScope().reduce((acc, p) => acc + p.archivedCount, 0);
+      return `
+        <div class="sf-chat-tools">
+          <div class="sf-archive-head">
+            <button type="button" class="sf-icon-btn" data-action="close-archive" aria-label="Back to chats" title="Back to chats">${icons.back}</button>
+            <strong>Archive</strong>
+            <span class="sf-count">${archivedTotal}</span>
+          </div>
+          <div class="sf-row">
+            <div class="sf-input-wrap">
+              <input type="text" placeholder="Search archive" aria-label="Search archive" value="${esc(state.search)}" data-input="sidebar-search" />
+              ${state.search ? `<button type="button" class="sf-input-clear" data-action="clear-search" aria-label="Clear search">×</button>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (state.version === 'current') {
+      const currentActiveCount = [
+        state.legacyProject,
+        state.legacyCheckout,
+        state.legacyHideExternal,
+        state.legacyActiveWorkflow,
+        state.selectedStages.length > 0,
+      ].filter(Boolean).length;
+
+      return `
+        <div class="sf-chat-tools">
+          <div class="sf-row">
+            <div class="sf-input-wrap">
+              <input type="text" placeholder="Search chats" aria-label="Search chats" value="${esc(state.search)}" data-input="sidebar-search" />
+              ${state.search ? `<button type="button" class="sf-input-clear" data-action="clear-search" aria-label="Clear search">×</button>` : ''}
+            </div>
+            <button type="button" class="sf-icon-btn" data-action="open-add-project" aria-label="Add project" title="Add project">${icons.folderAdd}</button>
+          </div>
+          <div class="sf-row">
+            <select class="sf-select" aria-label="Sort projects" data-select="sidebar-sort">
+              <option value="latest:stage" ${state.sort === 'latest:stage' ? 'selected' : ''}>Projects: Latest · by stage</option>
+              <option value="latest:created" ${state.sort === 'latest:created' ? 'selected' : ''}>Projects: Latest · newest</option>
+              <option value="name:stage" ${state.sort === 'name:stage' ? 'selected' : ''}>Projects: A–Z · by stage</option>
+              <option value="name:created" ${state.sort === 'name:created' ? 'selected' : ''}>Projects: A–Z · newest</option>
+            </select>
+            <span class="sf-filter-btn-wrap">
+              <button type="button" class="sf-icon-btn sf-filter-toggle" data-action="toggle-current-drawer"
+                aria-expanded="${state.currentDrawerOpen}" data-filtered="${currentActiveCount > 0}"
+                aria-label="Filters" title="${state.currentDrawerOpen ? 'Hide filters' : 'Show filters'}">
+                ${icons.filterBars}
+              </button>
+              ${currentActiveCount > 0 ? `<span class="sf-filter-badge">${currentActiveCount}</span>` : ''}
+            </span>
+          </div>
+          ${state.currentDrawerOpen ? `
+            <div class="sf-filter-drawer">
+              <select class="sf-select" aria-label="Project" data-select="legacy-project">
+                <option value="">All projects</option>
+                ${state.projects.map((p) => `<option value="${esc(p.key)}" ${state.legacyProject === p.key ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+              </select>
+              <select class="sf-select" aria-label="Checkout" data-select="legacy-checkout">
+                <option value="">All checkouts</option>
+                <option value="main" ${state.legacyCheckout === 'main' ? 'selected' : ''}>Main checkout only</option>
+              </select>
+              <label class="sf-check-row"><input type="checkbox" ${state.legacyHideExternal ? 'checked' : ''} data-action="toggle-legacy-ext" /> Hide external</label>
+              <label class="sf-check-row"><input type="checkbox" ${state.legacyActiveWorkflow ? 'checked' : ''} data-action="toggle-legacy-wf" /> Active workflow only</label>
+              <button type="button" class="sf-drawer-stage-btn" data-action="toggle-stage-popover">
+                <span>${state.selectedStages.length ? `Stages: ${state.selectedStages.length} selected` : 'Stages'}</span>
+                <span>▾</span>
+              </button>
+              <label class="sf-check-row"><input type="checkbox" ${state.foldParked ? 'checked' : ''} data-action="toggle-fold" /> Fold waiting &amp; on hold inside projects</label>
+              <button type="button" class="sf-btn" style="width:100%" ${!currentActiveCount && !state.search.trim() ? 'disabled' : ''} data-action="clear-all-filters">Clear filters</button>
+            </div>
+          ` : ''}
+          ${state.stagePopoverOpen ? renderStagePopover() : ''}
+        </div>
+      `;
+    }
+
+    const modePlaceholder = {
+      all: 'Search projects & chats',
+      projects: 'Search projects',
+      chats: 'Search chats',
+    }[state.searchMode];
+    const stageCount = state.selectedStages.length;
+
+    return `
+      <div class="sf-chat-tools">
+        <div class="sf-row">
+          <div class="sf-search-combo">
+            <select class="sf-search-mode" aria-label="Search target" data-select="search-mode" data-narrowed="${state.searchMode !== 'all'}">
+              <option value="all" ${state.searchMode === 'all' ? 'selected' : ''}>All</option>
+              <option value="projects" ${state.searchMode === 'projects' ? 'selected' : ''}>Projects</option>
+              <option value="chats" ${state.searchMode === 'chats' ? 'selected' : ''}>Chats</option>
+            </select>
+            <input type="text" placeholder="${modePlaceholder}" aria-label="${modePlaceholder}" value="${esc(state.search)}" data-input="sidebar-search" />
+            ${state.search ? `<button type="button" class="sf-input-clear" data-action="clear-search" aria-label="Clear search">×</button>` : ''}
+          </div>
+          <button type="button" class="sf-icon-btn" data-action="open-add-project" aria-label="Add project" title="Add project">${icons.folderAdd}</button>
+        </div>
+        <div class="sf-row">
+          <select class="sf-select" aria-label="Sort projects" data-select="sidebar-sort">
+            <option value="latest:stage" ${state.sort === 'latest:stage' ? 'selected' : ''}>Projects: Latest · by stage</option>
+            <option value="latest:created" ${state.sort === 'latest:created' ? 'selected' : ''}>Projects: Latest · newest</option>
+            <option value="name:stage" ${state.sort === 'name:stage' ? 'selected' : ''}>Projects: A–Z · by stage</option>
+            <option value="name:created" ${state.sort === 'name:created' ? 'selected' : ''}>Projects: A–Z · newest</option>
+          </select>
+          <span class="sf-filter-btn-wrap">
+            <button type="button" class="sf-icon-btn sf-filter-toggle" data-action="toggle-stage-popover"
+              aria-expanded="${state.stagePopoverOpen}" data-filtered="${stageCount > 0}"
+              aria-label="Stages and folding" title="Stages &amp; view options${stageCount ? ` (${stageCount} active)` : ''}">
+              ${icons.filterBars}
+            </button>
+            ${stageCount > 0 ? `<span class="sf-filter-badge">${stageCount}</span>` : ''}
+          </span>
+        </div>
+        ${stageCount > 0 ? `
+          <div class="sf-active-stages" aria-label="Active stage filters">
+            ${state.selectedStages.map((id) => {
+              const st = id === UNSTAGED ? null : stageById(id);
+              const label = id === UNSTAGED ? 'No stage' : (st?.name ?? id);
+              return `
+                <span class="sf-stage-chip">
+                  ${icons.stage(st?.category, 11)}
+                  <span>${esc(label)}</span>
+                  <button type="button" data-action="remove-stage" data-stage-id="${esc(id)}" aria-label="Remove ${esc(label)}">×</button>
+                </span>
+              `;
+            }).join('')}
+            <button type="button" class="sf-btn-link" data-action="clear-stages">Clear</button>
+          </div>
+        ` : ''}
+        ${state.stagePopoverOpen ? renderStagePopover() : ''}
+      </div>
+    `;
+  }
+
+  function renderChatCard(chat, q) {
+    const st = stageById(chat.stageId);
+    const titleHtml = (state.searchMode !== 'projects' && q) ? highlight(chat.title, q) : esc(chat.title);
+    return `
+      <div class="sf-card-wrap">
+        <button type="button" class="sf-card" data-action="select-chat" data-chat-id="${chat.id}"
+          aria-current="${state.selectedChatId === chat.id ? 'page' : 'false'}"
+          data-unread="${chat.unread ? 'true' : 'false'}">
+          <div class="sf-card-title-row">
+            ${icons.chat(chat.working, chat.external)}
+            <span class="sf-card-title" title="${esc(chat.title)}">${titleHtml}</span>
+            ${chat.unread ? `<span class="sf-chat-dot" title="Updated" aria-label="Updated"></span>` : ''}
+          </div>
+          ${chat.workflow ? `<div class="sf-card-meta"><span class="sf-wf-badge">${icons.workflow} ${esc(chat.workflow)}</span></div>` : ''}
+          <div class="sf-card-time">
+            <span>${chat.created}</span>
+            <span class="sf-card-badges">
+              ${chat.subagents > 0 ? `<span class="sf-sub-pill" title="${chat.subagents} active">${icons.subagent}${chat.subagents}</span>` : ''}
+              ${st ? `<span class="sf-stage-badge">${icons.stage(st.category, 11)} ${esc(st.name)}</span>` : ''}
+            </span>
+          </div>
+        </button>
+      </div>
+    `;
+  }
+
+  function renderProjectMenu(project) {
+    return `
+      <div class="sf-popover sf-menu" role="menu" aria-label="Project actions">
+        <button type="button" class="sf-menu-item" data-action="close-menus">New chat</button>
+        <button type="button" class="sf-menu-item" data-action="search-project-history" data-project-key="${esc(project.key)}">Search history</button>
+        <button type="button" class="sf-menu-item" data-action="open-project-settings" data-project-key="${esc(project.key)}">Project settings</button>
+        <button type="button" class="sf-menu-item" data-action="close-menus">Copy path</button>
+        <div class="sf-pop-divider"></div>
+        <button type="button" class="sf-menu-item sf-danger" data-action="close-menus">Remove project</button>
+      </div>
+    `;
+  }
+
+  function renderSidebar() {
+    const q = state.search.trim().toLowerCase();
+    const [projSort, taskSort] = state.sort.split(':');
+    const baseProjects = visibleProjectsByGlobalScope().filter((p) => {
+      if (state.version === 'current' && state.legacyProject && p.key !== state.legacyProject) return false;
+      return true;
+    });
+
+    const folding = !state.archiveMode && state.foldParked && !q && state.selectedStages.length === 0;
+    const effectiveMode = state.version === 'proposed' ? state.searchMode : 'all';
+
+    const sections = [];
+    for (const p of baseProjects) {
+      let chats = CHATS.filter((c) => c.projectKey === p.key);
+      if (state.version === 'current') {
+        if (state.legacyHideExternal) chats = chats.filter((c) => !c.external);
+        if (state.legacyActiveWorkflow) chats = chats.filter((c) => Boolean(c.workflow));
+      }
+      if (state.selectedStages.length > 0 && !state.archiveMode) {
+        chats = chats.filter((c) => {
+          if (!c.stageId) return state.selectedStages.includes(UNSTAGED);
+          return state.selectedStages.includes(c.stageId);
+        });
+      }
+
+      const projMatch = q && (p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q));
+      let visibleChats = chats;
+
+      if (q) {
+        if (effectiveMode === 'projects') {
+          if (!projMatch) continue;
+          visibleChats = chats;
+        } else if (effectiveMode === 'chats') {
+          visibleChats = chats.filter((c) => c.title.toLowerCase().includes(q) || (c.branch || '').toLowerCase().includes(q));
+          if (visibleChats.length === 0) continue;
+        } else {
+          const chatMatches = chats.filter((c) => c.title.toLowerCase().includes(q) || (c.branch || '').toLowerCase().includes(q));
+          if (!projMatch && chatMatches.length === 0) continue;
+          visibleChats = chatMatches.length > 0 ? chatMatches : chats;
+        }
+      } else if (state.selectedStages.length > 0 && visibleChats.length === 0) {
+        continue;
+      }
+
+      visibleChats = [...visibleChats].sort((a, b) => {
+        if (taskSort === 'stage') {
+          const d = stageOrder(a.stageId) - stageOrder(b.stageId);
+          if (d !== 0) return d;
+        }
+        return b.ts - a.ts;
+      });
+
+      const latestTs = visibleChats.reduce((m, c) => Math.max(m, c.ts), 0);
+      sections.push({ project: p, chats: visibleChats, projMatch: Boolean(projMatch), latestTs });
+    }
+
+    sections.sort((a, b) => {
+      if (q && effectiveMode === 'all' && a.projMatch !== b.projMatch) return a.projMatch ? -1 : 1;
+      if (projSort === 'name') return a.project.name.localeCompare(b.project.name);
+      return b.latestTs - a.latestTs || a.project.name.localeCompare(b.project.name);
+    });
+
+    const archivedTotal = visibleProjectsByGlobalScope().reduce((acc, p) => acc + p.archivedCount, 0);
+
+    let listBody = '';
+    if (state.archiveMode) {
+      listBody = sections.filter((s) => s.project.archivedCount > 0).map(({ project }) => `
+        <section class="sf-project-section">
+          <div class="sf-group">
+            <button type="button" class="sf-group-toggle">
+              ${icons.chevronRight}
+              ${icons.project}
+              <span class="sf-group-name">${esc(project.name)}</span>
+              <span class="sf-count">${project.archivedCount}</span>
+            </button>
+          </div>
+          <div class="sf-card-wrap"><div class="sf-card"><div class="sf-card-title-row">${icons.chat(false, false)}<span class="sf-card-title">Archived release checklist</span></div><div class="sf-card-time"><span>Dec 20, 14:10</span></div></div></div>
+        </section>
+      `).join('') || `<div class="sf-empty-pad"><p>No archived chats in ${esc(groupScopeLabel())}</p>${isGroupScoped() ? `<button type="button" class="sf-btn" data-action="clear-groups">Show all groups</button>` : ''}</div>`;
+    } else if (sections.length === 0) {
+      const noProjectsInScope = isGroupScoped() && baseProjects.length === 0;
+      listBody = `
+        <div class="sf-empty-pad">
+          <p>${noProjectsInScope ? `No projects in ${esc(groupScopeLabel())}` : (effectiveMode === 'projects' ? 'No matching projects' : 'No matching chats')}</p>
+          <div class="sf-row" style="flex-wrap:wrap;justify-content:center">
+            ${noProjectsInScope ? `<button type="button" class="sf-btn" data-action="clear-groups">Show all groups</button><button type="button" class="sf-btn sf-btn-primary" data-action="open-add-project">Add project</button>` : `<button type="button" class="sf-btn" data-action="clear-all-filters">Clear filters</button>`}
+          </div>
+        </div>
+      `;
+    } else {
+      listBody = sections.map(({ project, chats, projMatch }) => {
+        const forceCompactProjects = q && effectiveMode === 'projects';
+        const closed = forceCompactProjects ? !state.expandedParked.has(`proj:${project.key}`) : state.collapsedProjects.has(project.key);
+        const primary = folding ? chats.filter((c) => !isParked(c.stageId)) : chats;
+        const parked = folding ? chats.filter((c) => isParked(c.stageId)) : [];
+        const parkedOpen = state.expandedParked.has(project.key);
+        const waitCount = parked.filter((c) => stageById(c.stageId)?.category === 'waiting').length;
+        const holdCount = parked.filter((c) => stageById(c.stageId)?.category === 'on_hold').length;
+        const nameHtml = (q && effectiveMode !== 'chats') ? highlight(project.name, q) : esc(project.name);
+
+        return `
+          <section class="sf-project-section">
+            <div class="sf-group">
+              <button type="button" class="sf-group-chev" data-action="toggle-project-collapse" data-project-key="${esc(project.key)}"
+                aria-expanded="${!closed}" aria-label="${closed ? 'Expand' : 'Collapse'} ${esc(project.name)}">
+                ${icons.chevronRight}
+              </button>
+              <button type="button" class="sf-group-toggle" title="${esc(project.path)}">
+                ${icons.project}
+                <span class="sf-group-name">${nameHtml}</span>
+                ${chats.length > 0 ? `<span class="sf-count">${chats.length}</span>` : ''}
+              </button>
+              <div class="sf-group-actions">
+                <button type="button" class="sf-icon-btn" aria-label="New chat in ${esc(project.name)}" title="New chat in ${esc(project.name)}">${icons.plus}</button>
+                <button type="button" class="sf-icon-btn" data-action="toggle-project-menu" data-project-key="${esc(project.key)}"
+                  aria-expanded="${state.projectMenuKey === project.key}" aria-label="Project actions" title="Project actions">${icons.more}</button>
+                ${state.projectMenuKey === project.key ? renderProjectMenu(project) : ''}
+              </div>
+            </div>
+            ${projMatch && q ? `<div class="sf-project-path-sub" title="${esc(project.path)}">${highlight(project.path, q)}</div>` : ''}
+            ${!closed ? `
+              ${chats.length === 0 ? `<div class="sf-empty-project">No chats yet</div>` : ''}
+              ${primary.map((c) => renderChatCard(c, q)).join('')}
+              ${parked.length > 0 ? `
+                <div class="sf-parked-group">
+                  <button type="button" class="sf-parked-toggle" data-action="toggle-parked" data-project-key="${esc(project.key)}" aria-expanded="${parkedOpen}">
+                    ${icons.chevronRight}
+                    <span>Waiting &amp; on hold</span>
+                    ${waitCount ? `<span style="display:inline-flex;align-items:center;gap:2px">${icons.stage('waiting', 11)} ${waitCount}</span>` : ''}
+                    ${holdCount ? `<span style="display:inline-flex;align-items:center;gap:2px">${icons.stage('on_hold', 11)} ${holdCount}</span>` : ''}
+                  </button>
+                  ${parkedOpen ? `<div class="sf-parked-items">${parked.map((c) => renderChatCard(c, q)).join('')}</div>` : ''}
+                </div>
+              ` : ''}
+            ` : ''}
+          </section>
+        `;
+      }).join('');
+    }
+
+    return `
+      <aside class="sf-side sf-side-left" ${state.sidebarOpen ? '' : 'hidden'} aria-label="Chats">
+        ${renderSidebarControls()}
+        <div class="sf-scroll">${listBody}</div>
+        <footer class="sf-archive-footer">
+          <button type="button" class="sf-btn sf-btn-text" data-action="${state.archiveMode ? 'close-archive' : 'open-archive'}">
+            ${state.archiveMode ? 'Back to chats' : `Archive <span class="sf-count">${archivedTotal}</span>`}
+          </button>
+        </footer>
+      </aside>
+    `;
+  }
+
+  function renderMainChat() {
+    const chat = CHATS.find((c) => c.id === state.selectedChatId) || CHATS[0];
+    const proj = projectByKey(chat.projectKey);
+    const st = stageById(chat.stageId);
+
+    return `
+      <main class="sf-main">
+        <header class="sf-task-head">
+          <div class="sf-task-head-left">
+            <div class="sf-task-title-line">
+              ${icons.chat(chat.working, chat.external)}
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(chat.title)}</span>
+              ${st ? `<span class="sf-stage-badge">${icons.stage(st.category, 11)} ${esc(st.name)}</span>` : ''}
+            </div>
+            <div class="sf-task-meta">
+              ${esc(proj?.name ?? '')} · antigravity · gemini-neon · ${esc(proj?.path ?? '')} · ${chat.created}
+            </div>
+          </div>
+          <div class="sf-row" style="flex:none">
+            <button type="button" class="sf-icon-btn" title="Archive chat" aria-label="Archive chat">${icons.archiveBox}</button>
+            <button type="button" class="sf-icon-btn sf-danger-hover" title="Delete chat" aria-label="Delete chat">${icons.trash}</button>
+          </div>
+        </header>
+        <div class="sf-stream">
+          <div class="sf-prompt-bubble">Can we verify why SQLite FTS5 snippet offsets shifted when a prompt contains multi-byte Cyrillic characters?</div>
+          <div class="sf-op-row">${icons.workflow} <span>coding · implement · Inspecting FTS5 byte vs rune offsets in memory search</span></div>
+          <div class="sf-answer">
+            <div>Found the root cause: SQLite <code>snippet()</code> returns UTF-8 byte offsets while the snippet renderer sliced the Go string by rune index.</div>
+            <div>Switching the highlight boundary conversion to byte-indexed UTF-8 slicing fixes multi-byte alignment and keeps snippet windows exact.</div>
+          </div>
+        </div>
+        <div class="sf-composer">
+          <div class="sf-composer-box">Add a regression test covering Cyrillic and emoji snippets in the same turn…</div>
+          <div class="sf-composer-foot">
+            <span>Enter to send · Shift+Enter for newline</span>
+            <button type="button" class="sf-btn sf-btn-primary">Send ↵</button>
+          </div>
+        </div>
+      </main>
+    `;
+  }
+
+  function renderInspector() {
+    return `
+      <aside class="sf-side sf-side-right" ${state.inspectorOpen ? '' : 'hidden'} aria-label="Inspector">
+        <div class="sf-insp-tabs" role="tablist">
+          <button type="button" class="sf-insp-tab" role="tab" aria-selected="true">Activity</button>
+          <button type="button" class="sf-insp-tab" role="tab" aria-selected="false">Changes</button>
+          <button type="button" class="sf-insp-tab" role="tab" aria-selected="false">Files</button>
+          <button type="button" class="sf-insp-tab" role="tab" aria-selected="false">Terminal</button>
+        </div>
+        <div class="sf-insp-body">
+          <div class="sf-sub-card">
+            <div class="sf-row">${icons.subagent} <strong>coder</strong> <span class="sf-active-dot" style="margin-left:auto"></span></div>
+            <div style="font-size:11.5px;color:var(--sf-text-muted)">Fix byte-indexed snippet slicing</div>
+            <div style="font-size:11px;color:var(--sf-text-muted)">Dec 28, 23:45, 2m</div>
+          </div>
+          <div class="sf-sub-card">
+            <div class="sf-row">${icons.subagent} <strong>analyst</strong></div>
+            <div style="font-size:11.5px;color:var(--sf-text-muted)">Audit FTS5 multi-byte edge cases</div>
+            <div style="font-size:11px;color:var(--sf-text-muted)">Dec 28, 23:38, 4m</div>
+          </div>
+        </div>
+      </aside>
+    `;
+  }
+
+  function renderBoardOverlay() {
+    const scopedProjects = visibleProjectsByGlobalScope();
+    const activeFocus = scopedProjects.some((p) => p.key === state.boardFocusProject) ? state.boardFocusProject : '';
+    const bq = state.boardSearch.trim().toLowerCase();
+
+    const cols = state.boardUnstaged ? [{ id: UNSTAGED, label: 'Unstaged' }, ...STAGE_CATEGORIES] : STAGE_CATEGORIES;
+    const targetProjects = activeFocus ? scopedProjects.filter((p) => p.key === activeFocus) : scopedProjects;
+    const allScopedChats = CHATS.filter((c) => targetProjects.some((p) => p.key === c.projectKey))
+      .filter((c) => !bq || c.title.toLowerCase().includes(bq) || (projectByKey(c.projectKey)?.name || '').toLowerCase().includes(bq));
+
+    const unstagedTotal = allScopedChats.filter((c) => !c.stageId).length;
+    const colTotals = Object.fromEntries(cols.map((col) => [
+      col.id,
+      allScopedChats.filter((c) => col.id === UNSTAGED ? !c.stageId : stageById(c.stageId)?.category === col.id).length,
+    ]));
+
+    const lanes = targetProjects.map((proj) => {
+      const pChats = allScopedChats.filter((c) => c.projectKey === proj.key && (state.boardUnstaged || Boolean(c.stageId)));
+      return { proj, chats: pChats };
+    }).filter((lane) => lane.chats.length > 0 || activeFocus);
+
+    const allScopeLabel = isGroupScoped() ? `All in ${groupScopeLabel()}` : 'All projects';
+
+    return `
+      <section class="sf-board-frame" aria-label="Workspace board">
+        <header class="sf-board-header">
+          ${icons.board}
+          <h1>${activeFocus ? esc(projectByKey(activeFocus)?.name ?? 'Workspace board') : 'Workspace board'}</h1>
+          <div class="sf-input-wrap" style="flex:0 1 200px">
+            ${icons.search}
+            <input type="text" placeholder="Search board" aria-label="Search board" value="${esc(state.boardSearch)}" data-input="board-search" />
+          </div>
+          <button type="button" class="sf-btn sf-btn-text" data-action="toggle-board-unstaged" aria-pressed="${state.boardUnstaged}">
+            Unstaged${unstagedTotal > 0 ? ` ${unstagedTotal}` : ''}
+          </button>
+          <select class="sf-select" style="flex:0 1 180px" aria-label="Project scope" data-select="board-focus">
+            <option value="">${esc(allScopeLabel)}</option>
+            ${scopedProjects.map((p) => `<option value="${esc(p.key)}" ${activeFocus === p.key ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+          </select>
+          <button type="button" class="sf-icon-btn" title="Manage stages" aria-label="Manage stages">${icons.sliders}</button>
+          <span class="sf-divider-v" aria-hidden="true"></span>
+          <button type="button" class="sf-icon-btn" data-action="close-overlay" aria-label="Close workspace board" title="Close workspace board">${icons.close}</button>
+        </header>
+        <div class="sf-board-scroll" style="--cols:${cols.length}">
+          ${lanes.length === 0 ? `
+            <div class="sf-empty-pad" style="padding-top:56px">
+              <p>${scopedProjects.length === 0 ? `No projects in ${esc(groupScopeLabel())}` : 'No active chats in this view'}</p>
+              ${isGroupScoped() ? `<button type="button" class="sf-btn" data-action="clear-groups">Show all groups</button>` : ''}
+            </div>
+          ` : `
+            <div class="sf-board-grid sf-board-sticky">
+              ${cols.map((col) => `
+                <div class="sf-board-col-head">
+                  ${icons.stage(col.id === UNSTAGED ? null : col.id, 13)}
+                  <span>${col.label}</span>
+                  <span class="sf-count">${colTotals[col.id]}</span>
+                </div>
+              `).join('')}
+            </div>
+            ${lanes.map(({ proj, chats }) => `
+              <fieldset class="sf-swimlane" aria-label="${esc(proj.name)}">
+                <div class="sf-lane-head">
+                  <div class="sf-lane-left">${icons.project}<span>${esc(proj.name)}</span><span class="sf-count">${chats.length}</span></div>
+                  ${!activeFocus ? `<button type="button" class="sf-btn sf-btn-text" data-action="focus-board-project" data-project-key="${esc(proj.key)}">Focus</button>` : `<button type="button" class="sf-btn sf-btn-text" data-action="focus-board-project" data-project-key="">All swimlanes</button>`}
+                </div>
+                <div class="sf-board-grid">
+                  ${cols.map((col) => {
+                    const cellChats = chats.filter((c) => col.id === UNSTAGED ? !c.stageId : stageById(c.stageId)?.category === col.id);
+                    return `
+                      <div class="sf-board-cell">
+                        ${cellChats.map((c) => {
+                          const st = stageById(c.stageId);
+                          return `
+                            <div class="sf-board-card" data-action="select-chat-from-board" data-chat-id="${c.id}">
+                              <div class="sf-card-title-row">
+                                ${icons.chat(c.working, c.external)}
+                                <span class="sf-card-title">${esc(c.title)}</span>
+                                ${c.unread ? `<span class="sf-chat-dot"></span>` : ''}
+                              </div>
+                              <div class="sf-board-card-foot">
+                                <span>${c.created}</span>
+                                ${st ? `<span class="sf-stage-badge">${icons.stage(st.category, 11)} ${esc(st.name)}</span>` : ''}
+                              </div>
+                            </div>
+                          `;
+                        }).join('')}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </fieldset>
+            `).join('')}
+          `}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderHistorySearchModal() {
+    const scoped = isGroupScoped();
+    const effectiveScope = state.historyScope === 'auto'
+      ? (scoped ? 'groups' : 'all')
+      : (!scoped && state.historyScope === 'groups' ? 'all' : state.historyScope);
+
+    const pickerProjects = scoped ? visibleProjectsByGlobalScope() : state.projects;
+    const validPickerKey = pickerProjects.some((p) => p.key === state.historyProjectKey)
+      ? state.historyProjectKey
+      : (pickerProjects[0]?.key ?? '');
+
+    const q = state.historyQuery.trim().toLowerCase();
+    const currentChat = CHATS.find((c) => c.id === state.selectedChatId);
+
+    const hits = q.length < 3 ? [] : HISTORY_HITS.filter((h) => {
+      if (!h.snippet.toLowerCase().includes(q) && !h.chatTitle.toLowerCase().includes(q)) return false;
+      if (effectiveScope === 'current') return h.projectKey === currentChat?.projectKey;
+      if (effectiveScope === 'groups') {
+        const proj = projectByKey(h.projectKey);
+        return proj && projectInActiveGroups(proj);
+      }
+      if (effectiveScope === 'project') return h.projectKey === validPickerKey;
+      return true;
+    });
+
+    const groupChipLabel = scoped ? `Groups: ${groupScopeLabel()}` : '';
+
+    return `
+      <div class="sf-modal-backdrop" data-backdrop="close-overlay">
+        <div class="sf-modal sf-search-modal" role="dialog" aria-label="Search conversation history">
+          <div class="sf-search-top">
+            ${icons.search}
+            <input type="text" placeholder="Search history (min 3 chars)…" aria-label="Search query"
+              value="${esc(state.historyQuery)}" data-input="history-query" />
+            <button type="button" class="sf-search-chip" aria-pressed="${state.historyExact}" data-action="toggle-history-exact">Exact</button>
+            <button type="button" class="sf-icon-btn" data-action="close-overlay" aria-label="Close search">${icons.close}</button>
+          </div>
+          <div class="sf-search-filters">
+            <div class="sf-search-row">
+              <div class="sf-seg-chips" role="group" aria-label="Search scope">
+                <button type="button" class="sf-search-chip" aria-pressed="${effectiveScope === 'current'}" data-action="set-history-scope" data-scope="current">Current chat</button>
+                ${scoped ? `<button type="button" class="sf-search-chip" aria-pressed="${effectiveScope === 'groups'}" data-action="set-history-scope" data-scope="groups" title="${esc(groupScopeTooltip())}">${icons.layers} ${esc(groupChipLabel)}</button>` : ''}
+                <button type="button" class="sf-search-chip" aria-pressed="${effectiveScope === 'all'}" data-action="set-history-scope" data-scope="all">All projects</button>
+                <button type="button" class="sf-search-chip" aria-pressed="${effectiveScope === 'project'}" data-action="set-history-scope" data-scope="project">Project</button>
+              </div>
+              ${effectiveScope === 'project' ? `
+                <select class="sf-select" style="flex:0 1 200px" aria-label="Project scope" data-select="history-project">
+                  ${pickerProjects.map((p) => `<option value="${esc(p.key)}" ${validPickerKey === p.key ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+                </select>
+              ` : ''}
+            </div>
+            <div class="sf-search-row">
+              ${['conversation:Messages', 'thinking:Thinking', 'tool:Tools', 'workflow:Workflow'].map((pair) => {
+                const [id, label] = pair.split(':');
+                return `<button type="button" class="sf-search-chip" aria-pressed="${state.historyCategories.has(id)}" data-action="toggle-history-cat" data-cat="${id}">${label}</button>`;
+              }).join('')}
+              <span class="sf-divider-v" aria-hidden="true"></span>
+              <button type="button" class="sf-search-chip" aria-pressed="${state.historyArchived}" data-action="toggle-history-archived">Archived</button>
+              <button type="button" class="sf-search-chip" aria-pressed="${state.historySubagents}" data-action="toggle-history-subagents">Subagents</button>
+            </div>
+          </div>
+          <div class="sf-search-results">
+            ${q.length < 3 ? `<div class="sf-empty-pad"><p>Type at least 3 characters to search conversation history.</p></div>` :
+              hits.length === 0 ? `
+                <div class="sf-empty-pad">
+                  <p>No matches in ${effectiveScope === 'groups' ? esc(groupScopeLabel()) : effectiveScope === 'project' ? esc(projectByKey(validPickerKey)?.name ?? 'selected project') : 'this scope'}.</p>
+                  ${effectiveScope === 'groups' ? `<button type="button" class="sf-btn" data-action="set-history-scope" data-scope="all">Search all projects</button>` : ''}
+                </div>
+              ` : hits.map((h) => {
+                const proj = projectByKey(h.projectKey);
+                return `
+                  <div class="sf-search-hit" data-action="close-overlay">
+                    <div class="sf-hit-head">
+                      <span class="sf-hit-badge">${esc(proj?.name ?? h.projectKey)}</span>
+                      <span class="sf-hit-badge">${esc(h.role)}</span>
+                      <strong style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(h.chatTitle)}</strong>
+                      <span style="font-size:11px;color:var(--sf-text-muted)">${h.when}</span>
+                    </div>
+                    <div class="sf-hit-snippet">${highlight(h.snippet, q)}</div>
+                  </div>
+                `;
+              }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Faithful to Screenshot 1: Project settings · <name>
+  function renderProjectSettingsModal() {
+    const p = projectByKey(state.psProjectKey) || state.projects[0];
+    const groupsChanged = JSON.stringify([...state.psDraftGroups].sort()) !== JSON.stringify([...p.groupIds].sort());
+    const dirty = (state.psDraftName.trim() || p.key) !== p.name || (state.version === 'proposed' && groupsChanged);
+    const dq = state.psDropdownQuery.trim().toLowerCase();
+    const choices = state.groups.filter((g) => !dq || g.name.toLowerCase().includes(dq));
+
+    return `
+      <div class="sf-modal-backdrop" data-backdrop="close-overlay">
+        <div class="sf-modal sf-modal-project" role="dialog" aria-label="Project settings">
+          <div class="sf-modal-head">
+            ${icons.projectAccent}
+            <strong>Project settings · ${esc(p.name)}</strong>
+            <button type="button" class="sf-icon-btn" data-action="close-overlay" aria-label="Close">${icons.close}</button>
+          </div>
+          <div class="sf-dialog-tabs" role="tablist">
+            ${['general:General', 'worktrees:Worktrees', 'setup:Setup script', 'memory:Memory', 'git:Git writing'].map((pair) => {
+              const [id, label] = pair.split(':');
+              return `<button type="button" class="sf-dialog-tab" role="tab" aria-selected="${state.psTab === id}" data-action="set-ps-tab" data-tab="${id}">${label}</button>`;
+            }).join('')}
+          </div>
+          <div class="sf-dialog-slot ${state.psTab === 'general' ? 'sf-slot-visible' : ''}">
+            ${state.psTab === 'general' ? `
+              <div class="sf-pg-grid">
+                <div class="sf-pg-label">Project folder</div>
+                <div class="sf-pg-val" style="padding-top:4px;color:var(--sf-text-muted)">${esc(p.path)}</div>
+
+                <label class="sf-pg-label" for="ps-name">Project name</label>
+                <div class="sf-pg-val">
+                  <div class="sf-input-wrap" style="height:30px">
+                    <input id="ps-name" type="text" value="${esc(state.psDraftName)}" data-input="ps-name" />
+                  </div>
+                  <span class="sf-pg-help">Leave blank to use the folder name. The folder won’t be renamed.</span>
+                </div>
+
+                ${state.version === 'proposed' ? `
+                  <div class="sf-pg-label">Project groups</div>
+                  <div class="sf-pg-val">
+                    <div class="sf-multiselect-wrap">
+                      <div class="sf-multiselect" data-action="toggle-ps-dropdown" data-open="${state.psDropdownOpen}" role="combobox" aria-expanded="${state.psDropdownOpen}">
+                        ${state.psDraftGroups.length === 0
+                          ? `<span class="sf-ms-placeholder">Select project groups…</span>`
+                          : state.psDraftGroups.map((gid) => {
+                              const g = groupById(gid);
+                              return g ? `<span class="sf-ms-tag"><span>${esc(g.name)}</span><button type="button" data-action="remove-ps-group" data-group-id="${esc(gid)}" aria-label="Remove ${esc(g.name)}">×</button></span>` : '';
+                            }).join('')}
+                      </div>
+                      ${state.psDropdownOpen ? `
+                        <div class="sf-popover sf-ms-dropdown" role="listbox" aria-multiselectable="true">
+                          <input class="sf-pop-search" type="search" placeholder="Filter groups…" aria-label="Filter groups"
+                            value="${esc(state.psDropdownQuery)}" data-input="ps-drop-query" />
+                          <div class="sf-pop-list" style="max-height:165px">
+                            ${choices.map((g) => {
+                              const checked = state.psDraftGroups.includes(g.id);
+                              return `
+                                <label class="sf-group-opt" data-selected="${checked}">
+                                  <input type="checkbox" ${checked ? 'checked' : ''} data-action="toggle-ps-group" data-group-id="${esc(g.id)}" />
+                                  <span class="sf-group-opt-label">${esc(g.name)}</span>
+                                </label>
+                              `;
+                            }).join('') || `<div style="padding:8px;text-align:center;color:var(--sf-text-muted)">No matching groups</div>`}
+                          </div>
+                          <div class="sf-pop-footer">
+                            <button type="button" class="sf-btn-link" data-action="open-settings-groups" style="display:inline-flex;align-items:center;gap:4px">${icons.settings} Manage groups in Settings…</button>
+                          </div>
+                        </div>
+                      ` : ''}
+                    </div>
+                    <span class="sf-pg-help">Optional. Include this project in one or more groups.</span>
+                  </div>
+                ` : ''}
+              </div>
+            ` : `<div class="sf-empty-pad"><p>${esc(state.psTab)} settings remain unchanged.</p></div>`}
+          </div>
+          <div class="sf-dialog-foot">
+            <button type="button" class="sf-btn" data-action="close-overlay">${dirty ? 'Cancel' : 'Close'}</button>
+            <button type="button" class="sf-btn sf-btn-primary" ${dirty ? '' : 'disabled'} data-action="save-ps">Save</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Faithful to Screenshot 2: Global Settings modal with Project groups tab
+  function renderGlobalSettingsModal() {
+    const tabs = state.version === 'proposed'
+      ? ['general:General', 'groups:Project groups', 'memory:Memory & Search', 'git:Git writing']
+      : ['general:General', 'memory:Memory & Search', 'git:Git writing'];
+    const activeTab = (state.version === 'current' && state.settingsTab === 'groups') ? 'general' : state.settingsTab;
+
+    return `
+      <div class="sf-modal-backdrop" data-backdrop="close-overlay">
+        <div class="sf-modal sf-modal-settings" role="dialog" aria-label="Settings">
+          <div class="sf-modal-head">
+            ${icons.settings}
+            <strong>Settings</strong>
+            <button type="button" class="sf-icon-btn" data-action="close-overlay" aria-label="Close">${icons.close}</button>
+          </div>
+          <div class="sf-dialog-tabs" role="tablist">
+            ${tabs.map((pair) => {
+              const [id, label] = pair.split(':');
+              return `<button type="button" class="sf-dialog-tab" role="tab" aria-selected="${activeTab === id}" data-action="set-settings-tab" data-tab="${id}">${label}</button>`;
+            }).join('')}
+          </div>
+          <div class="sf-dialog-slot">
+            ${activeTab === 'general' ? `
+              <div>
+                <strong style="font-size:13px">Sending while working</strong>
+                <div class="sf-radio-group">
+                  <label class="sf-radio-label"><input type="radio" name="sending" ${state.sendingMode === 'queue' ? 'checked' : ''} data-action="set-sending" data-val="queue" /> Queue</label>
+                  <label class="sf-radio-label"><input type="radio" name="sending" ${state.sendingMode === 'steer' ? 'checked' : ''} data-action="set-sending" data-val="steer" /> Steer</label>
+                </div>
+                <div class="sf-pg-help" style="margin-top:6px">Steer guides the current reply when supported. Otherwise, messages queue.</div>
+              </div>
+            ` : activeTab === 'groups' ? `
+              <div style="display:flex;flex-direction:column;gap:10px">
+                <div class="sf-pg-help">Create and manage project groups used to filter the sidebar, Workspace board, and History search. Assign projects to groups in Project settings.</div>
+                <form class="sf-row" data-form="add-group">
+                  <div class="sf-input-wrap" style="height:28px">
+                    <input type="text" placeholder="New group name" aria-label="New group name" value="${esc(state.sgNewName)}" data-input="sg-new-name" />
+                  </div>
+                  <button type="submit" class="sf-btn sf-btn-primary" style="height:28px" ${!state.sgNewName.trim() ? 'disabled' : ''}>Add group</button>
+                </form>
+                <div class="sf-cat-list">
+                  ${state.groups.map((g) => {
+                    const assigned = projectsInGroup(g.id);
+                    const countLabel = `${assigned.length} ${assigned.length === 1 ? 'project' : 'projects'}`;
+                    const tip = assigned.length ? assigned.map((p) => p.name).join(', ') : 'No projects assigned';
+                    const renaming = state.sgRenamingId === g.id;
+                    return `
+                      <div>
+                        <div class="sf-cat-row">
+                          <span style="color:var(--sf-text-muted);display:inline-flex">${icons.layers}</span>
+                          ${renaming ? `
+                            <div class="sf-input-wrap" style="height:24px"><input value="${esc(state.sgRenameDraft)}" data-input="sg-rename-draft" /></div>
+                            <button type="button" class="sf-btn sf-btn-primary" style="height:24px;padding:0 8px" data-action="save-sg-rename" data-group-id="${esc(g.id)}">Save</button>
+                            <button type="button" class="sf-btn" style="height:24px;padding:0 8px" data-action="cancel-sg-rename">Cancel</button>
+                          ` : `
+                            <span class="sf-cat-name">${esc(g.name)}</span>
+                            <span class="sf-count" title="${esc(tip)}">${countLabel}</span>
+                            <button type="button" class="sf-icon-btn" data-action="start-sg-rename" data-group-id="${esc(g.id)}" aria-label="Rename ${esc(g.name)}" title="Rename">${icons.edit}</button>
+                            <button type="button" class="sf-icon-btn sf-danger-hover" data-action="ask-sg-delete" data-group-id="${esc(g.id)}" aria-label="Delete ${esc(g.name)}" title="Delete">${icons.trash}</button>
+                          `}
+                        </div>
+                        ${state.sgDeleteConfirmId === g.id ? `
+                          <div class="sf-inline-confirm">
+                            <span>Delete <strong>${esc(g.name)}</strong>? ${assigned.length > 0 ? `It will be removed from ${countLabel}. Projects are not deleted.` : 'No projects use this group.'}</span>
+                            <div class="sf-row">
+                              <button type="button" class="sf-btn" data-action="cancel-sg-delete">Cancel</button>
+                              <button type="button" class="sf-btn sf-btn-danger" data-action="confirm-sg-delete" data-group-id="${esc(g.id)}">Delete group</button>
+                            </div>
+                          </div>
+                        ` : ''}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : `<div class="sf-empty-pad"><p>${esc(activeTab)} settings remain unchanged.</p></div>`}
+          </div>
+          <div class="sf-dialog-foot">
+            <button type="button" class="sf-btn" data-action="close-overlay">Close</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAddProjectModal() {
+    return `
+      <div class="sf-modal-backdrop" data-backdrop="close-submodal">
+        <div class="sf-modal sf-modal-sm" role="dialog" aria-label="Add project">
+          <div class="sf-modal-head">
+            ${icons.folderAdd}
+            <strong>Add project</strong>
+            <button type="button" class="sf-icon-btn" data-action="close-submodal" aria-label="Close">${icons.close}</button>
+          </div>
+          <div style="padding:14px 16px;display:flex;flex-direction:column;gap:12px">
+            <div class="sf-pg-val">
+              <span style="font-size:12px;color:var(--sf-text-muted)">Directory</span>
+              <div class="sf-input-wrap" style="height:28px"><input type="text" value="~/work/billing-worker" /></div>
+            </div>
+            ${state.version === 'proposed' ? `
+              <div class="sf-pg-val">
+                <span style="font-size:12px;color:var(--sf-text-muted)">Project groups (optional)</span>
+                <div class="sf-multiselect-wrap">
+                  <div class="sf-multiselect" data-action="toggle-add-dropdown" data-open="${state.addProjectDropdownOpen}">
+                    ${state.addProjectGroups.length === 0
+                      ? `<span class="sf-ms-placeholder">Select project groups…</span>`
+                      : state.addProjectGroups.map((gid) => {
+                          const g = groupById(gid);
+                          return g ? `<span class="sf-ms-tag"><span>${esc(g.name)}</span><button type="button" data-action="toggle-add-group" data-group-id="${esc(gid)}">×</button></span>` : '';
+                        }).join('')}
+                  </div>
+                  ${state.addProjectDropdownOpen ? `
+                    <div class="sf-popover sf-ms-dropdown">
+                      <div class="sf-pop-list" style="max-height:150px">
+                        ${state.groups.map((g) => `
+                          <label class="sf-group-opt" data-selected="${state.addProjectGroups.includes(g.id)}">
+                            <input type="checkbox" ${state.addProjectGroups.includes(g.id) ? 'checked' : ''} data-action="toggle-add-group" data-group-id="${esc(g.id)}" />
+                            <span class="sf-group-opt-label">${esc(g.name)}</span>
+                          </label>
+                        `).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+          <div class="sf-dialog-foot">
+            <button type="button" class="sf-btn" data-action="close-submodal">Cancel</button>
+            <button type="button" class="sf-btn sf-btn-primary" data-action="close-submodal">Add project</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ===== Render Loop =====
+  const frame = document.getElementById('sim-frame');
+  const root = document.getElementById('sim-root');
+  const callout = document.getElementById('rv-callout-text');
+
+  function render() {
+    const activeEl = document.activeElement;
+    const focusKey = activeEl?.dataset?.input || null;
+    const selStart = activeEl && 'selectionStart' in activeEl ? activeEl.selectionStart : null;
+
+    frame.dataset.theme = state.theme;
+    frame.dataset.viewport = state.viewport;
+
+    document.querySelectorAll('[data-rv-group]').forEach((group) => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === state[key]));
+      });
+    });
+
+    root.innerHTML = `
+      ${renderTopBar()}
+      <div class="sf-work">
+        <div class="sf-drawer-backdrop" data-open="${state.viewport === 'narrow' && state.sidebarOpen}" data-action="close-narrow-sidebar"></div>
+        ${renderSidebar()}
+        ${renderMainChat()}
+        ${renderInspector()}
+        ${state.view === 'board' ? renderBoardOverlay() : ''}
+      </div>
+      ${state.view === 'search' ? renderHistorySearchModal() : ''}
+      ${state.view === 'project-settings' ? renderProjectSettingsModal() : ''}
+      ${state.view === 'settings' ? renderGlobalSettingsModal() : ''}
+      ${state.addProjectOpen ? renderAddProjectModal() : ''}
+    `;
+
+    callout.innerHTML = getCallout();
+
+    if (focusKey) {
+      const next = root.querySelector(`[data-input="${focusKey}"]`);
+      if (next) {
+        next.focus({ preventScroll: true });
+        if (selStart != null && next.setSelectionRange) {
+          try { next.setSelectionRange(selStart, selStart); } catch {}
+        }
+      }
+    }
+  }
+
+  // ===== Reviewer Bar Events =====
+  document.querySelectorAll('[data-rv-group]').forEach((group) => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (e) => {
+      const btn = e.target.closest('.rv-btn');
+      if (!btn) return;
+      const val = btn.dataset.value;
+      if (key === 'scenario') {
+        applyScenario(val);
+      } else if (key === 'version') {
+        state.version = val;
+        state.groupPopoverOpen = false;
+        state.stagePopoverOpen = false;
+        state.projectMenuKey = null;
+      } else if (key === 'view') {
+        if (val === 'project-settings') openProjectSettings(state.psProjectKey);
+        else if (val === 'settings') {
+          state.view = 'settings';
+          state.settingsTab = state.version === 'proposed' ? 'groups' : 'general';
+        } else {
+          state.view = val;
+        }
+        state.groupPopoverOpen = false;
+        state.stagePopoverOpen = false;
+        state.projectMenuKey = null;
+      } else {
+        state[key] = val;
+      }
+      render();
+    });
+  });
+
+  // ===== Simulated UI Events =====
+  root.addEventListener('click', (e) => {
+    const backdrop = e.target.dataset?.backdrop;
+    if (backdrop === 'close-overlay') { state.view = 'workbench'; state.psDropdownOpen = false; render(); return; }
+    if (backdrop === 'close-submodal') { state.addProjectOpen = false; state.addProjectDropdownOpen = false; render(); return; }
+
+    const target = e.target.closest('[data-action]');
+    if (!target) {
+      if (!e.target.closest('.sf-popover') && !e.target.closest('.sf-group-switcher') && !e.target.closest('.sf-filter-btn-wrap') && !e.target.closest('.sf-group-actions') && !e.target.closest('.sf-multiselect-wrap')) {
+        if (state.groupPopoverOpen || state.stagePopoverOpen || state.projectMenuKey || state.psDropdownOpen || state.addProjectDropdownOpen) {
+          state.groupPopoverOpen = false;
+          state.stagePopoverOpen = false;
+          state.projectMenuKey = null;
+          state.psDropdownOpen = false;
+          state.addProjectDropdownOpen = false;
+          render();
+        }
+      }
+      return;
+    }
+
+    const action = target.dataset.action;
+    if (action === 'toggle-group-popover') {
+      state.groupPopoverOpen = !state.groupPopoverOpen;
+      state.stagePopoverOpen = false;
+      state.projectMenuKey = null;
+    } else if (action === 'clear-groups') {
+      state.selectedGroups = [];
+      state.groupPopoverOpen = false;
+    } else if (action === 'toggle-group') {
+      const gid = target.dataset.groupId;
+      state.selectedGroups = state.selectedGroups.includes(gid)
+        ? state.selectedGroups.filter((id) => id !== gid)
+        : [...state.selectedGroups, gid];
+    } else if (action === 'only-group') {
+      state.selectedGroups = [target.dataset.groupId];
+      state.groupPopoverOpen = false;
+    } else if (action === 'open-settings') {
+      state.groupPopoverOpen = false;
+      state.settingsTab = state.view === 'settings' ? state.settingsTab : 'general';
+      state.view = state.view === 'settings' ? 'workbench' : 'settings';
+    } else if (action === 'open-settings-groups') {
+      state.groupPopoverOpen = false;
+      state.psDropdownOpen = false;
+      state.settingsTab = 'groups';
+      state.view = 'settings';
+    } else if (action === 'toggle-board') {
+      state.view = state.view === 'board' ? 'workbench' : 'board';
+      state.groupPopoverOpen = false;
+      state.stagePopoverOpen = false;
+    } else if (action === 'open-search') {
+      state.view = state.view === 'search' ? 'workbench' : 'search';
+      state.groupPopoverOpen = false;
+    } else if (action === 'close-overlay') {
+      state.view = 'workbench';
+      state.psDropdownOpen = false;
+    } else if (action === 'toggle-theme') {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    } else if (action === 'toggle-sidebar') {
+      state.sidebarOpen = !state.sidebarOpen;
+    } else if (action === 'close-narrow-sidebar') {
+      state.sidebarOpen = false;
+    } else if (action === 'toggle-inspector') {
+      state.inspectorOpen = !state.inspectorOpen;
+    } else if (action === 'toggle-stage-popover') {
+      state.stagePopoverOpen = !state.stagePopoverOpen;
+      state.groupPopoverOpen = false;
+      state.projectMenuKey = null;
+    } else if (action === 'toggle-current-drawer') {
+      state.currentDrawerOpen = !state.currentDrawerOpen;
+    } else if (action === 'toggle-stage') {
+      const id = target.dataset.stageId;
+      state.selectedStages = state.selectedStages.includes(id)
+        ? state.selectedStages.filter((s) => s !== id)
+        : [...state.selectedStages, id];
+    } else if (action === 'remove-stage') {
+      state.selectedStages = state.selectedStages.filter((s) => s !== target.dataset.stageId);
+    } else if (action === 'toggle-stage-cat') {
+      const ids = STAGES.filter((s) => s.category === target.dataset.cat).map((s) => s.id);
+      const allIn = ids.every((id) => state.selectedStages.includes(id));
+      state.selectedStages = allIn
+        ? state.selectedStages.filter((id) => !ids.includes(id))
+        : [...new Set([...state.selectedStages, ...ids])];
+    } else if (action === 'clear-stages') {
+      state.selectedStages = [];
+    } else if (action === 'toggle-fold') {
+      state.foldParked = !state.foldParked;
+    } else if (action === 'toggle-legacy-ext') {
+      state.legacyHideExternal = !state.legacyHideExternal;
+    } else if (action === 'toggle-legacy-wf') {
+      state.legacyActiveWorkflow = !state.legacyActiveWorkflow;
+    } else if (action === 'clear-search') {
+      state.search = '';
+    } else if (action === 'clear-all-filters') {
+      state.search = '';
+      state.selectedStages = [];
+      state.legacyProject = '';
+      state.legacyCheckout = '';
+      state.legacyHideExternal = false;
+      state.legacyActiveWorkflow = false;
+    } else if (action === 'toggle-project-collapse') {
+      const k = target.dataset.projectKey;
+      if (state.search.trim() && state.searchMode === 'projects' && state.version === 'proposed') {
+        const pk = `proj:${k}`;
+        if (state.expandedParked.has(pk)) state.expandedParked.delete(pk);
+        else state.expandedParked.add(pk);
+      } else {
+        if (state.collapsedProjects.has(k)) state.collapsedProjects.delete(k);
+        else state.collapsedProjects.add(k);
+      }
+    } else if (action === 'toggle-parked') {
+      const k = target.dataset.projectKey;
+      if (state.expandedParked.has(k)) state.expandedParked.delete(k);
+      else state.expandedParked.add(k);
+    } else if (action === 'select-chat') {
+      state.selectedChatId = target.dataset.chatId;
+      if (state.viewport === 'narrow') state.sidebarOpen = false;
+    } else if (action === 'select-chat-from-board') {
+      state.selectedChatId = target.dataset.chatId;
+      state.view = 'workbench';
+    } else if (action === 'toggle-project-menu') {
+      const k = target.dataset.projectKey;
+      state.projectMenuKey = state.projectMenuKey === k ? null : k;
+      state.stagePopoverOpen = false;
+      state.groupPopoverOpen = false;
+    } else if (action === 'close-menus') {
+      state.projectMenuKey = null;
+    } else if (action === 'open-project-settings') {
+      openProjectSettings(target.dataset.projectKey);
+    } else if (action === 'search-project-history') {
+      state.projectMenuKey = null;
+      state.historyScope = 'project';
+      state.historyProjectKey = target.dataset.projectKey;
+      state.view = 'search';
+    } else if (action === 'open-add-project') {
+      state.addProjectGroups = state.selectedGroups.filter((id) => id !== UNGROUPED);
+      state.addProjectDropdownOpen = false;
+      state.addProjectOpen = true;
+    } else if (action === 'close-submodal') {
+      state.addProjectOpen = false;
+      state.addProjectDropdownOpen = false;
+    } else if (action === 'toggle-add-dropdown') {
+      state.addProjectDropdownOpen = !state.addProjectDropdownOpen;
+    } else if (action === 'toggle-add-group') {
+      e.stopPropagation();
+      const gid = target.dataset.groupId;
+      state.addProjectGroups = state.addProjectGroups.includes(gid)
+        ? state.addProjectGroups.filter((id) => id !== gid)
+        : [...state.addProjectGroups, gid];
+    } else if (action === 'set-ps-tab') {
+      state.psTab = target.dataset.tab;
+      state.psDropdownOpen = false;
+    } else if (action === 'toggle-ps-dropdown') {
+      state.psDropdownOpen = !state.psDropdownOpen;
+    } else if (action === 'remove-ps-group') {
+      e.stopPropagation();
+      const gid = target.dataset.groupId;
+      state.psDraftGroups = state.psDraftGroups.filter((id) => id !== gid);
+    } else if (action === 'toggle-ps-group') {
+      const gid = target.dataset.groupId;
+      state.psDraftGroups = state.psDraftGroups.includes(gid)
+        ? state.psDraftGroups.filter((id) => id !== gid)
+        : [...state.psDraftGroups, gid];
+    } else if (action === 'save-ps') {
+      const p = projectByKey(state.psProjectKey);
+      if (p) {
+        p.name = state.psDraftName.trim() || p.key;
+        p.groupIds = [...state.psDraftGroups];
+      }
+      state.psDropdownOpen = false;
+      state.view = 'workbench';
+    } else if (action === 'set-settings-tab') {
+      state.settingsTab = target.dataset.tab;
+      state.sgDeleteConfirmId = null;
+      state.sgRenamingId = null;
+    } else if (action === 'set-sending') {
+      state.sendingMode = target.dataset.val;
+    } else if (action === 'start-sg-rename') {
+      const g = groupById(target.dataset.groupId);
+      if (g) { state.sgRenamingId = g.id; state.sgRenameDraft = g.name; state.sgDeleteConfirmId = null; }
+    } else if (action === 'cancel-sg-rename') {
+      state.sgRenamingId = null;
+    } else if (action === 'save-sg-rename') {
+      const g = groupById(target.dataset.groupId);
+      if (g && state.sgRenameDraft.trim()) g.name = state.sgRenameDraft.trim();
+      state.sgRenamingId = null;
+    } else if (action === 'ask-sg-delete') {
+      state.sgDeleteConfirmId = target.dataset.groupId;
+      state.sgRenamingId = null;
+    } else if (action === 'cancel-sg-delete') {
+      state.sgDeleteConfirmId = null;
+    } else if (action === 'confirm-sg-delete') {
+      const id = target.dataset.groupId;
+      state.groups = state.groups.filter((g) => g.id !== id);
+      state.selectedGroups = state.selectedGroups.filter((gid) => gid !== id);
+      state.projects.forEach((p) => { p.groupIds = p.groupIds.filter((gid) => gid !== id); });
+      state.psDraftGroups = state.psDraftGroups.filter((gid) => gid !== id);
+      state.sgDeleteConfirmId = null;
+    } else if (action === 'open-archive') {
+      state.archiveMode = true;
+    } else if (action === 'close-archive') {
+      state.archiveMode = false;
+    } else if (action === 'toggle-board-unstaged') {
+      state.boardUnstaged = !state.boardUnstaged;
+    } else if (action === 'focus-board-project') {
+      state.boardFocusProject = target.dataset.projectKey;
+    } else if (action === 'set-history-scope') {
+      state.historyScope = target.dataset.scope;
+    } else if (action === 'toggle-history-exact') {
+      state.historyExact = !state.historyExact;
+    } else if (action === 'toggle-history-archived') {
+      state.historyArchived = !state.historyArchived;
+    } else if (action === 'toggle-history-subagents') {
+      state.historySubagents = !state.historySubagents;
+    } else if (action === 'toggle-history-cat') {
+      const c = target.dataset.cat;
+      if (state.historyCategories.has(c) && state.historyCategories.size > 1) state.historyCategories.delete(c);
+      else state.historyCategories.add(c);
+    }
+    render();
+  });
+
+  root.addEventListener('input', (e) => {
+    const kind = e.target.dataset?.input;
+    if (!kind) return;
+    const v = e.target.value;
+    if (kind === 'sidebar-search') state.search = v;
+    else if (kind === 'group-pop-query') state.groupPopoverQuery = v;
+    else if (kind === 'stage-pop-query') state.stagePopoverQuery = v;
+    else if (kind === 'board-search') state.boardSearch = v;
+    else if (kind === 'history-query') state.historyQuery = v;
+    else if (kind === 'ps-name') state.psDraftName = v;
+    else if (kind === 'ps-drop-query') state.psDropdownQuery = v;
+    else if (kind === 'sg-new-name') state.sgNewName = v;
+    else if (kind === 'sg-rename-draft') state.sgRenameDraft = v;
+    render();
+  });
+
+  root.addEventListener('change', (e) => {
+    const sel = e.target.dataset?.select;
+    if (!sel) return;
+    const v = e.target.value;
+    if (sel === 'search-mode') state.searchMode = v;
+    else if (sel === 'sidebar-sort') state.sort = v;
+    else if (sel === 'legacy-project') state.legacyProject = v;
+    else if (sel === 'legacy-checkout') state.legacyCheckout = v;
+    else if (sel === 'board-focus') state.boardFocusProject = v;
+    else if (sel === 'history-project') state.historyProjectKey = v;
+    render();
+  });
+
+  root.addEventListener('submit', (e) => {
+    if (e.target.dataset?.form === 'add-group') {
+      e.preventDefault();
+      const name = state.sgNewName.trim();
+      if (!name) return;
+      state.groups.push({ id: 'g-' + Date.now(), name });
+      state.sgNewName = '';
+      render();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (state.addProjectOpen) { state.addProjectOpen = false; state.addProjectDropdownOpen = false; render(); }
+      else if (state.psDropdownOpen) { state.psDropdownOpen = false; render(); }
+      else if (state.groupPopoverOpen || state.stagePopoverOpen || state.projectMenuKey) {
+        state.groupPopoverOpen = false;
+        state.stagePopoverOpen = false;
+        state.projectMenuKey = null;
+        render();
+      } else if (state.view !== 'workbench') {
+        state.view = 'workbench';
+        render();
+      }
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

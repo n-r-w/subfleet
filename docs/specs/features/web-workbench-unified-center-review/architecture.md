@@ -23,7 +23,7 @@ Subfleet Web Workbench runs as a browser SPA served directly by the local Subfle
 
 - **Integration baseline:** Local `master` revision `c78833cd` (built directly on `0753796c` Project Workspace `RM55` plus worktree status top-level verification), which already parameterizes Files, Changes, Diff, GitOps, and Terminal APIs and frontend hooks by `WorkspaceTarget` (`task` or `project`), and already renders inline `BrowserFilePreview` and `DiffView` beneath `ProjectWorkspace`'s project header while leaving Chat View/External Sessions and Hosted Review (`GitReviewDrawer`) in `FileViewerDrawer`.
 - **Neighboring active specifications synchronized with this architecture:**
-  - *Live Workspace Monitoring* (`/tmp/subfleet-scratch/live-workspace-monitoring/{prd,architecture,solution}.md`): coordinates on the shared additive `Subfleet-Patch-Version` header contract across `GetDiff`, `GetProjectDiff`, `GetDiffContents`, and `GetProjectDiffContents`, separates last-good presentation from refresh attempts, and consumes true surface exposure from the single page coordinator.
+  - *Live Workspace Monitoring* ([`docs/specs/features/web-workbench-live-workspace-monitoring/solution.md`](../web-workbench-live-workspace-monitoring/solution.md), `RM60`): coordinates on the shared additive `Subfleet-Patch-Version` header contract across `GetDiff`, `GetProjectDiff`, `GetDiffContents`, and `GetProjectDiffContents`, separates last-good presentation from refresh attempts, and consumes true surface exposure from the single page coordinator.
   - *Open in External Editor* ([`docs/specs/features/web-workbench-open-in-editor/solution.md`](../web-workbench-open-in-editor/solution.md)): adds a compact split editor launcher to `FileViewerHeader` and `DiffView` tools groups and prepends an editor submenu inside `ReferenceActions` context menus.
   - *Show in Files* ([`docs/specs/features/web-workbench-show-in-files/proposal.md`](../web-workbench-show-in-files/proposal.md)): adds a target-aware close-and-reveal action before `‹` / `›` in center-stage `DiffView` (distinct from ordinary `tab('files')`, omitted in standalone diff tabs).
   - *Changes Tree Interactive Summary* ([`docs/specs/issues/web-changes-tree-interactive-summary/problem.md`](../../issues/web-changes-tree-interactive-summary/problem.md)): fixes interactive action nesting in `ChangesTree` by keeping actions as siblings of `<summary>`.
@@ -272,7 +272,7 @@ No new top-level modules or Go packages are introduced; changes extend existing 
 
 - **Backward compatibility:** Existing `GetDiff` and `GetProjectDiff` JSON bodies remain untouched (`Subfleet-Patch-Version` is an additive response header); `/diff/contents` endpoints are additive; existing task, session, project, and `/files/:token` URLs remain valid.
 - **Synchronization with concurrent specs:**
-  - *Live Workspace Monitoring:* Uses the exact agreed `Subfleet-Patch-Version` header contract, shared last-good presentation and exposure semantics, and compatible `/diff/contents` validation regardless of which feature ships first.
+  - *Live Workspace Monitoring (`RM60`):* Uses the exact agreed `Subfleet-Patch-Version` header contract, shared last-good presentation and exposure semantics, and compatible `/diff/contents` validation regardless of which feature ships first; recommended implementation sequence is `RM58` -> `RM59` -> `RM60`.
   - *Project Workspace (`0753796c`):* Preserves `ProjectWorkspace`'s header and checkout switcher, preserves overview scroll, moves `HostedReviewView` out of the retired drawer, and unifies Back/Close depth and focus mode.
   - *Open in Editor:* Moving the diff branch pill to the metadata bar secures header headroom for `OpenInEditorButton`, while isolating copy-only reference builders prevents editor items from entering `PathCopyMenu`.
   - *Show in Files & `ISS.56`:* `DiffView` supports a distinct target-aware host action callback (omitted in standalone tabs), and `ChangesTree` keeps interactive row controls outside `<summary>`.
@@ -347,5 +347,6 @@ None. All Go interfaces extend existing consumer-owned contracts (`internal/cont
 - [`docs/guidelines/ui-controls-and-navigation.md`](../../../guidelines/ui-controls-and-navigation.md)
 - [`docs/specs/features/web-workbench-project-workspace/solution.md`](../web-workbench-project-workspace/solution.md)
 - [`docs/specs/features/web-workbench-open-in-editor/solution.md`](../web-workbench-open-in-editor/solution.md)
+- [`docs/specs/features/web-workbench-live-workspace-monitoring/solution.md`](../web-workbench-live-workspace-monitoring/solution.md)
 - [`docs/specs/features/web-workbench-show-in-files/proposal.md`](../web-workbench-show-in-files/proposal.md)
 - [`docs/specs/issues/web-changes-tree-interactive-summary/problem.md`](../../issues/web-changes-tree-interactive-summary/problem.md)

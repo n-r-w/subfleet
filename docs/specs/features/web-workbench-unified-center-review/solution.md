@@ -405,7 +405,7 @@ tests/
 
 - Ship daemon and embedded Web UI assets together in one release (`task build-web` + `task build`).
 - No database migrations, no config changes, and no breaking changes to existing `WebDiff` JSON response bodies or existing SPA routes (`/tasks/:id`, `/projects/:key`, `/sessions/:id`, `/files/:token`).
-- **Coordination with *Live Workspace Monitoring*:** Both specs share the exact `Subfleet-Patch-Version` response/request header and `/diff/contents` contract; whichever feature lands first adds `WebDiffResponse` (`Subfleet-Patch-Version`) in `api/operator/main.tsp` and regenerates once via `task generate`, and the second reuses it without schema conflicts.
+- **Recommended sequence and coordination:** Implement in order `RM58` (Unified Center Review) -> `RM59` ([Open in External Editor](../web-workbench-open-in-editor/solution.md)) -> `RM60` ([Live Workspace Monitoring](../web-workbench-live-workspace-monitoring/solution.md)). Both `RM58` and `RM60` share the exact `Subfleet-Patch-Version` response/request header and `/diff/contents` contract; landing `RM58` first adds `WebDiffResponse` (`Subfleet-Patch-Version`) in `api/operator/main.tsp` and regenerates once via `task generate`, so `RM59` attaches to the final headers/menus and standalone `DiffViewerPage`, and `RM60` reuses `RM58`'s version contract and exposure signals without throwaway drawer wiring.
 - Rollback requires only reverting the release binary/assets; browser `localStorage` keys (`subfleet:diff-style`, `subfleet:diff-wrap`) are safely ignored by older builds.
 
 ## Security Considerations
@@ -447,6 +447,7 @@ None.
 - [architecture.md](architecture.md) - Approved system architecture and decisions (`DEC.01`–`DEC.08`).
 - [`docs/guidelines/ui-controls-and-navigation.md`](../../../guidelines/ui-controls-and-navigation.md) - Web Workbench control, header, navigation, and panel conventions.
 - [`docs/specs/features/web-workbench-project-workspace/solution.md`](../web-workbench-project-workspace/solution.md) - Committed Project Workspace baseline (`0753796c`).
-- [`docs/specs/features/web-workbench-open-in-editor/solution.md`](../web-workbench-open-in-editor/solution.md) - Neighboring header and context-menu integration plan.
+- [`docs/specs/features/web-workbench-open-in-editor/solution.md`](../web-workbench-open-in-editor/solution.md) - Neighboring header and context-menu integration plan (`RM59`).
+- [`docs/specs/features/web-workbench-live-workspace-monitoring/solution.md`](../web-workbench-live-workspace-monitoring/solution.md) - Neighboring live workspace monitoring plan (`RM60`) sharing `Subfleet-Patch-Version` and exposure contracts.
 - [`docs/specs/features/web-workbench-show-in-files/proposal.md`](../web-workbench-show-in-files/proposal.md) - Neighboring target-aware close-and-reveal plan.
 - [`docs/specs/issues/web-changes-tree-interactive-summary/problem.md`](../../issues/web-changes-tree-interactive-summary/problem.md) - `ChangesTree` disclosure/button sibling structure constraint.
