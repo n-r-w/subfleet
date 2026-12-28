@@ -1,13 +1,35 @@
 import { act, renderHook } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { MemoryRouter } from 'react-router';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { usePanels } from './usePanels';
 
 /** Hosts the panel state at a real router location. */
 function Router({ children }: PropsWithChildren) {
   return <MemoryRouter>{children}</MemoryRouter>;
 }
+
+// Desktop exposure includes both dock preference buckets, not the floating overlay.
+it.each([
+  [919, false],
+  [920, true],
+  [1119, true],
+  [1120, true],
+])('reports desktop capability independently of saved visibility at %i px', (width, desktop) => {
+  // Arrange a viewport on one side of the responsive boundaries.
+  vi.stubGlobal('innerWidth', width);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const { result } = renderHook(usePanels, { wrapper: Router });
+
+  // Act by closing the Inspector.
+  act(() => result.current.activity.close());
+
+  // Assert that closing a dock does not change the layout capability.
+  expect(result.current.desktop).toBe(desktop);
+  expect(result.current.activity.visible).toBe(false);
+});
 
 // Explicit opening is idempotent and a subsequent manual closure persists.
 it('opens the Inspector explicitly without undoing a later manual closure', () => {

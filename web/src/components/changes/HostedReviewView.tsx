@@ -35,7 +35,7 @@ export default function HostedReviewView({
   >;
   /** Merges edits and asynchronous results into the latest shell-owned draft. */
   updateDraft: (key: string, update: (previous?: ReviewDraft) => ReviewDraft) => void;
-  /** Dismisses the hosted drawer. */ close: () => void;
+  /** Dismisses the hosted review. */ close: () => void;
 }) {
   const sourceId = useId();
   const targetId = useId();

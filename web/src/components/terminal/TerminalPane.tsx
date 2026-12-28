@@ -1,6 +1,6 @@
 import '@xterm/xterm/css/xterm.css';
 import './TerminalPane.css';
-import { PlusOutlined } from '@ant-design/icons';
+import { CompressOutlined, ExpandOutlined, PlusOutlined } from '@ant-design/icons';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from 'antd';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -27,6 +27,14 @@ interface TerminalPaneProps {
   themeMode: ThemeMode;
   /** Canonical scopes explicitly emptied during this Workbench visit. */
   emptiedScopes: Set<string>;
+  /** Whether the terminal occupies the full workspace. */
+  focusExpanded?: boolean;
+  /** Whether the host offers full-width terminal layout. */
+  canToggleFocus?: boolean;
+  /** Changes the terminal width without remounting its viewport. */
+  onToggleFocus?: () => void;
+  /** Reports that the selected scope settled with no terminal sessions. */
+  onSessionsEmpty?: () => void;
 }
 
 /** Labels shared by terminal states and controls. */
@@ -37,6 +45,8 @@ const labels = {
   empty: 'No terminal sessions open in this worktree.',
   unavailable: 'Terminal unavailable',
   retry: 'Retry',
+  expand: 'Expand to full width',
+  restore: 'Restore width',
 };
 
 /** Refresh cadence for open shells that have no active attachment in this pane. */
@@ -77,7 +87,16 @@ export default function TerminalPane(props: TerminalPaneProps) {
 }
 
 /** Lists and mutates daemon sessions, treating targets with the same cwd as one scope. */
-function ScopedTerminalPane({ target, themeMode, homePath, emptiedScopes }: TerminalPaneProps) {
+function ScopedTerminalPane({
+  target,
+  themeMode,
+  homePath,
+  emptiedScopes,
+  focusExpanded,
+  canToggleFocus,
+  onToggleFocus,
+  onSessionsEmpty,
+}: TerminalPaneProps) {
   const client = useQueryClient();
   const [selected, select] = useState<string>();
   const query = useQuery({
@@ -150,6 +169,13 @@ function ScopedTerminalPane({ target, themeMode, homePath, emptiedScopes }: Term
     if (autoStart) startFirst();
   }, [autoStart]);
 
+  const reportEmpty = useEffectEvent(() => onSessionsEmpty?.());
+  const settledEmpty =
+    query.isSuccess && !query.isFetching && !busy && !sessions.length && !autoStart;
+  useEffect(() => {
+    if (settledEmpty) reportEmpty();
+  }, [settledEmpty]);
+
   async function markExited(id: string, exitCode: number) {
     await client.cancelQueries(terminalLists);
     client.setQueriesData<WebTerminalListResponse>(terminalLists, (cached) => {
@@ -169,7 +195,7 @@ function ScopedTerminalPane({ target, themeMode, homePath, emptiedScopes }: Term
   );
   return (
     <div className="sf-terminal-pane">
-      {sessions.length > 0 && (
+      {(sessions.length > 0 || focusExpanded) && (
         <div className="sf-terminal-header">
           <fieldset className="sf-terminal-tabs" aria-label={labels.sessions}>
             {sessions.map((tab) => (
@@ -189,6 +215,13 @@ function ScopedTerminalPane({ target, themeMode, homePath, emptiedScopes }: Term
             disabled={!canLaunch || busy}
             onClick={openTab}
           />
+          {canToggleFocus && (
+            <IconButton
+              label={focusExpanded ? labels.restore : labels.expand}
+              icon={focusExpanded ? <CompressOutlined /> : <ExpandOutlined />}
+              onClick={onToggleFocus}
+            />
+          )}
         </div>
       )}
       {scope && (

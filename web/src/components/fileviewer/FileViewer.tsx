@@ -62,8 +62,16 @@ type ViewerProps = ViewerSource & {
   registeredBase?: string;
   /** Reports the loaded absolute path for Files row highlighting. */
   onLoadedPath?: (path?: string) => void;
+  /** Dismisses a nested inspection stack. */
   onClose?: () => void;
+  /** Returns to the preceding file or parent view. */
   onBack?: () => void;
+  /** Whether the center stage occupies the full workspace. */
+  focusExpanded?: boolean;
+  /** Whether the host offers full-width inspection. */
+  canToggleFocus?: boolean;
+  /** Changes the center-stage width. */
+  onToggleFocus?: () => void;
   onNavigateFile: (target: FileTarget) => void;
   recoverGrant?: (signal: AbortSignal) => Promise<string | undefined>;
 };
@@ -104,6 +112,9 @@ export function FileViewer({
   onLoadedPath,
   onClose,
   onBack,
+  focusExpanded,
+  canToggleFocus,
+  onToggleFocus,
   onNavigateFile,
   recoverGrant,
 }: ViewerProps) {
@@ -325,6 +336,9 @@ export function FileViewer({
         onClearSelection={activeStart ? clearSelection : undefined}
         onClose={onClose}
         onBack={onBack}
+        focusExpanded={focusExpanded}
+        canToggleFocus={canToggleFocus}
+        onToggleFocus={onToggleFocus}
       />
       <div
         ref={body}

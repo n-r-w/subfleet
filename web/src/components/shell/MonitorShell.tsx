@@ -13,7 +13,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router';
+import { useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
 import { ApiError, postReload } from '../../api/client';
 import {
   type Chat,
@@ -54,7 +54,7 @@ import { LifecycleModal } from '../chats/TaskLifecycleMenu';
 import { useChatList } from '../chats/useChatList';
 import { type SidebarView, useTaskLifecycle } from '../chats/useTaskLifecycle';
 import { FilesPane } from '../files/FilesPane';
-import { FileViewerDrawer } from '../fileviewer/FileViewerDrawer';
+import { CenterInspectionStage, centerSurface } from '../fileviewer/CenterInspectionStage';
 import { type OpenProjectDialog, ProjectDialogs } from '../projects/ProjectDialogs';
 import { SessionHeader } from '../sessions/SessionHeader';
 import { useStop } from '../task/Stop';
@@ -152,6 +152,14 @@ function BranchHeader({
   );
 }
 
+/** The workspace may temporarily show only the center stage or the terminal. */
+type FocusMode = 'none' | 'center' | 'terminal';
+
+/** Popups consume Escape before workspace navigation. */
+const escapePopups =
+  '[role="dialog"], [role="menu"], [role="listbox"], .ant-popover:not(.ant-popover-hidden), .ant-dropdown:not(.ant-dropdown-hidden)';
+
+/** Shell theme controls supplied by the app. */
 export interface MonitorShellProps {
   themeMode: ThemeMode;
   onToggleTheme: () => void;
@@ -162,9 +170,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const locationKey = location.key;
+  const navigationType = useNavigationType();
   const [leavingDeleted, setLeavingDeleted] = useState<string>();
   const [projectDialog, setProjectDialog] = useState<OpenProjectDialog>();
   const panels = usePanels();
+  const [focusMode, setFocusMode] = useState<FocusMode>('none');
+  const terminalExpanded = panels.desktop && focusMode === 'terminal';
   const [emptiedTerminalScopes] = useState(() => new Set<string>());
   const [boardOpen, setBoardOpen] = useState(false);
   const boardButtonRef = useRef<HTMLButtonElement>(null);
@@ -385,17 +396,37 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const failures = [...unseen.values()].filter((label) => label === 'Failed').length;
   const projectRoute = projectKey ? { projectKey, isGit: !!project?.is_git } : undefined;
   const route = useReview(id, sessionId, projectRoute);
-  const clearBrowserPreview = useEffectEvent(() => {
-    if (fileBrowser.previewStack.length) fileBrowser.close();
-  });
-  // History can enter a project diff without going through the Changes row handler.
-  useLayoutEffect(() => {
-    if (projectKey && route.path) clearBrowserPreview();
-  }, [projectKey, route.path]);
   const viewingSession = !!sessionId;
-  const drawerOpen =
-    !projectKey && (route.files.length > 0 || fileBrowser.previewStack.length > 0 || !!route.path);
-  const streamCovered = boardOpen || !!overlay || drawerOpen;
+  const [hostedReview, setHostedReview] = useState<ReviewContext>();
+  const checkoutTarget: WorkspaceTarget | undefined = project?.is_git
+    ? projectTarget
+    : id
+      ? { kind: 'task', taskId: id, sessionId: route.worktree }
+      : undefined;
+  const scopeKey = checkoutTarget ? workspaceTargetKey(checkoutTarget) : '';
+  const hosted =
+    hostedReview && workspaceTargetKey(hostedReview.target) === scopeKey ? hostedReview : undefined;
+  const inspectionKind = centerSurface(
+    route,
+    !!hosted,
+    !!fileBrowser.previewStack.length,
+    !!checkoutTarget,
+  );
+  const centerStageActive = inspectionKind !== undefined;
+  const centerExposed = !boardOpen && !overlay && focusMode !== 'terminal';
+  const timelineVisible = centerExposed && !centerStageActive;
+  const canFocusCenter =
+    panels.desktop && (focusMode === 'center' || chats.visible || activity.visible);
+  const clearTransient = useEffectEvent(() => {
+    setHostedReview(undefined);
+    fileBrowser.close();
+    if (centerStageActive && (route.path || route.files.length) && !panels.desktop) dismiss(true);
+  });
+  const previousLocation = useRef(locationKey);
+  useLayoutEffect(() => {
+    if (previousLocation.current !== locationKey && navigationType === 'POP') clearTransient();
+    previousLocation.current = locationKey;
+  }, [locationKey, navigationType]);
   const managedTask = snapshot?.task.kind === 'managed';
   const managedView =
     !!managedTask &&
@@ -403,7 +434,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const memory = useWorkbenchMemory({
     managed: managedView,
     ready: managedView && (sessionId ? !!sessionDetail : mounted),
-    covered: streamCovered || !!projectDialog,
+    covered: !timelineVisible || !!projectDialog,
     contains: (jump) =>
       sessionId
         ? !!sessionDetail?.history.some(
@@ -449,20 +480,29 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const previewPath =
     route.files.length > 0 || fileBrowser.previewStack.length > 0 ? loadedPreviewPath : undefined;
   const [fileScopes, setFileScopes] = useState<Record<string, TreeScope>>({});
-  const checkoutTarget: WorkspaceTarget | undefined = project?.is_git
-    ? projectTarget
-    : id
-      ? { kind: 'task', taskId: id, sessionId: route.worktree }
-      : undefined;
   const terminalTarget: WorkspaceTarget | undefined =
     projectTarget ?? (snapshot ? { kind: 'task', taskId: snapshot.task.id, sessionId } : undefined);
+  const terminalKey = terminalTarget && workspaceTargetKey(terminalTarget);
+  const previousTerminal = useRef(terminalKey);
+  useLayoutEffect(() => {
+    const targetChanged = previousTerminal.current !== terminalKey;
+    previousTerminal.current = terminalKey;
+    if (
+      focusMode === 'terminal' &&
+      (!panels.desktop || route.panel !== 'terminal' || targetChanged)
+    )
+      setFocusMode('none');
+    if (
+      focusMode === 'center' &&
+      (!panels.desktop || !inspectionKind || inspectionKind === 'hosted')
+    )
+      setFocusMode('none');
+  }, [focusMode, panels.desktop, route.panel, terminalKey, inspectionKind]);
   const linkedRoot = projectKey ? !!worktreeId : snapshot?.task.worktree?.is_linked;
-  const scopeKey = checkoutTarget ? workspaceTargetKey(checkoutTarget) : '';
   const scope = fileScopes[scopeKey] ?? {};
   const [checkoutWork, setCheckoutWork] = useState(() => new Map<string, CheckoutWork>());
   const [reviewDrafts, setReviewDrafts] = useState(() => new Map<string, ReviewDraft>());
-  const [hostedReview, setHostedReview] = useState<ReviewContext>();
-  useEffect(() => {
+  useLayoutEffect(() => {
     setHostedReview((open) =>
       open && workspaceTargetKey(open.target) === scopeKey ? open : undefined,
     );
@@ -478,7 +518,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   // Only deliberate sidebar navigation opens a closed desktop Inspector.
   function selectProject(next: TaskCard['project']) {
     if (next.key !== projectKey) {
-      fileBrowser.close();
+      clearLocalInspection();
       void navigate(
         projectDestination({ projectKey: next.key, isGit: next.is_git }, location.search),
       );
@@ -515,20 +555,54 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       }
     : undefined;
 
+  const inspection = (
+    <CenterInspectionStage
+      review={route}
+      taskId={id}
+      sessionId={sessionId}
+      registeredBase={registeredBase}
+      onLoadedPath={reportPreviewPath}
+      browser={browserPreview}
+      diff={diff}
+      exposed={centerExposed}
+      focusExpanded={focusMode === 'center'}
+      canToggleFocus={canFocusCenter}
+      onToggleFocus={() => setFocusMode(focusMode === 'center' ? 'none' : 'center')}
+      hosted={
+        hosted && {
+          context: hosted,
+          drafts: reviewDrafts,
+          updateDraft: (key, update) =>
+            setReviewDrafts((previous) => new Map(previous).set(key, update(previous.get(key)))),
+          close: () => setHostedReview(undefined),
+        }
+      }
+    />
+  );
+
+  function clearLocalInspection() {
+    setHostedReview(undefined);
+    fileBrowser.close();
+  }
+
   function openBrowserFile(scope: 'project' | 'host', path: string, name: string) {
-    if (route.files.length) route.closeFiles();
-    else if (route.path) route.closeDiff();
-    if (!activity.fixed) dismiss(!!projectKey);
-    fileBrowser.open(scope, path, name);
+    // The browser projects only the stack belonging to the current workspace target.
+    const entry = fileBrowser.previewStack[0];
+    const toggling = entry?.kind === 'browser' && entry.path === path && entry.scope === scope;
+    clearLocalInspection();
+    route.clearInspection();
+    if (!panels.desktop) dismiss(true);
+    if (!toggling) fileBrowser.open(scope, path, name);
   }
 
   function openTranscriptFile(request: Parameters<typeof route.openFile>[0]) {
-    fileBrowser.close();
+    clearLocalInspection();
+    if (!panels.desktop) dismiss(true);
     route.openFile(request);
   }
 
   const handleSelectSession = (target: string) => {
-    fileBrowser.close();
+    clearLocalInspection();
     dismiss();
     route.select(target);
   };
@@ -552,6 +626,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   // Navigation uncovers the destination without restoring the previous review's focus.
   function uncoverSelection() {
     returnFocus.current = null;
+    clearLocalInspection();
+    setFocusMode('none');
     dismiss();
     startTransition(() => setBoardOpen(false));
   }
@@ -566,17 +642,24 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
-        (event.target instanceof Element && event.target.closest('.sf-terminal-viewport')) ||
-        drawerOpen ||
-        Array.from(document.querySelectorAll('[role="dialog"], [role="menu"]')).some(
+        (event.target instanceof HTMLElement &&
+          (event.target.isContentEditable ||
+            event.target.closest('input, textarea, .sf-terminal-viewport'))) ||
+        Array.from(document.querySelectorAll(escapePopups)).some(
           (dialog) =>
-            !dialog.closest('[inert]') &&
-            (dialog.checkVisibility?.({ visibilityProperty: true }) ?? !dialog.closest('[hidden]')),
+            !dialog.closest('[inert], [hidden], .ant-popover-hidden, .ant-dropdown-hidden') &&
+            (dialog.checkVisibility?.({ visibilityProperty: true }) ?? true),
         )
       )
         return;
       if (boardOpen) closeBoard();
       else if (overlay) closeOverlay();
+      else if (focusMode === 'terminal') return;
+      else if (focusMode === 'center') setFocusMode('none');
+      else if (inspectionKind === 'hosted') setHostedReview(undefined);
+      else if (inspectionKind === 'link') route.back();
+      else if (inspectionKind === 'browser') fileBrowser.back();
+      else if (inspectionKind === 'diff') route.closeDiff();
       else if (viewingSession) route.close();
     }
     window.addEventListener('keydown', handleEscape);
@@ -650,7 +733,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         <TranscriptView
           key={sessionId}
           positions={positions}
-          covered={streamCovered}
+          covered={!timelineVisible}
           onOpenFile={openTranscriptFile}
           onSelect={handleSelectSession}
           history={sessionDetail.history}
@@ -723,6 +806,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           failures,
           active: activeSubagents,
           projectGit: projectRoute?.isGit,
+          restoreWidth: focusMode !== 'none' ? () => setFocusMode('none') : undefined,
         }}
         sending={work.sending}
         boardOpen={boardOpen}
@@ -769,30 +853,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           </Suspense>
         </ChunkErrorBoundary>
       )}
-      <FileViewerDrawer
-        review={route}
-        taskId={id}
-        sessionId={sessionId}
-        registeredBase={registeredBase}
-        onLoadedPath={reportPreviewPath}
-        hosted={
-          hostedReview && workspaceTargetKey(hostedReview.target) === scopeKey
-            ? {
-                context: hostedReview,
-                drafts: reviewDrafts,
-                updateDraft: (key, update) =>
-                  setReviewDrafts((previous) =>
-                    new Map(previous).set(key, update(previous.get(key))),
-                  ),
-                close: () => setHostedReview(undefined),
-              }
-            : undefined
-        }
-        browser={projectKey ? undefined : browserPreview}
-        diff={projectKey ? undefined : diff}
-      />
-
-      <div className="sf-work" ref={panels.container}>
+      <div className="sf-work" ref={panels.container} data-focus={focusMode}>
         {overlay && (
           <button
             type="button"
@@ -802,13 +863,17 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             onClick={closeOverlay}
           />
         )}
-        <Panel panel={chats} inert={boardOpen || overlay === 'Activity'}>
+        <Panel panel={chats} inert={boardOpen || overlay === 'Activity' || focusMode !== 'none'}>
           <Chats
             chatList={chatList}
             lifecycle={lifecycle}
             selected={id}
             selectedProject={projectKey}
-            onSelect={dismiss}
+            onSelect={() => {
+              clearLocalInspection();
+              setFocusMode('none');
+              dismiss();
+            }}
             onSelectProject={selectProject}
             onNewChat={work.live ? work.setLaunchPreset : undefined}
             onOpenAddProject={() => setProjectDialog({ kind: 'add' })}
@@ -835,8 +900,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             projectSearch={projectKey ? location.search : undefined}
           />
         </Panel>
-        <main inert={boardOpen || !!overlay}>
-          <section className="sf-task" inert={viewingSession} key={id}>
+        <main inert={!centerExposed}>
+          <section
+            className="sf-task"
+            inert={viewingSession || (!projectKey && centerStageActive)}
+            key={id}
+          >
             {readError && (
               <div role="alert">
                 {readError.message}{' '}
@@ -851,15 +920,14 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   <ProjectWorkspace
                     workspace={projectWorkspace}
                     review={route}
-                    diff={diff}
-                    browser={browserPreview}
+                    preview={centerStageActive ? inspection : undefined}
+                    headerCovered={focusMode === 'center'}
                     homePath={homePath}
-                    onLoadedPath={reportPreviewPath}
                     onLaunch={work.live ? work.setLaunchPreset : undefined}
                     onSettings={(project) => setProjectDialog({ kind: 'settings', project })}
                     onSelectCheckout={(next) => {
                       if (next === route.checkout) return;
-                      fileBrowser.close();
+                      clearLocalInspection();
                       route.selectCheckout(next);
                     }}
                     onOpenInspector={activity.fixed ? undefined : openProjectInspector}
@@ -873,7 +941,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             ) : selectedTask && (snapshot || task.isLoading) ? (
               <Timeline
                 task={selectedTask}
-                visible={!streamCovered && !viewingSession}
+                visible={timelineVisible && !viewingSession}
                 homePath={homePath}
                 snapshot={snapshot}
                 work={work}
@@ -904,7 +972,13 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             ) : null}
           </section>
           {viewingSession && (
-            <section aria-label="Session detail" ref={review} tabIndex={-1} className="sf-review">
+            <section
+              aria-label="Session detail"
+              ref={review}
+              tabIndex={-1}
+              className="sf-review"
+              inert={centerStageActive}
+            >
               <BranchHeader
                 key={sessionId}
                 sessionId={sessionId}
@@ -922,10 +996,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               {renderDetailPane()}
             </section>
           )}
+          {!projectKey && inspection}
         </main>
         <Panel
           panel={activity}
-          inert={boardOpen || overlay === 'Chats'}
+          inert={boardOpen || overlay === 'Chats' || focusMode === 'center'}
+          expanded={terminalExpanded}
           title={
             (snapshot || project) && (
               <span className="sf-tabs">
@@ -976,7 +1052,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         >
           {route.panel === 'terminal' ? (
             terminalTarget &&
-            activity.visible && (
+            (activity.visible || terminalExpanded) && (
               <ChunkErrorBoundary errorTitle={TERMINAL_LOAD_ERROR}>
                 <Suspense fallback={<ChunkLoading />}>
                   <TerminalPane
@@ -984,6 +1060,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                     homePath={homePath}
                     themeMode={themeMode}
                     emptiedScopes={emptiedTerminalScopes}
+                    focusExpanded={terminalExpanded}
+                    canToggleFocus={panels.desktop}
+                    onToggleFocus={() => setFocusMode(terminalExpanded ? 'none' : 'terminal')}
+                    onSessionsEmpty={() =>
+                      setFocusMode((mode) => (mode === 'terminal' ? 'none' : mode))
+                    }
                   />
                 </Suspense>
               </ChunkErrorBoundary>
@@ -1024,15 +1106,15 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                     )
                   }
                   openReview={(context) => {
-                    fileBrowser.close();
+                    clearLocalInspection();
+                    route.clearInspection();
+                    if (!panels.desktop) dismiss(true);
                     setHostedReview(context);
                   }}
                   open={(targetRoot, path, options) => {
-                    fileBrowser.close();
-                    // Closing a project preview should not restore the floating overlay that opened it.
-                    dismiss(!!projectKey);
+                    clearLocalInspection();
+                    if (!panels.desktop) dismiss(true);
                     if (
-                      !sessionId &&
                       route.root === targetRoot &&
                       route.path === path &&
                       (route.diffLayer ?? 'local') === (options?.layer ?? 'local') &&
@@ -1044,7 +1126,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                     }
                     route.diff(targetRoot, path, options);
                   }}
-                  select={(target) => route.selectWorktree(target)}
+                  select={(target) => {
+                    clearLocalInspection();
+                    route.selectWorktree(target);
+                  }}
                 />
               </Suspense>
             </ChunkErrorBoundary>
@@ -1057,6 +1142,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               selected={sessionId}
               onSelect={(target) => {
                 if (target === sessionId) {
+                  clearLocalInspection();
                   dismiss();
                   route.close();
                   return;

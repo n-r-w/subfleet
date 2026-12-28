@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { createElement, type PropsWithChildren } from 'react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { expect, it } from 'vitest';
 import { projectDestination, taskDestination, useReview } from './useReview';
 
@@ -53,7 +53,56 @@ it('preserves a project checkout across tabs and diff navigation', () => {
   act(() => result.current.tab('files'));
   expect(result.current).toMatchObject({ panel: 'files', checkout: 'w' });
   act(() => result.current.diff('/repo', 'a.ts'));
-  expect(result.current).toMatchObject({ path: 'a.ts', checkout: 'w' });
+  expect(result.current).toMatchObject({ path: 'a.ts', panel: 'files', checkout: 'w' });
   act(() => result.current.closeDiff());
   expect(result.current).toMatchObject({ path: null, checkout: 'w' });
+});
+
+// A diff replaces a transcript inspection without navigating away from its session or Inspector.
+it('keeps the session and Inspector while replacing a link and paging diffs', () => {
+  // Arrange a session link opened in the Terminal tab.
+  const parent = '/tasks/t/sessions/s';
+  const wrapper = ({ children }: PropsWithChildren) =>
+    createElement(MemoryRouter, {
+      initialEntries: [
+        `${parent}?panel=files&worktree=w`,
+        {
+          pathname: parent,
+          search: '?panel=files&worktree=w&file=a.md&source=4&slot=1&arg=path',
+          state: { reviewDepth: 1, fileDepth: 1 },
+        },
+      ],
+      children,
+    });
+  const { result } = renderHook(
+    () => ({ review: useReview('t', 's'), location: useLocation(), navigate: useNavigate() }),
+    { wrapper },
+  );
+
+  // Act and assert: a tab switch changes only the tab and retains provenance and history.
+  act(() => result.current.review.tab('terminal'));
+  expect(result.current.location).toMatchObject({
+    pathname: parent,
+    state: { reviewDepth: 1, fileDepth: 1 },
+  });
+  expect(result.current.review).toMatchObject({
+    panel: 'terminal',
+    worktree: 'w',
+    files: ['a.md'],
+  });
+  expect(result.current.review.query.get('arg')).toBe('path');
+
+  // Act and assert: selection and paging leave a single inspection history entry.
+  act(() => result.current.review.diff('/repo', 'a.ts'));
+  act(() => result.current.review.diff('/repo', 'b.ts'));
+  expect(result.current.location.pathname).toBe(parent);
+  expect(result.current.review).toMatchObject({
+    panel: 'terminal',
+    worktree: 'w',
+    files: [],
+    path: 'b.ts',
+  });
+  expect(result.current.review.query.has('source')).toBe(false);
+  act(() => void result.current.navigate(-1));
+  expect(result.current.review).toMatchObject({ panel: 'files', path: null, files: [] });
 });

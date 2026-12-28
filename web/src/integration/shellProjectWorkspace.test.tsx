@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { checkoutState, reviewStatus } from '../components/changes/fixtures.testdata';
 import { inspect } from '../test/fileBrowser';
 import { emptyProjectPage } from '../test/fixtures';
 import { registerMonitorShellHooks } from '../test/monitorShell';
@@ -264,6 +265,13 @@ describe('Project Workspace in the Workbench', () => {
     });
     browse(route, { browser: true });
     await connect();
+    // Arrange a reading offset in a multi-checkout overview before opening the diff.
+    const overview = center()
+      .getByRole('heading', { name: 'Checkouts' })
+      .closest<HTMLElement>('.sf-project-overview');
+    if (!overview) throw Error('Checkout overview is missing');
+    overview.scrollTop = 90;
+
     // Act by opening and closing a diff from Changes, then switching using its compact selector.
     const open = await inspector().findByRole('button', { name: /guide\.md/ });
     fireEvent.click(open);
@@ -277,8 +285,17 @@ describe('Project Workspace in the Workbench', () => {
         requests.mock.calls.some(([url]) => String(url).includes(`/projects/${repo.key}/diff?`)),
       ).toBe(true),
     );
-    fireEvent.click(center().getByRole('button', { name: 'Close' }));
+    // Act and assert: the same diff stays open when Terminal is selected.
+    const openDiff = center().getByRole('region', { name: 'Diff' });
+    expect(overview).not.toBeVisible();
+    fireEvent.click(inspector().getByRole('button', { name: 'Terminal' }));
+    expect(center().getByRole('region', { name: 'Diff' })).toBe(openDiff);
+    expect(await inspector().findByTitle(repo.root_path)).toBeVisible();
+    fireEvent.click(inspector().getByRole('button', { name: 'Changes' }));
+    fireEvent.click(within(openDiff).getByRole('button', { name: 'Back' }));
     expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
+    expect(overview).toBeVisible();
+    expect(overview.scrollTop).toBe(90);
     expect(center().queryByRole('combobox', { name: 'Checkout' })).not.toBeInTheDocument();
     fireEvent.click(open);
     await center().findByRole('combobox', { name: 'Checkout' });
@@ -325,6 +342,41 @@ describe('Project Workspace in the Workbench', () => {
     expect(new URLSearchParams(location.search).has('checkout')).toBe(false);
   });
 
+  // Selecting a changed file dismisses hosted review without losing the branch-pair draft.
+  it('switches from a project PR draft to a diff and preserves the draft on reopen', async () => {
+    // Arrange a verified Git checkout with a published branch and a changed file.
+    daemon(repo, (url) => {
+      if (url.pathname.endsWith('/git/review'))
+        return Response.json({ ...reviewStatus, provider: 'github', cli_name: 'gh' });
+      if (url.pathname.endsWith('/changes'))
+        return Response.json({
+          root: linked.path,
+          branch: checkoutState.branch,
+          git_state: checkoutState,
+          files: [{ path: 'guide.md', preview: 'text', index: {}, worktree: { status: 'M' } }],
+          workspaces: [],
+        });
+    });
+    browse(`${route}?checkout=${linked.id}`, { browser: true });
+    await connect();
+
+    // Act by drafting from Changes while keeping the project checkout switcher available.
+    fireEvent.click(await inspector().findByRole('button', { name: 'Create PR' }));
+    const hosted = within(await center().findByRole('region', { name: 'Hosted review' }));
+    fireEvent.change(await hosted.findByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Draft retained' },
+    });
+    expect(center().getByRole('combobox', { name: 'Checkout' })).toBeVisible();
+
+    // Act and assert: a file replaces the form, and reopening it replaces the diff.
+    fireEvent.click(inspector().getByRole('button', { name: /guide\.md/ }));
+    expect(await center().findByRole('region', { name: 'Diff' })).toBeVisible();
+    expect(center().queryByRole('region', { name: 'Hosted review' })).not.toBeInTheDocument();
+    fireEvent.click(inspector().getByRole('button', { name: 'Create PR' }));
+    expect(await center().findByRole('textbox', { name: 'Title' })).toHaveValue('Draft retained');
+    expect(center().queryByRole('region', { name: 'Diff' })).not.toBeInTheDocument();
+  });
+
   // Restoring a diff from browser history discards the transient Files preview.
   it('restores a diff on Back and closes it to the same checkout overview', async () => {
     // Arrange a linked checkout with both Changes and Files available.
@@ -343,7 +395,7 @@ describe('Project Workspace in the Workbench', () => {
     const diff = within(await center().findByRole('region', { name: 'Diff' }));
     expect(center().queryByRole('link', { name: 'Details' })).not.toBeInTheDocument();
     // Act by closing the restored diff.
-    fireEvent.click(diff.getByRole('button', { name: 'Close' }));
+    fireEvent.click(diff.getByRole('button', { name: 'Back' }));
     // Assert no preview remains and the original checkout is still selected.
     expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
     expect(center().getByRole('button', { name: /topic.*Linked/i })).toHaveAttribute(
@@ -585,7 +637,7 @@ describe('Project Workspace in the Workbench', () => {
     expect(center().getByRole('button', { name: 'Close' })).toBeVisible();
     fireEvent.click(back);
     await center().findByRole('link', { name: 'Details' });
-    fireEvent.click(center().getByRole('button', { name: 'Close' }));
+    fireEvent.click(center().getByRole('button', { name: 'Back' }));
     expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
     // Act by opening Changes from the top bar and selecting a file row.
     fireEvent.click(gitInspector());
@@ -594,7 +646,7 @@ describe('Project Workspace in the Workbench', () => {
     // Assert the diff has the same inline dismissal behavior.
     expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
     const diff = within(await center().findByRole('region', { name: 'Diff' }));
-    fireEvent.click(diff.getByRole('button', { name: 'Close' }));
+    fireEvent.click(diff.getByRole('button', { name: 'Back' }));
     expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
     expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
   });

@@ -135,7 +135,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(requests).toBe(2);
   });
 
-  it('navigates within the Drawer and backs out of nested files and expired grants', async () => {
+  it('navigates within the stage and backs out of nested files and expired grants', async () => {
     const root = {
       ...original,
       text: '[report](report.md) [absent](/files/missing.md)',
@@ -195,41 +195,43 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.scroll(scroll);
     const report = await screen.findByRole('link', { name: 'report' });
     fireEvent.click(report);
-    const drawer = within(await screen.findByRole('dialog'));
-    await drawer.findByRole('link', { name: 'next.md' });
-    expect(await drawer.findByAltText('local')).toHaveAttribute(
+    const stage = within(await screen.findByRole('region', { name: 'Inspection' }));
+    await stage.findByRole('link', { name: 'next.md' });
+    expect(await stage.findByAltText('local')).toHaveAttribute(
       'src',
       '/api/v1/web/files/img/content',
     );
-    expect(drawer.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(stage.getByRole('button', { name: 'Back' })).toBeVisible();
+    expect(stage.queryByRole('button', { name: 'Close' })).toBeNull();
     const viewer = () => document.querySelector('.sf-viewer-body') as HTMLElement;
     viewer().scrollTop = 320;
-    fireEvent.click(drawer.getByText('next.md'));
-    const gone = await drawer.findByRole('link', { name: 'gone' });
-    expect(drawer.getByRole('button', { name: 'Close' })).toBeEnabled();
-    expect(drawer.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
+    fireEvent.click(stage.getByText('next.md'));
+    const gone = await stage.findByRole('link', { name: 'gone' });
+    expect(stage.getByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(stage.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
       'href',
       '/files/next',
     );
     expect(viewer().scrollTop).toBe(0);
     viewer().scrollTop = 75;
     fireEvent.click(gone);
-    expect(await drawer.findByRole('alert')).toHaveAttribute('data-code', 'grant_invalid');
+    expect(await stage.findByRole('alert')).toHaveAttribute('data-code', 'grant_invalid');
     expect(snapshots.filter((url) => !url.includes('?'))).toHaveLength(1);
     expect(snapshots.slice(1).every((url) => url.endsWith('?before=2&limit=5'))).toBe(true);
-    fireEvent.click(drawer.getByRole('button', { name: 'Back' }));
-    expect(await drawer.findByRole('link', { name: 'gone' })).toBeInTheDocument();
+    fireEvent.click(stage.getByRole('button', { name: 'Back' }));
+    expect(await stage.findByRole('link', { name: 'gone' })).toBeInTheDocument();
     expect(viewer().scrollTop).toBe(75);
-    fireEvent.click(drawer.getByRole('button', { name: 'Back' }));
-    expect(await drawer.findByRole('link', { name: 'next.md' })).toBeInTheDocument();
+    fireEvent.click(stage.getByRole('button', { name: 'Back' }));
+    expect(await stage.findByRole('link', { name: 'next.md' })).toBeInTheDocument();
     expect(viewer().scrollTop).toBe(320);
-    expect(drawer.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(stage.getByRole('button', { name: 'Back' })).toBeVisible();
+    expect(stage.queryByRole('button', { name: 'Close' })).toBeNull();
     expect(scroll.scrollTop).toBe(15);
     expect(report).toBeInTheDocument();
   });
 
   // Back retraces a nested file, while Close also dismisses a directly opened base file.
-  it('dismisses the entire nested Drawer from a cold file URL', async () => {
+  it('dismisses the entire nested stage from a cold file URL', async () => {
     // Arrange a direct file route with no file navigation state.
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
@@ -257,23 +259,25 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       });
     });
     renderSession('/sessions/sf-cached-1?source=1&file=report.md');
-    const drawer = within(await screen.findByRole('dialog'));
+    const stage = within(await screen.findByRole('region', { name: 'Inspection' }));
 
     // Act by opening and backing out of the nested file; assert the original stays open.
-    fireEvent.click(await drawer.findByRole('link', { name: 'next' }));
-    await drawer.findByText('Nested content');
-    fireEvent.click(drawer.getByRole('button', { name: 'Back' }));
-    expect(await drawer.findByRole('link', { name: 'next' })).toBeVisible();
+    fireEvent.click(await stage.findByRole('link', { name: 'next' }));
+    await stage.findByText('Nested content');
+    fireEvent.click(stage.getByRole('button', { name: 'Back' }));
+    expect(await stage.findByRole('link', { name: 'next' })).toBeVisible();
 
     // Act from the same nested URL again; assert Close dismisses both files.
-    fireEvent.click(drawer.getByRole('link', { name: 'next' }));
-    await drawer.findByText('Nested content');
-    fireEvent.click(drawer.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(stage.getByRole('link', { name: 'next' }));
+    await stage.findByText('Nested content');
+    fireEvent.click(stage.getByRole('button', { name: 'Close' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Inspection' })).not.toBeInTheDocument(),
+    );
   });
 
-  it('resumes a Drawer download once with the renewed grant after a failed probe', async () => {
-    // Arrange a valid file whose grant expires while the Drawer is open.
+  it('resumes a stage download once with the renewed grant after a failed probe', async () => {
+    // Arrange a valid file whose grant expires while the stage is open.
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const requests: string[] = [];
     const file = {
@@ -300,7 +304,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     renderSession();
     await screen.findByText('Answer', { selector: '.sf-entry-tag' });
     fireEvent.click(await screen.findByRole('link', { name: 'src' }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('region', { name: 'Inspection' });
 
     // Act with a single Download click.
     fireEvent.click(await within(dialog).findByRole('link', { name: 'Download' }));
@@ -378,7 +382,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         expect(screen.getByRole('link', { name: 'src' })).toHaveAttribute('href', '/files/old#L2'),
       );
       fireEvent.click(screen.getByRole('link', { name: 'src' }));
-      const dialog = await screen.findByRole('dialog');
+      const dialog = await screen.findByRole('region', { name: 'Inspection' });
       await waitFor(() =>
         expect(requests.filter((u) => u.includes('/sessions/sf-cached-1'))).toHaveLength(3),
       );
@@ -392,7 +396,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           'href',
           '/api/v1/web/files/fresh/content?download=true',
         );
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Back' }));
       } else {
         expect(await within(dialog).findByRole('alert')).toHaveAttribute('data-code', result);
       }
@@ -406,7 +410,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         expect(scroll.querySelector('a')).toHaveAttribute('href', '/files/fresh#L2'),
       );
       if (!success) fireEvent.click(screen.getByText('switch session'));
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() =>
+        expect(screen.queryByRole('region', { name: 'Inspection' })).not.toBeInTheDocument(),
+      );
     },
   );
 });

@@ -8,7 +8,7 @@ type ReviewSelection = Omit<ReviewPair, 'target_branch'> & {
   /** Explicit hosted target, if selected. */ target_branch?: string;
 };
 
-/** Checkout identity and initial review selection owned by the drawer. */
+/** Checkout identity and initial selection for hosted review. */
 export interface ReviewContext {
   /** Workspace authorizing the checkout. */ target: WorkspaceTarget;
   /** Initial lookup, with a target only if explicitly selected. */ pair: ReviewSelection;
@@ -21,7 +21,7 @@ export interface ReviewDraft {
   /** User-editable title. */ title: string;
   /** User-editable description. */ description: string;
   /** Whether creation should mark the review as a draft. */ draft: boolean;
-  /** Creation is in flight, even if the drawer is closed. */ submitting?: boolean;
+  /** Creation is in flight, even if the form is closed. */ submitting?: boolean;
   /** Original error from creation, if any. */ submitError?: string;
   /** An uncertain result requires a fresh lookup before retry. */ needsRecheck?: boolean;
 }

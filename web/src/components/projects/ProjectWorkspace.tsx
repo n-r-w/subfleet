@@ -6,14 +6,12 @@ import {
   SettingOutlined,
 } from '@ant-design/icons';
 import { Button, Select, Spin } from 'antd';
-import type { ComponentProps } from 'react';
+import type { ReactNode } from 'react';
 import type { TaskCard, Worktree } from '../../api/types';
 import type { useProjectWorkspace } from '../../state/useProjectWorkspace';
 import type { ProjectInspectorTab, Review } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { abbreviateHomePath, formatCount } from '../../utils/format';
-import { DiffView, diffViewKey } from '../changes/Changes';
-import { BrowserFilePreview, type BrowserPreviewProps } from '../fileviewer/BrowserFilePreview';
 import { EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
@@ -48,14 +46,12 @@ interface ProjectWorkspaceProps {
   workspace: ReturnType<typeof useProjectWorkspace>;
   /** Route-owned diff and checkout selection. */
   review: Review;
-  /** Diff status and rendering options for the selected checkout. */
-  diff?: Omit<ComponentProps<typeof DiffView>, 'review' | 'onClose' | 'registeredBase'>;
-  /** Browser preview state for the selected checkout. */
-  browser?: Omit<BrowserPreviewProps, 'registeredBase' | 'onLoadedPath'>;
+  /** Active inline file, diff, or hosted review view. */
+  preview?: ReactNode;
+  /** Full-width inspection covers the project header. */
+  headerCovered: boolean;
   /** Home directory used to abbreviate long paths. */
   homePath?: string;
-  /** Highlights the currently loaded file in the Inspector. */
-  onLoadedPath: (path?: string) => void;
   /** Opens Launch for a ready checkout when connected. */
   onLaunch?: (preset: LaunchPreset) => void;
   /** Opens project settings. */
@@ -134,10 +130,9 @@ function CheckoutRow({
 export default function ProjectWorkspace({
   workspace,
   review,
-  diff,
-  browser,
+  preview,
+  headerCovered,
   homePath,
-  onLoadedPath,
   onLaunch,
   onSettings,
   onSelectCheckout,
@@ -156,7 +151,7 @@ export default function ProjectWorkspace({
     );
   }
   const checkouts = main ? [main, ...worktrees] : worktrees;
-  const activePreview = browser || (review.path && diff);
+  const activePreview = !!preview;
   const path = selected?.path ?? (!review.checkout ? project.path : undefined);
   const errors = new Set([summary.error?.message, counts.error?.message, status.error?.message]);
   errors.delete(undefined);
@@ -169,6 +164,7 @@ export default function ProjectWorkspace({
     <section className="sf-project-workspace" aria-label={project.name}>
       <ViewHeader
         className="sf-project-workspace-header"
+        inert={headerCovered}
         heading={<h1 title={project.name}>{project.name}</h1>}
         icon={<EntityIcon kind="project" />}
         tools={
@@ -229,86 +225,71 @@ export default function ProjectWorkspace({
           </div>
         }
       />
-      {browser ? (
-        <BrowserFilePreview
-          {...browser}
-          registeredBase={selected?.path}
-          onLoadedPath={onLoadedPath}
-        />
-      ) : review.path && diff ? (
-        <DiffView
-          {...diff}
-          key={diffViewKey(diff.target, review)}
-          review={review}
-          registeredBase={selected?.path}
-          onClose={review.closeDiff}
-        />
-      ) : (
-        <div className="sf-project-overview">
-          {project.is_git ? (
-            <>
-              <div className="sf-project-overview-heading">
-                <h2>{labels.checkouts}</h2>
-                <IconButton
-                  label={labels.refresh}
-                  icon={<ReloadOutlined />}
-                  onClick={refresh}
-                  loading={counts.isFetching || status.isFetching}
-                />
-              </div>
-              <ul className="sf-project-checkout-list">
-                {checkouts.map((tree) => (
-                  <CheckoutRow
-                    key={tree.path}
-                    tree={tree}
-                    homePath={homePath}
-                    selected={tree.id === review.checkout}
-                    onSelect={() => onSelectCheckout(tree.id)}
-                  />
-                ))}
-              </ul>
-            </>
-          ) : (
-            <>
-              {selected?.missing_on_disk && <div role="alert">{labels.missing}</div>}
-              {onOpenInspector && (
-                <div className="sf-project-folder-actions">
-                  <Button
-                    size="small"
-                    type="text"
-                    className="sf-inline-action"
-                    icon={<FolderOpenOutlined aria-hidden />}
-                    onClick={() => onOpenInspector('files')}
-                  >
-                    {labels.files}
-                  </Button>
-                  <Button
-                    size="small"
-                    type="text"
-                    className="sf-inline-action"
-                    icon={<CodeOutlined aria-hidden />}
-                    onClick={() => onOpenInspector('terminal')}
-                  >
-                    {labels.terminal}
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
-          {errors.size > 0 && (
-            <div role="alert">
-              {[...errors].map((error) => (
-                <div key={error}>{error}</div>
-              ))}
-              {!project.is_git && (
-                <Button type="text" size="small" onClick={refresh}>
-                  {labels.retry}
-                </Button>
-              )}
+      {preview}
+      <div className="sf-project-overview" hidden={activePreview} inert={activePreview}>
+        {project.is_git ? (
+          <>
+            <div className="sf-project-overview-heading">
+              <h2>{labels.checkouts}</h2>
+              <IconButton
+                label={labels.refresh}
+                icon={<ReloadOutlined />}
+                onClick={refresh}
+                loading={counts.isFetching || status.isFetching}
+              />
             </div>
-          )}
-        </div>
-      )}
+            <ul className="sf-project-checkout-list">
+              {checkouts.map((tree) => (
+                <CheckoutRow
+                  key={tree.path}
+                  tree={tree}
+                  homePath={homePath}
+                  selected={tree.id === review.checkout}
+                  onSelect={() => onSelectCheckout(tree.id)}
+                />
+              ))}
+            </ul>
+          </>
+        ) : (
+          <>
+            {selected?.missing_on_disk && <div role="alert">{labels.missing}</div>}
+            {onOpenInspector && (
+              <div className="sf-project-folder-actions">
+                <Button
+                  size="small"
+                  type="text"
+                  className="sf-inline-action"
+                  icon={<FolderOpenOutlined aria-hidden />}
+                  onClick={() => onOpenInspector('files')}
+                >
+                  {labels.files}
+                </Button>
+                <Button
+                  size="small"
+                  type="text"
+                  className="sf-inline-action"
+                  icon={<CodeOutlined aria-hidden />}
+                  onClick={() => onOpenInspector('terminal')}
+                >
+                  {labels.terminal}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+        {errors.size > 0 && (
+          <div role="alert">
+            {[...errors].map((error) => (
+              <div key={error}>{error}</div>
+            ))}
+            {!project.is_git && (
+              <Button type="text" size="small" onClick={refresh}>
+                {labels.retry}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

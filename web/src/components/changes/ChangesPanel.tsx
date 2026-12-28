@@ -52,7 +52,7 @@ interface PanelProps extends CheckoutProps {
     scope?: DiffOptions,
   ) => void;
   /** Selects a worktree or returns to the chat checkout. */ select: (session?: string) => void;
-  /** Opens the hosted drawer without implicit Git mutations. */ openReview: (
+  /** Opens hosted review without implicit Git mutations. */ openReview: (
     context: ReviewContext,
   ) => void;
 }

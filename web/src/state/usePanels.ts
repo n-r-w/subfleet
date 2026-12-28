@@ -100,6 +100,7 @@ export function usePanels() {
   }
   return {
     container,
+    desktop,
     overlay,
     dismiss: (forgetInspectorSource = false) => {
       if (forgetInspectorSource) sources.current.delete(key);

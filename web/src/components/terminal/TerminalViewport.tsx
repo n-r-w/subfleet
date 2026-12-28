@@ -170,9 +170,12 @@ export function TerminalViewport({
     const encoder = new TextEncoder();
     installClipboardKeys(term, () => disposed);
 
+    let grid = defaultGrid;
     const measure = () => {
+      // A hidden viewport keeps its last grid, including when a socket reconnects.
+      if (element.clientWidth === 0 || element.clientHeight === 0) return grid;
       fit.fit();
-      const grid = { cols: term.cols, rows: term.rows };
+      grid = { cols: term.cols, rows: term.rows };
       reportGrid(grid);
       return grid;
     };
@@ -199,7 +202,7 @@ export function TerminalViewport({
       );
       link = socket;
       socket.binaryType = 'arraybuffer';
-      const opened = () => resize({ cols: term.cols, rows: term.rows });
+      const opened = () => resize(grid);
       const markInputReady = () => {
         if (
           link !== socket ||

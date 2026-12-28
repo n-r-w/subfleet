@@ -7,10 +7,10 @@ import type { WorkspaceTarget } from '../../api/types';
 import { useFileBrowser } from '../../state/useFileBrowser';
 import { useReview } from '../../state/useReview';
 import { BrowserFilePreview } from './BrowserFilePreview';
-import { FileViewerDrawer } from './FileViewerDrawer';
+import { CenterInspectionStage } from './CenterInspectionStage';
 
 /** Exercises real browser stack state, file inspection and route-owned preview placement. */
-function Host({ mode }: { mode: 'inline' | 'drawer' }) {
+function Host({ mode }: { mode: 'inline' | 'stage' }) {
   const target: WorkspaceTarget =
     mode === 'inline'
       ? { kind: 'project', projectKey: 'p', worktreeId: 'w' }
@@ -33,7 +33,7 @@ function Host({ mode }: { mode: 'inline' | 'drawer' }) {
       {mode === 'inline' ? (
         <BrowserFilePreview {...props} />
       ) : (
-        <FileViewerDrawer review={review} browser={props} />
+        <CenterInspectionStage review={review} browser={props} />
       )}
     </main>
   );
@@ -41,8 +41,8 @@ function Host({ mode }: { mode: 'inline' | 'drawer' }) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-// Nested Markdown navigation behaves identically in a project center preview and a chat drawer.
-it.each(['inline', 'drawer'] as const)(
+// Nested Markdown navigation behaves identically in a project center preview and a chat center stage.
+it.each(['inline', 'stage'] as const)(
   'opens, goes back and closes a %s Files preview',
   async (mode) => {
     // Arrange inspections for the selected file and its nested Markdown link.
@@ -73,11 +73,18 @@ it.each(['inline', 'drawer'] as const)(
 
     // Act by opening the file and following its nested link.
     fireEvent.click(screen.getByRole('button', { name: 'Open parent file' }));
-    fireEvent.click(await screen.findByRole('link', { name: 'Read child' }));
+    const child = await screen.findByRole('link', { name: 'Read child' });
+    // Assert a root file has Back but no redundant Close.
+    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    fireEvent.click(child);
 
     // Assert the correct containing surface and file content.
     expect(await screen.findByRole('heading', { name: 'Nested content' })).toBeVisible();
-    expect(!!screen.queryByRole('dialog')).toBe(mode === 'drawer');
+    expect(await screen.findByRole('main')).toContainElement(
+      screen.getByRole('heading', { name: 'Nested content' }),
+    );
+    expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
     const request = fetch.mock.calls[0]?.[1];
     expect(JSON.parse(String(request?.body))).toEqual(
       mode === 'inline'
@@ -88,9 +95,9 @@ it.each(['inline', 'drawer'] as const)(
     // Act by navigating back, then closing the stack.
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('link', { name: 'Read child' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
 
-    // Assert that Close returns to the underlying view from either surface.
+    // Assert that Back at depth one returns to the underlying view.
     await waitFor(() =>
       expect(screen.queryByRole('link', { name: 'Read child' })).not.toBeInTheDocument(),
     );

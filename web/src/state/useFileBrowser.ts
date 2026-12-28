@@ -149,7 +149,11 @@ export function useFileBrowser(target?: WorkspaceTarget) {
   // Never reuse a query or position identity after an explicit open or close.
   const sequence = useRef(0);
 
+  // A departed owner must not revive its old preview when revisited.
   const previewStack = scopeKey && preview?.scopeKey === scopeKey ? preview.stack : [];
+  useEffect(() => {
+    setPreview((current) => (current?.scopeKey === scopeKey ? current : undefined));
+  }, [scopeKey]);
 
   useEffect(() => {
     if (!previewPositions.size) return;

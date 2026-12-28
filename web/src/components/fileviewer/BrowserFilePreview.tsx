@@ -26,6 +26,12 @@ export interface BrowserPreviewProps {
   onBack: () => void;
   /** Closes the whole preview stack. */
   onClose: () => void;
+  /** Whether the center stage occupies the full workspace. */
+  focusExpanded?: boolean;
+  /** Whether the host offers full-width inspection. */
+  canToggleFocus?: boolean;
+  /** Changes the center-stage width. */
+  onToggleFocus?: () => void;
   /** Pushes a nested Markdown destination. */
   onOpenNested: (target: FileTarget) => void;
 }
@@ -34,13 +40,15 @@ export interface BrowserPreviewProps {
 export function BrowserFilePreview(props: BrowserPreviewProps) {
   const entry = props.stack.at(-1);
   if (!entry) return null;
-  const onBack = props.stack.length > 1 ? props.onBack : undefined;
+  const nested = props.stack.length > 1;
+  const onBack = nested ? props.onBack : props.onClose;
+  const onClose = nested ? props.onClose : undefined;
   const navigation = (
     <ViewHeader
       className="sf-viewer-header"
       heading={<strong>{entry.name}</strong>}
       onBack={onBack}
-      onClose={props.onClose}
+      onClose={onClose}
     />
   );
   const source =
@@ -68,7 +76,10 @@ export function BrowserFilePreview(props: BrowserPreviewProps) {
           registeredBase={props.registeredBase}
           onLoadedPath={props.onLoadedPath}
           onBack={onBack}
-          onClose={props.onClose}
+          onClose={onClose}
+          focusExpanded={props.focusExpanded}
+          canToggleFocus={props.canToggleFocus}
+          onToggleFocus={props.onToggleFocus}
           onNavigateFile={props.onOpenNested}
         />
       </Suspense>

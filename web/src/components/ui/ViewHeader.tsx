@@ -41,11 +41,11 @@ interface ViewHeaderProps {
   className?: string;
   /** Leading entity icon. */
   icon?: ReactNode;
-  /** Step back without dismissing the containing drawer. */
+  /** Step back one level in the containing view. */
   onBack?: () => void;
   /** Accessible name for a contextual Back action. */
   backTitle?: string;
-  /** Close the entire drawer independently of Back. */
+  /** Dismiss the whole view independently of Back. */
   onClose?: () => void;
   /** Contextual actions to the left of the divider. */
   tools?: ReactNode;
@@ -53,6 +53,8 @@ interface ViewHeaderProps {
   lifecycle?: ReactNode;
   /** Content on a separate row below the title and actions. */
   metadata?: ReactNode;
+  /** Whether another surface covers the header. */
+  inert?: boolean;
 }
 
 // Renders consistent navigation and keeps a divider only between occupied groups.
@@ -66,6 +68,7 @@ export function ViewHeader({
   tools,
   lifecycle,
   metadata,
+  inert,
 }: ViewHeaderProps) {
   const end = onClose ? (
     <IconButton label={closeLabel} icon={<CloseOutlined />} onClick={onClose} />
@@ -73,7 +76,7 @@ export function ViewHeader({
     lifecycle
   );
   return (
-    <header className={className ? `sf-view-header ${className}` : 'sf-view-header'}>
+    <header className={className ? `sf-view-header ${className}` : 'sf-view-header'} inert={inert}>
       <div className="sf-view-header-row">
         {onBack && <IconButton label={backTitle} icon={<ArrowLeftOutlined />} onClick={onBack} />}
         {icon}

@@ -1,13 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Drawer, Spin } from 'antd';
+import { Spin } from 'antd';
 import type { ComponentProps } from 'react';
 import { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import { fetchWebFile, WebFileApiError } from '../../api/client';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import { buildDiffRoute, type DiffSelection, diffViewKey } from '../../state/diffRoute';
 import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/sourceFiles';
 import type { ThemeMode } from '../../state/theme';
 import type { Review } from '../../state/useReview';
-import { DiffView, diffViewKey } from '../changes/Changes';
 import type HostedReviewViewComponent from '../changes/HostedReviewView';
 import type { useCheckout } from '../changes/useCheckout';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
@@ -18,20 +18,19 @@ import { BrowserFilePreview, type BrowserPreviewProps, LazyFileViewer } from './
 /** Hosted review loads separately from file and patch inspection. */
 const HostedReviewView = lazy(() => import('../changes/HostedReviewView'));
 
-// Title shown before the deferred viewer can read the target file.
-const viewerTitle = 'File viewer';
+/** Loads the patch view only when the center stage displays a comparison. */
+const DiffView = lazy(() =>
+  import('../changes/DiffView').then(({ DiffView }) => ({ default: DiffView })),
+);
 
-// Drawer widths sized cleanly for file inspection versus unified git diffs.
-const fileDrawerWidth = 'min(780px, 94vw)';
-const diffDrawerWidth = 'min(920px, 94vw)';
-/** Compact width for the hosted review form. */
-const reviewDrawerWidth = 'min(640px, 94vw)';
+/** Titles available before the inspection chunks load. */
+const titles = { stage: 'Inspection', file: 'File viewer', diff: 'Diff', hosted: 'Hosted review' };
 
-/** Browser-owned arguments for a drawer preview. */
-type BrowserDrawerProps = Omit<BrowserPreviewProps, 'registeredBase' | 'onLoadedPath'>;
+/** Browser arguments excluding context supplied by the stage. */
+type BrowserStageProps = Omit<BrowserPreviewProps, 'registeredBase' | 'onLoadedPath'>;
 
-/** Git diff state rendered in the same unified right drawer. */
-export interface DiffDrawerProps {
+/** Checkout context used to resolve and page a comparison. */
+interface StageDiff {
   /** Checkout whose diff is displayed. */
   target: WorkspaceTarget;
   /** Live checkout query backing diff paging and refresh. */
@@ -66,8 +65,21 @@ function readOrigin(
     : undefined;
 }
 
-// Unified right-side sliding drawer for transcript file links, Files tree opens, and git diffs.
-export function FileViewerDrawer({
+/** Resolves the active inspection from the current route and transient viewer state. */
+export function centerSurface(
+  review: Pick<Review, 'files' | 'path'>,
+  hosted: boolean,
+  browser: boolean,
+  diff: boolean,
+) {
+  if (hosted) return 'hosted';
+  if (review.files.length) return 'link';
+  if (browser) return 'browser';
+  if (review.path && diff) return 'diff';
+}
+
+/** Hosts one inspection inline while its parent workspace remains mounted. */
+export function CenterInspectionStage({
   review,
   taskId,
   sessionId,
@@ -76,8 +88,12 @@ export function FileViewerDrawer({
   diff,
   hosted,
   onLoadedPath,
+  exposed,
+  focusExpanded,
+  canToggleFocus,
+  onToggleFocus,
 }: {
-  /** Query-backed drawer location and navigation. */
+  /** Query-backed inspection location and navigation. */
   review: Review;
   /** Managed task containing the source row. */
   taskId?: string;
@@ -86,13 +102,21 @@ export function FileViewerDrawer({
   /** Registered working directory enabling relative-path copy buttons. */
   registeredBase?: string;
   /** Active preview opened from the Files panel, if any. */
-  browser?: BrowserDrawerProps;
-  /** Active checkout context for rendering git diffs inside this drawer. */
-  diff?: DiffDrawerProps;
+  browser?: BrowserStageProps;
+  /** Active checkout context for rendering git diffs inside this stage. */
+  diff?: StageDiff;
   /** Optional independently hosted review form. */
   hosted?: ComponentProps<typeof HostedReviewViewComponent>;
   /** Reports the loaded absolute file path for active-row highlighting in Files. */
   onLoadedPath?: (path?: string) => void;
+  /** Whether the visible stage can own keyboard shortcuts. */
+  exposed?: boolean;
+  /** Whether the center stage fills the workspace width. */
+  focusExpanded?: boolean;
+  /** Whether the center stage can change width. */
+  canToggleFocus?: boolean;
+  /** Toggles full-width inspection. */
+  onToggleFocus?: () => void;
 }) {
   const [positions] = useState(() => new Map<string, number>());
   const client = useQueryClient();
@@ -129,52 +153,48 @@ export function FileViewerDrawer({
     retry: false,
   });
 
-  const browserEntry = browser?.stack.at(-1);
-  const mode = hosted
-    ? 'review'
-    : files.length > 0
-      ? 'link'
-      : browserEntry
-        ? 'browser'
-        : review.path && diff
-          ? 'diff'
-          : undefined;
-
+  const selection: DiffSelection | undefined =
+    review.path && review.root && diff
+      ? {
+          root: review.root,
+          path: review.path,
+          layer: review.diffLayer ?? 'local',
+          base: review.diffBase,
+          commit: review.diffCommit,
+          baseDir: registeredBase,
+          uncommitted: diff.uncommitted,
+        }
+      : undefined;
+  const mode = centerSurface(review, !!hosted, !!browser?.stack.length, !!diff);
+  const loadedIdentity =
+    mode === 'link' ? key : mode === 'browser' ? browser?.stack.at(-1)?.requestId : undefined;
   useLayoutEffect(() => {
-    if (mode !== 'link' && mode !== 'browser') onLoadedPath?.(undefined);
-  }, [mode, onLoadedPath]);
+    if (loadedIdentity === undefined) return;
+    return () => onLoadedPath?.(undefined);
+  }, [loadedIdentity, onLoadedPath]);
 
-  const handleClose = () => {
-    if (mode === 'review') hosted?.close();
-    else if (mode === 'link') review.closeFiles();
-    else if (mode === 'browser') browser?.onClose();
-    else if (mode === 'diff') review.closeDiff();
-  };
-
-  const linkBack = files.length > 1 || review.inTask ? review.back : undefined;
+  const nested = files.length > 1;
+  const linkBack = nested ? review.back : review.closeFiles;
+  const linkClose = nested ? review.closeFiles : undefined;
+  const focus = { focusExpanded, canToggleFocus, onToggleFocus };
   const linkFallbackNavigation = (
     <ViewHeader
       className="sf-viewer-header"
-      heading={<strong>{viewerTitle}</strong>}
+      heading={<strong>{titles.file}</strong>}
       onBack={linkBack}
-      onClose={review.closeFiles}
+      onClose={linkClose}
     />
   );
+  const diffNavigation = (
+    <ViewHeader heading={<strong>{titles.diff}</strong>} onBack={review.closeDiff} />
+  );
+  const hostedNavigation = hosted && (
+    <ViewHeader heading={<strong>{titles.hosted}</strong>} onBack={hosted.close} />
+  );
+  if (!mode) return null;
 
   return (
-    <Drawer
-      open={mode !== undefined}
-      placement="right"
-      size={
-        mode === 'review' ? reviewDrawerWidth : mode === 'diff' ? diffDrawerWidth : fileDrawerWidth
-      }
-      closable={false}
-      onClose={handleClose}
-      destroyOnHidden
-      styles={{
-        body: { padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' },
-      }}
-    >
+    <section className="sf-center-stage" aria-label={titles.stage}>
       {mode === 'link' &&
         (data ? (
           <ChunkErrorBoundary key={key} navigation={linkFallbackNavigation}>
@@ -182,12 +202,14 @@ export function FileViewerDrawer({
               <LazyFileViewer
                 presentation="embedded"
                 positions={positions}
+                scrollKey={key}
+                {...focus}
                 token={data.token}
                 lineStart={data.line_start}
                 lineEnd={data.line_end}
                 registeredBase={registeredBase}
                 onLoadedPath={onLoadedPath}
-                onClose={review.closeFiles}
+                onClose={linkClose}
                 onBack={linkBack}
                 onNavigateFile={review.nestedFile}
                 recoverGrant={async (signal) => (await resolve(signal, true)).token}
@@ -205,42 +227,55 @@ export function FileViewerDrawer({
       {mode === 'browser' && browser && (
         <BrowserFilePreview
           {...browser}
+          {...focus}
           registeredBase={registeredBase}
           onLoadedPath={onLoadedPath}
         />
       )}
-      {mode === 'review' && hosted && (
+      {mode === 'hosted' && hosted && (
         <ChunkErrorBoundary
           key={workspaceTargetKey(hosted.context.target)}
-          navigation={<ViewHeader heading={<strong>Hosted review</strong>} onBack={hosted.close} />}
+          navigation={hostedNavigation}
         >
-          <Suspense
-            fallback={
-              <ChunkLoading
-                navigation={
-                  <ViewHeader heading={<strong>Hosted review</strong>} onBack={hosted.close} />
-                }
-              />
-            }
-          >
+          <Suspense fallback={<ChunkLoading navigation={hostedNavigation} />}>
             <HostedReviewView {...hosted} />
           </Suspense>
         </ChunkErrorBoundary>
       )}
       {mode === 'diff' && diff && (
-        <DiffView
-          key={diffViewKey(diff.target, review)}
-          checkout={diff.checkout}
-          target={diff.target}
-          linkedRoot={diff.linkedRoot}
-          review={review}
-          theme={diff.theme}
-          uncommitted={diff.uncommitted}
-          search={diff.search}
-          registeredBase={registeredBase}
-          onClose={review.closeDiff}
-        />
+        <ChunkErrorBoundary
+          key={selection && diffViewKey(diff.target, selection)}
+          navigation={diffNavigation}
+          errorTitle="The diff preview could not be loaded."
+        >
+          <Suspense fallback={<ChunkLoading navigation={diffNavigation} />}>
+            {selection ? (
+              <DiffView
+                {...diff}
+                {...focus}
+                selection={selection}
+                exposed={exposed}
+                selectDiff={review.diff}
+                onBack={review.closeDiff}
+                onOpenStandalone={() =>
+                  window.open(
+                    buildDiffRoute(diff.target, selection),
+                    '_blank',
+                    'noopener,noreferrer',
+                  )
+                }
+              />
+            ) : (
+              <>
+                {diffNavigation}
+                <div role="alert" className="sf-empty-pad">
+                  The diff selection is unavailable.
+                </div>
+              </>
+            )}
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
-    </Drawer>
+    </section>
   );
 }

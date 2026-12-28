@@ -194,10 +194,22 @@ pre {
   min-height: 0;
   overflow: hidden;
 }
-.sf-work main {
+.sf-work > main {
   flex: 1;
   min-width: 0;
   position: relative;
+  isolation: isolate;
+  z-index: 0;
+}
+.sf-center-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sf-bg);
 }
 .sf-task,
 .sf-review,
@@ -222,6 +234,14 @@ pre {
   flex: none;
   border-inline: 1px solid var(--sf-border);
   outline: none;
+}
+.sf-work[data-focus="center"] > .sf-side,
+.sf-work[data-focus="terminal"] > :is(main, .sf-side:not([data-expanded])) {
+  display: none;
+}
+.sf-work[data-focus="terminal"] > .sf-side[data-expanded] {
+  flex: 1 1 100%;
+  border-inline: 0;
 }
 .sf-splitter {
   border: none;
@@ -2514,39 +2534,6 @@ button.sf-parent-chip:hover {
   flex: none;
   display: inline-block;
   vertical-align: middle;
-}
-
-.sf-path-copy-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: none;
-}
-
-.sf-path-copy-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 22px;
-  min-width: 24px;
-  padding: 0 5px;
-  border: 1px solid var(--sf-border);
-  border-radius: 4px;
-  background: var(--sf-btn-bg);
-  color: var(--sf-text-muted);
-  font: 500 11px / 1 var(--sf-font-mono);
-  cursor: pointer;
-}
-
-.sf-path-copy-btn:is(:hover, :focus-visible) {
-  color: var(--sf-text);
-  border-color: var(--sf-btn-border);
-  background: var(--sf-surface-hover);
-}
-
-.sf-path-copy-btn:focus-visible {
-  outline: 1px solid var(--sf-accent);
-  outline-offset: -1px;
 }
 
 .sf-file-name-parts {

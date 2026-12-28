@@ -46,27 +46,35 @@ function SidebarToggle({
   failures = 0,
   toggleRef,
   projectGit,
+  restoreWidth,
 }: {
+  /** Sidebar whose preference and actions supply the toggle. */
   panel: Panel;
+  /** Unseen or active count represented when the sidebar is hidden. */
   count: number;
+  /** Failed outcomes represented alongside unseen work. */
   failures?: number;
+  /** Focus return target after dismissing the overlay. */
   toggleRef?: React.Ref<HTMLButtonElement>;
   /** Project capability; undefined describes the chat Inspector. */
   projectGit?: boolean;
+  /** Present while full-width focus covers the docked sidebars. */
+  restoreWidth?: () => void;
 }) {
+  const effectiveVisible = !restoreWidth && panel.visible;
   const left = panel.side === 'Chats';
   const surface = left
     ? panel.side
     : inspectorSurfaces[projectGit === undefined ? 'chat' : projectGit ? 'git' : 'folder'];
   const notice =
-    !panel.visible && count
+    !effectiveVisible && count
       ? ` · ${count} ${left ? 'new' : 'active'}${failures ? ` · ${failures} failure${failures === 1 ? '' : 's'}` : ''}`
       : '';
   return (
     <IconButton
       ref={toggleRef}
       className="sf-sidebar-toggle"
-      aria-expanded={panel.visible}
+      aria-expanded={effectiveVisible}
       icon={
         <svg
           aria-hidden="true"
@@ -77,7 +85,7 @@ function SidebarToggle({
           stroke="currentColor"
           strokeWidth="1.5"
         >
-          {panel.visible && (
+          {effectiveVisible && (
             <rect
               x={left ? 2.4 : 12.6}
               y="3.6"
@@ -94,10 +102,17 @@ function SidebarToggle({
         </svg>
       }
       label={surface + notice}
-      title={(panel.visible ? 'Hide ' : 'Show ') + (left ? 'chats' : surface) + notice}
-      onClick={panel.toggle}
+      title={(effectiveVisible ? 'Hide ' : 'Show ') + (left ? 'chats' : surface) + notice}
+      onClick={
+        restoreWidth
+          ? () => {
+              restoreWidth();
+              panel.open();
+            }
+          : panel.toggle
+      }
     >
-      {!panel.visible && count > 0 && (
+      {!effectiveVisible && count > 0 && (
         <b aria-hidden="true" data-state={failures ? 'failed' : left ? 'finished' : 'active'}>
           {count}
         </b>
@@ -190,6 +205,8 @@ export interface TopBarProps {
     failures: number;
     /** Active sessions in the inspector. */
     active: number;
+    /** Exits full-width focus before opening a sidebar. */
+    restoreWidth?: () => void;
   } | null;
   /** Whether the workspace board is covering the panes. */
   boardOpen: boolean;
@@ -340,12 +357,14 @@ export function TopBar({
               <span className="sf-view-header-divider" aria-hidden="true" />
               <SidebarToggle
                 panel={navigation.chats}
+                restoreWidth={navigation.restoreWidth}
                 count={navigation.unseen}
                 failures={navigation.failures}
               />
               <SidebarToggle
                 toggleRef={navigation.inspectorButton}
                 panel={navigation.activity}
+                restoreWidth={navigation.restoreWidth}
                 projectGit={navigation.projectGit}
                 count={navigation.active}
               />

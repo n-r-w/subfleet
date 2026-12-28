@@ -13,7 +13,7 @@ import { renderDiagram } from '../../markdown/engines';
 import { createSessionDetailCache } from '../../state/sessionCache';
 import { useReview } from '../../state/useReview';
 import { transcriptHistory } from '../../test/transcript';
-import { FileViewerDrawer } from './FileViewerDrawer';
+import { CenterInspectionStage } from './CenterInspectionStage';
 
 vi.mock('../../markdown/engines', () => ({ renderDiagram: vi.fn(), renderMath: vi.fn() }));
 
@@ -30,7 +30,7 @@ vi.mock('./FileViewer', async (importOriginal) => {
   };
 });
 
-// Supplies a real review location and a workbench control for opening its file drawer.
+// Supplies a real review location and a workbench control for opening its inspection stage.
 function Harness() {
   const review = useReview('t1', 's1');
   return (
@@ -46,13 +46,13 @@ function Harness() {
       >
         Open file
       </button>
-      <FileViewerDrawer review={review} sessionId="s1" />
+      <CenterInspectionStage review={review} sessionId="s1" />
     </>
   );
 }
 
-// The drawer has no viewer code until opened, and can be closed after a viewer failure.
-it('defers viewer code and keeps Close available on failure', async () => {
+// The stage has no viewer code until opened, and can be closed after a viewer failure.
+it('defers viewer code and keeps Back available on failure', async () => {
   // Arrange a resolved file link on a transcript and a viewer module that cannot render.
   const session = createSessionDetailCache({
     cursor: 1,
@@ -95,21 +95,26 @@ it('defers viewer code and keeps Close available on failure', async () => {
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(moduleLoads.count).toBe(1);
   const back = screen.getByRole('button', { name: 'Back' });
-  const close = screen.getByRole('button', { name: 'Close' });
-  expect(back).toAppearBefore(close);
   expect(back).toHaveAttribute('title', 'Back');
-  expect(close).toHaveAttribute('title', 'Close');
+  expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
 
-  // Act by closing the unavailable viewer; assert the underlying view is reachable.
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  // Act by going Back from the unavailable viewer; assert the parent is reachable.
+  fireEvent.click(back);
   expect(await screen.findByRole('button', { name: 'Open file' })).toBeVisible();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-// Restore the drawer independently of any stream query.
-function ColdDrawer({ session }: { session: boolean }) {
+// Restore the stage independently of any stream query.
+function ColdStage({ session }: { session: boolean }) {
   const review = useReview('t1', session ? 's1' : undefined);
-  return <FileViewerDrawer review={review} taskId="t1" sessionId={session ? 's1' : undefined} />;
+  return (
+    <>
+      <button type="button" onClick={() => review.tab('files')}>
+        Files
+      </button>
+      <CenterInspectionStage review={review} taskId="t1" sessionId={session ? 's1' : undefined} />
+    </>
+  );
 }
 
 // Cold nested query failures keep both ways out during loading and after failure.
@@ -131,7 +136,7 @@ it('keeps Back and Close in the nested query fallback', async () => {
       <MemoryRouter
         initialEntries={['/tasks/t1/sessions/s1?source=9&file=parent.md&file=child.md']}
       >
-        <ColdDrawer session />
+        <ColdStage session />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -142,13 +147,15 @@ it('keeps Back and Close in the nested query fallback', async () => {
   expect(back).toAppearBefore(close);
   expect(screen.queryByRole('alert')).toBeNull();
 
-  // Act: complete the lookup with no grant, then close the entire drawer.
+  // Act: complete the lookup with no grant, then close the entire stage.
   settle(Response.json({ history: [] }));
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Back' })).toBe(back);
   expect(screen.getByRole('button', { name: 'Close' })).toBe(close);
   fireEvent.click(close);
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.queryByRole('region', { name: 'Inspection' })).not.toBeInTheDocument(),
+  );
   vi.unstubAllGlobals();
 });
 
@@ -186,8 +193,8 @@ function expired() {
   return Response.json({ code: 'grant_invalid', error: 'expired' }, { status: 404 });
 }
 
-// Exercise the real drawer and viewer with a cold route and a replaceable HTTP transport.
-function openDrawer(target = htmlLink.raw_target) {
+// Exercise the real stage and viewer with a cold route and a replaceable HTTP transport.
+function openStage(target = htmlLink.raw_target) {
   const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
   vi.stubGlobal('fetch', fetcher);
   moduleLoads.real = true;
@@ -200,7 +207,7 @@ function openDrawer(target = htmlLink.raw_target) {
             <MemoryRouter
               initialEntries={[`/tasks/t1/sessions/s1?source=9&file=${encodeURIComponent(target)}`]}
             >
-              <ColdDrawer session />
+              <ColdStage session />
             </MemoryRouter>
           </QueryClientProvider>
         </AntApp>,
@@ -224,8 +231,8 @@ function holdResponse() {
   return { request, settle };
 }
 
-// Exercise the real viewer through drawer routing and same-row renewal.
-describe('HTML in the file drawer', () => {
+// Exercise the real viewer through stage routing and same-row renewal.
+describe('HTML in the inspection stage', () => {
   afterEach(() => {
     moduleLoads.real = false;
     vi.unstubAllGlobals();
@@ -236,7 +243,7 @@ describe('HTML in the file drawer', () => {
   it('opens the rendered HTML page in a new tab regardless of mode or line locator and returns to parent Markdown', async () => {
     // Arrange a Markdown document with a diagram and a granted HTML line range.
     vi.mocked(renderDiagram).mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg"/>');
-    const { fetcher, open } = openDrawer('parent.md');
+    const { fetcher, open } = openStage('parent.md');
     const rangedLink = { ...htmlLink, raw_target: 'demo.html#L1-L2', line_start: 1, line_end: 2 };
     const parent: WebFileResponse = {
       ...html,
@@ -253,11 +260,20 @@ describe('HTML in the file drawer', () => {
       if (url.includes('/file-availability?')) return Response.json([htmlLink.token]);
       return Response.json(url.endsWith('/parent') ? parent : html);
     });
-    // Act by opening the Markdown file in the drawer.
+    // Act by opening the Markdown file in the stage.
     open();
 
     // Assert the diagram renders in Preview.
     expect(await screen.findByRole('img', { name: 'PlantUML diagram' })).toBeVisible();
+    const link = await screen.findByRole('link', { name: 'demo' });
+    const scroll = link.closest<HTMLElement>('.sf-viewer-body');
+    if (!scroll) throw Error('Markdown preview scroll container is missing');
+    scroll.scrollTop = 90;
+
+    // Act and assert: replacing the Inspector tab keeps the same document and reading offset.
+    fireEvent.click(screen.getByRole('button', { name: 'Files' }));
+    expect(screen.getByRole('link', { name: 'demo' })).toBe(link);
+    expect(scroll.scrollTop).toBe(90);
 
     // Act by following the Markdown link onto the referenced raw lines.
     fireEvent.click(await screen.findByRole('link', { name: 'demo' }));
@@ -277,10 +293,10 @@ describe('HTML in the file drawer', () => {
     expect(previewTab).toHaveAttribute('href', '/api/v1/web/files/grant/preview');
     expect(previewTab.querySelector('[data-icon="export"]')).not.toBeNull();
 
-    // Act on Back and assert the Markdown parent returns within the open drawer.
+    // Act on Back and assert the Markdown parent returns within the open stage.
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('link', { name: 'demo' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
   });
 
   // Cancelling renewal or replacement inspection leaves recovery available on the next attempt.
@@ -291,7 +307,7 @@ describe('HTML in the file drawer', () => {
     'cancels $phase on $action without spending the recovery attempt',
     async ({ action, phase }) => {
       // Arrange an expired HTML grant and hold the named stage of the recovery request.
-      const { fetcher, open } = openDrawer();
+      const { fetcher, open } = openStage();
       const held = holdResponse();
       const replacement = { ...htmlLink, token: 'refreshed' };
       fetcher
@@ -344,7 +360,7 @@ describe('HTML in the file drawer', () => {
   // A non-aborted replacement failure surfaces once instead of renewing again on retry.
   it('does not retry a failed replacement inspection', async () => {
     // Arrange an expired grant and an unsuccessful inspection of its replacement.
-    const { fetcher, open } = openDrawer();
+    const { fetcher, open } = openStage();
     fetcher
       .mockResolvedValueOnce(sourceResponse(htmlLink))
       .mockResolvedValueOnce(Response.json(html));
@@ -372,7 +388,7 @@ describe('HTML in the file drawer', () => {
     'keeps download recovery active through $action when $first starts first',
     async ({ action, first }) => {
       // Arrange a failed download probe and a paused replacement inspection.
-      const { fetcher, open } = openDrawer();
+      const { fetcher, open } = openStage();
       const held = holdResponse();
       const replacement = { ...htmlLink, token: 'refreshed' };
       const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -459,7 +475,7 @@ it.each(['session', 'task'] as const)(
       render(
         <QueryClientProvider client={new QueryClient()}>
           <MemoryRouter initialEntries={[`${path}&arg=path&file=x`]}>
-            <ColdDrawer session={session} />
+            <ColdStage session={session} />
           </MemoryRouter>
         </QueryClientProvider>,
       );

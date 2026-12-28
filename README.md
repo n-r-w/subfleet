@@ -56,13 +56,13 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
   <img src="docs/assets/workbench-worktrees.png" alt="Project settings listing the main checkout, managed worktrees, and an imported external worktree, alongside Setup script and Memory tabs" />
 </p>
 
-**Browse project and host files and inspect code in the right-side drawer** with multi-line selection and one-click relative or absolute path copying:
+**Browse project and host files and inspect code in the unified center stage** alongside the live right Inspector, with multi-line selection, full-width focus mode, and a path-copy menu for relative or absolute paths and line references:
 
 <p align="center">
   <img src="docs/assets/workbench-files.png" alt="Subfleet Web Workbench right-side file viewer drawer displaying retry.go with lines 26-32 selected and relative/absolute path copy controls" />
 </p>
 
-**Review Git changes across worktrees** directly inside Web Workbench with staged, unstaged, and untracked file lists and syntax-highlighted diffs in the same drawer:
+**Review Git changes across worktrees** directly inside Web Workbench with staged, unstaged, committed, and single-commit file lists, split or unified syntax-highlighted diffs, on-demand unmodified context expansion, line-wrap toggling, and standalone diff tabs:
 
 <p align="center">
   <img src="docs/assets/workbench-changes.png" alt="Subfleet Web Workbench unified diff drawer displaying syntax-highlighted Git changes for internal/webhook/retry.go" />
@@ -92,7 +92,7 @@ Subfleet solves this by separating **how you interact** from **the agents and wo
 2. **Compose a heterogeneous fleet:** assign each role its own backend (`pi`, `codex`, `acp` for Antigravity or any ACP-compatible CLI), model, thinking level, instructions, sandbox, and delegation grants, including multi-level nested delegation.
 3. **Enforce real engineering workflows:** define reusable YAML state machines that feed an agent one stage at a time, validate transitions and rework loops, attach automatically to subagent roles, and survive context compaction and daemon restarts.
 4. **Recall real history without stale memory files:** index completed turns across managed chats and delegated subagents automatically so agents and humans can step back to exact prior decisions, discussions, and tool outputs verbatim instead of relying on lossy agent-maintained notes.
-5. **Stay in full control from one cockpit:** watch live transcripts, track chats across projects and custom work stages on the **Workspace board**, search full chat and subagent history (`Ctrl+K` / `Ctrl+F`), monitor context usage and run compaction, queue or steer follow-ups while agents work, stop an entire run or a single delegated branch, run parallel chats in isolated Git worktrees, browse files and review diffs in a unified side drawer, and reload configuration without restarting.
+5. **Stay in full control from one cockpit:** watch live transcripts, track chats across projects and custom work stages on the **Workspace board**, search full chat and subagent history (`Ctrl+K` / `Ctrl+F`), monitor context usage and run compaction, queue or steer follow-ups while agents work, stop an entire run or a single delegated branch, run parallel chats in isolated Git worktrees, browse files and review split or unified diffs in the unified center stage alongside an expandable terminal, and reload configuration without restarting.
 
 ## How it works
 

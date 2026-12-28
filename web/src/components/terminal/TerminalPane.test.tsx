@@ -5,6 +5,7 @@ import type { WebTerminalListResponse, WebTerminalSession } from '../../api/type
 import TerminalPane from './TerminalPane';
 
 const xterm = vi.hoisted(() => ({
+  fit: vi.fn(),
   instances: [] as Array<{
     options: { theme?: { background: string }; cursorInactiveStyle?: string };
     cols: number;
@@ -63,7 +64,9 @@ vi.mock('@xterm/xterm', () => ({
 }));
 vi.mock('@xterm/addon-fit', () => ({
   FitAddon: class {
-    fit() {}
+    fit() {
+      xterm.fit();
+    }
   },
 }));
 vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }));
@@ -151,7 +154,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function workbench() {
+function workbench(onSessionsEmpty?: () => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const emptiedScopes = new Set<string>();
   const view = (taskId = 'chat', sessionId?: string, themeMode: 'dark' | 'light' = 'dark') => (
@@ -162,13 +165,37 @@ function workbench() {
             ? { kind: 'project', projectKey: taskId, worktreeId: sessionId }
             : { kind: 'task', taskId, sessionId }
         }
-        {...{ themeMode, emptiedScopes }}
+        {...{ themeMode, emptiedScopes, onSessionsEmpty }}
         homePath="/home/me"
       />
     </QueryClientProvider>
   );
   return { ...render(view()), view };
 }
+
+// A hidden terminal connects with a valid grid without asking xterm to fit a zero-sized host.
+it('advertises the last grid while the viewport is hidden', async () => {
+  // Arrange a live shell and a zero-sized host (the DOM fixture has no layout).
+  scopes.chat.sessions.push(session('hidden'));
+  xterm.fit.mockClear();
+  xterm.fit.mockImplementation(() => {
+    const term = required(xterm.instances.at(-1));
+    term.cols = 1;
+    term.rows = 1;
+  });
+  onTestFinished(() => {
+    xterm.fit.mockReset();
+  });
+
+  // Act by attaching the viewport.
+  workbench();
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+
+  // Assert that hidden layout cannot change the advertised dimensions.
+  const url = new URL(required(Socket.instances[0]).url);
+  expect(url.searchParams.get('cols')).toBe('80');
+  expect(url.searchParams.get('rows')).toBe('24');
+});
 
 // A fresh scope starts once; tab selection and explicit termination are independent.
 it('starts, switches, and closes shells without respawning an explicitly emptied scope', async () => {
@@ -186,7 +213,8 @@ it('starts, switches, and closes shells without respawning an explicitly emptied
       Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll);
     else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
   });
-  const work = workbench();
+  const onSessionsEmpty = vi.fn();
+  const work = workbench(onSessionsEmpty);
 
   // Act and assert: opening an empty scope starts a shell and abbreviates the cwd.
   await screen.findByRole('button', { name: /Shell 1.*running/i });
@@ -194,6 +222,7 @@ it('starts, switches, and closes shells without respawning an explicitly emptied
   expect(screen.getByText('~/tree')).toHaveAttribute('title', '/home/me/tree');
   await waitFor(() => expect(Socket.instances.at(-1)?.url).toContain('/1/ws?cols=80&rows=24'));
   const firstSocket = Socket.instances.at(-1);
+  expect(onSessionsEmpty).not.toHaveBeenCalled();
 
   // Act and assert: create and select a second tab, then return to the first.
   fireEvent.click(screen.getByRole('button', { name: 'New terminal tab' }));
@@ -215,8 +244,10 @@ it('starts, switches, and closes shells without respawning an explicitly emptied
   // Act and assert: close both, then enter the same scope via its branch.
   fireEvent.click(screen.getByRole('button', { name: 'Close Shell 2' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Close Shell 2' })).toBeNull());
+  expect(onSessionsEmpty).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Close Shell 1' }));
   await screen.findByText('No terminal sessions open in this worktree.');
+  expect(onSessionsEmpty).toHaveBeenCalledOnce();
   expect(screen.queryByRole('group', { name: 'Terminal sessions' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'New terminal tab' })).not.toBeInTheDocument();
   expect(remove.mock.calls).toEqual([['2'], ['1']]);
@@ -411,7 +442,15 @@ it('handles binary frames, resize, theme sync, reconnect and exit without losing
   act(() => link.message(bytes.buffer));
   expect(term.write).toHaveBeenCalledWith(bytes);
 
-  // Act and assert: resize without recreating the socket, including after a theme change.
+  // Act and assert: resize a visible host without recreating the socket.
+  const host = required(
+    screen.getByRole('textbox', { name: 'Terminal input' }).parentElement ?? undefined,
+  );
+  const size = { width: 800, height: 480 };
+  Object.defineProperties(host, {
+    clientWidth: { get: () => size.width },
+    clientHeight: { get: () => size.height },
+  });
   term.cols = 104;
   term.rows = 31;
   act(() => Reflect.apply(resize, null, [[], null]));
@@ -424,7 +463,11 @@ it('handles binary frames, resize, theme sync, reconnect and exit without losing
   document.documentElement.style.removeProperty('--sf-code-bg');
   expect(Socket.instances).toHaveLength(1);
 
-  // Act and assert: reconnect after an abnormal close and after a server error.
+  // Act and assert: reconnect while hidden, retaining the last visible grid.
+  size.width = 0;
+  size.height = 0;
+  term.cols = 1;
+  term.rows = 1;
   act(() => link.dispatchEvent(new Event('close')));
   fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
   await waitFor(() => expect(Socket.instances).toHaveLength(2));

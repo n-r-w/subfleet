@@ -78,7 +78,8 @@ In a chat context menu, **Set stage** opens a nested picker beside the highlight
 
 - In the right-aligned `TopBar` controls, place the Workspace board button to the left of the daemon utilities, separated by a vertical divider: `[Board] | [Reload config] [Settings] [Toggle theme] | [Chats] [Inspector]` and keep the panel toggles together after the utility divider. Name the right toggle and its tooltip for the available views: `Activity, Changes, Files, and Terminal` for chats, `Changes, Files, and Terminal` for Git Project View, and `Files and Terminal` for folders.
 - **Closed-only numeric badges:** render each sidebar toggle with a **filled pane icon and no numeric count badge** while its panel is open, and switch to an **outline pane icon with its unread/active count badge only while closed** (when count > 0).
-- Preserve existing responsive panel behavior: docked sidebars on desktop (`>= 920px`) and dismissible overlay drawers with backdrop/`Escape` dismissal on narrower viewports (`< 920px`). On desktop, explicit project selection opens the Inspector if closed; route loads and checkout switches leave manual closure intact. On narrow screens, selecting the project name dismisses Chats without opening Inspector.
+- During full-width focus, both toggles use their closed appearance, including their badges. Activating either restores the workspace layout and reveals that sidebar.
+- Preserve responsive panel behavior: docked sidebars on desktop (`>= 920px`) and dismissible overlay drawers with backdrop/`Escape` dismissal on narrower viewports (`< 920px`). On desktop, explicit project selection opens the Inspector if closed; route loads and checkout switches leave manual closure intact. On narrow screens, selecting the project name dismisses Chats without opening Inspector.
 
 ## 3. Panel Header Anatomy and Transition Semantics
 
@@ -89,24 +90,30 @@ Every view header follows one consistent left-to-right structure across the enti
 ```
 
 1. **Leading edge (top-left): `←` Back (step back to parent view).**
-   - Any view drilled into from a parent context — Subagent Detail, Diff View, nested File Viewer, and Chats Archive — places a borderless `26×26px` `←` ghost icon button at the far left, directly before the entity icon and title, with an explicit accessible `aria-label` and `title` (`Back` or `Back to chats`).
+   - Any view drilled into from a parent context — Subagent Detail, Diff View, File Viewer, Hosted Review, and Chats Archive — places a borderless `26×26px` `←` ghost icon button at the far left, directly before the entity icon and title, with an explicit accessible `aria-label` and `title` (`Back` or `Back to chats`).
    - Placing `←` on the left permanently separates navigation from right-side actions (`Stop`, file paging, and dismissal) across the full header width.
    - Never render a text-bordered `← Back` button on the top-right, and never use a plain-text `← Back to chats` link that breaks header alignment.
 2. **Trailing edge (top-right): Context tools, optional divider, and lifecycle/dismissal controls.**
-   - **Left of divider (context tools and actions):** active-work `Stop` in chats/subagents; `‹` / `›` file steppers and `↻` refresh in Diff View; `Preview | Raw`, `Copy`, `Download`, and `Open in new tab` in File Viewer.
+   - **Left of divider (context tools and actions):** active-work `Stop` in chats/subagents; display controls, file steppers, and refresh in Diff View; `Preview | Raw`, `Copy file contents`, `Download`, and `Open in new tab` in File Viewer.
    - **Vertical divider (`1px × 16px`, `--sf-border`):** render between two distinct right-hand groups (for example, between `Stop` and `Archive`/`Delete`, or between file tools and `×` Close). Omit when only one group is present.
    - **Far right (lifecycle or dismissal):** `Archive` and `Delete` on tasks; `×` Close on overlays, drawers, and modals.
-   - **Coexistence of `←` Back and `×` Close in drawers:** when a drawer (such as File Viewer) supports multi-step navigation, keep `←` Back on the top-left (step back one file) and `×` Close on the top-right (dismiss the entire drawer in one click) simultaneously rather than hiding `×` when `←` appears.
+   - **Inspection depth:** at the first level, show only `←` Back to return to the parent view. For nested files, show both `←` Back to step back one file and `×` Close to dismiss the entire file stack.
 3. **Distinct glyphs for item paging vs. Back navigation.**
    - Use chevron icons (`‹` / `›`) for previous/next item stepping (such as Diff View files) rather than arrow icons (`←` / `→`), so item paging is never confused with `←` Back.
 4. **Loading and error fallback headers.**
-   - Fallback headers rendered during query loading, lazy-chunk loading, or error recovery must preserve the exact same ghost icon navigation (`←` on the left when applicable, `×` on the right) rather than reverting to unstyled text buttons.
+   - Loading and error headers keep the same Back/Close actions and positions as the loaded view.
+
+### Center-stage inspection
+
+Open files, diffs, and Hosted Review inline in the center stage, not in an inspection drawer. Keep docked sidebars usable, and keep the underlying conversation, draft, or overview at its previous position. Switching Inspector tabs leaves the current inspection open. Selecting another item replaces it; reselecting the active item returns to its parent. Opening an inspection from a narrow floating Inspector dismisses that overlay.
+
+In Diff View, group `Split | Unified`, `Word wrap`, file steppers with a `<current>/<total>` counter, and refresh in the header. Favor Unified when the diff area is too narrow for split columns. `[` and `]` step between files while the diff is exposed. Show the branch in the metadata bar. `Open in new tab` opens a dedicated diff view with a collapsible, read-only Changes list. Use the shared path-copy menu (`PathCopyMenu`) beside the filename for available relative and absolute references; in File Viewer it offers line references when lines are selected.
+
+On desktop, place `Expand to full width` / `Restore width` in the Diff and File Viewer header tools and next to `+` in the Terminal. Omit the viewer toggle in standalone tabs and when neither sidebar is open, except while already expanded. Omit the Terminal toggle when no terminal session is open, except while already expanded. Full-width focus is temporary and does not change saved sidebar preferences. `Escape` dismisses a menu or dialog first, then the Board or floating sidebar, then center focus, then one inspection level. It does not navigate away from expanded Terminal, and keystrokes inside the terminal viewport remain with the shell.
 
 ### Project Workspace header and previews
 
-Keep project identity and checkout metadata visible above the overview and inline previews. Use one quiet **New chat** action and a **Project settings** icon in the header; do not repeat New chat in the body. Put the checkout switcher in the header only during an inline file or diff preview when more than one checkout is available.
-
-Open project files and diffs below that header, not over the Inspector. Keep **Close** at the right of the preview header to return to the overview, and keep **Back** at the left of nested Markdown previews. Diff steppers and refresh remain in the preview toolbar. Opening a preview from the narrow floating Inspector dismisses it. Hosted review remains an overlay.
+Keep project identity and checkout metadata visible above the overview and inline previews, except in center focus. Use one quiet **New chat** action and a **Project settings** icon; put the checkout switcher in the header during any inline preview when multiple checkouts are available. Keep the Hosted Review form centered in a readable, width-bounded column in both Project and Chat views, with the Inspector still usable.
 
 ## 4. Stream Scroll Navigation (Symmetrical Floating Viewport Controls)
 

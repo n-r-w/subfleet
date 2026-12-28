@@ -190,7 +190,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'aria-current',
       'true',
     );
-    fireEvent.click(within(screen.getByLabelText('Diff')).getByRole('button', { name: 'Close' }));
+    fireEvent.click(within(screen.getByLabelText('Diff')).getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
     expect(within(inspector).getByText(/fix\/tax/)).toBeVisible();
     branch = undefined;
@@ -283,7 +283,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     return (width: number) => act(() => resize(width));
   }
 
-  it('retraces inspector tabs but not explicit closure on Back and Forward', async () => {
+  // Tab changes replace the current location; explicit dismissal clears the mobile Inspector source.
+  it('replaces inspector tabs in history and remembers explicit dismissal', async () => {
+    // Arrange two chat visits and a narrow viewport.
     localStorage.clear();
     const resize = observeWidth();
     globalThis.fetch = vi.fn(async (input) => {
@@ -300,7 +302,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           element: <MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />,
         },
       ],
-      { initialEntries: ['/tasks/orch-alpha'] },
+      { initialEntries: ['/tasks/orch-alpha', '/tasks/orch-alpha'] },
     );
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -310,15 +312,20 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       </QueryClientProvider>,
     );
     resize(400);
+
+    // Act and assert: Back leaves the Inspector source, Forward restores the same selected tab.
     fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
     expect(await screen.findByText('/main')).toBeVisible();
     await act(() => router.navigate(-1));
-    expect(screen.getByText('No subagents yet')).toBeVisible();
+    expect(screen.queryByRole('complementary', { name: 'Inspector' })).toBeNull();
     await act(() => router.navigate(1));
     expect(await screen.findByText('/main')).toBeVisible();
+
+    // Act and assert: explicit closure prevents reopening that same overlay on Forward.
     fireEvent.click(screen.getByLabelText('Close Inspector'));
     await act(() => router.navigate(-1));
+    await act(() => router.navigate(1));
     expect(
       screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }),
     ).toHaveAttribute('aria-expanded', 'false');
@@ -327,7 +334,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }),
     ).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }));
-    expect(screen.getByText('No subagents yet')).toBeVisible();
+    expect(await screen.findByText('/main')).toBeVisible();
     expect(screen.queryByLabelText('Dismiss panel')).toBeNull();
     localStorage.clear();
   });
@@ -489,6 +496,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const terminalReads = vi.fn();
     const entry = '/tasks/orch-alpha/sessions/sf-cached-1';
     const other = { ...task, id: 'other-chat', title: 'Another chat' };
+    const changes = ['a.ts', 'b.ts'].map((path) => ({
+      path,
+      preview: 'binary',
+      index: {},
+      worktree: { status: 'M' },
+    }));
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
       if (url.pathname.endsWith('/terminals')) {
@@ -502,6 +515,17 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.pathname.endsWith('/sf-cached-1')) return Response.json(snapshot);
       if (url.pathname.endsWith('/orch-alpha')) return Response.json(detail);
       if (url.pathname.endsWith('/other-chat')) return Response.json({ ...detail, task: other });
+      if (url.pathname.endsWith('/changes'))
+        return Response.json({ root: '/main', workspaces: [], files: changes });
+      if (url.pathname.endsWith('/diff'))
+        return Response.json(
+          {
+            file: changes.find((change) => change.path === url.searchParams.get('path')),
+            index: '',
+            worktree: '',
+          },
+          { headers: { 'Subfleet-Patch-Version': 'binary' } },
+        );
       return Response.json({
         ...page,
         tasks: [...page.tasks, { group_key: task.project.key, task: other }],
@@ -532,6 +556,60 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(terminalReads).toHaveBeenCalledWith('sf-cached-1');
     expect(screen.getByLabelText('Session detail')).toBeVisible();
     expect(input).toHaveFocus();
+
+    // Act and assert: expansion keeps the same terminal across the closed narrow-desktop bucket.
+    const pane = screen.getByRole('complementary', { name: 'Inspector' });
+    fireEvent.click(within(pane).getByRole('button', { name: 'Expand to full width' }));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('main')).toHaveAttribute('inert');
+    resize(1024);
+    expect(screen.getByRole('textbox', { name: 'Shell input' })).toBe(input);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(within(pane).getByRole('button', { name: 'Restore width' })).toBeVisible();
+
+    // Act and assert: Top Bar Inspector reveals the saved dock in this bucket without detaching.
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('textbox', { name: 'Shell input' })).toBe(input);
+    expect(screen.getByRole('main')).not.toHaveAttribute('inert');
+
+    // Act and assert: below the desktop breakpoint focus is unavailable and Terminal detaches.
+    fireEvent.click(within(pane).getByRole('button', { name: 'Expand to full width' }));
+    resize(919);
+    expect(screen.queryByRole('textbox', { name: 'Shell input' })).toBeNull();
+    fireEvent.click(toggle());
+    expect(await screen.findByRole('textbox', { name: 'Shell input' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Expand to full width' })).toBeNull();
+    resize(1400);
+
+    // Act and assert: a diff opens over the same subagent and remains live beside Terminal.
+    fireEvent.click(within(pane).getByRole('button', { name: 'Changes' }));
+    fireEvent.click(await within(pane).findByRole('button', { name: /a\.ts/ }));
+    const firstDiff = await screen.findByRole('region', { name: 'Diff' });
+    expect(location.pathname).toBe(entry);
+    fireEvent.click(within(pane).getByRole('button', { name: 'Terminal' }));
+    const activeShell = await screen.findByRole('textbox', { name: 'Shell input' });
+    expect(screen.getByRole('region', { name: 'Diff' })).toBe(firstDiff);
+    await waitFor(() =>
+      expect(within(firstDiff).getByRole('button', { name: 'Next file' })).toBeEnabled(),
+    );
+    fireEvent.keyDown(window, { key: ']' });
+    await waitFor(() => expect(new URLSearchParams(location.search).get('diff')).toBe('b.ts'));
+    fireEvent.keyDown(activeShell, { key: '[' });
+    expect(new URLSearchParams(location.search).get('diff')).toBe('b.ts');
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('region', { name: 'Diff' })).getByRole('button', {
+          name: 'Previous file',
+        }),
+      ).toBeEnabled(),
+    );
+    fireEvent.keyDown(window, { key: '[' });
+    await waitFor(() => expect(new URLSearchParams(location.search).get('diff')).toBe('a.ts'));
+    expect(new URLSearchParams(location.search).get('panel')).toBe('terminal');
+    expect(location.pathname).toBe(entry);
+    expect(screen.getByRole('textbox', { name: 'Shell input' })).toBe(activeShell);
 
     // Act by switching chats, then collapsing the Inspector.
     fireEvent.click(await screen.findByText('Another chat'));
@@ -653,16 +731,25 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.queryByLabelText('Diff')).toBeNull();
     fireEvent.click(fileBtn);
     const diffPane = await screen.findByLabelText('Diff');
-    // Assert path copy controls appear on the left and paging controls precede Close on the right.
+    // Act by entering center focus and opening the path copy menu.
+    const chatToggle = screen.getByRole('button', { name: 'Chats' });
+    fireEvent.click(within(diffPane).getByRole('button', { name: 'Expand to full width' }));
+    expect(chatToggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(within(diffPane).getByRole('button', { name: 'Copy file path' }));
     await waitFor(() => {
       expect(screen.getByRole('menuitem', { name: 'Copy relative path' })).toBeVisible();
       expect(screen.getByRole('menuitem', { name: 'Copy absolute path' })).toBeVisible();
     });
-    fireEvent.click(within(diffPane).getByRole('button', { name: 'Copy file path' }));
-    expect(within(diffPane).getByRole('button', { name: 'Previous file' })).toAppearBefore(
-      within(diffPane).getByRole('button', { name: 'Close' }),
+    // Assert successive Escapes dismiss the menu and restore width without dismissing the diff.
+    fireEvent.keyDown(window, { key: 'Escape', keyCode: 27 });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(within(diffPane).getByRole('button', { name: 'Restore width' })).toBeVisible();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(chatToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(within(diffPane).getByRole('button', { name: 'Back' })).toAppearBefore(
+      within(diffPane).getByRole('button', { name: 'Previous file' }),
     );
+    expect(within(diffPane).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
     // Assert both layers soft-wrap without splitting or changing the source line.
     await waitFor(() => {
       const patches = diffPane.querySelectorAll('diffs-container');
@@ -673,24 +760,36 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         expect(pre?.textContent).toContain(line);
       }
     });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
+
+    // Act and assert: selecting the active Changes row also toggles a diff closed.
+    fireEvent.click(fileBtn);
+    await screen.findByLabelText('Diff');
     fireEvent.click(fileBtn);
     await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
 
-    // Act and assert: Files closes an active diff drawer.
+    // Act and assert: Files leaves the same diff mounted.
     fireEvent.click(fileBtn);
-    await screen.findByLabelText('Diff');
+    const activeDiff = await screen.findByLabelText('Diff');
     const files = within(inspector).getByRole('button', { name: 'Files' });
     fireEvent.click(files);
     expect(files).toHaveAttribute('aria-pressed', 'true');
-    await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
+    expect(screen.getByLabelText('Diff')).toBe(activeDiff);
 
-    // Act and assert: switching to Files also leaves a selected subagent detail.
+    // Act and assert: selecting Activity replaces the diff only once a subagent is chosen.
     fireEvent.click(within(inspector).getByRole('button', { name: 'Show activity' }));
     const subagent = await subagentButton();
     fireEvent.click(subagent);
-    await screen.findByLabelText('Session detail');
+    const activeSession = await screen.findByLabelText('Session detail');
+    expect(screen.queryByLabelText('Diff')).toBeNull();
     fireEvent.click(files);
     expect(files).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Session detail')).toBe(activeSession);
+
+    // Act and assert: Back from the selected subagent returns to the chat, not a replaced diff.
+    fireEvent.click(within(activeSession).getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
+    expect(screen.queryByLabelText('Diff')).toBeNull();
   });
 });

@@ -5,10 +5,17 @@
   min-width: 0;
   min-height: 0;
 }
+.sf-project-workspace > .sf-center-stage {
+  position: relative;
+  flex: 1;
+}
 .sf-project-workspace-header {
   padding: 8px 12px;
   background: var(--sf-surface);
   border-bottom: 1px solid var(--sf-border);
+}
+.sf-work[data-focus="center"] .sf-project-workspace-header {
+  display: none;
 }
 .sf-project-workspace-header h1 {
   overflow: hidden;

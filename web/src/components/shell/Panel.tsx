@@ -51,11 +51,18 @@ export function Panel({
   title,
   children,
   inert,
+  expanded = false,
 }: {
+  /** Saved dock visibility and sizing. */
   panel: PanelState;
+  /** Content remains in place when the pane changes layout. */
   children: ReactNode;
+  /** Docked or floating panel chrome. */
   title?: ReactNode;
+  /** Whether another surface covers the pane. */
   inert: boolean;
+  /** Occupies the workspace without the dock chrome. */
+  expanded?: boolean;
 }) {
   const { side, visible, fixed, close } = panel;
   const label = side === 'Activity' ? inspectorLabel : side;
@@ -74,12 +81,13 @@ export function Panel({
       ref={ref}
       aria-label={label}
       tabIndex={-1}
-      hidden={!visible}
-      style={fixed ? { flexBasis: panel.width } : undefined}
+      hidden={!visible && !expanded}
+      data-expanded={expanded || undefined}
+      style={fixed && !expanded ? { flexBasis: panel.width } : undefined}
       inert={inert}
       className={`sf-side${side === 'Activity' ? ' sf-panel-right' : ''}${overlay ? ' sf-float' : ''}`}
     >
-      {(title || overlay) && (
+      {!expanded && (title || overlay) && (
         <header className="sf-row">
           <strong>{title ?? side}</strong>
           {overlay && (
@@ -94,7 +102,7 @@ export function Panel({
         </header>
       )}
       {children}
-      {fixed && visible && <Splitter panel={panel} label={label} />}
+      {!expanded && fixed && visible && <Splitter panel={panel} label={label} />}
     </aside>
   );
 }

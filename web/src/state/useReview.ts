@@ -5,6 +5,9 @@ import type { FileRequest, FileTarget } from './sourceFiles';
 /** URL keys owned by a single-file diff. */
 const diffParams = ['diff', 'root', 'layer', 'base', 'commit'];
 
+/** Transcript-link selector and source row parameters. */
+const fileParams = ['file', 'source', 'item', 'slot', 'arg'];
+
 // Generic return target when a response cannot identify the original checkout.
 const unknownRootLabel = 'chat checkout';
 
@@ -86,7 +89,7 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
   const inspector = (tab = explicitPanel) => {
     const params = new URLSearchParams();
     if (tab && tab !== 'activity') params.set('panel', tab);
-    if (tab === 'changes' && worktree) params.set('worktree', worktree);
+    if (worktree) params.set('worktree', worktree);
     if (checkout) params.set('checkout', checkout);
     return params;
   };
@@ -110,7 +113,8 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
     pathname: string,
     params: URLSearchParams,
     replace = false,
-    level = replace ? depth : depth + 1,
+    // A cold session URL has no parent entry to pop back to.
+    level = replace ? depth : depth ? depth + 1 : 0,
     fileLevel = 0,
   ) {
     void navigate(
@@ -120,21 +124,27 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
   }
   function select(target: string) {
     if (session === target && !path) return;
-    visit(`${task ? base : ''}/sessions/${encodeURIComponent(target)}`, inspector());
+    // A replaced inspection is reachable through browser history, not as the subagent's parent.
+    const hasParent = depth > 0 || (!session && !path && !files.length);
+    visit(
+      `${task ? base : ''}/sessions/${encodeURIComponent(target)}`,
+      inspector(),
+      false,
+      hasParent ? depth + 1 : 0,
+    );
   }
   function tab(next: InspectorTab) {
-    // Terminal follows the viewed branch without adding another step to its Back history.
-    if (session && next === 'terminal') {
-      if (next === panel && !query.has('diff') && !query.has('root')) return;
-      query.set('panel', next);
-      query.delete('diff');
-      query.delete('root');
-      visit(location.pathname, query, true, depth, fileDepth);
-      return;
-    }
-    if (!session && !path && next === panel) return;
-    if (!compatiblePanel(next, project)) return;
-    visit(base, inspector(next), false, 0);
+    if (next === panel || !compatiblePanel(next, project)) return;
+    const params = new URLSearchParams(query);
+    if (next === 'activity') params.delete('panel');
+    else params.set('panel', next);
+    void navigate(
+      { pathname: location.pathname, search: params.toString(), hash: location.hash },
+      {
+        replace: true,
+        state: location.state,
+      },
+    );
   }
   function selectWorktree(target?: string) {
     if (!session && !path && panel === 'changes' && worktree === target) return;
@@ -150,64 +160,61 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
     visit(base, params, replace, 0);
   }
   function diff(directory: string, file: string, scope?: DiffOptions) {
-    const params = inspector('changes');
+    const params = inspector();
     params.set('root', directory);
     params.set('diff', file);
     if (scope?.layer && scope.layer !== 'local') params.set('layer', scope.layer);
     if (scope?.base) params.set('base', scope.base);
     if (scope?.commit) params.set('commit', scope.commit);
-    visit(base, params, !!path && root === directory);
+    visit(location.pathname, params, !!path || files.length > 0);
   }
   function openFile(request: FileRequest) {
     const params = new URLSearchParams(query);
     const source = request.sourceRef;
-    for (const key of ['arg', 'item', 'slot', ...diffParams]) params.delete(key);
+    for (const key of [...fileParams, ...diffParams]) params.delete(key);
     params.set('source', String(source.cursor));
     params.set('file', source.rawTarget);
     if (source.kind === 'task') params.set('item', source.item);
     else if (source.slot !== 0) params.set('slot', String(source.slot));
     if (source.argKey !== undefined) params.set('arg', source.argKey);
-    visit(location.pathname, params, false, depth + 1, 1);
+    const replace = !!path || files.length > 0;
+    visit(location.pathname, params, replace, undefined, replace ? 0 : 1);
   }
   function nestedFile(target: FileTarget) {
     if (!target.rawTarget) return;
     const params = new URLSearchParams(query);
     params.append('file', target.rawTarget);
-    visit(location.pathname, params, false, depth + 1, fileDepth + 1);
+    visit(location.pathname, params, false, undefined, fileDepth + 1);
   }
   function close() {
     if (depth) void navigate(-depth);
     else visit(base, inspector(), true, 0);
   }
   function back() {
-    if (depth) {
+    if (!files.length) return close();
+    if (files.length === 1) return closeFiles();
+    if (fileDepth) {
       void navigate(-1);
       return;
     }
     const params = new URLSearchParams(query);
-    if (files.length) {
-      params.delete('file');
-      for (const file of files.slice(0, -1)) params.append('file', file);
-      if (files.length === 1)
-        for (const key of ['arg', 'item', 'source', 'slot']) params.delete(key);
-    } else if (path) {
-      for (const key of diffParams) params.delete(key);
-    } else return close();
-    visit(location.pathname, params, true, 0);
+    params.delete('file');
+    for (const file of files.slice(0, -1)) params.append('file', file);
+    visit(location.pathname, params, true);
   }
   function closeFiles() {
     // A cold URL can supply files that were never pushed into this tab's history.
     if (fileDepth && fileDepth >= files.length) void navigate(-fileDepth);
-    else visit(location.pathname, inspector(), true, 0);
+    else visit(location.pathname, inspector(), true);
   }
   function closeDiff() {
-    if (depth && path) {
-      void navigate(-1);
-      return;
-    }
     const params = new URLSearchParams(query);
     for (const key of diffParams) params.delete(key);
-    visit(location.pathname, params, true, 0);
+    visit(location.pathname, params, true);
+  }
+  function clearInspection() {
+    if (!path && !files.length) return;
+    visit(location.pathname, inspector());
   }
   return {
     panel,
@@ -225,6 +232,7 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
     tab,
     diff,
     closeDiff,
+    clearInspection,
     back,
     close,
     files,
