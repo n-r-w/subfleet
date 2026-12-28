@@ -53,6 +53,7 @@ func TestTaskOrdering(t *testing.T) {
 			RootPath:       "/bravo",
 			GitCommonDir:   mo.None[string](),
 			Explicit:       true,
+			DisplayName:    mo.None[string](),
 			SetupScript:    mo.None[string](),
 			CreatedAtMs:    0,
 			UpdatedAtMs:    0,
@@ -60,7 +61,8 @@ func TestTaskOrdering(t *testing.T) {
 		{
 			MemoryExcluded: false,
 			Key:            "empty-a",
-			Name:           "Able",
+			Name:           "able",
+			DisplayName:    mo.Some("Able"),
 			RootPath:       "/able",
 			GitCommonDir:   mo.None[string](),
 			Explicit:       true,
@@ -212,7 +214,7 @@ func TestTaskStageOrdering(t *testing.T) {
 		Projects: []workspace.Project{{
 			MemoryExcluded: false,
 			Key:            "empty", Name: "Empty", RootPath: "/empty", GitCommonDir: mo.None[string](), Explicit: true,
-			SetupScript: mo.None[string](), CreatedAtMs: 0, UpdatedAtMs: 0,
+			DisplayName: mo.None[string](), SetupScript: mo.None[string](), CreatedAtMs: 0, UpdatedAtMs: 0,
 		}},
 		Worktrees: nil,
 	}

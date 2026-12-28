@@ -43,6 +43,8 @@ function mount(
       <ConfigProvider theme={{ token: { motion: false } }}>
         <ProjectSettingsModal
           projectKey="p"
+          name="My repo"
+          path="/dev/demo"
           isGit={isGit}
           memoryExcluded={false}
           onClose={vi.fn()}
@@ -64,14 +66,46 @@ function mount(
   };
 }
 
-// Plain directory projects open directly to their only settings tab.
-it('opens a non-Git directory directly to its Memory tab', () => {
+/** Open the worktree list for checkout-specific scenarios. */
+function mountWorktrees(...args: Parameters<typeof mount>) {
+  const view = mount(...args);
+  fireEvent.click(screen.getByRole('tab', { name: 'Worktrees' }));
+  return view;
+}
+
+// General settings allow a label to be restored to the folder name.
+it('clears the project display name without sending a path change', async () => {
+  // Arrange a project with an override.
+  const view = mount(() => Response.json({ name: 'demo', root_path: '/dev/demo' }));
+  try {
+    const field = screen.getByRole('textbox', { name: 'Project name' });
+    expect(field).toHaveValue('My repo');
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    // Act by clearing the name and saving.
+    fireEvent.change(field, { target: { value: '' } });
+    expect(field).toHaveAttribute('placeholder', 'demo');
+    fireEvent.click(save);
+    // Assert a reset is sent to the project selected by key.
+    await waitFor(() =>
+      expect(view.fetch).toHaveBeenCalledWith(
+        expect.stringMatching(/projects\/p\/name$/),
+        expect.objectContaining({ method: 'PUT', body: JSON.stringify({ display_name: '' }) }),
+      ),
+    );
+  } finally {
+    view.close();
+  }
+});
+
+// Plain directory projects support naming and memory settings.
+it('opens General first for a non-Git directory', () => {
   // Arrange and act by opening settings for a directory.
   const view = mount(() => Response.json({ enabled: false }), 'def', false);
   try {
-    // Assert a single selected tab.
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Memory']);
-    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Memory');
+    // Assert Git-only tabs remain absent.
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'Memory']);
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('General');
   } finally {
     view.close();
   }
@@ -90,9 +124,9 @@ it('moves among project settings tabs with the keyboard', async () => {
           : Response.json(worktrees()),
   );
   try {
-    const worktreesTab = screen.getByRole('tab', { name: 'Worktrees' });
+    const generalTab = screen.getByRole('tab', { name: 'General', selected: true });
     // Act by wrapping left to the Git writing tab.
-    fireEvent.keyDown(worktreesTab, { key: 'ArrowLeft' });
+    fireEvent.keyDown(generalTab, { key: 'ArrowLeft' });
     const gitWriting = screen.getByRole('tab', { name: 'Git writing', selected: true });
     // Assert the newly added tab is a focus target and mounts its deferred panel.
     expect(gitWriting).toHaveFocus();
@@ -103,10 +137,10 @@ it('moves among project settings tabs with the keyboard', async () => {
     // Assert the adjacent tab still mounts its panel.
     expect(memory).toHaveFocus();
     await waitFor(() => expect(screen.getByText('Disabled in config')).toBeVisible());
-    // Act with Home and assert the former first tab remains reachable.
+    // Act with Home and assert General is selected.
     fireEvent.keyDown(memory, { key: 'Home' });
-    expect(worktreesTab).toHaveFocus();
-    expect(worktreesTab).toHaveAttribute('aria-selected', 'true');
+    expect(generalTab).toHaveFocus();
+    expect(generalTab).toHaveAttribute('aria-selected', 'true');
   } finally {
     view.close();
   }
@@ -146,6 +180,7 @@ it('confirms purge, restores the switch on cancel, and discloses providers befor
     false,
   );
   try {
+    fireEvent.click(screen.getByRole('tab', { name: 'Memory' }));
     const control = await screen.findByRole('switch', {
       name: 'Include this project in session memory',
     });
@@ -222,7 +257,7 @@ it('shows matching branch tips and copies full checkout paths', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-  const settings = mount(() => Response.json(worktrees(clean)), 'abc');
+  const settings = mountWorktrees(() => Response.json(worktrees(clean)), 'abc');
   try {
     // Act: narrow the list while keeping the main checkout pinned.
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search worktrees' }), {
@@ -248,7 +283,7 @@ it('keeps the lightweight list on status failure and retries without losing the 
   let fail = true;
   let running = 0;
   let statusReads = 0;
-  const settings = mount((url) => {
+  const settings = mountWorktrees((url) => {
     if (url.searchParams.get('include_status') === 'true') {
       statusReads++;
       if (fail)
@@ -297,7 +332,7 @@ it.each(['http error', 'missing per-row status'] as const)(
     const gate = responseGate();
     let reads = 0;
     let removals = 0;
-    const settings = mount((url, init) => {
+    const settings = mountWorktrees((url, init) => {
       if (init?.method === 'DELETE') {
         removals++;
         return Response.json({ removed: true, affected_task_ids: [] });
@@ -352,7 +387,7 @@ it('allows removal of a checkout already missing from disk while Git status load
   // Arrange a pending status request and a registered checkout missing from disk.
   const gate = responseGate();
   const removed = vi.fn();
-  const settings = mount((url, init) => {
+  const settings = mountWorktrees((url, init) => {
     if (init?.method === 'DELETE') {
       removed();
       return Response.json({ removed: true, affected_task_ids: [] });
@@ -383,7 +418,7 @@ it('retries removal after an active-work conflict without reopening the dialog',
   // Arrange a checkout with no visible running chats but an active delegated user.
   let running = 0;
   let attempts = 0;
-  const settings = mount((url, init) => {
+  const settings = mountWorktrees((url, init) => {
     if (init?.method === 'DELETE') {
       attempts++;
       return Response.json(
@@ -439,7 +474,7 @@ it.each([
     // Arrange a merged checkout with ignored files, then simulate dirt appearing before removal.
     let running = 1;
     const removals: URL[] = [];
-    const settings = mount((url, init) => {
+    const settings = mountWorktrees((url, init) => {
       if (init?.method === 'DELETE') {
         removals.push(url);
         if (removals.length === 1)
@@ -520,7 +555,7 @@ it('imports and forgets an external worktree while Git status is unavailable', a
     chat_count: 0,
     running_count: 0,
   };
-  const settings = mount((url, init) => {
+  const settings = mountWorktrees((url, init) => {
     calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
     if (url.pathname.endsWith('/discover'))
       return Response.json({ candidates: imported ? [] : [candidate] });
@@ -584,7 +619,7 @@ it('imports and forgets an external worktree while Git status is unavailable', a
 it('preserves unsaved setup text after a project refresh and saves explicitly', async () => {
   // Arrange a project whose setup script can change externally.
   let script = 'echo original';
-  const settings = mount((url, init) => {
+  const settings = mountWorktrees((url, init) => {
     if (init?.method === 'PUT') script = JSON.parse(String(init.body)).setup_script;
     if (url.pathname.endsWith('/p') || init?.method === 'PUT')
       return Response.json({ key: 'p', name: 'Repo', setup_script: script });

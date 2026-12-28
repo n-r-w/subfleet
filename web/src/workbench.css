@@ -1661,6 +1661,25 @@ body .ant-message .ant-message-notice-title {
   align-items: center;
   gap: 8px;
 }
+.sf-project-general {
+  align-content: start;
+  gap: 12px;
+  padding-top: 6px;
+  overflow: auto;
+}
+.sf-project-root,
+.sf-project-help {
+  color: var(--sf-text-muted);
+  overflow-wrap: anywhere;
+}
+.sf-project-help {
+  margin: -6px 0 0 120px;
+  font-size: 12px;
+}
+.sf-project-name-field input::placeholder {
+  color: var(--sf-text-muted);
+}
+.sf-project-general .sf-project-field .ant-input,
 .sf-project-browser .sf-project-field .ant-input {
   min-height: var(--sf-project-control);
 }

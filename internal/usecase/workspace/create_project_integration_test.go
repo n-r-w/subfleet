@@ -38,6 +38,7 @@ func TestCancelClone(t *testing.T) {
 	req := web.CreateProjectRequest{
 		OperationID:   "clone",
 		ParentPath:    parent,
+		DisplayName:   "",
 		FolderName:    "repo",
 		InitializeGit: false,
 		RepositoryURL: mo.Some(remote),
@@ -83,6 +84,7 @@ func TestPlainProjectInRepository(t *testing.T) {
 	op, err := s.StartProject(t.Context(), web.CreateProjectRequest{
 		OperationID:   "nested",
 		ParentPath:    parent,
+		DisplayName:   "",
 		FolderName:    "child",
 		InitializeGit: false,
 		RepositoryURL: mo.None[string](),

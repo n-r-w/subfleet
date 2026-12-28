@@ -58,7 +58,7 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 			http.MethodPost, prefix + "projects", `{"path":"/x"}`,
 			[]failure{badRequest, conflict, unprocessable, forbidden, internal},
 			func(m *MockProjectUsecase, err error) {
-				m.EXPECT().AddProject(gomock.Any(), "/x").Return(ProjectSummary{}, err)
+				m.EXPECT().AddProject(gomock.Any(), "/x", "").Return(ProjectSummary{}, err)
 			},
 		},
 		{
@@ -73,6 +73,13 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 			[]failure{notFound, internal},
 			func(m *MockProjectUsecase, err error) {
 				m.EXPECT().GetProject(gomock.Any(), "p").Return(ProjectSummary{}, err)
+			},
+		},
+		{
+			http.MethodPut, prefix + "projects/p/name", `{"display_name":"Label"}`,
+			[]failure{notFound, conflict, unprocessable, internal},
+			func(m *MockProjectUsecase, err error) {
+				m.EXPECT().UpdateProjectName(gomock.Any(), "p", "Label").Return(ProjectSummary{}, err)
 			},
 		},
 		{

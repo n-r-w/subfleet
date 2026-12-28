@@ -30,8 +30,11 @@ type ProjectUsecase interface {
 	UpdateProjectMemory(context.Context, string, bool) (ProjectMemoryReceipt, error)
 	ListProjects(context.Context) ([]ProjectSummary, error)
 	InspectPath(context.Context, string) (ProjectSummary, error)
-	AddProject(context.Context, string) (ProjectSummary, error)
+	// AddProject registers a path with an optional user-facing label.
+	AddProject(context.Context, string, string) (ProjectSummary, error)
 	GetProject(context.Context, string) (ProjectSummary, error)
+	// UpdateProjectName changes only the label shown to the user.
+	UpdateProjectName(context.Context, string, string) (ProjectSummary, error)
 	UpdateSetupScript(context.Context, string, string) (ProjectSummary, error)
 	ProjectRefs(context.Context, string) (ProjectRefs, error)
 	PathRefs(context.Context, string) (ProjectRefs, error)
@@ -84,6 +87,8 @@ type ProjectSummary struct {
 
 // CreateProjectRequest creates a new child of an existing host directory.
 type CreateProjectRequest struct {
+	// DisplayName overrides the folder label when nonblank.
+	DisplayName string
 	// OperationID identifies retries of this submission.
 	OperationID string
 	// ParentPath is the absolute directory chosen on the daemon host.

@@ -20,7 +20,7 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 	// Arrange a registered main checkout whose saved path was replaced with a link to another repository.
 	svc, repo, _ := newWorkspace(t)
 	root, other := fixtureRepository(t), fixtureRepository(t)
-	project, err := svc.AddProject(t.Context(), root)
+	project, err := svc.AddProject(t.Context(), root, "")
 	require.NoError(t, err)
 	p := project.Project
 	marker := filepath.Join(other, "should-not-run")
@@ -74,7 +74,7 @@ func TestRegisteredSeparateGitDirLaunch(t *testing.T) {
 	root, metadata := canonicalTemp(t), filepath.Join(canonicalTemp(t), "metadata")
 	runGit(t, root, "init", "-qb", "main", "--separate-git-dir", metadata)
 	runGit(t, root, "commit", "-qm", "initial", "--allow-empty")
-	project, err := svc.AddProject(t.Context(), root)
+	project, err := svc.AddProject(t.Context(), root, "")
 	require.NoError(t, err)
 	p := project.Project
 	_, wake := signals.WorkspaceState()

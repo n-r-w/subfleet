@@ -2305,6 +2305,12 @@ type WebActiveWorkConflict struct {
 	RunningChats           int    `json:"running_chats"`
 }
 
+// WebAddProject defines model for WebAddProject.
+type WebAddProject struct {
+	DisplayName *string `json:"display_name,omitempty"`
+	Path        string  `json:"path"`
+}
+
 // WebArchiveRequest defines model for WebArchiveRequest.
 type WebArchiveRequest struct {
 	StopActive *bool `json:"stop_active,omitempty"`
@@ -2577,6 +2583,7 @@ type WebConversationFindResponse struct {
 
 // WebCreateProject defines model for WebCreateProject.
 type WebCreateProject struct {
+	DisplayName   *string `json:"display_name,omitempty"`
 	FolderName    string  `json:"folder_name"`
 	InitializeGit *bool   `json:"initialize_git,omitempty"`
 	OperationId   string  `json:"operation_id"`
@@ -3364,6 +3371,12 @@ type WebProjectMemoryReceipt struct {
 // WebProjectMemoryUpdate defines model for WebProjectMemoryUpdate.
 type WebProjectMemoryUpdate struct {
 	Excluded mo.Option[bool] `json:"excluded"`
+}
+
+// WebProjectName defines model for WebProjectName.
+type WebProjectName struct {
+	// DisplayName Blank restores the folder name.
+	DisplayName mo.Option[string] `json:"display_name"`
 }
 
 // WebProjectPath defines model for WebProjectPath.
@@ -4813,7 +4826,7 @@ type FetchGitRefsByPathJSONRequestBody = WebGitFetchByPath
 type InspectGitRefsByPathJSONRequestBody = WebProjectPath
 
 // AddProjectJSONRequestBody defines body for AddProject for application/json ContentType.
-type AddProjectJSONRequestBody = WebProjectPath
+type AddProjectJSONRequestBody = WebAddProject
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = WebCreateProject
@@ -4829,6 +4842,9 @@ type FetchProjectGitRefsJSONRequestBody = WebGitFetch
 
 // UpdateProjectMemoryJSONRequestBody defines body for UpdateProjectMemory for application/json ContentType.
 type UpdateProjectMemoryJSONRequestBody = WebProjectMemoryUpdate
+
+// UpdateProjectNameJSONRequestBody defines body for UpdateProjectName for application/json ContentType.
+type UpdateProjectNameJSONRequestBody = WebProjectName
 
 // RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
 type RestoreProjectJSONRequestBody = WebProjectRestoreRequest

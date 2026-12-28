@@ -23,6 +23,10 @@ function picker() {
           ...(published ? [{ name: 'demo', path: '/dev/demo' }] : []),
         ],
       });
+    if (path.endsWith('/projects') && init?.method === 'POST') {
+      requests.push(JSON.parse(String(init.body)));
+      return Response.json(project, { status: 201 });
+    }
     if (path.endsWith('/projects/create') && init?.method === 'POST') {
       const body = JSON.parse(String(init.body));
       requests.push(body);
@@ -83,6 +87,27 @@ function picker() {
   };
 }
 
+// Folder changes update the default label without overwriting an explicit name.
+it('adds an existing folder with its own display name', async () => {
+  // Arrange a folder with a suggested name.
+  const ui = picker();
+  try {
+    fireEvent.click(await screen.findByText('taken'));
+    const field = screen.getByRole('textbox', { name: 'Project name' });
+    expect(field).toHaveAttribute('placeholder', 'taken');
+    // Act by choosing another folder after typing a name.
+    fireEvent.change(field, { target: { value: 'My project' } });
+    fireEvent.click(screen.getByText('parent'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }));
+    // Assert the display name and path are independent.
+    await waitFor(() =>
+      expect(ui.requests).toEqual([{ path: '/dev/parent', display_name: 'My project' }]),
+    );
+  } finally {
+    ui.close();
+  }
+});
+
 // A new local directory can be plain or initialized and never reuses an existing name.
 it.each([false, true])('creates and registers a new folder (Git: %s)', async (init) => {
   // Arrange the existing directory and optional Git preference.
@@ -111,6 +136,10 @@ it.each([false, true])('creates and registers a new folder (Git: %s)', async (in
     fireEvent.change(path, { target: { value: '/dev' } });
     // Assert the original selection becomes usable again.
     expect(submit).toBeEnabled();
+    // Act with a label distinct from the directory name.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Project name' }), {
+      target: { value: 'Demo app' },
+    });
     fireEvent.click(submit);
     // Assert the selected parent and Git mode reach the server before reveal.
     await waitFor(() => expect(ui.onAdded).toHaveBeenCalledWith(ui.project));
@@ -119,6 +148,7 @@ it.each([false, true])('creates and registers a new folder (Git: %s)', async (in
         operation_id: expect.any(String),
         parent_path: '/dev',
         folder_name: 'demo',
+        display_name: 'Demo app',
         initialize_git: init,
       },
     ]);

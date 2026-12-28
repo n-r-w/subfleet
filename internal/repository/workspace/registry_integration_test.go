@@ -32,6 +32,7 @@ func registry(t *testing.T) (*store.Service, *sqlite.Service, workspace.Project)
 		RootPath:       "/repo",
 		GitCommonDir:   mo.Some("/repo/.git"),
 		Explicit:       false,
+		DisplayName:    mo.None[string](),
 		SetupScript:    mo.None[string](),
 		CreatedAtMs:    100,
 		UpdatedAtMs:    100,
@@ -56,6 +57,24 @@ func worktreeFixture(p workspace.Project, id, path string) workspace.Worktree {
 		UpdatedAtMs:       101,
 		RemovedAtMs:       mo.None[int64](),
 	}
+}
+
+// TestProjectLabel preserves an implicit project's override across registry refreshes.
+func TestProjectLabel(t *testing.T) {
+	t.Parallel()
+	// Arrange an active project without an explicit registration.
+	repo, _, p := registry(t)
+	ctx := t.Context()
+	// Act by naming the implicit project and refreshing its canonical facts.
+	saved, err := repo.UpdateProjectName(ctx, p, mo.Some("Custom"))
+	require.NoError(t, err)
+	require.NoError(t, repo.BackfillProjects(ctx, []wsuc.BackfillProject{{Project: p, ResolvedMain: true}}))
+	current, err := repo.GetProject(ctx, p.Key)
+	// Assert the label survives and naming alone does not pin the project.
+	require.NoError(t, err)
+	require.False(t, saved.Explicit)
+	require.Equal(t, "Custom", current.Label())
+	require.Equal(t, p.Name, current.Name)
 }
 
 // TestRegistryRemoval verifies exclusion, cleanup intent, and durable history after teardown.

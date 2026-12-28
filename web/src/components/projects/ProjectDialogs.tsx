@@ -76,6 +76,7 @@ export function ProjectDialogs({
       <ProjectSettingsModal
         projectKey={dialog.project.key}
         name={dialog.project.name}
+        path={dialog.project.path}
         isGit={dialog.project.is_git}
         memoryExcluded={dialog.project.memory_excluded}
         homePath={homePath}

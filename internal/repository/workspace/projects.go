@@ -15,7 +15,7 @@ import (
 )
 
 // projectProjection is the shared durable project representation.
-const projectProjection = `SELECT key,name,root_path,git_common_dir,explicit,setup_script,
+const projectProjection = `SELECT key,name,display_name,root_path,git_common_dir,explicit,setup_script,
  created_at_ms,updated_at_ms,memory_excluded FROM projects`
 
 // scanProject decodes a project projection with nullable settings.
@@ -24,6 +24,7 @@ func scanProject(row workspacetx.Scanner) (workspace.Project, error) {
 	err := row.Scan(
 		&p.Key,
 		&p.Name,
+		&p.DisplayName,
 		&p.RootPath,
 		&p.GitCommonDir,
 		&p.Explicit,
@@ -37,7 +38,12 @@ func scanProject(row workspacetx.Scanner) (workspace.Project, error) {
 
 // ListProjects reads the persisted registry in canonical display order.
 func (s *Service) ListProjects(ctx context.Context) ([]workspace.Project, error) {
-	return selectMany(ctx, s.db.Reader, projectProjection+` ORDER BY lower(name),key`, scanProject)
+	return selectMany(
+		ctx,
+		s.db.Reader,
+		projectProjection+` ORDER BY lower(coalesce(display_name,name)),key`,
+		scanProject,
+	)
 }
 
 // GetProject reads a single registered project.
@@ -68,6 +74,11 @@ func (s *Service) UpsertExplicitProject(ctx context.Context, p workspace.Project
 		if ensureErr := ensureProject(ctx, tx, p); ensureErr != nil {
 			return ensureErr
 		}
+		if p.DisplayName.IsSome() {
+			if nameErr := setDisplayName(ctx, tx, p); nameErr != nil {
+				return nameErr
+			}
+		}
 		result, err = getProject(ctx, tx, p.Key)
 		return err
 	})
@@ -92,6 +103,39 @@ func ensureProject(ctx context.Context, tx *sql.Tx, p workspace.Project) error {
 		GitCommonDir: p.GitCommonDir.OrEmpty(),
 		NowMs:        currentMs(),
 	})
+	return err
+}
+
+// UpdateProjectName persists the optional project label.
+func (s *Service) UpdateProjectName(
+	ctx context.Context,
+	p workspace.Project,
+	name mo.Option[string],
+) (workspace.Project, error) {
+	p.DisplayName = name
+	var result workspace.Project
+	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
+		if err := checkProjectWrite(ctx, tx, p.Key); err != nil {
+			return err
+		}
+		if err := setDisplayName(ctx, tx, p); err != nil {
+			return err
+		}
+		var err error
+		result, err = getProject(ctx, tx, p.Key)
+		return err
+	})
+	return result, err
+}
+
+// setDisplayName also supports an active chat whose project is not yet registered.
+func setDisplayName(ctx context.Context, tx *sql.Tx, p workspace.Project) error {
+	const upsert = `INSERT INTO projects
+ (key,name,root_path,git_common_dir,explicit,display_name,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,0,?,?,?) ON CONFLICT(key) DO UPDATE SET
+ display_name=excluded.display_name,updated_at_ms=excluded.updated_at_ms`
+	now := currentMs()
+	_, err := tx.ExecContext(ctx, upsert, p.Key, p.Name, p.RootPath, p.GitCommonDir, p.DisplayName, now, now)
 	return err
 }
 

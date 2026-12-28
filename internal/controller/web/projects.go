@@ -90,6 +90,7 @@ func (s *Service) CreateProject(
 		OperationID:   body.OperationId,
 		ParentPath:    body.ParentPath,
 		FolderName:    body.FolderName,
+		DisplayName:   lo.FromPtr(body.DisplayName),
 		InitializeGit: lo.FromPtr(body.InitializeGit),
 		RepositoryURL: mo.PointerToOption(body.RepositoryUrl),
 	})
@@ -114,7 +115,7 @@ func (s *Service) AddProject(
 	ctx context.Context,
 	req webapi.AddProjectRequestObject,
 ) (webapi.AddProjectResponseObject, error) {
-	value, err := s.projects.AddProject(ctx, req.Body.Path)
+	value, err := s.projects.AddProject(ctx, req.Body.Path, lo.FromPtr(req.Body.DisplayName))
 	if err == nil {
 		return webapi.AddProject201JSONResponse(mapProject(value)), nil
 	}
@@ -151,6 +152,38 @@ func (s *Service) GetProject(
 		return webapi.GetProject404JSONResponse(detail), nil
 	default:
 		return webapi.GetProject500JSONResponse(detail), nil
+	}
+}
+
+// UpdateProjectName saves or clears the project display name.
+func (s *Service) UpdateProjectName(
+	ctx context.Context,
+	req webapi.UpdateProjectNameRequestObject,
+) (webapi.UpdateProjectNameResponseObject, error) {
+	name, ok := req.Body.DisplayName.Get()
+	if !ok {
+		detail, _ := workspaceProblem(errors.Join(workspace.ErrInvalidRequest, errors.New("display_name is required")))
+		return webapi.UpdateProjectName400JSONResponse(detail), nil
+	}
+	value, err := s.projects.UpdateProjectName(ctx, req.ProjectKey, name)
+	if err == nil {
+		return webapi.UpdateProjectName200JSONResponse(mapProjectDetail(value)), nil
+	}
+	return projectNameFailure(err), nil
+}
+
+// projectNameFailure maps registry and checkout failures to the rename endpoint.
+func projectNameFailure(err error) webapi.UpdateProjectNameResponseObject {
+	detail, status := workspaceProblem(err)
+	switch status {
+	case http.StatusNotFound:
+		return webapi.UpdateProjectName404JSONResponse(detail)
+	case http.StatusConflict:
+		return webapi.UpdateProjectName409JSONResponse(detail)
+	case http.StatusUnprocessableEntity:
+		return webapi.UpdateProjectName422JSONResponse(detail)
+	default:
+		return webapi.UpdateProjectName500JSONResponse(detail)
 	}
 }
 

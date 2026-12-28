@@ -105,7 +105,7 @@ func (s *readSnapshot) memoryRoots(ctx context.Context, id string) ([]memory.Roo
 		root := &record.root
 		p, ok := projects[root.ProjectKey]
 		if !ok {
-			const query = `SELECT name,memory_excluded FROM projects WHERE key=?`
+			const query = `SELECT coalesce(display_name,name),memory_excluded FROM projects WHERE key=?`
 			p.name = root.ProjectName
 			err = s.tx.QueryRowContext(ctx, query, root.ProjectKey).Scan(&p.name, &p.excluded)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {

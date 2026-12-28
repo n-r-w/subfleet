@@ -32,7 +32,7 @@ func TestInspectAndAddRejectBareRepository(t *testing.T) {
 	// Act and assert neither read-only inspection nor explicit add attempts to register a bare path.
 	_, err := m.svc.InspectPath(ctx, path)
 	require.ErrorIs(t, err, workspace.ErrBareRepositoryUnsupported)
-	_, err = m.svc.AddProject(ctx, path)
+	_, err = m.svc.AddProject(ctx, path, "")
 	require.ErrorIs(t, err, workspace.ErrBareRepositoryUnsupported)
 }
 

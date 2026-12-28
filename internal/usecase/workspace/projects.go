@@ -130,8 +130,8 @@ func (s *Service) InspectPath(ctx context.Context, path string) (ProjectSummary,
 }
 
 // AddProject explicitly registers the canonical main checkout or plain directory.
-func (s *Service) AddProject(ctx context.Context, path string) (ProjectSummary, error) {
-	project, err := s.registerProject(ctx, path)
+func (s *Service) AddProject(ctx context.Context, path, displayName string) (ProjectSummary, error) {
+	project, err := s.registerProject(ctx, path, displayName)
 	if err == nil {
 		s.live.NotifyWorkspaceChanged()
 	}
@@ -139,7 +139,7 @@ func (s *Service) AddProject(ctx context.Context, path string) (ProjectSummary, 
 }
 
 // registerProject persists an explicit registration; the caller signals after its result is ready.
-func (s *Service) registerProject(ctx context.Context, path string) (ProjectSummary, error) {
+func (s *Service) registerProject(ctx context.Context, path, displayName string) (ProjectSummary, error) {
 	p, err := s.resolvePath(ctx, path)
 	if err != nil {
 		return ProjectSummary{}, err
@@ -148,6 +148,7 @@ func (s *Service) registerProject(ctx context.Context, path string) (ProjectSumm
 	if err != nil {
 		return ProjectSummary{}, err
 	}
+	p.DisplayName = mo.EmptyableToOption(strings.TrimSpace(displayName))
 	saved, err := s.repo.UpsertExplicitProject(ctx, p)
 	if duplicate, ok := errors.AsType[*workspace.ProjectAlreadyExistsError](err); ok {
 		summary.Project = duplicate.Project
@@ -157,6 +158,22 @@ func (s *Service) registerProject(ctx context.Context, path string) (ProjectSumm
 		return ProjectSummary{}, err
 	}
 	summary.Project = saved
+	return summary, nil
+}
+
+// UpdateProjectName changes a project's label without renaming its directory.
+func (s *Service) UpdateProjectName(ctx context.Context, key, name string) (ProjectSummary, error) {
+	summary, err := s.GetProject(ctx, key)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	saved, err := s.repo.UpdateProjectName(ctx, summary.Project, mo.EmptyableToOption(strings.TrimSpace(name)))
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	summary.Project = saved
+	summary.Registered = true
+	s.live.NotifyWorkspaceChanged()
 	return summary, nil
 }
 
@@ -292,6 +309,7 @@ func (s *Service) newProject(common, root, name string) workspace.Project {
 		RootPath:       root,
 		GitCommonDir:   mo.EmptyableToOption(common),
 		Explicit:       false,
+		DisplayName:    mo.None[string](),
 		SetupScript:    mo.None[string](),
 		CreatedAtMs:    now,
 		UpdatedAtMs:    now,

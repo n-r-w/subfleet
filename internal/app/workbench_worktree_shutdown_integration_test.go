@@ -138,7 +138,10 @@ func TestWorkbenchWorktreeShutdown(t *testing.T) {
 	client, err := operator.NewClientWithResponses(endpoint)
 	require.NoError(t, err)
 	root, gitDir := workspaceRepo(t, false)
-	added, err := client.AddProjectWithResponse(ctx, operator.WebProjectPath{Path: root})
+	added, err := client.AddProjectWithResponse(ctx, operator.WebAddProject{
+		Path:        root,
+		DisplayName: nil,
+	})
 	require.NoError(t, err)
 	require.NotNil(t, added.JSON201)
 	key := added.JSON201.Key
@@ -146,7 +149,10 @@ func TestWorkbenchWorktreeShutdown(t *testing.T) {
 	retiring := createWorkspaceCheckout(t, ctx, client, endpoint, key, retire)
 	// Use a separate repository so the held Git reference transaction does not lock the setup rollback.
 	setupRoot, _ := workspaceRepo(t, false)
-	setupProject, err := client.AddProjectWithResponse(ctx, operator.WebProjectPath{Path: setupRoot})
+	setupProject, err := client.AddProjectWithResponse(ctx, operator.WebAddProject{
+		Path:        setupRoot,
+		DisplayName: nil,
+	})
 	require.NoError(t, err)
 	require.NotNil(t, setupProject.JSON201)
 	setupKey := setupProject.JSON201.Key
@@ -247,7 +253,10 @@ func TestWorkbenchRemovalCASInvalidations(t *testing.T) {
 	client, err := operator.NewClientWithResponses(endpoint)
 	require.NoError(t, err)
 	root, gitDir := workspaceRepo(t, false)
-	project, err := client.AddProjectWithResponse(ctx, operator.WebProjectPath{Path: root})
+	project, err := client.AddProjectWithResponse(ctx, operator.WebAddProject{
+		Path:        root,
+		DisplayName: nil,
+	})
 	require.NoError(t, err)
 	require.NotNil(t, project.JSON201)
 	const branch, taskID = "merged", "historical"

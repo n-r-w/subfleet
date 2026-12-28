@@ -43,6 +43,7 @@ func TestInterruptedProjectCleanup(t *testing.T) {
 	op, err := m.svc.StartProject(t.Context(), web.CreateProjectRequest{
 		OperationID:   "cleanup",
 		ParentPath:    "/dev",
+		DisplayName:   "",
 		FolderName:    "demo",
 		InitializeGit: false,
 		RepositoryURL: mo.Some("git@example.org:org/demo.git"),
@@ -81,6 +82,7 @@ func TestInvalidProjectCreation(t *testing.T) {
 		_, err := s.StartProject(t.Context(), web.CreateProjectRequest{
 			OperationID:   "project",
 			ParentPath:    tc.parent,
+			DisplayName:   "",
 			FolderName:    tc.name,
 			InitializeGit: tc.init,
 			RepositoryURL: mo.EmptyableToOption(tc.remote),

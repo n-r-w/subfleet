@@ -61,6 +61,7 @@ func projectFixture() workspace.Project {
 		RootPath:       "/repo",
 		GitCommonDir:   mo.Some("/repo/.git"),
 		Explicit:       false,
+		DisplayName:    mo.None[string](),
 		SetupScript:    mo.None[string](),
 		CreatedAtMs:    90,
 		UpdatedAtMs:    90,
@@ -98,7 +99,7 @@ func TestInspectAndAddProject(t *testing.T) {
 	m.repo.EXPECT().UpsertExplicitProject(ctx, p).Return(saved, nil)
 	m.live.EXPECT().NotifyWorkspaceChanged()
 	// Act and assert explicit registration uses the same canonical project identity.
-	got, err := m.svc.AddProject(ctx, "/linked/sub")
+	got, err := m.svc.AddProject(ctx, "/linked/sub", "")
 	require.NoError(t, err)
 	require.Equal(t, saved, got.Project)
 }

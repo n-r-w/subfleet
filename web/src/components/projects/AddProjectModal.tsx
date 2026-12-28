@@ -26,6 +26,7 @@ import { ProjectTabs } from './ProjectTabs';
 
 /** Actions and field labels shared by the picker and its creation modes. */
 const ADD_PROJECT = 'Add project';
+const DEFAULT_NAME = 'Defaults to folder name';
 const NEW_FOLDER = 'New folder';
 const CANCEL_NEW = 'Cancel new folder';
 const CREATE = 'Create and add';
@@ -94,6 +95,8 @@ export default function AddProjectModal({
   const [initGit, setInitGit] = useState(false);
   const [remote, setRemote] = useState('');
   const [customName, setCustomName] = useState<string>();
+  const [displayName, setDisplayName] = useState('');
+  const label = displayName.trim() || undefined;
   const clone = tab === 'clone';
   const addingExisting = !clone && !creating;
   const url = remote.trim();
@@ -110,7 +113,7 @@ export default function AddProjectModal({
     retry: false,
   });
   const register = useMutation({
-    mutationFn: addProject,
+    mutationFn: (path: string) => addProject(path, label),
     onSuccess: (project) => onAdded(project),
   });
   const provision = useProvision<Omit<CreateProjectRequest, 'operation_id'>>(createProject);
@@ -180,6 +183,7 @@ export default function AddProjectModal({
     provision.begin({
       parent_path: directory.path,
       folder_name: name,
+      display_name: label,
       ...(clone ? { repository_url: url } : { initialize_git: initGit }),
     });
   }
@@ -400,6 +404,17 @@ export default function AddProjectModal({
             </Button>
           )}
         </div>
+        <label className="sf-project-field sf-project-name-field" htmlFor="sf-add-project-name">
+          <span>Project name</span>
+          <Input
+            size="small"
+            id="sf-add-project-name"
+            value={displayName}
+            placeholder={target?.split('/').pop() || DEFAULT_NAME}
+            onChange={(event) => setDisplayName(event.target.value)}
+            onPressEnter={submit}
+          />
+        </label>
         <div className="sf-project-message">
           {message ? (
             <div role="alert">{message}</div>

@@ -9,7 +9,9 @@ type Project struct {
 	MemoryExcluded bool
 	// Key is the stable project identity.
 	Key string
-	// Name is the project name.
+	// DisplayName overrides the folder label on user-facing surfaces.
+	DisplayName mo.Option[string]
+	// Name is the canonical folder name used for workspace operations.
 	Name string
 	// RootPath is the canonical main checkout or non-Git directory.
 	RootPath string
@@ -24,6 +26,9 @@ type Project struct {
 	// UpdatedAtMs records the last update in Unix milliseconds.
 	UpdatedAtMs int64
 }
+
+// Label returns the user-facing name without affecting checkout paths.
+func (p Project) Label() string { return p.DisplayName.OrElse(p.Name) }
 
 // IsGit reports whether the project has shared Git metadata.
 func (p Project) IsGit() bool { return p.GitCommonDir.IsSome() }

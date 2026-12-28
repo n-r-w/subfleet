@@ -115,6 +115,7 @@ func (p checkoutProjection) project(row *TaskRow) (workspace.Project, bool) {
 		RootPath:       identity.Path,
 		GitCommonDir:   mo.EmptyableToOption(row.GitCommonDir),
 		Explicit:       false,
+		DisplayName:    mo.None[string](),
 		SetupScript:    mo.None[string](),
 		CreatedAtMs:    0,
 		UpdatedAtMs:    0,
@@ -125,7 +126,7 @@ func (p checkoutProjection) project(row *TaskRow) (workspace.Project, bool) {
 func taskProject(p workspace.Project, registered bool) web.TaskProject {
 	return web.TaskProject{
 		Key:            p.Key,
-		Name:           p.Name,
+		Name:           p.Label(),
 		Path:           mo.EmptyableToOption(p.RootPath),
 		IsGit:          p.IsGit(),
 		Registered:     registered,
@@ -251,7 +252,7 @@ func emptyProjects(
 			query.StageFilter.Active() {
 			continue
 		}
-		empty[key] = search == "" || strings.Contains(strings.ToLower(p.Name), search) ||
+		empty[key] = search == "" || strings.Contains(strings.ToLower(p.Label()), search) ||
 			strings.Contains(strings.ToLower(p.RootPath), search)
 	}
 	return empty

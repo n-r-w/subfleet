@@ -155,13 +155,21 @@ export function inspectProjectPath(path: string, signal?: AbortSignal) {
 }
 
 /** Register a host folder as a project. */
-export function addProject(path: string) {
-  return requestWorkspace<Project>(projectsUrl, jsonBody({ path }));
+export function addProject(path: string, display_name?: string) {
+  return requestWorkspace<Project>(projectsUrl, jsonBody({ path, display_name }));
 }
 
 /** Read project settings including the setup script. */
 export function getProject(key: string, signal?: AbortSignal) {
   return requestWorkspace<ProjectDetail>(projectUrl(key), { signal });
+}
+
+/** Change the visible label without modifying the checkout. */
+export function updateProjectName(key: string, display_name: string) {
+  return requestWorkspace<ProjectDetail>(
+    `${projectUrl(key)}/name`,
+    jsonBody({ display_name }, 'PUT'),
+  );
 }
 
 /** Save or clear the default setup script. */

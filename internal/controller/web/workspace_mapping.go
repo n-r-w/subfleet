@@ -28,7 +28,7 @@ func apiOptionalCount(count mo.Option[int]) *int32 {
 func mapProject(p ProjectSummary) webapi.WebProject {
 	return webapi.WebProject{
 		Key:                 p.Project.Key,
-		Name:                p.Project.Name,
+		Name:                p.Project.Label(),
 		RootPath:            p.Project.RootPath,
 		IsGit:               p.Project.IsGit(),
 		Explicit:            p.Project.Explicit,

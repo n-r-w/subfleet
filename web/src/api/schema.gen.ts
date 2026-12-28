@@ -550,6 +550,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/projects/{projectKey}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["UpdateProjectName"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/projects/{projectKey}/restore": {
         parameters: {
             query?: never;
@@ -2094,6 +2110,9 @@ export interface components {
             active_subagents: number;
             external_active_sessions: number;
         };
+        WebAddProject: {
+            display_name?: string;
+        } & components["schemas"]["WebProjectPath"];
         WebArchiveRequest: {
             stop_active?: boolean;
         };
@@ -2321,6 +2340,7 @@ export interface components {
             matches: components["schemas"]["WebConversationFindMatch"][];
         };
         WebCreateProject: {
+            display_name?: string;
             operation_id: string;
             parent_path: string;
             folder_name: string;
@@ -2908,6 +2928,10 @@ export interface components {
         };
         WebProjectMemoryUpdate: {
             excluded: boolean;
+        };
+        WebProjectName: {
+            /** @description Blank restores the folder name. */
+            display_name: string;
         };
         WebProjectPath: {
             path: string;
@@ -5211,7 +5235,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WebProjectPath"];
+                "application/json": components["schemas"]["WebAddProject"];
             };
         };
         responses: {
@@ -5726,6 +5750,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    UpdateProjectName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebProjectName"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectDetail"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
                 };
             };
         };

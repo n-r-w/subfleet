@@ -758,6 +758,7 @@ model WebCreateWorktree {
 }
 
 model WebCreateProject {
+  display_name?: string;
   operation_id: string;
   parent_path: string;
   folder_name: string;
@@ -819,6 +820,13 @@ model WebGitFetchError {
 }
 
 model WebProjectPath { path: string; }
+model WebAddProject extends WebProjectPath { display_name?: string; }
+model WebProjectName {
+  /** Blank restores the folder name. */
+  @extension("x-go-type", "mo.Option[string]")
+  @extension("x-go-type-import", #{ path: "github.com/samber/mo", name: "mo" })
+  display_name: string;
+}
 model WebProjectSetupScript {
   @extension("x-go-type", "mo.Option[string]")
   @extension("x-go-type-import", #{ path: "github.com/samber/mo", name: "mo" })
@@ -868,7 +876,7 @@ op inspectProjectPath(@body input: WebProjectPath): WebProjectInspection
 @route("/api/v1/web/projects")
 @operationId("AddProject")
 @tag("web")
-op addProject(@body input: WebProjectPath): { @statusCode status: 201; @body project: WebProject; }
+op addProject(@body input: WebAddProject): { @statusCode status: 201; @body project: WebProject; }
   | WebWorkspaceBadRequest
   | WebWorkspaceForbidden
   | WebWorkspaceConflict
@@ -881,6 +889,17 @@ op addProject(@body input: WebProjectPath): { @statusCode status: 201; @body pro
 @tag("web")
 op getProject(@path projectKey: string): WebProjectDetail
   | WebWorkspaceNotFound
+  | WebWorkspaceInternal;
+
+@put
+@route("/api/v1/web/projects/{projectKey}/name")
+@operationId("UpdateProjectName")
+@tag("web")
+op updateProjectName(@path projectKey: string, @body input: WebProjectName): WebProjectDetail
+  | WebWorkspaceBadRequest
+  | WebWorkspaceNotFound
+  | WebWorkspaceConflict
+  | WebWorkspaceUnprocessable
   | WebWorkspaceInternal;
 
 @put

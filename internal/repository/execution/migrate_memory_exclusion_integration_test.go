@@ -53,9 +53,11 @@ func TestMigration28MemoryExclusion(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	projects := registry.New(db, nil)
 
-	// Assert existing records default to inclusion and survive Git policy updates.
+	// Assert existing records retain their label and default to inclusion.
 	git, err := projects.GetProject(ctx, "git")
 	require.NoError(t, err)
+	require.Equal(t, "Git", git.Label())
+	require.True(t, git.DisplayName.IsNone())
 	var excluded int
 	require.NoError(
 		t,
@@ -78,6 +80,7 @@ func TestMigration28MemoryExclusion(t *testing.T) {
 		RootPath:       path,
 		GitCommonDir:   mo.None[string](),
 		Explicit:       true,
+		DisplayName:    mo.None[string](),
 		SetupScript:    mo.None[string](),
 		CreatedAtMs:    0,
 		UpdatedAtMs:    0,
@@ -94,6 +97,11 @@ func TestMigration28MemoryExclusion(t *testing.T) {
 	require.NoError(t, db.Reader.QueryRowContext(ctx,
 		`SELECT git_common_dir IS NULL FROM projects WHERE key=?`, project.Key).Scan(&isNull))
 	require.True(t, isNull)
+
+	// Act by naming the implicit project before a launch with the original folder metadata.
+	const label = "Team workspace"
+	_, err = projects.UpdateProjectName(ctx, saved, mo.Some(label))
+	require.NoError(t, err)
 
 	// Act by launching a managed chat in that project and replaying backfill.
 	launch := store.New(db, nil)
@@ -120,9 +128,10 @@ func TestMigration28MemoryExclusion(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, promoted)
 	require.NoError(t, projects.BackfillProjects(ctx, []wsuc.BackfillProject{{Project: project, ResolvedMain: false}}))
-	// Assert registry and checkout readbacks preserve the policy after both writes.
+	// Assert registry and checkout readbacks preserve the name and policy after both writes.
 	saved, err = projects.GetProject(ctx, project.Key)
 	require.NoError(t, err)
+	require.Equal(t, label, saved.Label())
 	require.True(t, saved.Explicit)
 	require.True(t, saved.MemoryExcluded)
 	require.True(t, saved.GitCommonDir.IsNone())
@@ -139,6 +148,7 @@ func TestMigration28MemoryExclusion(t *testing.T) {
 	summary, err := lifecycleService.ProjectSummary(ctx, project.Key)
 	// Assert lifecycle uses the same durable exclusion for archived projects.
 	require.NoError(t, err)
+	require.Equal(t, label, summary.Project.Name)
 	require.True(t, summary.Project.MemoryExcluded)
 	require.Equal(t, 1, summary.ArchivedCount)
 }

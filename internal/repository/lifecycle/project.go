@@ -16,7 +16,8 @@ import (
 
 // registeredProject returns metadata even when the project has no navigation roots.
 func registeredProject(ctx context.Context, tx *sql.Tx, key string) (uc.Project, error) {
-	const query = "SELECT key,name,root_path,git_common_dir IS NOT NULL,memory_excluded FROM projects WHERE key=?"
+	const query = `SELECT key,coalesce(display_name,name),root_path,git_common_dir IS NOT NULL,memory_excluded
+ FROM projects WHERE key=?`
 	var project uc.Project
 	err := tx.QueryRowContext(ctx, query, key).
 		Scan(&project.Key, &project.Name, &project.Path, &project.IsGit, &project.MemoryExcluded)

@@ -2,21 +2,24 @@ import { lazy, Suspense, useState } from 'react';
 import { ProjectMemoryTab } from '../memory/ProjectMemoryTab';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { ProjectDialog } from './ProjectDialog';
+import { ProjectGeneral } from './ProjectGeneral';
 import { ProjectSetupScript } from './ProjectSetupScript';
 import { ProjectTabs } from './ProjectTabs';
 import { ProjectWorktreesPanel } from './ProjectWorktreesPanel';
 
 /** Top-level views in project settings. */
-type ProjectSettingsTab = 'worktrees' | 'setup' | 'memory' | 'git';
+type ProjectSettingsTab = 'general' | 'worktrees' | 'setup' | 'memory' | 'git';
 
 /** Git settings code is needed only for the corresponding project tab. */
 const ProjectGitSettingsTab = lazy(() => import('../settings/ProjectGitSettingsTab'));
 
-/** The one settings panel available for any directory. */
+/** Settings shared by Git projects and plain directories. */
+const GENERAL_TAB = { key: 'general', label: 'General' } as const;
 const MEMORY_TAB = { key: 'memory', label: 'Memory' } as const;
 
 /** Fixed tab order and visible labels. */
 const TABS = [
+  GENERAL_TAB,
   { key: 'worktrees', label: 'Worktrees' },
   { key: 'setup', label: 'Setup script' },
   MEMORY_TAB,
@@ -27,6 +30,7 @@ const TABS = [
 export default function ProjectSettingsModal({
   projectKey,
   name,
+  path,
   homePath,
   isGit,
   memoryExcluded,
@@ -37,6 +41,8 @@ export default function ProjectSettingsModal({
   projectKey: string;
   /** Project name available at the opening surface. */
   name?: string;
+  /** Canonical folder shown alongside the editable label. */
+  path?: string;
   /** Whether Git-only settings are available. */
   isGit: boolean;
   /** Whether memory is excluded according to the opening project row. */
@@ -48,7 +54,7 @@ export default function ProjectSettingsModal({
   /** Dismisses settings. */
   onClose: () => void;
 }) {
-  const [view, setView] = useState<ProjectSettingsTab | 'import'>(isGit ? 'worktrees' : 'memory');
+  const [view, setView] = useState<ProjectSettingsTab | 'import'>('general');
   const tab = view === 'import' ? 'worktrees' : view;
   return (
     <ProjectDialog
@@ -59,9 +65,18 @@ export default function ProjectSettingsModal({
     >
       <ProjectTabs
         label="Project settings"
-        tabs={isGit ? TABS : [MEMORY_TAB]}
+        tabs={isGit ? TABS : [GENERAL_TAB, MEMORY_TAB]}
         active={tab}
         onSelect={setView}
+      />
+      <ProjectGeneral
+        projectKey={projectKey}
+        name={name ?? ''}
+        path={path}
+        homePath={homePath}
+        active={tab === 'general'}
+        onSaved={onWorkspaceChanged}
+        onClose={onClose}
       />
       {isGit && (
         <>

@@ -72,6 +72,7 @@ func TestStopBufferedCommand(t *testing.T) {
 					RootPath:       cwd,
 					GitCommonDir:   mo.None[string](),
 					Explicit:       true,
+					DisplayName:    mo.None[string](),
 					SetupScript:    mo.None[string](),
 					CreatedAtMs:    0,
 					UpdatedAtMs:    0,

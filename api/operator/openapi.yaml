@@ -1301,7 +1301,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/WebProjectPath'
+              $ref: '#/components/schemas/WebAddProject'
   /api/v1/web/projects/create:
     post:
       operationId: CreateProject
@@ -1664,6 +1664,60 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebProjectMemoryUpdate'
+  /api/v1/web/projects/{projectKey}/name:
+    put:
+      operationId: UpdateProjectName
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectDetail'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectName'
   /api/v1/web/projects/{projectKey}/restore:
     post:
       operationId: RestoreProject
@@ -6571,6 +6625,13 @@ components:
           type: integer
         external_active_sessions:
           type: integer
+    WebAddProject:
+      type: object
+      properties:
+        display_name:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebProjectPath'
     WebArchiveRequest:
       type: object
       properties:
@@ -7114,6 +7175,8 @@ components:
         - parent_path
         - folder_name
       properties:
+        display_name:
+          type: string
         operation_id:
           type: string
         parent_path:
@@ -8616,6 +8679,18 @@ components:
             path: github.com/samber/mo
             name: mo
           x-go-type: mo.Option[bool]
+    WebProjectName:
+      type: object
+      required:
+        - display_name
+      properties:
+        display_name:
+          type: string
+          description: Blank restores the folder name.
+          x-go-type-import:
+            path: github.com/samber/mo
+            name: mo
+          x-go-type: mo.Option[string]
     WebProjectPath:
       type: object
       required:

@@ -117,7 +117,7 @@ func (s *Service) createProject(ctx context.Context, r web.CreateProjectRequest)
 		return ProjectSummary{}, err
 	}
 	// Publication commits the filesystem change. Finish registration even on a late cancellation.
-	project, err := s.registerProject(context.WithoutCancel(ctx), target)
+	project, err := s.registerProject(context.WithoutCancel(ctx), target, r.DisplayName)
 	if err != nil {
 		return ProjectSummary{}, fmt.Errorf(
 			"created %q but could not register it; add the existing folder: %w",

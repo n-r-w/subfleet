@@ -2314,6 +2314,12 @@ type WebActiveWorkConflict struct {
 	RunningChats           int    `json:"running_chats"`
 }
 
+// WebAddProject defines model for WebAddProject.
+type WebAddProject struct {
+	DisplayName *string `json:"display_name,omitempty"`
+	Path        string  `json:"path"`
+}
+
 // WebArchiveRequest defines model for WebArchiveRequest.
 type WebArchiveRequest struct {
 	StopActive *bool `json:"stop_active,omitempty"`
@@ -2586,6 +2592,7 @@ type WebConversationFindResponse struct {
 
 // WebCreateProject defines model for WebCreateProject.
 type WebCreateProject struct {
+	DisplayName   *string `json:"display_name,omitempty"`
 	FolderName    string  `json:"folder_name"`
 	InitializeGit *bool   `json:"initialize_git,omitempty"`
 	OperationId   string  `json:"operation_id"`
@@ -3373,6 +3380,12 @@ type WebProjectMemoryReceipt struct {
 // WebProjectMemoryUpdate defines model for WebProjectMemoryUpdate.
 type WebProjectMemoryUpdate struct {
 	Excluded mo.Option[bool] `json:"excluded"`
+}
+
+// WebProjectName defines model for WebProjectName.
+type WebProjectName struct {
+	// DisplayName Blank restores the folder name.
+	DisplayName mo.Option[string] `json:"display_name"`
 }
 
 // WebProjectPath defines model for WebProjectPath.
@@ -4759,7 +4772,7 @@ type FetchGitRefsByPathJSONRequestBody = WebGitFetchByPath
 type InspectGitRefsByPathJSONRequestBody = WebProjectPath
 
 // AddProjectJSONRequestBody defines body for AddProject for application/json ContentType.
-type AddProjectJSONRequestBody = WebProjectPath
+type AddProjectJSONRequestBody = WebAddProject
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = WebCreateProject
@@ -4775,6 +4788,9 @@ type FetchProjectGitRefsJSONRequestBody = WebGitFetch
 
 // UpdateProjectMemoryJSONRequestBody defines body for UpdateProjectMemory for application/json ContentType.
 type UpdateProjectMemoryJSONRequestBody = WebProjectMemoryUpdate
+
+// UpdateProjectNameJSONRequestBody defines body for UpdateProjectName for application/json ContentType.
+type UpdateProjectNameJSONRequestBody = WebProjectName
 
 // RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
 type RestoreProjectJSONRequestBody = WebProjectRestoreRequest
@@ -5720,6 +5736,9 @@ type ServerInterface interface {
 
 	// (PUT /api/v1/web/projects/{projectKey}/memory)
 	UpdateProjectMemory(w http.ResponseWriter, r *http.Request, projectKey string)
+
+	// (PUT /api/v1/web/projects/{projectKey}/name)
+	UpdateProjectName(w http.ResponseWriter, r *http.Request, projectKey string)
 
 	// (POST /api/v1/web/projects/{projectKey}/restore)
 	RestoreProject(w http.ResponseWriter, r *http.Request, projectKey string)
@@ -7007,6 +7026,32 @@ func (siw *ServerInterfaceWrapper) UpdateProjectMemory(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateProjectMemory(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateProjectName operation middleware
+func (siw *ServerInterfaceWrapper) UpdateProjectName(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateProjectName(w, r, projectKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9541,6 +9586,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git-fetch", wrapper.FetchProjectGitRefs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git-refs", wrapper.GetProjectGitRefs)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/memory", wrapper.UpdateProjectMemory)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/name", wrapper.UpdateProjectName)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/restore", wrapper.RestoreProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/settings", wrapper.GetWebProjectSettings)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/settings/{namespace}", wrapper.DeleteWebProjectSettings)
@@ -11499,6 +11545,99 @@ func (response UpdateProjectMemory409JSONResponse) VisitUpdateProjectMemoryRespo
 type UpdateProjectMemory500JSONResponse ErrorDetail
 
 func (response UpdateProjectMemory500JSONResponse) VisitUpdateProjectMemoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectNameRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Body       *UpdateProjectNameJSONRequestBody
+}
+
+type UpdateProjectNameResponseObject interface {
+	VisitUpdateProjectNameResponse(w http.ResponseWriter) error
+}
+
+type UpdateProjectName200JSONResponse WebProjectDetail
+
+func (response UpdateProjectName200JSONResponse) VisitUpdateProjectNameResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectName400JSONResponse WebWorkspaceError
+
+func (response UpdateProjectName400JSONResponse) VisitUpdateProjectNameResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectName404JSONResponse WebWorkspaceError
+
+func (response UpdateProjectName404JSONResponse) VisitUpdateProjectNameResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectName409JSONResponse WebWorkspaceError
+
+func (response UpdateProjectName409JSONResponse) VisitUpdateProjectNameResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectName422JSONResponse WebWorkspaceError
+
+func (response UpdateProjectName422JSONResponse) VisitUpdateProjectNameResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectName500JSONResponse WebWorkspaceError
+
+func (response UpdateProjectName500JSONResponse) VisitUpdateProjectNameResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -17097,6 +17236,9 @@ type StrictServerInterface interface {
 	// (PUT /api/v1/web/projects/{projectKey}/memory)
 	UpdateProjectMemory(ctx context.Context, request UpdateProjectMemoryRequestObject) (UpdateProjectMemoryResponseObject, error)
 
+	// (PUT /api/v1/web/projects/{projectKey}/name)
+	UpdateProjectName(ctx context.Context, request UpdateProjectNameRequestObject) (UpdateProjectNameResponseObject, error)
+
 	// (POST /api/v1/web/projects/{projectKey}/restore)
 	RestoreProject(ctx context.Context, request RestoreProjectRequestObject) (RestoreProjectResponseObject, error)
 
@@ -18106,6 +18248,39 @@ func (sh *strictHandler) UpdateProjectMemory(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateProjectMemoryResponseObject); ok {
 		if err := validResponse.VisitUpdateProjectMemoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateProjectName operation middleware
+func (sh *strictHandler) UpdateProjectName(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request UpdateProjectNameRequestObject
+
+	request.ProjectKey = projectKey
+
+	var body UpdateProjectNameJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateProjectName(ctx, request.(UpdateProjectNameRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateProjectName")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateProjectNameResponseObject); ok {
+		if err := validResponse.VisitUpdateProjectNameResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

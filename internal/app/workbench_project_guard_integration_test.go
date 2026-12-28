@@ -33,7 +33,10 @@ func TestWorkbenchProjectDeleteGuardBlocksLaunchAndProvision(t *testing.T) {
 	client, err := operator.NewClientWithResponses(endpoint)
 	require.NoError(t, err)
 	root, _ := workspaceRepo(t, false)
-	added, err := client.AddProjectWithResponse(ctx, operator.WebProjectPath{Path: root})
+	added, err := client.AddProjectWithResponse(ctx, operator.WebAddProject{
+		Path:        root,
+		DisplayName: nil,
+	})
 	require.NoError(t, err)
 	require.NotNil(t, added.JSON201)
 	key := added.JSON201.Key

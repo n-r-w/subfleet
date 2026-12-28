@@ -85,6 +85,7 @@ export {
   removeManagedWorktree,
   resolveWorkspace,
   restoreProject,
+  updateProjectName,
   updateProjectSetupScript,
   WorkspaceApiError,
 } from './workspace';

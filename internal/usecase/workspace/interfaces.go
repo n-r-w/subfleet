@@ -27,6 +27,8 @@ type Repository interface {
 	UpsertExplicitProject(context.Context, workspace.Project) (workspace.Project, error)
 	FindProjectOrigin(context.Context, string) (NavigationOrigin, error)
 	FindHistoricalProjectOrigin(context.Context, string) (NavigationOrigin, error)
+	// UpdateProjectName persists the display override without promoting the project.
+	UpdateProjectName(context.Context, workspace.Project, mo.Option[string]) (workspace.Project, error)
 	UpdateSetupScript(context.Context, workspace.Project, mo.Option[string]) (workspace.Project, error)
 	UpdateMemoryExclusion(context.Context, workspace.Project, bool) (workspace.Project, error)
 	ListNavigationOriginsForBackfill(context.Context) ([]NavigationOrigin, error)

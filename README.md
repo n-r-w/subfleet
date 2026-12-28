@@ -48,6 +48,8 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
   <img src="docs/assets/workbench-new-worktree.png" alt="New chat in checkout-service with New worktree selected, origin/main as the base, and the project setup script enabled" />
 </p>
 
+**Name a project** in **Add project** or change its name later under **Project settings → General**. Leave **Project name** blank to use the folder name. Renaming a project changes its label in Subfleet, not the directory or its chats.
+
 **Inspect, import, and clean up worktrees**, configure per-project setup scripts, or exclude a project from memory in **Project settings**:
 
 <p align="center">

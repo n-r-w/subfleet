@@ -427,6 +427,21 @@ func (mr *MockRepositoryMockRecorder) UpdateMemoryExclusion(arg0, arg1, arg2 any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateMemoryExclusion", reflect.TypeOf((*MockRepository)(nil).UpdateMemoryExclusion), arg0, arg1, arg2)
 }
 
+// UpdateProjectName mocks base method.
+func (m *MockRepository) UpdateProjectName(arg0 context.Context, arg1 workspace.Project, arg2 mo.Option[string]) (workspace.Project, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateProjectName", arg0, arg1, arg2)
+	ret0, _ := ret[0].(workspace.Project)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateProjectName indicates an expected call of UpdateProjectName.
+func (mr *MockRepositoryMockRecorder) UpdateProjectName(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProjectName", reflect.TypeOf((*MockRepository)(nil).UpdateProjectName), arg0, arg1, arg2)
+}
+
 // UpdateSetupScript mocks base method.
 func (m *MockRepository) UpdateSetupScript(arg0 context.Context, arg1 workspace.Project, arg2 mo.Option[string]) (workspace.Project, error) {
 	m.ctrl.T.Helper()

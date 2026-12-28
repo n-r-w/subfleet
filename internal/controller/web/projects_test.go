@@ -43,6 +43,7 @@ func projectExample() ProjectSummary {
 			Explicit:       true,
 			CreatedAtMs:    10,
 			UpdatedAtMs:    11,
+			DisplayName:    mo.None[string](),
 			SetupScript:    mo.Some("printf hello"),
 		},
 		Registered:     true,
@@ -64,9 +65,9 @@ func TestProjectRoutes(t *testing.T) {
 	body := `{"path":"/host/demo"}`
 	mock.EXPECT().ListProjects(ctx).Return([]ProjectSummary{p}, nil)
 	mock.EXPECT().InspectPath(ctx, p.Project.RootPath).Return(p, nil)
-	mock.EXPECT().AddProject(ctx, p.Project.RootPath).Return(p, nil)
+	mock.EXPECT().AddProject(ctx, p.Project.RootPath, "").Return(p, nil)
 	mock.EXPECT().
-		AddProject(ctx, p.Project.RootPath).
+		AddProject(ctx, p.Project.RootPath, "").
 		Return(p, &workspace.ProjectAlreadyExistsError{Project: p.Project})
 	mock.EXPECT().GetProject(ctx, p.Project.Key).Return(p, nil)
 	mock.EXPECT().UpdateSetupScript(ctx, p.Project.Key, "printf hello").Return(p, nil)
@@ -106,7 +107,17 @@ func TestProjectRoutes(t *testing.T) {
 	require.Contains(t, updated.Body.String(), `"setup_script":"printf hello"`)
 	require.Contains(t, updated.Body.String(), `"archived_chats_count":3`)
 
-	// Act and assert only an explicit empty string is a valid clear request.
+	// Act with a missing name and assert it cannot silently clear the override.
+	require.Equal(t, http.StatusBadRequest, workspaceHTTP(t, svc, http.MethodPut, projects+"/p_demo/name", `{}`).Code)
+	// Act with an explicit name and assert the effective label is returned.
+	renamed := p
+	renamed.Project.DisplayName = mo.Some("Custom")
+	mock.EXPECT().UpdateProjectName(ctx, p.Project.Key, "Custom").Return(renamed, nil)
+	response := workspaceHTTP(t, svc, http.MethodPut, projects+"/p_demo/name", `{"display_name":"Custom"}`)
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Contains(t, response.Body.String(), `"name":"Custom"`)
+
+	// Act and assert only an explicit empty string is a valid script clear request.
 	const settings = projects + "/p_demo/setup-script"
 	for _, body := range []string{`{}`, `{"setup_script":null}`} {
 		require.Equal(t, http.StatusBadRequest, workspaceHTTP(t, svc, http.MethodPut, settings, body).Code)

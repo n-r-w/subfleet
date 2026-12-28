@@ -132,6 +132,7 @@ it('refreshes the No memory badge over SSE and opens a non-Git project at its Me
     // Act by opening settings from the project menu.
     fireEvent.click(screen.getByRole('button', { name: `Actions for ${task.project.name}` }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Project settings' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Memory' }));
     // Assert the directory has no Git-only controls and uses the global disabled state.
     await waitFor(() =>
       expect(screen.getByRole('tab', { name: 'Memory', selected: true })).toBeVisible(),
