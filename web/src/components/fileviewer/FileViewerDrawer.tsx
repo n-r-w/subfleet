@@ -64,6 +64,8 @@ export interface DiffDrawerProps {
   theme: ThemeMode;
   /** Whether paging omits committed branch changes. */
   uncommitted?: boolean;
+  /** Active path filter for file paging. */
+  search?: string;
 }
 
 // The URL carries row identity and raw destinations, never a bearer grant.
@@ -308,6 +310,7 @@ export function FileViewerDrawer({
           review={review}
           theme={diff.theme}
           uncommitted={diff.uncommitted}
+          search={diff.search}
           registeredBase={registeredBase}
           onClose={review.closeDiff}
         />

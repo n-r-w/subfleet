@@ -1,22 +1,42 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { checkoutState, reviewStatus } from './fixtures.testdata';
 import GitReviewDrawer from './GitReviewDrawer';
-import type { ReviewContext } from './reviewPair';
+import type { ReviewContext, ReviewDraft } from './reviewPair';
 
 /** Mounts the review form with the real HTTP client and a fresh cache. */
-function openReview(status = reviewStatus) {
+function openReview(status = reviewStatus, client = new QueryClient()) {
   const context: ReviewContext = {
     task: 'task',
-    pair: { root: '/repo', remote: 'origin', source_branch: 'feat', target_branch: 'origin/main' },
+    pair: { root: '/repo', remote: 'origin', source_branch: 'feat', target_branch: undefined },
     state: checkoutState,
     status,
   };
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <GitReviewDrawer context={context} drafts={new Map()} close={vi.fn()} />
-    </QueryClientProvider>,
+  const host = (open: boolean) => (
+    <QueryClientProvider client={client}>
+      <Harness context={context} open={open} />
+    </QueryClientProvider>
+  );
+  const view = render(host(true));
+  return (open: boolean) => view.rerender(host(open));
+}
+
+/** Keeps the pair store mounted as the drawer is closed and reopened. */
+function Harness({ context, open }: { context: ReviewContext; open: boolean }) {
+  const [drafts, setDrafts] = useState(() => new Map<string, ReviewDraft>());
+  return (
+    open && (
+      <GitReviewDrawer
+        context={context}
+        drafts={drafts}
+        close={vi.fn()}
+        updateDraft={(key, update) =>
+          setDrafts((previous) => new Map(previous).set(key, update(previous.get(key))))
+        }
+      />
+    )
   );
 }
 
@@ -93,11 +113,125 @@ it('requires a recheck after an uncertain submission and then creates a draft', 
     root: '/repo',
     remote: 'origin',
     source_branch: 'feat',
-    target_branch: 'origin/main',
+    target_branch: reviewStatus.target_branch,
     title: 'Example',
     description: '',
     draft: true,
   });
+});
+
+// Reselecting a canonical branch restores its draft even though it was initially inferred.
+it('keeps canonical pair drafts when selecting another target and returning', async () => {
+  // Arrange a host with a default target and a second selectable branch.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      return Response.json({
+        ...reviewStatus,
+        target_branch: url.searchParams.get('target') ?? 'main',
+      });
+    }),
+  );
+  openReview();
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), {
+    target: { value: 'For main' },
+  });
+
+  // Act by moving to release and explicitly choosing main again.
+  const pick = async (target: string) => {
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Target branch' }));
+    const option = (await screen.findAllByText(target)).find(
+      (element) =>
+        !element.closest('[role="listbox"]') && element.closest('.ant-select-item-option'),
+    );
+    if (!option) throw Error(`Target ${target} not rendered`);
+    fireEvent.click(option);
+  };
+  await pick('release');
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue(''));
+  await pick('main');
+
+  // Assert explicit and inferred selection address the same draft.
+  expect(await screen.findByDisplayValue('For main')).toBeVisible();
+});
+
+// A failed refresh must not turn cached absence into permission to create.
+it('blocks creation after a background lookup fails without disabling drafting', async () => {
+  // Arrange a ready pair and then fail its next lookup.
+  let fail = false;
+  const client = new QueryClient();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      fail
+        ? Response.json({ error: 'Lookup unavailable' }, { status: 502 })
+        : Response.json(reviewStatus),
+    ),
+  );
+  openReview(reviewStatus, client);
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), {
+    target: { value: 'Manual' },
+  });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create MR' })).toBeEnabled());
+
+  // Act
+  fail = true;
+  await act(() => client.invalidateQueries({ queryKey: ['gitReview'] }));
+
+  // Assert
+  expect(await screen.findByText('Lookup unavailable')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Create MR' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Copy title' })).toBeEnabled();
+  expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Manual');
+});
+
+// A submission lives beyond an individual drawer and never overwrites later edits.
+it('keeps in-flight submission and recheck state across reopen', async () => {
+  // Arrange a deferred POST and the same draft store across mounts.
+  const client = new QueryClient();
+  let finish: ((value: Response) => void) | undefined;
+  const create = vi.fn(
+    () =>
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_input, options) =>
+      options?.method === 'POST' ? create() : Response.json(reviewStatus),
+    ),
+  );
+  const show = openReview(reviewStatus, client);
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), {
+    target: { value: 'Original' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Create MR' }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+
+  // Act by reopening, editing the draft and receiving an uncertain response.
+  show(false);
+  show(true);
+  const title = await screen.findByRole('textbox', { name: 'Title' });
+  expect(screen.getByRole('button', { name: 'Create MR' })).toBeDisabled();
+  fireEvent.change(title, { target: { value: 'Revised' } });
+  await act(async () => finish?.(Response.json({ error: 'Submit timed out' }, { status: 502 })));
+
+  // Assert the pair still requires a recheck and the last edit survives another reopen.
+  expect(await screen.findByText('Submit timed out')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Create MR' })).toBeDisabled();
+  show(false);
+  show(true);
+  expect(await screen.findByDisplayValue('Revised')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Create MR' })).toBeDisabled();
+  expect(create).toHaveBeenCalledTimes(1);
+
+  // Act by rechecking after the failure and assert a successful absence permits retry.
+  const recheck = await screen.findByRole('button', { name: 'Recheck open MR' });
+  await waitFor(() => expect(recheck).toBeEnabled());
+  fireEvent.click(recheck);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create MR' })).toBeEnabled());
 });
 
 // Text drafting and copying work without a usable hosting CLI; changing refs aborts drafting.

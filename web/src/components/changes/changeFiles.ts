@@ -15,7 +15,17 @@ export interface Leaf {
   /** Alternate preview kind for non-text files. */ preview?: Changes['files'][number]['preview'];
 }
 
-/** File group used for both rendering and unfiltered paging. */
+/** Formats Git refs for display without changing their identity. */
+export function formatRefLabel(ref: string) {
+  return ref.replace(/^refs\/(heads|remotes)\//, '');
+}
+
+/** Shares the tree’s case-insensitive repository path filter with diff navigation. */
+export function matchesPath(path: string, search: string) {
+  return path.toLowerCase().includes(search.toLowerCase());
+}
+
+/** File group used for both rendering and paging. */
 interface FileGroup {
   /** Human-readable group name. */ name: string;
   /** Exact scope of individual file diffs. */ scope: DiffOptions & { layer: Layer };
@@ -111,7 +121,8 @@ export function diffFiles(
   layer?: Layer,
   commit?: string,
 ): (DiffOptions & { path: string })[] {
-  if (layer === 'local') return data.files.map(({ path }) => ({ path, layer: 'local' }));
+  if (layer === 'local' && data.git_state)
+    return data.files.map(({ path }) => ({ path, layer: 'local' }));
   return fileGroups(data, uncommitted, commit).flatMap(({ files, scope }) =>
     treeOrder(files).map(({ path }) => ({ ...scope, path })),
   );

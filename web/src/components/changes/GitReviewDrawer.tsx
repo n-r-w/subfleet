@@ -1,34 +1,37 @@
 import { CopyOutlined, StopOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Input, Select, Spin } from 'antd';
 import { useId, useState } from 'react';
-import { type GitSchemas, git } from '../../api/git';
+import { git } from '../../api/git';
 import { copyText } from '../../utils/clipboard';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import {
+  canonicalReviewPair,
+  emptyReviewDraft,
   type ReviewContext,
   type ReviewDraft,
   reviewKind,
   reviewLabel,
+  reviewPairKey,
   useReviewStatus,
 } from './reviewPair';
 import { useDraftRequest } from './useDraftRequest';
 import { WritingIcon } from './WritingIcon';
 import './git-review.css';
 
-/** An empty, unsaved review for a new pair. */
-const empty: ReviewDraft = { title: '', description: '', draft: false };
-
 /** Hosted review form for committed source-to-target changes. */
 export default function GitReviewDrawer({
   context,
   drafts,
+  updateDraft,
   close,
 }: {
   /** Initial checkout and branch pair. */ context: ReviewContext;
-  /** Drafts survive closing the drawer and switching checkouts. */ drafts: Map<
+  /** Drafts survive closing the drawer and switching checkouts. */ drafts: ReadonlyMap<
     string,
     ReviewDraft
   >;
+  /** Merges edits and asynchronous results into the latest shell-owned draft. */
+  updateDraft: (key: string, update: (previous?: ReviewDraft) => ReviewDraft) => void;
   /** Dismisses the hosted drawer. */ close: () => void;
 }) {
   const sourceId = useId();
@@ -36,33 +39,21 @@ export default function GitReviewDrawer({
   const [pair, setPair] = useState(context.pair);
   const query = useReviewStatus(context, pair);
   const status = query.data;
-  const identity = JSON.stringify([
-    pair.root,
-    status?.repo ?? context.status?.repo,
-    status?.provider ?? context.status?.provider,
-    pair.source_branch,
-    pair.target_branch,
-  ]);
-  const request = useDraftRequest(identity);
-  const [edit, setEdit] = useState<{ key: string; draft: ReviewDraft }>();
+  const canonical = status && canonicalReviewPair(pair, status);
+  const identity = canonical && status ? reviewPairKey(canonical, status) : undefined;
+  const request = useDraftRequest(identity ?? '');
   const [copied, setCopied] = useState<string>();
-  const [submission, setSubmission] = useState<{
-    key: string;
-    busy?: boolean;
-    created?: GitSchemas['WebGitHostedReview'];
-  }>();
-  const current = submission?.key === identity ? submission : undefined;
-  const draft = edit?.key === identity ? edit.draft : (drafts.get(identity) ?? empty);
-  const save = (next: ReviewDraft) => {
-    drafts.set(identity, next);
-    setEdit({ key: identity, draft: next });
+  const draft = (identity && drafts.get(identity)) || emptyReviewDraft;
+  const save = (patch: Partial<ReviewDraft>) => {
+    if (identity)
+      updateDraft(identity, (previous) => ({ ...(previous ?? emptyReviewDraft), ...patch }));
   };
   const modify = (next: Partial<ReviewDraft>) => {
     request.cancel();
-    save({ ...draft, ...next });
+    save(next);
   };
   const kind = reviewKind(status?.provider ?? context.status?.provider);
-  const existing = current?.created ?? status?.existing;
+  const existing = draft.createdReview ?? status?.existing;
   const cliReady = status?.cli_status === 'ready';
   const submitReady =
     cliReady &&
@@ -72,37 +63,49 @@ export default function GitReviewDrawer({
     !status.source_behind &&
     status.commit_count > 0;
   const initial = context.status;
+  const source = status?.source_branch ?? pair.source_branch;
+  const target = status?.target_branch ?? pair.target_branch ?? initial?.target_branch;
   const sources = [
-    ...new Set([
-      pair.source_branch,
-      ...(status?.source_branches ?? initial?.source_branches ?? []),
-    ]),
+    ...new Set([source, ...(status?.source_branches ?? initial?.source_branches ?? [])]),
   ];
   const targets = [
     ...new Set([
-      pair.target_branch,
+      ...(target ? [target] : []),
       ...(status?.target_branches ?? initial?.target_branches ?? []),
     ]),
   ];
+  const canSubmit =
+    !!canonical &&
+    submitReady &&
+    !query.isError &&
+    !query.isFetching &&
+    !draft.submitting &&
+    !draft.needsRecheck &&
+    !request.busy &&
+    !!draft.title.trim();
   const select = (next: typeof pair) => {
     request.cancel();
     setCopied(undefined);
     setPair(next);
   };
   const submit = async () => {
-    setSubmission({ key: identity, busy: true });
+    if (!canSubmit || !canonical) return;
+    save({ submitting: true });
     try {
       const result = await git.createReview(context.task, {
-        ...pair,
+        ...canonical,
         title: draft.title,
         description: draft.description,
         draft: draft.draft,
       });
-      setSubmission({ key: identity, created: result.review });
+      save({ submitting: false, createdReview: result.review });
       void query.refetch();
     } catch (reason) {
-      setSubmission(undefined);
-      save({ ...draft, blockedReason: reason instanceof Error ? reason.message : String(reason) });
+      save({
+        submitting: false,
+        needsRecheck: true,
+        submitError: reason instanceof Error ? reason.message : String(reason),
+      });
     }
   };
   const copy = async (field: 'title' | 'description') => {
@@ -132,7 +135,7 @@ export default function GitReviewDrawer({
                 existing: undefined,
               })}
             </strong>
-            <span className="sf-pill">{pair.source_branch}</span>
+            <span className="sf-pill">{source}</span>
           </>
         }
         onClose={() => {
@@ -147,9 +150,9 @@ export default function GitReviewDrawer({
             <Select
               id={sourceId}
               aria-label="Source branch"
-              value={pair.source_branch}
+              value={source}
               showSearch
-              disabled={current?.busy}
+              disabled={draft.submitting}
               options={sources.map((value) => ({ value, label: value }))}
               onChange={(value) => select({ ...pair, source_branch: value })}
             />
@@ -160,9 +163,9 @@ export default function GitReviewDrawer({
             <Select
               id={targetId}
               aria-label="Target branch"
-              value={pair.target_branch}
+              value={target}
               showSearch
-              disabled={current?.busy}
+              disabled={draft.submitting}
               options={targets.map((value) => ({ value, label: value }))}
               onChange={(value) => select({ ...pair, target_branch: value })}
             />
@@ -171,16 +174,18 @@ export default function GitReviewDrawer({
         {query.error && (
           <div role="alert">
             {query.error.message}{' '}
-            <Button size="small" onClick={() => query.refetch()}>
-              Recheck open {kind}
-            </Button>
+            {!draft.needsRecheck && (
+              <Button size="small" onClick={() => query.refetch()}>
+                Recheck open {kind}
+              </Button>
+            )}
           </div>
         )}
         {!status && !query.error && <Spin />}
         {existing ? (
           <>
             <p>
-              {current?.created
+              {draft.createdReview
                 ? `${kind} created.`
                 : `An open ${kind} already exists for these branches.`}
             </p>
@@ -206,13 +211,14 @@ export default function GitReviewDrawer({
               <Button
                 aria-label={generateLabel}
                 icon={request.busy ? <StopOutlined aria-hidden /> : <WritingIcon />}
-                disabled={!!current?.busy || (!request.busy && !canGenerate)}
+                disabled={!!draft.submitting || (!request.busy && (!canGenerate || !canonical))}
                 onClick={() =>
                   request.busy
                     ? request.cancel()
-                    : request.run(
-                        (signal) => git.draftReview(context.task, pair, signal),
-                        ({ title, description }) => save({ ...draft, title, description }),
+                    : canonical &&
+                      request.run(
+                        (signal) => git.draftReview(context.task, canonical, signal),
+                        ({ title, description }) => save({ title, description }),
                       )
                 }
               >
@@ -229,7 +235,7 @@ export default function GitReviewDrawer({
               <Input.TextArea
                 aria-label="Title"
                 autoSize={{ minRows: 2, maxRows: 5 }}
-                disabled={current?.busy}
+                disabled={!identity}
                 value={draft.title}
                 onChange={(event) => modify({ title: event.target.value })}
               />
@@ -244,22 +250,24 @@ export default function GitReviewDrawer({
               <Input.TextArea
                 aria-label="Description"
                 autoSize={{ minRows: 8, maxRows: 16 }}
-                disabled={current?.busy}
+                disabled={!identity}
                 value={draft.description}
                 onChange={(event) => modify({ description: event.target.value })}
               />
               {copied && <span role="status">{copied}</span>}
               {request.error && <div role="alert">{request.error}</div>}
-              {draft.blockedReason && (
+              {draft.needsRecheck && (
                 <div role="alert">
-                  {draft.blockedReason}{' '}
+                  {draft.submitError}{' '}
                   <Button
                     size="small"
+                    aria-label={`Recheck open ${kind}`}
+                    disabled={query.isFetching}
                     loading={query.isFetching}
                     onClick={async () => {
                       const result = await query.refetch();
                       if (!result.error && result.data?.lookup_status === 'not_found')
-                        save({ ...(drafts.get(identity) ?? draft), blockedReason: undefined });
+                        save({ needsRecheck: false, submitError: undefined });
                     }}
                   >
                     Recheck open {kind}
@@ -270,7 +278,7 @@ export default function GitReviewDrawer({
                 <div className="sf-git-review-footer">
                   <Checkbox
                     checked={draft.draft}
-                    disabled={current?.busy}
+                    disabled={draft.submitting}
                     onChange={(event) => modify({ draft: event.target.checked })}
                   >
                     Draft
@@ -278,13 +286,8 @@ export default function GitReviewDrawer({
                   <Button
                     aria-label={createLabel}
                     type="primary"
-                    loading={current?.busy}
-                    disabled={
-                      !draft.title.trim() ||
-                      request.busy ||
-                      !!draft.blockedReason ||
-                      query.isFetching
-                    }
+                    loading={draft.submitting}
+                    disabled={!canSubmit}
                     onClick={submit}
                   >
                     {createLabel}
@@ -302,7 +305,7 @@ export default function GitReviewDrawer({
                           : cliReady
                             ? 'Publish and synchronize the source branch before creating a review.'
                             : 'Hosted submission is unavailable.')}
-                    {status.lookup_status === 'error' && !draft.blockedReason && (
+                    {status.lookup_status === 'error' && !draft.needsRecheck && (
                       <Button size="small" onClick={() => query.refetch()}>
                         Recheck open {kind}
                       </Button>

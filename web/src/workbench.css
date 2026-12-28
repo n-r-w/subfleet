@@ -326,6 +326,10 @@
   padding: 10px;
   scrollbar-gutter: stable;
 }
+.sf-diff-head .sf-path-copy-btn:not(:hover, :focus-visible) {
+  border-color: transparent;
+  background: transparent;
+}
 .sf-diff-head strong {
   display: flex;
   font-family: var(--sf-font-mono);
@@ -351,6 +355,11 @@
   max-width: 35%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+@media (max-width: 520px) {
+  .sf-pill.sf-diff-branch {
+    display: none;
+  }
 }
 .sf-failure {
   border: 1px solid var(--sf-border);

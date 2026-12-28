@@ -85,7 +85,7 @@ export default function ProjectSettingsModal({
       {isGit && tab === 'git' && (
         <ChunkErrorBoundary errorTitle="Git writing settings could not be loaded.">
           <Suspense fallback={<ChunkLoading />}>
-            <ProjectGitSettingsTab projectKey={projectKey} />
+            <ProjectGitSettingsTab projectKey={projectKey} onClose={onClose} />
           </Suspense>
         </ChunkErrorBoundary>
       )}

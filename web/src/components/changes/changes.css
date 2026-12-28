@@ -59,6 +59,23 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.sf-git-popup .sf-git-branch-create {
+  justify-self: end;
+}
+.sf-git-popup .ant-btn[aria-current="true"] {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+.sf-git-popup [aria-current="false"] .ant-btn-icon {
+  visibility: hidden;
+}
+.sf-git-scope-button {
+  min-width: 0;
+}
+.sf-git-scope-button > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sf-git-popup hr {
   border: 0;
   border-top: 1px solid var(--sf-border);
@@ -133,6 +150,9 @@
   align-items: center;
   flex: none;
 }
+.sf-git-tree-line .sf-git-overflow.ant-btn {
+  color: var(--sf-text);
+}
 .sf-changes-file-row[data-group="changes"] .sf-git-row-end {
   display: grid;
   grid-template-columns: minmax(78px, auto);
@@ -148,7 +168,12 @@
   .sf-changes-file-row[data-group="changes"] .sf-layer {
     visibility: visible;
   }
-  .sf-changes-file-row[data-group="changes"] .sf-changes-row-actions {
+  :is(
+      .sf-changes-file-row[data-group="changes"],
+      .sf-changes-file-row[data-group="staged"],
+      .sf-git-directory
+    )
+    .sf-changes-row-actions {
     opacity: 0;
     pointer-events: none;
   }
@@ -156,7 +181,11 @@
     .sf-layer {
     visibility: hidden;
   }
-  .sf-changes-file-row[data-group="changes"]:is(:hover, :focus-within, :has([data-open="true"]))
+  :is(
+      .sf-changes-file-row[data-group="changes"],
+      .sf-changes-file-row[data-group="staged"],
+      .sf-git-directory
+    ):is(:hover, :focus-within, :has([data-open="true"]))
     .sf-changes-row-actions {
     opacity: 1;
     pointer-events: auto;

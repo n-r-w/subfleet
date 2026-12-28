@@ -44,6 +44,12 @@ func selectReviewPair(state gitops.CheckoutState, remote, source, target mo.Opti
 	sourceName, sourceTracking := splitReviewRef(state, source.OrElse(branchRef(state.Branch.OrEmpty(), "")))
 	rawTarget := target.OrElse(state.BaseRef.OrElse(state.DefaultBaseRef.OrEmpty()))
 	targetName, targetTracking := splitReviewRef(state, rawTarget)
+	// Round-trip a hosted branch name before accepting a remote-qualified shorthand.
+	if target.IsSome() && !strings.HasPrefix(rawTarget, headsPrefix) &&
+		!strings.HasPrefix(rawTarget, trackingPrefix) &&
+		observedTrackingRef(state, selectedRemote, rawTarget) != "" {
+		targetName, targetTracking = rawTarget, selectedRemote
+	}
 	// A recorded base supplies only the default branch name, not the hosted comparison ref.
 	if target.IsNone() {
 		targetTracking = ""

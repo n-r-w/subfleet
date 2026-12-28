@@ -106,6 +106,7 @@ export function gitDecision({
   if (
     staged &&
     messageReady &&
+    !requiresFetch &&
     (publish ||
       (unborn && remote && !upstream && !detached) ||
       (tracking && !behind && !detached && !unborn))
@@ -125,10 +126,16 @@ export function gitDecision({
   });
   const out = push && remote ? 'push' : publish ? 'publish' : undefined;
   if (staged) return choose('commit', !messageReady);
-  if (requiresFetch || (partial && behind)) {
+  if (requiresFetch) {
     return choose('fetch', !remote);
   }
   if (partial && out) return choose(out);
+  if (tracking && ahead && behind)
+    return choose(
+      'fetch',
+      !remote,
+      'This branch and its upstream have diverged. Fetch does not reconcile them.',
+    );
   if (unstaged) return choose(out ?? 'stageAll');
   if (detached) return choose('branch');
   if (unborn) return choose('current', true, 'No commits yet.');
@@ -136,12 +143,6 @@ export function gitDecision({
   if (publish) return choose('publish');
   if (upstream_gone || upstream_unknown)
     return choose('fetch', !remote, 'Refresh tracking information with Fetch.');
-  if (ahead && behind)
-    return choose(
-      'fetch',
-      !remote,
-      'This branch and its upstream have diverged. Fetch does not reconcile them.',
-    );
   if (pull && remote) return choose('pull');
   if (out) return choose(out);
   if (reviewable) return choose('review');

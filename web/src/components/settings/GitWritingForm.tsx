@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Input, Select, Spin } from 'antd';
+import { Button, Input, Segmented, Select, Spin } from 'antd';
 import { useState } from 'react';
 import { fetchWritingBackends } from '../../api/git';
 import {
@@ -29,8 +29,10 @@ type Edits = Record<string, string | null>;
 /** Editing UI shared by global and project Git preferences. */
 export function GitWritingForm({
   project,
+  onClose,
 }: {
   /** Project key, or global preferences if omitted. */ project?: string;
+  /** Dismisses the project settings dialog. */ onClose?: () => void;
 }) {
   const [section, setSection] = useState<keyof typeof sections>('git.commit');
   const settings = useQuery({
@@ -45,19 +47,17 @@ export function GitWritingForm({
   return (
     <section className="sf-git-settings" aria-label="Git writing preferences">
       {!project && <h3>Git writing</h3>}
-      <fieldset aria-label="Writing preferences" className="sf-git-settings-tabs">
-        {Object.entries(sections).map(([key, label]) => (
-          <Button
-            key={key}
-            size="small"
-            aria-pressed={section === key}
-            type={section === key ? 'primary' : 'default'}
-            onClick={() => setSection(key as keyof typeof sections)}
-          >
-            {label}
-          </Button>
-        ))}
-      </fieldset>
+      <Segmented<keyof typeof sections>
+        aria-label="Writing preferences"
+        className="sf-viewer-mode sf-git-settings-toggle"
+        size="small"
+        options={Object.entries(sections).map(([value, label]) => ({
+          value: value as keyof typeof sections,
+          label,
+        }))}
+        value={section}
+        onChange={setSection}
+      />
       {settings.error && (
         <div role="alert">
           {settings.error.message}{' '}
@@ -85,10 +85,21 @@ export function GitWritingForm({
             <NamespaceForm
               namespace={current}
               project={project}
+              onClose={onClose}
               backends={backends.data?.backends ?? []}
             />
           </div>
         ))}
+      {!namespace && onClose && (
+        <div className="sf-project-footer">
+          <Button size="small" onClick={onClose}>
+            Close
+          </Button>
+          <Button size="small" type="primary" disabled>
+            Save
+          </Button>
+        </div>
+      )}
     </section>
   );
 }
@@ -104,10 +115,12 @@ function sourceLabel(field: Field, project?: string) {
 function NamespaceForm({
   namespace,
   project,
+  onClose,
   backends,
 }: {
   /** Namespace being edited. */ namespace: Namespace;
   /** Project identity when editing overrides. */ project?: string;
+  /** Dismisses the project settings dialog. */ onClose?: () => void;
   /** Backends advertised by the daemon. */ backends: SettingsSchemas['WebWritingBackend'][];
 }) {
   const [edits, setEdits] = useState<Edits>({});
@@ -164,7 +177,7 @@ function NamespaceForm({
           <div key={field.key} className="sf-git-settings-field">
             <div className="sf-git-settings-label">
               <span>{label}</span> <small>{sourceLabel(field, project)}</small>
-              {!field.explicit && edited === undefined && value === '' && (
+              {!field.explicit && edited === undefined && (
                 <Button
                   size="small"
                   type="text"
@@ -220,11 +233,6 @@ function NamespaceForm({
                 onChange={(event) => change(event.target.value)}
               />
             )}
-            {project && (
-              <small className="sf-git-settings-inherited">
-                Inherited: {inherited || (field.key === 'backend' ? 'Auto' : 'Empty')}
-              </small>
-            )}
             {error instanceof SettingsValidationError &&
               error.field_errors
                 .filter((item) => item.field === field.key)
@@ -239,7 +247,22 @@ function NamespaceForm({
       {error && !(error instanceof SettingsValidationError) && (
         <div role="alert">{error.message}</div>
       )}
-      <div className="sf-git-settings-tabs">
+      <div className={onClose ? 'sf-project-footer' : undefined}>
+        {project && namespace.fields.some((field) => field.explicit) && (
+          <Button
+            className="sf-git-settings-reset"
+            size="small"
+            disabled={busy}
+            onClick={() => persist(true)}
+          >
+            Reset all overrides
+          </Button>
+        )}
+        {onClose && (
+          <Button size="small" onClick={onClose}>
+            Close
+          </Button>
+        )}
         <Button
           type="primary"
           htmlType="submit"
@@ -249,11 +272,6 @@ function NamespaceForm({
         >
           Save
         </Button>
-        {project && namespace.fields.some((field) => field.explicit) && (
-          <Button size="small" disabled={busy} onClick={() => persist(true)}>
-            Reset all overrides
-          </Button>
-        )}
       </div>
     </form>
   );

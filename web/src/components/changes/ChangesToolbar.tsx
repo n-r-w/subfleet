@@ -1,8 +1,15 @@
-import { BranchesOutlined, DownOutlined, MoreOutlined, SearchOutlined } from '@ant-design/icons';
+import {
+  BranchesOutlined,
+  CheckOutlined,
+  DownOutlined,
+  MoreOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import { Button, Dropdown, Input, type MenuProps, Popconfirm, Popover } from 'antd';
 import { type ReactNode, useState } from 'react';
 import type { GitSchemas } from '../../api/git';
 import { IconButton } from '../ui/ViewHeader';
+import { formatRefLabel } from './changeFiles';
 import type { GitAction } from './gitDecision';
 import { reviewLabel } from './reviewPair';
 
@@ -59,12 +66,14 @@ export function BranchPicker({
             }}
           />
           <Button
+            className="sf-git-branch-create"
             size="small"
             disabled={disabled || !name.trim()}
             onClick={() => checkout(name.trim(), true)}
           >
             Create and switch
           </Button>
+          <hr />
           <Input
             aria-label="Filter branches"
             placeholder="Filter branches"
@@ -79,6 +88,8 @@ export function BranchPicker({
                   key={branch}
                   type="text"
                   size="small"
+                  aria-current={branch === state.branch}
+                  icon={<CheckOutlined aria-hidden />}
                   disabled={disabled || branch === state.branch}
                   onClick={() => checkout(branch, false)}
                 >
@@ -109,6 +120,7 @@ export interface TreeScope {
   /** Manual comparison base. */ base?: string;
   /** Branch that owns the manually selected base. */ baseBranch?: string;
   /** Selected historical commit. */ commit?: string;
+  /** Path filter shared by the tree and diff paging. */ search?: string;
 }
 
 /** Header and command alternatives share one menu definition. */
@@ -263,7 +275,7 @@ export function ScopeControls({
 }) {
   const [open, setOpen] = useState(false);
   const [compare, setCompare] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(!!search);
   const [commitFilter, setCommitFilter] = useState('');
   const [baseFilter, setBaseFilter] = useState('');
   const choose = (next: TreeScope, remember?: boolean) => {
@@ -308,9 +320,10 @@ export function ScopeControls({
                           key={ref}
                           type="text"
                           size="small"
+                          title={ref}
                           onClick={() => choose({ ...scope, base: ref }, true)}
                         >
-                          {ref}
+                          {formatRefLabel(ref)}
                         </Button>
                       ))}
                   </div>
@@ -318,13 +331,15 @@ export function ScopeControls({
               ) : (
                 <>
                   {!!refs.length && (
-                    <Button type="text" size="small" onClick={() => setCompare(true)}>
-                      Compare to {base ?? 'branch'} ›
+                    <Button type="text" size="small" title={base} onClick={() => setCompare(true)}>
+                      Compare to {base ? formatRefLabel(base) : 'branch'} ›
                     </Button>
                   )}
                   <Button
                     type="text"
                     size="small"
+                    aria-current={!scope.commit && !scope.uncommitted}
+                    icon={<CheckOutlined aria-hidden />}
                     onClick={() => choose({ ...scope, uncommitted: undefined, commit: undefined })}
                   >
                     All changes
@@ -332,6 +347,8 @@ export function ScopeControls({
                   <Button
                     type="text"
                     size="small"
+                    aria-current={!scope.commit && !!scope.uncommitted}
+                    icon={<CheckOutlined aria-hidden />}
                     onClick={() => choose({ ...scope, uncommitted: true, commit: undefined })}
                   >
                     Uncommitted
@@ -355,6 +372,8 @@ export function ScopeControls({
                           type="text"
                           size="small"
                           title={subject}
+                          aria-current={scope.commit === oid}
+                          icon={<CheckOutlined aria-hidden />}
                           onClick={() => choose({ ...scope, commit: oid })}
                         >
                           {subject}
@@ -366,8 +385,18 @@ export function ScopeControls({
             </div>
           }
         >
-          <Button size="small" aria-label="Review scope" aria-expanded={open} title={label}>
-            {label} <DownOutlined />
+          <Button
+            size="small"
+            className="sf-git-scope-button"
+            aria-label="Review scope"
+            aria-expanded={open}
+            title={!scope.commit && !scope.uncommitted ? (base ?? label) : label}
+          >
+            <span>
+              {label}
+              {base && !scope.commit && !scope.uncommitted ? ` · ${formatRefLabel(base)}` : ''}
+            </span>
+            <DownOutlined />
           </Button>
         </Popover>
         <IconButton

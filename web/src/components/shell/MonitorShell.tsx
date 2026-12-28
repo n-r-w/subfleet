@@ -401,7 +401,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const scopeKey = JSON.stringify([id, route.worktree]);
   const scope = fileScopes[scopeKey] ?? {};
   const [checkoutWork, setCheckoutWork] = useState(() => new Map<string, CheckoutWork>());
-  const [reviewDrafts] = useState(() => new Map<string, ReviewDraft>());
+  const [reviewDrafts, setReviewDrafts] = useState(() => new Map<string, ReviewDraft>());
   const [hostedReview, setHostedReview] = useState<ReviewContext>();
   const checkout = useCheckout(
     snapshot,
@@ -675,6 +675,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             ? {
                 context: hostedReview,
                 drafts: reviewDrafts,
+                updateDraft: (key, update) =>
+                  setReviewDrafts((previous) =>
+                    new Map(previous).set(key, update(previous.get(key))),
+                  ),
                 close: () => setHostedReview(undefined),
               }
             : undefined
@@ -700,6 +704,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 linkedRoot: snapshot?.task.worktree?.is_linked,
                 theme: themeMode,
                 uncommitted: scope.uncommitted,
+                search: scope.search,
               }
             : undefined
         }

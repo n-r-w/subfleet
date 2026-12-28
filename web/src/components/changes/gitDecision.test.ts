@@ -95,6 +95,43 @@ describe('checkout command recommendations', () => {
     expect(result.alternatives).not.toContain(expected);
   });
 
+  // A known rejection blocks combined pushes until a new fetch.
+  it('keeps Commit & Push out of recovery alternatives', () => {
+    // Arrange a rejected partial push and newly staged changes.
+    const rejected = { ...partial, push_error_kind: 'non_fast_forward' as const };
+    // Act
+    const result = gitDecision({
+      ...base,
+      state: { ...tracked, ahead: 1 },
+      staged: 1,
+      messageReady: true,
+      partial: rejected,
+    });
+    // Assert
+    expect(result.primary).toBe('commit');
+    expect(result.alternatives).not.toContain('commitPush');
+    expect(result.alternatives).toContain('fetch');
+  });
+
+  // An old push error is not evidence that refreshed tracking needs another Fetch.
+  it('uses the live synchronization state after checking tracking', () => {
+    // Arrange a prior transport failure and two current tracking observations.
+    const recovered = { ...partial, push_error_kind: 'transport' as const };
+    // Act
+    const diverged = gitDecision({
+      ...base,
+      state: { ...tracked, ahead: 1, behind: 1 },
+      partial: recovered,
+    });
+    const behind = gitDecision({ ...base, state: { ...tracked, behind: 1 }, partial: recovered });
+    // Assert
+    expect(diverged).toMatchObject({
+      primary: 'fetch',
+      notice: expect.stringContaining('diverged'),
+    });
+    expect(behind.primary).toBe('pull');
+  });
+
   // Running and overlapping review states cannot create duplicate Git actions.
   it('disables the running slot and keeps review out of the Git menu', () => {
     // Arrange

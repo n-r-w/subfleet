@@ -185,4 +185,21 @@ func TestChangesKeepsLocalStatusOnHistoryFailure(t *testing.T) {
 	require.True(t, result.Committed.IsNone())
 	require.Equal(t, []gitops.CommitSummary{detail.CommitSummary}, result.RecentCommits.MustGet())
 	require.Equal(t, detail, result.SelectedCommit.MustGet())
+
+	// Arrange a pinned base that disappeared; the ordinary Changes observation falls back to main.
+	missing := mo.Some("refs/heads/gone")
+	origins.EXPECT().ReviewDirectories(gomock.Any(), target.TaskID).Return([]ReviewOrigin{origin}, nil)
+	files.EXPECT().Worktree(gomock.Any(), origin.PhysicalCWD).Return(info.Root, nil)
+	reader.EXPECT().InspectCheckout(gomock.Any(), info.Root).Return(info, nil)
+	bindings.EXPECT().ResolveCheckoutBinding(gomock.Any(), info).Return(mo.Some("project"), base, nil)
+	git.EXPECT().InspectState(gomock.Any(), info.Root, missing, base).Return(state, nil)
+	git.EXPECT().CommittedPatch(gomock.Any(), info.Root, "main", "local.go").
+		Return(gitops.CommittedFile{}, "", nil).MaxTimes(1)
+
+	// Act by reopening a committed diff explicitly pinned to the disappeared ref.
+	_, err = reviewer.Diff(t.Context(), target, info.Root, "local.go",
+		gitops.DiffLayerCommitted, missing, mo.None[string]())
+
+	// Assert the fallback is not returned as the pinned comparison.
+	require.ErrorIs(t, err, review.ErrStale)
 }

@@ -15,10 +15,10 @@ it.each([undefined, 'project/key'])(
     const field: SettingsSchemas['WebResolvedSettingField'] = {
       key: 'instructions',
       kind: 'string',
-      value: stringValue('Old instructions'),
-      source: project ? 'project' : 'global',
-      explicit: true,
-      inherited_value: stringValue(project ? 'Inherited instructions' : ''),
+      value: stringValue(project ? 'Inherited instructions\nSecond line' : 'Old instructions'),
+      source: 'global',
+      explicit: !project,
+      inherited_value: stringValue(project ? 'Inherited instructions\nSecond line' : ''),
       default_value: stringValue(''),
       allow_project_override: true,
       allow_empty: true,
@@ -48,20 +48,32 @@ it.each([undefined, 'project/key'])(
               },
               { status: 400 },
             );
-          current = { ...namespace, fields: [{ ...field, value: body.values.instructions }] };
+          current = {
+            ...namespace,
+            fields: [{ ...field, explicit: true, value: body.values.instructions }],
+          };
           return Response.json(current);
         }
         return Response.json({ namespaces: [current] });
       }),
     );
+    const close = vi.fn();
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <GitWritingForm project={project} />
+        <GitWritingForm project={project} onClose={project ? close : undefined} />
       </QueryClientProvider>,
     );
     // Act
     const input = await screen.findByRole('textbox', { name: 'Instructions' });
     const save = screen.getByRole('button', { name: 'Save' });
+    if (project) {
+      expect(input).toHaveValue('Inherited instructions\nSecond line');
+      expect(screen.queryByText(/Inherited: Inherited instructions/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(close).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole('button', { name: 'Set explicitly: Instructions' }));
+      expect(save).toBeEnabled();
+    }
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.click(save);
     // Assert

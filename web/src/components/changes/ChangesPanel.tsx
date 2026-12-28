@@ -17,6 +17,7 @@ import {
 import { ChangesTree, type TreeAction } from './ChangesTree';
 import { CheckoutIdentity } from './CheckoutIdentity';
 import { CommitComposer, type CommitDraft } from './CommitComposer';
+import { formatRefLabel } from './changeFiles';
 import { type GitAction, gitDecision } from './gitDecision';
 import { type ReviewContext, useReviewStatus } from './reviewPair';
 import { useDraftRequest } from './useDraftRequest';
@@ -30,6 +31,7 @@ export interface CheckoutWork {
   /** A consumed local commit with a failed follow-up push. */ partial?: {
     /** Branch whose push failed. */ branch?: string;
     /** Original outcome, including the successful commit and push failure. */ result: GitSchemas['WebGitCommitResult'];
+    /** A later Fetch supersedes the failure as evidence of tracking state. */ fetched?: boolean;
   };
   /** Require a new checkout observation before more mutations. */ stale?: boolean;
 }
@@ -63,6 +65,18 @@ function rememberedBase(key: string) {
   } catch {
     return undefined;
   }
+}
+
+/** Converts a deliberate comparison choice into a short hosted branch name. */
+function hostedTarget(ref: string, remotes: string[]) {
+  const name = formatRefLabel(ref);
+  if (!ref.startsWith('refs/remotes/')) return name;
+  const remote = remotes.reduce(
+    (match, candidate) =>
+      candidate.length > match.length && name.startsWith(`${candidate}/`) ? candidate : match,
+    '',
+  );
+  return remote ? name.slice(remote.length + 1) : name;
 }
 
 /** Keeps unavailable checkout recovery and legacy read-only review usable. */
@@ -105,7 +119,7 @@ function CheckoutChanges({
   } = props;
   const state = data.git_state;
   const root = data.root;
-  const [search, setSearch] = useState('');
+  const search = scope.search ?? '';
   const [branchOpen, setBranchOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<{
     action: GitAction;
@@ -117,7 +131,13 @@ function CheckoutChanges({
   const client = useQueryClient();
   const current = work.get(root) ?? { draft: { text: '' } };
   const update = (patch: Partial<CheckoutWork>) => updateWork(root, patch);
-  const partial = current.partial?.branch === state?.branch ? current.partial?.result : undefined;
+  const partial = current.partial?.branch === state?.branch ? current.partial : undefined;
+  const synchronized =
+    !!state?.upstream && !state.upstream_gone && !state.upstream_unknown && state.ahead === 0;
+  useEffect(() => {
+    if (partial && synchronized && !current.running && !checkout.isPlaceholderData)
+      updateWork(root, { partial: undefined });
+  }, [checkout.isPlaceholderData, current.running, partial, root, synchronized, updateWork]);
   const scopedBase = data.committed?.base_ref ?? state?.base_ref ?? state?.default_base_ref;
   const storedBaseKey = `subfleet.git.base:${JSON.stringify([root, state?.branch])}`;
   const savedBase = state?.branch ? rememberedBase(storedBaseKey) : undefined;
@@ -147,7 +167,6 @@ function CheckoutChanges({
   const context =
     state?.branch &&
     state.remotes.length &&
-    scopedBase &&
     !state.unborn &&
     !state.detached &&
     !checkout.isPlaceholderData
@@ -161,7 +180,12 @@ function CheckoutChanges({
                 ? state.upstream_remote
                 : state.remote,
             source_branch: state.branch,
-            target_branch: scopedBase,
+            target_branch:
+              scope.base &&
+              scope.baseBranch === state.branch &&
+              state.compare_refs.includes(scope.base)
+                ? hostedTarget(scope.base, state.remotes)
+                : undefined,
           },
         } satisfies ReviewContext)
       : undefined;
@@ -172,7 +196,7 @@ function CheckoutChanges({
     unstaged,
     messageReady: !!current.draft.text.trim() && !staleDraft && !request.busy,
     running: !!current.running,
-    partial,
+    partial: synchronized || partial?.fetched ? undefined : partial?.result,
     review: hosted.data,
   });
   const blocked = !!current.running || !verified || !!state?.has_conflicts;
@@ -194,7 +218,8 @@ function CheckoutChanges({
           ['stale_index', 'branch_changed', 'stale'].includes(reason.code ?? ''),
       });
     } finally {
-      await Promise.all([refresh(), invalidateQueryFamily(client, 'gitReview')]);
+      void invalidateQueryFamily(client, 'gitReview');
+      await refresh();
       update({ running: undefined });
     }
   };
@@ -259,10 +284,7 @@ function CheckoutChanges({
                 ? state.upstream_remote
                 : state.remote,
           });
-          if (partial?.push_error_kind === 'non_fast_forward')
-            update({
-              partial: { branch: state.branch, result: { ...partial, push_error_kind: undefined } },
-            });
+          if (partial) update({ partial: { ...partial, fetched: true } });
         } else if (action === 'pull') await git.pull(task, target);
         else if (push && (action === 'push' || action === 'publish' || action === 'force')) {
           await git.push(task, {
@@ -346,13 +368,13 @@ function CheckoutChanges({
               error={request.error}
               onEdit={(text) => {
                 request.cancel();
-                update({ draft: { text } });
+                update({ draft: { ...current.draft, text } });
               }}
               generate={generate}
               stop={request.cancel}
               keep={() => {
                 request.cancel();
-                update({ draft: { text: current.draft.text } });
+                update({ draft: { ...current.draft, hash: state.index_hash } });
               }}
             />
           )}
@@ -360,7 +382,7 @@ function CheckoutChanges({
             {...decision}
             running={current.running}
             status={hosted.data}
-            context={scopedBase}
+            context={hosted.data?.target_branch}
             onAction={runAction}
             confirmation={confirmation}
             cancel={() => setConfirmation(undefined)}
@@ -383,9 +405,10 @@ function CheckoutChanges({
                 )}
               </div>
             )}
-            {partial && (
+            {partial && !synchronized && (
               <div role="alert" className="sf-git-error">
-                Committed locally ({partial.short_oid}). Push failed: {partial.push_error}
+                Committed locally ({partial.result.short_oid}). Push failed:{' '}
+                {partial.result.push_error}
               </div>
             )}
             {current.error && (
@@ -414,7 +437,7 @@ function CheckoutChanges({
             commits={data.recent_commits ?? []}
             change={setFileScope}
             search={search}
-            setSearch={setSearch}
+            setSearch={(search) => setScope({ ...scope, search })}
           />
         </>
       )}

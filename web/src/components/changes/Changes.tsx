@@ -21,7 +21,7 @@ import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { WorktreeLabel } from '../ui/EntityIcon';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
-import { diffFiles } from './changeFiles';
+import { diffFiles, formatRefLabel, matchesPath } from './changeFiles';
 
 // Diff paging describes the file action, never a pane transition.
 const previousFileLabel = 'Previous file';
@@ -109,23 +109,35 @@ const previews = {
   inaccessible: 'Cannot read',
 };
 /** Combined layer badges for legacy local diffs and file rows. */
-export function Layers({ file, layer }: { file: FileChange; layer?: DiffOptions['layer'] }) {
+export function Layers({
+  file,
+  layer,
+  committed,
+}: {
+  /** Local diff layers. */ file: FileChange;
+  /** Requested layer selector. */ layer?: DiffOptions['layer'];
+  /** Status and counts for a historical diff. */ committed?: Diff['committed_layer'];
+}) {
   return (
     <>
-      {(['index', 'worktree'] as const).map((key) => {
+      {(['index', 'worktree', 'committed'] as const).map((key) => {
         if (
-          layer &&
-          layer !== 'local' &&
-          key !== (layer === 'staged' ? 'index' : layer === 'unstaged' ? 'worktree' : undefined)
+          key === 'committed'
+            ? !committed
+            : layer &&
+              layer !== 'local' &&
+              key !== (layer === 'staged' ? 'index' : layer === 'unstaged' ? 'worktree' : undefined)
         )
           return null;
-        const { status, lines } = file[key];
+        const item = key === 'committed' ? committed : file[key];
+        if (!item) return null;
+        const { status, lines } = item;
         if (!status) return null;
         const staged = key === 'index';
         const title =
           status === '?'
             ? 'Untracked'
-            : `${staged ? 'Staged' : 'Unstaged'} · ${statuses[status] ?? status}`;
+            : `${staged ? 'Staged' : key === 'committed' ? 'Committed' : 'Unstaged'} · ${statuses[status] ?? status}`;
         return (
           <span className="sf-layer" key={key}>
             <span
@@ -204,11 +216,15 @@ function Patch({
   diff,
   theme,
   heading,
+  base,
   layer,
 }: {
   diff: Diff;
   theme: ThemeMode;
+  /** Resolved historical heading. */
   heading?: string;
+  /** Full comparison ref for the heading tooltip. */
+  base?: string;
   layer: NonNullable<DiffOptions['layer']>;
 }) {
   const { file } = diff;
@@ -229,10 +245,10 @@ function Patch({
   const both = !selected && !!diff.index && !!diff.worktree;
   return (
     <>
-      {heading && <h4>{heading}</h4>}
+      {heading && <h4 title={base}>{heading}</h4>}
       <div className="sf-row">
         {file.original && <span>From {file.original}</span>}
-        <Layers file={file} layer={layer} />
+        <Layers file={file} layer={layer} committed={diff.committed_layer} />
       </div>
       {file.diagnostic && <div role="alert">{file.diagnostic}</div>}
       {file.preview !== 'text' ? (
@@ -286,9 +302,12 @@ export function DiffView({
   registeredBase,
   onClose,
   uncommitted,
+  search,
 }: CheckoutProps & {
   /** Restricts paging to uncommitted layers. */
   uncommitted?: boolean;
+  /** Restricts file navigation to matching paths. */
+  search?: string;
   /** Task whose checkout is being reviewed. */
   task: string;
   /** Color scheme used by the patch renderer. */
@@ -304,19 +323,32 @@ export function DiffView({
   const layer = review.diffLayer ?? 'local';
   const base = review.diffBase;
   const commit = review.diffCommit;
-  const files = data ? diffFiles(data, uncommitted, layer, commit) : [];
-  const index = files.findIndex((file) => file.path === path && file.layer === layer);
+  const resolvedBase = data?.committed?.base_ref;
+  const identities = data ? diffFiles(data, uncommitted, layer, commit) : [];
+  const matches = (file: (typeof identities)[number]) =>
+    file.path === path &&
+    file.layer === layer &&
+    file.base === (base ?? (layer === 'committed' ? resolvedBase : undefined));
+  const files = search ? identities.filter((file) => matchesPath(file.path, search)) : identities;
+  const index = files.findIndex(matches);
   const heading =
     layer === 'staged'
       ? 'Staged'
       : layer === 'unstaged'
         ? 'Unstaged'
         : layer === 'committed'
-          ? `Committed (${base ?? data?.committed?.base_ref ?? ''})`
+          ? resolvedBase
+            ? `Committed (${formatRefLabel(resolvedBase)})`
+            : 'Committed'
           : layer === 'commit' && data?.selected_commit
             ? `${data.selected_commit.short_oid} ${data.selected_commit.subject}`
             : undefined;
-  const valid = !error && !checkout.isPlaceholderData && !!data && root === data.root && index >= 0;
+  const valid =
+    !error &&
+    !checkout.isPlaceholderData &&
+    !!data &&
+    root === data.root &&
+    identities.some(matches);
   const branch = valid ? data.branch || detachedCheckoutLabel : undefined;
   const query = useQuery({
     queryKey: ['diff', task, session, root, path, layer, base, commit, checkout.dataUpdatedAt],
@@ -369,13 +401,13 @@ export function DiffView({
         tools={
           <>
             <IconButton
-              disabled={!valid || index === 0}
+              disabled={!valid || index <= 0}
               label={previousFileLabel}
               icon={<LeftOutlined />}
               onClick={() => page(index - 1)}
             />
             <IconButton
-              disabled={!valid || index === files.length - 1}
+              disabled={!valid || index < 0 || index === files.length - 1}
               label={nextFileLabel}
               icon={<RightOutlined />}
               onClick={() => page(index + 1)}
@@ -398,7 +430,13 @@ export function DiffView({
           <Problem error={query.error} />
         ) : query.data ? (
           <ChunkErrorBoundary errorTitle={diffLoadError}>
-            <Patch diff={query.data} theme={theme} heading={heading} layer={layer} />
+            <Patch
+              diff={query.data}
+              theme={theme}
+              heading={heading}
+              layer={layer}
+              base={layer === 'committed' ? resolvedBase : undefined}
+            />
           </ChunkErrorBoundary>
         ) : (
           <Spin />

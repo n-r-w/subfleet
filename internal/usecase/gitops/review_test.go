@@ -213,6 +213,27 @@ func TestReviewTargetRoundTrip(t *testing.T) {
 	assert.Equal(t, review, result.Review)
 }
 
+// TestCanonicalReviewTarget resolves short hosted names before legacy remote-qualified shorthands.
+func TestCanonicalReviewTarget(t *testing.T) {
+	t.Parallel()
+	// Arrange both main and origin/main as branches on origin, with a recorded base at the latter.
+	state := checkoutState()
+	const hosted = "origin/main"
+	const exactRef = "refs/remotes/origin/origin/main"
+	state.BaseRef = mo.Some(exactRef)
+	state.CompareRefs = append(state.CompareRefs, exactRef)
+
+	// Act by round-tripping the hosted target selected by the default lookup.
+	implicit := selectReviewPair(state, mo.None[string](), mo.None[string](), mo.None[string]())
+	explicit := selectReviewPair(state, mo.None[string](), mo.None[string](), mo.Some(implicit.target))
+	qualified := selectReviewPair(state, mo.None[string](), mo.None[string](), mo.Some(targetRef))
+
+	// Assert short hosted targets round-trip, and full refs still explicitly select their own branch.
+	require.Equal(t, hosted, implicit.target)
+	require.Equal(t, implicit, explicit)
+	require.Equal(t, targetRef, qualified.targetRef)
+}
+
 // TestReviewStatusSelectedSource observes the selected remote branch rather than borrowing HEAD tracking counts.
 func TestReviewStatusSelectedSource(t *testing.T) {
 	t.Parallel()

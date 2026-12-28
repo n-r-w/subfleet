@@ -16,7 +16,14 @@ import { ActionRow, RowDropdown, useRowMenu } from '../ui/ActionRow';
 import { Chevron } from '../ui/Disclosure';
 import { IconButton } from '../ui/ViewHeader';
 import { checkoutReference, Layers } from './Changes';
-import { fileGroups, type Layer, type Leaf, splitLevel } from './changeFiles';
+import {
+  fileGroups,
+  formatRefLabel,
+  type Layer,
+  type Leaf,
+  matchesPath,
+  splitLevel,
+} from './changeFiles';
 
 /** Mutations that apply to files, directories or an entire Git layer. */
 export type TreeAction = 'stage' | 'unstage' | 'discard' | 'deleteUntracked';
@@ -71,7 +78,7 @@ export function ChangesTree({
             <span className="sf-git-tree-spacer" />
             {scope.base && (
               <span className="sf-git-base" title={scope.base}>
-                {scope.base}
+                {formatRefLabel(scope.base)}
               </span>
             )}
             <TreeActions
@@ -89,7 +96,7 @@ export function ChangesTree({
             scope={scope}
             prefix=""
             depth={0}
-            show={(path) => path.toLowerCase().includes(search.toLowerCase())}
+            show={(path) => matchesPath(path, search)}
             root={data.root}
             registeredBase={registeredBase}
             review={review}
@@ -323,30 +330,37 @@ function TreeActions({
     : files[0]?.status === 'D'
       ? 'Restore'
       : 'Discard';
-  const destructive = singleAction === 'Delete' ? 'deleteUntracked' : 'discard';
-  const [confirming, setConfirming] = useState(false);
+  const [intent, setIntent] = useState<{ action: typeof singleAction; path: string }>();
+  const path = files[0]?.path;
+  const action = intent?.action ?? singleAction;
+  const applicable = intent?.path === path && intent?.action === singleAction;
   return (
-    <span className="sf-changes-row-actions" data-open={open || confirming}>
+    <span className="sf-changes-row-actions" data-open={open || !!intent}>
       {changes && level === 'file' && (
         <Popconfirm
+          trigger="click"
+          open={!!intent}
           title={
-            singleAction === 'Delete'
+            action === 'Delete'
               ? 'Delete untracked file?'
-              : singleAction === 'Restore'
+              : action === 'Restore'
                 ? 'Restore file?'
                 : 'Discard unstaged changes?'
           }
-          description={files[0]?.path}
-          okText={singleAction}
-          okButtonProps={{ danger: singleAction !== 'Restore', disabled }}
-          onOpenChange={setConfirming}
+          description={intent?.path ?? path}
+          okText={action}
+          okButtonProps={{ danger: action !== 'Restore', disabled: disabled || !applicable }}
+          onOpenChange={(visible) =>
+            setIntent(visible && path ? { action: singleAction, path } : undefined)
+          }
           onConfirm={() => {
-            if (!disabled) run(destructive, paths);
+            if (intent && applicable && !disabled)
+              run(intent.action === 'Delete' ? 'deleteUntracked' : 'discard', [intent.path]);
           }}
         >
           <IconButton
-            label={singleAction}
-            icon={singleAction === 'Delete' ? <DeleteOutlined /> : <RollbackOutlined />}
+            label={action}
+            icon={action === 'Delete' ? <DeleteOutlined /> : <RollbackOutlined />}
             disabled={disabled}
           />
         </Popconfirm>
@@ -398,6 +412,7 @@ function TreeActions({
                   ? 'Changes actions'
                   : 'File actions'
             }
+            className="sf-git-overflow"
             icon={<MoreOutlined />}
             aria-haspopup="menu"
             aria-expanded={open}

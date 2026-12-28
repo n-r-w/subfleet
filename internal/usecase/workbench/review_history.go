@@ -147,6 +147,10 @@ func (s *Reviewer) Diff(
 			return web.ReviewDiff{}, baseErr
 		}
 		file, patch, patchErr := s.git.CommittedPatch(ctx, root, ref, path)
+		// The pinned ref can also disappear between inspection and patch resolution.
+		if base.IsSome() && errors.Is(patchErr, gitops.ErrInvalidRef) {
+			patchErr = errors.Join(review.ErrStale, patchErr)
+		}
 		return historicalDiff(file, patch, patchErr)
 	case gitops.DiffLayerCommit:
 		file, patch, patchErr := s.git.CommitFilePatch(ctx, root, commit.OrEmpty(), path)
@@ -169,6 +173,13 @@ func (s *Reviewer) reviewBase(ctx context.Context, root string, requested mo.Opt
 	state, err := s.git.InspectState(ctx, root, requested, base)
 	if err != nil {
 		return "", err
+	}
+	// A list may fall back to another base, but a pinned diff may not.
+	if requested.IsSome() && requested != state.BaseRef {
+		if diagnostic, ok := state.HistoryError.Get(); ok {
+			return "", errors.Join(review.ErrStale, errors.New(diagnostic))
+		}
+		return "", review.ErrStale
 	}
 	if ref, ok := state.BaseRef.Get(); ok {
 		return ref, nil

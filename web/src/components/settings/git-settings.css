@@ -7,18 +7,19 @@
 .sf-git-settings h3 {
   margin: 0;
 }
-.sf-git-settings-tabs,
+.sf-viewer-mode.sf-git-settings-toggle.ant-segmented {
+  --ant-segmented-item-selected-bg: var(--sf-surface-hover);
+  --ant-segmented-item-selected-color: var(--sf-text);
+  justify-self: start;
+}
+.sf-git-settings-reset {
+  margin-inline-end: auto;
+}
 .sf-git-settings-label {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-.sf-git-settings fieldset {
-  margin: 0;
-  padding: 0;
-  min-inline-size: 0;
-  border: 0;
 }
 .sf-git-settings-form {
   display: grid;
@@ -29,8 +30,7 @@
   gap: 3px;
   min-width: 0;
 }
-.sf-git-settings-label small,
-.sf-git-settings-inherited {
+.sf-git-settings-label small {
   color: var(--sf-text-muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

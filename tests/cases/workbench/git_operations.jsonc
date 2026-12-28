@@ -101,6 +101,22 @@
       "expect_mode":"partial","expect":{"status":200,"body":{"file":{"path":"app.go"},"committed":{"$contains":"+staged-fix"}}}},
     {"id":"single-commit-diff","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}/diff","path_params":{"id":"{{steps.chat.response.body.task_id}}"},"query":{"root":["{{steps.ready.response.body.worktree.path}}"],"path":["app.go"],"layer":["commit"],"commit":["{{steps.local-commit.response.body.commit_oid}}"]}},
       "expect_mode":"partial","expect":{"status":200,"body":{"file":{"path":"app.go"},"committed":{"$contains":"+staged-fix"}}}},
+    // Arrange a pinned comparison at the same tip as the default base.
+    {"id":"pin-base","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.ready.response.body.worktree.path}}","args":["update-ref","refs/heads/pinned","{{steps.base-tip.response.output}}"]}},
+    // Act by reading the pinned patch; assert it initially exists.
+    {"id":"pinned-diff","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}/diff","path_params":{"id":"{{steps.chat.response.body.task_id}}"},"query":{"root":["{{steps.ready.response.body.worktree.path}}"],"path":["app.go"],"layer":["committed"],"base":["refs/heads/pinned"]}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"committed":{"$contains":"+staged-fix"}}}},
+    // Act by deleting the comparison ref; assert reopening the pin does not open the default patch.
+    {"id":"drop-pin","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.ready.response.body.worktree.path}}","args":["update-ref","-d","refs/heads/pinned"]}},
+    {"id":"pinned-diff-stale","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}/diff","path_params":{"id":"{{steps.chat.response.body.task_id}}"},"query":{"root":["{{steps.ready.response.body.worktree.path}}"],"path":["app.go"],"layer":["committed"],"base":["refs/heads/pinned"]}},
+      "expect_mode":"partial","expect":{"status":409,"body":{"code":"stale"}}},
+    {"id":"fallback-after-drop","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}/changes","path_params":{"id":"{{steps.chat.response.body.task_id}}"},"query":{"base":["refs/heads/pinned"]}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"committed":{"base_ref":"refs/remotes/origin/main","commit_count":1}}}},
+    // Arrange a tracking branch whose hosted name resembles a qualified ref on the same remote.
+    {"id":"ambiguous-target","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.ready.response.body.worktree.path}}","args":["update-ref","refs/remotes/origin/origin/main","{{steps.local-commit.response.body.commit_oid}}"]}},
+    // Act by looking up its short hosted name; assert it selects that exact tip, not origin/main's shorthand.
+    {"id":"canonical-target","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}/git/review","path_params":{"id":"{{steps.chat.response.body.task_id}}"},"query":{"root":["{{steps.ready.response.body.worktree.path}}"],"remote":["origin"],"source":["topic"],"target":["origin/main"]}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"target_branch":"origin/main","target_tip_oid":"{{steps.local-commit.response.body.commit_oid}}","commit_count":0}}},
     // Arrange hosted URLs and tracking refs without contacting either host.
     {"id":"add-github","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.ready.response.body.worktree.path}}","args":["remote","add","github","https://github.com/example/demo.git"]}},
     {"id":"github-main","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.ready.response.body.worktree.path}}","args":["update-ref","refs/remotes/github/main","{{steps.base-tip.response.output}}"]}},
