@@ -3563,7 +3563,6 @@ enum WebTerminalStatus {
 /** Metadata for one terminal tab. */
 model WebTerminalSession {
   id: string;
-  task_id: string;
   cwd: string;
   title: string;
   shell: string;
@@ -3576,6 +3575,8 @@ model WebTerminalSession {
 enum WebTerminalErrorCode {
   unknown_task,
   unknown_session,
+  unknown_project,
+  unknown_worktree,
   unknown_terminal,
   no_working_directory,
   missing_directory,
@@ -3620,6 +3621,35 @@ op listWebTerminals(@path id: string, @query session_id?: string): WebTerminalLi
 @operationId("CreateWebTerminal")
 @tag("web")
 op createWebTerminal(@path id: string, @body request: WebTerminalCreateRequest):
+    { @statusCode status: 201; @body session: WebTerminalSession; }
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebTerminalError; }
+  | { @statusCode status: 404; @body detail: WebTerminalError; }
+  | { @statusCode status: 409; @body detail: WebTerminalError; }
+  | { @statusCode status: 422; @body detail: WebTerminalError; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+/** Optional registered linked checkout and initial PTY dimensions. */
+model WebProjectTerminalCreateRequest {
+  worktree_id?: string;
+  cols?: int32;
+  rows?: int32;
+}
+
+@get
+@route("/api/v1/web/projects/{projectKey}/terminals")
+@operationId("ListWebProjectTerminals")
+@tag("web")
+op listWebProjectTerminals(@path projectKey: string, @query worktree_id?: string): WebTerminalListResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: WebTerminalError; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@post
+@route("/api/v1/web/projects/{projectKey}/terminals")
+@operationId("CreateWebProjectTerminal")
+@tag("web")
+op createWebProjectTerminal(@path projectKey: string, @body request: WebProjectTerminalCreateRequest):
     { @statusCode status: 201; @body session: WebTerminalSession; }
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 403; @body detail: WebTerminalError; }

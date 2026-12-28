@@ -1464,9 +1464,11 @@ const (
 	WebTerminalErrorCodeNoWorkingDirectory WebTerminalErrorCode = "no_working_directory"
 	WebTerminalErrorCodeProtectedPath      WebTerminalErrorCode = "protected_path"
 	WebTerminalErrorCodeStaleCheckout      WebTerminalErrorCode = "stale_checkout"
+	WebTerminalErrorCodeUnknownProject     WebTerminalErrorCode = "unknown_project"
 	WebTerminalErrorCodeUnknownSession     WebTerminalErrorCode = "unknown_session"
 	WebTerminalErrorCodeUnknownTask        WebTerminalErrorCode = "unknown_task"
 	WebTerminalErrorCodeUnknownTerminal    WebTerminalErrorCode = "unknown_terminal"
+	WebTerminalErrorCodeUnknownWorktree    WebTerminalErrorCode = "unknown_worktree"
 )
 
 // Valid indicates whether the value is a known member of the WebTerminalErrorCode enum.
@@ -1486,11 +1488,15 @@ func (e WebTerminalErrorCode) Valid() bool {
 		return true
 	case WebTerminalErrorCodeStaleCheckout:
 		return true
+	case WebTerminalErrorCodeUnknownProject:
+		return true
 	case WebTerminalErrorCodeUnknownSession:
 		return true
 	case WebTerminalErrorCodeUnknownTask:
 		return true
 	case WebTerminalErrorCodeUnknownTerminal:
+		return true
+	case WebTerminalErrorCodeUnknownWorktree:
 		return true
 	default:
 		return false
@@ -3432,6 +3438,13 @@ type WebProjectSummary struct {
 	RunningChats           int            `json:"running_chats"`
 }
 
+// WebProjectTerminalCreateRequest Optional registered linked checkout and initial PTY dimensions.
+type WebProjectTerminalCreateRequest struct {
+	Cols       *int32  `json:"cols,omitempty"`
+	Rows       *int32  `json:"rows,omitempty"`
+	WorktreeId *string `json:"worktree_id,omitempty"`
+}
+
 // WebProjectTreeResponse Bounded listing of immediate children of a project directory.
 type WebProjectTreeResponse struct {
 	// Entries Children matching the requested filters.
@@ -4134,7 +4147,6 @@ type WebTerminalSession struct {
 
 	// Status Lifecycle of a daemon-owned terminal.
 	Status WebTerminalStatus `json:"status"`
-	TaskId string            `json:"task_id"`
 	Title  string            `json:"title"`
 }
 
@@ -4581,6 +4593,11 @@ type GetWebProjectSettingsParams struct {
 	Namespace *string `form:"namespace,omitempty" json:"namespace,omitempty"`
 }
 
+// ListWebProjectTerminalsParams defines parameters for ListWebProjectTerminals.
+type ListWebProjectTerminalsParams struct {
+	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+}
+
 // GetProjectWorktreesParams defines parameters for GetProjectWorktrees.
 type GetProjectWorktreesParams struct {
 	IncludeStatus *bool `form:"include_status,omitempty" json:"include_status,omitempty"`
@@ -4800,6 +4817,9 @@ type PatchWebProjectSettingsJSONRequestBody = WebSettingsPatchRequest
 
 // UpdateProjectSetupScriptJSONRequestBody defines body for UpdateProjectSetupScript for application/json ContentType.
 type UpdateProjectSetupScriptJSONRequestBody = WebProjectSetupScript
+
+// CreateWebProjectTerminalJSONRequestBody defines body for CreateWebProjectTerminal for application/json ContentType.
+type CreateWebProjectTerminalJSONRequestBody = WebProjectTerminalCreateRequest
 
 // ImportExternalWorktreeJSONRequestBody defines body for ImportExternalWorktree for application/json ContentType.
 type ImportExternalWorktreeJSONRequestBody = WebProjectPath
@@ -5757,6 +5777,12 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/projects/{projectKey}/summary)
 	GetProjectSummary(w http.ResponseWriter, r *http.Request, projectKey string)
+
+	// (GET /api/v1/web/projects/{projectKey}/terminals)
+	ListWebProjectTerminals(w http.ResponseWriter, r *http.Request, projectKey string, params ListWebProjectTerminalsParams)
+
+	// (POST /api/v1/web/projects/{projectKey}/terminals)
+	CreateWebProjectTerminal(w http.ResponseWriter, r *http.Request, projectKey string)
 
 	// (GET /api/v1/web/projects/{projectKey}/worktrees)
 	GetProjectWorktrees(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectWorktreesParams)
@@ -7242,6 +7268,74 @@ func (siw *ServerInterfaceWrapper) GetProjectSummary(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProjectSummary(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWebProjectTerminals operation middleware
+func (siw *ServerInterfaceWrapper) ListWebProjectTerminals(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWebProjectTerminalsParams
+
+	// ------------- Optional query parameter "worktree_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_id", r.URL.Query(), &params.WorktreeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWebProjectTerminals(w, r, projectKey, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWebProjectTerminal operation middleware
+func (siw *ServerInterfaceWrapper) CreateWebProjectTerminal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWebProjectTerminal(w, r, projectKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9593,6 +9687,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/settings/{namespace}", wrapper.PatchWebProjectSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/setup-script", wrapper.UpdateProjectSetupScript)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/summary", wrapper.GetProjectSummary)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/terminals", wrapper.ListWebProjectTerminals)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/terminals", wrapper.CreateWebProjectTerminal)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees", wrapper.GetProjectWorktrees)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/discover", wrapper.DiscoverExternalWorktrees)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/import", wrapper.ImportExternalWorktree)
@@ -12000,6 +12096,178 @@ func (response GetProjectSummary404JSONResponse) VisitGetProjectSummaryResponse(
 type GetProjectSummary500JSONResponse WebCommandError
 
 func (response GetProjectSummary500JSONResponse) VisitGetProjectSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWebProjectTerminalsRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Params     ListWebProjectTerminalsParams
+}
+
+type ListWebProjectTerminalsResponseObject interface {
+	VisitListWebProjectTerminalsResponse(w http.ResponseWriter) error
+}
+
+type ListWebProjectTerminals200JSONResponse WebTerminalListResponse
+
+func (response ListWebProjectTerminals200JSONResponse) VisitListWebProjectTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWebProjectTerminals400JSONResponse ErrorDetail
+
+func (response ListWebProjectTerminals400JSONResponse) VisitListWebProjectTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWebProjectTerminals404JSONResponse WebTerminalError
+
+func (response ListWebProjectTerminals404JSONResponse) VisitListWebProjectTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWebProjectTerminals500JSONResponse ErrorDetail
+
+func (response ListWebProjectTerminals500JSONResponse) VisitListWebProjectTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebProjectTerminalRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Body       *CreateWebProjectTerminalJSONRequestBody
+}
+
+type CreateWebProjectTerminalResponseObject interface {
+	VisitCreateWebProjectTerminalResponse(w http.ResponseWriter) error
+}
+
+type CreateWebProjectTerminal201JSONResponse WebTerminalSession
+
+func (response CreateWebProjectTerminal201JSONResponse) VisitCreateWebProjectTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebProjectTerminal400JSONResponse ErrorDetail
+
+func (response CreateWebProjectTerminal400JSONResponse) VisitCreateWebProjectTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebProjectTerminal403JSONResponse WebTerminalError
+
+func (response CreateWebProjectTerminal403JSONResponse) VisitCreateWebProjectTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebProjectTerminal404JSONResponse WebTerminalError
+
+func (response CreateWebProjectTerminal404JSONResponse) VisitCreateWebProjectTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebProjectTerminal409JSONResponse WebTerminalError
+
+func (response CreateWebProjectTerminal409JSONResponse) VisitCreateWebProjectTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebProjectTerminal422JSONResponse WebTerminalError
+
+func (response CreateWebProjectTerminal422JSONResponse) VisitCreateWebProjectTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebProjectTerminal500JSONResponse ErrorDetail
+
+func (response CreateWebProjectTerminal500JSONResponse) VisitCreateWebProjectTerminalResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -17257,6 +17525,12 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/projects/{projectKey}/summary)
 	GetProjectSummary(ctx context.Context, request GetProjectSummaryRequestObject) (GetProjectSummaryResponseObject, error)
 
+	// (GET /api/v1/web/projects/{projectKey}/terminals)
+	ListWebProjectTerminals(ctx context.Context, request ListWebProjectTerminalsRequestObject) (ListWebProjectTerminalsResponseObject, error)
+
+	// (POST /api/v1/web/projects/{projectKey}/terminals)
+	CreateWebProjectTerminal(ctx context.Context, request CreateWebProjectTerminalRequestObject) (CreateWebProjectTerminalResponseObject, error)
+
 	// (GET /api/v1/web/projects/{projectKey}/worktrees)
 	GetProjectWorktrees(ctx context.Context, request GetProjectWorktreesRequestObject) (GetProjectWorktreesResponseObject, error)
 
@@ -18461,6 +18735,66 @@ func (sh *strictHandler) GetProjectSummary(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProjectSummaryResponseObject); ok {
 		if err := validResponse.VisitGetProjectSummaryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWebProjectTerminals operation middleware
+func (sh *strictHandler) ListWebProjectTerminals(w http.ResponseWriter, r *http.Request, projectKey string, params ListWebProjectTerminalsParams) {
+	var request ListWebProjectTerminalsRequestObject
+
+	request.ProjectKey = projectKey
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWebProjectTerminals(ctx, request.(ListWebProjectTerminalsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWebProjectTerminals")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWebProjectTerminalsResponseObject); ok {
+		if err := validResponse.VisitListWebProjectTerminalsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWebProjectTerminal operation middleware
+func (sh *strictHandler) CreateWebProjectTerminal(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request CreateWebProjectTerminalRequestObject
+
+	request.ProjectKey = projectKey
+
+	var body CreateWebProjectTerminalJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateWebProjectTerminal(ctx, request.(CreateWebProjectTerminalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWebProjectTerminal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWebProjectTerminalResponseObject); ok {
+		if err := validResponse.VisitCreateWebProjectTerminalResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

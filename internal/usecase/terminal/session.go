@@ -24,8 +24,6 @@ const (
 
 // session owns a shell's replay and at most one interactive attachment.
 type session struct {
-	// scope is immutable for the life of this session.
-	scope scope
 	// info is immutable launch metadata; exit status is stored separately.
 	info web.TerminalSession
 	proc PTYProcess
@@ -46,9 +44,8 @@ type session struct {
 }
 
 // newSession initializes the shell's retained output state.
-func newSession(key scope, info web.TerminalSession, proc PTYProcess, ring *circbuf.Buffer) *session {
+func newSession(info web.TerminalSession, proc PTYProcess, ring *circbuf.Buffer) *session {
 	return &session{
-		scope:        key,
 		info:         info,
 		proc:         proc,
 		retired:      false,

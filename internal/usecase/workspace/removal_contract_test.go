@@ -90,9 +90,18 @@ func TestRemovalStopsBeforeGitAfterAdmissionFailures(t *testing.T) {
 	_, err = m.svc.teardownCheckout(ctx, admission, evidence)
 	require.ErrorIs(t, err, cause)
 
+	// Act and assert PTY drain failure stops removal even when there are no active chats.
+	admission.NeedsDrain = false
+	m.repo.EXPECT().VerifyCheckoutIdle(ctx, w.ID, w.Path).Return(nil)
+	terminalFailure := errors.New("fixture terminal did not stop")
+	m.terminals.EXPECT().CloseDirectoryTree(ctx, w.Path).Return(terminalFailure)
+	_, err = m.svc.teardownCheckout(ctx, admission, evidence)
+	require.ErrorIs(t, err, terminalFailure)
+
 	// Act on a now-idle checkout but fail the Git teardown. Assert SQLite does not finalize it.
 	admission.NeedsDrain = false
 	m.repo.EXPECT().VerifyCheckoutIdle(ctx, w.ID, w.Path).Return(nil)
+	m.terminals.EXPECT().CloseDirectoryTree(ctx, w.Path).Return(nil)
 	m.git.EXPECT().RemoveWorktree(ctx, p.RootPath, w.Path, false).Return(cause)
 	_, err = m.svc.teardownCheckout(ctx, admission, evidence)
 	require.ErrorIs(t, err, cause)

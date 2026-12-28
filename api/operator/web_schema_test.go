@@ -153,7 +153,32 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Equal(t, []string{"sessions"}, listModel.Required)
 	require.Equal(t, "#/components/schemas/WebTerminalError", listModel.Properties["launch_error"].Ref)
 	require.ElementsMatch(t, []string{"running", "exited"}, contract.Components.Schemas["WebTerminalStatus"].Enum)
-	require.NotContains(t, contract.Components.Schemas["WebTerminalSession"].Required, "exit_code")
+	sessionModel := contract.Components.Schemas["WebTerminalSession"]
+	require.ElementsMatch(t, []string{"id", "cwd", "title", "shell", "status", "created_at"}, sessionModel.Required)
+	projectTerminals := contract.Paths["/api/v1/web/projects/{projectKey}/terminals"]
+	require.NotNil(t, projectTerminals.Get)
+	require.NotNil(t, projectTerminals.Post)
+	require.ElementsMatch(
+		t,
+		[]string{"200", "400", "404", "500"},
+		slices.Collect(maps.Keys(projectTerminals.Get.Responses)),
+	)
+	require.ElementsMatch(t, []string{"201", "400", "403", "404", "409", "422", "500"},
+		slices.Collect(maps.Keys(projectTerminals.Post.Responses)))
+	require.Equal(t, "#/components/schemas/WebProjectTerminalCreateRequest",
+		projectTerminals.Post.RequestBody.Content[terminalSocketJSON].Schema.Ref)
+	projectRequest := contract.Components.Schemas["WebProjectTerminalCreateRequest"]
+	require.ElementsMatch(
+		t,
+		[]string{"worktree_id", "cols", "rows"},
+		slices.Collect(maps.Keys(projectRequest.Properties)),
+	)
+	require.Empty(t, projectRequest.Required)
+	require.Subset(
+		t,
+		contract.Components.Schemas["WebTerminalErrorCode"].Enum,
+		[]string{"unknown_project", "unknown_worktree"},
+	)
 
 	// Assert each project and worktree operation is part of the Web Workbench contract.
 	for _, route := range []struct {

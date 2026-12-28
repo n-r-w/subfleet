@@ -18,7 +18,9 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
+	workspaceuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // Session admission and retention bounds.
@@ -39,11 +41,11 @@ type Service struct {
 	// mu protects registry membership, reservations, and shutdown admission.
 	mu sync.Mutex
 	// pending includes creates that have not resolved their directory yet.
-	pending map[*pendingCreate]string
+	pending map[*pendingCreate]struct{}
 	// sessions includes retired tabs until their PTYs release resources.
 	sessions map[string]*session
 	// scopes retains admission counters and title sequences while a scope is occupied.
-	scopes map[scope]*scopeAdmission
+	scopes map[string]*scopeAdmission
 	// closing prevents new creates or attachments.
 	closing bool
 	// closeOnce starts shutdown cleanup exactly once.
@@ -54,9 +56,11 @@ type Service struct {
 	closeErr error
 }
 
+// Service owns the terminal registry for HTTP and checkout lifecycle consumers.
 var (
-	_ web.TerminalUsecase = (*Service)(nil)
-	_ lifecycle.Terminals = (*Service)(nil)
+	_ workspaceuc.TerminalReleaser = (*Service)(nil)
+	_ web.TerminalUsecase          = (*Service)(nil)
+	_ lifecycle.Terminals          = (*Service)(nil)
 )
 
 // New constructs the terminal registry.
@@ -66,9 +70,9 @@ func New(dirs DirectoryResolver, origins SessionOriginReader, runner PTYRunner) 
 		origins:   origins,
 		runner:    runner,
 		mu:        sync.Mutex{},
-		pending:   make(map[*pendingCreate]string),
+		pending:   make(map[*pendingCreate]struct{}),
 		sessions:  make(map[string]*session),
-		scopes:    make(map[scope]*scopeAdmission),
+		scopes:    make(map[string]*scopeAdmission),
 		closing:   false,
 		closeOnce: sync.Once{},
 		closed:    make(chan struct{}),
@@ -77,7 +81,7 @@ func New(dirs DirectoryResolver, origins SessionOriginReader, runner PTYRunner) 
 }
 
 // ListTerminals returns existing tabs independently of current launch eligibility.
-func (s *Service) ListTerminals(ctx context.Context, target web.TerminalTarget) (web.TerminalList, error) {
+func (s *Service) ListTerminals(ctx context.Context, target web.ReviewTarget) (web.TerminalList, error) {
 	list := web.TerminalList{
 		CWD:         mo.None[string](),
 		Sessions:    []web.TerminalSession{},
@@ -91,10 +95,10 @@ func (s *Service) ListTerminals(ctx context.Context, target web.TerminalTarget) 
 	if err != nil {
 		return web.TerminalList{}, err
 	}
-	list.CWD = mo.Some(origin.scope.cwd)
+	list.CWD = mo.Some(origin.cwd)
 	s.mu.Lock()
 	for _, tab := range s.sessions {
-		if !tab.retired && tab.scope == origin.scope {
+		if !tab.retired && tab.info.CWD == origin.cwd {
 			list.Sessions = append(list.Sessions, tab.snapshot())
 		}
 	}
@@ -117,7 +121,8 @@ func (s *Service) CreateTerminal(ctx context.Context, req web.CreateTerminalRequ
 	p := &pendingCreate{
 		cancel:     cancel,
 		done:       make(chan struct{}),
-		reserved:   mo.None[scope](),
+		cwd:        mo.None[string](),
+		reserved:   false,
 		cleanupErr: nil,
 	}
 	s.mu.Lock()
@@ -131,7 +136,7 @@ func (s *Service) CreateTerminal(ctx context.Context, req web.CreateTerminalRequ
 		cancel()
 		return web.TerminalSession{}, web.ErrTerminalLimit
 	}
-	s.pending[p] = req.Target.TaskID
+	s.pending[p] = struct{}{}
 	s.mu.Unlock()
 	defer s.finishCreate(p)
 
@@ -139,10 +144,13 @@ func (s *Service) CreateTerminal(ctx context.Context, req web.CreateTerminalRequ
 	if err != nil {
 		return web.TerminalSession{}, err
 	}
+	if bindErr := s.bindDirectory(createCtx, p, origin.cwd); bindErr != nil {
+		return web.TerminalSession{}, bindErr
+	}
 	if verifyErr := s.verify(createCtx, origin); verifyErr != nil {
 		return web.TerminalSession{}, verifyErr
 	}
-	if reserveErr := s.reserve(createCtx, p, origin.scope); reserveErr != nil {
+	if reserveErr := s.reserve(createCtx, p, origin.cwd); reserveErr != nil {
 		return web.TerminalSession{}, reserveErr
 	}
 	ring, err := circbuf.NewBuffer(replayBytes)
@@ -151,7 +159,7 @@ func (s *Service) CreateTerminal(ctx context.Context, req web.CreateTerminalRequ
 	}
 	cols, rows := req.Size.Dimensions()
 	proc, err := s.runner.Start(createCtx, PTYSpec{
-		Dir:  origin.scope.cwd,
+		Dir:  origin.cwd,
 		Cols: cols,
 		Rows: rows,
 	})
@@ -165,7 +173,7 @@ func (s *Service) CreateTerminal(ctx context.Context, req web.CreateTerminalRequ
 		p.cleanupErr = proc.Close()
 		return web.TerminalSession{}, errors.Join(err, p.cleanupErr)
 	}
-	slot := s.scopes[origin.scope]
+	slot := s.scopes[origin.cwd]
 	slot.lastTitle++
 	title := filepath.Base(proc.Shell())
 	if slot.lastTitle > 1 {
@@ -173,26 +181,36 @@ func (s *Service) CreateTerminal(ctx context.Context, req web.CreateTerminalRequ
 	}
 	info := web.TerminalSession{
 		ID:        newTerminalID(),
-		TaskID:    origin.scope.taskID,
-		CWD:       origin.scope.cwd,
+		CWD:       origin.cwd,
 		Title:     title,
 		Shell:     proc.Shell(),
 		Status:    web.TerminalRunning,
 		ExitCode:  mo.None[int](),
 		CreatedAt: time.Now().UTC(),
 	}
-	tab := newSession(origin.scope, info, proc, ring)
+	tab := newSession(info, proc, ring)
 	s.sessions[info.ID] = tab
 	// Transfer the reservation rather than counting a published session twice.
-	p.reserved = mo.None[scope]()
+	p.reserved = false
 	delete(s.pending, p)
 	s.mu.Unlock()
 	tab.run(context.WithoutCancel(ctx))
 	return info, nil
 }
 
+// bindDirectory makes an in-flight create visible to directory teardown before launch checks.
+func (s *Service) bindDirectory(ctx context.Context, p *pendingCreate, cwd string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p.cwd = mo.Some(cwd)
+	return nil
+}
+
 // reserve claims a directory slot before the PTY runner is called.
-func (s *Service) reserve(ctx context.Context, p *pendingCreate, key scope) error {
+func (s *Service) reserve(ctx context.Context, p *pendingCreate, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -207,7 +225,7 @@ func (s *Service) reserve(ctx context.Context, p *pendingCreate, key scope) erro
 		return web.ErrTerminalLimit
 	}
 	slot.count++
-	p.reserved = mo.Some(key)
+	p.reserved = true
 	return nil
 }
 
@@ -217,14 +235,14 @@ func (s *Service) finishCreate(p *pendingCreate) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.pending, p)
-	if key, ok := p.reserved.Get(); ok {
-		s.releaseScope(key)
+	if p.reserved {
+		s.releaseScope(p.cwd.OrEmpty())
 	}
 	close(p.done)
 }
 
 // releaseScope requires the registry lock and frees the scope once its last slot is returned.
-func (s *Service) releaseScope(key scope) {
+func (s *Service) releaseScope(key string) {
 	slot := s.scopes[key]
 	slot.count--
 	if slot.count == 0 {
@@ -270,17 +288,38 @@ func (s *Service) CloseTerminal(ctx context.Context, id string) error {
 	return s.stop(tab)
 }
 
-// CloseTasks cancels in-flight launches and reaps shells belonging to committed deletions.
-func (s *Service) CloseTasks(ctx context.Context, taskIDs []string) {
-	ids := make(map[string]struct{}, len(taskIDs))
-	for _, id := range taskIDs {
-		ids[id] = struct{}{}
+// CloseDirectoryTree drains terminal processes rooted under the selected checkout.
+func (s *Service) CloseDirectoryTree(ctx context.Context, rootDir string) error {
+	s.mu.Lock()
+	tabs, pending := s.retire(func(cwd string) bool { return workspace.ContainsPath(rootDir, cwd) })
+	s.mu.Unlock()
+	if len(tabs)+len(pending) == 0 {
+		return ctx.Err()
+	}
+	// Let PTY cleanup finish even if the caller can no longer wait for it.
+	done := make(chan error, 1)
+	go func() { done <- s.stopAll(tabs, pending) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// CloseDirectories drains exact directory pools that lost their last owner.
+func (s *Service) CloseDirectories(ctx context.Context, cwds []string) {
+	paths := make(map[string]struct{}, len(cwds))
+	for _, cwd := range cwds {
+		if cwd != "" {
+			paths[cwd] = struct{}{}
+		}
 	}
 	s.mu.Lock()
-	tabs, pending := s.retire(ids)
+	tabs, pending := s.retire(func(cwd string) bool { _, ok := paths[cwd]; return ok })
 	s.mu.Unlock()
 	if err := s.stopAll(tabs, pending); err != nil {
-		slog.ErrorContext(ctx, "close deleted task terminals", "error", err)
+		slog.ErrorContext(ctx, "close orphaned directory terminals", "error", err)
 	}
 }
 
@@ -312,16 +351,16 @@ func (s *Service) Close(ctx context.Context) error {
 	}
 }
 
-// retire requires the registry lock; nil task selection means the whole daemon.
-func (s *Service) retire(ids map[string]struct{}) (tabs []*session, pending []*pendingCreate) {
-	for p, id := range s.pending {
-		if _, selected := ids[id]; ids == nil || selected {
+// retire requires the registry lock; nil matches all directories and unbound creates.
+func (s *Service) retire(matches func(string) bool) (tabs []*session, pending []*pendingCreate) {
+	for p := range s.pending {
+		if cwd, bound := p.cwd.Get(); matches == nil || (bound && matches(cwd)) {
 			p.cancel()
 			pending = append(pending, p)
 		}
 	}
 	for _, tab := range s.sessions {
-		if _, selected := ids[tab.scope.taskID]; ids == nil || selected {
+		if matches == nil || matches(tab.info.CWD) {
 			tab.retired = true
 			tab.revoke()
 			tabs = append(tabs, tab)
@@ -353,17 +392,9 @@ func (s *Service) stop(tab *session) error {
 	defer s.mu.Unlock()
 	if _, ok := s.sessions[tab.info.ID]; ok {
 		delete(s.sessions, tab.info.ID)
-		s.releaseScope(tab.scope)
+		s.releaseScope(tab.info.CWD)
 	}
 	return err
-}
-
-// scope is the stable key for terminal tab discovery and admission.
-type scope struct {
-	// taskID owns the tabs.
-	taskID string
-	// cwd is the recorded canonical directory.
-	cwd string
 }
 
 // scopeAdmission counts occupied slots and numbers tabs over the scope's lifetime.
@@ -380,8 +411,10 @@ type pendingCreate struct {
 	cancel context.CancelFunc
 	// done marks release or transfer of the reservation.
 	done chan struct{}
-	// reserved tracks the directory slot once it is known.
-	reserved mo.Option[scope]
+	// cwd is bound before live launch checks, making the request visible to directory teardown.
+	cwd mo.Option[string]
+	// reserved reports whether this request has claimed a slot in its directory pool.
+	reserved bool
 	// cleanupErr is published by done when a canceled create had already started a shell.
 	cleanupErr error
 }

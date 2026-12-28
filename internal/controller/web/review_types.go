@@ -7,12 +7,27 @@ import (
 	checkout "github.com/n-r-w/subfleet/internal/domain/review"
 )
 
-// ReviewTarget selects a task root or a global session ID inside that task.
+// TargetKind identifies the owner of a Workbench directory.
+type TargetKind string
+
+// Workbench directory owner kinds.
+const (
+	TargetKindTask    TargetKind = "task"
+	TargetKindProject TargetKind = "project"
+)
+
+// ReviewTarget selects a task or registered project checkout.
 type ReviewTarget struct {
+	// Kind distinguishes task and project checkouts.
+	Kind TargetKind
 	// TaskID identifies the root task.
 	TaskID string
 	// SessionID optionally selects a specific session within the task.
 	SessionID mo.Option[string]
+	// ProjectKey identifies a registered project.
+	ProjectKey string
+	// WorktreeID selects a registered linked checkout instead of the main directory.
+	WorktreeID mo.Option[string]
 }
 
 // Mentions contains path suggestions and their reference base.

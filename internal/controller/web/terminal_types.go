@@ -14,6 +14,8 @@ var (
 	ErrUnknownTerminal = errors.New("unknown terminal")
 	// ErrTerminalLimit reports that no more sessions may be created in the scope or daemon.
 	ErrTerminalLimit = errors.New("terminal session limit reached")
+	// ErrTerminalLaunchGuarded reports a conflicting checkout operation.
+	ErrTerminalLaunchGuarded = errors.New("checkout has an operation in progress")
 	// ErrTerminalInvalidInput reports invalid client input.
 	ErrTerminalInvalidInput = errors.New("invalid terminal input")
 	// ErrTerminalDetached reports that the attachment no longer owns input.
@@ -23,14 +25,6 @@ var (
 	// ErrTerminalShutdown reports that the daemon stopped admitting terminals.
 	ErrTerminalShutdown = errors.New("terminal service is shutting down")
 )
-
-// TerminalTarget selects a task and optionally a specific member's directory.
-type TerminalTarget struct {
-	// TaskID is the owning task.
-	TaskID string
-	// SessionID selects a visible member of that task.
-	SessionID mo.Option[string]
-}
 
 // TerminalSize is a requested character grid; zero omits an initial dimension.
 type TerminalSize struct {
@@ -61,8 +55,8 @@ func (s TerminalSize) Dimensions() (columns, lines uint16) {
 
 // CreateTerminalRequest specifies the target and initial character grid.
 type CreateTerminalRequest struct {
-	// Target selects the task directory or one of its members.
-	Target TerminalTarget
+	// Target selects a task, task member, or project checkout directory.
+	Target ReviewTarget
 	// Size controls the initial character grid.
 	Size TerminalSize
 }
@@ -80,8 +74,6 @@ const (
 type TerminalSession struct {
 	// ID is the opaque terminal identifier.
 	ID string
-	// TaskID is the owning task.
-	TaskID string
 	// CWD is the recorded directory.
 	CWD string
 	// Title distinguishes tabs within a scope.

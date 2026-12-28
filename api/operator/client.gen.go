@@ -323,6 +323,17 @@ type ClientInterface interface {
 	// GetProjectSummary performs a GET /api/v1/web/projects/{projectKey}/summary (the `GetProjectSummary` operationId) request.
 	GetProjectSummary(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListWebProjectTerminals performs a GET /api/v1/web/projects/{projectKey}/terminals (the `ListWebProjectTerminals` operationId) request.
+	ListWebProjectTerminals(ctx context.Context, projectKey string, params *ListWebProjectTerminalsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWebProjectTerminalWithBody performs a POST /api/v1/web/projects/{projectKey}/terminals (the `CreateWebProjectTerminal` operationId) request,
+	// with any type of body and a specified content type.
+	CreateWebProjectTerminalWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWebProjectTerminal performs a POST /api/v1/web/projects/{projectKey}/terminals (the `CreateWebProjectTerminal` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CreateWebProjectTerminal(ctx context.Context, projectKey string, body CreateWebProjectTerminalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetProjectWorktrees performs a GET /api/v1/web/projects/{projectKey}/worktrees (the `GetProjectWorktrees` operationId) request.
 	GetProjectWorktrees(ctx context.Context, projectKey string, params *GetProjectWorktreesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1501,6 +1512,47 @@ func (c *Client) UpdateProjectSetupScript(ctx context.Context, projectKey string
 // GetProjectSummary performs a GET /api/v1/web/projects/{projectKey}/summary (the `GetProjectSummary` operationId) request.
 func (c *Client) GetProjectSummary(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetProjectSummaryRequest(c.Server, projectKey)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWebProjectTerminals performs a GET /api/v1/web/projects/{projectKey}/terminals (the `ListWebProjectTerminals` operationId) request.
+func (c *Client) ListWebProjectTerminals(ctx context.Context, projectKey string, params *ListWebProjectTerminalsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWebProjectTerminalsRequest(c.Server, projectKey, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWebProjectTerminalWithBody performs a POST /api/v1/web/projects/{projectKey}/terminals (the `CreateWebProjectTerminal` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CreateWebProjectTerminalWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWebProjectTerminalRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWebProjectTerminal performs a POST /api/v1/web/projects/{projectKey}/terminals (the `CreateWebProjectTerminal` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CreateWebProjectTerminal(ctx context.Context, projectKey string, body CreateWebProjectTerminalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWebProjectTerminalRequest(c.Server, projectKey, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5163,6 +5215,114 @@ func NewGetProjectSummaryRequest(server string, projectKey string) (*http.Reques
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewListWebProjectTerminalsRequest constructs an http.Request for the ListWebProjectTerminals method
+func NewListWebProjectTerminalsRequest(server string, projectKey string, params *ListWebProjectTerminalsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/terminals"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.WorktreeId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateWebProjectTerminalRequest calls the generic CreateWebProjectTerminal builder with application/json body
+func NewCreateWebProjectTerminalRequest(server string, projectKey string, body CreateWebProjectTerminalJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateWebProjectTerminalRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewCreateWebProjectTerminalRequestWithBody constructs an http.Request for the CreateWebProjectTerminal method, with any body, and a specified content type
+func NewCreateWebProjectTerminalRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/terminals"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -9170,6 +9330,21 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetProjectSummaryWithResponse(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*GetProjectSummaryResponse, error)
 
+	// ListWebProjectTerminalsWithResponse performs a GET /api/v1/web/projects/{projectKey}/terminals (the `ListWebProjectTerminals` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWebProjectTerminalsWithResponse(ctx context.Context, projectKey string, params *ListWebProjectTerminalsParams, reqEditors ...RequestEditorFn) (*ListWebProjectTerminalsResponse, error)
+
+	// CreateWebProjectTerminalWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/terminals (the `CreateWebProjectTerminal` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateWebProjectTerminalWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWebProjectTerminalResponse, error)
+
+	// CreateWebProjectTerminalWithResponse performs a POST /api/v1/web/projects/{projectKey}/terminals (the `CreateWebProjectTerminal` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CreateWebProjectTerminalWithResponse(ctx context.Context, projectKey string, body CreateWebProjectTerminalJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWebProjectTerminalResponse, error)
+
 	// GetProjectWorktreesWithResponse performs a GET /api/v1/web/projects/{projectKey}/worktrees (the `GetProjectWorktrees` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -12350,6 +12525,151 @@ func (r GetProjectSummaryResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetProjectSummaryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListWebProjectTerminalsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTerminalListResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebTerminalError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWebProjectTerminalsResponse) GetJSON200() *WebTerminalListResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWebProjectTerminalsResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWebProjectTerminalsResponse) GetJSON404() *WebTerminalError {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListWebProjectTerminalsResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWebProjectTerminalsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWebProjectTerminalsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWebProjectTerminalsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWebProjectTerminalsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateWebProjectTerminalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WebTerminalSession
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebTerminalError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebTerminalError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebTerminalError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebTerminalError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateWebProjectTerminalResponse) GetJSON201() *WebTerminalSession {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateWebProjectTerminalResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateWebProjectTerminalResponse) GetJSON403() *WebTerminalError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CreateWebProjectTerminalResponse) GetJSON404() *WebTerminalError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateWebProjectTerminalResponse) GetJSON409() *WebTerminalError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r CreateWebProjectTerminalResponse) GetJSON422() *WebTerminalError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateWebProjectTerminalResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateWebProjectTerminalResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateWebProjectTerminalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateWebProjectTerminalResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateWebProjectTerminalResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -17709,6 +18029,39 @@ func (c *ClientWithResponses) GetProjectSummaryWithResponse(ctx context.Context,
 	return ParseGetProjectSummaryResponse(rsp)
 }
 
+// ListWebProjectTerminalsWithResponse performs a GET /api/v1/web/projects/{projectKey}/terminals (the `ListWebProjectTerminals` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWebProjectTerminalsWithResponse(ctx context.Context, projectKey string, params *ListWebProjectTerminalsParams, reqEditors ...RequestEditorFn) (*ListWebProjectTerminalsResponse, error) {
+	rsp, err := c.ListWebProjectTerminals(ctx, projectKey, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWebProjectTerminalsResponse(rsp)
+}
+
+// CreateWebProjectTerminalWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/terminals (the `CreateWebProjectTerminal` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateWebProjectTerminalWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWebProjectTerminalResponse, error) {
+	rsp, err := c.CreateWebProjectTerminalWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWebProjectTerminalResponse(rsp)
+}
+
+// CreateWebProjectTerminalWithResponse performs a POST /api/v1/web/projects/{projectKey}/terminals (the `CreateWebProjectTerminal` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateWebProjectTerminalWithResponse(ctx context.Context, projectKey string, body CreateWebProjectTerminalJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWebProjectTerminalResponse, error) {
+	rsp, err := c.CreateWebProjectTerminal(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWebProjectTerminalResponse(rsp)
+}
+
 // GetProjectWorktreesWithResponse performs a GET /api/v1/web/projects/{projectKey}/worktrees (the `GetProjectWorktrees` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -20857,6 +21210,121 @@ func ParseGetProjectSummaryResponse(rsp *http.Response) (*GetProjectSummaryRespo
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListWebProjectTerminalsResponse parses an HTTP response from a ListWebProjectTerminalsWithResponse call
+func ParseListWebProjectTerminalsResponse(rsp *http.Response) (*ListWebProjectTerminalsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWebProjectTerminalsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTerminalListResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateWebProjectTerminalResponse parses an HTTP response from a CreateWebProjectTerminalWithResponse call
+func ParseCreateWebProjectTerminalResponse(rsp *http.Response) (*CreateWebProjectTerminalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateWebProjectTerminalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WebTerminalSession
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

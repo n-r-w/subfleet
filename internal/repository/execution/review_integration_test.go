@@ -84,16 +84,25 @@ func TestReviewScope(t *testing.T) {
 		checkouts,
 	)
 	task := web.ReviewTarget{
-		TaskID:    "orch-1",
-		SessionID: mo.None[string](),
+		Kind:       web.TargetKindTask,
+		TaskID:     "orch-1",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}
 	shared := web.ReviewTarget{
-		TaskID:    "orch-1",
-		SessionID: mo.Some("shared"),
+		Kind:       web.TargetKindTask,
+		TaskID:     "orch-1",
+		SessionID:  mo.Some("shared"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}
 	member := web.ReviewTarget{
-		TaskID:    "orch-1",
-		SessionID: mo.Some("other"),
+		Kind:       web.TargetKindTask,
+		TaskID:     "orch-1",
+		SessionID:  mo.Some("other"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}
 
 	// Act from the root and a nested member.
@@ -156,18 +165,27 @@ func TestReviewScope(t *testing.T) {
 	_, err = svc.Diff(ctx, member, mainDir, "sub/file", gitops.DiffLayerLocal, mo.None[string](), mo.None[string]())
 	require.ErrorIs(t, err, review.ErrStale)
 	_, err = svc.Mentions(ctx, web.ReviewTarget{
-		TaskID:    "orch-1",
-		SessionID: mo.Some("foreign"),
+		Kind:       web.TargetKindTask,
+		TaskID:     "orch-1",
+		SessionID:  mo.Some("foreign"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}, "")
 	require.ErrorIs(t, err, web.ErrUnknownSession)
 	_, err = svc.Changes(ctx, web.ReviewTarget{
-		TaskID:    "nested",
-		SessionID: mo.None[string](),
+		Kind:       web.TargetKindTask,
+		TaskID:     "nested",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}, mo.None[string](), mo.None[string]())
 	require.ErrorIs(t, err, web.ErrUnknownTask)
 	_, err = svc.Mentions(ctx, web.ReviewTarget{
-		TaskID:    "orch-2",
-		SessionID: mo.None[string](),
+		Kind:       web.TargetKindTask,
+		TaskID:     "orch-2",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}, "")
 	require.ErrorIs(t, err, web.ErrBrowserNoWorkingDirectory)
 	// Act after a policy change without changing the status row.

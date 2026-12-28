@@ -17,8 +17,11 @@ import (
 // reviewTarget builds a ReviewTarget from a task ID and optional session ID pointer.
 func reviewTarget(id string, session *string) ReviewTarget {
 	return ReviewTarget{
-		TaskID:    id,
-		SessionID: mo.PointerToOption(session),
+		Kind:       TargetKindTask,
+		TaskID:     id,
+		SessionID:  mo.PointerToOption(session),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}
 }
 

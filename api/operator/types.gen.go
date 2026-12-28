@@ -1455,9 +1455,11 @@ const (
 	WebTerminalErrorCodeNoWorkingDirectory WebTerminalErrorCode = "no_working_directory"
 	WebTerminalErrorCodeProtectedPath      WebTerminalErrorCode = "protected_path"
 	WebTerminalErrorCodeStaleCheckout      WebTerminalErrorCode = "stale_checkout"
+	WebTerminalErrorCodeUnknownProject     WebTerminalErrorCode = "unknown_project"
 	WebTerminalErrorCodeUnknownSession     WebTerminalErrorCode = "unknown_session"
 	WebTerminalErrorCodeUnknownTask        WebTerminalErrorCode = "unknown_task"
 	WebTerminalErrorCodeUnknownTerminal    WebTerminalErrorCode = "unknown_terminal"
+	WebTerminalErrorCodeUnknownWorktree    WebTerminalErrorCode = "unknown_worktree"
 )
 
 // Valid indicates whether the value is a known member of the WebTerminalErrorCode enum.
@@ -1477,11 +1479,15 @@ func (e WebTerminalErrorCode) Valid() bool {
 		return true
 	case WebTerminalErrorCodeStaleCheckout:
 		return true
+	case WebTerminalErrorCodeUnknownProject:
+		return true
 	case WebTerminalErrorCodeUnknownSession:
 		return true
 	case WebTerminalErrorCodeUnknownTask:
 		return true
 	case WebTerminalErrorCodeUnknownTerminal:
+		return true
+	case WebTerminalErrorCodeUnknownWorktree:
 		return true
 	default:
 		return false
@@ -3423,6 +3429,13 @@ type WebProjectSummary struct {
 	RunningChats           int            `json:"running_chats"`
 }
 
+// WebProjectTerminalCreateRequest Optional registered linked checkout and initial PTY dimensions.
+type WebProjectTerminalCreateRequest struct {
+	Cols       *int32  `json:"cols,omitempty"`
+	Rows       *int32  `json:"rows,omitempty"`
+	WorktreeId *string `json:"worktree_id,omitempty"`
+}
+
 // WebProjectTreeResponse Bounded listing of immediate children of a project directory.
 type WebProjectTreeResponse struct {
 	// Entries Children matching the requested filters.
@@ -4125,7 +4138,6 @@ type WebTerminalSession struct {
 
 	// Status Lifecycle of a daemon-owned terminal.
 	Status WebTerminalStatus `json:"status"`
-	TaskId string            `json:"task_id"`
 	Title  string            `json:"title"`
 }
 
@@ -4599,6 +4611,11 @@ type GetWebProjectSettingsParams struct {
 	Namespace *string `form:"namespace,omitempty" json:"namespace,omitempty"`
 }
 
+// ListWebProjectTerminalsParams defines parameters for ListWebProjectTerminals.
+type ListWebProjectTerminalsParams struct {
+	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+}
+
 // GetProjectWorktreesParams defines parameters for GetProjectWorktrees.
 type GetProjectWorktreesParams struct {
 	IncludeStatus *bool `form:"include_status,omitempty" json:"include_status,omitempty"`
@@ -4854,6 +4871,9 @@ type PatchWebProjectSettingsJSONRequestBody = WebSettingsPatchRequest
 
 // UpdateProjectSetupScriptJSONRequestBody defines body for UpdateProjectSetupScript for application/json ContentType.
 type UpdateProjectSetupScriptJSONRequestBody = WebProjectSetupScript
+
+// CreateWebProjectTerminalJSONRequestBody defines body for CreateWebProjectTerminal for application/json ContentType.
+type CreateWebProjectTerminalJSONRequestBody = WebProjectTerminalCreateRequest
 
 // ImportExternalWorktreeJSONRequestBody defines body for ImportExternalWorktree for application/json ContentType.
 type ImportExternalWorktreeJSONRequestBody = WebProjectPath

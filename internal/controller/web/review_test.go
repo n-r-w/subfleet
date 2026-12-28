@@ -39,8 +39,11 @@ func TestReviewCheckoutContext(t *testing.T) {
 		}},
 	}
 	target := ReviewTarget{
-		TaskID:    "task",
-		SessionID: mo.Some("child"),
+		Kind:       TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.Some("child"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}
 	gomock.InOrder(
 		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(result, nil),
@@ -76,8 +79,11 @@ func TestDiffStaleRef(t *testing.T) {
 	r := NewMockReviewUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil)
 	r.EXPECT().Diff(gomock.Any(), ReviewTarget{
-		TaskID:    "task",
-		SessionID: mo.None[string](),
+		Kind:       TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	},
 		"/root", "app", gitops.DiffLayer("commit"), mo.None[string](), mo.Some("tip")).
 		Return(ReviewDiff{}, errors.Join(review.ErrStale, gitops.ErrInvalidRef))

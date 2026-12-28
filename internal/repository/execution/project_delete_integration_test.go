@@ -100,6 +100,7 @@ func TestDeleteRegisteredProjectWithoutTasks(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, deleted.TaskIDs)
 	require.Equal(t, selection.Project, deleted.ProjectDeleted.OrEmpty())
+	require.ElementsMatch(t, []string{"/main", "/wt"}, deleted.OrphanedDirectories)
 	_, err = repo.ProjectSummary(ctx, selection.Project)
 	require.ErrorIs(t, err, uc.ErrUnknownProject)
 }

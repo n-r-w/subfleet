@@ -48,6 +48,8 @@ type Deleted struct {
 	RunIDs []string
 	// ProjectDeleted identifies the registry record removed by this commit.
 	ProjectDeleted mo.Option[string]
+	// OrphanedDirectories contains exact removed directories with no surviving owner.
+	OrphanedDirectories []string
 }
 
 // Project identifies the canonical navigation group of a set of roots.
@@ -143,6 +145,6 @@ type Workflows interface {
 
 // Terminals releases directory-scoped shells after a committed deletion.
 type Terminals interface {
-	// CloseTasks cancels launches and closes all terminals belonging to taskIDs.
-	CloseTasks(ctx context.Context, taskIDs []string)
+	// CloseDirectories cancels launches and closes exact orphaned directory pools.
+	CloseDirectories(ctx context.Context, cwds []string)
 }

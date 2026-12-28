@@ -71,10 +71,12 @@ func (s *Service) delete(
 		s.execution.EvictDeleted(deleted.SessionIDs)
 		s.files.RevokeOrigins(deleted.TaskIDs, deleted.SessionIDs)
 		s.workflows.ForgetDeleted(deleted.SessionIDs, deleted.RunIDs)
-		if s.terminals != nil {
-			s.terminals.CloseTasks(context.WithoutCancel(ctx), deleted.TaskIDs)
-		}
-		// Publish last so listeners cannot observe a committed deletion with stale overlays.
+	}
+	if s.terminals != nil && len(deleted.OrphanedDirectories) != 0 {
+		s.terminals.CloseDirectories(context.WithoutCancel(ctx), deleted.OrphanedDirectories)
+	}
+	// Publish last so listeners cannot observe a committed deletion with stale overlays.
+	if len(deleted.TaskIDs) != 0 {
 		s.live.ForgetTasks(deleted.TaskIDs, deleted.SessionIDs)
 	}
 	if deleted.ProjectDeleted.IsSome() {

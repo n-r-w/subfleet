@@ -128,7 +128,7 @@ function ScopedTerminalPane({
       {
         // A detached observer must not select the returned tab in a different route.
         onSuccess: (tab) => {
-          if (tab && tab.cwd === cwd && tab.task_id === taskId) select(tab.id);
+          if (tab && tab.cwd === cwd) select(tab.id);
         },
       },
     );

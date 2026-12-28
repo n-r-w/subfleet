@@ -4,21 +4,33 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/samber/lo"
-	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 )
+
+// taskTerminalTarget validates the task path and optional session selector.
+func taskTerminalTarget(id string, session *string) (ReviewTarget, error) {
+	if strings.TrimSpace(id) == "" {
+		return ReviewTarget{}, errors.New("task ID must not be blank")
+	}
+	if session != nil && strings.TrimSpace(*session) == "" {
+		return ReviewTarget{}, errors.New("session ID must not be blank")
+	}
+	return reviewTarget(id, session), nil
+}
 
 // ListWebTerminals returns the currently known tabs for the requested scope.
 func (s *Service) ListWebTerminals(
 	ctx context.Context,
 	req webapi.ListWebTerminalsRequestObject,
 ) (webapi.ListWebTerminalsResponseObject, error) {
-	target := TerminalTarget{
-		TaskID:    req.Id,
-		SessionID: mo.PointerToOption(req.Params.SessionId),
+	target, err := taskTerminalTarget(req.Id, req.Params.SessionId)
+	if err != nil {
+		//nolint:nilerr // Errors are returned in the generated HTTP response.
+		return webapi.ListWebTerminals400JSONResponse{Error: err.Error()}, nil
 	}
 	list, err := s.terminals.ListTerminals(ctx, target)
 	if err != nil {
@@ -28,6 +40,11 @@ func (s *Service) ListWebTerminals(
 		}
 		return webapi.ListWebTerminals500JSONResponse{Error: err.Error()}, nil
 	}
+	return webapi.ListWebTerminals200JSONResponse(webTerminalList(list)), nil
+}
+
+// webTerminalList keeps retained tabs discoverable independently of launch eligibility.
+func webTerminalList(list TerminalList) webapi.WebTerminalListResponse {
 	var launchError *webapi.WebTerminalError
 	if list.LaunchError != nil {
 		detail, status := terminalFailure(list.LaunchError)
@@ -41,11 +58,11 @@ func (s *Service) ListWebTerminals(
 	for i := range list.Sessions {
 		sessions = append(sessions, webTerminalSession(list.Sessions[i]))
 	}
-	return webapi.ListWebTerminals200JSONResponse{
+	return webapi.WebTerminalListResponse{
 		Cwd:         list.CWD.ToPointer(),
 		LaunchError: launchError,
 		Sessions:    sessions,
-	}, nil
+	}
 }
 
 // CreateWebTerminal starts one shell for the requested scope.
@@ -57,11 +74,13 @@ func (s *Service) CreateWebTerminal(
 		detail, _ := terminalFailure(ErrTerminalInvalidInput)
 		return webapi.CreateWebTerminal422JSONResponse(detail), nil
 	}
+	target, err := taskTerminalTarget(req.Id, req.Body.SessionId)
+	if err != nil {
+		//nolint:nilerr // Errors are returned in the generated HTTP response.
+		return webapi.CreateWebTerminal400JSONResponse{Error: err.Error()}, nil
+	}
 	cmd := CreateTerminalRequest{
-		Target: TerminalTarget{
-			TaskID:    req.Id,
-			SessionID: mo.PointerToOption(req.Body.SessionId),
-		},
+		Target: target,
 		Size: TerminalSize{
 			Cols: lo.FromPtr(req.Body.Cols),
 			Rows: lo.FromPtr(req.Body.Rows),
@@ -115,7 +134,6 @@ func webTerminalSession(session TerminalSession) webapi.WebTerminalSession {
 		Id:        session.ID,
 		Shell:     session.Shell,
 		Status:    webapi.WebTerminalStatus(session.Status),
-		TaskId:    session.TaskID,
 		Title:     session.Title,
 	}
 }
@@ -128,6 +146,10 @@ func terminalFailure(err error) (detail webapi.WebTerminalError, status int) {
 		code, status = webapi.WebTerminalErrorCodeUnknownTask, http.StatusNotFound
 	case errors.Is(err, ErrUnknownSession):
 		code, status = webapi.WebTerminalErrorCodeUnknownSession, http.StatusNotFound
+	case errors.Is(err, ErrUnknownProject):
+		code, status = webapi.WebTerminalErrorCodeUnknownProject, http.StatusNotFound
+	case errors.Is(err, ErrUnknownWorktree):
+		code, status = webapi.WebTerminalErrorCodeUnknownWorktree, http.StatusNotFound
 	case errors.Is(err, ErrUnknownTerminal):
 		code, status = webapi.WebTerminalErrorCodeUnknownTerminal, http.StatusNotFound
 	case errors.Is(err, ErrBrowserNoWorkingDirectory):
@@ -138,6 +160,8 @@ func terminalFailure(err error) (detail webapi.WebTerminalError, status int) {
 		code, status = webapi.WebTerminalErrorCodeStaleCheckout, http.StatusConflict
 	case errors.Is(err, ErrBrowserProtectedPath):
 		code, status = webapi.WebTerminalErrorCodeProtectedPath, http.StatusForbidden
+	case errors.Is(err, ErrTerminalLaunchGuarded):
+		code, status = webapi.WebTerminalErrorCodeLaunchUnavailable, http.StatusConflict
 	case errors.Is(err, ErrTerminalLimit):
 		code, status = webapi.WebTerminalErrorCodeLimitReached, http.StatusConflict
 	case errors.Is(err, ErrTerminalInvalidInput):

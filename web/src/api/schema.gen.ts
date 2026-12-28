@@ -646,6 +646,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/projects/{projectKey}/terminals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListWebProjectTerminals"];
+        put?: never;
+        post: operations["CreateWebProjectTerminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/projects/{projectKey}/worktrees": {
         parameters: {
             query?: never;
@@ -2967,6 +2983,14 @@ export interface components {
             active_subagents: number;
             external_active_sessions: number;
         };
+        /** @description Optional registered linked checkout and initial PTY dimensions. */
+        WebProjectTerminalCreateRequest: {
+            worktree_id?: string;
+            /** Format: int32 */
+            cols?: number;
+            /** Format: int32 */
+            rows?: number;
+        };
         /** @description Bounded listing of immediate children of a project directory. */
         WebProjectTreeResponse: {
             /** @description Absolute path of the chat's verified working directory. */
@@ -3540,7 +3564,7 @@ export interface components {
          * @description Reasons a terminal request cannot be completed.
          * @enum {string}
          */
-        WebTerminalErrorCode: "unknown_task" | "unknown_session" | "unknown_terminal" | "no_working_directory" | "missing_directory" | "protected_path" | "stale_checkout" | "limit_reached" | "invalid_input" | "launch_unavailable";
+        WebTerminalErrorCode: "unknown_task" | "unknown_session" | "unknown_project" | "unknown_worktree" | "unknown_terminal" | "no_working_directory" | "missing_directory" | "protected_path" | "stale_checkout" | "limit_reached" | "invalid_input" | "launch_unavailable";
         /** @description Recorded scope and sessions, even when launches are unavailable. */
         WebTerminalListResponse: {
             cwd?: string;
@@ -3550,7 +3574,6 @@ export interface components {
         /** @description Metadata for one terminal tab. */
         WebTerminalSession: {
             id: string;
-            task_id: string;
             cwd: string;
             title: string;
             shell: string;
@@ -6113,6 +6136,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    ListWebProjectTerminals: {
+        parameters: {
+            query?: {
+                worktree_id?: string;
+            };
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalListResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    CreateWebProjectTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebProjectTerminalCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded and a new resource has been created as a result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalSession"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };

@@ -51,8 +51,11 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 
 	// Act on the task-only target.
 	root, err := reviewer.Mentions(ctx, web.ReviewTarget{
-		TaskID:    "task",
-		SessionID: mo.None[string](),
+		Kind:       web.TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}, "doc")
 	// Assert the registered base and the suggestion's drill-in metadata survive conversion.
 	require.NoError(t, err)
@@ -73,8 +76,11 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 	)
 	// Act on an explicitly selected member session.
 	member, err := reviewer.Mentions(ctx, web.ReviewTarget{
-		TaskID:    "task",
-		SessionID: mo.Some("member"),
+		Kind:       web.TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.Some("member"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}, "")
 	// Assert completion uses the member's checked origin, not the registered task base.
 	require.NoError(t, err)
@@ -91,8 +97,11 @@ func TestChangesKeepsLocalStatusOnHistoryFailure(t *testing.T) {
 	reader, git, bindings := NewMockRootCheckoutReader(ctrl), NewMockGitInspector(ctrl), NewMockWorkspaceCheckouts(ctrl)
 	reviewer := NewReviewer(origins, files, reader, nil, git, bindings)
 	target := web.ReviewTarget{
-		TaskID:    "task",
-		SessionID: mo.None[string](),
+		Kind:       web.TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}
 	origin := ReviewOrigin{
 		GitCommonDir:    mo.None[string](),

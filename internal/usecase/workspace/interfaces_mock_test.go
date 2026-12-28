@@ -70,6 +70,56 @@ func (mr *MockMemoryProjectSyncMockRecorder) PurgeProject(ctx, projectKey any) *
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeProject", reflect.TypeOf((*MockMemoryProjectSync)(nil).PurgeProject), ctx, projectKey)
 }
 
+// MockTerminalReleaser is a mock of TerminalReleaser interface.
+type MockTerminalReleaser struct {
+	ctrl     *gomock.Controller
+	recorder *MockTerminalReleaserMockRecorder
+	isgomock struct{}
+}
+
+// MockTerminalReleaserMockRecorder is the mock recorder for MockTerminalReleaser.
+type MockTerminalReleaserMockRecorder struct {
+	mock *MockTerminalReleaser
+}
+
+// NewMockTerminalReleaser creates a new mock instance.
+func NewMockTerminalReleaser(ctrl *gomock.Controller) *MockTerminalReleaser {
+	mock := &MockTerminalReleaser{ctrl: ctrl}
+	mock.recorder = &MockTerminalReleaserMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockTerminalReleaser) EXPECT() *MockTerminalReleaserMockRecorder {
+	return m.recorder
+}
+
+// CloseDirectories mocks base method.
+func (m *MockTerminalReleaser) CloseDirectories(ctx context.Context, cwds []string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "CloseDirectories", ctx, cwds)
+}
+
+// CloseDirectories indicates an expected call of CloseDirectories.
+func (mr *MockTerminalReleaserMockRecorder) CloseDirectories(ctx, cwds any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CloseDirectories", reflect.TypeOf((*MockTerminalReleaser)(nil).CloseDirectories), ctx, cwds)
+}
+
+// CloseDirectoryTree mocks base method.
+func (m *MockTerminalReleaser) CloseDirectoryTree(ctx context.Context, rootDir string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CloseDirectoryTree", ctx, rootDir)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CloseDirectoryTree indicates an expected call of CloseDirectoryTree.
+func (mr *MockTerminalReleaserMockRecorder) CloseDirectoryTree(ctx, rootDir any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CloseDirectoryTree", reflect.TypeOf((*MockTerminalReleaser)(nil).CloseDirectoryTree), ctx, rootDir)
+}
+
 // MockDirResolver is a mock of DirResolver interface.
 type MockDirResolver struct {
 	ctrl     *gomock.Controller

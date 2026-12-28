@@ -3,6 +3,7 @@
 package tests
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"net/http"
@@ -118,21 +119,15 @@ func TestWebTerminalLifecycle(t *testing.T) {
 func TestWebTerminalChatDeletion(t *testing.T) {
 	t.Parallel()
 
-	// Arrange an active shell and read its actual leader PID from the PTY.
-	h := startTerminalDaemon(t, t.TempDir(), "")
+	// Arrange an active shell in an unregistered directory. Seed after startup so project backfill does not claim it.
+	h := startTerminalDaemon(t, "", "")
 	ctx, cancel := context.WithTimeout(t.Context(), harness.Timeout)
 	defer cancel()
+	seedTerminalChat(t, ctx, h, terminalTaskID, t.TempDir())
 	client := terminalClient(t, h.daemon.Endpoint())
 	tab := createTerminalTab(t, ctx, client)
 	conn := dialTerminal(t, ctx, terminalWebSocketURL(h.daemon.Endpoint(), tab.Id))
-	requireTerminalReplayEnd(t, ctx, conn)
-	const pidCommand = "printf 'pid:%s:end\\n' \"$$\"\n"
-	writeTerminalInput(t, ctx, conn, pidCommand)
-	output := readTerminalOutput(t, ctx, conn, ":end\r\n")
-	match := regexp.MustCompile(`pid:([1-9][0-9]*):end\r\n`).FindStringSubmatch(output)
-	require.Len(t, match, 2, output)
-	pid, err := strconv.Atoi(match[1])
-	require.NoError(t, err)
+	pid := readTerminalPID(t, ctx, conn)
 	require.NoError(t, unix.Kill(pid, 0), "shell must be alive before deletion")
 
 	// Act by permanently deleting the chat through Workbench's public HTTP API.
@@ -158,6 +153,213 @@ func TestWebTerminalChatDeletion(t *testing.T) {
 	const chatExists = "SELECT EXISTS(SELECT 1 FROM orchestrators WHERE id = ?)"
 	require.NoError(t, db.QueryRowContext(ctx, chatExists, terminalTaskID).Scan(&exists))
 	require.False(t, exists, "deleted chat must be absent from committed state")
+}
+
+// TestWebTerminalProjectSharing keeps the shell across chat deletion and reaps it on zero-chat project deletion.
+func TestWebTerminalProjectSharing(t *testing.T) {
+	t.Parallel()
+	// Arrange a plain registered folder with no chats and open its project shell.
+	h := startTerminalDaemon(t, "", "")
+	ctx, cancel := context.WithTimeout(t.Context(), harness.Timeout)
+	defer cancel()
+	base := h.daemon.Endpoint()
+	client := terminalClient(t, base)
+	project := registerTerminalProject(t, ctx, client, t.TempDir())
+	tab := createProjectTerminal(t, ctx, client, project.Key, nil)
+	require.Equal(t, project.RootPath, tab.Cwd)
+	conn := dialTerminal(t, ctx, terminalWebSocketURL(base, tab.Id))
+	pid := readTerminalPID(t, ctx, conn)
+	const run = "echo shared-\"shell\"\n"
+	const marker = "shared-shell\r\n"
+	writeTerminalInput(t, ctx, conn, run)
+	readTerminalOutput(t, ctx, conn, marker)
+	const other = "other-terminal-chat"
+	seedTerminalChat(t, ctx, h, terminalTaskID, project.RootPath)
+	seedTerminalChat(t, ctx, h, other, project.RootPath)
+
+	// Act by finding the same tab from both chats and reattaching through its listed ID.
+	for _, task := range []string{terminalTaskID, other} {
+		listed, err := client.ListWebTerminalsWithResponse(ctx, task, nil)
+		require.NoError(t, err)
+		require.NotNil(t, listed.JSON200, string(listed.Body))
+		require.Equal(t, []operator.WebTerminalSession{*tab}, listed.JSON200.Sessions)
+	}
+	replay := dialTerminal(t, ctx, terminalWebSocketURL(base, tab.Id))
+	readTerminalOutput(t, ctx, replay, marker)
+	requireTerminalReplayEnd(t, ctx, replay)
+
+	// Act and assert deleting either chat preserves the shell while the project still owns its directory.
+	for _, task := range []string{terminalTaskID, other} {
+		deleted, err := client.DeleteTaskWithResponse(ctx, task, nil)
+		require.NoError(t, err)
+		require.NotNil(t, deleted.JSON200, string(deleted.Body))
+		require.Equal(t, []string{task}, deleted.JSON200.DeletedIds)
+	}
+	require.Equal(
+		t,
+		[]operator.WebTerminalSession{*tab},
+		listProjectTerminals(t, ctx, client, project.Key, nil).Sessions,
+	)
+	writeTerminalInput(t, ctx, replay, run)
+	readTerminalOutput(t, ctx, replay, marker)
+
+	// Act by deleting the registered project with no tasks left.
+	deleted, err := client.DeleteProjectWithResponse(ctx, project.Key, &operator.DeleteProjectParams{
+		RequireEmpty: new(true),
+		Scope:        new(operator.All),
+		StopActive:   nil,
+	})
+
+	// Assert the durable project is gone and the original PTY was reaped.
+	require.NoError(t, err)
+	require.NotNil(t, deleted.JSON200, string(deleted.Body))
+	require.Empty(t, deleted.JSON200.DeletedIds)
+	require.Equal(t, new(true), deleted.JSON200.ProjectDeleted)
+	require.ErrorIs(t, unix.Kill(pid, 0), unix.ESRCH)
+	missing, err := client.ListWebProjectTerminalsWithResponse(ctx, project.Key, nil)
+	require.NoError(t, err)
+	require.NotNil(t, missing.JSON404, string(missing.Body))
+	require.Equal(t, operator.WebTerminalErrorCodeUnknownProject, missing.JSON404.Code)
+}
+
+// TestWebTerminalManagedWorktree drains root and descendant shells while leaving a sibling running.
+func TestWebTerminalManagedWorktree(t *testing.T) {
+	t.Parallel()
+	// Arrange a real managed checkout, a chat in its subdirectory, and a chat in a sibling path.
+	h := startTerminalDaemon(t, "", "")
+	ctx, cancel := context.WithTimeout(t.Context(), harness.Timeout)
+	defer cancel()
+	base := h.daemon.Endpoint()
+	client := terminalClient(t, base)
+	project := registerTerminalGitProject(t, ctx, client)
+	worktree := provisionTerminalWorktree(t, ctx, client, base, project.Key)
+	sub, sibling := filepath.Join(worktree.Path, "sub"), worktree.Path+"-2"
+	require.NoError(t, os.Mkdir(sub, 0o700))
+	require.NoError(t, os.Mkdir(sibling, 0o700))
+	seedTerminalChat(t, ctx, h, terminalTaskID, sub)
+	const siblingTask = "terminal-sibling-chat"
+	seedTerminalChat(t, ctx, h, siblingTask, sibling)
+	rootTab := createProjectTerminal(t, ctx, client, project.Key, worktree.Id)
+	childTab := createTerminalTab(t, ctx, client)
+	other, err := client.CreateWebTerminalWithResponse(ctx, siblingTask, operator.WebTerminalCreateRequest{})
+	require.NoError(t, err)
+	require.NotNil(t, other.JSON201, string(other.Body))
+	rootPID := terminalPIDForTab(t, ctx, base, rootTab.Id)
+	childPID := terminalPIDForTab(t, ctx, base, childTab.Id)
+	otherPID := terminalPIDForTab(t, ctx, base, other.JSON201.Id)
+	require.Equal(t, worktree.Path, rootTab.Cwd)
+	require.Equal(t, sub, childTab.Cwd)
+	require.Equal(
+		t,
+		[]operator.WebTerminalSession{*rootTab},
+		listProjectTerminals(t, ctx, client, project.Key, worktree.Id).Sessions,
+	)
+	require.Empty(t, listProjectTerminals(t, ctx, client, project.Key, nil).Sessions)
+
+	// Act by removing the managed checkout from disk.
+	removed, err := client.RemoveManagedWorktreeWithResponse(ctx, project.Key, *worktree.Id, nil)
+
+	// Assert the checkout and both owned shells are gone, but the sibling still accepts connections.
+	require.NoError(t, err)
+	require.NotNil(t, removed.JSON200, string(removed.Body))
+	require.NoDirExists(t, worktree.Path)
+	require.ErrorIs(t, unix.Kill(rootPID, 0), unix.ESRCH)
+	require.ErrorIs(t, unix.Kill(childPID, 0), unix.ESRCH)
+	require.NoError(t, unix.Kill(otherPID, 0))
+	require.Equal(t, otherPID, terminalPIDForTab(t, ctx, base, other.JSON201.Id))
+	missing, err := client.ListWebProjectTerminalsWithResponse(
+		ctx,
+		project.Key,
+		&operator.ListWebProjectTerminalsParams{
+			WorktreeId: worktree.Id,
+		},
+	)
+	require.NoError(t, err)
+	require.NotNil(t, missing.JSON404, string(missing.Body))
+	require.Equal(t, operator.WebTerminalErrorCodeUnknownWorktree, missing.JSON404.Code)
+}
+
+// TestWebTerminalForgetExternal reaps the forgotten root but leaves the descendant and disk alone.
+func TestWebTerminalForgetExternal(t *testing.T) {
+	t.Parallel()
+	// Arrange an external checkout and a chat in its descendant, each with a separate shell.
+	h := startTerminalDaemon(t, "", "")
+	ctx, cancel := context.WithTimeout(t.Context(), harness.Timeout)
+	defer cancel()
+	base := h.daemon.Endpoint()
+	client := terminalClient(t, base)
+	project := registerTerminalGitProject(t, ctx, client)
+	external := filepath.Join(t.TempDir(), "external")
+	_, err := harness.GitOutput(ctx, project.RootPath, "worktree", "add", "-qb", "external", external)
+	require.NoError(t, err)
+	imported, err := client.ImportExternalWorktreeWithResponse(
+		ctx,
+		project.Key,
+		operator.WebProjectPath{Path: external},
+	)
+	require.NoError(t, err)
+	require.NotNil(t, imported.JSON201, string(imported.Body))
+	worktreeID := imported.JSON201.Id
+	require.NotNil(t, worktreeID)
+	child := filepath.Join(imported.JSON201.Path, "child")
+	require.NoError(t, os.Mkdir(child, 0o700))
+	seedTerminalChat(t, ctx, h, terminalTaskID, child)
+	rootTab := createProjectTerminal(t, ctx, client, project.Key, worktreeID)
+	childTab := createTerminalTab(t, ctx, client)
+	rootPID := terminalPIDForTab(t, ctx, base, rootTab.Id)
+	childPID := terminalPIDForTab(t, ctx, base, childTab.Id)
+
+	// Act and assert the same checkout ID is rejected under another project without falling back to its root.
+	other := registerTerminalProject(t, ctx, client, t.TempDir())
+	foreign, err := client.ListWebProjectTerminalsWithResponse(ctx, other.Key, &operator.ListWebProjectTerminalsParams{
+		WorktreeId: worktreeID,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, foreign.JSON404, string(foreign.Body))
+	require.Equal(t, operator.WebTerminalErrorCodeUnknownWorktree, foreign.JSON404.Code)
+
+	// Act and assert a disappeared checkout still lists its tabs but cannot create a new shell.
+	moved := external + "-moved"
+	require.NoError(t, os.Rename(external, moved))
+	list := listProjectTerminals(t, ctx, client, project.Key, worktreeID)
+	require.Equal(t, []operator.WebTerminalSession{*rootTab}, list.Sessions)
+	require.NotNil(t, list.LaunchError)
+	require.Equal(t, operator.WebTerminalErrorCodeMissingDirectory, list.LaunchError.Code)
+	unavailable, err := client.CreateWebProjectTerminalWithResponse(
+		ctx,
+		project.Key,
+		operator.WebProjectTerminalCreateRequest{
+			WorktreeId: worktreeID,
+			Cols:       nil,
+			Rows:       nil,
+		},
+	)
+	require.NoError(t, err)
+	require.NotNil(t, unavailable.JSON422, string(unavailable.Body))
+	require.Equal(t, operator.WebTerminalErrorCodeMissingDirectory, unavailable.JSON422.Code)
+	require.NoError(t, os.Rename(moved, external))
+
+	// Act by forgetting the external checkout registration.
+	forgotten, err := client.ForgetExternalWorktreeWithResponse(ctx, project.Key, *worktreeID)
+
+	// Assert the registry no longer admits that ID, the root shell is gone, and the child still works.
+	require.NoError(t, err)
+	require.NotNil(t, forgotten.JSON200, string(forgotten.Body))
+	require.FileExists(t, filepath.Join(external, ".git"))
+	require.ErrorIs(t, unix.Kill(rootPID, 0), unix.ESRCH)
+	require.Equal(t, childPID, terminalPIDForTab(t, ctx, base, childTab.Id))
+	missing, err := client.CreateWebProjectTerminalWithResponse(
+		ctx,
+		project.Key,
+		operator.WebProjectTerminalCreateRequest{
+			WorktreeId: worktreeID,
+			Cols:       nil,
+			Rows:       nil,
+		},
+	)
+	require.NoError(t, err)
+	require.NotNil(t, missing.JSON404, string(missing.Body))
+	require.Equal(t, operator.WebTerminalErrorCodeUnknownWorktree, missing.JSON404.Code)
 }
 
 // TestWebTerminalDedicatedListenerOrigin verifies a dedicated loopback listener rejects a foreign WebSocket Origin.
@@ -278,20 +480,12 @@ func startTerminalDaemon(t *testing.T, cwd, webConfig string) *runtimeCase {
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), harness.Timeout)
 	defer cancel()
-	cwd, err = filepath.EvalSymlinks(cwd)
-	require.NoError(t, err)
 	h := newRuntimeCase(t, binary.Path)
 	daemon := h.daemon
 	memoryStateSeed.Copy(t, daemon.StateDir())
-	const seedChat = `
-INSERT INTO orchestrators(id, token_hash, initialized_at_ms, physical_cwd, managed_epoch) VALUES (?, ?, 1, ?, 1);
-INSERT INTO managed_chats(orchestrator_id, configuration) VALUES (?, 'terminal-fixture');
-INSERT INTO managed_conversations(owner, settings, revision, attempt_id, status) VALUES (?, '{}', 1, 1, 'ready');`
-	db, release, err := h.daemon.AcquireSQLDB(ctx)
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, seedChat, terminalTaskID, terminalTaskID, cwd, terminalTaskID, terminalTaskID)
-	require.NoError(t, release())
-	require.NoError(t, err)
+	if cwd != "" {
+		seedTerminalChat(t, ctx, h, terminalTaskID, cwd)
+	}
 	require.NoError(t, harness.WriteConfig(h.dir, fmt.Sprintf(terminalDaemonYAML, daemon.StateDir(), webConfig)))
 	env := append(os.Environ(), binary.Env...)
 	daemon.SetEnvironment(append(env, "SHELL=/bin/sh", "HOME="+h.dir, "ENV=/dev/null", "PS1=", "PS2="))
@@ -300,12 +494,168 @@ INSERT INTO managed_conversations(owner, settings, revision, attempt_id, status)
 	return h
 }
 
+// seedTerminalChat registers a ready fixture chat without making provider requests.
+func seedTerminalChat(t *testing.T, ctx context.Context, h *runtimeCase, id, cwd string) {
+	t.Helper()
+	cwd, err := filepath.EvalSymlinks(cwd)
+	require.NoError(t, err)
+	const seedChat = `
+INSERT INTO orchestrators(id, token_hash, initialized_at_ms, physical_cwd, managed_epoch) VALUES (?, ?, 1, ?, 1);
+INSERT INTO managed_chats(orchestrator_id, configuration) VALUES (?, 'terminal-fixture');
+INSERT INTO managed_conversations(owner, settings, revision, attempt_id, status) VALUES (?, '{}', 1, 1, 'ready');`
+	db, release, err := h.daemon.AcquireSQLDB(ctx)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, seedChat, id, id, cwd, id, id)
+	require.NoError(t, release())
+	require.NoError(t, err)
+}
+
 // terminalClient uses the generated client against the daemon's bound HTTP listener.
 func terminalClient(t *testing.T, base string) *operator.ClientWithResponses {
 	t.Helper()
 	client, err := operator.NewClientWithResponses(base)
 	require.NoError(t, err)
 	return client
+}
+
+// registerTerminalProject adds an explicit directory through the public project API.
+func registerTerminalProject(
+	t *testing.T,
+	ctx context.Context,
+	client *operator.ClientWithResponses,
+	dir string,
+) *operator.WebProject {
+	t.Helper()
+	res, err := client.AddProjectWithResponse(ctx, operator.WebAddProject{
+		Path:        dir,
+		DisplayName: nil,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, res.JSON201, string(res.Body))
+	return res.JSON201
+}
+
+// registerTerminalGitProject creates a real main checkout and registers it through the public project API.
+func registerTerminalGitProject(
+	t *testing.T,
+	ctx context.Context,
+	client *operator.ClientWithResponses,
+) *operator.WebProject {
+	t.Helper()
+	root := t.TempDir()
+	require.NoError(t, harness.InitCheckout(ctx, root, "main"))
+	_, err := harness.GitOutput(ctx, root, "-c", "user.name=Terminal Fixture", "-c", "user.email=terminal@example.test",
+		"commit", "-qm", "Initial checkout", "--allow-empty")
+	require.NoError(t, err)
+	return registerTerminalProject(t, ctx, client, root)
+}
+
+// provisionTerminalWorktree waits for workspace notifications before observing the durable operation.
+func provisionTerminalWorktree(
+	t *testing.T, ctx context.Context, client *operator.ClientWithResponses, base, key string,
+) *operator.WebWorktree {
+	t.Helper()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v1/web/stream", nil)
+	require.NoError(t, err)
+	request.Header.Set("Accept", "text/event-stream")
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, response.Body.Close()) }()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+
+	const operation = "terminal-checkout"
+	started, err := client.CreateWorktreeWithResponse(ctx, operator.WebCreateWorktree{
+		BaseRef:           "refs/heads/main",
+		OperationId:       operation,
+		BranchName:        new("terminal/topic"),
+		ProjectKey:        &key,
+		ProjectPath:       nil,
+		CheckoutDirectly:  nil,
+		FetchBeforeCreate: nil,
+		RunSetupScript:    nil,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, started.JSON202, string(started.Body))
+	scan := bufio.NewScanner(response.Body)
+	for scan.Scan() {
+		if scan.Text() != "event: workspace_changed" {
+			continue
+		}
+		status, statusErr := client.GetWorktreeOperationWithResponse(ctx, operation)
+		require.NoError(t, statusErr)
+		require.NotNil(t, status.JSON200, string(status.Body))
+		switch status.JSON200.Status {
+		case operator.WebWorktreeProvisionOperationStatusRunning:
+			continue
+		case operator.WebWorktreeProvisionOperationStatusSucceeded:
+			require.NotNil(t, status.JSON200.Worktree)
+			require.NotNil(t, status.JSON200.Worktree.Id)
+			return status.JSON200.Worktree
+		case operator.WebWorktreeProvisionOperationStatusFailed, operator.WebWorktreeProvisionOperationStatusCanceled:
+			t.Fatalf("worktree provision failed: %s", status.Body)
+		}
+	}
+	t.Fatalf("workspace update stream ended before worktree provision completed: %v", scan.Err())
+	return nil
+}
+
+// listProjectTerminals reads the selected registered checkout's current terminal state through Workbench.
+func listProjectTerminals(
+	t *testing.T, ctx context.Context, client *operator.ClientWithResponses, key string, worktreeID *string,
+) *operator.WebTerminalListResponse {
+	t.Helper()
+	res, err := client.ListWebProjectTerminalsWithResponse(
+		ctx,
+		key,
+		&operator.ListWebProjectTerminalsParams{WorktreeId: worktreeID},
+	)
+	require.NoError(t, err)
+	require.NotNil(t, res.JSON200, string(res.Body))
+	return res.JSON200
+}
+
+// createProjectTerminal starts a host shell for the selected registered checkout through Workbench.
+func createProjectTerminal(
+	t *testing.T, ctx context.Context, client *operator.ClientWithResponses, key string, worktreeID *string,
+) *operator.WebTerminalSession {
+	t.Helper()
+	res, err := client.CreateWebProjectTerminalWithResponse(ctx, key, operator.WebProjectTerminalCreateRequest{
+		WorktreeId: worktreeID,
+		Cols:       nil,
+		Rows:       nil,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, res.JSON201, string(res.Body))
+	return res.JSON201
+}
+
+// terminalPIDForTab connects to a shell and reads its actual leader PID.
+func terminalPIDForTab(t *testing.T, ctx context.Context, base, id string) int {
+	t.Helper()
+	conn := dialTerminal(t, ctx, terminalWebSocketURL(base, id))
+	// A reattached shell can have replay bytes from the first connection before its replay boundary.
+	require.JSONEq(t, `{"type":"replay_end"}`, readTerminalControl(t, ctx, conn))
+	return terminalPIDAfterReplay(t, ctx, conn)
+}
+
+// readTerminalPID reads the leader PID of an attached shell with no retained output.
+func readTerminalPID(t *testing.T, ctx context.Context, conn *websocket.Conn) int {
+	t.Helper()
+	requireTerminalReplayEnd(t, ctx, conn)
+	return terminalPIDAfterReplay(t, ctx, conn)
+}
+
+// terminalPIDAfterReplay uses an output marker to read the shell's leader PID without sleeps.
+func terminalPIDAfterReplay(t *testing.T, ctx context.Context, conn *websocket.Conn) int {
+	t.Helper()
+	const pidCommand = "printf 'pid:%s:end\\n' \"$$\"\n"
+	writeTerminalInput(t, ctx, conn, pidCommand)
+	output := readTerminalOutput(t, ctx, conn, ":end\r\n")
+	match := regexp.MustCompile(`pid:([1-9][0-9]*):end\r\n`).FindStringSubmatch(output)
+	require.Len(t, match, 2, output)
+	pid, err := strconv.Atoi(match[1])
+	require.NoError(t, err)
+	return pid
 }
 
 // listTerminalTabs reads the chat's current terminal state through Workbench.

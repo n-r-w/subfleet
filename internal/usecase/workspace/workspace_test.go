@@ -27,6 +27,7 @@ type workspaceMocks struct {
 	live      *MockLiveNotifier
 	cfg       *MockCatalogConfig
 	execution *MockExecutionReleaser
+	terminals *MockTerminalReleaser
 }
 
 // mockWorkspace provides a workspace service and its mock collaborators.
@@ -41,14 +42,16 @@ func mockWorkspace(t *testing.T) workspaceMocks {
 		Now:                  func() time.Time { return time.UnixMilli(90) },
 		OperationTTL:         0,
 	}
+	terminals := NewMockTerminalReleaser(ctrl)
 	return workspaceMocks{
-		svc:       New(options, repo, git, dirs, NewMockOperationOutputs(ctrl), cfg, execution, live, nil),
+		svc:       New(options, repo, git, dirs, NewMockOperationOutputs(ctrl), cfg, execution, live, nil, terminals),
 		repo:      repo,
 		git:       git,
 		dirs:      dirs,
 		live:      live,
 		cfg:       cfg,
 		execution: execution,
+		terminals: terminals,
 	}
 }
 

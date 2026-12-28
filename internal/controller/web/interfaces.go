@@ -419,6 +419,8 @@ var (
 
 	// ErrUnknownProject reports that the requested project key does not match any discovered project.
 	ErrUnknownProject = errors.New("unknown project")
+	// ErrUnknownWorktree reports that no ready checkout matches the requested worktree selector.
+	ErrUnknownWorktree = errors.New("unknown worktree")
 	// ErrUnknownTask reports an absent or non-root task identity.
 	ErrUnknownTask = errors.New("unknown task")
 	// ErrUnknownSession reports that the requested session ID does not exist.
@@ -627,7 +629,7 @@ type TranscriptStream interface {
 // TerminalUsecase manages task-scoped operator terminals.
 type TerminalUsecase interface {
 	// ListTerminals returns visible sessions and any reason launches are unavailable.
-	ListTerminals(context.Context, TerminalTarget) (TerminalList, error)
+	ListTerminals(context.Context, ReviewTarget) (TerminalList, error)
 	// CreateTerminal starts a new terminal tab.
 	CreateTerminal(context.Context, CreateTerminalRequest) (TerminalSession, error)
 	// AttachTerminal takes over interactive input and returns buffered and live output.

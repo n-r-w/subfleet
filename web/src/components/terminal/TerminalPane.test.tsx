@@ -96,10 +96,9 @@ function required<T>(value: T | undefined): T {
   return value;
 }
 
-function session(id: string, cwd = '/home/me/tree', task = 'chat'): WebTerminalSession {
+function session(id: string, cwd = '/home/me/tree'): WebTerminalSession {
   return {
     id,
-    task_id: task,
     cwd,
     title: `Shell ${id}`,
     shell: 'sh',
@@ -125,7 +124,7 @@ beforeEach(() => {
   );
   post.mockReset().mockImplementation(async (task, branch) => {
     const scope = required(scopes[branch ?? task]);
-    const tab = session(String(post.mock.calls.length), scope.cwd, task);
+    const tab = session(String(post.mock.calls.length), scope.cwd);
     scope.sessions.push(tab);
     return Response.json(tab, { status: 201 });
   });
@@ -270,7 +269,7 @@ it('keeps late auto-start results in their original scope', async () => {
         finish = resolve;
       }),
   );
-  scopes.other = { cwd: '/other', sessions: [session('other', '/other', 'other')] };
+  scopes.other = { cwd: '/other', sessions: [session('other', '/other')] };
   const work = workbench();
   await waitFor(() => expect(post).toHaveBeenCalledOnce());
 

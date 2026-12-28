@@ -212,6 +212,8 @@ func New(
 	})
 	git := gitworktree.New(hostFiles, 0)
 	workspaceStore := workspacerepo.New(db, executionStore)
+	checkouts := checkout.New(workspaceStore, dirs, git)
+	terminals := terminaluc.New(checkouts, queries, ptyterm.New())
 	workspaces := workspaceuc.New(
 		workspaceOptions(storageRoot),
 		workspaceStore,
@@ -222,6 +224,7 @@ func New(
 		executor,
 		observations,
 		memSvc,
+		terminals,
 	)
 	executor.ConfigureCheckoutInspector(git)
 	if recoveryErr := recoverWorkspaces(ctx, workspaces); recoveryErr != nil {
@@ -229,7 +232,6 @@ func New(
 	}
 	homeDir := projectdir.HomePath().OrEmpty()
 	browser := projectdir.NewBrowser(hostFiles, homeDir)
-	checkouts := checkout.New(workspaceStore, dirs, git)
 	fileBrowser := filebrowser.New(checkouts, browser)
 	webFiles := webfile.New(hostFiles, time.Now, homeDir, fileBrowser)
 	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
@@ -288,7 +290,6 @@ func New(
 		return nil, errors.Join(fmt.Errorf("restore pending stops: %w", restoreErr), closeStartup())
 	}
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
-	terminals := terminaluc.New(checkouts, queries, ptyterm.New())
 	webCtrl := webcontroller.New(
 		monitor,
 		webFiles,

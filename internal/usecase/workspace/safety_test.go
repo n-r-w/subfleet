@@ -81,6 +81,7 @@ func TestTeardownReconcilesMissingUnregisteredPath(t *testing.T) {
 	m.repo.EXPECT().FinalizeWorktreeRemoval(ctx, w.ID, "").Return([]string{"historical"}, nil)
 
 	// Act and assert registry finalization returns historical targets without executing Git or deleting a ref.
+	m.terminals.EXPECT().CloseDirectoryTree(ctx, w.Path).Return(nil)
 	affected, err := m.svc.teardownCheckout(ctx, admission, removalEvidence{})
 	require.NoError(t, err)
 	require.Equal(t, []string{"historical"}, affected)

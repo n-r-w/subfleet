@@ -24,9 +24,12 @@ func TestTerminalReplayAndExit(t *testing.T) {
 	t.Parallel()
 	// Arrange a verified scope, a running tab, and an attached subscriber.
 	svc, dirs, _, runner, ctrl := newTerminalTestService(t)
-	target := web.TerminalTarget{
-		TaskID:    "task",
-		SessionID: mo.None[string](),
+	target := web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}
 	expectTerminalDirectory(dirs, target.TaskID, "/cwd", 1)
 	proc, p := newTerminalPTY(ctrl)
@@ -113,9 +116,12 @@ func TestTerminalAttachmentReplacement(t *testing.T) {
 	proc.EXPECT().Resize(uint16(101), uint16(30)).Return(nil)
 	proc.EXPECT().Write(gomock.Any(), []byte("new input")).Return(len("new input"), nil)
 	expectTerminalStart(runner, "/cwd", proc)
-	tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.TerminalTarget{
-		TaskID:    "task",
-		SessionID: mo.None[string](),
+	tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}))
 	require.NoError(t, err)
 	first, err := svc.AttachTerminal(t.Context(), tab.ID, mo.None[web.TerminalSize]())
@@ -154,9 +160,12 @@ func TestTerminalOverflow(t *testing.T) {
 	expectTerminalDirectory(dirs, "task", "/cwd", 1)
 	proc, p := newTerminalPTY(ctrl)
 	expectTerminalStart(runner, "/cwd", proc)
-	tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.TerminalTarget{
-		TaskID:    "task",
-		SessionID: mo.None[string](),
+	tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}))
 	require.NoError(t, err)
 	a, err := svc.AttachTerminal(t.Context(), tab.ID, mo.None[web.TerminalSize]())
@@ -186,16 +195,20 @@ func TestTerminalUnavailableScope(t *testing.T) {
 	t.Parallel()
 	// Arrange a selected member sharing a root path while retaining its own recorded Git identity.
 	svc, dirs, origins, runner, ctrl := newTerminalTestService(t)
-	target := web.TerminalTarget{
-		TaskID:    "task",
-		SessionID: mo.Some("member"),
+	target := web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.Some("member"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}
 	git := mo.Some("/repo/.git")
 	dirs.EXPECT().TaskTerminalScope(gomock.Any(), target.TaskID).Return("/cwd", nil).Times(3)
 	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "task", "member").Return(SessionOrigin{
 		PhysicalCWD:  "/cwd",
 		GitCommonDir: git,
-	}, nil).Times(3)
+	}, nil).Times(6)
+	dirs.EXPECT().CheckLaunchGuarded(gomock.Any(), "/cwd").Return(false, nil).Times(3)
 	gomock.InOrder(
 		dirs.EXPECT().VerifyTaskTerminalDirectory(gomock.Any(), target.TaskID, git).Return("/cwd", nil),
 		dirs.EXPECT().
@@ -224,34 +237,36 @@ func TestTerminalUnavailableScope(t *testing.T) {
 // TestTerminalAdmissionCaps verifies both caps, scope separation, and slot reuse.
 func TestTerminalAdmissionCaps(t *testing.T) {
 	t.Parallel()
-	// Arrange four independent scopes using the same directory.
+	// Arrange four independent directories plus a second task in the first pool.
 	svc, dirs, _, runner, ctrl := newTerminalTestService(t)
 	for i := range maxTerminals / maxScopeTerminals {
 		calls := maxScopeTerminals
-		if i < maxTerminals/maxScopeTerminals-1 {
-			calls++
-		}
 		if i == 0 {
 			calls++
 		}
-		expectTerminalDirectory(dirs, strconv.Itoa(i), "/cwd", calls)
+		path := "/cwd/" + strconv.Itoa(i)
+		expectTerminalDirectory(dirs, strconv.Itoa(i), path, calls)
+		runner.EXPECT().Start(gomock.Any(), PTYSpec{
+			Dir:  path,
+			Cols: 80,
+			Rows: 24,
+		}).DoAndReturn(
+			func(context.Context, PTYSpec) (PTYProcess, error) {
+				proc, _ := newTerminalPTY(ctrl)
+				return proc, nil
+			},
+		).Times(maxScopeTerminals)
 	}
-	runner.EXPECT().Start(gomock.Any(), PTYSpec{
-		Dir:  "/cwd",
-		Cols: 80,
-		Rows: 24,
-	}).DoAndReturn(
-		func(context.Context, PTYSpec) (PTYProcess, error) {
-			proc, _ := newTerminalPTY(ctrl)
-			return proc, nil
-		},
-	).Times(maxTerminals)
+	expectTerminalDirectory(dirs, "shared", "/cwd/0", 1)
 
 	// Act by filling each scope, with an extra request before global capacity is reached.
 	for i := range maxTerminals / maxScopeTerminals {
-		target := web.TerminalTarget{
-			TaskID:    strconv.Itoa(i),
-			SessionID: mo.None[string](),
+		target := web.ReviewTarget{
+			Kind:       web.TargetKindTask,
+			TaskID:     strconv.Itoa(i),
+			SessionID:  mo.None[string](),
+			ProjectKey: "",
+			WorktreeID: mo.None[string](),
 		}
 		for n := range maxScopeTerminals {
 			tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target))
@@ -260,64 +275,258 @@ func TestTerminalAdmissionCaps(t *testing.T) {
 				require.Equal(t, "sh 2", tab.Title)
 			}
 		}
-		if i < maxTerminals/maxScopeTerminals-1 {
+		if i == 0 {
+			target.TaskID = "shared"
 			_, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target))
 			require.ErrorIs(t, err, web.ErrTerminalLimit)
 		}
 	}
 
 	// Assert the daemon cap rejects even before attempting directory lookup.
-	_, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.TerminalTarget{
-		TaskID:    "another",
-		SessionID: mo.None[string](),
+	_, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "another",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}))
 	require.ErrorIs(t, err, web.ErrTerminalLimit)
 	// Act and assert that deleting one scope makes its former capacity available again.
-	svc.CloseTasks(t.Context(), []string{"0"})
-	list, err := svc.ListTerminals(t.Context(), web.TerminalTarget{
-		TaskID:    "0",
-		SessionID: mo.None[string](),
+	svc.CloseDirectories(t.Context(), []string{"/cwd/0"})
+	list, err := svc.ListTerminals(t.Context(), web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "0",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	})
 	require.NoError(t, err)
 	require.Empty(t, list.Sessions)
 	expectTerminalDirectory(dirs, "another", "/elsewhere", 1)
 	proc, _ := newTerminalPTY(ctrl)
 	expectTerminalStart(runner, "/elsewhere", proc)
-	_, err = svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.TerminalTarget{
-		TaskID:    "another",
-		SessionID: mo.None[string](),
+	_, err = svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "another",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}))
 	require.NoError(t, err)
 }
 
-// TestTerminalDeleteBeforeLookup verifies permanent deletion sees a create even before its scope is known.
+// TestTerminalDeleteBeforeLookup checks that completed removal is rejected by live verification.
 func TestTerminalDeleteBeforeLookup(t *testing.T) {
 	t.Parallel()
-	// Arrange a request stalled at its first directory lookup.
-	svc, dirs, _, _, _ := newTerminalTestService(t)
-	lookup := make(chan struct{})
-	dirs.EXPECT().
-		TaskTerminalScope(gomock.Any(), "task").
-		DoAndReturn(func(ctx context.Context, _ string) (string, error) {
-			close(lookup)
-			<-ctx.Done()
-			return "", ctx.Err()
+	for _, tree := range []bool{false, true} {
+		t.Run(strconv.FormatBool(tree), func(t *testing.T) {
+			t.Parallel()
+			// Arrange a recorded lookup returning the old directory only after teardown finishes.
+			svc, dirs, _, _, _ := newTerminalTestService(t)
+			const cwd = "/checkout/wt"
+			lookup, resume := make(chan struct{}), make(chan struct{})
+			gomock.InOrder(
+				dirs.EXPECT().
+					TaskTerminalScope(gomock.Any(), "task").
+					DoAndReturn(func(ctx context.Context, _ string) (string, error) {
+						close(lookup)
+						select {
+						case <-resume:
+							return cwd, nil
+						case <-ctx.Done():
+							return "", ctx.Err()
+						}
+					}),
+				dirs.EXPECT().CheckLaunchGuarded(gomock.Any(), cwd).Return(false, nil),
+				dirs.EXPECT().VerifyTaskTerminalDirectory(gomock.Any(), "task", mo.None[string]()).
+					Return("", web.ErrBrowserMissingDirectory),
+			)
+			created := make(chan error, 1)
+			go func() {
+				_, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
+					Kind:       web.TargetKindTask,
+					TaskID:     "task",
+					SessionID:  mo.None[string](),
+					ProjectKey: "",
+					WorktreeID: mo.None[string](),
+				}))
+				created <- err
+			}()
+			terminalReceive(t, lookup)
+
+			// Act by completing teardown before letting lookup return its recorded snapshot.
+			if tree {
+				require.NoError(t, svc.CloseDirectoryTree(t.Context(), cwd))
+			} else {
+				svc.CloseDirectories(t.Context(), []string{cwd})
+			}
+			close(resume)
+
+			// Assert that verification prevents any PTY spawn even though the guard has cleared.
+			require.ErrorIs(t, terminalReceive(t, created), web.ErrBrowserMissingDirectory)
 		})
-	created := make(chan error, 1)
-	go func() {
-		_, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.TerminalTarget{
-			TaskID:    "task",
-			SessionID: mo.None[string](),
+	}
+}
+
+// TestTerminalDirectoryTeardownReapsRacingStart ensures both drains wait for a canceled spawn to be reaped.
+func TestTerminalDirectoryTeardownReapsRacingStart(t *testing.T) {
+	t.Parallel()
+	for _, tree := range []bool{false, true} {
+		t.Run(strconv.FormatBool(tree), func(t *testing.T) {
+			t.Parallel()
+			// Arrange a launched shell whose runner has not yet returned it to the registry.
+			svc, dirs, _, runner, ctrl := newTerminalTestService(t)
+			const root, cwd = "/checkout/wt", "/checkout/wt/sub"
+			expectTerminalDirectory(dirs, "task", cwd, 2)
+			proc, pipe := newTerminalPTY(ctrl)
+			entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			runner.EXPECT().Start(gomock.Any(), PTYSpec{
+				Dir:  cwd,
+				Cols: 80,
+				Rows: 24,
+			}).DoAndReturn(
+				func(ctx context.Context, _ PTYSpec) (PTYProcess, error) {
+					close(entered)
+					<-ctx.Done()
+					close(canceled)
+					<-release
+					return proc, nil
+				},
+			)
+			target := web.ReviewTarget{
+				Kind:       web.TargetKindTask,
+				TaskID:     "task",
+				SessionID:  mo.None[string](),
+				ProjectKey: "",
+				WorktreeID: mo.None[string](),
+			}
+			created := make(chan error, 1)
+			go func() { _, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target)); created <- err }()
+			terminalReceive(t, entered)
+
+			// Act by draining the bound launch, holding the spawned PTY until cancellation is observable.
+			drained := make(chan error, 1)
+			go func() {
+				if tree {
+					drained <- svc.CloseDirectoryTree(t.Context(), root)
+				} else {
+					svc.CloseDirectories(t.Context(), []string{cwd, cwd, ""})
+					drained <- nil
+				}
+			}()
+			func() {
+				defer close(release)
+				terminalReceive(t, canceled)
+				select {
+				case <-drained:
+					t.Fatal("drain returned before the runner released its process")
+				default:
+				}
+			}()
+
+			// Assert teardown completed only once the spawn reaped without becoming a tab.
+			require.NoError(t, terminalReceive(t, drained))
+			require.ErrorIs(t, terminalReceive(t, created), context.Canceled)
+			terminalReceive(t, pipe.finished)
+			list, err := svc.ListTerminals(t.Context(), target)
+			require.NoError(t, err)
+			require.Empty(t, list.Sessions)
+		})
+	}
+}
+
+// TestTerminalDirectorySelection preserves descendants on exact cleanup and siblings on subtree cleanup.
+func TestTerminalDirectorySelection(t *testing.T) {
+	t.Parallel()
+	// Arrange a worktree root, descendant, and sibling whose name shares the root prefix.
+	svc, dirs, _, runner, ctrl := newTerminalTestService(t)
+	const root, child, sibling = "/checkout/wt", "/checkout/wt/sub", "/checkout/wt-2"
+	launch := func(path string) web.TerminalSession {
+		expectTerminalDirectory(dirs, path, path, 1)
+		proc, _ := newTerminalPTY(ctrl)
+		expectTerminalStart(runner, path, proc)
+		tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
+			Kind:       web.TargetKindTask,
+			TaskID:     path,
+			SessionID:  mo.None[string](),
+			ProjectKey: "",
+			WorktreeID: mo.None[string](),
 		}))
-		created <- err
-	}()
-	terminalReceive(t, lookup)
+		require.NoError(t, err)
+		return tab
+	}
+	main, sub, other := launch(root), launch(child), launch(sibling)
+	attach := func(tab web.TerminalSession) error {
+		_, err := svc.AttachTerminal(t.Context(), tab.ID, mo.None[web.TerminalSize]())
+		return err
+	}
 
-	// Act by removing the task while the lookup is stalled.
-	svc.CloseTasks(t.Context(), []string{"task"})
+	// Act and assert exact cleanup closes the root only.
+	svc.CloseDirectories(t.Context(), []string{root, root, ""})
+	require.ErrorIs(t, attach(main), web.ErrUnknownTerminal)
+	require.NoError(t, attach(sub))
+	require.NoError(t, attach(other))
 
-	// Assert the blocked create never reached the PTY runner.
-	require.ErrorIs(t, terminalReceive(t, created), context.Canceled)
+	// Act and assert subtree cleanup closes the root and child, but not the sibling.
+	main = launch(root)
+	require.NoError(t, svc.CloseDirectoryTree(t.Context(), root))
+	require.ErrorIs(t, attach(main), web.ErrUnknownTerminal)
+	require.ErrorIs(t, attach(sub), web.ErrUnknownTerminal)
+	require.NoError(t, attach(other))
+}
+
+// TestTerminalLaunchGuard blocks both the live launch probe and the actual PTY spawn.
+func TestTerminalLaunchGuard(t *testing.T) {
+	t.Parallel()
+	// Arrange a registered project checkout with the writer guard held.
+	svc, dirs, _, _, _ := newTerminalTestService(t)
+	target := web.ReviewTarget{
+		Kind:       web.TargetKindProject,
+		TaskID:     "",
+		SessionID:  mo.None[string](),
+		ProjectKey: "project",
+		WorktreeID: mo.Some("worktree"),
+	}
+	dirs.EXPECT().ProjectCheckoutScope(gomock.Any(), target.ProjectKey, target.WorktreeID).Return("/cwd", nil).Times(2)
+	dirs.EXPECT().CheckLaunchGuarded(gomock.Any(), "/cwd").Return(true, nil).Times(2)
+
+	// Act on both terminal endpoints for the guarded checkout.
+	list, listErr := svc.ListTerminals(t.Context(), target)
+	_, createErr := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target))
+
+	// Assert the recorded scope remains accessible but no shell can launch.
+	require.NoError(t, listErr)
+	require.Equal(t, mo.Some("/cwd"), list.CWD)
+	require.ErrorIs(t, list.LaunchError, web.ErrTerminalLaunchGuarded)
+	require.ErrorIs(t, createErr, web.ErrTerminalLaunchGuarded)
+}
+
+// TestTerminalMemberDetachedBeforeVerify rejects a member removed after recorded lookup.
+func TestTerminalMemberDetachedBeforeVerify(t *testing.T) {
+	t.Parallel()
+	// Arrange a task member whose directory is distinct from the root and whose membership changes.
+	svc, dirs, origins, _, _ := newTerminalTestService(t)
+	target := web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.Some("member"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
+	}
+	gomock.InOrder(
+		dirs.EXPECT().TaskTerminalScope(gomock.Any(), "task").Return("/root", nil),
+		origins.EXPECT().TaskSessionOrigin(gomock.Any(), "task", "member").
+			Return(SessionOrigin{
+				PhysicalCWD:  "/member",
+				GitCommonDir: mo.None[string](),
+			}, nil),
+		dirs.EXPECT().CheckLaunchGuarded(gomock.Any(), "/member").Return(false, nil),
+		origins.EXPECT().TaskSessionOrigin(gomock.Any(), "task", "member").Return(SessionOrigin{}, ErrUnknownSession),
+	)
+
+	// Act and assert the live membership failure prevents launch.
+	_, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target))
+	require.ErrorIs(t, err, web.ErrUnknownSession)
 }
 
 // TestTerminalShutdownReapsRacingStart verifies a completed spawn cannot publish after shutdown begins.
@@ -336,9 +545,12 @@ func TestTerminalShutdownReapsRacingStart(t *testing.T) {
 		func(context.Context, PTYSpec) (PTYProcess, error) { close(spawning); <-finish; return proc, nil },
 	)
 	created := make(chan error, 1)
-	req := defaultTerminalRequest(web.TerminalTarget{
-		TaskID:    "task",
-		SessionID: mo.None[string](),
+	req := defaultTerminalRequest(web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	})
 	go func() { _, err := svc.CreateTerminal(t.Context(), req); created <- err }()
 	terminalReceive(t, spawning)
@@ -376,39 +588,57 @@ func TestTerminalUnknownAndMissingScope(t *testing.T) {
 	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "no-cwd", "lookup-failed").Return(SessionOrigin{}, lookupFailure)
 
 	// Act and assert the two scopes distinguish unknown targets and missing directories.
-	_, err := svc.ListTerminals(t.Context(), web.TerminalTarget{
-		TaskID:    "missing",
-		SessionID: mo.None[string](),
+	_, err := svc.ListTerminals(t.Context(), web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "missing",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	})
 	require.ErrorIs(t, err, web.ErrUnknownTask)
-	list, err := svc.ListTerminals(t.Context(), web.TerminalTarget{
-		TaskID:    "no-cwd",
-		SessionID: mo.None[string](),
+	list, err := svc.ListTerminals(t.Context(), web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "no-cwd",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	})
 	require.NoError(t, err)
 	require.True(t, list.CWD.IsNone())
 	require.ErrorIs(t, list.LaunchError, web.ErrBrowserNoWorkingDirectory)
-	_, err = svc.ListTerminals(t.Context(), web.TerminalTarget{
-		TaskID:    "no-cwd",
-		SessionID: mo.Some("member"),
+	_, err = svc.ListTerminals(t.Context(), web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "no-cwd",
+		SessionID:  mo.Some("member"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	})
 	require.ErrorIs(t, err, web.ErrUnknownSession)
 
 	// Act and assert that lookup classifies an absent root and preserves other outcomes.
-	_, err = svc.ListTerminals(t.Context(), web.TerminalTarget{
-		TaskID:    "no-cwd",
-		SessionID: mo.Some("root-removed"),
+	_, err = svc.ListTerminals(t.Context(), web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "no-cwd",
+		SessionID:  mo.Some("root-removed"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	})
 	require.ErrorIs(t, err, web.ErrUnknownTask)
-	list, err = svc.ListTerminals(t.Context(), web.TerminalTarget{
-		TaskID:    "no-cwd",
-		SessionID: mo.Some("no-recorded-origin"),
+	list, err = svc.ListTerminals(t.Context(), web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "no-cwd",
+		SessionID:  mo.Some("no-recorded-origin"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	})
 	require.NoError(t, err)
 	require.ErrorIs(t, list.LaunchError, web.ErrBrowserNoWorkingDirectory)
-	_, err = svc.ListTerminals(t.Context(), web.TerminalTarget{
-		TaskID:    "no-cwd",
-		SessionID: mo.Some("lookup-failed"),
+	_, err = svc.ListTerminals(t.Context(), web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "no-cwd",
+		SessionID:  mo.Some("lookup-failed"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	})
 	require.ErrorIs(t, err, lookupFailure)
 }
@@ -432,6 +662,7 @@ func newTerminalTestService(t *testing.T) (
 // expectTerminalDirectory configures the registered and live directory lookups.
 func expectTerminalDirectory(dirs *MockDirectoryResolver, id, path string, calls int) {
 	dirs.EXPECT().TaskTerminalScope(gomock.Any(), id).Return(path, nil).Times(calls)
+	dirs.EXPECT().CheckLaunchGuarded(gomock.Any(), path).Return(false, nil).Times(calls)
 	dirs.EXPECT().VerifyTaskTerminalDirectory(gomock.Any(), id, mo.None[string]()).Return(path, nil).Times(calls)
 }
 
@@ -445,7 +676,7 @@ func expectTerminalStart(runner *MockPTYRunner, path string, proc *MockPTYProces
 }
 
 // defaultTerminalRequest selects a scope without overriding the default grid.
-func defaultTerminalRequest(target web.TerminalTarget) web.CreateTerminalRequest {
+func defaultTerminalRequest(target web.ReviewTarget) web.CreateTerminalRequest {
 	return web.CreateTerminalRequest{
 		Target: target,
 		Size:   web.TerminalSize{},

@@ -101,8 +101,11 @@ func (s *Reviewer) AuthorizeCheckout(
 	ctx context.Context, taskID string, sessionID mo.Option[string], expectedRoot string,
 ) (gitopsuc.AuthorizedCheckout, error) {
 	root, err := s.selectedReviewRoot(ctx, web.ReviewTarget{
-		TaskID:    taskID,
-		SessionID: sessionID,
+		Kind:       web.TargetKindTask,
+		TaskID:     taskID,
+		SessionID:  sessionID,
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}, expectedRoot)
 	if err != nil {
 		return gitopsuc.AuthorizedCheckout{}, err

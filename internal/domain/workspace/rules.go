@@ -44,6 +44,11 @@ func IsStrictlyInside(target, storageRoot string) bool {
 	return strings.HasPrefix(target, strings.TrimSuffix(storageRoot, separator)+separator)
 }
 
+// ContainsPath reports whether target is the canonical root itself or a proper descendant.
+func ContainsPath(root, target string) bool {
+	return (root == target && canonicalPath(root)) || IsStrictlyInside(target, root)
+}
+
 // DisjointDirectories reports whether neither canonical directory contains the other.
 func DisjointDirectories(a, b string) bool {
 	return canonicalPath(a) && canonicalPath(b) && a != b &&

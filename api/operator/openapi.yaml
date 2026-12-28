@@ -1955,6 +1955,107 @@ paths:
                 $ref: '#/components/schemas/WebCommandError'
       tags:
         - web
+  /api/v1/web/projects/{projectKey}/terminals:
+    get:
+      operationId: ListWebProjectTerminals
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: worktree_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalListResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+    post:
+      operationId: CreateWebProjectTerminal
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalSession'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectTerminalCreateRequest'
   /api/v1/web/projects/{projectKey}/worktrees:
     get:
       operationId: GetProjectWorktrees
@@ -8777,6 +8878,18 @@ components:
           type: integer
         external_active_sessions:
           type: integer
+    WebProjectTerminalCreateRequest:
+      type: object
+      properties:
+        worktree_id:
+          type: string
+        cols:
+          type: integer
+          format: int32
+        rows:
+          type: integer
+          format: int32
+      description: Optional registered linked checkout and initial PTY dimensions.
     WebProjectTreeResponse:
       type: object
       required:
@@ -10026,6 +10139,8 @@ components:
       enum:
         - unknown_task
         - unknown_session
+        - unknown_project
+        - unknown_worktree
         - unknown_terminal
         - no_working_directory
         - missing_directory
@@ -10053,7 +10168,6 @@ components:
       type: object
       required:
         - id
-        - task_id
         - cwd
         - title
         - shell
@@ -10061,8 +10175,6 @@ components:
         - created_at
       properties:
         id:
-          type: string
-        task_id:
           type: string
         cwd:
           type: string

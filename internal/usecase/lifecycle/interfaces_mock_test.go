@@ -389,14 +389,14 @@ func (m *MockTerminals) EXPECT() *MockTerminalsMockRecorder {
 	return m.recorder
 }
 
-// CloseTasks mocks base method.
-func (m *MockTerminals) CloseTasks(ctx context.Context, taskIDs []string) {
+// CloseDirectories mocks base method.
+func (m *MockTerminals) CloseDirectories(ctx context.Context, cwds []string) {
 	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "CloseTasks", ctx, taskIDs)
+	m.ctrl.Call(m, "CloseDirectories", ctx, cwds)
 }
 
-// CloseTasks indicates an expected call of CloseTasks.
-func (mr *MockTerminalsMockRecorder) CloseTasks(ctx, taskIDs any) *gomock.Call {
+// CloseDirectories indicates an expected call of CloseDirectories.
+func (mr *MockTerminalsMockRecorder) CloseDirectories(ctx, cwds any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CloseTasks", reflect.TypeOf((*MockTerminals)(nil).CloseTasks), ctx, taskIDs)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CloseDirectories", reflect.TypeOf((*MockTerminals)(nil).CloseDirectories), ctx, cwds)
 }

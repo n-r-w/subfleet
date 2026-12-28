@@ -9,6 +9,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
 	uc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 )
@@ -40,24 +41,40 @@ func (s *Service) FinalizeDelete(ctx context.Context, admitted uc.Admission, arc
 			return validateErr
 		}
 		deleted.TaskIDs = ids
+		var closure map[string][]string
 		if len(ids) != 0 {
-			closure, resolveErr := freezeClosure(ctx, tx, ids)
+			var resolveErr error
+			closure, resolveErr = freezeClosure(ctx, tx, ids)
 			if resolveErr != nil {
 				return resolveErr
 			}
 			deleted.SessionIDs = closure[closureSessions]
 			deleted.RunIDs = closure[closureRuns]
+		}
+		projectKey := mo.None[string]()
+		if admitted.DeleteProjectRecord {
+			projectKey = admitted.ProjectKey
+		}
+		candidates, err := deletionDirectories(ctx, tx, closure, projectKey)
+		if err != nil {
+			return err
+		}
+		if len(ids) != 0 {
 			if deleteErr := deleteClosure(ctx, tx, closure); deleteErr != nil {
 				return deleteErr
 			}
 		}
 		if admitted.DeleteProjectRecord {
-			key := admitted.ProjectKey.OrEmpty()
-			removed, err := workspacetx.DeleteProjectRegistryTx(ctx, tx, key)
-			if err != nil {
-				return err
+			key := projectKey.OrEmpty()
+			removed, deleteErr := workspacetx.DeleteProjectRegistryTx(ctx, tx, key)
+			if deleteErr != nil {
+				return deleteErr
 			}
 			deleted.ProjectDeleted = mo.TupleToOption(key, removed)
+		}
+		deleted.OrphanedDirectories, err = workspacetx.FilterOrphanedDirectoriesTx(ctx, tx, candidates)
+		if err != nil {
+			return err
 		}
 		return releaseDeletionGuards(ctx, tx, admitted)
 	})
@@ -65,6 +82,40 @@ func (s *Service) FinalizeDelete(ctx context.Context, admitted uc.Admission, arc
 		return uc.Deleted{}, err
 	}
 	return deleted, nil
+}
+
+// deletionDirectories snapshots exact recorded paths before the owning rows are deleted.
+func deletionDirectories(
+	ctx context.Context, tx *sql.Tx, closure map[string][]string, projectKey mo.Option[string],
+) (_ []string, err error) {
+	if len(closure) == 0 && projectKey.IsNone() {
+		return nil, nil
+	}
+	raw, err := json.Marshal(closure)
+	if err != nil {
+		return nil, err
+	}
+	const query = `WITH ` + taskroot.VisibleRootsCTE + `
+ SELECT physical_cwd FROM roots WHERE id IN (SELECT value FROM json_each(?1,'$.` + closureRoots + `'))
+ UNION SELECT physical_cwd FROM sessions WHERE id IN (SELECT value FROM json_each(?1,'$.` + closureSessions + `'))
+ UNION SELECT root_path FROM projects WHERE key=?2
+ UNION SELECT path FROM worktrees WHERE project_key=?2`
+	rows, err := tx.QueryContext(ctx, query, string(raw), projectKey)
+	if err != nil {
+		return nil, fmt.Errorf("query directories for deletion: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	var candidates []string
+	for rows.Next() {
+		var path mo.Option[string]
+		if scanErr := rows.Scan(&path); scanErr != nil {
+			return nil, fmt.Errorf("read directory for deletion: %w", scanErr)
+		}
+		if dir := path.OrEmpty(); dir != "" {
+			candidates = append(candidates, dir)
+		}
+	}
+	return candidates, rows.Err()
 }
 
 // deletableRoots filters the admission by current archive status and verifies remaining roots are drained.

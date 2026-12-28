@@ -21,11 +21,15 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/operationoutput"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
+	"github.com/n-r-w/subfleet/internal/infra/ptyterm"
 	"github.com/n-r-w/subfleet/internal/repository/execution"
+	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	store "github.com/n-r-w/subfleet/internal/repository/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
+	"github.com/n-r-w/subfleet/internal/usecase/terminal"
 	ws "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
@@ -87,20 +91,24 @@ func newWorkspaceWithOptions(
 	require.NoError(t, err)
 	repo := store.New(db, execution.New(db, nil))
 	signals := live.New()
+	files := hostfile.New()
+	git, dirs := gitworktree.New(files, 0), projectdir.New(files)
+	terminals := terminal.New(checkout.New(repo, dirs, git), inspection.New(db.Reader), ptyterm.New())
 	svc := ws.New(
 		options,
 		repo,
-		gitworktree.New(hostfile.New(), 0),
-		projectdir.New(hostfile.New()),
+		git,
+		dirs,
 		operationoutput.New(output),
 		&catalog.Service{},
 		nil,
-		signals, nil,
+		signals, nil, terminals,
 	)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
 		defer cancel()
 		require.NoError(t, svc.Close(ctx))
+		require.NoError(t, terminals.Close(ctx))
 		require.NoError(t, db.Close())
 	})
 	return svc, repo, signals

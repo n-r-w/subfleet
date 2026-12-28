@@ -9,6 +9,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestContainsPath distinguishes canonical root and descendants from siblings and invalid paths.
+func TestContainsPath(t *testing.T) {
+	t.Parallel()
+	// Arrange the worktree root and nearby candidates.
+	const root = "/checkout/wt-a"
+	// Act and assert each candidate against the root.
+	require.True(t, ContainsPath(root, root))
+	require.True(t, ContainsPath(root, root+"/pkg/deep"))
+	require.False(t, ContainsPath(root, root+"-2/pkg"))
+	require.False(t, ContainsPath(root, "/checkout"))
+	require.False(t, ContainsPath("relative", "relative"))
+	require.True(t, ContainsPath("/", root))
+}
+
 // TestValidateBranchPrefix covers prefixes that can and cannot form Git branch names.
 func TestValidateBranchPrefix(t *testing.T) {
 	t.Parallel()

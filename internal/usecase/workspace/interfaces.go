@@ -20,6 +20,14 @@ type MemoryProjectSync interface {
 //go:generate go tool mockgen -destination=repository_mock_test.go -package=workspace -build_constraint=!integration . Repository
 //go:generate go tool mockgen -source=git.go -destination=git_mock_test.go -package=workspace -build_constraint=!integration
 
+// TerminalReleaser drains shells when a checkout is removed or loses its last owner.
+type TerminalReleaser interface {
+	// CloseDirectoryTree waits for launches and shells rooted in the checkout to stop.
+	CloseDirectoryTree(ctx context.Context, rootDir string) error
+	// CloseDirectories closes exact directory pools after the ownership transaction commits.
+	CloseDirectories(ctx context.Context, cwds []string)
+}
+
 // Repository persists project and worktree changes and serializes removal admission.
 type Repository interface {
 	ListProjects(context.Context) ([]workspace.Project, error)

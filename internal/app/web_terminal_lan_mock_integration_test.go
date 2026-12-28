@@ -89,7 +89,7 @@ func (mr *MockTerminalUsecaseMockRecorder) CreateTerminal(arg0, arg1 any) *gomoc
 }
 
 // ListTerminals mocks base method.
-func (m *MockTerminalUsecase) ListTerminals(arg0 context.Context, arg1 web.TerminalTarget) (web.TerminalList, error) {
+func (m *MockTerminalUsecase) ListTerminals(arg0 context.Context, arg1 web.ReviewTarget) (web.TerminalList, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListTerminals", arg0, arg1)
 	ret0, _ := ret[0].(web.TerminalList)

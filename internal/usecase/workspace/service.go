@@ -38,6 +38,7 @@ type Service struct {
 	execution ExecutionReleaser
 	live      LiveNotifier
 	memory    MemoryProjectSync
+	terminals TerminalReleaser
 	// options holds immutable paths and retention settings.
 	options Options
 	// fetches coalesces remote fetches, independently of other workspace activity.
@@ -73,6 +74,7 @@ func New(
 	execution ExecutionReleaser,
 	live LiveNotifier,
 	memory MemoryProjectSync,
+	terminals TerminalReleaser,
 ) *Service {
 	options.AgentScratchPatterns = slices.Clone(options.AgentScratchPatterns)
 	if options.Now == nil {
@@ -90,6 +92,7 @@ func New(
 		execution:  execution,
 		live:       live,
 		memory:     memory,
+		terminals:  terminals,
 		options:    options,
 		fetches:    singleflight.Group{},
 		mu:         sync.Mutex{},

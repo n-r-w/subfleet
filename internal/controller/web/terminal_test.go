@@ -20,15 +20,44 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 )
 
+// TestWebProjectTerminalSelectors verifies blank selectors are rejected before reaching the use case.
+func TestWebProjectTerminalSelectors(t *testing.T) {
+	t.Parallel()
+	// Arrange explicit blank worktree selectors on both endpoints.
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	blank := " "
+	// Act on both project terminal endpoints.
+	list, listErr := svc.ListWebProjectTerminals(t.Context(), webapi.ListWebProjectTerminalsRequestObject{
+		ProjectKey: "project",
+		Params:     webapi.ListWebProjectTerminalsParams{WorktreeId: &blank},
+	})
+	created, createErr := svc.CreateWebProjectTerminal(t.Context(), webapi.CreateWebProjectTerminalRequestObject{
+		ProjectKey: "project",
+		Body: &webapi.CreateWebProjectTerminalJSONRequestBody{
+			WorktreeId: &blank,
+			Rows:       nil,
+			Cols:       nil,
+		},
+	})
+	// Assert validation uses the typed bad-request responses.
+	require.NoError(t, listErr)
+	require.NoError(t, createErr)
+	require.IsType(t, webapi.ListWebProjectTerminals400JSONResponse{}, list)
+	require.IsType(t, webapi.CreateWebProjectTerminal400JSONResponse{}, created)
+}
+
 // TestWebTerminalREST verifies scoped list, create error mapping, and explicit close.
 func TestWebTerminalREST(t *testing.T) {
 	t.Parallel()
 	// Arrange an unavailable worktree with retained terminal metadata.
 	uc := NewMockTerminalUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
-	target := TerminalTarget{
-		TaskID:    "task",
-		SessionID: mo.Some("member"),
+	target := ReviewTarget{
+		Kind:       TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.Some("member"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
 	}
 	uc.EXPECT().ListTerminals(gomock.Any(), target).Return(TerminalList{
 		CWD:         mo.Some("/removed"),
@@ -86,7 +115,6 @@ func TestWebTerminalREST(t *testing.T) {
 		CWD: mo.Some("/broken-git"),
 		Sessions: []TerminalSession{{
 			ID:        "term-retained",
-			TaskID:    "task",
 			CWD:       "/broken-git",
 			Title:     "zsh",
 			Shell:     "/bin/zsh",
@@ -255,9 +283,12 @@ func TestWebTerminalFailures(t *testing.T) {
 			// Arrange the use case's failure and its matching public request.
 			uc := NewMockTerminalUsecase(gomock.NewController(t))
 			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
-			target := TerminalTarget{
-				TaskID:    "task",
-				SessionID: mo.None[string](),
+			target := ReviewTarget{
+				Kind:       TargetKindTask,
+				TaskID:     "task",
+				SessionID:  mo.None[string](),
+				ProjectKey: "",
+				WorktreeID: mo.None[string](),
 			}
 			switch tc.method {
 			case http.MethodGet:

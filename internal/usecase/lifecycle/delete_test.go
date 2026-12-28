@@ -36,10 +36,11 @@ func TestDeleteTask(t *testing.T) {
 		DeleteProjectRecord: false,
 	}
 	deleted := Deleted{
-		TaskIDs:        admitted.IDs,
-		SessionIDs:     []string{"sf-1"},
-		RunIDs:         []string{"run-1"},
-		ProjectDeleted: mo.None[string](),
+		TaskIDs:             admitted.IDs,
+		SessionIDs:          []string{"sf-1"},
+		RunIDs:              []string{"run-1"},
+		ProjectDeleted:      mo.None[string](),
+		OrphanedDirectories: []string{"/orphan"},
 	}
 	selection := Selection{
 		Task:         "orch-1",
@@ -54,7 +55,7 @@ func TestDeleteTask(t *testing.T) {
 		execution.EXPECT().EvictDeleted(deleted.SessionIDs),
 		files.EXPECT().RevokeOrigins(deleted.TaskIDs, deleted.SessionIDs),
 		workflows.EXPECT().ForgetDeleted(deleted.SessionIDs, deleted.RunIDs),
-		terminals.EXPECT().CloseTasks(context.WithoutCancel(t.Context()), deleted.TaskIDs),
+		terminals.EXPECT().CloseDirectories(context.WithoutCancel(t.Context()), deleted.OrphanedDirectories),
 		live.EXPECT().ForgetTasks(deleted.TaskIDs, deleted.SessionIDs),
 	)
 
@@ -84,17 +85,22 @@ func TestDeleteBatchScope(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			store, execution := NewMockStore(ctrl), NewMockExecution(ctrl)
 			live := NewMockLive(ctrl)
-			svc := New(store, execution, live, NewMockFiles(ctrl), NewMockWorkflows(ctrl), nil, nil)
+			terminals := NewMockTerminals(ctrl)
+			svc := New(store, execution, live, NewMockFiles(ctrl), NewMockWorkflows(ctrl), nil, terminals)
 			selection := Selection{
 				Task:         "",
 				Project:      tc.project,
 				RestoringIDs: mo.None[[]string](),
 			}
 			deleted := Deleted{
-				TaskIDs:        nil,
-				SessionIDs:     nil,
-				RunIDs:         nil,
-				ProjectDeleted: mo.TupleToOption(tc.project, !tc.archivedOnly),
+				TaskIDs:             nil,
+				SessionIDs:          nil,
+				RunIDs:              nil,
+				ProjectDeleted:      mo.TupleToOption(tc.project, !tc.archivedOnly),
+				OrphanedDirectories: nil,
+			}
+			if deleted.ProjectDeleted.IsSome() {
+				deleted.OrphanedDirectories = []string{"/project"}
 			}
 			gomock.InOrder(
 				store.EXPECT().
@@ -104,7 +110,10 @@ func TestDeleteBatchScope(t *testing.T) {
 				store.EXPECT().FinalizeDelete(gomock.Any(), Admission{}, tc.archivedOnly).Return(deleted, nil),
 			)
 			if deleted.ProjectDeleted.IsSome() {
-				live.EXPECT().NotifyWorkspaceChanged()
+				gomock.InOrder(
+					terminals.EXPECT().CloseDirectories(context.WithoutCancel(ctx), deleted.OrphanedDirectories),
+					live.EXPECT().NotifyWorkspaceChanged(),
+				)
 			}
 
 			// Act by requesting only the intended batch.

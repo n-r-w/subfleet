@@ -103,6 +103,9 @@ func (s *Service) teardownCheckout(
 	if err := s.repo.VerifyCheckoutIdle(ctx, w.ID, w.Path); err != nil {
 		return nil, err
 	}
+	if err := s.terminals.CloseDirectoryTree(ctx, w.Path); err != nil {
+		return nil, err
+	}
 	if evidence.Entry.IsSome() {
 		if err := s.git.RemoveWorktree(ctx, p.RootPath, w.Path, evidence.Dirty); err != nil {
 			return nil, err
