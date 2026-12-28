@@ -78,6 +78,13 @@ func runGit(ctx context.Context, timeout time.Duration, scope, args []string) (s
 
 // runGitInput strips inherited repository overrides and retains complete stderr on errors.
 func runGitInput(ctx context.Context, timeout time.Duration, scope, args []string, input io.Reader) (string, error) {
+	return runGitCommand(ctx, timeout, scope, args, input, true)
+}
+
+// runGitCommand runs Git with optional index locking only when the caller permits it.
+func runGitCommand(
+	ctx context.Context, timeout time.Duration, scope, args []string, input io.Reader, noOptionalLocks bool,
+) (string, error) {
 	const noPager, configFlag, noMonitor = "--no-pager", "-c", "core.fsmonitor=false"
 	const noLocks, localeC, noPrompt = "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0"
 	const gitFailure = "git %s: %w\n%s"
@@ -86,7 +93,11 @@ func runGitInput(ctx context.Context, timeout time.Duration, scope, args []strin
 	options := append([]string{noPager, configFlag, noMonitor}, scope...)
 	//nolint:gosec // G204: fixed executable and subcommands with operation-specific argument boundaries.
 	cmd := exec.CommandContext(ctx, gitBinary, append(options, args...)...)
-	cmd.Env = sanitizedEnv(cmd.Environ(), []string{noLocks, localeC, noPrompt})
+	overrides := []string{localeC, noPrompt}
+	if noOptionalLocks {
+		overrides = append(overrides, noLocks)
+	}
+	cmd.Env = sanitizedEnv(cmd.Environ(), overrides)
 	cmd.Stdin = input
 	killProcessGroupOnCancel(cmd)
 	var diagnostic bytes.Buffer

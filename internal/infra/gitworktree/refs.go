@@ -20,7 +20,8 @@ const (
 	forEachRef       = "for-each-ref"
 	refNameFormat    = "--format=%(refname)"
 	refDetailsFormat = "--format=%(refname)%00%(objectname)%00%(upstream:short)%00" +
-		"%(upstream:track,nobracket)%00%(committerdate:unix)%00%(symref)"
+		"%(upstream:track,nobracket)%00%(committerdate:unix)%00%(symref)%00" +
+		"%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)"
 	remoteCommand  = "remote"
 	originRemote   = "origin"
 	mainBranch     = "main"
@@ -31,48 +32,69 @@ const (
 	quietRef       = "--quiet"
 )
 
-// ListRefs returns branch tips, tracking facts, the default ref, and Git's worktree inventory.
-func (s *Service) ListRefs(ctx context.Context, repoRoot string) (wsuc.RawGitRefs, error) {
+// TrackingRef identifies the configured source and local tracking destination for a branch.
+type TrackingRef struct {
+	Ref    string // Full local tracking ref, when mapped by a fetch refspec.
+	Remote string // Configured source remote; dot means the local repository.
+	Branch string // Branch in the source repository.
+}
+
+// RefObservation holds local ref and remote configuration facts, without worktree inventory or network I/O.
+type RefObservation struct {
+	Remotes       []string               // Configured remotes in deterministic order.
+	DefaultRemote mo.Option[string]      // Preferred configured remote.
+	DefaultRef    mo.Option[string]      // Authoritative default, when known.
+	Local         []workspace.GitRef     // Local branch tips.
+	Remote        []workspace.GitRef     // Remote-tracking tips.
+	Tracking      map[string]TrackingRef // Tracking configuration keyed by full local branch ref.
+}
+
+// ObserveRefs reads branch tips, tracking facts, and the authoritative default from local Git state.
+func (*Service) ObserveRefs(ctx context.Context, repoRoot string) (RefObservation, error) {
 	remotes, err := listRemotes(ctx, repoRoot)
 	if err != nil {
-		return wsuc.RawGitRefs{}, err
+		return RefObservation{}, err
 	}
 	out, err := gitAt(ctx, localTimeout, repoRoot, forEachRef, refDetailsFormat, localRefPrefix, remoteRefPrefix)
 	if err != nil {
-		return wsuc.RawGitRefs{}, err
-	}
-	refs := wsuc.RawGitRefs{
-		Remotes:       remotes,
-		DefaultRemote: mo.EmptyableToOption(preferredRemote(remotes)),
-		DefaultBranch: mo.None[string](),
-		DefaultRef:    mo.None[string](),
-		PickerDefault: mo.None[string](),
-		Local:         nil,
-		Remote:        nil,
-		Worktrees:     nil,
+		return RefObservation{}, err
 	}
 	specs, err := readFetchSpecs(ctx, repoRoot, remotes)
 	if err != nil {
-		return wsuc.RawGitRefs{}, err
+		return RefObservation{}, err
+	}
+	refs := RefObservation{
+		Remotes: remotes, DefaultRemote: mo.EmptyableToOption(preferredRemote(remotes)), DefaultRef: mo.None[string](),
+		Local: nil, Remote: nil, Tracking: make(map[string]TrackingRef),
 	}
 	names, err := readDetails(&refs, out, specs)
 	if err != nil {
-		return wsuc.RawGitRefs{}, err
+		return RefObservation{}, err
 	}
 	preferred, err := authoritativeDefault(ctx, repoRoot, refs.DefaultRemote.OrEmpty(), names)
+	refs.DefaultRef = mo.EmptyableToOption(preferred)
+	return refs, err
+}
+
+// ListRefs returns branch tips, tracking facts, the default ref, and Git's worktree inventory.
+func (s *Service) ListRefs(ctx context.Context, repoRoot string) (wsuc.RawGitRefs, error) {
+	observed, err := s.ObserveRefs(ctx, repoRoot)
 	if err != nil {
 		return wsuc.RawGitRefs{}, err
 	}
-	refs.DefaultRef = mo.EmptyableToOption(preferred)
-	refs.DefaultBranch = mo.EmptyableToOption(defaultBranchName(preferred, refs.DefaultRemote.OrEmpty()))
-	refs.PickerDefault = refs.DefaultRef
+	defaultBranch := defaultBranchName(observed.DefaultRef.OrEmpty(), observed.DefaultRemote.OrEmpty())
+	refs := wsuc.RawGitRefs{
+		Remotes: observed.Remotes, DefaultRemote: observed.DefaultRemote,
+		DefaultRef: observed.DefaultRef, DefaultBranch: mo.EmptyableToOption(defaultBranch),
+		PickerDefault: observed.DefaultRef, Local: observed.Local, Remote: observed.Remote, Worktrees: nil,
+	}
 	refs.Worktrees, err = s.ListLinkedWorktrees(ctx, repoRoot)
 	if err != nil {
 		return wsuc.RawGitRefs{}, err
 	}
 	if refs.PickerDefault.IsNone() && refs.DefaultRemote.IsNone() && len(refs.Worktrees) > 0 {
 		if branch, ok := refs.Worktrees[0].Branch.Get(); ok {
-			if _, exists := names[localRefPrefix+branch]; exists {
+			if slices.ContainsFunc(refs.Local, func(ref workspace.GitRef) bool { return ref.LocalBranch == branch }) {
 				refs.PickerDefault = mo.Some(localRefPrefix + branch)
 			}
 		}
@@ -81,19 +103,30 @@ func (s *Service) ListRefs(ctx context.Context, repoRoot string) (wsuc.RawGitRef
 }
 
 // readDetails fills the lists of branch choices and records all known full ref names.
-func readDetails(r *wsuc.RawGitRefs, out string, specs map[string][]string) (map[string]struct{}, error) {
+func readDetails(r *RefObservation, out string, specs map[string][]string) (map[string]struct{}, error) {
 	names := make(map[string]struct{})
 	for line := range strings.SplitSeq(stripLineEnding(out), "\n") {
 		if line == "" {
 			continue
 		}
-		ref, symbolic, err := parseRef(line)
+		const trackingColumns = 3
+		fields := strings.Split(line, "\x00")
+		if len(fields) < trackingColumns {
+			return nil, errors.New("malformed Git ref tracking record")
+		}
+		tracking := fields[len(fields)-trackingColumns:]
+		ref, symbolic, err := parseRef(strings.Join(fields[:len(fields)-trackingColumns], "\x00"))
 		if err != nil {
 			return nil, err
 		}
 		names[ref.Ref] = struct{}{}
 		if strings.HasPrefix(ref.Ref, localRefPrefix) {
 			r.Local = append(r.Local, ref)
+			if tracking[0] != "" || tracking[1] != "" || tracking[2] != "" {
+				r.Tracking[ref.Ref] = TrackingRef{
+					Ref: tracking[0], Remote: tracking[1], Branch: strings.TrimPrefix(tracking[2], localRefPrefix),
+				}
+			}
 		} else if !symbolic || !strings.HasSuffix(ref.Ref, "/"+headName) {
 			remote, branch := matchFetchSource(ref.Ref, specs)
 			ref.Remote, ref.LocalBranch = mo.EmptyableToOption(remote), branch
@@ -245,7 +278,8 @@ func defaultBranchName(ref, remote string) string {
 // FetchRemote refreshes one remote within the remote fetch time budget.
 func (*Service) FetchRemote(ctx context.Context, repoRoot, remote string) error {
 	const fetch, prune = "fetch", "--prune"
-	_, err := gitAt(ctx, fetchTimeout, repoRoot, fetch, prune, endOptions, remote)
+	_, err := runGitCommand(ctx, fetchTimeout, []string{gitChangeDirectory, repoRoot},
+		[]string{fetch, prune, endOptions, remote}, nil, false)
 	return err
 }
 

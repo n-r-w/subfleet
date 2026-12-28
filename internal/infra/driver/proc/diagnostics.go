@@ -29,26 +29,28 @@ func stderrText(tail *circbuf.Buffer) string {
 	return fmt.Sprintf(truncated, len(data), tail.TotalWritten(), diagnosticString(data))
 }
 
-// versionPrefix preserves the leading version line rather than the tail of stdout.
-type versionPrefix struct {
-	// data holds at most diagnosticLimit bytes from the start of stdout.
+// stdoutPrefix retains only the leading bytes of a command's stdout.
+type stdoutPrefix struct {
+	// data holds bytes from the start of stdout.
 	data []byte
-	// written counts all bytes observed, including those discarded past diagnosticLimit.
+	// written counts all bytes observed, including those discarded past the limit.
 	written int
+	// limit caps the number of retained bytes.
+	limit int
 }
 
-// versionPrefix is the stdout writer for version probes.
-var _ io.Writer = (*versionPrefix)(nil)
+// stdoutPrefix drains stdout without retaining bytes beyond the configured limit.
+var _ io.Writer = (*stdoutPrefix)(nil)
 
 // Write retains only the prefix but reports a full write so the subprocess pipe keeps draining.
-func (p *versionPrefix) Write(data []byte) (int, error) {
+func (p *stdoutPrefix) Write(data []byte) (int, error) {
 	p.written += len(data)
-	p.data = append(p.data, data[:min(len(data), diagnosticLimit-len(p.data))]...)
+	p.data = append(p.data, data[:min(len(data), p.limit-len(p.data))]...)
 	return len(data), nil
 }
 
 // versionText gives the parser only complete lines when stdout was truncated.
-func (p *versionPrefix) versionText() string {
+func (p *stdoutPrefix) versionText() string {
 	if p.written == len(p.data) {
 		return string(p.data)
 	}
@@ -57,7 +59,7 @@ func (p *versionPrefix) versionText() string {
 }
 
 // diagnosticText distinguishes clipped probe stdout from the complete transcript.
-func (p *versionPrefix) diagnosticText() string {
+func (p *stdoutPrefix) diagnosticText() string {
 	text := diagnosticString(p.data)
 	if p.written == len(p.data) {
 		return text
