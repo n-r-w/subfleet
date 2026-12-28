@@ -2,7 +2,7 @@ import { ArrowRightOutlined, DatabaseOutlined, PlusOutlined } from '@ant-design/
 import { App as AntApp, Button, Spin } from 'antd';
 import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
-import { type ProjectInspectorTab, taskDestination } from '../../state/useReview';
+import { taskDestination } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { detachedCheckoutLabel, stoppedLabel, taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
@@ -233,8 +233,8 @@ export function Chats({
   onSelect: () => void;
   /** Project currently displayed in the center. */
   selectedProject?: string;
-  /** Selects a registered project, optionally opening an Inspector tab. */
-  onSelectProject: (project: TaskCard['project'], tab?: ProjectInspectorTab) => void;
+  /** Selects a registered project to inspect in the center pane. */
+  onSelectProject: (project: TaskCard['project']) => void;
   /** Opens the launcher at the project or checkout represented by a sidebar row. */
   onNewChat?: (preset: LaunchPreset) => void;
   /** Opens the explicit project-registration dialog. */
@@ -444,9 +444,6 @@ export function Chats({
                       project={project}
                       archived={archived}
                       lifecycle={lifecycle}
-                      onOpenWorkspace={
-                        selectable ? (tab) => onSelectProject(project, tab) : undefined
-                      }
                       onOpenSettings={onOpenProjectSettings}
                       onSearchHistory={onSearchProject}
                     />

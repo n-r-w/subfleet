@@ -475,20 +475,15 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     { base: route.diffBase ?? scope.base, commit: route.diffCommit ?? scope.commit },
   );
 
-  // Only deliberate sidebar navigation opens a closed Inspector.
-  function selectProject(next: TaskCard['project'], tab?: ProjectInspectorTab) {
+  // Only deliberate sidebar navigation opens a closed desktop Inspector.
+  function selectProject(next: TaskCard['project']) {
     if (next.key !== projectKey) {
       fileBrowser.close();
       void navigate(
-        projectDestination(
-          { projectKey: next.key, isGit: next.is_git },
-          tab ? `?panel=${tab}` : location.search,
-        ),
+        projectDestination({ projectKey: next.key, isGit: next.is_git }, location.search),
       );
-    } else if (tab) {
-      route.tab(tab);
     }
-    if (tab || activity.fixed) activity.open();
+    if (activity.fixed) activity.open();
     else dismiss();
   }
 

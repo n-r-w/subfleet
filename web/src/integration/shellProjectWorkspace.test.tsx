@@ -171,20 +171,20 @@ describe('Project Workspace in the Workbench', () => {
   });
 
   // A non-Git project exposes Files and Terminal, not Git or Activity.
-  it('opens a registered folder from its project menu', async () => {
+  it('opens a registered folder from the active sidebar and preserves its context menu', async () => {
     // Arrange a registered folder with no chats.
     const folder = { ...repo, name: 'Notes', is_git: false };
     daemon(folder);
     browse('/', { browser: true });
-    // Act through the project menu.
-    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Notes' }));
-    const files = await screen.findByRole('menuitem', { name: 'Open files' });
+    // Act by opening the folder's context menu via right-click on its name, then selecting it.
+    const label = await screen.findByRole('button', { name: folder.name });
+    fireEvent.contextMenu(label);
     await waitFor(() =>
-      expect(screen.getByRole('menuitem', { name: 'Open terminal' })).toBeVisible(),
+      expect(screen.getByRole('menuitem', { name: 'Project settings' })).toBeVisible(),
     );
-    expect(screen.queryByRole('menuitem', { name: 'Open changes' })).not.toBeInTheDocument();
-    fireEvent.click(files);
-    // Assert a folder workspace with the requested Inspector tab and one launch action.
+    expect(location.pathname).toBe('/');
+    fireEvent.click(label);
+    // Assert a folder workspace with Files active, no Checkouts table, and one launch action.
     expect(await center().findByRole('heading', { name: folder.name })).toBeVisible();
     expect(center().queryByRole('heading', { name: 'Checkouts' })).not.toBeInTheDocument();
     expect(center().getAllByRole('button', { name: 'New chat' })).toHaveLength(1);
@@ -559,7 +559,7 @@ describe('Project Workspace in the Workbench', () => {
     expect(filesRequests()).toBe(afterLoss);
   });
 
-  // Narrow project selection uncovers the center; explicit menu tabs open as overlays.
+  // Narrow project selection uncovers the center; opening inline previews dismisses the overlay.
   it('dismisses the narrow Inspector when opening inline files and diffs', async () => {
     // Arrange a narrow Workbench.
     vi.stubGlobal('innerWidth', 720);
@@ -573,11 +573,10 @@ describe('Project Workspace in the Workbench', () => {
     expect(await center().findByRole('heading', { name: repo.name })).toBeVisible();
     expect(chats).toHaveAttribute('aria-expanded', 'false');
     expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
-    // Act through the project label's context menu to open Files directly.
-    fireEvent.click(chats);
-    fireEvent.contextMenu(screen.getByRole('button', { name: repo.name }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Open files' }));
+    // Act by opening Inspector from the top bar, switching to Files, and opening a Markdown file.
+    fireEvent.click(gitInspector());
     expect(gitInspector()).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
     fireEvent.click(await inspector().findByRole('button', { name: 'guide.md' }));
     // Assert the real Markdown preview is interactive in the uncovered center.
     expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');

@@ -18,7 +18,7 @@ Provide fast, low-friction, multi-tab interactive shell sessions inside Web Work
 ## Scope and Non-Scope
 
 > [!NOTE]
-> [Project Workspace](../web-workbench-project-workspace/prd.md#functional-requirements) partially supersedes this specification: `FRQ.02` adds `Open terminal` to active registered project menus (exception to `FRQ.03` for project rows while chat row menus remain unchanged), and `FRQ.10`–`FRQ.11` supersede `(task_id, cwd)` scoping and chat-deletion retention (`FRQ.04`, `FRQ.11`, and `SCN.07`, where cleanup now runs on last-owner deletion rather than single-chat deletion).
+> [Project Workspace](../web-workbench-project-workspace/prd.md#functional-requirements) partially supersedes this specification: `FRQ.10`–`FRQ.11` supersede `(task_id, cwd)` scoping and chat-deletion retention (`FRQ.04`, `FRQ.11`, and `SCN.07`, where cleanup now runs on last-owner deletion rather than single-chat deletion).
 
 **In scope:**
 - `Terminal` as the fourth tab inside the right Inspector (`Activity | Changes | Files | Terminal`) without adding a separate Top Bar button.
