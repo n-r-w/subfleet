@@ -74,9 +74,11 @@ func TestAutomaticWaitJournal(t *testing.T) {
 
 	// Arrange a stream at the raw watermark and consume its bootstrap signals.
 	changes, err := monitor.OpenStream(ctx, web.StreamRequest{
-		TaskID:    mo.Some(query.ID),
-		SessionID: mo.None[string](),
-		AfterSeq:  open.Cursor,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.Some(query.ID),
+		SessionID:   mo.None[string](),
+		AfterSeq:    open.Cursor,
 	})
 	require.NoError(t, err)
 	t.Cleanup(changes.Close)
@@ -226,9 +228,11 @@ func TestAutomaticWaitJournal(t *testing.T) {
 	require.Equal(t, execution.TurnFinished, next.Timeline[0].Kind)
 	require.Equal(t, "Request failed", next.Timeline[0].Chat.MustGet().Diagnostic)
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
-		TaskID:    mo.Some(query.ID),
-		SessionID: mo.None[string](),
-		AfterSeq:  failed.Cursor,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.Some(query.ID),
+		SessionID:   mo.None[string](),
+		AfterSeq:    failed.Cursor,
 	})
 	require.NoError(t, err)
 	t.Cleanup(stream.Close)

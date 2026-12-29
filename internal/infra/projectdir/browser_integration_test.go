@@ -30,7 +30,7 @@ func TestBrowserProjectAndHost(t *testing.T) {
 	)
 
 	// Act on the project listing.
-	tree, err := browser.ListProjectTree(t.Context(), root, "", true)
+	tree, err := browser.ListProjectTree(t.Context(), root, "", true, false)
 	// Assert only the real directory crosses the project boundary.
 	require.NoError(t, err)
 	require.Len(t, tree.Entries, 1)
@@ -72,7 +72,7 @@ func TestBrowserSearchSubmoduleIgnore(t *testing.T) {
 	browser := NewBrowser(files, root)
 
 	// Act on the default search and ranked mention paths.
-	defaultResult, err := browser.SearchProjectFiles(t.Context(), root, "match.txt", false, 100)
+	defaultResult, err := browser.SearchProjectFiles(t.Context(), root, "match.txt", false, false, 100)
 	require.NoError(t, err)
 	mentions, err := NewReview(files, root).Search(t.Context(), root, "match.txt", 100)
 	require.NoError(t, err)
@@ -87,7 +87,7 @@ func TestBrowserSearchSubmoduleIgnore(t *testing.T) {
 	}
 
 	// Act on an include-ignored query whose results span the main checkout and submodule.
-	result, err := browser.SearchProjectFiles(t.Context(), root, "match.txt", true, 100)
+	result, err := browser.SearchProjectFiles(t.Context(), root, "match.txt", true, false, 100)
 	// Assert the submodule result survives and is labeled using its own ignore rules.
 	require.NoError(t, err)
 	require.Len(t, result.Entries, 5)
@@ -115,9 +115,9 @@ func TestBrowserGitExclusions(t *testing.T) {
 
 	for _, includeIgnored := range []bool{false, true} {
 		// Act on both browsing routes with the same ignore setting.
-		tree, err := browser.ListProjectTree(t.Context(), root, "", includeIgnored)
+		tree, err := browser.ListProjectTree(t.Context(), root, "", includeIgnored, false)
 		require.NoError(t, err)
-		search, err := browser.SearchProjectFiles(t.Context(), root, "match.txt", includeIgnored, 100)
+		search, err := browser.SearchProjectFiles(t.Context(), root, "match.txt", includeIgnored, false, 100)
 		require.NoError(t, err)
 
 		// Assert the staged match is always unmarked; only the toggle admits either exclusion.
@@ -225,7 +225,7 @@ func TestBrowserUTF8Names(t *testing.T) {
 	browser := NewBrowser(files, root)
 
 	// Act on all immediate listing readers.
-	tree, err := browser.ListProjectTree(t.Context(), root, "", true)
+	tree, err := browser.ListProjectTree(t.Context(), root, "", true, false)
 	require.NoError(t, err)
 	host, err := browser.ListHostEntries(t.Context(), root, false, false, mo.None[string]())
 	require.NoError(t, err)

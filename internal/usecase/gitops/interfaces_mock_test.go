@@ -504,14 +504,14 @@ func (m *MockLiveNotifier) EXPECT() *MockLiveNotifierMockRecorder {
 	return m.recorder
 }
 
-// NotifyWorkspaceChanged mocks base method.
-func (m *MockLiveNotifier) NotifyWorkspaceChanged() {
+// NotifyGitChanged mocks base method.
+func (m *MockLiveNotifier) NotifyGitChanged(root string) {
 	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "NotifyWorkspaceChanged")
+	m.ctrl.Call(m, "NotifyGitChanged", root)
 }
 
-// NotifyWorkspaceChanged indicates an expected call of NotifyWorkspaceChanged.
-func (mr *MockLiveNotifierMockRecorder) NotifyWorkspaceChanged() *gomock.Call {
+// NotifyGitChanged indicates an expected call of NotifyGitChanged.
+func (mr *MockLiveNotifierMockRecorder) NotifyGitChanged(root any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NotifyWorkspaceChanged", reflect.TypeOf((*MockLiveNotifier)(nil).NotifyWorkspaceChanged))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NotifyGitChanged", reflect.TypeOf((*MockLiveNotifier)(nil).NotifyGitChanged), root)
 }

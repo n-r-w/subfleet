@@ -582,6 +582,33 @@ func (e WebFileBrowserErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for WebFileDecorationStatus.
+const (
+	A     WebFileDecorationStatus = "A"
+	Empty WebFileDecorationStatus = "!"
+	M     WebFileDecorationStatus = "M"
+	R     WebFileDecorationStatus = "R"
+	U     WebFileDecorationStatus = "U"
+)
+
+// Valid indicates whether the value is a known member of the WebFileDecorationStatus enum.
+func (e WebFileDecorationStatus) Valid() bool {
+	switch e {
+	case A:
+		return true
+	case Empty:
+		return true
+	case M:
+		return true
+	case R:
+		return true
+	case U:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFileEntryKind.
 const (
 	WebFileEntryDir  WebFileEntryKind = "dir"
@@ -693,6 +720,27 @@ func (e WebFilePreviewKind) Valid() bool {
 	case WebFilePreviewPDF:
 		return true
 	case WebFilePreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebFolderDecorationStatus.
+const (
+	WebFolderDecorationStatusAdded    WebFolderDecorationStatus = "added"
+	WebFolderDecorationStatusConflict WebFolderDecorationStatus = "conflict"
+	WebFolderDecorationStatusModified WebFolderDecorationStatus = "modified"
+)
+
+// Valid indicates whether the value is a known member of the WebFolderDecorationStatus enum.
+func (e WebFolderDecorationStatus) Valid() bool {
+	switch e {
+	case WebFolderDecorationStatusAdded:
+		return true
+	case WebFolderDecorationStatusConflict:
+		return true
+	case WebFolderDecorationStatusModified:
 		return true
 	default:
 		return false
@@ -1128,6 +1176,81 @@ func (e WebMemorySearchScope) Valid() bool {
 	case WebMemoryScopeCurrent:
 		return true
 	case WebMemoryScopeProject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMonitorInterestKind.
+const (
+	File    WebMonitorInterestKind = "file"
+	Git     WebMonitorInterestKind = "git"
+	Listing WebMonitorInterestKind = "listing"
+	Row     WebMonitorInterestKind = "row"
+	Search  WebMonitorInterestKind = "search"
+)
+
+// Valid indicates whether the value is a known member of the WebMonitorInterestKind enum.
+func (e WebMonitorInterestKind) Valid() bool {
+	switch e {
+	case File:
+		return true
+	case Git:
+		return true
+	case Listing:
+		return true
+	case Row:
+		return true
+	case Search:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMonitorRemovedKind.
+const (
+	WebMonitorRemovedKindCheckout WebMonitorRemovedKind = "checkout"
+	WebMonitorRemovedKindMember   WebMonitorRemovedKind = "member"
+	WebMonitorRemovedKindProject  WebMonitorRemovedKind = "project"
+	WebMonitorRemovedKindTask     WebMonitorRemovedKind = "task"
+)
+
+// Valid indicates whether the value is a known member of the WebMonitorRemovedKind enum.
+func (e WebMonitorRemovedKind) Valid() bool {
+	switch e {
+	case WebMonitorRemovedKindCheckout:
+		return true
+	case WebMonitorRemovedKindMember:
+		return true
+	case WebMonitorRemovedKindProject:
+		return true
+	case WebMonitorRemovedKindTask:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMonitorState.
+const (
+	WebMonitorStatePartial     WebMonitorState = "partial"
+	WebMonitorStateReady       WebMonitorState = "ready"
+	WebMonitorStateStarting    WebMonitorState = "starting"
+	WebMonitorStateUnavailable WebMonitorState = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the WebMonitorState enum.
+func (e WebMonitorState) Valid() bool {
+	switch e {
+	case WebMonitorStatePartial:
+		return true
+	case WebMonitorStateReady:
+		return true
+	case WebMonitorStateStarting:
+		return true
+	case WebMonitorStateUnavailable:
 		return true
 	default:
 		return false
@@ -2835,6 +2958,31 @@ type WebFileBrowserError struct {
 // WebFileBrowserErrorCode Machine-readable failure code for file browser listings and search.
 type WebFileBrowserErrorCode string
 
+// WebFileDecoration Git markers for one admitted visible path.
+type WebFileDecoration struct {
+	// FolderStatus Strongest changed descendant in a visible folder.
+	FolderStatus *WebFolderDecorationStatus `json:"folder_status,omitempty"`
+	Ignored      *bool                      `json:"ignored,omitempty"`
+
+	// Status File marker displayed for the strongest status at a visible file.
+	Status *WebFileDecorationStatus `json:"status,omitempty"`
+}
+
+// WebFileDecorationRequest A bounded batch of visible project-relative files or directories.
+type WebFileDecorationRequest struct {
+	Paths []string `json:"paths"`
+}
+
+// WebFileDecorationStatus File marker displayed for the strongest status at a visible file.
+type WebFileDecorationStatus string
+
+// WebFileDecorations Decorations keyed by admitted input path; no entries for a non-Git folder.
+type WebFileDecorations struct {
+	Entries    map[string]WebFileDecoration `json:"entries"`
+	Error      *string                      `json:"error,omitempty"`
+	Restricted *bool                        `json:"restricted,omitempty"`
+}
+
 // WebFileEntryKind Kind of file browser or composer entry.
 type WebFileEntryKind string
 
@@ -2895,6 +3043,9 @@ type WebFileResponse struct {
 	Text  *string `json:"text,omitzero"`
 	Token string  `json:"token"`
 }
+
+// WebFolderDecorationStatus Strongest changed descendant in a visible folder.
+type WebFolderDecorationStatus string
 
 // WebGitActionResult defines model for WebGitActionResult.
 type WebGitActionResult = map[string]any
@@ -3391,6 +3542,66 @@ type WebModelChoice struct {
 	Model    string   `json:"model"`
 	Thinking []string `json:"thinking"`
 }
+
+// WebMonitorAccepted The latest accepted revision, not an acknowledgment of coverage.
+type WebMonitorAccepted struct {
+	Revision int64 `json:"revision"`
+}
+
+// WebMonitorDemand A complete replacement of one open stream's requested workspace coverage.
+type WebMonitorDemand struct {
+	ConnectionId string               `json:"connection_id"`
+	Interests    []WebMonitorInterest `json:"interests"`
+	Revision     int64                `json:"revision"`
+	Visible      bool                 `json:"visible"`
+}
+
+// WebMonitorInterest An owner-specific interest; grant tokens are supplied only in this request body.
+type WebMonitorInterest struct {
+	Key string `json:"key"`
+
+	// Kind A page's reason for observing an authorized workspace target.
+	Kind       WebMonitorInterestKind `json:"kind"`
+	Path       *string                `json:"path,omitempty"`
+	ProjectKey *string                `json:"project_key,omitempty"`
+
+	// Scope Path boundary used when opening a file in the browser.
+	Scope      *WebOpenFileScope `json:"scope,omitempty"`
+	SessionId  *string           `json:"session_id,omitempty"`
+	TaskId     *string           `json:"task_id,omitempty"`
+	Token      *string           `json:"token,omitempty"`
+	WorktreeId *string           `json:"worktree_id,omitempty"`
+}
+
+// WebMonitorInterestKind A page's reason for observing an authorized workspace target.
+type WebMonitorInterestKind string
+
+// WebMonitorItem Coverage and reconciliation hint for one accepted key.
+type WebMonitorItem struct {
+	Dirty   bool    `json:"dirty"`
+	Key     string  `json:"key"`
+	Message *string `json:"message,omitempty"`
+	Reason  *string `json:"reason,omitempty"`
+
+	// State Current coverage for a monitor interest.
+	State WebMonitorState `json:"state"`
+}
+
+// WebMonitorRemovedItem A committed removal, not a report of a missing path.
+type WebMonitorRemovedItem struct {
+	// Kind Identity of a committed owner removal.
+	Kind       WebMonitorRemovedKind `json:"kind"`
+	ProjectKey *string               `json:"project_key,omitempty"`
+	SessionId  *string               `json:"session_id,omitempty"`
+	TaskId     *string               `json:"task_id,omitempty"`
+	WorktreeId *string               `json:"worktree_id,omitempty"`
+}
+
+// WebMonitorRemovedKind Identity of a committed owner removal.
+type WebMonitorRemovedKind string
+
+// WebMonitorState Current coverage for a monitor interest.
+type WebMonitorState string
 
 // WebNativeCommand defines model for WebNativeCommand.
 type WebNativeCommand struct {
@@ -4036,6 +4247,22 @@ type WebStopScope struct {
 // WebStreamFleetChanged SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
 type WebStreamFleetChanged struct {
 	Rev int64 `json:"rev"`
+}
+
+// WebStreamMonitorReady Cursor-free monitor_ready payload.
+type WebStreamMonitorReady struct {
+	ConnectionId string `json:"connection_id"`
+}
+
+// WebStreamMonitorRemoved Cursor-free monitor_removed payload.
+type WebStreamMonitorRemoved struct {
+	Items []WebMonitorRemovedItem `json:"items"`
+}
+
+// WebStreamMonitorUpdate Cursor-free monitor_update payload.
+type WebStreamMonitorUpdate struct {
+	Items    []WebMonitorItem `json:"items"`
+	Revision int64            `json:"revision"`
 }
 
 // WebStreamSessionMissing SSE payload for session_missing events when the watched session does not exist.
@@ -4815,6 +5042,15 @@ type GetProjectChangesParams struct {
 	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
 	Base       *string `form:"base,omitempty" json:"base,omitempty"`
 	Commit     *string `form:"commit,omitempty" json:"commit,omitempty"`
+
+	// Automatic Apply the background Git read budget.
+	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
+}
+
+// GetCheckoutStatusParams defines parameters for GetCheckoutStatus.
+type GetCheckoutStatusParams struct {
+	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Automatic  *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // GetProjectDiffParams defines parameters for GetProjectDiff.
@@ -4826,6 +5062,9 @@ type GetProjectDiffParams struct {
 	Layer      *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
 	Base       *string          `form:"base,omitempty" json:"base,omitempty"`
 	Commit     *string          `form:"commit,omitempty" json:"commit,omitempty"`
+
+	// Automatic Apply the background Git read budget.
+	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // GetProjectDiffContentsParams defines parameters for GetProjectDiffContents.
@@ -4840,6 +5079,12 @@ type GetProjectDiffContentsParams struct {
 	SubfleetPatchVersion string                   `json:"Subfleet-Patch-Version"`
 }
 
+// GetProjectFileDecorationsParams defines parameters for GetProjectFileDecorations.
+type GetProjectFileDecorationsParams struct {
+	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Automatic  *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
+}
+
 // SearchProjectFilesParams defines parameters for SearchProjectFiles.
 type SearchProjectFilesParams struct {
 	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
@@ -4849,6 +5094,9 @@ type SearchProjectFilesParams struct {
 
 	// IncludeIgnored Include entries ignored by Git.
 	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+
+	// MembershipOnly When including ignored entries, omit Git ignore classification.
+	MembershipOnly *bool `form:"membership_only,omitempty" json:"membership_only,omitempty"`
 }
 
 // GetProjectFileTreeParams defines parameters for GetProjectFileTree.
@@ -4860,6 +5108,9 @@ type GetProjectFileTreeParams struct {
 
 	// IncludeIgnored Include entries ignored by Git.
 	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+
+	// MembershipOnly When including ignored entries, omit Git ignore classification.
+	MembershipOnly *bool `form:"membership_only,omitempty" json:"membership_only,omitempty"`
 }
 
 // ProjectGitReviewStatusParams defines parameters for ProjectGitReviewStatus.
@@ -4950,6 +5201,18 @@ type GetChangesParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
 	Base      *string `form:"base,omitempty" json:"base,omitempty"`
 	Commit    *string `form:"commit,omitempty" json:"commit,omitempty"`
+
+	// SelectedOnly Return only the selected workspace instead of probing other task checkouts.
+	SelectedOnly *bool `form:"selected_only,omitempty" json:"selected_only,omitempty"`
+
+	// Automatic Apply the background Git read budget.
+	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
+}
+
+// GetCheckoutObservationParams defines parameters for GetCheckoutObservation.
+type GetCheckoutObservationParams struct {
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Automatic *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // CompactTask409JSONResponseBody defines the 409 response body for CompactTask for application/json ContentType.
@@ -4966,6 +5229,9 @@ type GetDiffParams struct {
 	Layer     *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
 	Base      *string          `form:"base,omitempty" json:"base,omitempty"`
 	Commit    *string          `form:"commit,omitempty" json:"commit,omitempty"`
+
+	// Automatic Apply the background Git read budget.
+	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // GetDiffContentsParams defines parameters for GetDiffContents.
@@ -4980,6 +5246,11 @@ type GetDiffContentsParams struct {
 	SubfleetPatchVersion string                   `json:"Subfleet-Patch-Version"`
 }
 
+// GetTaskFileDecorationsParams defines parameters for GetTaskFileDecorations.
+type GetTaskFileDecorationsParams struct {
+	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
+}
+
 // SearchTaskFilesParams defines parameters for SearchTaskFiles.
 type SearchTaskFilesParams struct {
 	// Q Name or path query.
@@ -4987,6 +5258,9 @@ type SearchTaskFilesParams struct {
 
 	// IncludeIgnored Include entries ignored by Git.
 	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+
+	// MembershipOnly When including ignored entries, omit Git ignore classification.
+	MembershipOnly *bool `form:"membership_only,omitempty" json:"membership_only,omitempty"`
 }
 
 // GetTaskFileTreeParams defines parameters for GetTaskFileTree.
@@ -4996,6 +5270,9 @@ type GetTaskFileTreeParams struct {
 
 	// IncludeIgnored Include entries ignored by Git.
 	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+
+	// MembershipOnly When including ignored entries, omit Git ignore classification.
+	MembershipOnly *bool `form:"membership_only,omitempty" json:"membership_only,omitempty"`
 }
 
 // GitReviewStatusParams defines parameters for GitReviewStatus.
@@ -5083,6 +5360,9 @@ type FetchGitRefsByPathJSONRequestBody = WebGitFetchByPath
 // InspectGitRefsByPathJSONRequestBody defines body for InspectGitRefsByPath for application/json ContentType.
 type InspectGitRefsByPathJSONRequestBody = WebProjectPath
 
+// ReplaceMonitorDemandJSONRequestBody defines body for ReplaceMonitorDemand for application/json ContentType.
+type ReplaceMonitorDemandJSONRequestBody = WebMonitorDemand
+
 // AddProjectJSONRequestBody defines body for AddProject for application/json ContentType.
 type AddProjectJSONRequestBody = WebAddProject
 
@@ -5094,6 +5374,9 @@ type InspectProjectPathJSONRequestBody = WebProjectPath
 
 // ArchiveProjectJSONRequestBody defines body for ArchiveProject for application/json ContentType.
 type ArchiveProjectJSONRequestBody = WebArchiveRequest
+
+// GetProjectFileDecorationsJSONRequestBody defines body for GetProjectFileDecorations for application/json ContentType.
+type GetProjectFileDecorationsJSONRequestBody = WebFileDecorationRequest
 
 // FetchProjectGitRefsJSONRequestBody defines body for FetchProjectGitRefs for application/json ContentType.
 type FetchProjectGitRefsJSONRequestBody = WebGitFetch
@@ -5172,6 +5455,9 @@ type ArchiveTaskJSONRequestBody = WebArchiveRequest
 
 // CompactTaskJSONRequestBody defines body for CompactTask for application/json ContentType.
 type CompactTaskJSONRequestBody = WebCompact
+
+// GetTaskFileDecorationsJSONRequestBody defines body for GetTaskFileDecorations for application/json ContentType.
+type GetTaskFileDecorationsJSONRequestBody = WebFileDecorationRequest
 
 // GitCheckoutJSONRequestBody defines body for GitCheckout for application/json ContentType.
 type GitCheckoutJSONRequestBody = WebGitCheckoutRequest
@@ -6058,6 +6344,9 @@ type ServerInterface interface {
 	// (GET /api/v1/web/memory/status)
 	GetMemoryStatus(w http.ResponseWriter, r *http.Request, params GetMemoryStatusParams)
 
+	// (PUT /api/v1/web/monitor/demand)
+	ReplaceMonitorDemand(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(w http.ResponseWriter, r *http.Request, operationId string)
 
@@ -6085,11 +6374,17 @@ type ServerInterface interface {
 	// (GET /api/v1/web/projects/{projectKey}/changes)
 	GetProjectChanges(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectChangesParams)
 
+	// (GET /api/v1/web/projects/{projectKey}/checkout-status)
+	GetCheckoutStatus(w http.ResponseWriter, r *http.Request, projectKey string, params GetCheckoutStatusParams)
+
 	// (GET /api/v1/web/projects/{projectKey}/diff)
 	GetProjectDiff(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectDiffParams)
 
 	// (GET /api/v1/web/projects/{projectKey}/diff/contents)
 	GetProjectDiffContents(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectDiffContentsParams)
+
+	// (POST /api/v1/web/projects/{projectKey}/file-decorations)
+	GetProjectFileDecorations(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectFileDecorationsParams)
 
 	// (GET /api/v1/web/projects/{projectKey}/files/search)
 	SearchProjectFiles(w http.ResponseWriter, r *http.Request, projectKey string, params SearchProjectFilesParams)
@@ -6223,6 +6518,9 @@ type ServerInterface interface {
 	// (GET /api/v1/web/tasks/{id}/changes)
 	GetChanges(w http.ResponseWriter, r *http.Request, id string, params GetChangesParams)
 
+	// (GET /api/v1/web/tasks/{id}/checkout-observation)
+	GetCheckoutObservation(w http.ResponseWriter, r *http.Request, id string, params GetCheckoutObservationParams)
+
 	// (POST /api/v1/web/tasks/{id}/compact)
 	CompactTask(w http.ResponseWriter, r *http.Request, id string)
 
@@ -6231,6 +6529,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/tasks/{id}/diff/contents)
 	GetDiffContents(w http.ResponseWriter, r *http.Request, id string, params GetDiffContentsParams)
+
+	// (POST /api/v1/web/tasks/{id}/file-decorations)
+	GetTaskFileDecorations(w http.ResponseWriter, r *http.Request, id string, params GetTaskFileDecorationsParams)
 
 	// (GET /api/v1/web/tasks/{id}/files/search)
 	SearchTaskFiles(w http.ResponseWriter, r *http.Request, id string, params SearchTaskFilesParams)
@@ -7231,6 +7532,20 @@ func (siw *ServerInterfaceWrapper) GetMemoryStatus(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ReplaceMonitorDemand operation middleware
+func (siw *ServerInterfaceWrapper) ReplaceMonitorDemand(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplaceMonitorDemand(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetOperation operation middleware
 func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.Request) {
 
@@ -7490,8 +7805,76 @@ func (siw *ServerInterfaceWrapper) GetProjectChanges(w http.ResponseWriter, r *h
 		return
 	}
 
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProjectChanges(w, r, projectKey, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCheckoutStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetCheckoutStatus(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCheckoutStatusParams
+
+	// ------------- Optional query parameter "worktree_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_id", r.URL.Query(), &params.WorktreeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCheckoutStatus(w, r, projectKey, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7593,6 +7976,19 @@ func (siw *ServerInterfaceWrapper) GetProjectDiff(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "commit"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
 		}
 		return
 	}
@@ -7753,6 +8149,61 @@ func (siw *ServerInterfaceWrapper) GetProjectDiffContents(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// GetProjectFileDecorations operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectFileDecorations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetProjectFileDecorationsParams
+
+	// ------------- Optional query parameter "worktree_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_id", r.URL.Query(), &params.WorktreeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectFileDecorations(w, r, projectKey, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SearchProjectFiles operation middleware
 func (siw *ServerInterfaceWrapper) SearchProjectFiles(w http.ResponseWriter, r *http.Request) {
 
@@ -7806,6 +8257,19 @@ func (siw *ServerInterfaceWrapper) SearchProjectFiles(w http.ResponseWriter, r *
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_ignored"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_ignored", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "membership_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "membership_only", r.URL.Query(), &params.MembershipOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "membership_only"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "membership_only", Err: err})
 		}
 		return
 	}
@@ -7874,6 +8338,19 @@ func (siw *ServerInterfaceWrapper) GetProjectFileTree(w http.ResponseWriter, r *
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_ignored"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_ignored", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "membership_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "membership_only", r.URL.Query(), &params.MembershipOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "membership_only"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "membership_only", Err: err})
 		}
 		return
 	}
@@ -9411,8 +9888,89 @@ func (siw *ServerInterfaceWrapper) GetChanges(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// ------------- Optional query parameter "selected_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "selected_only", r.URL.Query(), &params.SelectedOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "selected_only"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "selected_only", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetChanges(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCheckoutObservation operation middleware
+func (siw *ServerInterfaceWrapper) GetCheckoutObservation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCheckoutObservationParams
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCheckoutObservation(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9540,6 +10098,19 @@ func (siw *ServerInterfaceWrapper) GetDiff(w http.ResponseWriter, r *http.Reques
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "commit"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
 		}
 		return
 	}
@@ -9700,6 +10271,48 @@ func (siw *ServerInterfaceWrapper) GetDiffContents(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetTaskFileDecorations operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskFileDecorations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTaskFileDecorationsParams
+
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskFileDecorations(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SearchTaskFiles operation middleware
 func (siw *ServerInterfaceWrapper) SearchTaskFiles(w http.ResponseWriter, r *http.Request) {
 
@@ -9740,6 +10353,19 @@ func (siw *ServerInterfaceWrapper) SearchTaskFiles(w http.ResponseWriter, r *htt
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_ignored"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_ignored", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "membership_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "membership_only", r.URL.Query(), &params.MembershipOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "membership_only"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "membership_only", Err: err})
 		}
 		return
 	}
@@ -9795,6 +10421,19 @@ func (siw *ServerInterfaceWrapper) GetTaskFileTree(w http.ResponseWriter, r *htt
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_ignored"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_ignored", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "membership_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "membership_only", r.URL.Query(), &params.MembershipOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "membership_only"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "membership_only", Err: err})
 		}
 		return
 	}
@@ -11127,6 +11766,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/references", wrapper.GetBlockReferences)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/search", wrapper.SearchMemoryHistory)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/status", wrapper.GetMemoryStatus)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/monitor/demand", wrapper.ReplaceMonitorDemand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/operations/{operationId}", wrapper.GetOperation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects", wrapper.GetProjects)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects", wrapper.AddProject)
@@ -11136,8 +11776,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}", wrapper.GetProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/archive", wrapper.ArchiveProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/changes", wrapper.GetProjectChanges)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/checkout-status", wrapper.GetCheckoutStatus)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/diff", wrapper.GetProjectDiff)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/diff/contents", wrapper.GetProjectDiffContents)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/file-decorations", wrapper.GetProjectFileDecorations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/files/search", wrapper.SearchProjectFiles)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/files/tree", wrapper.GetProjectFileTree)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git-fetch", wrapper.FetchProjectGitRefs)
@@ -11182,9 +11824,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.RenameTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/archive", wrapper.ArchiveTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/changes", wrapper.GetChanges)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/checkout-observation", wrapper.GetCheckoutObservation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/compact", wrapper.CompactTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff", wrapper.GetDiff)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff/contents", wrapper.GetDiffContents)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/file-decorations", wrapper.GetTaskFileDecorations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/files/search", wrapper.SearchTaskFiles)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/files/tree", wrapper.GetTaskFileTree)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/checkout", wrapper.GitCheckout)
@@ -12444,6 +13088,84 @@ func (response GetMemoryStatus500JSONResponse) VisitGetMemoryStatusResponse(w ht
 	return err
 }
 
+type ReplaceMonitorDemandRequestObject struct {
+	Body *ReplaceMonitorDemandJSONRequestBody
+}
+
+type ReplaceMonitorDemandResponseObject interface {
+	VisitReplaceMonitorDemandResponse(w http.ResponseWriter) error
+}
+
+type ReplaceMonitorDemand202JSONResponse WebMonitorAccepted
+
+func (response ReplaceMonitorDemand202JSONResponse) VisitReplaceMonitorDemandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceMonitorDemand400JSONResponse ErrorDetail
+
+func (response ReplaceMonitorDemand400JSONResponse) VisitReplaceMonitorDemandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceMonitorDemand404JSONResponse ErrorDetail
+
+func (response ReplaceMonitorDemand404JSONResponse) VisitReplaceMonitorDemandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceMonitorDemand409JSONResponse ErrorDetail
+
+func (response ReplaceMonitorDemand409JSONResponse) VisitReplaceMonitorDemandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceMonitorDemand413JSONResponse ErrorDetail
+
+func (response ReplaceMonitorDemand413JSONResponse) VisitReplaceMonitorDemandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOperationRequestObject struct {
 	OperationId string `json:"operationId"`
 }
@@ -13092,6 +13814,85 @@ func (response GetProjectChanges503JSONResponse) VisitGetProjectChangesResponse(
 	return err
 }
 
+type GetCheckoutStatusRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Params     GetCheckoutStatusParams
+}
+
+type GetCheckoutStatusResponseObject interface {
+	VisitGetCheckoutStatusResponse(w http.ResponseWriter) error
+}
+
+type GetCheckoutStatus200JSONResponse WebWorktree
+
+func (response GetCheckoutStatus200JSONResponse) VisitGetCheckoutStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutStatus400JSONResponse WebWorkspaceError
+
+func (response GetCheckoutStatus400JSONResponse) VisitGetCheckoutStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutStatus404JSONResponse WebWorkspaceError
+
+func (response GetCheckoutStatus404JSONResponse) VisitGetCheckoutStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutStatus409JSONResponse WebWorkspaceError
+
+func (response GetCheckoutStatus409JSONResponse) VisitGetCheckoutStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutStatus500JSONResponse WebWorkspaceError
+
+func (response GetCheckoutStatus500JSONResponse) VisitGetCheckoutStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetProjectDiffRequestObject struct {
 	ProjectKey string `json:"projectKey"`
 	Params     GetProjectDiffParams
@@ -13344,6 +14145,114 @@ func (response GetProjectDiffContents503JSONResponse) VisitGetProjectDiffContent
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectFileDecorationsRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Params     GetProjectFileDecorationsParams
+	Body       *GetProjectFileDecorationsJSONRequestBody
+}
+
+type GetProjectFileDecorationsResponseObject interface {
+	VisitGetProjectFileDecorationsResponse(w http.ResponseWriter) error
+}
+
+type GetProjectFileDecorations200JSONResponse WebFileDecorations
+
+func (response GetProjectFileDecorations200JSONResponse) VisitGetProjectFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectFileDecorations400JSONResponse ErrorDetail
+
+func (response GetProjectFileDecorations400JSONResponse) VisitGetProjectFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectFileDecorations403JSONResponse WebFileBrowserError
+
+func (response GetProjectFileDecorations403JSONResponse) VisitGetProjectFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectFileDecorations404JSONResponse WebFileBrowserError
+
+func (response GetProjectFileDecorations404JSONResponse) VisitGetProjectFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectFileDecorations409JSONResponse WebFileBrowserError
+
+func (response GetProjectFileDecorations409JSONResponse) VisitGetProjectFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectFileDecorations422JSONResponse WebFileBrowserError
+
+func (response GetProjectFileDecorations422JSONResponse) VisitGetProjectFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectFileDecorations500JSONResponse WebFileBrowserError
+
+func (response GetProjectFileDecorations500JSONResponse) VisitGetProjectFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17292,6 +18201,113 @@ func (response GetChanges503JSONResponse) VisitGetChangesResponse(w http.Respons
 	return err
 }
 
+type GetCheckoutObservationRequestObject struct {
+	Id     string `json:"id"`
+	Params GetCheckoutObservationParams
+}
+
+type GetCheckoutObservationResponseObject interface {
+	VisitGetCheckoutObservationResponse(w http.ResponseWriter) error
+}
+
+type GetCheckoutObservation200JSONResponse WebTaskWorktree
+
+func (response GetCheckoutObservation200JSONResponse) VisitGetCheckoutObservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutObservation403JSONResponse WebReviewError
+
+func (response GetCheckoutObservation403JSONResponse) VisitGetCheckoutObservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutObservation404JSONResponse WebReviewError
+
+func (response GetCheckoutObservation404JSONResponse) VisitGetCheckoutObservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutObservation409JSONResponse WebReviewError
+
+func (response GetCheckoutObservation409JSONResponse) VisitGetCheckoutObservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutObservation422JSONResponse WebReviewError
+
+func (response GetCheckoutObservation422JSONResponse) VisitGetCheckoutObservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutObservation500JSONResponse WebReviewError
+
+func (response GetCheckoutObservation500JSONResponse) VisitGetCheckoutObservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutObservation503JSONResponse WebReviewError
+
+func (response GetCheckoutObservation503JSONResponse) VisitGetCheckoutObservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CompactTaskRequestObject struct {
 	Id   string `json:"id"`
 	Body *CompactTaskJSONRequestBody
@@ -17609,6 +18625,114 @@ func (response GetDiffContents503JSONResponse) VisitGetDiffContentsResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileDecorationsRequestObject struct {
+	Id     string `json:"id"`
+	Params GetTaskFileDecorationsParams
+	Body   *GetTaskFileDecorationsJSONRequestBody
+}
+
+type GetTaskFileDecorationsResponseObject interface {
+	VisitGetTaskFileDecorationsResponse(w http.ResponseWriter) error
+}
+
+type GetTaskFileDecorations200JSONResponse WebFileDecorations
+
+func (response GetTaskFileDecorations200JSONResponse) VisitGetTaskFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileDecorations400JSONResponse ErrorDetail
+
+func (response GetTaskFileDecorations400JSONResponse) VisitGetTaskFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileDecorations403JSONResponse WebFileBrowserError
+
+func (response GetTaskFileDecorations403JSONResponse) VisitGetTaskFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileDecorations404JSONResponse WebFileBrowserError
+
+func (response GetTaskFileDecorations404JSONResponse) VisitGetTaskFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileDecorations409JSONResponse WebFileBrowserError
+
+func (response GetTaskFileDecorations409JSONResponse) VisitGetTaskFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileDecorations422JSONResponse WebFileBrowserError
+
+func (response GetTaskFileDecorations422JSONResponse) VisitGetTaskFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileDecorations500JSONResponse WebFileBrowserError
+
+func (response GetTaskFileDecorations500JSONResponse) VisitGetTaskFileDecorationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -21510,6 +22634,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/memory/status)
 	GetMemoryStatus(ctx context.Context, request GetMemoryStatusRequestObject) (GetMemoryStatusResponseObject, error)
 
+	// (PUT /api/v1/web/monitor/demand)
+	ReplaceMonitorDemand(ctx context.Context, request ReplaceMonitorDemandRequestObject) (ReplaceMonitorDemandResponseObject, error)
+
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(ctx context.Context, request GetOperationRequestObject) (GetOperationResponseObject, error)
 
@@ -21537,11 +22664,17 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/projects/{projectKey}/changes)
 	GetProjectChanges(ctx context.Context, request GetProjectChangesRequestObject) (GetProjectChangesResponseObject, error)
 
+	// (GET /api/v1/web/projects/{projectKey}/checkout-status)
+	GetCheckoutStatus(ctx context.Context, request GetCheckoutStatusRequestObject) (GetCheckoutStatusResponseObject, error)
+
 	// (GET /api/v1/web/projects/{projectKey}/diff)
 	GetProjectDiff(ctx context.Context, request GetProjectDiffRequestObject) (GetProjectDiffResponseObject, error)
 
 	// (GET /api/v1/web/projects/{projectKey}/diff/contents)
 	GetProjectDiffContents(ctx context.Context, request GetProjectDiffContentsRequestObject) (GetProjectDiffContentsResponseObject, error)
+
+	// (POST /api/v1/web/projects/{projectKey}/file-decorations)
+	GetProjectFileDecorations(ctx context.Context, request GetProjectFileDecorationsRequestObject) (GetProjectFileDecorationsResponseObject, error)
 
 	// (GET /api/v1/web/projects/{projectKey}/files/search)
 	SearchProjectFiles(ctx context.Context, request SearchProjectFilesRequestObject) (SearchProjectFilesResponseObject, error)
@@ -21675,6 +22808,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/tasks/{id}/changes)
 	GetChanges(ctx context.Context, request GetChangesRequestObject) (GetChangesResponseObject, error)
 
+	// (GET /api/v1/web/tasks/{id}/checkout-observation)
+	GetCheckoutObservation(ctx context.Context, request GetCheckoutObservationRequestObject) (GetCheckoutObservationResponseObject, error)
+
 	// (POST /api/v1/web/tasks/{id}/compact)
 	CompactTask(ctx context.Context, request CompactTaskRequestObject) (CompactTaskResponseObject, error)
 
@@ -21683,6 +22819,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/web/tasks/{id}/diff/contents)
 	GetDiffContents(ctx context.Context, request GetDiffContentsRequestObject) (GetDiffContentsResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/file-decorations)
+	GetTaskFileDecorations(ctx context.Context, request GetTaskFileDecorationsRequestObject) (GetTaskFileDecorationsResponseObject, error)
 
 	// (GET /api/v1/web/tasks/{id}/files/search)
 	SearchTaskFiles(ctx context.Context, request SearchTaskFilesRequestObject) (SearchTaskFilesResponseObject, error)
@@ -22330,6 +23469,37 @@ func (sh *strictHandler) GetMemoryStatus(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// ReplaceMonitorDemand operation middleware
+func (sh *strictHandler) ReplaceMonitorDemand(w http.ResponseWriter, r *http.Request) {
+	var request ReplaceMonitorDemandRequestObject
+
+	var body ReplaceMonitorDemandJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReplaceMonitorDemand(ctx, request.(ReplaceMonitorDemandRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReplaceMonitorDemand")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReplaceMonitorDemandResponseObject); ok {
+		if err := validResponse.VisitReplaceMonitorDemandResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetOperation operation middleware
 func (sh *strictHandler) GetOperation(w http.ResponseWriter, r *http.Request, operationId string) {
 	var request GetOperationRequestObject
@@ -22586,6 +23756,33 @@ func (sh *strictHandler) GetProjectChanges(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// GetCheckoutStatus operation middleware
+func (sh *strictHandler) GetCheckoutStatus(w http.ResponseWriter, r *http.Request, projectKey string, params GetCheckoutStatusParams) {
+	var request GetCheckoutStatusRequestObject
+
+	request.ProjectKey = projectKey
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCheckoutStatus(ctx, request.(GetCheckoutStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCheckoutStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCheckoutStatusResponseObject); ok {
+		if err := validResponse.VisitGetCheckoutStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetProjectDiff operation middleware
 func (sh *strictHandler) GetProjectDiff(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectDiffParams) {
 	var request GetProjectDiffRequestObject
@@ -22633,6 +23830,40 @@ func (sh *strictHandler) GetProjectDiffContents(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProjectDiffContentsResponseObject); ok {
 		if err := validResponse.VisitGetProjectDiffContentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProjectFileDecorations operation middleware
+func (sh *strictHandler) GetProjectFileDecorations(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectFileDecorationsParams) {
+	var request GetProjectFileDecorationsRequestObject
+
+	request.ProjectKey = projectKey
+	request.Params = params
+
+	var body GetProjectFileDecorationsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProjectFileDecorations(ctx, request.(GetProjectFileDecorationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjectFileDecorations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectFileDecorationsResponseObject); ok {
+		if err := validResponse.VisitGetProjectFileDecorationsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -23967,6 +25198,33 @@ func (sh *strictHandler) GetChanges(w http.ResponseWriter, r *http.Request, id s
 	}
 }
 
+// GetCheckoutObservation operation middleware
+func (sh *strictHandler) GetCheckoutObservation(w http.ResponseWriter, r *http.Request, id string, params GetCheckoutObservationParams) {
+	var request GetCheckoutObservationRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCheckoutObservation(ctx, request.(GetCheckoutObservationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCheckoutObservation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCheckoutObservationResponseObject); ok {
+		if err := validResponse.VisitGetCheckoutObservationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CompactTask operation middleware
 func (sh *strictHandler) CompactTask(w http.ResponseWriter, r *http.Request, id string) {
 	var request CompactTaskRequestObject
@@ -24047,6 +25305,40 @@ func (sh *strictHandler) GetDiffContents(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetDiffContentsResponseObject); ok {
 		if err := validResponse.VisitGetDiffContentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskFileDecorations operation middleware
+func (sh *strictHandler) GetTaskFileDecorations(w http.ResponseWriter, r *http.Request, id string, params GetTaskFileDecorationsParams) {
+	var request GetTaskFileDecorationsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body GetTaskFileDecorationsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskFileDecorations(ctx, request.(GetTaskFileDecorationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskFileDecorations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskFileDecorationsResponseObject); ok {
+		if err := validResponse.VisitGetTaskFileDecorationsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

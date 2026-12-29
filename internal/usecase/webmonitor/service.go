@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
@@ -33,6 +34,7 @@ type Service struct {
 	hostUser         mo.Option[string] // Daemon OS username resolved at startup.
 	repo             SessionQueryRepository
 	source           SessionSource
+	monitorFeed      MonitorFeedFactory
 	checkouts        CheckoutInspector
 	branches         BranchObservationStore
 	launches         map[driver.Kind]LaunchReader
@@ -51,10 +53,12 @@ func New(
 	hostUser mo.Option[string],
 	checkouts CheckoutInspector,
 	branches BranchObservationStore,
+	monitorFeed ...MonitorFeedFactory,
 ) *Service {
 	return &Service{
 		repo:             repo,
 		source:           source,
+		monitorFeed:      lo.FirstOrEmpty(monitorFeed),
 		checkouts:        checkouts,
 		branches:         branches,
 		launches:         launches,

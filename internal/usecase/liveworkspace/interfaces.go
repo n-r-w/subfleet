@@ -1,0 +1,124 @@
+package liveworkspace
+
+import (
+	"context"
+	"time"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+)
+
+//go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=liveworkspace -build_constraint=!integration
+
+// BrowserOwnerResolver admits watch targets under existing Files ownership and access rules.
+type BrowserOwnerResolver interface {
+	// ResolveBrowserWatch verifies an interest and returns its physical watch scope.
+	ResolveBrowserWatch(context.Context, web.MonitorInterest) (WatchBinding, error)
+}
+
+// FileGrantResolver admits monitoring under an existing, unrenewed grant.
+type FileGrantResolver interface {
+	// ResolveGrantWatch looks up an existing grant without extending expiry.
+	ResolveGrantWatch(context.Context, string) (WatchBinding, error)
+}
+
+// ReviewOwnerResolver authorizes the selected review workspace.
+type ReviewOwnerResolver interface {
+	// ResolveReviewWatch returns the verified Git worktree root.
+	ResolveReviewWatch(context.Context, web.MonitorInterest) (string, error)
+}
+
+// CheckoutRowResolver authorizes a registered checkout independently of sibling rows.
+type CheckoutRowResolver interface {
+	// ResolveCheckoutWatch returns the registered and verified Git worktree root.
+	ResolveCheckoutWatch(context.Context, web.MonitorInterest) (string, error)
+}
+
+// GitMetadataResolver supplies watchable Git sources and pure subtree pruning policy.
+type GitMetadataResolver interface {
+	// ResolveGitWatch finds worktree data and permitted private or shared Git controls.
+	ResolveGitWatch(context.Context, string) ([]WatchBinding, error)
+}
+
+// GitHintSource batches completed Git writes independently of registry invalidations.
+type GitHintSource interface {
+	// GitHintWake wakes the daemon's workspace monitor.
+	GitHintWake() <-chan struct{}
+	// TakeGitHints drains distinct roots, or reports that all active Git interests must reconcile.
+	TakeGitHints() (roots []string, overflow bool)
+}
+
+// RemovalSource carries committed owner removals, never native disappearance.
+type RemovalSource interface {
+	// RemovalWake wakes the daemon's workspace monitor.
+	RemovalWake() <-chan struct{}
+	// TakeRemovals drains committed identities or reports a loss requiring reconnect.
+	TakeRemovals() (items []web.MonitorRemoved, overflow bool)
+}
+
+// GrantInvalidationSource notifies the monitor when cached grant authorization ends.
+type GrantInvalidationSource interface {
+	// GrantWake notifies the monitor of token invalidation.
+	GrantWake() <-chan struct{}
+	// TakeInvalidatedGrants drains invalidated tokens or reports overflow.
+	TakeInvalidatedGrants() (tokens []string, overflow bool)
+}
+
+// WatchBinding is a validated physical path with a specific observation extent.
+type WatchBinding struct {
+	// Path is a canonical physical path admitted by the owning use case.
+	Path string
+	// Mode limits how much of the path is observed.
+	Mode WatchMode
+	// SkipDir is a pure, nonblocking pruning predicate for recursive data.
+	SkipDir func(string) bool
+	// Hint optionally classifies observed paths without filesystem or Git calls.
+	Hint func(string) BindingHint
+	// Expires is the current grant deadline when the binding is grant-backed.
+	Expires time.Time
+	// GrantOwner supplies a linked checkout identity when a token alone was the demand selector.
+	GrantOwner mo.Option[GrantOwner]
+}
+
+// GrantOwner identifies the registered linked checkout that bound a browser grant.
+type GrantOwner struct {
+	// ProjectKey identifies the containing registered project.
+	ProjectKey string
+	// WorktreeID identifies the checkout selected at issuance.
+	WorktreeID string
+}
+
+// BindingHint classifies a native path relative to the owning projection.
+type BindingHint uint8
+
+// Hint classifications run against an immutable registration policy.
+const (
+	IgnoreHint BindingHint = iota
+	DirtyHint
+	RecheckHint
+)
+
+// Timer cancels a scheduled callback without waiting for it to complete.
+type Timer interface {
+	// Stop prevents the callback when it has not started yet.
+	Stop() bool
+}
+
+// Clock makes grace, coalescing, and retries independent of wall-clock tests.
+type Clock struct {
+	// Now reads the current time.
+	Now func() time.Time
+	// AfterFunc starts a single-use timer.
+	AfterFunc func(time.Duration, func()) Timer
+}
+
+// WallClock supplies runtime time and timer operations.
+func WallClock() Clock {
+	return Clock{
+		Now: time.Now,
+		AfterFunc: func(after time.Duration, f func()) Timer {
+			return time.AfterFunc(after, f)
+		},
+	}
+}

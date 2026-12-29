@@ -48,9 +48,11 @@ func TestReviewCheckoutContext(t *testing.T) {
 		WorktreeID: mo.None[string](),
 	}
 	gomock.InOrder(
-		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(result, nil),
-		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(result, review.ErrProtected),
-		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(Changes{}, nil),
+		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip"), false).Return(result, nil),
+		r.EXPECT().
+			Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip"), false).
+			Return(result, review.ErrProtected),
+		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip"), false).Return(Changes{}, nil),
 	)
 	const url = "/api/v1/web/tasks/task/changes?session_id=child&base=main&commit=tip"
 	// Act and assert the live checkout facts and return location are separate.

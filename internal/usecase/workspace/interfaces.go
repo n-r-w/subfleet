@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
@@ -117,6 +119,8 @@ type ExecutionReleaser interface {
 type LiveNotifier interface {
 	NotifyWorkspaceChanged()
 	NotifyTasksChanged([]string)
+	// NotifyOwnerRemoved publishes the committed removal of a checkout identity.
+	NotifyOwnerRemoved(web.MonitorRemoved)
 }
 
 // NavigationOrigin describes a persisted navigation root's project evidence.

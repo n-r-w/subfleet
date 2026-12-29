@@ -15,6 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
+	web "github.com/n-r-w/subfleet/internal/controller/web"
 	branch "github.com/n-r-w/subfleet/internal/domain/branch"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -267,6 +268,18 @@ func (m *MockLive) ForgetTasks(arg0, arg1 []string) {
 func (mr *MockLiveMockRecorder) ForgetTasks(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForgetTasks", reflect.TypeOf((*MockLive)(nil).ForgetTasks), arg0, arg1)
+}
+
+// NotifyOwnerRemoved mocks base method.
+func (m *MockLive) NotifyOwnerRemoved(arg0 web.MonitorRemoved) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "NotifyOwnerRemoved", arg0)
+}
+
+// NotifyOwnerRemoved indicates an expected call of NotifyOwnerRemoved.
+func (mr *MockLiveMockRecorder) NotifyOwnerRemoved(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NotifyOwnerRemoved", reflect.TypeOf((*MockLive)(nil).NotifyOwnerRemoved), arg0)
 }
 
 // NotifyTasksChanged mocks base method.

@@ -31,7 +31,7 @@ func TestPathMutations(t *testing.T) {
 			authorized := f.auth.EXPECT().
 				AuthorizeCheckout(ctx, taskAuthorization(taskID, session, root)).
 				Return(checkoutBinding(), nil)
-			changed := f.live.EXPECT().NotifyWorkspaceChanged()
+			changed := f.live.EXPECT().NotifyGitChanged(canonicalRoot)
 
 			// Act on each distinct path mutation.
 			var err error
@@ -103,7 +103,7 @@ func TestDeleteUntrackedPartialFailure(t *testing.T) {
 	failure := errors.New("second file could not be removed")
 	deleted := f.git.EXPECT().DeleteUntracked(ctx, canonicalRoot, paths).After(authorized).
 		Return(paths[:1], failure)
-	f.live.EXPECT().NotifyWorkspaceChanged().After(deleted)
+	f.live.EXPECT().NotifyGitChanged(canonicalRoot).After(deleted)
 
 	// Act by deleting the confirmed leaves.
 	got, err := f.s.DeleteUntracked(ctx, web.GitDeleteUntrackedCommand{
@@ -254,7 +254,7 @@ func TestCommitAndPushOutcomes(t *testing.T) {
 				commit.Return("", "", failure)
 			} else {
 				commit.Return("commit-oid", "short", nil)
-				changed := f.live.EXPECT().NotifyWorkspaceChanged().After(commit)
+				changed := f.live.EXPECT().NotifyGitChanged(canonicalRoot).After(commit)
 				if cmd.Push {
 					params := PushParams{
 						Root:                canonicalRoot,
@@ -282,7 +282,7 @@ func TestCommitAndPushOutcomes(t *testing.T) {
 							SetUpstream:       true,
 							ErrorKind:         mo.None[gitops.PushErrorKind](),
 						}, nil)
-						f.live.EXPECT().NotifyWorkspaceChanged().After(pushed)
+						f.live.EXPECT().NotifyGitChanged(canonicalRoot).After(pushed)
 					}
 				}
 			}
@@ -370,7 +370,7 @@ func TestPush(t *testing.T) {
 					After(auth).Return(checkoutState(), nil)
 				pushed := f.git.EXPECT().Push(t.Context(), params).After(observed).Return(want, wantErr)
 				if wantErr == nil {
-					f.live.EXPECT().NotifyWorkspaceChanged().After(pushed)
+					f.live.EXPECT().NotifyGitChanged(canonicalRoot).After(pushed)
 				}
 			}
 
@@ -468,7 +468,7 @@ func TestRemoteAndBranchMutations(t *testing.T) {
 						Fetch(ctx, canonicalRoot, selected).
 						After(auth).
 						Return(gitops.FetchResult{Remote: remote}, nil)
-					f.live.EXPECT().NotifyWorkspaceChanged().After(call)
+					f.live.EXPECT().NotifyGitChanged(canonicalRoot).After(call)
 				}
 				var got gitops.FetchResult
 				got, err = f.s.Fetch(
@@ -492,7 +492,7 @@ func TestRemoteAndBranchMutations(t *testing.T) {
 				}
 				call := f.git.EXPECT().PullFFOnly(ctx, canonicalRoot).After(auth).Return(want, wantErr)
 				if wantErr == nil {
-					f.live.EXPECT().NotifyWorkspaceChanged().After(call)
+					f.live.EXPECT().NotifyGitChanged(canonicalRoot).After(call)
 				}
 				var got gitops.PullResult
 				got, err = f.s.Pull(ctx, web.GitPullCommand{
@@ -514,7 +514,7 @@ func TestRemoteAndBranchMutations(t *testing.T) {
 						CheckoutBranch(ctx, canonicalRoot, branch, create).
 						After(auth).
 						Return(want, nil)
-					f.live.EXPECT().NotifyWorkspaceChanged().After(call)
+					f.live.EXPECT().NotifyGitChanged(canonicalRoot).After(call)
 				}
 				var got gitops.CheckoutResult
 				got, err = f.s.Checkout(ctx, web.GitCheckoutCommand{

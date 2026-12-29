@@ -970,6 +970,17 @@ op getProjectWorktrees(@path projectKey: string, @query include_status?: boolean
   | WebWorkspaceConflict
   | WebWorkspaceInternal;
 
+@get
+@route("/api/v1/web/projects/{projectKey}/checkout-status")
+@operationId("GetCheckoutStatus")
+@tag("web")
+@doc("Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.")
+op getCheckoutStatus(
+  @path projectKey: string,
+  @query worktree_id?: string,
+  @query automatic?: boolean = false,
+): WebWorktree | WebWorkspaceBadRequest | WebWorkspaceNotFound | WebWorkspaceConflict | WebWorkspaceInternal;
+
 @post
 @route("/api/v1/web/worktrees")
 @operationId("CreateWorktree")
@@ -2545,6 +2556,10 @@ op getChanges(
   @query session_id?: string,
   @query base?: string,
   @query commit?: string,
+  /** Return only the selected workspace instead of probing other task checkouts. */
+  @query selected_only?: boolean = false,
+  /** Apply the background Git read budget. */
+  @query automatic?: boolean = false,
 ): WebChanges | WebReviewFailure;
 
 @get
@@ -2556,6 +2571,8 @@ op getProjectChanges(
   @query worktree_id?: string,
   @query base?: string,
   @query commit?: string,
+  /** Apply the background Git read budget. */
+  @query automatic?: boolean = false,
 ): WebChanges | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
 
 @get
@@ -2571,6 +2588,8 @@ op getDiff(
   @query layer?: WebGitDiffLayer,
   @query base?: string,
   @query commit?: string,
+  /** Apply the background Git read budget. */
+  @query automatic?: boolean = false,
 ): WebDiffResponse | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
 
 @get
@@ -2602,6 +2621,8 @@ op getProjectDiff(
   @query layer?: WebGitDiffLayer,
   @query base?: string,
   @query commit?: string,
+  /** Apply the background Git read budget. */
+  @query automatic?: boolean = false,
 ): WebDiffResponse | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
 
 @get
@@ -3492,12 +3513,91 @@ op getWebStream(
   @query session?: string,
   @query @minValue(0) after_seq?: int64,
   @header("Last-Event-ID") lastEventId?: string,
+  /** Enable cursor-free live workspace monitoring. */
+  @query monitor?: boolean = false,
+  /** Subscribe only to workspace monitoring, without task, session, or replay parameters. */
+  @query monitor_only?: boolean = false,
 ): {
   @header contentType: "text/event-stream";
   @body framed: bytes;
 } | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 406; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+/** A page's reason for observing an authorized workspace target. */
+enum WebMonitorInterestKind { listing, search, file, git, row }
+
+/** An owner-specific interest; grant tokens are supplied only in this request body. */
+model WebMonitorInterest {
+  @minLength(1) @maxLength(256) key: string;
+  kind: WebMonitorInterestKind;
+  project_key?: string;
+  worktree_id?: string;
+  task_id?: string;
+  session_id?: string;
+  scope?: WebOpenFileScope;
+  path?: string;
+  token?: string;
+}
+
+/** A complete replacement of one open stream's requested workspace coverage. */
+model WebMonitorDemand {
+  @minLength(1) connection_id: string;
+  @minValue(1) @maxValue(9007199254740991) revision: int64;
+  visible: boolean;
+  @maxItems(512) interests: WebMonitorInterest[];
+}
+
+/** The latest accepted revision, not an acknowledgment of coverage. */
+model WebMonitorAccepted { revision: int64; }
+
+/** Cursor-free monitor_ready payload. */
+model WebStreamMonitorReady { connection_id: string; }
+
+/** Current coverage for a monitor interest. */
+enum WebMonitorState { starting, ready, partial, unavailable }
+
+/** Coverage and reconciliation hint for one accepted key. */
+model WebMonitorItem {
+  key: string;
+  state: WebMonitorState;
+  dirty: boolean;
+  reason?: string;
+  message?: string;
+}
+
+/** Cursor-free monitor_update payload. */
+model WebStreamMonitorUpdate {
+  revision: int64;
+  items: WebMonitorItem[];
+}
+
+/** Identity of a committed owner removal. */
+enum WebMonitorRemovedKind { project, checkout, task, member }
+
+/** A committed removal, not a report of a missing path. */
+model WebMonitorRemovedItem {
+  kind: WebMonitorRemovedKind;
+  project_key?: string;
+  worktree_id?: string;
+  task_id?: string;
+  session_id?: string;
+}
+
+/** Cursor-free monitor_removed payload. */
+model WebStreamMonitorRemoved { items: WebMonitorRemovedItem[]; }
+
+@put
+@route("/api/v1/web/monitor/demand")
+@operationId("ReplaceMonitorDemand")
+@tag("web")
+@doc("Replace monitoring interests for an open stream. The JSON body may not exceed 256 KiB.")
+op replaceMonitorDemand(@body demand: WebMonitorDemand):
+  { @statusCode status: 202; @body accepted: WebMonitorAccepted; }
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 413; @body detail: ErrorDetail; };
 
 /** Kind of file browser or composer entry. */
 @extension("x-enum-varnames", #["WebFileEntryFile", "WebFileEntryDir"])
@@ -3643,6 +3743,8 @@ op getTaskFileTree(
   @query path?: string,
   /** Include entries ignored by Git. */
   @query include_ignored?: boolean = false,
+  /** When including ignored entries, omit Git ignore classification. */
+  @query membership_only?: boolean = false,
 ): WebProjectTreeResponse | WebProjectFileListingFailure;
 
 @get
@@ -3657,6 +3759,8 @@ op getProjectFileTree(
   @query path?: string,
   /** Include entries ignored by Git. */
   @query include_ignored?: boolean = false,
+  /** When including ignored entries, omit Git ignore classification. */
+  @query membership_only?: boolean = false,
 ): WebProjectTreeResponse | WebProjectFileListingFailure;
 
 @get
@@ -3670,6 +3774,8 @@ op searchTaskFiles(
   @query q?: string,
   /** Include entries ignored by Git. */
   @query include_ignored?: boolean = false,
+  /** When including ignored entries, omit Git ignore classification. */
+  @query membership_only?: boolean = false,
 ): WebProjectSearchResponse | WebProjectFileListingFailure;
 
 @get
@@ -3684,7 +3790,64 @@ op searchProjectFiles(
   @query q?: string,
   /** Include entries ignored by Git. */
   @query include_ignored?: boolean = false,
+  /** When including ignored entries, omit Git ignore classification. */
+  @query membership_only?: boolean = false,
 ): WebProjectSearchResponse | WebProjectFileListingFailure;
+
+/** File marker displayed for the strongest status at a visible file. */
+enum WebFileDecorationStatus { untracked: "U", added: "A", modified: "M", renamed: "R", conflict: "!" }
+
+/** Strongest changed descendant in a visible folder. */
+enum WebFolderDecorationStatus { conflict, modified, added }
+
+/** Git markers for one admitted visible path. */
+model WebFileDecoration {
+  status?: WebFileDecorationStatus;
+  folder_status?: WebFolderDecorationStatus;
+  ignored?: boolean;
+}
+
+/** A bounded batch of visible project-relative files or directories. */
+model WebFileDecorationRequest { @maxItems(512) paths: string[]; }
+
+/** Decorations keyed by admitted input path; no entries for a non-Git folder. */
+model WebFileDecorations {
+  entries: Record<WebFileDecoration>;
+  restricted?: boolean;
+  error?: string;
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/file-decorations")
+@operationId("GetTaskFileDecorations")
+@tag("web")
+op getTaskFileDecorations(
+  @path id: string,
+  @query automatic?: boolean = false,
+  @body input: WebFileDecorationRequest,
+): WebFileDecorations | WebProjectFileListingFailure;
+
+@post
+@route("/api/v1/web/projects/{projectKey}/file-decorations")
+@operationId("GetProjectFileDecorations")
+@tag("web")
+op getProjectFileDecorations(
+  @path projectKey: string,
+  @query worktree_id?: string,
+  @query automatic?: boolean = false,
+  @body input: WebFileDecorationRequest,
+): WebFileDecorations | WebProjectFileListingFailure;
+
+@get
+@route("/api/v1/web/tasks/{id}/checkout-observation")
+@operationId("GetCheckoutObservation")
+@tag("web")
+@doc("Read the selected task or member's checkout availability and branch.")
+op getCheckoutObservation(
+  @path id: string,
+  @query session_id?: string,
+  @query automatic?: boolean = false,
+): WebTaskWorktree | WebReviewFailure;
 
 @get
 @route("/api/v1/web/fs/entries")

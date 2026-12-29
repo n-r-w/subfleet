@@ -450,16 +450,20 @@ func TestNestedWaitHistory(t *testing.T) {
 	initial, err := monitor.GetTask(ctx, query)
 	require.NoError(t, err)
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
-		TaskID:    mo.Some(query.ID),
-		SessionID: mo.None[string](),
-		AfterSeq:  initial.Cursor,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.Some(query.ID),
+		SessionID:   mo.None[string](),
+		AfterSeq:    initial.Cursor,
 	})
 	require.NoError(t, err)
 	defer stream.Close()
 	callerStream, err := monitor.OpenStream(ctx, web.StreamRequest{
-		TaskID:    mo.None[string](),
-		SessionID: mo.Some(parent.ID),
-		AfterSeq:  3,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.None[string](),
+		SessionID:   mo.Some(parent.ID),
+		AfterSeq:    3,
 	})
 	require.NoError(t, err)
 	defer callerStream.Close()

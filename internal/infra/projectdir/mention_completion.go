@@ -42,7 +42,7 @@ func (s *Review) Search(ctx context.Context, cwd, query string, limit int) (work
 			return result, err
 		}
 	}
-	result, err := s.browser.SearchProjectFiles(ctx, cwd, query, false, limit)
+	result, err := s.browser.SearchProjectFiles(ctx, cwd, query, false, false, limit)
 	if err != nil {
 		return workbench.MentionResult{}, mentionPathError(err)
 	}
@@ -108,7 +108,7 @@ func (s *Review) projectMentions(
 	if slices.Contains(strings.Split(rel, "/"), "..") {
 		return emptyMentions(), true, nil
 	}
-	listing, err := s.browser.projectTree(ctx, cwd, rel, false, fragment, limit)
+	listing, err := s.browser.projectTree(ctx, cwd, rel, false, false, fragment, limit)
 	if unavailableMentionPath(err) {
 		return emptyMentions(), explicit, nil
 	}

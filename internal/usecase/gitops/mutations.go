@@ -50,7 +50,7 @@ func (s *Service) DeleteUntracked(
 		paths, err := s.git.DeleteUntracked(ctx, root, cmd.Paths)
 		if err != nil && len(paths) > 0 {
 			// Completed deletions still change the workspace when a later removal fails.
-			s.live.NotifyWorkspaceChanged()
+			s.live.NotifyGitChanged(root)
 		}
 		return gitops.DeleteUntrackedResult{DeletedPaths: paths}, err
 	})
@@ -89,7 +89,7 @@ func (s *Service) Commit(ctx context.Context, cmd web.GitCommitCommand) (gitops.
 	if err != nil {
 		return gitops.CommitResult{}, err
 	}
-	s.live.NotifyWorkspaceChanged()
+	s.live.NotifyGitChanged(auth.Root)
 	result := gitops.CommitResult{
 		Committed:     true,
 		CommitOID:     oid,
@@ -105,7 +105,7 @@ func (s *Service) Commit(ctx context.Context, cmd web.GitCommitCommand) (gitops.
 			result.PushError = mo.Some(pushErr.Error())
 			result.PushErrorKind = mo.Some(pushResult.ErrorKind.OrElse(gitops.PushErrorUnknown))
 		} else {
-			s.live.NotifyWorkspaceChanged()
+			s.live.NotifyGitChanged(auth.Root)
 		}
 	}
 	return result, nil
@@ -239,7 +239,7 @@ func mutate[T any](
 
 	result, err := run(auth.Root)
 	if err == nil {
-		s.live.NotifyWorkspaceChanged()
+		s.live.NotifyGitChanged(auth.Root)
 	}
 	return result, err
 }

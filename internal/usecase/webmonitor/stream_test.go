@@ -43,9 +43,11 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 
 	// Act by opening a fleet-only stream and firing changes1.
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
-		TaskID:    mo.None[string](),
-		SessionID: mo.None[string](),
-		AfterSeq:  0,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.None[string](),
+		SessionID:   mo.None[string](),
+		AfterSeq:    0,
 	})
 	require.NoError(t, err)
 	defer stream.Close()
@@ -93,9 +95,11 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 
 	// Act by opening the stream, reading session_missing, then closing changes1 to trigger fleet_changed.
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
-		TaskID:    mo.None[string](),
-		SessionID: mo.Some("sf-gone"),
-		AfterSeq:  0,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.None[string](),
+		SessionID:   mo.Some("sf-gone"),
+		AfterSeq:    0,
 	})
 	require.NoError(t, err)
 	defer stream.Close()
@@ -289,9 +293,11 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 
 	// Act: open stream, verify catch-up precedes initial session_updated, test throttle survival across timeout + wake.
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
-		TaskID:    mo.None[string](),
-		SessionID: mo.Some("sf-live"),
-		AfterSeq:  1,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.None[string](),
+		SessionID:   mo.Some("sf-live"),
+		AfterSeq:    1,
 	})
 	require.NoError(t, err)
 
@@ -437,9 +443,11 @@ func TestOpenStreamWorkspaceChangeForcesSummaryRefresh(t *testing.T) {
 	svc.throttleInterval = 15 * time.Millisecond
 
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
-		TaskID:    mo.None[string](),
-		SessionID: mo.Some("sf-idle"),
-		AfterSeq:  0,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.None[string](),
+		SessionID:   mo.Some("sf-idle"),
+		AfterSeq:    0,
 	})
 	require.NoError(t, err)
 	defer stream.Close()
@@ -521,9 +529,11 @@ func TestOpenStreamWorkspaceChangeRetriesAfterDeadline(t *testing.T) {
 
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil)
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
-		TaskID:    mo.None[string](),
-		SessionID: mo.Some("sf-retry"),
-		AfterSeq:  0,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.None[string](),
+		SessionID:   mo.Some("sf-retry"),
+		AfterSeq:    0,
 	})
 	require.NoError(t, err)
 	defer stream.Close()

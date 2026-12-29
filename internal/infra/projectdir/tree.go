@@ -19,16 +19,16 @@ import (
 func (s *Browser) ListProjectTree(
 	ctx context.Context,
 	root, relPath string,
-	includeIgnored bool,
+	includeIgnored, membershipOnly bool,
 ) (filebrowser.TreeListing, error) {
-	return s.projectTree(ctx, root, relPath, includeIgnored, "", folderLimit)
+	return s.projectTree(ctx, root, relPath, includeIgnored, membershipOnly, "", folderLimit)
 }
 
 // projectTree applies an optional name fragment before truncating a directory listing.
 func (s *Browser) projectTree(
 	ctx context.Context,
 	root, relPath string,
-	includeIgnored bool,
+	includeIgnored, membershipOnly bool,
 	filter string,
 	limit int,
 ) (_ filebrowser.TreeListing, err error) {
@@ -44,8 +44,11 @@ func (s *Browser) projectTree(
 	if err != nil {
 		return filebrowser.TreeListing{}, err
 	}
-	if ignoreErr := dir.markIgnored(ctx, entries); ignoreErr != nil {
-		return filebrowser.TreeListing{}, ignoreErr
+	// Filtering still needs classification even when the caller does not display ignore state.
+	if !includeIgnored || !membershipOnly {
+		if ignoreErr := dir.markIgnored(ctx, entries); ignoreErr != nil {
+			return filebrowser.TreeListing{}, ignoreErr
+		}
 	}
 	if !includeIgnored {
 		visible := entries[:0]

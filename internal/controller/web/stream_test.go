@@ -38,6 +38,7 @@ func TestWorkspaceChangedEventFrame(t *testing.T) {
 // taskWorkspaceEventFixture returns an invalidation carrying only workspace state.
 func taskWorkspaceEventFixture() StreamEvent {
 	return StreamEvent{
+		Monitor:           mo.None[MonitorEvent](),
 		Kind:              StreamEventWorkspaceChanged,
 		WorkspaceRev:      mo.Some(int64(12)),
 		FleetRev:          0,
@@ -54,6 +55,7 @@ func TestTasksDeletedEventFrame(t *testing.T) {
 	t.Parallel()
 	// Arrange a deletion notice for two roots.
 	event := StreamEvent{
+		Monitor:           mo.None[MonitorEvent](),
 		Kind:              StreamEventTasksDeleted,
 		DeletedTaskIDs:    []string{"orch-1", "orch-2"},
 		Activity:          mo.None[TaskActivity](),
@@ -102,6 +104,7 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 		Update:          false,
 	}
 	event := StreamEvent{
+		Monitor:           mo.None[MonitorEvent](),
 		Kind:              StreamEventTaskActivity,
 		DeletedTaskIDs:    nil,
 		FleetRev:          0,
@@ -167,9 +170,11 @@ func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 	monitor := NewMockMonitorUsecase(ctrl)
 	reloader := NewMockReloadUsecase(ctrl)
 	monitor.EXPECT().OpenStream(gomock.Any(), StreamRequest{
-		TaskID:    mo.None[string](),
-		SessionID: mo.None[string](),
-		AfterSeq:  0,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.None[string](),
+		SessionID:   mo.None[string](),
+		AfterSeq:    0,
 	}).Return(nil, errors.New("stream open failed"))
 
 	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
@@ -199,6 +204,13 @@ func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 		{url: "/api/v1/web/stream?session=a&session=b", lastEventID: ""},
 		{url: "/api/v1/web/stream", lastEventID: "not-a-number"},
 		{url: "/api/v1/web/stream", lastEventID: "-5"},
+		{url: "/api/v1/web/stream?monitor=maybe", lastEventID: ""},
+		{url: "/api/v1/web/stream?monitor=true&monitor=false", lastEventID: ""},
+		{url: "/api/v1/web/stream?monitor_only=", lastEventID: ""},
+		{url: "/api/v1/web/stream?monitor_only=true&after_seq=0", lastEventID: ""},
+		{url: "/api/v1/web/stream?monitor_only=true&task=task", lastEventID: ""},
+		{url: "/api/v1/web/stream?monitor_only=true&session=session", lastEventID: ""},
+		{url: "/api/v1/web/stream?monitor_only=true", lastEventID: "0"},
 	} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.url, http.NoBody)
 		req.Header.Set("Accept", "text/event-stream")
@@ -245,9 +257,11 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	now := time.Date(2026, 12, 1, 16, 0, 0, 0, time.UTC)
 
 	monitor.EXPECT().OpenStream(gomock.Any(), StreamRequest{
-		TaskID:    mo.None[string](),
-		SessionID: mo.Some("sf-1"),
-		AfterSeq:  42, // Last-Event-ID takes precedence over after_seq=5.
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.None[string](),
+		SessionID:   mo.Some("sf-1"),
+		AfterSeq:    42, // Last-Event-ID takes precedence over after_seq=5.
 	}).Return(stream, nil)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -269,6 +283,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	gomock.InOrder(
 		// 1. transcript_patches (ONLY event type that emits id: <seq>; omits init raw_result).
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Monitor:          mo.None[MonitorEvent](),
 			DeletedTaskIDs:   nil,
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
@@ -291,6 +306,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{}, context.DeadlineExceeded),
 		// 3. session_updated (NO id:, preserves explicit empty response: "").
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Monitor:        mo.None[MonitorEvent](),
 			DeletedTaskIDs: nil,
 			Activity:       mo.None[TaskActivity](),
 			Kind:           StreamEventSessionUpdated,
@@ -312,6 +328,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		}, nil),
 		// 4. fleet_changed (NO id:).
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Monitor:           mo.None[MonitorEvent](),
 			DeletedTaskIDs:    nil,
 			Activity:          mo.None[TaskActivity](),
 			Kind:              StreamEventFleetChanged,
@@ -323,6 +340,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		}, nil),
 		// 5. session_missing (NO id:).
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Monitor:           mo.None[MonitorEvent](),
 			DeletedTaskIDs:    nil,
 			Activity:          mo.None[TaskActivity](),
 			Kind:              StreamEventSessionMissing,
@@ -334,6 +352,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		}, nil),
 		// 6. A role-only update and an update without roles both carry empty patch arrays.
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Monitor:          mo.None[MonitorEvent](),
 			DeletedTaskIDs:   nil,
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
@@ -349,6 +368,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			}),
 		}, nil),
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Monitor:          mo.None[MonitorEvent](),
 			DeletedTaskIDs:   nil,
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,

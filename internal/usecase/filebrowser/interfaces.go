@@ -36,8 +36,21 @@ type Workspaces interface {
 
 // BrowserFS reads project and host paths under their respective policies.
 type BrowserFS interface {
-	ListProjectTree(ctx context.Context, root, relPath string, includeIgnored bool) (TreeListing, error)
-	SearchProjectFiles(ctx context.Context, root, query string, includeIgnored bool, limit int) (SearchListing, error)
+	// ListProjectTree lists admitted children, optionally omitting ignore classification.
+	ListProjectTree(ctx context.Context, root, relPath string, includeIgnored, membershipOnly bool) (TreeListing, error)
+	// SearchProjectFiles ranks admitted matches, optionally omitting ignore classification.
+	SearchProjectFiles(
+		ctx context.Context,
+		root, query string,
+		includeIgnored, membershipOnly bool,
+		limit int,
+	) (SearchListing, error)
+	// DecorateProjectFiles reads Git decorations for the visible project-relative paths.
+	DecorateProjectFiles(ctx context.Context, root string, paths []string) (Decorations, error)
+	// ResolveProjectDirectory admits an existing, non-symlink project directory and supplies lexical pruning.
+	ResolveProjectDirectory(ctx context.Context, root, relPath string) (string, func(string) bool, error)
+	// ResolveHostDirectory admits an existing host directory without enumerating its contents.
+	ResolveHostDirectory(rawPath string) (string, error)
 	ValidateProjectFile(ctx context.Context, root, relPath string) (string, error)
 	ListHostEntries(
 		ctx context.Context,
@@ -46,6 +59,26 @@ type BrowserFS interface {
 		prefix mo.Option[string],
 	) (HostListing, error)
 	ResolveHostPath(rawPath string) (string, error)
+}
+
+// Decorations contains Git facts for admitted entries and a possible partial-read diagnostic.
+type Decorations struct {
+	// Entries maps relative paths to their independent ignore and status facts.
+	Entries map[string]Decoration
+	// Restricted reports withheld paths.
+	Restricted bool
+	// Error describes a failed Git decoration read.
+	Error string
+}
+
+// Decoration describes Git indicators for an admitted Files path.
+type Decoration struct {
+	// Status contains the strongest applicable file marker.
+	Status string
+	// FolderStatus contains the strongest descendant marker for a directory.
+	FolderStatus string
+	// Ignored reports ignored and untracked content.
+	Ignored bool
 }
 
 // EntryKind identifies a directory or a regular file.

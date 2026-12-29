@@ -146,9 +146,11 @@ func checkGitCommitHistory(t *testing.T, ctx context.Context, client *operator.C
 	require.NotNil(t, stage.JSON200, string(stage.Body))
 	require.NoError(t, os.WriteFile(file, []byte("unstaged\n"), 0o600))
 	changes, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{
-		SessionId: nil,
-		Base:      new("comparison"),
-		Commit:    nil,
+		Automatic:    nil,
+		SelectedOnly: nil,
+		SessionId:    nil,
+		Base:         new("comparison"),
+		Commit:       nil,
 	})
 	// Assert the response includes one change with two active layers and a reviewed index snapshot.
 	require.NoError(t, err)
@@ -186,9 +188,11 @@ func checkGitCommitHistory(t *testing.T, ctx context.Context, client *operator.C
 	// Act by comparing to the base and selecting the new commit.
 	oid := committed.JSON200.CommitOid
 	history, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{
-		SessionId: nil,
-		Base:      new("comparison"),
-		Commit:    &oid,
+		Automatic:    nil,
+		SelectedOnly: nil,
+		SessionId:    nil,
+		Base:         new("comparison"),
+		Commit:       &oid,
 	})
 	// Assert these views supplement rather than replace the local edit.
 	require.NoError(t, err)
@@ -203,6 +207,7 @@ func checkGitCommitHistory(t *testing.T, ctx context.Context, client *operator.C
 	for _, layer := range []operator.WebGitDiffLayer{operator.Committed, operator.Commit} {
 		// Act by reading the same file in each historical scope.
 		patch, patchErr := client.GetDiffWithResponse(ctx, id, &operator.GetDiffParams{
+			Automatic: nil,
 			Root:      dir,
 			Path:      path,
 			SessionId: nil,
@@ -234,9 +239,11 @@ func checkReview(
 	t.Helper()
 	// Arrange a shared checkout with an initially unavailable Git status.
 	selected := &operator.GetChangesParams{
-		SessionId: &child,
-		Base:      nil,
-		Commit:    nil,
+		Automatic:    nil,
+		SelectedOnly: nil,
+		SessionId:    &child,
+		Base:         nil,
+		Commit:       nil,
 	}
 	// Act on the member before Git initialization.
 	missing, err := client.GetChangesWithResponse(ctx, id, selected)
@@ -288,13 +295,16 @@ func checkReview(
 	require.Equal(t, 1, status.Files[0].Index.Lines.Added)
 	require.Equal(t, 1, status.Files[0].Worktree.Lines.Removed)
 	foreign, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{
-		SessionId: new("sf-999"),
-		Base:      nil,
-		Commit:    nil,
+		Automatic:    nil,
+		SelectedOnly: nil,
+		SessionId:    new("sf-999"),
+		Base:         nil,
+		Commit:       nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, foreign.JSON404)
 	params := &operator.GetDiffParams{
+		Automatic: nil,
 		SessionId: &child,
 		Root:      t.TempDir(),
 		Path:      path,

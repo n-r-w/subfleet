@@ -1264,6 +1264,50 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - web
+  /api/v1/web/monitor/demand:
+    put:
+      operationId: ReplaceMonitorDemand
+      description: Replace monitoring interests for an open stream. The JSON body may not exceed 256 KiB.
+      parameters: []
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebMonitorAccepted'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebMonitorDemand'
   /api/v1/web/operations/{operationId}:
     get:
       operationId: GetOperation
@@ -1614,6 +1658,14 @@ paths:
           schema:
             type: string
           explode: false
+        - name: automatic
+          in: query
+          required: false
+          description: Apply the background Git read budget.
+          schema:
+            type: boolean
+            default: false
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -1665,6 +1717,62 @@ paths:
                 $ref: '#/components/schemas/WebReviewError'
       tags:
         - web
+  /api/v1/web/projects/{projectKey}/checkout-status:
+    get:
+      operationId: GetCheckoutStatus
+      description: Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: worktree_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: automatic
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorktree'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
   /api/v1/web/projects/{projectKey}/diff:
     get:
       operationId: GetProjectDiff
@@ -1710,6 +1818,14 @@ paths:
           required: false
           schema:
             type: string
+          explode: false
+        - name: automatic
+          in: query
+          required: false
+          description: Apply the background Git read budget.
+          schema:
+            type: boolean
+            default: false
           explode: false
       responses:
         '200':
@@ -1874,6 +1990,79 @@ paths:
                 $ref: '#/components/schemas/WebReviewError'
       tags:
         - web
+  /api/v1/web/projects/{projectKey}/file-decorations:
+    post:
+      operationId: GetProjectFileDecorations
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: worktree_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: automatic
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileDecorations'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebFileDecorationRequest'
   /api/v1/web/projects/{projectKey}/files/search:
     get:
       operationId: SearchProjectFiles
@@ -1901,6 +2090,14 @@ paths:
           in: query
           required: false
           description: Include entries ignored by Git.
+          schema:
+            type: boolean
+            default: false
+          explode: false
+        - name: membership_only
+          in: query
+          required: false
+          description: When including ignored entries, omit Git ignore classification.
           schema:
             type: boolean
             default: false
@@ -1977,6 +2174,14 @@ paths:
           in: query
           required: false
           description: Include entries ignored by Git.
+          schema:
+            type: boolean
+            default: false
+          explode: false
+        - name: membership_only
+          in: query
+          required: false
+          description: When including ignored entries, omit Git ignore classification.
           schema:
             type: boolean
             default: false
@@ -3922,6 +4127,22 @@ paths:
           required: false
           schema:
             type: string
+        - name: monitor
+          in: query
+          required: false
+          description: Enable cursor-free live workspace monitoring.
+          schema:
+            type: boolean
+            default: false
+          explode: false
+        - name: monitor_only
+          in: query
+          required: false
+          description: Subscribe only to workspace monitoring, without task, session, or replay parameters.
+          schema:
+            type: boolean
+            default: false
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -4343,6 +4564,22 @@ paths:
           schema:
             type: string
           explode: false
+        - name: selected_only
+          in: query
+          required: false
+          description: Return only the selected workspace instead of probing other task checkouts.
+          schema:
+            type: boolean
+            default: false
+          explode: false
+        - name: automatic
+          in: query
+          required: false
+          description: Apply the background Git read budget.
+          schema:
+            type: boolean
+            default: false
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -4350,6 +4587,74 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebChanges'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+      tags:
+        - web
+  /api/v1/web/tasks/{id}/checkout-observation:
+    get:
+      operationId: GetCheckoutObservation
+      description: Read the selected task or member's checkout availability and branch.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: automatic
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTaskWorktree'
         '403':
           description: Access is forbidden.
           content:
@@ -4477,6 +4782,14 @@ paths:
           required: false
           schema:
             type: string
+          explode: false
+        - name: automatic
+          in: query
+          required: false
+          description: Apply the background Git read budget.
+          schema:
+            type: boolean
+            default: false
           explode: false
       responses:
         '200':
@@ -4641,6 +4954,73 @@ paths:
                 $ref: '#/components/schemas/WebReviewError'
       tags:
         - web
+  /api/v1/web/tasks/{id}/file-decorations:
+    post:
+      operationId: GetTaskFileDecorations
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: automatic
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileDecorations'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBrowserError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebFileDecorationRequest'
   /api/v1/web/tasks/{id}/files/search:
     get:
       operationId: SearchTaskFiles
@@ -4662,6 +5042,14 @@ paths:
           in: query
           required: false
           description: Include entries ignored by Git.
+          schema:
+            type: boolean
+            default: false
+          explode: false
+        - name: membership_only
+          in: query
+          required: false
+          description: When including ignored entries, omit Git ignore classification.
           schema:
             type: boolean
             default: false
@@ -4732,6 +5120,14 @@ paths:
           in: query
           required: false
           description: Include entries ignored by Git.
+          schema:
+            type: boolean
+            default: false
+          explode: false
+        - name: membership_only
+          in: query
+          required: false
+          description: When including ignored entries, omit Git ignore classification.
           schema:
             type: boolean
             default: false
@@ -9111,6 +9507,50 @@ components:
         - WebFileBrowserErrorPermissionDenied
         - WebFileBrowserErrorNotDirectory
         - WebFileBrowserErrorInternalError
+    WebFileDecoration:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/WebFileDecorationStatus'
+        folder_status:
+          $ref: '#/components/schemas/WebFolderDecorationStatus'
+        ignored:
+          type: boolean
+      description: Git markers for one admitted visible path.
+    WebFileDecorationRequest:
+      type: object
+      required:
+        - paths
+      properties:
+        paths:
+          type: array
+          items:
+            type: string
+          maxItems: 512
+      description: A bounded batch of visible project-relative files or directories.
+    WebFileDecorationStatus:
+      type: string
+      enum:
+        - U
+        - A
+        - M
+        - R
+        - '!'
+      description: File marker displayed for the strongest status at a visible file.
+    WebFileDecorations:
+      type: object
+      required:
+        - entries
+      properties:
+        entries:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/WebFileDecoration'
+        restricted:
+          type: boolean
+        error:
+          type: string
+      description: Decorations keyed by admitted input path; no entries for a non-Git folder.
     WebFileEntryKind:
       type: string
       enum:
@@ -9256,6 +9696,13 @@ components:
           minimum: 1
           description: Preview byte cap reported when preview_kind is oversized.
       description: Metadata and optional inline text for a transcript-linked or browser-opened file grant.
+    WebFolderDecorationStatus:
+      type: string
+      enum:
+        - conflict
+        - modified
+        - added
+      description: Strongest changed descendant in a visible folder.
     WebGitActionResult:
       type: object
     WebGitCheckoutRequest:
@@ -10228,6 +10675,125 @@ components:
             type: string
         images:
           type: boolean
+    WebMonitorAccepted:
+      type: object
+      required:
+        - revision
+      properties:
+        revision:
+          type: integer
+          format: int64
+      description: The latest accepted revision, not an acknowledgment of coverage.
+    WebMonitorDemand:
+      type: object
+      required:
+        - connection_id
+        - revision
+        - visible
+        - interests
+      properties:
+        connection_id:
+          type: string
+          minLength: 1
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        visible:
+          type: boolean
+        interests:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebMonitorInterest'
+          maxItems: 512
+      description: A complete replacement of one open stream's requested workspace coverage.
+    WebMonitorInterest:
+      type: object
+      required:
+        - key
+        - kind
+      properties:
+        key:
+          type: string
+          minLength: 1
+          maxLength: 256
+        kind:
+          $ref: '#/components/schemas/WebMonitorInterestKind'
+        project_key:
+          type: string
+        worktree_id:
+          type: string
+        task_id:
+          type: string
+        session_id:
+          type: string
+        scope:
+          $ref: '#/components/schemas/WebOpenFileScope'
+        path:
+          type: string
+        token:
+          type: string
+      description: An owner-specific interest; grant tokens are supplied only in this request body.
+    WebMonitorInterestKind:
+      type: string
+      enum:
+        - listing
+        - search
+        - file
+        - git
+        - row
+      description: A page's reason for observing an authorized workspace target.
+    WebMonitorItem:
+      type: object
+      required:
+        - key
+        - state
+        - dirty
+      properties:
+        key:
+          type: string
+        state:
+          $ref: '#/components/schemas/WebMonitorState'
+        dirty:
+          type: boolean
+        reason:
+          type: string
+        message:
+          type: string
+      description: Coverage and reconciliation hint for one accepted key.
+    WebMonitorRemovedItem:
+      type: object
+      required:
+        - kind
+      properties:
+        kind:
+          $ref: '#/components/schemas/WebMonitorRemovedKind'
+        project_key:
+          type: string
+        worktree_id:
+          type: string
+        task_id:
+          type: string
+        session_id:
+          type: string
+      description: A committed removal, not a report of a missing path.
+    WebMonitorRemovedKind:
+      type: string
+      enum:
+        - project
+        - checkout
+        - task
+        - member
+      description: Identity of a committed owner removal.
+    WebMonitorState:
+      type: string
+      enum:
+        - starting
+        - ready
+        - partial
+        - unavailable
+      description: Current coverage for a monitor interest.
     WebNativeCommand:
       type: object
       required:
@@ -11373,6 +11939,38 @@ components:
           type: integer
           format: int64
       description: SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
+    WebStreamMonitorReady:
+      type: object
+      required:
+        - connection_id
+      properties:
+        connection_id:
+          type: string
+      description: Cursor-free monitor_ready payload.
+    WebStreamMonitorRemoved:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebMonitorRemovedItem'
+      description: Cursor-free monitor_removed payload.
+    WebStreamMonitorUpdate:
+      type: object
+      required:
+        - revision
+        - items
+      properties:
+        revision:
+          type: integer
+          format: int64
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebMonitorItem'
+      description: Cursor-free monitor_update payload.
     WebStreamSessionMissing:
       type: object
       required:

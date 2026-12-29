@@ -22,8 +22,11 @@ func (s *Service) GetProjectChanges(
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.GetProjectChanges400JSONResponse{Error: err.Error()}, nil
 	}
-	v, err := s.reviewer.Changes(ctx, target,
-		mo.PointerToOption(req.Params.Base), mo.PointerToOption(req.Params.Commit))
+	v, err := readGitProjection(ctx, s, lo.FromPtr(req.Params.Automatic), automaticTarget(target, MonitorGit),
+		automaticProjectChanges, req, func(job context.Context) (Changes, error) {
+			return s.reviewer.Changes(job, target, mo.PointerToOption(req.Params.Base),
+				mo.PointerToOption(req.Params.Commit), false)
+		})
 	if err == nil {
 		return webapi.GetProjectChanges200JSONResponse(mapChanges(v)), nil
 	}
@@ -59,8 +62,11 @@ func (s *Service) GetProjectDiff(
 		const invalidDiffTarget = "root and path must not be empty"
 		return webapi.GetProjectDiff400JSONResponse{Error: invalidDiffTarget}, nil
 	}
-	diff, err := s.reviewer.Diff(ctx, target, p.Root, p.Path,
-		gitops.DiffLayer(lo.FromPtr(p.Layer)), mo.PointerToOption(p.Base), mo.PointerToOption(p.Commit))
+	diff, err := readGitProjection(ctx, s, lo.FromPtr(p.Automatic), automaticTarget(target, MonitorGit),
+		automaticProjectDiff, req, func(job context.Context) (ReviewDiff, error) {
+			return s.reviewer.Diff(job, target, p.Root, p.Path, gitops.DiffLayer(lo.FromPtr(p.Layer)),
+				mo.PointerToOption(p.Base), mo.PointerToOption(p.Commit))
+		})
 	if err == nil {
 		return webapi.GetProjectDiff200JSONResponse{
 			Body:    mapReviewDiff(diff),

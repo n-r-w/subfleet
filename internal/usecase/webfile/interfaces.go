@@ -62,6 +62,12 @@ func (o BrowserOpenOwner) origin() web.FileOrigin {
 	}
 }
 
+// GrantInvalidationPublisher publishes token revocations without exposing them as diagnostics.
+type GrantInvalidationPublisher interface {
+	// NotifyGrantInvalidated retires observation for an expired, evicted, or revoked grant.
+	NotifyGrantInvalidated(token string)
+}
+
 // BrowserPathResolver admits requested paths before any browser grant is issued.
 type BrowserPathResolver interface {
 	// ResolveProjectFile verifies a checkout and admits a path within it.

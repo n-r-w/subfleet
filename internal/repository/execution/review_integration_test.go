@@ -108,7 +108,7 @@ func TestReviewScope(t *testing.T) {
 	}
 
 	// Act from the root and a nested member.
-	changes, err := svc.Changes(ctx, task, mo.None[string](), mo.None[string]())
+	changes, err := svc.Changes(ctx, task, mo.None[string](), mo.None[string](), false)
 	// Assert only this task's physical worktrees contribute to sharing.
 	require.NoError(t, err)
 	require.Equal(t, mainDir, changes.Root)
@@ -121,7 +121,7 @@ func TestReviewScope(t *testing.T) {
 	require.Equal(t, mo.Some("second"), changes.Workspaces[1].Branch)
 	require.Equal(t, 1, changes.Workspaces[1].SessionCount)
 	// Act on a delegated checkout after Git recovered on the root.
-	child, err := svc.Changes(ctx, member, mo.None[string](), mo.None[string]())
+	child, err := svc.Changes(ctx, member, mo.None[string](), mo.None[string](), false)
 	// Assert the launch diagnostic belongs to the root, not every checkout in this task.
 	require.NoError(t, err)
 	require.True(t, child.InitialGitError.IsNone())
@@ -180,7 +180,7 @@ func TestReviewScope(t *testing.T) {
 		SessionID:  mo.None[string](),
 		ProjectKey: "",
 		WorktreeID: mo.None[string](),
-	}, mo.None[string](), mo.None[string]())
+	}, mo.None[string](), mo.None[string](), false)
 	require.ErrorIs(t, err, web.ErrUnknownTask)
 	_, err = svc.Mentions(ctx, web.ReviewTarget{
 		Kind:       web.TargetKindTask,

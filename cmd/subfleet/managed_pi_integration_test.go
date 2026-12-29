@@ -396,6 +396,8 @@ orchestrator:
 	id := created.JSON202.TaskId
 	snapshot := func() *operator.WebTaskResponse {
 		stream, e := client.GetWebStream(ctx, &operator.GetWebStreamParams{
+			Monitor:     nil,
+			MonitorOnly: nil,
 			Task:        &id,
 			AfterSeq:    new(int64),
 			Session:     nil,

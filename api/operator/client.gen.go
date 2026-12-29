@@ -222,6 +222,18 @@ type ClientInterface interface {
 	// GetMemoryStatus performs a GET /api/v1/web/memory/status (the `GetMemoryStatus` operationId) request.
 	GetMemoryStatus(ctx context.Context, params *GetMemoryStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ReplaceMonitorDemandWithBody performs a PUT /api/v1/web/monitor/demand (the `ReplaceMonitorDemand` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Replace monitoring interests for an open stream. The JSON body may not exceed 256 KiB.
+	ReplaceMonitorDemandWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceMonitorDemand performs a PUT /api/v1/web/monitor/demand (the `ReplaceMonitorDemand` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Replace monitoring interests for an open stream. The JSON body may not exceed 256 KiB.
+	ReplaceMonitorDemand(ctx context.Context, body ReplaceMonitorDemandJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetOperation performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 	GetOperation(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -269,11 +281,24 @@ type ClientInterface interface {
 	// GetProjectChanges performs a GET /api/v1/web/projects/{projectKey}/changes (the `GetProjectChanges` operationId) request.
 	GetProjectChanges(ctx context.Context, projectKey string, params *GetProjectChangesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetCheckoutStatus performs a GET /api/v1/web/projects/{projectKey}/checkout-status (the `GetCheckoutStatus` operationId) request.
+	//
+	// Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.
+	GetCheckoutStatus(ctx context.Context, projectKey string, params *GetCheckoutStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetProjectDiff performs a GET /api/v1/web/projects/{projectKey}/diff (the `GetProjectDiff` operationId) request.
 	GetProjectDiff(ctx context.Context, projectKey string, params *GetProjectDiffParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetProjectDiffContents performs a GET /api/v1/web/projects/{projectKey}/diff/contents (the `GetProjectDiffContents` operationId) request.
 	GetProjectDiffContents(ctx context.Context, projectKey string, params *GetProjectDiffContentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetProjectFileDecorationsWithBody performs a POST /api/v1/web/projects/{projectKey}/file-decorations (the `GetProjectFileDecorations` operationId) request,
+	// with any type of body and a specified content type.
+	GetProjectFileDecorationsWithBody(ctx context.Context, projectKey string, params *GetProjectFileDecorationsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetProjectFileDecorations performs a POST /api/v1/web/projects/{projectKey}/file-decorations (the `GetProjectFileDecorations` operationId) request.
+	// Takes a body of the `application/json` content type.
+	GetProjectFileDecorations(ctx context.Context, projectKey string, params *GetProjectFileDecorationsParams, body GetProjectFileDecorationsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SearchProjectFiles performs a GET /api/v1/web/projects/{projectKey}/files/search (the `SearchProjectFiles` operationId) request.
 	//
@@ -543,6 +568,11 @@ type ClientInterface interface {
 	// GetChanges performs a GET /api/v1/web/tasks/{id}/changes (the `GetChanges` operationId) request.
 	GetChanges(ctx context.Context, id string, params *GetChangesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetCheckoutObservation performs a GET /api/v1/web/tasks/{id}/checkout-observation (the `GetCheckoutObservation` operationId) request.
+	//
+	// Read the selected task or member's checkout availability and branch.
+	GetCheckoutObservation(ctx context.Context, id string, params *GetCheckoutObservationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CompactTaskWithBody performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request,
 	// with any type of body and a specified content type.
 	CompactTaskWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -556,6 +586,14 @@ type ClientInterface interface {
 
 	// GetDiffContents performs a GET /api/v1/web/tasks/{id}/diff/contents (the `GetDiffContents` operationId) request.
 	GetDiffContents(ctx context.Context, id string, params *GetDiffContentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetTaskFileDecorationsWithBody performs a POST /api/v1/web/tasks/{id}/file-decorations (the `GetTaskFileDecorations` operationId) request,
+	// with any type of body and a specified content type.
+	GetTaskFileDecorationsWithBody(ctx context.Context, id string, params *GetTaskFileDecorationsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetTaskFileDecorations performs a POST /api/v1/web/tasks/{id}/file-decorations (the `GetTaskFileDecorations` operationId) request.
+	// Takes a body of the `application/json` content type.
+	GetTaskFileDecorations(ctx context.Context, id string, params *GetTaskFileDecorationsParams, body GetTaskFileDecorationsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SearchTaskFiles performs a GET /api/v1/web/tasks/{id}/files/search (the `SearchTaskFiles` operationId) request.
 	//
@@ -1275,6 +1313,38 @@ func (c *Client) GetMemoryStatus(ctx context.Context, params *GetMemoryStatusPar
 	return c.Client.Do(req)
 }
 
+// ReplaceMonitorDemandWithBody performs a PUT /api/v1/web/monitor/demand (the `ReplaceMonitorDemand` operationId) request,
+// with any type of body and a specified content type.
+//
+// Replace monitoring interests for an open stream. The JSON body may not exceed 256 KiB.
+func (c *Client) ReplaceMonitorDemandWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceMonitorDemandRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceMonitorDemand performs a PUT /api/v1/web/monitor/demand (the `ReplaceMonitorDemand` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Replace monitoring interests for an open stream. The JSON body may not exceed 256 KiB.
+func (c *Client) ReplaceMonitorDemand(ctx context.Context, body ReplaceMonitorDemandJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceMonitorDemandRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetOperation performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 func (c *Client) GetOperation(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetOperationRequest(c.Server, operationId)
@@ -1452,6 +1522,21 @@ func (c *Client) GetProjectChanges(ctx context.Context, projectKey string, param
 	return c.Client.Do(req)
 }
 
+// GetCheckoutStatus performs a GET /api/v1/web/projects/{projectKey}/checkout-status (the `GetCheckoutStatus` operationId) request.
+//
+// Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.
+func (c *Client) GetCheckoutStatus(ctx context.Context, projectKey string, params *GetCheckoutStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetCheckoutStatusRequest(c.Server, projectKey, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetProjectDiff performs a GET /api/v1/web/projects/{projectKey}/diff (the `GetProjectDiff` operationId) request.
 func (c *Client) GetProjectDiff(ctx context.Context, projectKey string, params *GetProjectDiffParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetProjectDiffRequest(c.Server, projectKey, params)
@@ -1468,6 +1553,34 @@ func (c *Client) GetProjectDiff(ctx context.Context, projectKey string, params *
 // GetProjectDiffContents performs a GET /api/v1/web/projects/{projectKey}/diff/contents (the `GetProjectDiffContents` operationId) request.
 func (c *Client) GetProjectDiffContents(ctx context.Context, projectKey string, params *GetProjectDiffContentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetProjectDiffContentsRequest(c.Server, projectKey, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetProjectFileDecorationsWithBody performs a POST /api/v1/web/projects/{projectKey}/file-decorations (the `GetProjectFileDecorations` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) GetProjectFileDecorationsWithBody(ctx context.Context, projectKey string, params *GetProjectFileDecorationsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProjectFileDecorationsRequestWithBody(c.Server, projectKey, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetProjectFileDecorations performs a POST /api/v1/web/projects/{projectKey}/file-decorations (the `GetProjectFileDecorations` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) GetProjectFileDecorations(ctx context.Context, projectKey string, params *GetProjectFileDecorationsParams, body GetProjectFileDecorationsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProjectFileDecorationsRequest(c.Server, projectKey, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2446,6 +2559,21 @@ func (c *Client) GetChanges(ctx context.Context, id string, params *GetChangesPa
 	return c.Client.Do(req)
 }
 
+// GetCheckoutObservation performs a GET /api/v1/web/tasks/{id}/checkout-observation (the `GetCheckoutObservation` operationId) request.
+//
+// Read the selected task or member's checkout availability and branch.
+func (c *Client) GetCheckoutObservation(ctx context.Context, id string, params *GetCheckoutObservationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetCheckoutObservationRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // CompactTaskWithBody performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request,
 // with any type of body and a specified content type.
 func (c *Client) CompactTaskWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -2490,6 +2618,34 @@ func (c *Client) GetDiff(ctx context.Context, id string, params *GetDiffParams, 
 // GetDiffContents performs a GET /api/v1/web/tasks/{id}/diff/contents (the `GetDiffContents` operationId) request.
 func (c *Client) GetDiffContents(ctx context.Context, id string, params *GetDiffContentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetDiffContentsRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetTaskFileDecorationsWithBody performs a POST /api/v1/web/tasks/{id}/file-decorations (the `GetTaskFileDecorations` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) GetTaskFileDecorationsWithBody(ctx context.Context, id string, params *GetTaskFileDecorationsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTaskFileDecorationsRequestWithBody(c.Server, id, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetTaskFileDecorations performs a POST /api/v1/web/tasks/{id}/file-decorations (the `GetTaskFileDecorations` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) GetTaskFileDecorations(ctx context.Context, id string, params *GetTaskFileDecorationsParams, body GetTaskFileDecorationsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTaskFileDecorationsRequest(c.Server, id, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5047,6 +5203,46 @@ func NewGetMemoryStatusRequest(server string, params *GetMemoryStatusParams) (*h
 	return req, nil
 }
 
+// NewReplaceMonitorDemandRequest calls the generic ReplaceMonitorDemand builder with application/json body
+func NewReplaceMonitorDemandRequest(server string, body ReplaceMonitorDemandJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceMonitorDemandRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewReplaceMonitorDemandRequestWithBody constructs an http.Request for the ReplaceMonitorDemand method, with any body, and a specified content type
+func NewReplaceMonitorDemandRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/monitor/demand"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetOperationRequest constructs an http.Request for the GetOperation method
 func NewGetOperationRequest(server string, operationId string) (*http.Request, error) {
 	var err error
@@ -5465,6 +5661,91 @@ func NewGetProjectChangesRequest(server string, projectKey string, params *GetPr
 
 		}
 
+		if params.Automatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "automatic", *params.Automatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetCheckoutStatusRequest constructs an http.Request for the GetCheckoutStatus method
+func NewGetCheckoutStatusRequest(server string, projectKey string, params *GetCheckoutStatusParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/checkout-status"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.WorktreeId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Automatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "automatic", *params.Automatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -5569,6 +5850,18 @@ func NewGetProjectDiffRequest(server string, projectKey string, params *GetProje
 		if params.Commit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "commit", *params.Commit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Automatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "automatic", *params.Automatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -5722,6 +6015,92 @@ func NewGetProjectDiffContentsRequest(server string, projectKey string, params *
 	return req, nil
 }
 
+// NewGetProjectFileDecorationsRequest calls the generic GetProjectFileDecorations builder with application/json body
+func NewGetProjectFileDecorationsRequest(server string, projectKey string, params *GetProjectFileDecorationsParams, body GetProjectFileDecorationsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewGetProjectFileDecorationsRequestWithBody(server, projectKey, params, "application/json", bodyReader)
+}
+
+// NewGetProjectFileDecorationsRequestWithBody constructs an http.Request for the GetProjectFileDecorations method, with any body, and a specified content type
+func NewGetProjectFileDecorationsRequestWithBody(server string, projectKey string, params *GetProjectFileDecorationsParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/file-decorations"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.WorktreeId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Automatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "automatic", *params.Automatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewSearchProjectFilesRequest constructs an http.Request for the SearchProjectFiles method
 func NewSearchProjectFilesRequest(server string, projectKey string, params *SearchProjectFilesParams) (*http.Request, error) {
 	var err error
@@ -5784,6 +6163,18 @@ func NewSearchProjectFilesRequest(server string, projectKey string, params *Sear
 		if params.IncludeIgnored != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include_ignored", *params.IncludeIgnored, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MembershipOnly != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "membership_only", *params.MembershipOnly, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -5869,6 +6260,18 @@ func NewGetProjectFileTreeRequest(server string, projectKey string, params *GetP
 		if params.IncludeIgnored != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include_ignored", *params.IncludeIgnored, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MembershipOnly != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "membership_only", *params.MembershipOnly, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -7642,6 +8045,30 @@ func NewGetWebStreamRequest(server string, params *GetWebStreamParams) (*http.Re
 
 		}
 
+		if params.Monitor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "monitor", *params.Monitor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MonitorOnly != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "monitor_only", *params.MonitorOnly, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -8259,6 +8686,103 @@ func NewGetChangesRequest(server string, id string, params *GetChangesParams) (*
 
 		}
 
+		if params.SelectedOnly != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "selected_only", *params.SelectedOnly, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Automatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "automatic", *params.Automatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetCheckoutObservationRequest constructs an http.Request for the GetCheckoutObservation method
+func NewGetCheckoutObservationRequest(server string, id string, params *GetCheckoutObservationParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/checkout-observation"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.SessionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Automatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "automatic", *params.Automatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -8419,6 +8943,18 @@ func NewGetDiffRequest(server string, id string, params *GetDiffParams) (*http.R
 
 		}
 
+		if params.Automatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "automatic", *params.Automatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -8563,6 +9099,80 @@ func NewGetDiffContentsRequest(server string, id string, params *GetDiffContents
 	return req, nil
 }
 
+// NewGetTaskFileDecorationsRequest calls the generic GetTaskFileDecorations builder with application/json body
+func NewGetTaskFileDecorationsRequest(server string, id string, params *GetTaskFileDecorationsParams, body GetTaskFileDecorationsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewGetTaskFileDecorationsRequestWithBody(server, id, params, "application/json", bodyReader)
+}
+
+// NewGetTaskFileDecorationsRequestWithBody constructs an http.Request for the GetTaskFileDecorations method, with any body, and a specified content type
+func NewGetTaskFileDecorationsRequestWithBody(server string, id string, params *GetTaskFileDecorationsParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/file-decorations"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Automatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "automatic", *params.Automatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewSearchTaskFilesRequest constructs an http.Request for the SearchTaskFiles method
 func NewSearchTaskFilesRequest(server string, id string, params *SearchTaskFilesParams) (*http.Request, error) {
 	var err error
@@ -8613,6 +9223,18 @@ func NewSearchTaskFilesRequest(server string, id string, params *SearchTaskFiles
 		if params.IncludeIgnored != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include_ignored", *params.IncludeIgnored, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MembershipOnly != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "membership_only", *params.MembershipOnly, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -8686,6 +9308,18 @@ func NewGetTaskFileTreeRequest(server string, id string, params *GetTaskFileTree
 		if params.IncludeIgnored != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include_ignored", *params.IncludeIgnored, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MembershipOnly != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "membership_only", *params.MembershipOnly, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -11126,6 +11760,20 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetMemoryStatusWithResponse(ctx context.Context, params *GetMemoryStatusParams, reqEditors ...RequestEditorFn) (*GetMemoryStatusResponse, error)
 
+	// ReplaceMonitorDemandWithBodyWithResponse performs a PUT /api/v1/web/monitor/demand (the `ReplaceMonitorDemand` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Replace monitoring interests for an open stream. The JSON body may not exceed 256 KiB.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReplaceMonitorDemandWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMonitorDemandResponse, error)
+
+	// ReplaceMonitorDemandWithResponse performs a PUT /api/v1/web/monitor/demand (the `ReplaceMonitorDemand` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Replace monitoring interests for an open stream. The JSON body may not exceed 256 KiB.
+	ReplaceMonitorDemandWithResponse(ctx context.Context, body ReplaceMonitorDemandJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMonitorDemandResponse, error)
+
 	// GetOperationWithResponse performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -11191,6 +11839,13 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetProjectChangesWithResponse(ctx context.Context, projectKey string, params *GetProjectChangesParams, reqEditors ...RequestEditorFn) (*GetProjectChangesResponse, error)
 
+	// GetCheckoutStatusWithResponse performs a GET /api/v1/web/projects/{projectKey}/checkout-status (the `GetCheckoutStatus` operationId) request.
+	//
+	// Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetCheckoutStatusWithResponse(ctx context.Context, projectKey string, params *GetCheckoutStatusParams, reqEditors ...RequestEditorFn) (*GetCheckoutStatusResponse, error)
+
 	// GetProjectDiffWithResponse performs a GET /api/v1/web/projects/{projectKey}/diff (the `GetProjectDiff` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -11200,6 +11855,16 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetProjectDiffContentsWithResponse(ctx context.Context, projectKey string, params *GetProjectDiffContentsParams, reqEditors ...RequestEditorFn) (*GetProjectDiffContentsResponse, error)
+
+	// GetProjectFileDecorationsWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/file-decorations (the `GetProjectFileDecorations` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetProjectFileDecorationsWithBodyWithResponse(ctx context.Context, projectKey string, params *GetProjectFileDecorationsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GetProjectFileDecorationsResponse, error)
+
+	// GetProjectFileDecorationsWithResponse performs a POST /api/v1/web/projects/{projectKey}/file-decorations (the `GetProjectFileDecorations` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	GetProjectFileDecorationsWithResponse(ctx context.Context, projectKey string, params *GetProjectFileDecorationsParams, body GetProjectFileDecorationsJSONRequestBody, reqEditors ...RequestEditorFn) (*GetProjectFileDecorationsResponse, error)
 
 	// SearchProjectFilesWithResponse performs a GET /api/v1/web/projects/{projectKey}/files/search (the `SearchProjectFiles` operationId) request.
 	//
@@ -11559,6 +12224,13 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetChangesWithResponse(ctx context.Context, id string, params *GetChangesParams, reqEditors ...RequestEditorFn) (*GetChangesResponse, error)
 
+	// GetCheckoutObservationWithResponse performs a GET /api/v1/web/tasks/{id}/checkout-observation (the `GetCheckoutObservation` operationId) request.
+	//
+	// Read the selected task or member's checkout availability and branch.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetCheckoutObservationWithResponse(ctx context.Context, id string, params *GetCheckoutObservationParams, reqEditors ...RequestEditorFn) (*GetCheckoutObservationResponse, error)
+
 	// CompactTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -11578,6 +12250,16 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetDiffContentsWithResponse(ctx context.Context, id string, params *GetDiffContentsParams, reqEditors ...RequestEditorFn) (*GetDiffContentsResponse, error)
+
+	// GetTaskFileDecorationsWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/file-decorations (the `GetTaskFileDecorations` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetTaskFileDecorationsWithBodyWithResponse(ctx context.Context, id string, params *GetTaskFileDecorationsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GetTaskFileDecorationsResponse, error)
+
+	// GetTaskFileDecorationsWithResponse performs a POST /api/v1/web/tasks/{id}/file-decorations (the `GetTaskFileDecorations` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	GetTaskFileDecorationsWithResponse(ctx context.Context, id string, params *GetTaskFileDecorationsParams, body GetTaskFileDecorationsJSONRequestBody, reqEditors ...RequestEditorFn) (*GetTaskFileDecorationsResponse, error)
 
 	// SearchTaskFilesWithResponse performs a GET /api/v1/web/tasks/{id}/files/search (the `SearchTaskFiles` operationId) request.
 	//
@@ -13551,6 +14233,75 @@ func (r GetMemoryStatusResponse) ContentType() string {
 	return ""
 }
 
+type ReplaceMonitorDemandResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebMonitorAccepted
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorDetail
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *ErrorDetail
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r ReplaceMonitorDemandResponse) GetJSON202() *WebMonitorAccepted {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ReplaceMonitorDemandResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ReplaceMonitorDemandResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ReplaceMonitorDemandResponse) GetJSON409() *ErrorDetail {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r ReplaceMonitorDemandResponse) GetJSON413() *ErrorDetail {
+	return r.JSON413
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceMonitorDemandResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceMonitorDemandResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceMonitorDemandResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceMonitorDemandResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetOperationResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -14144,6 +14895,75 @@ func (r GetProjectChangesResponse) ContentType() string {
 	return ""
 }
 
+type GetCheckoutStatusResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebWorktree
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebWorkspaceError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebWorkspaceError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebWorkspaceError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebWorkspaceError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetCheckoutStatusResponse) GetJSON200() *WebWorktree {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetCheckoutStatusResponse) GetJSON400() *WebWorkspaceError {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetCheckoutStatusResponse) GetJSON404() *WebWorkspaceError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetCheckoutStatusResponse) GetJSON409() *WebWorkspaceError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetCheckoutStatusResponse) GetJSON500() *WebWorkspaceError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetCheckoutStatusResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetCheckoutStatusResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetCheckoutStatusResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetCheckoutStatusResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GetProjectDiffResponse200Headers the declared response headers of an HTTP 200 response for GetProjectDiff
 type GetProjectDiffResponse200Headers struct {
 	SubfleetPatchVersion string
@@ -14325,6 +15145,89 @@ func (r GetProjectDiffContentsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetProjectDiffContentsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetProjectFileDecorationsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebFileDecorations
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebFileBrowserError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebFileBrowserError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebFileBrowserError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebFileBrowserError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebFileBrowserError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetProjectFileDecorationsResponse) GetJSON200() *WebFileDecorations {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetProjectFileDecorationsResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetProjectFileDecorationsResponse) GetJSON403() *WebFileBrowserError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetProjectFileDecorationsResponse) GetJSON404() *WebFileBrowserError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetProjectFileDecorationsResponse) GetJSON409() *WebFileBrowserError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetProjectFileDecorationsResponse) GetJSON422() *WebFileBrowserError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetProjectFileDecorationsResponse) GetJSON500() *WebFileBrowserError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetProjectFileDecorationsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetProjectFileDecorationsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetProjectFileDecorationsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetProjectFileDecorationsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -17660,6 +18563,89 @@ func (r GetChangesResponse) ContentType() string {
 	return ""
 }
 
+type GetCheckoutObservationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTaskWorktree
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebReviewError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebReviewError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebReviewError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebReviewError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebReviewError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebReviewError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetCheckoutObservationResponse) GetJSON200() *WebTaskWorktree {
+	return r.JSON200
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetCheckoutObservationResponse) GetJSON403() *WebReviewError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetCheckoutObservationResponse) GetJSON404() *WebReviewError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetCheckoutObservationResponse) GetJSON409() *WebReviewError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetCheckoutObservationResponse) GetJSON422() *WebReviewError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetCheckoutObservationResponse) GetJSON500() *WebReviewError {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetCheckoutObservationResponse) GetJSON503() *WebReviewError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetCheckoutObservationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetCheckoutObservationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetCheckoutObservationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetCheckoutObservationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CompactTaskResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -17903,6 +18889,89 @@ func (r GetDiffContentsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetDiffContentsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetTaskFileDecorationsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebFileDecorations
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebFileBrowserError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebFileBrowserError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebFileBrowserError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebFileBrowserError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebFileBrowserError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTaskFileDecorationsResponse) GetJSON200() *WebFileDecorations {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetTaskFileDecorationsResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetTaskFileDecorationsResponse) GetJSON403() *WebFileBrowserError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetTaskFileDecorationsResponse) GetJSON404() *WebFileBrowserError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetTaskFileDecorationsResponse) GetJSON409() *WebFileBrowserError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetTaskFileDecorationsResponse) GetJSON422() *WebFileBrowserError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetTaskFileDecorationsResponse) GetJSON500() *WebFileBrowserError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTaskFileDecorationsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTaskFileDecorationsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTaskFileDecorationsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTaskFileDecorationsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -21697,6 +22766,32 @@ func (c *ClientWithResponses) GetMemoryStatusWithResponse(ctx context.Context, p
 	return ParseGetMemoryStatusResponse(rsp)
 }
 
+// ReplaceMonitorDemandWithBodyWithResponse performs a PUT /api/v1/web/monitor/demand (the `ReplaceMonitorDemand` operationId) request,
+// with any type of body and a specified content type.
+//
+// Replace monitoring interests for an open stream. The JSON body may not exceed 256 KiB.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReplaceMonitorDemandWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMonitorDemandResponse, error) {
+	rsp, err := c.ReplaceMonitorDemandWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceMonitorDemandResponse(rsp)
+}
+
+// ReplaceMonitorDemandWithResponse performs a PUT /api/v1/web/monitor/demand (the `ReplaceMonitorDemand` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Replace monitoring interests for an open stream. The JSON body may not exceed 256 KiB.
+func (c *ClientWithResponses) ReplaceMonitorDemandWithResponse(ctx context.Context, body ReplaceMonitorDemandJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMonitorDemandResponse, error) {
+	rsp, err := c.ReplaceMonitorDemand(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceMonitorDemandResponse(rsp)
+}
+
 // GetOperationWithResponse performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -21840,6 +22935,19 @@ func (c *ClientWithResponses) GetProjectChangesWithResponse(ctx context.Context,
 	return ParseGetProjectChangesResponse(rsp)
 }
 
+// GetCheckoutStatusWithResponse performs a GET /api/v1/web/projects/{projectKey}/checkout-status (the `GetCheckoutStatus` operationId) request.
+//
+// Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetCheckoutStatusWithResponse(ctx context.Context, projectKey string, params *GetCheckoutStatusParams, reqEditors ...RequestEditorFn) (*GetCheckoutStatusResponse, error) {
+	rsp, err := c.GetCheckoutStatus(ctx, projectKey, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetCheckoutStatusResponse(rsp)
+}
+
 // GetProjectDiffWithResponse performs a GET /api/v1/web/projects/{projectKey}/diff (the `GetProjectDiff` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -21860,6 +22968,28 @@ func (c *ClientWithResponses) GetProjectDiffContentsWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseGetProjectDiffContentsResponse(rsp)
+}
+
+// GetProjectFileDecorationsWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/file-decorations (the `GetProjectFileDecorations` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetProjectFileDecorationsWithBodyWithResponse(ctx context.Context, projectKey string, params *GetProjectFileDecorationsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GetProjectFileDecorationsResponse, error) {
+	rsp, err := c.GetProjectFileDecorationsWithBody(ctx, projectKey, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProjectFileDecorationsResponse(rsp)
+}
+
+// GetProjectFileDecorationsWithResponse performs a POST /api/v1/web/projects/{projectKey}/file-decorations (the `GetProjectFileDecorations` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetProjectFileDecorationsWithResponse(ctx context.Context, projectKey string, params *GetProjectFileDecorationsParams, body GetProjectFileDecorationsJSONRequestBody, reqEditors ...RequestEditorFn) (*GetProjectFileDecorationsResponse, error) {
+	rsp, err := c.GetProjectFileDecorations(ctx, projectKey, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProjectFileDecorationsResponse(rsp)
 }
 
 // SearchProjectFilesWithResponse performs a GET /api/v1/web/projects/{projectKey}/files/search (the `SearchProjectFiles` operationId) request.
@@ -22640,6 +23770,19 @@ func (c *ClientWithResponses) GetChangesWithResponse(ctx context.Context, id str
 	return ParseGetChangesResponse(rsp)
 }
 
+// GetCheckoutObservationWithResponse performs a GET /api/v1/web/tasks/{id}/checkout-observation (the `GetCheckoutObservation` operationId) request.
+//
+// Read the selected task or member's checkout availability and branch.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetCheckoutObservationWithResponse(ctx context.Context, id string, params *GetCheckoutObservationParams, reqEditors ...RequestEditorFn) (*GetCheckoutObservationResponse, error) {
+	rsp, err := c.GetCheckoutObservation(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetCheckoutObservationResponse(rsp)
+}
+
 // CompactTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -22682,6 +23825,28 @@ func (c *ClientWithResponses) GetDiffContentsWithResponse(ctx context.Context, i
 		return nil, err
 	}
 	return ParseGetDiffContentsResponse(rsp)
+}
+
+// GetTaskFileDecorationsWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/file-decorations (the `GetTaskFileDecorations` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetTaskFileDecorationsWithBodyWithResponse(ctx context.Context, id string, params *GetTaskFileDecorationsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GetTaskFileDecorationsResponse, error) {
+	rsp, err := c.GetTaskFileDecorationsWithBody(ctx, id, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTaskFileDecorationsResponse(rsp)
+}
+
+// GetTaskFileDecorationsWithResponse performs a POST /api/v1/web/tasks/{id}/file-decorations (the `GetTaskFileDecorations` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetTaskFileDecorationsWithResponse(ctx context.Context, id string, params *GetTaskFileDecorationsParams, body GetTaskFileDecorationsJSONRequestBody, reqEditors ...RequestEditorFn) (*GetTaskFileDecorationsResponse, error) {
+	rsp, err := c.GetTaskFileDecorations(ctx, id, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTaskFileDecorationsResponse(rsp)
 }
 
 // SearchTaskFilesWithResponse performs a GET /api/v1/web/tasks/{id}/files/search (the `SearchTaskFiles` operationId) request.
@@ -24721,6 +25886,60 @@ func ParseGetMemoryStatusResponse(rsp *http.Response) (*GetMemoryStatusResponse,
 	return response, nil
 }
 
+// ParseReplaceMonitorDemandResponse parses an HTTP response from a ReplaceMonitorDemandWithResponse call
+func ParseReplaceMonitorDemandResponse(rsp *http.Response) (*ReplaceMonitorDemandResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceMonitorDemandResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebMonitorAccepted
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetOperationResponse parses an HTTP response from a GetOperationWithResponse call
 func ParseGetOperationResponse(rsp *http.Response) (*GetOperationResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -25179,6 +26398,60 @@ func ParseGetProjectChangesResponse(rsp *http.Response) (*GetProjectChangesRespo
 	return response, nil
 }
 
+// ParseGetCheckoutStatusResponse parses an HTTP response from a GetCheckoutStatusWithResponse call
+func ParseGetCheckoutStatusResponse(rsp *http.Response) (*GetCheckoutStatusResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetCheckoutStatusResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebWorktree
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetProjectDiffResponse parses an HTTP response from a GetProjectDiffWithResponse call
 func ParseGetProjectDiffResponse(rsp *http.Response) (*GetProjectDiffResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -25336,6 +26609,74 @@ func ParseGetProjectDiffContentsResponse(rsp *http.Response) (*GetProjectDiffCon
 			return nil, err
 		}
 		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetProjectFileDecorationsResponse parses an HTTP response from a GetProjectFileDecorationsWithResponse call
+func ParseGetProjectFileDecorationsResponse(rsp *http.Response) (*GetProjectFileDecorationsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetProjectFileDecorationsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebFileDecorations
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	}
 
@@ -27996,6 +29337,74 @@ func ParseGetChangesResponse(rsp *http.Response) (*GetChangesResponse, error) {
 	return response, nil
 }
 
+// ParseGetCheckoutObservationResponse parses an HTTP response from a GetCheckoutObservationWithResponse call
+func ParseGetCheckoutObservationResponse(rsp *http.Response) (*GetCheckoutObservationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetCheckoutObservationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTaskWorktree
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseCompactTaskResponse parses an HTTP response from a CompactTaskWithResponse call
 func ParseCompactTaskResponse(rsp *http.Response) (*CompactTaskResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -28200,6 +29609,74 @@ func ParseGetDiffContentsResponse(rsp *http.Response) (*GetDiffContentsResponse,
 			return nil, err
 		}
 		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetTaskFileDecorationsResponse parses an HTTP response from a GetTaskFileDecorationsWithResponse call
+func ParseGetTaskFileDecorationsResponse(rsp *http.Response) (*GetTaskFileDecorationsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTaskFileDecorationsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebFileDecorations
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	}
 

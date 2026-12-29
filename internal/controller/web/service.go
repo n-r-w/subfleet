@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/lo"
+
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 )
 
@@ -44,21 +46,22 @@ const (
 
 // Service serves the Web Monitor SPA, Web REST endpoints, reload endpoint, and unified SSE stream.
 type Service struct {
-	apiMux      *http.ServeMux
-	monitor     MonitorUsecase
-	memory      MemoryUsecase
-	settings    SettingsUsecase
-	workbench   WorkbenchUsecase
-	lifecycle   LifecycleUsecase
-	projects    ProjectUsecase
-	workStages  WorkStageUsecase
-	reviewer    ReviewUsecase
-	gitOps      GitOpsUsecase
-	files       FileUsecase
-	fileBrowser FileBrowserUsecase
-	terminals   TerminalUsecase
-	reloader    ReloadUsecase
-	assets      fs.FS
+	apiMux        *http.ServeMux
+	monitor       MonitorUsecase
+	monitorDemand MonitorDemandUsecase
+	memory        MemoryUsecase
+	settings      SettingsUsecase
+	workbench     WorkbenchUsecase
+	lifecycle     LifecycleUsecase
+	projects      ProjectUsecase
+	workStages    WorkStageUsecase
+	reviewer      ReviewUsecase
+	gitOps        GitOpsUsecase
+	files         FileUsecase
+	fileBrowser   FileBrowserUsecase
+	terminals     TerminalUsecase
+	reloader      ReloadUsecase
+	assets        fs.FS
 	// keepAliveInterval sets the pause between SSE keepalive comments.
 	keepAliveInterval time.Duration
 	// writeTimeout bounds each SSE frame write and flush.
@@ -86,6 +89,7 @@ func New(
 	settings SettingsUsecase,
 	gitOps GitOpsUsecase,
 	terminals TerminalUsecase,
+	monitorDemand ...MonitorDemandUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
@@ -107,6 +111,7 @@ func New(
 		gitOps,
 		sub,
 		terminals,
+		monitorDemand...,
 	)
 }
 
@@ -126,6 +131,7 @@ func newWithAssets(
 	gitOps GitOpsUsecase,
 	assets fs.FS,
 	terminals TerminalUsecase,
+	monitorDemand ...MonitorDemandUsecase,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
 	if err != nil {
@@ -138,6 +144,7 @@ func newWithAssets(
 	s := &Service{
 		apiMux:            apiMux,
 		monitor:           monitor,
+		monitorDemand:     lo.FirstOrEmpty(monitorDemand),
 		memory:            memory,
 		settings:          settings,
 		gitOps:            gitOps,
@@ -162,7 +169,7 @@ func newWithAssets(
 	webapi.HandlerWithOptions(webapi.NewStrictHandler(s, nil), webapi.StdHTTPServerOptions{
 		BaseURL:          "",
 		BaseRouter:       apiMux,
-		Middlewares:      []webapi.MiddlewareFunc{limitUploads},
+		Middlewares:      []webapi.MiddlewareFunc{limitUploads, limitMonitorDemand},
 		ErrorHandlerFunc: writeBindingError,
 	})
 	return s

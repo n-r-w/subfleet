@@ -22,13 +22,13 @@ const SearchLimit = 100
 func (s *Service) FileTree(
 	ctx context.Context,
 	target web.FileBrowserTarget, path string,
-	includeIgnored bool,
+	includeIgnored, membershipOnly bool,
 ) (web.ProjectTreeResult, error) {
 	root, err := s.checkoutDirectory(ctx, webfile.NewBrowserOpenOwner(target))
 	if err != nil {
 		return web.ProjectTreeResult{}, listingError(err)
 	}
-	listing, err := s.files.ListProjectTree(ctx, root, path, includeIgnored)
+	listing, err := s.files.ListProjectTree(ctx, root, path, includeIgnored, membershipOnly)
 	if err != nil {
 		return web.ProjectTreeResult{}, listingError(err)
 	}
@@ -44,7 +44,7 @@ func (s *Service) FileTree(
 func (s *Service) SearchFiles(
 	ctx context.Context,
 	target web.FileBrowserTarget, query string,
-	includeIgnored bool,
+	includeIgnored, membershipOnly bool,
 ) (web.ProjectSearchResult, error) {
 	if strings.ContainsRune(query, 0) {
 		return web.ProjectSearchResult{}, web.ErrBrowserInvalidInput
@@ -53,7 +53,7 @@ func (s *Service) SearchFiles(
 	if err != nil {
 		return web.ProjectSearchResult{}, listingError(err)
 	}
-	listing, err := s.files.SearchProjectFiles(ctx, root, query, includeIgnored, SearchLimit)
+	listing, err := s.files.SearchProjectFiles(ctx, root, query, includeIgnored, membershipOnly, SearchLimit)
 	if err != nil {
 		return web.ProjectSearchResult{}, listingError(err)
 	}
@@ -62,6 +62,26 @@ func (s *Service) SearchFiles(
 		Entries:   mapEntries(listing.Entries),
 		Truncated: listing.Truncated,
 	}, nil
+}
+
+// FileDecorations reads visible Git markers using the same Files root as listing and search.
+func (s *Service) FileDecorations(
+	ctx context.Context,
+	target web.FileBrowserTarget,
+	paths []string,
+) (web.FileDecorations, error) {
+	root, err := s.checkoutDirectory(ctx, webfile.NewBrowserOpenOwner(target))
+	if err != nil {
+		return web.FileDecorations{}, listingError(err)
+	}
+	result, err := s.files.DecorateProjectFiles(ctx, root, paths)
+	return web.FileDecorations{
+		Entries: lo.MapValues(result.Entries, func(item Decoration, _ string) web.FileDecoration {
+			return web.FileDecoration(item)
+		}),
+		Restricted: result.Restricted,
+		Error:      result.Error,
+	}, listingError(err)
 }
 
 // ListHostEntries lists immediate host entries independently of any task checkout.

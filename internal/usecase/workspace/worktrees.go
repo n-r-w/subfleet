@@ -60,18 +60,13 @@ func (s *Service) ListProjectWorktrees(ctx context.Context, key string, includeS
 	if err != nil {
 		return ProjectWorktrees{}, err
 	}
-	main, err := s.observeMainCheckout(ctx, p)
+	main, err := s.mainView(ctx, p, includeStatus)
 	if err != nil {
 		return ProjectWorktrees{}, err
 	}
 	result := ProjectWorktrees{
-		Main:      checkoutView(mainCheckout(p), main),
+		Main:      main,
 		Worktrees: nil,
-	}
-	if includeStatus && p.IsGit() && !main.MissingOnDisk {
-		if statusErr := s.observeCheckoutStatus(ctx, p, &result.Main); statusErr != nil {
-			return ProjectWorktrees{}, statusErr
-		}
 	}
 	trees, err := s.repo.ListProjectWorktrees(ctx, key)
 	if err != nil {

@@ -25,7 +25,16 @@ func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRe
 	if err != nil {
 		return web.FileInspectView{}, browserAdmissionError(err)
 	}
-	token := s.IssueGrant(owner.origin(), path)
+	checkoutID, relativePath := "", ""
+	if req.Scope == web.OpenFileProject && owner.WorktreeID.IsSome() {
+		checkoutID, relativePath = owner.WorktreeID.OrEmpty(), req.Path
+	}
+	token := s.issueGrant(grantKey{
+		origin:       owner.origin(),
+		path:         path,
+		checkoutID:   checkoutID,
+		relativePath: relativePath,
+	})
 	return s.InspectFile(ctx, token)
 }
 

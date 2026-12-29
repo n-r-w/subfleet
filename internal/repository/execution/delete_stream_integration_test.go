@@ -39,9 +39,11 @@ func TestDeletionInvalidatesOpenStreams(t *testing.T) {
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
 	watched, err := browser.OpenStream(ctx, web.StreamRequest{
-		TaskID:    mo.Some("orch-1"),
-		SessionID: mo.None[string](),
-		AfterSeq:  0,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.Some("orch-1"),
+		SessionID:   mo.None[string](),
+		AfterSeq:    0,
 	})
 	require.NoError(t, err)
 	defer watched.Close()

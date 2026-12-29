@@ -82,7 +82,32 @@ func (s *Service) delete(
 	if len(deleted.TaskIDs) != 0 {
 		s.live.ForgetTasks(deleted.TaskIDs, deleted.SessionIDs)
 	}
-	if deleted.ProjectDeleted.IsSome() {
+	for _, id := range deleted.TaskIDs {
+		s.live.NotifyOwnerRemoved(web.MonitorRemoved{
+			Kind:       web.MonitorRemovedTask,
+			ProjectKey: "",
+			WorktreeID: "",
+			TaskID:     id,
+			SessionID:  "",
+		})
+	}
+	for _, id := range deleted.SessionIDs {
+		s.live.NotifyOwnerRemoved(web.MonitorRemoved{
+			Kind:       web.MonitorRemovedMember,
+			ProjectKey: "",
+			WorktreeID: "",
+			TaskID:     "",
+			SessionID:  id,
+		})
+	}
+	if key, ok := deleted.ProjectDeleted.Get(); ok {
+		s.live.NotifyOwnerRemoved(web.MonitorRemoved{
+			Kind:       web.MonitorRemovedProject,
+			ProjectKey: key,
+			WorktreeID: "",
+			TaskID:     "",
+			SessionID:  "",
+		})
 		s.live.NotifyWorkspaceChanged()
 	}
 	return deleted, nil

@@ -519,6 +519,21 @@ func (mr *MockSessionSourceMockRecorder) InspectLiveFaults() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectLiveFaults", reflect.TypeOf((*MockSessionSource)(nil).InspectLiveFaults))
 }
 
+// RegistryState mocks base method.
+func (m *MockSessionSource) RegistryState() (int64, <-chan struct{}) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RegistryState")
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(<-chan struct{})
+	return ret0, ret1
+}
+
+// RegistryState indicates an expected call of RegistryState.
+func (mr *MockSessionSourceMockRecorder) RegistryState() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RegistryState", reflect.TypeOf((*MockSessionSource)(nil).RegistryState))
+}
+
 // SubscribeChanges mocks base method.
 func (m *MockSessionSource) SubscribeChanges() <-chan struct{} {
 	m.ctrl.T.Helper()

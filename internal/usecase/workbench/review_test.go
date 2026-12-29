@@ -354,7 +354,7 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 	git.EXPECT().CommitDetail(gomock.Any(), info.Root, "commit").Return(detail, nil)
 
 	// Act by requesting all Changes views.
-	result, err := reviewer.Changes(t.Context(), target, base, commit)
+	result, err := reviewer.Changes(t.Context(), target, base, commit, false)
 
 	// Assert successful projections remain available alongside the exact history diagnostic.
 	require.NoError(t, err)

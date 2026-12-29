@@ -164,6 +164,6 @@ type CatalogReader interface {
 
 // LiveNotifier tells the Workbench that checkout state should be refreshed.
 type LiveNotifier interface {
-	// NotifyWorkspaceChanged invalidates workspace observations after Git changes.
-	NotifyWorkspaceChanged()
+	// NotifyGitChanged invalidates observations for an authorized physical checkout.
+	NotifyGitChanged(root string)
 }

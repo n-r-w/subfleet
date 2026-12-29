@@ -23,6 +23,7 @@ type managedToolKey struct {
 // taskSignal constructs a StreamEvent carrying only the given event kind.
 func taskSignal(kind web.StreamEventKind) web.StreamEvent {
 	return web.StreamEvent{
+		Monitor:           mo.None[web.MonitorEvent](),
 		Kind:              kind,
 		DeletedTaskIDs:    nil,
 		FleetRev:          0,

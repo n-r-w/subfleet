@@ -17,6 +17,7 @@ type Service struct {
 
 // The browser serves Workbench listings and admits browser-selected paths for file grants.
 var (
+	_ web.FileDecorationsUsecase  = (*Service)(nil)
 	_ web.FileBrowserUsecase      = (*Service)(nil)
 	_ webfile.BrowserPathResolver = (*Service)(nil)
 )

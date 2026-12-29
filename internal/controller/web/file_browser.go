@@ -23,6 +23,7 @@ func (s *Service) GetTaskFileTree(
 		taskFileBrowserTarget(req.Id),
 		lo.FromPtr(req.Params.Path),
 		lo.FromPtr(req.Params.IncludeIgnored),
+		lo.FromPtr(req.Params.MembershipOnly),
 	)
 	if err == nil {
 		return webapi.GetTaskFileTree200JSONResponse{
@@ -59,6 +60,7 @@ func (s *Service) SearchTaskFiles(
 		taskFileBrowserTarget(req.Id),
 		lo.FromPtr(req.Params.Q),
 		lo.FromPtr(req.Params.IncludeIgnored),
+		lo.FromPtr(req.Params.MembershipOnly),
 	)
 	if err == nil {
 		return webapi.SearchTaskFiles200JSONResponse{

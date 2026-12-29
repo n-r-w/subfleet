@@ -175,9 +175,11 @@ func assertChildOnlySessionUpdate(t *testing.T, db *sqlite.Service, monitor *web
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
-		TaskID:    mo.None[string](),
-		SessionID: mo.Some("parent"),
-		AfterSeq:  65,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.None[string](),
+		SessionID:   mo.Some("parent"),
+		AfterSeq:    65,
 	})
 	require.NoError(t, err)
 	t.Cleanup(stream.Close)

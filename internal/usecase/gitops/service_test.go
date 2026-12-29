@@ -209,7 +209,8 @@ func TestCheckoutMutationsSerializeByPhysicalRoot(t *testing.T) {
 			return nil
 		},
 	)
-	f.live.EXPECT().NotifyWorkspaceChanged().Times(3)
+	f.live.EXPECT().NotifyGitChanged(canonicalRoot).Times(2)
+	f.live.EXPECT().NotifyGitChanged(separateRoot)
 
 	// Act by holding the first request while an alias and a separate checkout submit writes.
 	done := make(chan error, 3)

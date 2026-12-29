@@ -2,6 +2,8 @@ package webmonitor
 
 import (
 	"context"
+	"errors"
+	"io"
 	"maps"
 	"math"
 	"reflect"
@@ -44,6 +46,9 @@ type transcriptStream struct {
 	workspaceRev     int64           // Last workspace revision observed by this stream.
 	workspaceWake    <-chan struct{} // Signal for the next workspace revision.
 
+	feed     MonitorFeed // Optional cursor-free workspace feed.
+	feedLast bool        // Gives durable and workspace events alternating priority when both are ready.
+
 	pending []webcontroller.StreamEvent // Queued events ready to return before polling again.
 
 	failedTools        map[int64]webcontroller.TaskActivity          // Failed native rows keyed by cursor.
@@ -58,8 +63,26 @@ func (s *Service) OpenStream(
 	ctx context.Context,
 	req webcontroller.StreamRequest,
 ) (webcontroller.TranscriptStream, error) {
+	var feed MonitorFeed
+	if req.Monitor {
+		if s.monitorFeed == nil {
+			return nil, errors.New("workspace monitoring is unavailable")
+		}
+		var err error
+		feed, err = s.monitorFeed.OpenFeed(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if req.MonitorOnly {
+		return &monitorStream{feed: feed}, nil
+	}
 	deletionWake, takeDeleted, releaseDeleted := s.source.SubscribeDeletedTasks()
-	workspaceRev, workspaceWake := s.source.WorkspaceState()
+	state := s.source.WorkspaceState
+	if feed != nil {
+		state = s.source.RegistryState
+	}
+	workspaceRev, workspaceWake := state()
 	stream := &transcriptStream{
 		service:               s,
 		sessionID:             "",
@@ -89,6 +112,8 @@ func (s *Service) OpenStream(
 		workspaceRev:          workspaceRev,
 		workspaceWake:         workspaceWake,
 		pending:               nil,
+		feed:                  feed,
+		feedLast:              false,
 	}
 
 	if stream.task != "" {
@@ -138,51 +163,78 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 		if err := ctx.Err(); err != nil {
 			return webcontroller.StreamEvent{}, err
 		}
-		if ev, ready, err := s.nextReady(ctx); ready || err != nil {
+		if ev, ready, err := s.nextInterleaved(ctx); ready || err != nil {
 			return ev, err
 		}
-
-		timerCh := s.throttleChannel()
-
-		select {
-		case <-ctx.Done():
-			// Preserve throttlePending and throttleTimer across per-call keepalive timeouts.
-			return webcontroller.StreamEvent{}, ctx.Err()
-
-		case <-s.historyWake:
-			// A journaled action can change visibility without adding a session event.
-			if err := s.refreshSessionActions(ctx); err != nil {
-				return webcontroller.StreamEvent{}, err
-			}
-
-		case <-s.deletionWake:
-			s.queueDeleted()
-
-		case <-s.workspaceWake:
-			if err := s.queueWorkspaceChange(ctx); err != nil {
-				return webcontroller.StreamEvent{}, err
-			}
-
-		case <-s.changes:
-			s.changes = nil
-			s.throttlePending = true
-			if s.throttleTimer == nil {
-				s.throttleTimer = time.NewTimer(s.throttleInterval)
-			} else {
-				s.throttleTimer.Reset(s.throttleInterval)
-			}
-
-		case <-timerCh:
-			if err := s.handleThrottleFired(ctx); err != nil {
-				return webcontroller.StreamEvent{}, err
-			}
+		if err := s.waitForWake(ctx); err != nil {
+			return webcontroller.StreamEvent{}, err
 		}
 	}
 }
 
+// waitForWake preserves throttle state across keepalive deadlines and never refreshes summaries on a monitor wake.
+func (s *transcriptStream) waitForWake(ctx context.Context) error {
+	var feedWake <-chan struct{}
+	if s.feed != nil {
+		feedWake = s.feed.Wake()
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case _, open := <-feedWake:
+		if !open {
+			return io.EOF
+		}
+		s.feedLast = false
+	case <-s.historyWake:
+		// A journaled action can change visibility without adding a session event.
+		return s.refreshSessionActions(ctx)
+	case <-s.deletionWake:
+		s.queueDeleted()
+	case <-s.workspaceWake:
+		return s.queueWorkspaceChange(ctx)
+	case <-s.changes:
+		s.changes = nil
+		s.throttlePending = true
+		if s.throttleTimer == nil {
+			s.throttleTimer = time.NewTimer(s.throttleInterval)
+		} else {
+			s.throttleTimer.Reset(s.throttleInterval)
+		}
+	case <-s.throttleChannel():
+		return s.handleThrottleFired(ctx)
+	}
+	return nil
+}
+
+// nextInterleaved gives both the replay lane and the cursor-free lane service under sustained load.
+func (s *transcriptStream) nextInterleaved(ctx context.Context) (webcontroller.StreamEvent, bool, error) {
+	if !s.feedLast && s.feed != nil {
+		if ev, ready := s.feed.TryNext(); ready {
+			s.feedLast = true
+			return ev, true, nil
+		}
+	}
+	if ev, ready, err := s.nextReady(ctx); ready || err != nil {
+		s.feedLast = false
+		return ev, ready, err
+	}
+	if s.feed != nil {
+		if ev, ready := s.feed.TryNext(); ready {
+			s.feedLast = true
+			return ev, true, nil
+		}
+	}
+	return webcontroller.StreamEvent{}, false, nil
+}
+
 // queueWorkspaceChange invalidates the workspace and refreshes the summary of an idle watched session.
 func (s *transcriptStream) queueWorkspaceChange(ctx context.Context) error {
-	rev, wake := s.service.source.WorkspaceState()
+	state := s.service.source.WorkspaceState
+	if s.feed != nil {
+		state = s.service.source.RegistryState
+	}
+	rev, wake := state()
 	if rev <= s.workspaceRev {
 		s.workspaceWake = wake
 		return nil
@@ -244,6 +296,10 @@ func (s *transcriptStream) throttleChannel() <-chan time.Time {
 
 // Close releases live subscriptions and stops any armed throttle timer.
 func (s *transcriptStream) Close() {
+	if s.feed != nil {
+		s.feed.Close()
+		s.feed = nil
+	}
 	if s.releaseDeleted != nil {
 		s.releaseDeleted()
 		s.releaseDeleted = nil
@@ -333,6 +389,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 			roles = maps.Clone(s.projector.SubagentRoles())
 		}
 		return webcontroller.StreamEvent{
+			Monitor:          mo.None[webcontroller.MonitorEvent](),
 			Activity:         mo.None[webcontroller.TaskActivity](),
 			Kind:             webcontroller.StreamEventTranscriptPatches,
 			DeletedTaskIDs:   nil,
@@ -372,6 +429,7 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 	s.fleetRev++
 
 	s.pending = append(s.pending, webcontroller.StreamEvent{
+		Monitor:           mo.None[webcontroller.MonitorEvent](),
 		Activity:          mo.None[webcontroller.TaskActivity](),
 		Kind:              webcontroller.StreamEventFleetChanged,
 		DeletedTaskIDs:    nil,
@@ -484,6 +542,7 @@ func (s *transcriptStream) refreshWatchedSession(
 	s.lastSummary = mo.Some(summary)
 
 	return webcontroller.StreamEvent{
+		Monitor:           mo.None[webcontroller.MonitorEvent](),
 		Activity:          mo.None[webcontroller.TaskActivity](),
 		Kind:              webcontroller.StreamEventSessionUpdated,
 		DeletedTaskIDs:    nil,
@@ -498,6 +557,7 @@ func (s *transcriptStream) refreshWatchedSession(
 // missingSessionEvent constructs a terminal notification indicating the watched session no longer exists.
 func missingSessionEvent(sessionID string) webcontroller.StreamEvent {
 	return webcontroller.StreamEvent{
+		Monitor:           mo.None[webcontroller.MonitorEvent](),
 		Activity:          mo.None[webcontroller.TaskActivity](),
 		Kind:              webcontroller.StreamEventSessionMissing,
 		DeletedTaskIDs:    nil,

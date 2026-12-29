@@ -77,6 +77,25 @@ func TestWorkflowCallCollectionPresence(t *testing.T) {
 	}
 }
 
+// assertOptInBoolean checks that optional query flags leave legacy behavior as the default.
+func assertOptInBoolean(t *testing.T, op *webOperation, names ...string) {
+	t.Helper()
+	require.NotNil(t, op)
+	params := make(map[string]bool)
+	for _, param := range op.Parameters {
+		if slices.Contains(names, param.Name) {
+			require.Equal(t, "query", param.In)
+			require.False(t, param.Required)
+			require.Equal(t, "boolean", param.Schema.Type)
+			require.Equal(t, new(false), param.Schema.Default)
+			params[param.Name] = true
+		}
+	}
+	for _, name := range names {
+		require.True(t, params[name], "missing optional query %q", name)
+	}
+}
+
 // TestWebMonitorOpenAPIContract checks Web REST paths, SSE framing, enums, and transcript/subagent schemas.
 func TestWebMonitorOpenAPIContract(t *testing.T) {
 	t.Parallel()
@@ -505,6 +524,25 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Equal(t, "string", streamBody.Type)
 	require.Equal(t, "binary", streamBody.Format)
 	require.Empty(t, streamBody.Ref)
+	assertOptInBoolean(t, streamOp, "monitor", "monitor_only")
+	assertOptInBoolean(t, contract.Paths["/api/v1/web/tasks/{id}/changes"].Get, "selected_only")
+	for _, op := range []*webOperation{
+		contract.Paths["/api/v1/web/tasks/{id}/file-decorations"].Post,
+		contract.Paths["/api/v1/web/projects/{projectKey}/file-decorations"].Post,
+		contract.Paths["/api/v1/web/projects/{projectKey}/checkout-status"].Get,
+		contract.Paths["/api/v1/web/tasks/{id}/checkout-observation"].Get,
+		contract.Paths["/api/v1/web/tasks/{id}/changes"].Get,
+		contract.Paths["/api/v1/web/projects/{projectKey}/changes"].Get,
+		contract.Paths["/api/v1/web/tasks/{id}/diff"].Get,
+		contract.Paths["/api/v1/web/projects/{projectKey}/diff"].Get,
+	} {
+		assertOptInBoolean(t, op, "automatic")
+	}
+	demand := contract.Paths["/api/v1/web/monitor/demand"].Put
+	require.NotNil(t, demand)
+	for _, code := range []string{"202", "400", "404", "409", "413"} {
+		require.Contains(t, demand.Responses, code)
+	}
 
 	// Assert inspection is strict JSON and raw content and HTML preview are streaming operations.
 	for suffix, id := range map[string]string{
@@ -766,16 +804,24 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 		params               []string
 		checkoutConflict     bool
 	}{
-		{"GetTaskFileTree", "WebProjectTreeResponse", "WebFileBrowserError", []string{"id", "path", "include_ignored"}, true},
-		{"SearchTaskFiles", "WebProjectSearchResponse", "WebFileBrowserError", []string{"id", "q", "include_ignored"}, true},
+		{
+			"GetTaskFileTree", "WebProjectTreeResponse", "WebFileBrowserError",
+			[]string{"id", "path", "include_ignored", "membership_only"},
+			true,
+		},
+		{
+			"SearchTaskFiles", "WebProjectSearchResponse", "WebFileBrowserError",
+			[]string{"id", "q", "include_ignored", "membership_only"},
+			true,
+		},
 		{
 			"GetProjectFileTree", "WebProjectTreeResponse", "WebFileBrowserError",
-			[]string{"projectKey", "worktree_id", "path", "include_ignored"},
+			[]string{"projectKey", "worktree_id", "path", "include_ignored", "membership_only"},
 			true,
 		},
 		{
 			"SearchProjectFiles", "WebProjectSearchResponse", "WebFileBrowserError",
-			[]string{"projectKey", "worktree_id", "q", "include_ignored"},
+			[]string{"projectKey", "worktree_id", "q", "include_ignored", "membership_only"},
 			true,
 		},
 		{
@@ -813,7 +859,7 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 				require.Equal(t, "query", param.In)
 			}
 			switch param.Name {
-			case "include_ignored", "show_hidden", "dirs_only":
+			case "include_ignored", "membership_only", "show_hidden", "dirs_only":
 				require.Equal(t, "boolean", param.Schema.Type)
 				require.Equal(t, new(false), param.Schema.Default)
 			default:

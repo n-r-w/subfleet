@@ -157,6 +157,8 @@ orchestrator:
 	id := created.JSON202.TaskId
 	waitFor := func(ready func(*operator.WebTaskResponse) bool) *operator.WebTaskResponse {
 		stream, e := client.GetWebStream(ctx, &operator.GetWebStreamParams{
+			Monitor:     nil,
+			MonitorOnly: nil,
 			Task:        &id,
 			AfterSeq:    new(int64),
 			Session:     nil,

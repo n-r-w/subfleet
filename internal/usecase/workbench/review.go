@@ -84,7 +84,7 @@ func (s *Reviewer) mentionDirectory(ctx context.Context, target web.ReviewTarget
 func (s *Reviewer) Changes(
 	ctx context.Context,
 	target web.ReviewTarget,
-	base, commit mo.Option[string],
+	base, commit mo.Option[string], selectedOnly bool,
 ) (web.Changes, error) {
 	ctx, cancel := context.WithTimeout(ctx, reviewTimeout)
 	defer cancel()
@@ -98,11 +98,16 @@ func (s *Reviewer) Changes(
 	selectedOrigin := origins[i]
 	known := make(map[string]reviewCheckout)
 	selected := s.reviewWorkspace(ctx, selectedOrigin, known)
-	root := s.reviewWorkspace(ctx, origins[0], known)
+	root := selected
+	rows := []web.ReviewWorkspace{selected.ReviewWorkspace}
+	if !selectedOnly {
+		root = s.reviewWorkspace(ctx, origins[0], known)
+		rows = s.displayWorkspaces(ctx, origins, i, root, known)
+	}
 	result := web.Changes{
 		HostUser:        s.hostUser,
 		Status:          checkout.Status{},
-		Workspaces:      nil,
+		Workspaces:      rows,
 		InitialGitError: selectedOrigin.InitialGitError,
 		RootBranch:      root.Branch,
 		RootPath:        root.Root.OrElse(root.PhysicalCWD),
@@ -112,7 +117,6 @@ func (s *Reviewer) Changes(
 		RecentCommits:   mo.None[[]gitops.CommitSummary](),
 		SelectedCommit:  mo.None[gitops.CommitDetail](),
 	}
-	result.Workspaces = s.displayWorkspaces(ctx, origins, i, root, known)
 	if selected.Err != nil {
 		return result, selected.Err
 	}

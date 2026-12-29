@@ -70,8 +70,12 @@ func (s *Service) GetChanges(
 	ctx context.Context,
 	req webapi.GetChangesRequestObject,
 ) (webapi.GetChangesResponseObject, error) {
-	v, err := s.reviewer.Changes(ctx, reviewTarget(req.Id, req.Params.SessionId),
-		mo.PointerToOption(req.Params.Base), mo.PointerToOption(req.Params.Commit))
+	target := reviewTarget(req.Id, req.Params.SessionId)
+	v, err := readGitProjection(ctx, s, lo.FromPtr(req.Params.Automatic), automaticTarget(target, MonitorGit),
+		automaticTaskChanges, req, func(job context.Context) (Changes, error) {
+			return s.reviewer.Changes(job, target, mo.PointerToOption(req.Params.Base),
+				mo.PointerToOption(req.Params.Commit), lo.FromPtr(req.Params.SelectedOnly))
+		})
 	if err == nil {
 		return webapi.GetChanges200JSONResponse(mapChanges(v)), nil
 	}
@@ -169,8 +173,12 @@ func changesError(v Changes, err error) (detail webapi.WebReviewError, status in
 // GetDiff rechecks membership and the checkout before serving either patch.
 func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) (webapi.GetDiffResponseObject, error) {
 	p := req.Params
-	diff, err := s.reviewer.Diff(ctx, reviewTarget(req.Id, p.SessionId), p.Root, p.Path,
-		gitops.DiffLayer(lo.FromPtr(p.Layer)), mo.PointerToOption(p.Base), mo.PointerToOption(p.Commit))
+	target := reviewTarget(req.Id, p.SessionId)
+	diff, err := readGitProjection(ctx, s, lo.FromPtr(p.Automatic), automaticTarget(target, MonitorGit),
+		automaticTaskDiff, req, func(job context.Context) (ReviewDiff, error) {
+			return s.reviewer.Diff(job, target, p.Root, p.Path, gitops.DiffLayer(lo.FromPtr(p.Layer)),
+				mo.PointerToOption(p.Base), mo.PointerToOption(p.Commit))
+		})
 	if err == nil {
 		return webapi.GetDiff200JSONResponse{
 			Body:    mapReviewDiff(diff),

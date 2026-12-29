@@ -1,6 +1,8 @@
 // Package liveworkspace owns the contracts for live workspace observation.
 package liveworkspace
 
+//go:generate go tool mockgen -source=watcher_interfaces.go -destination=watcher_interfaces_mock_test.go -package=liveworkspace -build_constraint=!integration
+
 // NativeWatcher observes physical targets; hints are not a filesystem journal.
 type NativeWatcher interface {
 	// Apply submits a target for asynchronous registration. The most recent generation wins.

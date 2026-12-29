@@ -303,7 +303,7 @@ func (s *Service) CreateReview(ctx context.Context, cmd web.GitCreateReviewComma
 		Draft:        cmd.Draft,
 	})
 	if err == nil {
-		s.live.NotifyWorkspaceChanged()
+		s.live.NotifyGitChanged(auth.Root)
 	}
 	return result, err
 }

@@ -38,7 +38,8 @@ var errTruncated = errors.New("more file suggestions available")
 // search holds per-query state for enumerating and scoring mention candidates within root.
 type search struct {
 	projectRoot                    // Root and policy shared with tree listing and file admission.
-	includeIgnored bool            // Whether to walk all candidates and classify selected matches afterward.
+	includeIgnored bool            // Whether enumeration includes Git-ignored entries.
+	membershipOnly bool            // Whether to omit ignore classification of the selected matches.
 	scanned        int             // Number of candidates examined before early truncation.
 	query          string          // query is the user-supplied mention filter.
 	limit          int             // limit caps the number of returned suggestions.
@@ -53,7 +54,7 @@ type search struct {
 func (s *Browser) SearchProjectFiles(
 	ctx context.Context,
 	cwd, query string,
-	includeIgnored bool,
+	includeIgnored, membershipOnly bool,
 	limit int,
 ) (_ filebrowser.SearchListing, err error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
@@ -66,6 +67,7 @@ func (s *Browser) SearchProjectFiles(
 	m := search{
 		projectRoot:    root,
 		includeIgnored: includeIgnored,
+		membershipOnly: membershipOnly,
 		scanned:        0,
 		query:          query,
 		limit:          max(0, min(limit, filebrowser.SearchLimit)),
@@ -110,7 +112,7 @@ func (m *search) results(ctx context.Context) (filebrowser.SearchListing, error)
 			entries = append(entries, browserEntry(filepath.Base(rel), rel, filepath.Join(m.root.Name(), rel), info))
 		}
 	}
-	if m.includeIgnored {
+	if m.includeIgnored && !m.membershipOnly {
 		if err := m.markIgnored(ctx, entries); err != nil {
 			return filebrowser.SearchListing{}, err
 		}

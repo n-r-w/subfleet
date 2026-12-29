@@ -573,6 +573,33 @@ func (e WebFileBrowserErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for WebFileDecorationStatus.
+const (
+	A     WebFileDecorationStatus = "A"
+	Empty WebFileDecorationStatus = "!"
+	M     WebFileDecorationStatus = "M"
+	R     WebFileDecorationStatus = "R"
+	U     WebFileDecorationStatus = "U"
+)
+
+// Valid indicates whether the value is a known member of the WebFileDecorationStatus enum.
+func (e WebFileDecorationStatus) Valid() bool {
+	switch e {
+	case A:
+		return true
+	case Empty:
+		return true
+	case M:
+		return true
+	case R:
+		return true
+	case U:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFileEntryKind.
 const (
 	WebFileEntryDir  WebFileEntryKind = "dir"
@@ -684,6 +711,27 @@ func (e WebFilePreviewKind) Valid() bool {
 	case WebFilePreviewPDF:
 		return true
 	case WebFilePreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebFolderDecorationStatus.
+const (
+	WebFolderDecorationStatusAdded    WebFolderDecorationStatus = "added"
+	WebFolderDecorationStatusConflict WebFolderDecorationStatus = "conflict"
+	WebFolderDecorationStatusModified WebFolderDecorationStatus = "modified"
+)
+
+// Valid indicates whether the value is a known member of the WebFolderDecorationStatus enum.
+func (e WebFolderDecorationStatus) Valid() bool {
+	switch e {
+	case WebFolderDecorationStatusAdded:
+		return true
+	case WebFolderDecorationStatusConflict:
+		return true
+	case WebFolderDecorationStatusModified:
 		return true
 	default:
 		return false
@@ -1119,6 +1167,81 @@ func (e WebMemorySearchScope) Valid() bool {
 	case WebMemoryScopeCurrent:
 		return true
 	case WebMemoryScopeProject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMonitorInterestKind.
+const (
+	File    WebMonitorInterestKind = "file"
+	Git     WebMonitorInterestKind = "git"
+	Listing WebMonitorInterestKind = "listing"
+	Row     WebMonitorInterestKind = "row"
+	Search  WebMonitorInterestKind = "search"
+)
+
+// Valid indicates whether the value is a known member of the WebMonitorInterestKind enum.
+func (e WebMonitorInterestKind) Valid() bool {
+	switch e {
+	case File:
+		return true
+	case Git:
+		return true
+	case Listing:
+		return true
+	case Row:
+		return true
+	case Search:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMonitorRemovedKind.
+const (
+	WebMonitorRemovedKindCheckout WebMonitorRemovedKind = "checkout"
+	WebMonitorRemovedKindMember   WebMonitorRemovedKind = "member"
+	WebMonitorRemovedKindProject  WebMonitorRemovedKind = "project"
+	WebMonitorRemovedKindTask     WebMonitorRemovedKind = "task"
+)
+
+// Valid indicates whether the value is a known member of the WebMonitorRemovedKind enum.
+func (e WebMonitorRemovedKind) Valid() bool {
+	switch e {
+	case WebMonitorRemovedKindCheckout:
+		return true
+	case WebMonitorRemovedKindMember:
+		return true
+	case WebMonitorRemovedKindProject:
+		return true
+	case WebMonitorRemovedKindTask:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMonitorState.
+const (
+	WebMonitorStatePartial     WebMonitorState = "partial"
+	WebMonitorStateReady       WebMonitorState = "ready"
+	WebMonitorStateStarting    WebMonitorState = "starting"
+	WebMonitorStateUnavailable WebMonitorState = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the WebMonitorState enum.
+func (e WebMonitorState) Valid() bool {
+	switch e {
+	case WebMonitorStatePartial:
+		return true
+	case WebMonitorStateReady:
+		return true
+	case WebMonitorStateStarting:
+		return true
+	case WebMonitorStateUnavailable:
 		return true
 	default:
 		return false
@@ -2826,6 +2949,31 @@ type WebFileBrowserError struct {
 // WebFileBrowserErrorCode Machine-readable failure code for file browser listings and search.
 type WebFileBrowserErrorCode string
 
+// WebFileDecoration Git markers for one admitted visible path.
+type WebFileDecoration struct {
+	// FolderStatus Strongest changed descendant in a visible folder.
+	FolderStatus *WebFolderDecorationStatus `json:"folder_status,omitempty"`
+	Ignored      *bool                      `json:"ignored,omitempty"`
+
+	// Status File marker displayed for the strongest status at a visible file.
+	Status *WebFileDecorationStatus `json:"status,omitempty"`
+}
+
+// WebFileDecorationRequest A bounded batch of visible project-relative files or directories.
+type WebFileDecorationRequest struct {
+	Paths []string `json:"paths"`
+}
+
+// WebFileDecorationStatus File marker displayed for the strongest status at a visible file.
+type WebFileDecorationStatus string
+
+// WebFileDecorations Decorations keyed by admitted input path; no entries for a non-Git folder.
+type WebFileDecorations struct {
+	Entries    map[string]WebFileDecoration `json:"entries"`
+	Error      *string                      `json:"error,omitempty"`
+	Restricted *bool                        `json:"restricted,omitempty"`
+}
+
 // WebFileEntryKind Kind of file browser or composer entry.
 type WebFileEntryKind string
 
@@ -2886,6 +3034,9 @@ type WebFileResponse struct {
 	Text  *string `json:"text,omitzero"`
 	Token string  `json:"token"`
 }
+
+// WebFolderDecorationStatus Strongest changed descendant in a visible folder.
+type WebFolderDecorationStatus string
 
 // WebGitActionResult defines model for WebGitActionResult.
 type WebGitActionResult = map[string]any
@@ -3382,6 +3533,66 @@ type WebModelChoice struct {
 	Model    string   `json:"model"`
 	Thinking []string `json:"thinking"`
 }
+
+// WebMonitorAccepted The latest accepted revision, not an acknowledgment of coverage.
+type WebMonitorAccepted struct {
+	Revision int64 `json:"revision"`
+}
+
+// WebMonitorDemand A complete replacement of one open stream's requested workspace coverage.
+type WebMonitorDemand struct {
+	ConnectionId string               `json:"connection_id"`
+	Interests    []WebMonitorInterest `json:"interests"`
+	Revision     int64                `json:"revision"`
+	Visible      bool                 `json:"visible"`
+}
+
+// WebMonitorInterest An owner-specific interest; grant tokens are supplied only in this request body.
+type WebMonitorInterest struct {
+	Key string `json:"key"`
+
+	// Kind A page's reason for observing an authorized workspace target.
+	Kind       WebMonitorInterestKind `json:"kind"`
+	Path       *string                `json:"path,omitempty"`
+	ProjectKey *string                `json:"project_key,omitempty"`
+
+	// Scope Path boundary used when opening a file in the browser.
+	Scope      *WebOpenFileScope `json:"scope,omitempty"`
+	SessionId  *string           `json:"session_id,omitempty"`
+	TaskId     *string           `json:"task_id,omitempty"`
+	Token      *string           `json:"token,omitempty"`
+	WorktreeId *string           `json:"worktree_id,omitempty"`
+}
+
+// WebMonitorInterestKind A page's reason for observing an authorized workspace target.
+type WebMonitorInterestKind string
+
+// WebMonitorItem Coverage and reconciliation hint for one accepted key.
+type WebMonitorItem struct {
+	Dirty   bool    `json:"dirty"`
+	Key     string  `json:"key"`
+	Message *string `json:"message,omitempty"`
+	Reason  *string `json:"reason,omitempty"`
+
+	// State Current coverage for a monitor interest.
+	State WebMonitorState `json:"state"`
+}
+
+// WebMonitorRemovedItem A committed removal, not a report of a missing path.
+type WebMonitorRemovedItem struct {
+	// Kind Identity of a committed owner removal.
+	Kind       WebMonitorRemovedKind `json:"kind"`
+	ProjectKey *string               `json:"project_key,omitempty"`
+	SessionId  *string               `json:"session_id,omitempty"`
+	TaskId     *string               `json:"task_id,omitempty"`
+	WorktreeId *string               `json:"worktree_id,omitempty"`
+}
+
+// WebMonitorRemovedKind Identity of a committed owner removal.
+type WebMonitorRemovedKind string
+
+// WebMonitorState Current coverage for a monitor interest.
+type WebMonitorState string
 
 // WebNativeCommand defines model for WebNativeCommand.
 type WebNativeCommand struct {
@@ -4027,6 +4238,22 @@ type WebStopScope struct {
 // WebStreamFleetChanged SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
 type WebStreamFleetChanged struct {
 	Rev int64 `json:"rev"`
+}
+
+// WebStreamMonitorReady Cursor-free monitor_ready payload.
+type WebStreamMonitorReady struct {
+	ConnectionId string `json:"connection_id"`
+}
+
+// WebStreamMonitorRemoved Cursor-free monitor_removed payload.
+type WebStreamMonitorRemoved struct {
+	Items []WebMonitorRemovedItem `json:"items"`
+}
+
+// WebStreamMonitorUpdate Cursor-free monitor_update payload.
+type WebStreamMonitorUpdate struct {
+	Items    []WebMonitorItem `json:"items"`
+	Revision int64            `json:"revision"`
 }
 
 // WebStreamSessionMissing SSE payload for session_missing events when the watched session does not exist.
@@ -4833,6 +5060,15 @@ type GetProjectChangesParams struct {
 	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
 	Base       *string `form:"base,omitempty" json:"base,omitempty"`
 	Commit     *string `form:"commit,omitempty" json:"commit,omitempty"`
+
+	// Automatic Apply the background Git read budget.
+	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
+}
+
+// GetCheckoutStatusParams defines parameters for GetCheckoutStatus.
+type GetCheckoutStatusParams struct {
+	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Automatic  *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // GetProjectDiffParams defines parameters for GetProjectDiff.
@@ -4844,6 +5080,9 @@ type GetProjectDiffParams struct {
 	Layer      *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
 	Base       *string          `form:"base,omitempty" json:"base,omitempty"`
 	Commit     *string          `form:"commit,omitempty" json:"commit,omitempty"`
+
+	// Automatic Apply the background Git read budget.
+	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // GetProjectDiffContentsParams defines parameters for GetProjectDiffContents.
@@ -4858,6 +5097,12 @@ type GetProjectDiffContentsParams struct {
 	SubfleetPatchVersion string                   `json:"Subfleet-Patch-Version"`
 }
 
+// GetProjectFileDecorationsParams defines parameters for GetProjectFileDecorations.
+type GetProjectFileDecorationsParams struct {
+	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Automatic  *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
+}
+
 // SearchProjectFilesParams defines parameters for SearchProjectFiles.
 type SearchProjectFilesParams struct {
 	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
@@ -4867,6 +5112,9 @@ type SearchProjectFilesParams struct {
 
 	// IncludeIgnored Include entries ignored by Git.
 	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+
+	// MembershipOnly When including ignored entries, omit Git ignore classification.
+	MembershipOnly *bool `form:"membership_only,omitempty" json:"membership_only,omitempty"`
 }
 
 // GetProjectFileTreeParams defines parameters for GetProjectFileTree.
@@ -4878,6 +5126,9 @@ type GetProjectFileTreeParams struct {
 
 	// IncludeIgnored Include entries ignored by Git.
 	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+
+	// MembershipOnly When including ignored entries, omit Git ignore classification.
+	MembershipOnly *bool `form:"membership_only,omitempty" json:"membership_only,omitempty"`
 }
 
 // ProjectGitReviewStatusParams defines parameters for ProjectGitReviewStatus.
@@ -4918,9 +5169,15 @@ type GetWebSettingsParams struct {
 
 // GetWebStreamParams defines parameters for GetWebStream.
 type GetWebStreamParams struct {
-	Task        *string `form:"task,omitempty" json:"task,omitempty"`
-	Session     *string `form:"session,omitempty" json:"session,omitempty"`
-	AfterSeq    *int64  `form:"after_seq,omitempty" json:"after_seq,omitempty"`
+	Task     *string `form:"task,omitempty" json:"task,omitempty"`
+	Session  *string `form:"session,omitempty" json:"session,omitempty"`
+	AfterSeq *int64  `form:"after_seq,omitempty" json:"after_seq,omitempty"`
+
+	// Monitor Enable cursor-free live workspace monitoring.
+	Monitor *bool `form:"monitor,omitempty" json:"monitor,omitempty"`
+
+	// MonitorOnly Subscribe only to workspace monitoring, without task, session, or replay parameters.
+	MonitorOnly *bool   `form:"monitor_only,omitempty" json:"monitor_only,omitempty"`
 	LastEventID *string `json:"Last-Event-ID,omitempty"`
 }
 
@@ -4976,6 +5233,18 @@ type GetChangesParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
 	Base      *string `form:"base,omitempty" json:"base,omitempty"`
 	Commit    *string `form:"commit,omitempty" json:"commit,omitempty"`
+
+	// SelectedOnly Return only the selected workspace instead of probing other task checkouts.
+	SelectedOnly *bool `form:"selected_only,omitempty" json:"selected_only,omitempty"`
+
+	// Automatic Apply the background Git read budget.
+	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
+}
+
+// GetCheckoutObservationParams defines parameters for GetCheckoutObservation.
+type GetCheckoutObservationParams struct {
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Automatic *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // CompactTask409JSONResponseBody defines the 409 response body for CompactTask for application/json ContentType.
@@ -4992,6 +5261,9 @@ type GetDiffParams struct {
 	Layer     *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
 	Base      *string          `form:"base,omitempty" json:"base,omitempty"`
 	Commit    *string          `form:"commit,omitempty" json:"commit,omitempty"`
+
+	// Automatic Apply the background Git read budget.
+	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // GetDiffContentsParams defines parameters for GetDiffContents.
@@ -5006,6 +5278,11 @@ type GetDiffContentsParams struct {
 	SubfleetPatchVersion string                   `json:"Subfleet-Patch-Version"`
 }
 
+// GetTaskFileDecorationsParams defines parameters for GetTaskFileDecorations.
+type GetTaskFileDecorationsParams struct {
+	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
+}
+
 // SearchTaskFilesParams defines parameters for SearchTaskFiles.
 type SearchTaskFilesParams struct {
 	// Q Name or path query.
@@ -5013,6 +5290,9 @@ type SearchTaskFilesParams struct {
 
 	// IncludeIgnored Include entries ignored by Git.
 	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+
+	// MembershipOnly When including ignored entries, omit Git ignore classification.
+	MembershipOnly *bool `form:"membership_only,omitempty" json:"membership_only,omitempty"`
 }
 
 // GetTaskFileTreeParams defines parameters for GetTaskFileTree.
@@ -5022,6 +5302,9 @@ type GetTaskFileTreeParams struct {
 
 	// IncludeIgnored Include entries ignored by Git.
 	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+
+	// MembershipOnly When including ignored entries, omit Git ignore classification.
+	MembershipOnly *bool `form:"membership_only,omitempty" json:"membership_only,omitempty"`
 }
 
 // GitReviewStatusParams defines parameters for GitReviewStatus.
@@ -5137,6 +5420,9 @@ type FetchGitRefsByPathJSONRequestBody = WebGitFetchByPath
 // InspectGitRefsByPathJSONRequestBody defines body for InspectGitRefsByPath for application/json ContentType.
 type InspectGitRefsByPathJSONRequestBody = WebProjectPath
 
+// ReplaceMonitorDemandJSONRequestBody defines body for ReplaceMonitorDemand for application/json ContentType.
+type ReplaceMonitorDemandJSONRequestBody = WebMonitorDemand
+
 // AddProjectJSONRequestBody defines body for AddProject for application/json ContentType.
 type AddProjectJSONRequestBody = WebAddProject
 
@@ -5148,6 +5434,9 @@ type InspectProjectPathJSONRequestBody = WebProjectPath
 
 // ArchiveProjectJSONRequestBody defines body for ArchiveProject for application/json ContentType.
 type ArchiveProjectJSONRequestBody = WebArchiveRequest
+
+// GetProjectFileDecorationsJSONRequestBody defines body for GetProjectFileDecorations for application/json ContentType.
+type GetProjectFileDecorationsJSONRequestBody = WebFileDecorationRequest
 
 // FetchProjectGitRefsJSONRequestBody defines body for FetchProjectGitRefs for application/json ContentType.
 type FetchProjectGitRefsJSONRequestBody = WebGitFetch
@@ -5226,6 +5515,9 @@ type ArchiveTaskJSONRequestBody = WebArchiveRequest
 
 // CompactTaskJSONRequestBody defines body for CompactTask for application/json ContentType.
 type CompactTaskJSONRequestBody = WebCompact
+
+// GetTaskFileDecorationsJSONRequestBody defines body for GetTaskFileDecorations for application/json ContentType.
+type GetTaskFileDecorationsJSONRequestBody = WebFileDecorationRequest
 
 // GitCheckoutJSONRequestBody defines body for GitCheckout for application/json ContentType.
 type GitCheckoutJSONRequestBody = WebGitCheckoutRequest

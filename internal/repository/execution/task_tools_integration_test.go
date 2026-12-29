@@ -44,9 +44,11 @@ func TestManagedToolProjection(t *testing.T) {
 	source := live.New()
 	monitor := newCheckoutMonitor(repo, source, nil, nil, "")
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
-		TaskID:    mo.Some("managed"),
-		SessionID: mo.None[string](),
-		AfterSeq:  0,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.Some("managed"),
+		SessionID:   mo.None[string](),
+		AfterSeq:    0,
 	})
 	require.NoError(t, err)
 	t.Cleanup(stream.Close)

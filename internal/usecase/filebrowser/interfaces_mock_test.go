@@ -127,6 +127,21 @@ func (m *MockBrowserFS) EXPECT() *MockBrowserFSMockRecorder {
 	return m.recorder
 }
 
+// DecorateProjectFiles mocks base method.
+func (m *MockBrowserFS) DecorateProjectFiles(ctx context.Context, root string, paths []string) (Decorations, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DecorateProjectFiles", ctx, root, paths)
+	ret0, _ := ret[0].(Decorations)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DecorateProjectFiles indicates an expected call of DecorateProjectFiles.
+func (mr *MockBrowserFSMockRecorder) DecorateProjectFiles(ctx, root, paths any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecorateProjectFiles", reflect.TypeOf((*MockBrowserFS)(nil).DecorateProjectFiles), ctx, root, paths)
+}
+
 // ListHostEntries mocks base method.
 func (m *MockBrowserFS) ListHostEntries(ctx context.Context, rawPath string, showHidden, dirsOnly bool, prefix mo.Option[string]) (HostListing, error) {
 	m.ctrl.T.Helper()
@@ -143,18 +158,33 @@ func (mr *MockBrowserFSMockRecorder) ListHostEntries(ctx, rawPath, showHidden, d
 }
 
 // ListProjectTree mocks base method.
-func (m *MockBrowserFS) ListProjectTree(ctx context.Context, root, relPath string, includeIgnored bool) (TreeListing, error) {
+func (m *MockBrowserFS) ListProjectTree(ctx context.Context, root, relPath string, includeIgnored, membershipOnly bool) (TreeListing, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListProjectTree", ctx, root, relPath, includeIgnored)
+	ret := m.ctrl.Call(m, "ListProjectTree", ctx, root, relPath, includeIgnored, membershipOnly)
 	ret0, _ := ret[0].(TreeListing)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ListProjectTree indicates an expected call of ListProjectTree.
-func (mr *MockBrowserFSMockRecorder) ListProjectTree(ctx, root, relPath, includeIgnored any) *gomock.Call {
+func (mr *MockBrowserFSMockRecorder) ListProjectTree(ctx, root, relPath, includeIgnored, membershipOnly any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjectTree", reflect.TypeOf((*MockBrowserFS)(nil).ListProjectTree), ctx, root, relPath, includeIgnored)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjectTree", reflect.TypeOf((*MockBrowserFS)(nil).ListProjectTree), ctx, root, relPath, includeIgnored, membershipOnly)
+}
+
+// ResolveHostDirectory mocks base method.
+func (m *MockBrowserFS) ResolveHostDirectory(rawPath string) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveHostDirectory", rawPath)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveHostDirectory indicates an expected call of ResolveHostDirectory.
+func (mr *MockBrowserFSMockRecorder) ResolveHostDirectory(rawPath any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveHostDirectory", reflect.TypeOf((*MockBrowserFS)(nil).ResolveHostDirectory), rawPath)
 }
 
 // ResolveHostPath mocks base method.
@@ -172,19 +202,35 @@ func (mr *MockBrowserFSMockRecorder) ResolveHostPath(rawPath any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveHostPath", reflect.TypeOf((*MockBrowserFS)(nil).ResolveHostPath), rawPath)
 }
 
-// SearchProjectFiles mocks base method.
-func (m *MockBrowserFS) SearchProjectFiles(ctx context.Context, root, query string, includeIgnored bool, limit int) (SearchListing, error) {
+// ResolveProjectDirectory mocks base method.
+func (m *MockBrowserFS) ResolveProjectDirectory(ctx context.Context, root, relPath string) (string, func(string) bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SearchProjectFiles", ctx, root, query, includeIgnored, limit)
+	ret := m.ctrl.Call(m, "ResolveProjectDirectory", ctx, root, relPath)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(func(string) bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ResolveProjectDirectory indicates an expected call of ResolveProjectDirectory.
+func (mr *MockBrowserFSMockRecorder) ResolveProjectDirectory(ctx, root, relPath any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectDirectory", reflect.TypeOf((*MockBrowserFS)(nil).ResolveProjectDirectory), ctx, root, relPath)
+}
+
+// SearchProjectFiles mocks base method.
+func (m *MockBrowserFS) SearchProjectFiles(ctx context.Context, root, query string, includeIgnored, membershipOnly bool, limit int) (SearchListing, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SearchProjectFiles", ctx, root, query, includeIgnored, membershipOnly, limit)
 	ret0, _ := ret[0].(SearchListing)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // SearchProjectFiles indicates an expected call of SearchProjectFiles.
-func (mr *MockBrowserFSMockRecorder) SearchProjectFiles(ctx, root, query, includeIgnored, limit any) *gomock.Call {
+func (mr *MockBrowserFSMockRecorder) SearchProjectFiles(ctx, root, query, includeIgnored, membershipOnly, limit any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchProjectFiles", reflect.TypeOf((*MockBrowserFS)(nil).SearchProjectFiles), ctx, root, query, includeIgnored, limit)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchProjectFiles", reflect.TypeOf((*MockBrowserFS)(nil).SearchProjectFiles), ctx, root, query, includeIgnored, membershipOnly, limit)
 }
 
 // ValidateProjectFile mocks base method.

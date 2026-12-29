@@ -53,13 +53,15 @@ func TestAvailableFiles(t *testing.T) {
 // TestGrantLifetime checks deduplication, MRU eviction, origin isolation and expiration without sleeps.
 func TestGrantLifetime(t *testing.T) {
 	t.Parallel()
-	// Arrange two slots and a manually advanced clock.
-	reader := NewMockHostFileReader(gomock.NewController(t))
+	// Arrange two slots, a manually advanced clock, and a notification observer.
+	ctrl := gomock.NewController(t)
+	reader := NewMockHostFileReader(ctrl)
+	invalidations := NewMockGrantInvalidationPublisher(ctrl)
 	reader.EXPECT().IsDenied("/deny").Return(true)
 	reader.EXPECT().IsDenied("/a").Return(false).AnyTimes()
 	reader.EXPECT().IsDenied("/b").Return(false)
 	now := time.Unix(1, 0)
-	svc := New(reader, func() time.Time { return now }, "", mo.None[string](), nil)
+	svc := New(reader, func() time.Time { return now }, "", mo.None[string](), nil, invalidations)
 	svc.grants.maxGrants = 2
 	// Act by issuing grants for a task and session with the same ID.
 	a := svc.IssueGrant(sessionOrigin("s"), "/a")
@@ -77,7 +79,10 @@ func TestGrantLifetime(t *testing.T) {
 	// Act by refreshing one key, then overflowing the store.
 	now = now.Add(12 * time.Hour)
 	again := svc.IssueGrant(sessionOrigin("s"), "/a")
+	invalidations.EXPECT().NotifyGrantInvalidated(other)
 	b := svc.IssueGrant(sessionOrigin("s"), "/b")
+	invalidations.EXPECT().NotifyGrantInvalidated(a)
+	invalidations.EXPECT().NotifyGrantInvalidated(b)
 	// Assert the task grant was evicted and never reaches the host.
 	require.Equal(t, a, again)
 	for _, tok := range []string{other, "", a + "x", "/a"} {
@@ -88,6 +93,9 @@ func TestGrantLifetime(t *testing.T) {
 	}
 	// Act at the original deadline, then at the refreshed deadline.
 	now = now.Add(12 * time.Hour)
+	binding, err := svc.ResolveGrantWatch(t.Context(), a)
+	require.NoError(t, err)
+	require.Equal(t, now.Add(12*time.Hour), binding.Expires)
 	reader.EXPECT().Open(gomock.Any(), "/a").Return(HostFile{}, ErrNotFound)
 	_, err = svc.InspectFile(t.Context(), a)
 	// Assert the refreshed link was still valid at the original deadline.

@@ -16,7 +16,12 @@ type ReviewUsecase interface {
 	// Mentions finds paths relative to a verified directory.
 	Mentions(context.Context, ReviewTarget, string) (Mentions, error)
 	// Changes combines local status and optional Git history for the selected checkout.
-	Changes(ctx context.Context, target ReviewTarget, base, commit mo.Option[string]) (Changes, error)
+	Changes(
+		ctx context.Context,
+		target ReviewTarget,
+		base, commit mo.Option[string],
+		selectedOnly bool,
+	) (Changes, error)
 	// Diff reads one file without treating the expected root as authority.
 	Diff(
 		ctx context.Context,
@@ -65,13 +70,18 @@ type GitOpsUsecase interface {
 // FileBrowserUsecase lists host and project paths for the Workbench.
 type FileBrowserUsecase interface {
 	// FileTree lists one directory in the verified checkout.
-	FileTree(ctx context.Context, target FileBrowserTarget, path string, includeIgnored bool) (ProjectTreeResult, error)
+	FileTree(
+		ctx context.Context,
+		target FileBrowserTarget,
+		path string,
+		includeIgnored, membershipOnly bool,
+	) (ProjectTreeResult, error)
 	// SearchFiles ranks matches inside the verified checkout.
 	SearchFiles(
 		ctx context.Context,
 		target FileBrowserTarget,
 		query string,
-		includeIgnored bool,
+		includeIgnored, membershipOnly bool,
 	) (ProjectSearchResult, error)
 	// ListHostEntries lists an independent host directory.
 	ListHostEntries(

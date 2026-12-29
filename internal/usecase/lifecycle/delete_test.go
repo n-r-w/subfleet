@@ -57,6 +57,20 @@ func TestDeleteTask(t *testing.T) {
 		workflows.EXPECT().ForgetDeleted(deleted.SessionIDs, deleted.RunIDs),
 		terminals.EXPECT().CloseDirectories(context.WithoutCancel(t.Context()), deleted.OrphanedDirectories),
 		live.EXPECT().ForgetTasks(deleted.TaskIDs, deleted.SessionIDs),
+		live.EXPECT().NotifyOwnerRemoved(web.MonitorRemoved{
+			Kind:       web.MonitorRemovedTask,
+			ProjectKey: "",
+			WorktreeID: "",
+			TaskID:     "orch-1",
+			SessionID:  "",
+		}),
+		live.EXPECT().NotifyOwnerRemoved(web.MonitorRemoved{
+			Kind:       web.MonitorRemovedMember,
+			ProjectKey: "",
+			WorktreeID: "",
+			TaskID:     "",
+			SessionID:  "sf-1",
+		}),
 	)
 
 	// Act by deleting the task without permission to interrupt active work.
@@ -114,6 +128,13 @@ func TestDeleteBatchScope(t *testing.T) {
 				gomock.InOrder(
 					files.EXPECT().RevokeProject(tc.project),
 					terminals.EXPECT().CloseDirectories(context.WithoutCancel(ctx), deleted.OrphanedDirectories),
+					live.EXPECT().NotifyOwnerRemoved(web.MonitorRemoved{
+						Kind:       web.MonitorRemovedProject,
+						ProjectKey: tc.project,
+						WorktreeID: "",
+						TaskID:     "",
+						SessionID:  "",
+					}),
 					live.EXPECT().NotifyWorkspaceChanged(),
 				)
 			}

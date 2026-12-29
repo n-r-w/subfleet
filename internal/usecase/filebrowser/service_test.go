@@ -23,7 +23,7 @@ func TestBrowserUsesTaskOrigin(t *testing.T) {
 	svc := New(tasks, files)
 	ctx := t.Context()
 	gomock.InOrder(tasks.EXPECT().ResolveTaskDirectory(ctx, "project").Return("/checkout/sub", nil),
-		files.EXPECT().ListProjectTree(ctx, "/checkout/sub", "", false).Return(TreeListing{
+		files.EXPECT().ListProjectTree(ctx, "/checkout/sub", "", false, false).Return(TreeListing{
 			RootPath:  "/checkout/sub",
 			Path:      "",
 			Entries:   nil,
@@ -40,7 +40,7 @@ func TestBrowserUsesTaskOrigin(t *testing.T) {
 		TaskID:     "project",
 		ProjectKey: "",
 		WorktreeID: mo.None[string](),
-	}, "", false)
+	}, "", false, false)
 	// Assert the project is anchored to the registered subdirectory.
 	require.NoError(t, err)
 	require.Equal(t, "/checkout/sub", tree.RootPath)

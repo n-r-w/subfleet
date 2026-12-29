@@ -40,9 +40,11 @@ func TestDirectSessionStreamVerifiedAction(t *testing.T) {
 	source := live.New()
 	monitor := newCheckoutMonitor(repo, source, nil, nil, "")
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
-		TaskID:    mo.None[string](),
-		SessionID: mo.Some("sf-1"),
-		AfterSeq:  0,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.None[string](),
+		SessionID:   mo.Some("sf-1"),
+		AfterSeq:    0,
 	})
 	require.NoError(t, err)
 	t.Cleanup(stream.Close)
@@ -95,9 +97,11 @@ func TestDirectSessionStreamVerifiedAction(t *testing.T) {
 
 	// Act by reconnecting a subscriber that disconnected before the journal committed.
 	resumed, err := monitor.OpenStream(ctx, web.StreamRequest{
-		TaskID:    mo.None[string](),
-		SessionID: mo.Some("sf-1"),
-		AfterSeq:  initial.Seq,
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.None[string](),
+		SessionID:   mo.Some("sf-1"),
+		AfterSeq:    initial.Seq,
 	})
 	require.NoError(t, err)
 	t.Cleanup(resumed.Close)
@@ -216,6 +220,8 @@ func TestSessionStreamWaitResponses(t *testing.T) {
 func openWaitSSE(t *testing.T, ctx context.Context, client *operator.ClientWithResponses) *http.Response {
 	t.Helper()
 	params := operator.GetWebStreamParams{
+		Monitor:     nil,
+		MonitorOnly: nil,
 		Task:        nil,
 		Session:     new("caller"),
 		AfterSeq:    nil,

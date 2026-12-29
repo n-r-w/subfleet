@@ -342,6 +342,8 @@ orchestrator:
 	wait := func(ready func(*operator.WebTaskResponse) bool) *operator.WebTaskResponse {
 		t.Helper()
 		stream, e := client.GetWebStream(ctx, &operator.GetWebStreamParams{
+			Monitor:     nil,
+			MonitorOnly: nil,
 			Task:        &id,
 			AfterSeq:    new(int64),
 			Session:     nil,

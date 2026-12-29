@@ -202,7 +202,7 @@ func TestReviewTargetRoundTrip(t *testing.T) {
 		Description:  draft.Description,
 		Draft:        true,
 	}).Return(gitops.CreateReviewResult{Review: review}, nil)
-	f.live.EXPECT().NotifyWorkspaceChanged().After(created)
+	f.live.EXPECT().NotifyGitChanged(canonicalRoot).After(created)
 
 	// Act by submitting with those same names.
 	result, err := f.s.CreateReview(ctx, web.GitCreateReviewCommand{
@@ -388,7 +388,7 @@ func TestCreateReview(t *testing.T) {
 				})
 				if wantErr == nil {
 					call.Return(gitops.CreateReviewResult{Review: review}, nil)
-					f.live.EXPECT().NotifyWorkspaceChanged().After(call)
+					f.live.EXPECT().NotifyGitChanged(canonicalRoot).After(call)
 				} else {
 					call.Return(gitops.CreateReviewResult{}, wantErr)
 				}

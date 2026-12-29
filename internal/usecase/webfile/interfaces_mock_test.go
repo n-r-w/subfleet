@@ -18,6 +18,42 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
+// MockGrantInvalidationPublisher is a mock of GrantInvalidationPublisher interface.
+type MockGrantInvalidationPublisher struct {
+	ctrl     *gomock.Controller
+	recorder *MockGrantInvalidationPublisherMockRecorder
+	isgomock struct{}
+}
+
+// MockGrantInvalidationPublisherMockRecorder is the mock recorder for MockGrantInvalidationPublisher.
+type MockGrantInvalidationPublisherMockRecorder struct {
+	mock *MockGrantInvalidationPublisher
+}
+
+// NewMockGrantInvalidationPublisher creates a new mock instance.
+func NewMockGrantInvalidationPublisher(ctrl *gomock.Controller) *MockGrantInvalidationPublisher {
+	mock := &MockGrantInvalidationPublisher{ctrl: ctrl}
+	mock.recorder = &MockGrantInvalidationPublisherMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockGrantInvalidationPublisher) EXPECT() *MockGrantInvalidationPublisherMockRecorder {
+	return m.recorder
+}
+
+// NotifyGrantInvalidated mocks base method.
+func (m *MockGrantInvalidationPublisher) NotifyGrantInvalidated(token string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "NotifyGrantInvalidated", token)
+}
+
+// NotifyGrantInvalidated indicates an expected call of NotifyGrantInvalidated.
+func (mr *MockGrantInvalidationPublisherMockRecorder) NotifyGrantInvalidated(token any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NotifyGrantInvalidated", reflect.TypeOf((*MockGrantInvalidationPublisher)(nil).NotifyGrantInvalidated), token)
+}
+
 // MockBrowserPathResolver is a mock of BrowserPathResolver interface.
 type MockBrowserPathResolver struct {
 	ctrl     *gomock.Controller

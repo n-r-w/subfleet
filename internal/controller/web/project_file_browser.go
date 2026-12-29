@@ -24,6 +24,7 @@ func (s *Service) GetProjectFileTree(
 		target,
 		lo.FromPtr(req.Params.Path),
 		lo.FromPtr(req.Params.IncludeIgnored),
+		lo.FromPtr(req.Params.MembershipOnly),
 	)
 	if err == nil {
 		return webapi.GetProjectFileTree200JSONResponse{
@@ -65,6 +66,7 @@ func (s *Service) SearchProjectFiles(
 		target,
 		lo.FromPtr(req.Params.Q),
 		lo.FromPtr(req.Params.IncludeIgnored),
+		lo.FromPtr(req.Params.MembershipOnly),
 	)
 	if err == nil {
 		return webapi.SearchProjectFiles200JSONResponse{

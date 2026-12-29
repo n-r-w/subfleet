@@ -16,6 +16,7 @@ import (
 	io "io"
 	reflect "reflect"
 
+	web "github.com/n-r-w/subfleet/internal/controller/web"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -464,6 +465,18 @@ func NewMockLiveNotifier(ctrl *gomock.Controller) *MockLiveNotifier {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockLiveNotifier) EXPECT() *MockLiveNotifierMockRecorder {
 	return m.recorder
+}
+
+// NotifyOwnerRemoved mocks base method.
+func (m *MockLiveNotifier) NotifyOwnerRemoved(arg0 web.MonitorRemoved) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "NotifyOwnerRemoved", arg0)
+}
+
+// NotifyOwnerRemoved indicates an expected call of NotifyOwnerRemoved.
+func (mr *MockLiveNotifierMockRecorder) NotifyOwnerRemoved(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NotifyOwnerRemoved", reflect.TypeOf((*MockLiveNotifier)(nil).NotifyOwnerRemoved), arg0)
 }
 
 // NotifyTasksChanged mocks base method.

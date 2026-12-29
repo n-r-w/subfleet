@@ -30,6 +30,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/infra/fswatch"
 	gitopsinfra "github.com/n-r-w/subfleet/internal/infra/gitops"
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
@@ -57,6 +58,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	lifecycleuc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
+	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
@@ -112,16 +114,17 @@ type Service struct {
 	// webAddr is the resolved authority serving the web monitor.
 	webAddr string
 	// webHandler serves requests on webListener when a dedicated listener is bound.
-	webHandler http.Handler
-	http       *httpcontroller.Service
-	mcp        *mcpcontroller.Service
-	db         *sqlite.Service
-	memory     *memory.Service
-	memoryDB   *memorydb.Service
-	memoryHTTP *memoryhttp.Service
-	daemon     *daemon.Service
-	workspaces *workspaceuc.Service
-	terminals  *terminaluc.Service
+	webHandler    http.Handler
+	http          *httpcontroller.Service
+	mcp           *mcpcontroller.Service
+	db            *sqlite.Service
+	memory        *memory.Service
+	memoryDB      *memorydb.Service
+	memoryHTTP    *memoryhttp.Service
+	daemon        *daemon.Service
+	workspaces    *workspaceuc.Service
+	terminals     *terminaluc.Service
+	liveWorkspace *liveworkspace.Service
 }
 
 // New initializes state and starts listening, ready for one call to Serve.
@@ -234,11 +237,7 @@ func New(
 	hostUser := projectdir.HostUser()
 	browser := projectdir.NewBrowser(hostFiles, homeDir)
 	fileBrowser := filebrowser.New(checkouts, browser)
-	webFiles := webfile.New(hostFiles, time.Now, homeDir, hostUser, fileBrowser)
-	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
-		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
-		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
-	}, webFiles, homeDir, hostUser, git, workspaceStore)
+	webFiles := webfile.New(hostFiles, time.Now, homeDir, hostUser, fileBrowser, observations)
 	gitOpsAdapter := gitopsinfra.New(hostFiles, git)
 	writers := []gitopsuc.TextGeneratorRegistration{
 		{Driver: driver.PiRPC, Generator: piAdapter},
@@ -249,9 +248,10 @@ func New(
 		{Spec: gitops.CommitNamespaceSpec(), Validate: validateWriting},
 		{Spec: gitops.ReviewNamespaceSpec(), Validate: validateWriting},
 	})
+	reviewFiles := projectdir.NewReview(hostFiles, homeDir)
 	reviewer := workbench.NewReviewer(
 		queries,
-		projectdir.NewReview(hostFiles, homeDir),
+		reviewFiles,
 		git,
 		checkouts,
 		gitOpsAdapter,
@@ -292,6 +292,22 @@ func New(
 		return nil, errors.Join(fmt.Errorf("restore pending stops: %w", restoreErr), closeStartup())
 	}
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
+	liveWorkspace := liveworkspace.New(
+		fswatch.New(fswatch.Config{}),
+		liveworkspace.WallClock(),
+		fileBrowser,
+		webFiles,
+		reviewer,
+		workspaces,
+		reviewFiles,
+		observations,
+		observations,
+		observations,
+	)
+	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
+		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
+		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
+	}, webFiles, homeDir, hostUser, git, workspaceStore, liveWorkspace)
 	webCtrl := webcontroller.New(
 		monitor,
 		webFiles,
@@ -314,6 +330,7 @@ func New(
 		settings,
 		gitOps,
 		terminals,
+		liveWorkspace,
 	)
 	var webHandler http.Handler
 	if webListener != nil {
@@ -338,14 +355,15 @@ func New(
 			hooks,
 			webCtrl,
 		),
-		mcp:        controller,
-		db:         db,
-		memory:     memSvc,
-		memoryDB:   memoryDB,
-		memoryHTTP: memoryHTTP,
-		daemon:     lifecycle,
-		workspaces: workspaces,
-		terminals:  terminals,
+		mcp:           controller,
+		db:            db,
+		memory:        memSvc,
+		memoryDB:      memoryDB,
+		memoryHTTP:    memoryHTTP,
+		daemon:        lifecycle,
+		workspaces:    workspaces,
+		terminals:     terminals,
+		liveWorkspace: liveWorkspace,
 	}, nil
 }
 
@@ -458,6 +476,7 @@ func (s *Service) Serve(ctx context.Context) error {
 	terminalErr := s.terminals.Close(shutdownCtx)
 	// Admitted checkout drains still need the execution service and SQLite after HTTP admission closes.
 	workspaceErr := s.workspaces.Close(shutdownCtx)
+	liveWorkspaceErr := s.liveWorkspace.Close()
 	s.daemon.BeginShutdown()
 	daemonErr := s.daemon.Close(ctx)
 	memoryErr := s.memory.Close(shutdownCtx)
@@ -468,6 +487,7 @@ func (s *Service) Serve(ctx context.Context) error {
 		sessionErr,
 		terminalErr,
 		workspaceErr,
+		liveWorkspaceErr,
 		daemonErr,
 		memoryErr,
 		s.memoryDB.Close(),

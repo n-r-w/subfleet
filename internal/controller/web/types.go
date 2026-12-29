@@ -447,6 +447,10 @@ type StreamRequest struct {
 	SessionID mo.Option[string]
 	// AfterSeq resumes events strictly after this sequence or cursor.
 	AfterSeq int64
+	// Monitor opts into live workspace events.
+	Monitor bool
+	// MonitorOnly suppresses fleet, workspace revision and transcript events.
+	MonitorOnly bool
 }
 
 // StreamEventKind identifies one SSE event type emitted on /api/v1/web/stream.
@@ -463,6 +467,9 @@ const (
 	StreamEventSessionUpdated    StreamEventKind = "session_updated"
 	StreamEventSessionMissing    StreamEventKind = "session_missing"
 	StreamEventTranscriptPatches StreamEventKind = "transcript_patches"
+	StreamEventMonitorReady      StreamEventKind = "monitor_ready"
+	StreamEventMonitorUpdate     StreamEventKind = "monitor_update"
+	StreamEventMonitorRemoved    StreamEventKind = "monitor_removed"
 )
 
 // TranscriptPatch represents one append or in-place update inside a transcript_patches frame.
@@ -503,4 +510,6 @@ type StreamEvent struct {
 	MissingSessionID string
 	// TranscriptPatches carries the patch batch for transcript_patches.
 	TranscriptPatches mo.Option[TranscriptPatchesEvent]
+	// Monitor carries an independent, cursor-free workspace event.
+	Monitor mo.Option[MonitorEvent]
 }

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 
 	web "github.com/n-r-w/subfleet/internal/controller/web"
@@ -41,11 +42,12 @@ func New(
 	homeDir string,
 	hostUser mo.Option[string],
 	resolver BrowserPathResolver,
+	invalidations ...GrantInvalidationPublisher,
 ) *Service {
 	return &Service{
 		reader:   reader,
 		resolver: resolver,
-		grants:   newGrantStore(now),
+		grants:   newGrantStore(now, lo.FirstOrEmpty(invalidations)),
 		homeDir:  homeDir,
 		hostUser: hostUser,
 	}
@@ -85,13 +87,20 @@ func (s *Service) RevokeOrigins(taskIDs, sessionIDs []string) {
 
 // IssueGrant checks path policy without opening the referenced file.
 func (s *Service) IssueGrant(origin web.FileOrigin, resolvedPath string) string {
-	if resolvedPath == "" || s.reader.IsDenied(resolvedPath) {
+	return s.issueGrant(grantKey{
+		origin:       origin,
+		path:         resolvedPath,
+		checkoutID:   "",
+		relativePath: "",
+	})
+}
+
+// issueGrant applies the shared lexical check before issuing a bounded grant.
+func (s *Service) issueGrant(key grantKey) string {
+	if key.path == "" || s.reader.IsDenied(key.path) {
 		return ""
 	}
-	return s.grants.issue(grantKey{
-		origin: origin,
-		path:   resolvedPath,
-	})
+	return s.grants.issue(key)
 }
 
 // InspectFile reads at most the preview limit plus one byte.

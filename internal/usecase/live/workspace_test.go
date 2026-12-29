@@ -41,6 +41,33 @@ func TestWorkspaceInvalidation(t *testing.T) {
 	requireOpen(t, wake)
 }
 
+// TestRegistryInvalidationKeepsScopedGitHintsSeparate verifies registry and checkout commits cannot mask each other.
+func TestRegistryInvalidationKeepsScopedGitHintsSeparate(t *testing.T) {
+	t.Parallel()
+	// Arrange both kinds of workspace listeners on the same publisher.
+	svc := New()
+	_, registry := svc.RegistryState()
+	_, legacy := svc.WorkspaceState()
+
+	// Act by publishing writes to two checkouts, followed by a registry commit and another Git write.
+	svc.NotifyGitChanged("/one")
+	requireOpen(t, registry)
+	requireClosed(t, legacy)
+	svc.NotifyGitChanged("/two")
+	svc.NotifyWorkspaceChanged()
+	svc.NotifyGitChanged("/one")
+
+	// Assert the registry revision remains visible and the Git batch coalesces independently.
+	requireClosed(t, registry)
+	requireClosed(t, svc.GitHintWake())
+	rev, next := svc.RegistryState()
+	require.EqualValues(t, 1, rev)
+	requireOpen(t, next)
+	roots, overflow := svc.TakeGitHints()
+	require.False(t, overflow)
+	require.ElementsMatch(t, []string{"/one", "/two"}, roots)
+}
+
 // TestWorkStageInvalidation wakes fleet watchers but not workspace or per-session history watchers.
 func TestWorkStageInvalidation(t *testing.T) {
 	t.Parallel()

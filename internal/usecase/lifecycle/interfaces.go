@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
@@ -131,6 +133,8 @@ type Live interface {
 	NotifyTasksChanged([]string)
 	NotifyWorkspaceChanged()
 	ForgetTasks([]string, []string)
+	// NotifyOwnerRemoved publishes a committed workspace owner removal.
+	NotifyOwnerRemoved(web.MonitorRemoved)
 }
 
 // Files invalidates grants attributed to deleted owners.

@@ -181,6 +181,9 @@ func encodeStreamEvent(event *StreamEvent, memoryEnabled bool) ([]byte, error) {
 	case StreamEventWorkspaceChanged:
 		return encodeWorkspaceChange(event.WorkspaceRev)
 
+	case StreamEventMonitorReady, StreamEventMonitorUpdate, StreamEventMonitorRemoved:
+		return encodeMonitorEvent(event.Kind, event.Monitor.OrEmpty())
+
 	case StreamEventSessionMissing:
 		return formatSSEFrame("", string(StreamEventSessionMissing), webapi.WebStreamSessionMissing{
 			SessionId: event.MissingSessionID,
@@ -194,39 +197,44 @@ func encodeStreamEvent(event *StreamEvent, memoryEnabled bool) ([]byte, error) {
 		return formatSSEFrame("", string(StreamEventSessionUpdated), mapWebSessionDetail(&detail, memoryEnabled))
 
 	case StreamEventTranscriptPatches:
-		payload, ok := event.TranscriptPatches.Get()
-		if !ok {
-			return nil, errors.New("transcript_patches event missing payload")
-		}
-		patches := make([]webapi.TranscriptPatch, 0, len(payload.Patches))
-		for i := range payload.Patches {
-			patches = append(patches, webapi.TranscriptPatch{
-				Op:    webapi.TranscriptPatchOp(payload.Patches[i].Op),
-				Entry: mapTranscriptEntry(&payload.Patches[i].Entry),
-			})
-		}
-		var actions *[]webapi.WebAction
-		if len(payload.Actions) != 0 {
-			mapped := make([]webapi.WebAction, len(payload.Actions))
-			for i := range payload.Actions {
-				mapped[i] = mapSessionActionValue(&payload.Actions[i])
-			}
-			actions = &mapped
-		}
-		return formatSSEFrame(
-			strconv.FormatInt(payload.Seq, 10),
-			string(StreamEventTranscriptPatches),
-			webapi.WebStreamTranscriptPatches{
-				Seq:           payload.Seq,
-				Patches:       patches,
-				Actions:       actions,
-				SubagentRoles: &payload.SubagentRoles,
-			},
-		)
+		return encodeTranscriptBatch(event)
 
 	default:
 		return nil, fmt.Errorf("unsupported web stream event kind %q", event.Kind)
 	}
+}
+
+// encodeTranscriptBatch maps the durable patch batch and its sequence to the SSE wire.
+func encodeTranscriptBatch(event *StreamEvent) ([]byte, error) {
+	payload, ok := event.TranscriptPatches.Get()
+	if !ok {
+		return nil, errors.New("transcript_patches event missing payload")
+	}
+	patches := make([]webapi.TranscriptPatch, 0, len(payload.Patches))
+	for i := range payload.Patches {
+		patches = append(patches, webapi.TranscriptPatch{
+			Op:    webapi.TranscriptPatchOp(payload.Patches[i].Op),
+			Entry: mapTranscriptEntry(&payload.Patches[i].Entry),
+		})
+	}
+	var actions *[]webapi.WebAction
+	if len(payload.Actions) != 0 {
+		mapped := make([]webapi.WebAction, len(payload.Actions))
+		for i := range payload.Actions {
+			mapped[i] = mapSessionActionValue(&payload.Actions[i])
+		}
+		actions = &mapped
+	}
+	return formatSSEFrame(
+		strconv.FormatInt(payload.Seq, 10),
+		string(StreamEventTranscriptPatches),
+		webapi.WebStreamTranscriptPatches{
+			Seq:           payload.Seq,
+			Patches:       patches,
+			Actions:       actions,
+			SubagentRoles: &payload.SubagentRoles,
+		},
+	)
 }
 
 // encodeWorkspaceChange writes a cursor-free invalidation with the workspace revision.
@@ -257,7 +265,7 @@ func formatSSEFrame(id, eventName string, body any) ([]byte, error) {
 	return append(frame, sseFrameEnd...), nil
 }
 
-// parseStreamRequest extracts and validates session, task, and cursor parameters for SSE streaming.
+// parseStreamRequest validates selection, replay, and monitor mode for SSE streaming.
 func parseStreamRequest(r *http.Request) (StreamRequest, error) {
 	const sessionKey, afterKey = "session", "after_seq"
 	query, err := url.ParseQuery(r.URL.RawQuery)
@@ -281,34 +289,78 @@ func parseStreamRequest(r *http.Request) (StreamRequest, error) {
 	if id, ok := task.Get(); ok && (id == "" || sessionParam.IsSome()) {
 		return StreamRequest{}, errors.New("expected one nonempty task or session")
 	}
-	afterParam, err := singleParam(query[afterKey], afterKey)
+	lastID := r.Header.Values(lastEventIDHeader)
+	cursor, err := parseStreamCursor(query[afterKey], lastID)
 	if err != nil {
 		return StreamRequest{}, err
 	}
-	cursor := int64(0)
-	if val, ok := afterParam.Get(); ok {
-		cursor, err = parseNonNegativeSeq(val, afterKey)
-		if err != nil {
-			return StreamRequest{}, err
-		}
-	}
-
-	lastIDHeader, err := singleParam(r.Header.Values(lastEventIDHeader), lastEventIDHeader)
+	monitor, monitorOnly, err := parseStreamMode(query, len(lastID) != 0)
 	if err != nil {
 		return StreamRequest{}, err
 	}
-	if val := lastIDHeader.OrEmpty(); val != "" {
-		cursor, err = parseNonNegativeSeq(val, lastEventIDHeader)
-		if err != nil {
-			return StreamRequest{}, err
-		}
-	}
-
 	return StreamRequest{
-		SessionID: sessionParam,
-		TaskID:    task,
-		AfterSeq:  cursor,
+		SessionID:   sessionParam,
+		TaskID:      task,
+		AfterSeq:    cursor,
+		Monitor:     monitor || monitorOnly,
+		MonitorOnly: monitorOnly,
 	}, nil
+}
+
+// parseStreamCursor validates the explicit after value before applying a reconnect cursor override.
+func parseStreamCursor(after, lastID []string) (int64, error) {
+	const afterKey = "after_seq"
+	param, err := singleParam(after, afterKey)
+	if err != nil {
+		return 0, err
+	}
+	var cursor int64
+	if raw, ok := param.Get(); ok {
+		cursor, err = parseNonNegativeSeq(raw, afterKey)
+		if err != nil {
+			return 0, err
+		}
+	}
+	header, err := singleParam(lastID, lastEventIDHeader)
+	if err != nil {
+		return 0, err
+	}
+	if raw := header.OrEmpty(); raw != "" {
+		return parseNonNegativeSeq(raw, lastEventIDHeader)
+	}
+	return cursor, nil
+}
+
+// parseStreamMode validates standalone mode against the presence of replay and selection controls.
+func parseStreamMode(query url.Values, lastID bool) (monitor, monitorOnly bool, err error) {
+	monitor, err = streamBool(query, "monitor")
+	if err != nil {
+		return false, false, err
+	}
+	monitorOnly, err = streamBool(query, "monitor_only")
+	if err != nil {
+		return false, false, err
+	}
+	if monitorOnly && (query.Has("task") || query.Has("session") || query.Has("after_seq") || lastID) {
+		return false, false, errors.New("monitor_only does not accept a task, session, or replay cursor")
+	}
+	return monitor, monitorOnly, nil
+}
+
+// streamBool accepts only the wire boolean spellings, and rejects duplicate values.
+func streamBool(query url.Values, key string) (bool, error) {
+	value, err := singleParam(query[key], key)
+	if err != nil || value.IsNone() {
+		return false, err
+	}
+	switch value.OrEmpty() {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, fmt.Errorf("%s must be true or false", key)
+	}
 }
 
 // singleParam returns the sole value of values, none if empty, or an error if repeated.

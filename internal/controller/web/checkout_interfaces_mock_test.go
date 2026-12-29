@@ -46,18 +46,18 @@ func (m *MockReviewUsecase) EXPECT() *MockReviewUsecaseMockRecorder {
 }
 
 // Changes mocks base method.
-func (m *MockReviewUsecase) Changes(ctx context.Context, target ReviewTarget, base, commit mo.Option[string]) (Changes, error) {
+func (m *MockReviewUsecase) Changes(ctx context.Context, target ReviewTarget, base, commit mo.Option[string], selectedOnly bool) (Changes, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Changes", ctx, target, base, commit)
+	ret := m.ctrl.Call(m, "Changes", ctx, target, base, commit, selectedOnly)
 	ret0, _ := ret[0].(Changes)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Changes indicates an expected call of Changes.
-func (mr *MockReviewUsecaseMockRecorder) Changes(ctx, target, base, commit any) *gomock.Call {
+func (mr *MockReviewUsecaseMockRecorder) Changes(ctx, target, base, commit, selectedOnly any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Changes", reflect.TypeOf((*MockReviewUsecase)(nil).Changes), ctx, target, base, commit)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Changes", reflect.TypeOf((*MockReviewUsecase)(nil).Changes), ctx, target, base, commit, selectedOnly)
 }
 
 // Diff mocks base method.
@@ -361,18 +361,18 @@ func (m *MockFileBrowserUsecase) EXPECT() *MockFileBrowserUsecaseMockRecorder {
 }
 
 // FileTree mocks base method.
-func (m *MockFileBrowserUsecase) FileTree(ctx context.Context, target FileBrowserTarget, path string, includeIgnored bool) (ProjectTreeResult, error) {
+func (m *MockFileBrowserUsecase) FileTree(ctx context.Context, target FileBrowserTarget, path string, includeIgnored, membershipOnly bool) (ProjectTreeResult, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FileTree", ctx, target, path, includeIgnored)
+	ret := m.ctrl.Call(m, "FileTree", ctx, target, path, includeIgnored, membershipOnly)
 	ret0, _ := ret[0].(ProjectTreeResult)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // FileTree indicates an expected call of FileTree.
-func (mr *MockFileBrowserUsecaseMockRecorder) FileTree(ctx, target, path, includeIgnored any) *gomock.Call {
+func (mr *MockFileBrowserUsecaseMockRecorder) FileTree(ctx, target, path, includeIgnored, membershipOnly any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FileTree", reflect.TypeOf((*MockFileBrowserUsecase)(nil).FileTree), ctx, target, path, includeIgnored)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FileTree", reflect.TypeOf((*MockFileBrowserUsecase)(nil).FileTree), ctx, target, path, includeIgnored, membershipOnly)
 }
 
 // ListHostEntries mocks base method.
@@ -391,18 +391,18 @@ func (mr *MockFileBrowserUsecaseMockRecorder) ListHostEntries(ctx, path, showHid
 }
 
 // SearchFiles mocks base method.
-func (m *MockFileBrowserUsecase) SearchFiles(ctx context.Context, target FileBrowserTarget, query string, includeIgnored bool) (ProjectSearchResult, error) {
+func (m *MockFileBrowserUsecase) SearchFiles(ctx context.Context, target FileBrowserTarget, query string, includeIgnored, membershipOnly bool) (ProjectSearchResult, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SearchFiles", ctx, target, query, includeIgnored)
+	ret := m.ctrl.Call(m, "SearchFiles", ctx, target, query, includeIgnored, membershipOnly)
 	ret0, _ := ret[0].(ProjectSearchResult)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // SearchFiles indicates an expected call of SearchFiles.
-func (mr *MockFileBrowserUsecaseMockRecorder) SearchFiles(ctx, target, query, includeIgnored any) *gomock.Call {
+func (mr *MockFileBrowserUsecaseMockRecorder) SearchFiles(ctx, target, query, includeIgnored, membershipOnly any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchFiles", reflect.TypeOf((*MockFileBrowserUsecase)(nil).SearchFiles), ctx, target, query, includeIgnored)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchFiles", reflect.TypeOf((*MockFileBrowserUsecase)(nil).SearchFiles), ctx, target, query, includeIgnored, membershipOnly)
 }
 
 // MockFileUsecase is a mock of FileUsecase interface.

@@ -65,7 +65,7 @@ func (s *Service) RemoveManagedWorktree(ctx context.Context, request RemoveReque
 		return RemoveResult{}, err
 	}
 	guardHeld = false
-	s.notifyCheckoutChange(affected)
+	s.notifyCheckoutRemoved(p.Key, w.ID, affected)
 	result := RemoveResult{
 		WorktreeID:        w.ID,
 		Removed:           true,

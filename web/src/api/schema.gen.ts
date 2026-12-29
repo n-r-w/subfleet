@@ -422,6 +422,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/monitor/demand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Replace monitoring interests for an open stream. The JSON body may not exceed 256 KiB. */
+        put: operations["ReplaceMonitorDemand"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/operations/{operationId}": {
         parameters: {
             query?: never;
@@ -534,6 +551,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/projects/{projectKey}/checkout-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read one registered checkout's current availability and Git status, without rebuilding the checkout roster. */
+        get: operations["GetCheckoutStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/projects/{projectKey}/diff": {
         parameters: {
             query?: never;
@@ -560,6 +594,22 @@ export interface paths {
         get: operations["GetProjectDiffContents"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/file-decorations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["GetProjectFileDecorations"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1178,6 +1228,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/tasks/{id}/checkout-observation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read the selected task or member's checkout availability and branch. */
+        get: operations["GetCheckoutObservation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/tasks/{id}/compact": {
         parameters: {
             query?: never;
@@ -1220,6 +1287,22 @@ export interface paths {
         get: operations["GetDiffContents"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/file-decorations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["GetTaskFileDecorations"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2774,6 +2857,29 @@ export interface components {
          * @enum {string}
          */
         WebFileBrowserErrorCode: "unknown_task" | "unknown_project" | "unknown_worktree" | "not_found" | "no_working_directory" | "missing_directory" | "stale_checkout" | "protected_path" | "permission_denied" | "not_directory" | "internal_error";
+        /** @description Git markers for one admitted visible path. */
+        WebFileDecoration: {
+            status?: components["schemas"]["WebFileDecorationStatus"];
+            folder_status?: components["schemas"]["WebFolderDecorationStatus"];
+            ignored?: boolean;
+        };
+        /** @description A bounded batch of visible project-relative files or directories. */
+        WebFileDecorationRequest: {
+            paths: string[];
+        };
+        /**
+         * @description File marker displayed for the strongest status at a visible file.
+         * @enum {string}
+         */
+        WebFileDecorationStatus: "U" | "A" | "M" | "R" | "!";
+        /** @description Decorations keyed by admitted input path; no entries for a non-Git folder. */
+        WebFileDecorations: {
+            entries: {
+                [key: string]: components["schemas"]["WebFileDecoration"];
+            };
+            restricted?: boolean;
+            error?: string;
+        };
         /**
          * @description Kind of file browser or composer entry.
          * @enum {string}
@@ -2830,6 +2936,11 @@ export interface components {
              */
             preview_limit_bytes?: number;
         };
+        /**
+         * @description Strongest changed descendant in a visible folder.
+         * @enum {string}
+         */
+        WebFolderDecorationStatus: "conflict" | "modified" | "added";
         WebGitActionResult: Record<string, never>;
         WebGitCheckoutRequest: {
             branch: string;
@@ -3195,6 +3306,62 @@ export interface components {
             thinking: string[];
             images: boolean;
         };
+        /** @description The latest accepted revision, not an acknowledgment of coverage. */
+        WebMonitorAccepted: {
+            /** Format: int64 */
+            revision: number;
+        };
+        /** @description A complete replacement of one open stream's requested workspace coverage. */
+        WebMonitorDemand: {
+            connection_id: string;
+            /** Format: int64 */
+            revision: number;
+            visible: boolean;
+            interests: components["schemas"]["WebMonitorInterest"][];
+        };
+        /** @description An owner-specific interest; grant tokens are supplied only in this request body. */
+        WebMonitorInterest: {
+            key: string;
+            kind: components["schemas"]["WebMonitorInterestKind"];
+            project_key?: string;
+            worktree_id?: string;
+            task_id?: string;
+            session_id?: string;
+            scope?: components["schemas"]["WebOpenFileScope"];
+            path?: string;
+            token?: string;
+        };
+        /**
+         * @description A page's reason for observing an authorized workspace target.
+         * @enum {string}
+         */
+        WebMonitorInterestKind: "listing" | "search" | "file" | "git" | "row";
+        /** @description Coverage and reconciliation hint for one accepted key. */
+        WebMonitorItem: {
+            key: string;
+            state: components["schemas"]["WebMonitorState"];
+            dirty: boolean;
+            reason?: string;
+            message?: string;
+        };
+        /** @description A committed removal, not a report of a missing path. */
+        WebMonitorRemovedItem: {
+            kind: components["schemas"]["WebMonitorRemovedKind"];
+            project_key?: string;
+            worktree_id?: string;
+            task_id?: string;
+            session_id?: string;
+        };
+        /**
+         * @description Identity of a committed owner removal.
+         * @enum {string}
+         */
+        WebMonitorRemovedKind: "project" | "checkout" | "task" | "member";
+        /**
+         * @description Current coverage for a monitor interest.
+         * @enum {string}
+         */
+        WebMonitorState: "starting" | "ready" | "partial" | "unavailable";
         WebNativeCommand: {
             description: string;
             /** @enum {string} */
@@ -3679,6 +3846,20 @@ export interface components {
         WebStreamFleetChanged: {
             /** Format: int64 */
             rev: number;
+        };
+        /** @description Cursor-free monitor_ready payload. */
+        WebStreamMonitorReady: {
+            connection_id: string;
+        };
+        /** @description Cursor-free monitor_removed payload. */
+        WebStreamMonitorRemoved: {
+            items: components["schemas"]["WebMonitorRemovedItem"][];
+        };
+        /** @description Cursor-free monitor_update payload. */
+        WebStreamMonitorUpdate: {
+            /** Format: int64 */
+            revision: number;
+            items: components["schemas"]["WebMonitorItem"][];
         };
         /** @description SSE payload for session_missing events when the watched session does not exist. */
         WebStreamSessionMissing: {
@@ -5626,6 +5807,66 @@ export interface operations {
             };
         };
     };
+    ReplaceMonitorDemand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebMonitorDemand"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebMonitorAccepted"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
     GetOperation: {
         parameters: {
             query?: never;
@@ -6047,6 +6288,8 @@ export interface operations {
                 worktree_id?: string;
                 base?: string;
                 commit?: string;
+                /** @description Apply the background Git read budget. */
+                automatic?: boolean;
             };
             header?: never;
             path: {
@@ -6130,6 +6373,67 @@ export interface operations {
             };
         };
     };
+    GetCheckoutStatus: {
+        parameters: {
+            query?: {
+                worktree_id?: string;
+                automatic?: boolean;
+            };
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorktree"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
     GetProjectDiff: {
         parameters: {
             query: {
@@ -6140,6 +6444,8 @@ export interface operations {
                 layer?: components["schemas"]["WebGitDiffLayer"];
                 base?: string;
                 commit?: string;
+                /** @description Apply the background Git read budget. */
+                automatic?: boolean;
             };
             header?: never;
             path: {
@@ -6319,6 +6625,89 @@ export interface operations {
             };
         };
     };
+    GetProjectFileDecorations: {
+        parameters: {
+            query?: {
+                worktree_id?: string;
+                automatic?: boolean;
+            };
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebFileDecorationRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileDecorations"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+        };
+    };
     SearchProjectFiles: {
         parameters: {
             query?: {
@@ -6327,6 +6716,8 @@ export interface operations {
                 q?: string;
                 /** @description Include entries ignored by Git. */
                 include_ignored?: boolean;
+                /** @description When including ignored entries, omit Git ignore classification. */
+                membership_only?: boolean;
             };
             header?: never;
             path: {
@@ -6409,6 +6800,8 @@ export interface operations {
                 path?: string;
                 /** @description Include entries ignored by Git. */
                 include_ignored?: boolean;
+                /** @description When including ignored entries, omit Git ignore classification. */
+                membership_only?: boolean;
             };
             header?: never;
             path: {
@@ -8909,6 +9302,10 @@ export interface operations {
                 task?: string;
                 session?: string;
                 after_seq?: number;
+                /** @description Enable cursor-free live workspace monitoring. */
+                monitor?: boolean;
+                /** @description Subscribe only to workspace monitoring, without task, session, or replay parameters. */
+                monitor_only?: boolean;
             };
             header?: {
                 "Last-Event-ID"?: string;
@@ -9311,6 +9708,10 @@ export interface operations {
                 session_id?: string;
                 base?: string;
                 commit?: string;
+                /** @description Return only the selected workspace instead of probing other task checkouts. */
+                selected_only?: boolean;
+                /** @description Apply the background Git read budget. */
+                automatic?: boolean;
             };
             header?: never;
             path: {
@@ -9327,6 +9728,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebChanges"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+        };
+    };
+    GetCheckoutObservation: {
+        parameters: {
+            query?: {
+                session_id?: string;
+                automatic?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskWorktree"];
                 };
             };
             /** @description Access is forbidden. */
@@ -9448,6 +9928,8 @@ export interface operations {
                 layer?: components["schemas"]["WebGitDiffLayer"];
                 base?: string;
                 commit?: string;
+                /** @description Apply the background Git read budget. */
+                automatic?: boolean;
             };
             header?: never;
             path: {
@@ -9627,6 +10109,88 @@ export interface operations {
             };
         };
     };
+    GetTaskFileDecorations: {
+        parameters: {
+            query?: {
+                automatic?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebFileDecorationRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileDecorations"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+        };
+    };
     SearchTaskFiles: {
         parameters: {
             query?: {
@@ -9634,6 +10198,8 @@ export interface operations {
                 q?: string;
                 /** @description Include entries ignored by Git. */
                 include_ignored?: boolean;
+                /** @description When including ignored entries, omit Git ignore classification. */
+                membership_only?: boolean;
             };
             header?: never;
             path: {
@@ -9715,6 +10281,8 @@ export interface operations {
                 path?: string;
                 /** @description Include entries ignored by Git. */
                 include_ignored?: boolean;
+                /** @description When including ignored entries, omit Git ignore classification. */
+                membership_only?: boolean;
             };
             header?: never;
             path: {

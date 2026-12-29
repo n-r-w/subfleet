@@ -301,6 +301,8 @@ type SessionSource interface {
 	InspectLiveFaults() map[string]delegation.View
 	SubscribeChanges() <-chan struct{}
 	WorkspaceState() (int64, <-chan struct{})
+	// RegistryState subscribes to workspace registry and configuration changes, not Git writes.
+	RegistryState() (int64, <-chan struct{})
 	SubscribeDeletedTasks() (<-chan struct{}, func() []string, func())
 	SubscribeHistory(id string) (<-chan struct{}, func())
 }

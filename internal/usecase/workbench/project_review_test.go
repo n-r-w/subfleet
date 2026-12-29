@@ -50,7 +50,7 @@ func TestProjectReviewRejectsRedirectedGitRoot(t *testing.T) {
 			var err error
 			switch operation {
 			case "Changes":
-				_, err = reviewer.Changes(ctx, target, mo.None[string](), mo.None[string]())
+				_, err = reviewer.Changes(ctx, target, mo.None[string](), mo.None[string](), false)
 			case "Diff":
 				_, err = reviewer.Diff(ctx, target, selected.PhysicalCWD, "tracked.txt", gitops.DiffLayerLocal,
 					mo.None[string](), mo.None[string]())
@@ -107,7 +107,7 @@ func TestProjectChangesHostUser(t *testing.T) {
 				Return(gitops.CheckoutState{}, review.ErrNotRepository)
 
 			// Act through the shared review entry point with a project target.
-			got, err := reviewer.Changes(t.Context(), target, none, none)
+			got, err := reviewer.Changes(t.Context(), target, none, none, false)
 
 			// Assert the optional username survives the project projection.
 			require.NoError(t, err)

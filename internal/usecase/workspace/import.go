@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"strings"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
@@ -173,8 +175,20 @@ func (s *Service) ForgetExternalWorktree(ctx context.Context, key, id string) er
 	if path, ok := orphanedPath.Get(); ok {
 		s.terminals.CloseDirectories(context.WithoutCancel(ctx), []string{path})
 	}
-	s.notifyCheckoutChange(affected)
+	s.notifyCheckoutRemoved(key, id, affected)
 	return nil
+}
+
+// notifyCheckoutRemoved emits the committed identity before the general workspace invalidation.
+func (s *Service) notifyCheckoutRemoved(key, id string, affected []string) {
+	s.live.NotifyOwnerRemoved(web.MonitorRemoved{
+		Kind:       web.MonitorRemovedCheckout,
+		ProjectKey: key,
+		WorktreeID: id,
+		TaskID:     "",
+		SessionID:  "",
+	})
+	s.notifyCheckoutChange(affected)
 }
 
 // notifyCheckoutChange refreshes workspace and task views after a committed checkout change.

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"sync"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
@@ -21,6 +22,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	settingsuc "github.com/n-r-w/subfleet/internal/usecase/settings"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
+	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/workspace"
@@ -37,6 +39,14 @@ type Service struct {
 	workspaceRev int64
 	// workspaceWake is closed and replaced on workspace invalidation only.
 	workspaceWake chan struct{}
+	// registryRev and registryWake skip Git-only checkout writes.
+	registryRev  int64
+	registryWake chan struct{}
+	// gitHints and removals are bounded coalescing queues for the daemon monitor.
+	gitHints monitorQueue[string]
+	removals monitorQueue[web.MonitorRemoved]
+	// invalidatedGrants coalesces cache removals without exposing token details.
+	invalidatedGrants monitorQueue[string]
 	// chatFaults tracks active chat durability failures keyed by session ID.
 	chatFaults map[string]chat.State
 	// background tracks the latest active snapshot for each managed owner.
@@ -58,39 +68,45 @@ type Service struct {
 }
 
 var (
-	_ daemon.WorkspaceChangeNotifier = (*Service)(nil)
-	_ memory.ChangeSource            = (*Service)(nil)
-	_ mcp.CallSignals                = (*Service)(nil)
-	_ executionuc.ChatSignals        = (*Service)(nil)
-	_ workflow.LivePublisher         = (*Service)(nil)
-	_ workspace.LiveNotifier         = (*Service)(nil)
-	_ settingsuc.LiveNotifier        = (*Service)(nil)
-	_ gitopsuc.LiveNotifier          = (*Service)(nil)
-	_ executionuc.LivePublisher      = (*Service)(nil)
-	_ operator.SessionSource         = (*Service)(nil)
-	_ orchestrator.Observations      = (*Service)(nil)
-	_ lifecycle.Live                 = (*Service)(nil)
-	_ status.LiveObserver            = (*Service)(nil)
-	_ webmonitor.SessionSource       = (*Service)(nil)
-	_ workstageuc.Live               = (*Service)(nil)
+	_ daemon.WorkspaceChangeNotifier     = (*Service)(nil)
+	_ memory.ChangeSource                = (*Service)(nil)
+	_ mcp.CallSignals                    = (*Service)(nil)
+	_ executionuc.ChatSignals            = (*Service)(nil)
+	_ workflow.LivePublisher             = (*Service)(nil)
+	_ workspace.LiveNotifier             = (*Service)(nil)
+	_ settingsuc.LiveNotifier            = (*Service)(nil)
+	_ gitopsuc.LiveNotifier              = (*Service)(nil)
+	_ executionuc.LivePublisher          = (*Service)(nil)
+	_ operator.SessionSource             = (*Service)(nil)
+	_ orchestrator.Observations          = (*Service)(nil)
+	_ lifecycle.Live                     = (*Service)(nil)
+	_ status.LiveObserver                = (*Service)(nil)
+	_ webfile.GrantInvalidationPublisher = (*Service)(nil)
+	_ webmonitor.SessionSource           = (*Service)(nil)
+	_ workstageuc.Live                   = (*Service)(nil)
 )
 
 // New creates a shared observation source for the daemon.
 func New() *Service {
 	return &Service{
-		mu:             sync.Mutex{},
-		wake:           make(chan struct{}),
-		workspaceRev:   0,
-		workspaceWake:  make(chan struct{}),
-		chatFaults:     make(map[string]chat.State),
-		background:     make(map[string]backgroundSnapshot),
-		faults:         make(map[string]delegation.View),
-		hints:          make(map[string]execution.AttachHint),
-		history:        make(map[string]map[chan struct{}]struct{}),
-		deleted:        make(map[chan struct{}][]string),
-		memoryWake:     make(chan struct{}, 1),
-		dirtyMemory:    make(map[string]struct{}),
-		fullMemoryScan: false,
+		mu:                sync.Mutex{},
+		wake:              make(chan struct{}),
+		workspaceRev:      0,
+		workspaceWake:     make(chan struct{}),
+		registryRev:       0,
+		registryWake:      make(chan struct{}),
+		gitHints:          newMonitorQueue[string](),
+		removals:          newMonitorQueue[web.MonitorRemoved](),
+		invalidatedGrants: newMonitorQueue[string](),
+		chatFaults:        make(map[string]chat.State),
+		background:        make(map[string]backgroundSnapshot),
+		faults:            make(map[string]delegation.View),
+		hints:             make(map[string]execution.AttachHint),
+		history:           make(map[string]map[chan struct{}]struct{}),
+		deleted:           make(map[chan struct{}][]string),
+		memoryWake:        make(chan struct{}, 1),
+		dirtyMemory:       make(map[string]struct{}),
+		fullMemoryScan:    false,
 	}
 }
 
@@ -105,9 +121,10 @@ func (s *Service) WorkspaceState() (revision int64, wake <-chan struct{}) {
 func (s *Service) NotifyWorkspaceChanged() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.workspaceRev++
-	close(s.workspaceWake)
-	s.workspaceWake = make(chan struct{})
+	s.notifyLegacyWorkspaceLocked()
+	s.registryRev++
+	close(s.registryWake)
+	s.registryWake = make(chan struct{})
 }
 
 // NotifyWorkStagesChanged invalidates the fleet after a committed catalog or assignment edit.

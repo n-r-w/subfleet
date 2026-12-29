@@ -24,7 +24,7 @@ func TestBrowserHTTP(t *testing.T) {
 	browser := NewMockFileBrowserUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, browser, nil, nil, nil, nil)
 	browser.EXPECT().
-		FileTree(gomock.Any(), taskFileBrowserTarget("task"), "dir", false).
+		FileTree(gomock.Any(), taskFileBrowserTarget("task"), "dir", false, false).
 		Return(ProjectTreeResult{}, workspace.ErrStaleCheckout)
 	browser.EXPECT().
 		ListHostEntries(gomock.Any(), "/tmp", false, true, mo.Some("")).
