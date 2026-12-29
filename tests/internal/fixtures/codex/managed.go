@@ -256,9 +256,17 @@ func RunManagedPeer(t *testing.T) {
 			turns++
 			const turnID = "turn-%d"
 			turn = fmt.Sprintf(turnID, turns)
+			prompt = p["input"].([]any)[0].(map[string]any)["text"].(string)
+			var outputGate *os.File
+			if prompt == managedOutputStream {
+				outputGate = openManagedOutputGate(t, home)
+			}
 			reply(map[string]any{"turn": map[string]string{"id": turn}})
 			managedUserItem(t, thread, turn, p)
-			prompt = p["input"].([]any)[0].(map[string]any)["text"].(string)
+			if outputGate != nil {
+				managedOutputPhases(t, outputGate, thread, turn)
+				continue
+			}
 			if compactGate != nil {
 				if settleMemoryTurns && prompt == compactionHoldInput {
 					managedMemoryStream(t, thread, turn)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/samber/mo"
@@ -87,7 +88,7 @@ func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
 // apply reads current tool evidence in the same writer decision as the
 // transition. Signal readers only after commit, never from a driver goroutine.
 func (a *chatActor) apply(ctx context.Context, decide ChatDecision) error {
-	var committed bool
+	var committed, outputOnly, hasRootText bool
 	var committedRecord ManagedRecord
 	_, _, err := a.manager.managed.services.Store.ChangeChat(
 		ctx,
@@ -101,6 +102,9 @@ func (a *chatActor) apply(ctx context.Context, decide ChatDecision) error {
 			c, e := decide(r)
 			if e == nil && c.Record.State.ID != "" {
 				committed = true
+				outputOnly = c.OutputOnly && c.Title == "" && c.Following.IsNone()
+				hasRootText = c.Event == execution.EventKind(execution.Text) &&
+					strings.TrimSpace(c.Item.Text) != ""
 				committedRecord = c.Following.OrElse(c.Record)
 				committedRecord.State.Version.Revision++
 			}
@@ -113,7 +117,11 @@ func (a *chatActor) apply(ctx context.Context, decide ChatDecision) error {
 	}
 	if err == nil && committed {
 		a.record = committedRecord
-		a.manager.live.ExecutionCommitted(a.id)
+		if outputOnly {
+			a.manager.live.OutputCommitted(a.id, hasRootText)
+		} else {
+			a.manager.live.ExecutionCommitted(a.id)
+		}
 	}
 	a.reconcileBackground()
 	return err

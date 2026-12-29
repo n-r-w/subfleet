@@ -249,6 +249,8 @@ type TaskOutcome struct {
 
 // TaskActivity identifies one immutable fact and its originating session or workflow.
 type TaskActivity struct {
+	// AttentionEligible marks live non-blank text owned by a non-archived managed root.
+	AttentionEligible bool
 	// ChildSettlement carries a direct child's terminal execution facts.
 	ChildSettlement mo.Option[ChildSettlement]
 	// ToolArgLinks groups granted paths by the original managed tool argument key.

@@ -1,0 +1,187 @@
+//go:build !integration
+
+package webmonitor
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+)
+
+// TestOpenStreamReleasesOutputSubscriptionsOnFailure checks cleanup before initialization completes.
+func TestOpenStreamReleasesOutputSubscriptionsOnFailure(t *testing.T) {
+	t.Parallel()
+	// Arrange a task stream whose opening metadata read fails after subscribing.
+	ctrl := gomock.NewController(t)
+	repo, source := NewMockSessionQueryRepository(ctrl), NewMockSessionSource(ctrl)
+	service := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil)
+	stubContinuityCuts(source)
+	source.EXPECT().WorkspaceState().Return(int64(0), nil)
+	source.EXPECT().SubscribeChanges().Return(nil)
+	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
+	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{})
+	var releases []string
+	source.EXPECT().SubscribeOutcomes("orch").Return(nil, func() { releases = append(releases, "outcomes") })
+	source.EXPECT().SubscribeTaskActivity("orch").Return(nil, func() { releases = append(releases, "activity") })
+	source.EXPECT().SubscribeHistory("orch").Return(nil, func() { releases = append(releases, "history") })
+	failure := errors.New("snapshot unavailable")
+	repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).Return(failure)
+
+	// Act by attempting to open the task stream.
+	stream, err := service.OpenStream(t.Context(), web.StreamRequest{
+		TaskID:      mo.Some("orch"),
+		SessionID:   mo.None[string](),
+		AfterSeq:    0,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
+		Monitor:     false,
+		MonitorOnly: false,
+	})
+
+	// Assert the original error is returned and no subscriber remains registered.
+	require.ErrorIs(t, err, failure)
+	require.Nil(t, stream)
+	require.ElementsMatch(t, []string{"activity", "outcomes", "history"}, releases)
+}
+
+// TestTaskActivityWakeDeliversAttentionWithoutMetadata checks the output lane's live projection.
+func TestTaskActivityWakeDeliversAttentionWithoutMetadata(t *testing.T) {
+	t.Parallel()
+	// Arrange an idle watched stream and a live page with eligible and ineligible facts.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	wake := make(chan struct{}, 1)
+	var stream transcriptStream
+	stream.service = New(
+		repo,
+		NewMockSessionSource(ctrl),
+		nil,
+		NewMockFileGrantIssuer(ctrl),
+		"",
+		mo.None[string](),
+		nil,
+		nil,
+		nil,
+	)
+	stream.task, stream.activityWake = "orch", wake
+	kinds := []execution.OutputKind{execution.Text, execution.Text, execution.Text, execution.Thinking}
+	rows := make([]ActivityRow, len(kinds))
+	for i, kind := range kinds {
+		rows[i] = fileActivity(int64(i+1), "a response")
+		rows[i].Kind = execution.EventKind(kind)
+		rows[i].ActiveManagedRoot = i != 2
+	}
+	blank := rows[1].Chat.MustGet()
+	blank.Text = "\u2003"
+	rows[1].Chat = mo.Some(blank)
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch", int64(0), historyPageSize).
+		Return(ActivityPage{
+			Rows:     rows,
+			Attempts: nil,
+			More:     false,
+		}, false, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+
+	// Act by waking only the activity lane.
+	wake <- struct{}{}
+
+	// Assert ordered activity without a digest read, and only qualifying text marked for attention.
+	for i, want := range []bool{true, false, false, false} {
+		event, err := stream.ReadNext(ctx)
+		require.NoError(t, err)
+		require.Equal(t, web.StreamEventTaskActivity, event.Kind)
+		item := event.Activity.MustGet()
+		require.Equal(t, int64(i+1), item.Cursor)
+		require.Equal(t, want, item.AttentionEligible)
+	}
+}
+
+// TestFleetWakeRemainsPromptDuringReadyActivity checks that the new output lane cannot delay metadata indefinitely.
+func TestFleetWakeRemainsPromptDuringReadyActivity(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a watched stream with ready activity and a concurrent fleet-visible commit.
+		ctrl := gomock.NewController(t)
+		repo, source := NewMockSessionQueryRepository(ctrl), NewMockSessionSource(ctrl)
+		stubContinuityCuts(source)
+		source.EXPECT().InspectLiveFaults().Return(nil)
+		source.EXPECT().SubscribeChanges().Return(nil)
+		repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).Return(nil)
+		var stream transcriptStream
+		defer stream.Close()
+		stream.service = New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil)
+		stream.task, stream.throttleInterval = "orch", time.Millisecond
+		fleet := make(chan struct{})
+		close(fleet)
+		stream.changes = fleet
+		stream.pending = []web.StreamEvent{
+			taskSignal(web.StreamEventTaskActivity),
+			taskSignal(web.StreamEventTaskActivity),
+		}
+
+		// Act by consuming one row, letting the metadata deadline pass and consuming the queued row.
+		for range 2 {
+			event, err := stream.ReadNext(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, web.StreamEventTaskActivity, event.Kind)
+			time.Sleep(time.Millisecond)
+		}
+
+		// Assert the fleet event is already ready, without waiting for a fresh throttle window.
+		ctx, cancel := context.WithTimeout(t.Context(), time.Microsecond)
+		defer cancel()
+		event, err := stream.ReadNext(ctx)
+		require.NoError(t, err)
+		require.Equal(t, web.StreamEventFleetChanged, event.Kind)
+	})
+}
+
+// TestOutcomesWakeSurvivesKeepaliveAndReadyActivity checks coalescing without starving attention.
+func TestOutcomesWakeSurvivesKeepaliveAndReadyActivity(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a stream with one background attention wake.
+		var stream transcriptStream
+		defer stream.Close()
+		outcomes, activity := make(chan struct{}, 1), make(chan struct{}, 1)
+		stream.outcomesWake, stream.activityWake = outcomes, activity
+		outcomes <- struct{}{}
+
+		// Act by allowing a keepalive deadline to expire before the attention batch is due.
+		deadline, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		_, err := stream.ReadNext(deadline)
+		cancel()
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Empty(t, outcomes)
+		outcomes <- struct{}{}
+		activity <- struct{}{}
+		stream.pending = []web.StreamEvent{
+			taskSignal(web.StreamEventTaskActivity),
+			taskSignal(web.StreamEventTaskActivity),
+		}
+		time.Sleep(outcomesThrottleInterval)
+
+		// Assert attention is delivered without draining the ready activity queue first.
+		frame, err := stream.ReadNext(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, web.StreamEventOutcomesChanged, frame.Kind)
+		for range 2 {
+			frame, err = stream.ReadNext(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, web.StreamEventTaskActivity, frame.Kind)
+		}
+		require.Empty(t, outcomes)
+	})
+}

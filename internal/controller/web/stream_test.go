@@ -50,6 +50,30 @@ func taskWorkspaceEventFixture() StreamEvent {
 	}
 }
 
+// TestOutcomesChangedEventFrame verifies attention invalidation is cursor-free and uses an empty object.
+func TestOutcomesChangedEventFrame(t *testing.T) {
+	t.Parallel()
+	// Arrange an attention invalidation with no durable fact to replay.
+	event := StreamEvent{
+		Monitor:           mo.None[MonitorEvent](),
+		Kind:              StreamEventOutcomesChanged,
+		DeletedTaskIDs:    nil,
+		Sync:              mo.None[StreamSync](),
+		WorkspaceRev:      mo.None[int64](),
+		Session:           mo.None[SessionDetail](),
+		MissingSessionID:  "",
+		TranscriptPatches: mo.None[TranscriptPatchesEvent](),
+		Activity:          mo.None[TaskActivity](),
+	}
+
+	// Act by encoding the invalidation.
+	frame, err := encodeStreamEvent(&event, false)
+
+	// Assert the event does not advance the replay cursor or carry a null payload.
+	require.NoError(t, err)
+	require.Equal(t, "event: outcomes_changed\ndata: {}\n\n", string(frame))
+}
+
 // TestTasksDeletedEventFrame carries committed task IDs without advancing the replay cursor.
 func TestTasksDeletedEventFrame(t *testing.T) {
 	t.Parallel()
@@ -83,25 +107,26 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 	call.RawResult = `{"orchestrator_token":"fixture-secret"}`
 	call.InitSubagents = []TranscriptSubagentListItem{{Name: "coder", Description: "Writes code"}}
 	item := TaskActivity{
-		ChildSettlement: mo.None[ChildSettlement](),
-		ToolArgLinks:    nil,
-		FileLinks:       nil,
-		Action:          mo.None[delegation.Action](),
-		Seq:             mo.None[int64](),
-		Chat:            mo.None[chat.Item](),
-		Cursor:          14,
-		CreatedAt:       time.Unix(1, 0).UTC(),
-		CompletedAt:     mo.Some(time.Unix(2, 0).UTC()),
-		Kind:            execution.EventKind(execution.ToolResult),
-		SessionID:       mo.None[string](),
-		PromptNumber:    mo.None[int64](),
-		Outcome:         mo.None[execution.Outcome](),
-		StoppedBy:       mo.None[string](),
-		Workflow:        mo.None[workflow.Event](),
-		WorkflowCall:    mo.None[WorkflowCall](),
-		Subagent:        mo.Some(call),
-		Hidden:          false,
-		Update:          false,
+		AttentionEligible: false,
+		ChildSettlement:   mo.None[ChildSettlement](),
+		ToolArgLinks:      nil,
+		FileLinks:         nil,
+		Action:            mo.None[delegation.Action](),
+		Seq:               mo.None[int64](),
+		Chat:              mo.None[chat.Item](),
+		Cursor:            14,
+		CreatedAt:         time.Unix(1, 0).UTC(),
+		CompletedAt:       mo.Some(time.Unix(2, 0).UTC()),
+		Kind:              execution.EventKind(execution.ToolResult),
+		SessionID:         mo.None[string](),
+		PromptNumber:      mo.None[int64](),
+		Outcome:           mo.None[execution.Outcome](),
+		StoppedBy:         mo.None[string](),
+		Workflow:          mo.None[workflow.Event](),
+		WorkflowCall:      mo.None[WorkflowCall](),
+		Subagent:          mo.Some(call),
+		Hidden:            false,
+		Update:            false,
 	}
 	event := StreamEvent{
 		Monitor:           mo.None[MonitorEvent](),
@@ -126,6 +151,7 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 	require.Contains(t, string(snapshot), `"completed_at":"1970-01-01T00:00:02Z"`)
 	require.Contains(t, string(snapshot), `"init_subagents":[{"description":"Writes code","name":"coder"}]`)
 	require.NotContains(t, string(snapshot), "fixture-secret")
+	require.NotContains(t, string(snapshot), "attention_eligible")
 
 	// Arrange a command moving to the background instead of a structured setup result.
 	item.Chat = mo.Some(chat.Item{

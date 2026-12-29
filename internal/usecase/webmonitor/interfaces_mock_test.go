@@ -636,6 +636,36 @@ func (mr *MockSessionSourceMockRecorder) SubscribeHistory(id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubscribeHistory", reflect.TypeOf((*MockSessionSource)(nil).SubscribeHistory), id)
 }
 
+// SubscribeOutcomes mocks base method.
+func (m *MockSessionSource) SubscribeOutcomes(excludeTask string) (<-chan struct{}, func()) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SubscribeOutcomes", excludeTask)
+	ret0, _ := ret[0].(<-chan struct{})
+	ret1, _ := ret[1].(func())
+	return ret0, ret1
+}
+
+// SubscribeOutcomes indicates an expected call of SubscribeOutcomes.
+func (mr *MockSessionSourceMockRecorder) SubscribeOutcomes(excludeTask any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubscribeOutcomes", reflect.TypeOf((*MockSessionSource)(nil).SubscribeOutcomes), excludeTask)
+}
+
+// SubscribeTaskActivity mocks base method.
+func (m *MockSessionSource) SubscribeTaskActivity(id string) (<-chan struct{}, func()) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SubscribeTaskActivity", id)
+	ret0, _ := ret[0].(<-chan struct{})
+	ret1, _ := ret[1].(func())
+	return ret0, ret1
+}
+
+// SubscribeTaskActivity indicates an expected call of SubscribeTaskActivity.
+func (mr *MockSessionSourceMockRecorder) SubscribeTaskActivity(id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubscribeTaskActivity", reflect.TypeOf((*MockSessionSource)(nil).SubscribeTaskActivity), id)
+}
+
 // WorkspaceState mocks base method.
 func (m *MockSessionSource) WorkspaceState() (int64, <-chan struct{}) {
 	m.ctrl.T.Helper()

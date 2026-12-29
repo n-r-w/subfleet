@@ -65,6 +65,10 @@ type Service struct {
 	hints map[string]execution.AttachHint
 	// history maps session IDs to coalescing wakeup channels for history subscribers.
 	history map[string]map[chan struct{}]struct{}
+	// activity maps task IDs to coalescing wakeups exclusive to output-only commits.
+	activity map[string]map[chan struct{}]struct{}
+	// outcomeSubs maps each attention subscriber to the task it already observes directly.
+	outcomeSubs map[chan struct{}]string
 	// deleted holds undelivered IDs independently for each connected Web stream.
 	deleted map[chan struct{}][]string
 	// memoryWake coalesces durable commit notifications for the memory indexer.
@@ -116,6 +120,8 @@ func New() *Service {
 		faults:            make(map[string]delegation.View),
 		hints:             make(map[string]execution.AttachHint),
 		history:           make(map[string]map[chan struct{}]struct{}),
+		activity:          make(map[string]map[chan struct{}]struct{}),
+		outcomeSubs:       make(map[chan struct{}]string),
 		deleted:           make(map[chan struct{}][]string),
 		memoryWake:        make(chan struct{}, 1),
 		dirtyMemory:       make(map[string]struct{}),
@@ -220,6 +226,40 @@ func (s *Service) ExecutionCommitted(id string) {
 	s.markMemoryDirtyLocked(id)
 }
 
+// OutputCommitted announces managed output without invalidating metadata.
+func (s *Service) OutputCommitted(id string, hasRootText bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	signalKeyed(s.activity, id)
+	s.markMemoryDirtyLocked(id)
+	if hasRootText {
+		s.outcomesRev++
+		for wake, excludeTask := range s.outcomeSubs {
+			if excludeTask != id {
+				signalWake(wake)
+			}
+		}
+	}
+}
+
+// SubscribeTaskActivity subscribes to output-only commits to one task.
+func (s *Service) SubscribeTaskActivity(id string) (notifications <-chan struct{}, release func()) {
+	return s.subscribeKeyed(s.activity, id)
+}
+
+// SubscribeOutcomes subscribes to attention changes from chats other than excludeTask.
+func (s *Service) SubscribeOutcomes(excludeTask string) (notifications <-chan struct{}, release func()) {
+	wake := make(chan struct{}, 1)
+	s.mu.Lock()
+	s.outcomeSubs[wake] = excludeTask
+	s.mu.Unlock()
+	return wake, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.outcomeSubs, wake)
+	}
+}
+
 // NotifyTasksChanged wakes task history and fleet subscribers after a lifecycle commit.
 func (s *Service) NotifyTasksChanged(taskIDs []string) {
 	if len(taskIDs) == 0 {
@@ -280,30 +320,48 @@ func (s *Service) InspectLiveSessions() (faults map[string]delegation.View, hint
 
 // SubscribeHistory registers a coalescing wakeup for committed changes to one session.
 func (s *Service) SubscribeHistory(id string) (notifications <-chan struct{}, release func()) {
+	return s.subscribeKeyed(s.history, id)
+}
+
+// subscribeKeyed registers one capacity-one subscription and removes empty keys on release.
+func (s *Service) subscribeKeyed(
+	subs map[string]map[chan struct{}]struct{},
+	id string,
+) (notifications <-chan struct{}, release func()) {
 	wake := make(chan struct{}, 1)
 	s.mu.Lock()
-	if s.history[id] == nil {
-		s.history[id] = make(map[chan struct{}]struct{})
+	if subs[id] == nil {
+		subs[id] = make(map[chan struct{}]struct{})
 	}
-	s.history[id][wake] = struct{}{}
+	subs[id][wake] = struct{}{}
 	s.mu.Unlock()
 	return wake, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		delete(s.history[id], wake)
-		if len(s.history[id]) == 0 {
-			delete(s.history, id)
+		delete(subs[id], wake)
+		if len(subs[id]) == 0 {
+			delete(subs, id)
 		}
 	}
 }
 
 // signalHistoryLocked wakes registered readers without blocking the actor.
 func (s *Service) signalHistoryLocked(id string) {
-	for wake := range s.history[id] {
-		select {
-		case wake <- struct{}{}:
-		default:
-		}
+	signalKeyed(s.history, id)
+}
+
+// signalKeyed delivers a wake to each reader of the selected key under the caller's lock.
+func signalKeyed(subs map[string]map[chan struct{}]struct{}, id string) {
+	for wake := range subs[id] {
+		signalWake(wake)
+	}
+}
+
+// signalWake coalesces repeated commits while a subscriber is busy.
+func signalWake(wake chan<- struct{}) {
+	select {
+	case wake <- struct{}{}:
+	default:
 	}
 }
 

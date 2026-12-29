@@ -1137,7 +1137,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state. */
+        /** @description Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state. */
         get: operations["GetWebStream"];
         put?: never;
         post?: never;
@@ -3864,6 +3864,8 @@ export interface components {
             revision: number;
             items: components["schemas"]["WebMonitorItem"][];
         };
+        /** @description A background chat advanced unread attention without changing fleet metadata. */
+        WebStreamOutcomesChanged: Record<string, never>;
         /** @description SSE payload for session_missing events when the watched session does not exist. */
         WebStreamSessionMissing: {
             session_id: string;
@@ -3933,6 +3935,8 @@ export interface components {
             work_stage?: components["schemas"]["WebTaskWorkStage"];
         };
         WebTaskActivity: {
+            /** @description Whether this live root-text fact can advance unread attention. Omitted from history. */
+            attention_eligible?: boolean;
             action?: components["schemas"]["WebAction"];
             child_settlement?: components["schemas"]["WebChildSettlement"];
             /** Format: int64 */

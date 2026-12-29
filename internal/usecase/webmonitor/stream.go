@@ -17,6 +17,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
+// outcomesThrottleInterval bounds how often background text invalidates unread attention.
+const outcomesThrottleInterval = 1500 * time.Millisecond
+
 // transcriptStream drives one unified per-tab SSE connection with persistent trailing-edge throttling.
 type transcriptStream struct {
 	service    *Service // Owning webmonitor service used for repository reads and mapping.
@@ -39,6 +42,12 @@ type transcriptStream struct {
 	taskDirty             bool                                   // Retries task digest after a keepalive timeout.
 	taskForced            bool                                   // Forces task_changed on direct task mutations.
 	lastTaskDigest        mo.Option[[32]byte]                    // Last observed watched task snapshot digest.
+
+	activityWake    <-chan struct{} // Signals output-only activity for the watched task.
+	releaseActivity func()          // Releases the output subscription.
+	outcomesWake    <-chan struct{} // Signals root text from tasks not watched by this stream.
+	releaseOutcomes func()          // Releases the attention subscription.
+	outcomesTimer   *time.Timer     // Non-sliding deadline for the current attention batch.
 
 	deletionWake     <-chan struct{} // Signals a pending batch of deleted roots for this tab.
 	takeDeleted      func() []string // Drains the subscription's deletion batch.
@@ -106,6 +115,11 @@ func (s *Service) OpenStream(
 		taskDirty:             false,
 		taskForced:            false,
 		lastTaskDigest:        mo.None[[32]byte](),
+		activityWake:          nil,
+		releaseActivity:       nil,
+		outcomesWake:          nil,
+		releaseOutcomes:       nil,
+		outcomesTimer:         nil,
 		deletionWake:          deletionWake,
 		takeDeleted:           takeDeleted,
 		releaseDeleted:        releaseDeleted,
@@ -121,8 +135,10 @@ func (s *Service) OpenStream(
 	}
 
 	// Subscribe before sampling so intervening commits are either in the cut or signaled by a wake.
+	stream.outcomesWake, stream.releaseOutcomes = s.source.SubscribeOutcomes(stream.task)
 	if stream.task != "" {
 		stream.taskWake, stream.releaseTaskWake = s.source.SubscribeHistory(stream.task)
+		stream.activityWake, stream.releaseActivity = s.source.SubscribeTaskActivity(stream.task)
 	}
 	if err := stream.queueOpeningSync(ctx, req); err != nil {
 		stream.Close()
@@ -189,9 +205,11 @@ func (s *transcriptStream) queueOpeningSync(ctx context.Context, req webcontroll
 	if s.task != "" && !taskSynced.OrEmpty() {
 		s.pending = append(s.pending, taskSignal(webcontroller.StreamEventTaskChanged))
 	}
-	fleetChanged, workspaceChanged := openingInvalidations(req, fleet, outcomes)
+	fleetChanged, outcomesChanged, workspaceChanged := openingInvalidations(req, fleet, outcomes)
 	if fleetChanged {
 		s.pending = append(s.pending, taskSignal(webcontroller.StreamEventFleetChanged))
+	} else if outcomesChanged {
+		s.pending = append(s.pending, taskSignal(webcontroller.StreamEventOutcomesChanged))
 	}
 	if workspaceChanged {
 		// The invalidation covers revisions advanced during startup; keep the next wake for later changes.
@@ -204,7 +222,7 @@ func (s *transcriptStream) queueOpeningSync(ctx context.Context, req webcontroll
 // openingInvalidations compares only the continuity proofs supplied by the subscriber.
 func openingInvalidations(
 	req webcontroller.StreamRequest, fleet FleetCut, outcomes OutcomesCut,
-) (fleetChanged, workspaceChanged bool) {
+) (fleetChanged, outcomesChanged, workspaceChanged bool) {
 	if raw, supplied := req.FleetCut.Get(); supplied {
 		cut, valid := ParseFleetCut(raw)
 		unproven := !valid || cut.BootID != fleet.BootID
@@ -213,11 +231,10 @@ func openingInvalidations(
 	}
 	if raw, supplied := req.OutcomesCut.Get(); supplied {
 		cut, valid := ParseOutcomesCut(raw)
-		// Phase 1 uses the fleet signal for outcome changes as well.
-		fleetChanged = fleetChanged || !valid || cut != outcomes
+		outcomesChanged = !valid || cut != outcomes
 		workspaceChanged = workspaceChanged || (valid && cut.BootID != outcomes.BootID)
 	}
-	return fleetChanged, workspaceChanged
+	return fleetChanged, outcomesChanged, workspaceChanged
 }
 
 // ReadNext returns the next queued, catch-up, live transcript, or throttled fleet/session event.
@@ -241,9 +258,16 @@ func (s *transcriptStream) waitForWake(ctx context.Context) error {
 	if s.feed != nil {
 		feedWake = s.feed.Wake()
 	}
+	outcomesWake, outcomesDue := s.outcomesChannels()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-s.activityWake:
+		s.drainTask = true
+	case <-outcomesWake:
+		s.outcomesTimer = time.NewTimer(outcomesThrottleInterval)
+	case <-outcomesDue:
+		s.pending = append(s.pending, s.finishOutcomesBatch())
 	case _, open := <-feedWake:
 		if !open {
 			return io.EOF
@@ -257,13 +281,7 @@ func (s *transcriptStream) waitForWake(ctx context.Context) error {
 	case <-s.workspaceWake:
 		return s.queueWorkspaceChange(ctx)
 	case <-s.changes:
-		s.changes = nil
-		s.throttlePending = true
-		if s.throttleTimer == nil {
-			s.throttleTimer = time.NewTimer(s.throttleInterval)
-		} else {
-			s.throttleTimer.Reset(s.throttleInterval)
-		}
+		s.startFleetThrottle()
 	case <-s.throttleChannel():
 		return s.handleThrottleFired(ctx)
 	}
@@ -274,6 +292,25 @@ func (s *transcriptStream) waitForWake(ctx context.Context) error {
 func (s *transcriptStream) nextInterleaved(ctx context.Context) (webcontroller.StreamEvent, bool, error) {
 	if len(s.pending) > 0 && s.pending[0].Kind == webcontroller.StreamEventStreamSynced {
 		return s.popPending(), true, nil
+	}
+	// Check deadlines even while replay or the monitor can return frames without waiting.
+	outcomesWake, outcomesDue := s.outcomesChannels()
+	select {
+	case <-outcomesDue:
+		return s.finishOutcomesBatch(), true, nil
+	case <-outcomesWake:
+		s.outcomesTimer = time.NewTimer(outcomesThrottleInterval)
+	default:
+	}
+	// Sustained output can keep the stream out of waitForWake; metadata still needs its own deadline.
+	select {
+	case <-s.changes:
+		s.startFleetThrottle()
+	case <-s.throttleChannel():
+		if err := s.handleThrottleFired(ctx); err != nil {
+			return webcontroller.StreamEvent{}, false, err
+		}
+	default:
 	}
 	if !s.feedLast && s.feed != nil {
 		if ev, ready := s.feed.TryNext(); ready {
@@ -366,12 +403,41 @@ func (s *transcriptStream) queueDeleted() {
 	}
 }
 
+// startFleetThrottle coalesces metadata commits until the current deadline.
+func (s *transcriptStream) startFleetThrottle() {
+	s.changes = nil
+	s.throttlePending = true
+	if s.throttleTimer == nil {
+		s.throttleTimer = time.NewTimer(s.throttleInterval)
+	} else {
+		s.throttleTimer.Reset(s.throttleInterval)
+	}
+}
+
 // throttleChannel returns the armed throttle timer channel, or nil when idle.
 func (s *transcriptStream) throttleChannel() <-chan time.Time {
 	if s.throttlePending && s.throttleTimer != nil {
 		return s.throttleTimer.C
 	}
 	return nil
+}
+
+// outcomesChannels listens for a new batch only when no attention deadline is armed.
+func (s *transcriptStream) outcomesChannels() (wake <-chan struct{}, due <-chan time.Time) {
+	if s.outcomesTimer != nil {
+		return nil, s.outcomesTimer.C
+	}
+	return s.outcomesWake, nil
+}
+
+// finishOutcomesBatch folds any buffered wake into the invalidation about to be sent.
+func (s *transcriptStream) finishOutcomesBatch() webcontroller.StreamEvent {
+	s.outcomesTimer = nil
+	select {
+	case <-s.outcomesWake:
+	default:
+	}
+	return taskSignal(webcontroller.StreamEventOutcomesChanged)
 }
 
 // Close releases live subscriptions and stops any armed throttle timer.
@@ -388,6 +454,20 @@ func (s *transcriptStream) Close() {
 	if s.releaseTaskWake != nil {
 		s.releaseTaskWake()
 		s.releaseTaskWake = nil
+	}
+	s.activityWake = nil
+	if s.releaseActivity != nil {
+		s.releaseActivity()
+		s.releaseActivity = nil
+	}
+	s.outcomesWake = nil
+	if s.releaseOutcomes != nil {
+		s.releaseOutcomes()
+		s.releaseOutcomes = nil
+	}
+	if s.outcomesTimer != nil {
+		s.outcomesTimer.Stop()
+		s.outcomesTimer = nil
 	}
 	if s.throttleTimer != nil {
 		s.throttleTimer.Stop()

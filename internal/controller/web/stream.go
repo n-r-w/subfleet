@@ -187,6 +187,8 @@ func encodeStreamEvent(event *StreamEvent, memoryEnabled bool) ([]byte, error) {
 		return formatSSEFrame("", string(event.Kind), webapi.WebStreamTasksDeleted{TaskIds: event.DeletedTaskIDs})
 	case StreamEventFleetChanged:
 		return formatSSEFrame("", string(StreamEventFleetChanged), webapi.WebStreamFleetChanged{})
+	case StreamEventOutcomesChanged:
+		return formatSSEFrame("", string(StreamEventOutcomesChanged), webapi.WebStreamOutcomesChanged{})
 	case StreamEventStreamSynced:
 		sync := event.Sync.OrEmpty()
 		return formatSSEFrame("", string(StreamEventStreamSynced), webapi.WebStreamSynced{

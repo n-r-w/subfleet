@@ -24,8 +24,15 @@ import (
 // continuityBoot is the fixed daemon identity in stream unit tests.
 const continuityBoot = "aabb"
 
-// stubStreamCuts supplies a constant live cut for scenarios not mutating continuity revisions.
+// stubStreamCuts supplies default observation subscriptions and continuity cuts.
 func stubStreamCuts(source *MockSessionSource) {
+	source.EXPECT().SubscribeOutcomes(gomock.Any()).Return(nil, nil).Times(1)
+	source.EXPECT().SubscribeTaskActivity(gomock.Any()).Return(nil, nil).MaxTimes(1)
+	stubContinuityCuts(source)
+}
+
+// stubContinuityCuts supplies a constant live cut for scenarios not mutating continuity revisions.
+func stubContinuityCuts(source *MockSessionSource) {
 	source.EXPECT().FleetCut().Return(FleetCut{
 		BootID:      continuityBoot,
 		FleetRev:    0,
@@ -665,11 +672,13 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	snap := NewMockSessionReadSnapshot(ctrl)
 	source := NewMockSessionSource(ctrl)
-	stubStreamCuts(source)
+	var historyReleased, activityReleased, outcomesReleased bool
+	source.EXPECT().SubscribeOutcomes("orch-1").Return(nil, func() { outcomesReleased = true })
+	source.EXPECT().SubscribeTaskActivity("orch-1").Return(nil, func() { activityReleased = true })
+	stubContinuityCuts(source)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 	taskWake := make(chan struct{}, 1)
-	released := false
-	source.EXPECT().SubscribeHistory("orch-1").Return((<-chan struct{})(taskWake), func() { released = true })
+	source.EXPECT().SubscribeHistory("orch-1").Return((<-chan struct{})(taskWake), func() { historyReleased = true })
 	workspaceWake := make(chan struct{})
 	changes1 := make(chan struct{})
 	changes2 := make(chan struct{})
@@ -858,9 +867,11 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 	require.Equal(t, webcontroller.StreamEventWorkspaceChanged, wsEv.Kind)
 	require.ErrorIs(t, noWsTaskErr, context.DeadlineExceeded)
 
-	// Assert Close releases the direct task subscription.
+	// Assert Close releases all subscriptions specific to this stream.
 	stream.Close()
-	require.True(t, released)
+	require.True(t, historyReleased)
+	require.True(t, activityReleased)
+	require.True(t, outcomesReleased)
 }
 
 // TestOpenStreamTaskRetriesKeepaliveAndDirectWake verifies that a keepalive deadline during digest

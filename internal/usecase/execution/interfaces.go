@@ -77,6 +77,8 @@ type ManagedProof struct {
 // LivePublisher receives observations after execution decisions and journal writes.
 type LivePublisher interface {
 	ExecutionCommitted(id string)
+	// OutputCommitted announces durable output that leaves execution metadata unchanged.
+	OutputCommitted(id string, hasRootText bool)
 	NotifyWorkspaceChanged()
 	PublishFault(view delegation.View)
 	SetAttachHint(id string, hint execution.AttachHint)

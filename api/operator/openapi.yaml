@@ -4098,7 +4098,7 @@ paths:
   /api/v1/web/stream:
     get:
       operationId: GetWebStream
-      description: Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
+      description: Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
       parameters:
         - name: task
           in: query
@@ -12000,6 +12000,9 @@ components:
           items:
             $ref: '#/components/schemas/WebMonitorItem'
       description: Cursor-free monitor_update payload.
+    WebStreamOutcomesChanged:
+      type: object
+      description: A background chat advanced unread attention without changing fleet metadata.
     WebStreamSessionMissing:
       type: object
       required:
@@ -12149,6 +12152,9 @@ components:
         - created_at
         - kind
       properties:
+        attention_eligible:
+          type: boolean
+          description: Whether this live root-text fact can advance unread attention. Omitted from history.
         action:
           $ref: '#/components/schemas/WebAction'
         child_settlement:

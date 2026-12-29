@@ -24,7 +24,7 @@
     // Act by opening after the unrelated commit with only a stale outcomes cut.
     {"id":"open-stale-outcomes","kind":"action","handler":"OpenRawSSE","request":{"name":"stale-outcomes","request":{"method":"GET","path":"/api/v1/web/stream","query":{"outcomes_cut":["{{steps.outcomes.response.body.outcomes_cut}}"]},"headers":{"Accept":"text/event-stream"}}}},
     // Assert a fleet-only handoff independently invalidates stale outcomes without claiming a task match.
-    {"id":"stale-outcomes","kind":"action","handler":"ReadRawSSE","request":{"name":"stale-outcomes","count":2},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","id":{"$absent":true},"data":{"boot_id":"{{steps.sync.response.frames.0.data.boot_id}}","task_synced":{"$absent":true}}},{"event":"fleet_changed","data":{}}]}},
+    {"id":"stale-outcomes","kind":"action","handler":"ReadRawSSE","request":{"name":"stale-outcomes","count":2},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","id":{"$absent":true},"data":{"boot_id":"{{steps.sync.response.frames.0.data.boot_id}}","task_synced":{"$absent":true}}},{"event":"outcomes_changed","id":{"$absent":true},"data":{}}]}},
     // Act by archiving the watched task itself.
     {"id":"archive-watched","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/watched/archive","body":{"stop_active":false},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":200}},
     // Assert no spurious task_changed preceded the fleet signal, and the watched mutation invalidates the task.

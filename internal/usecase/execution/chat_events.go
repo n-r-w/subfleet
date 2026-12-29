@@ -216,6 +216,10 @@ func outputChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	if p.Kind != execution.Diagnostic {
 		c = acceptedChat(r)
 	}
+	// First output can acknowledge delivery or promote a handle in the same commit.
+	c.OutputOnly = r.State.Delivery == c.Record.State.Delivery &&
+		r.State.Controls.UsedRevision == c.Record.State.Controls.UsedRevision &&
+		r.NativeID == c.Record.NativeID && r.ProvisionalID == c.Record.ProvisionalID
 	c.Event = execution.EventKind(p.Kind)
 	c.Item.ID = e.ItemID
 	if c.Item.ID == "" {

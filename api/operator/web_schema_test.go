@@ -699,10 +699,14 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Equal(t, new(true), body.XOmitZero)
 
 	// Assert SSE envelope schemas are published in components.schemas.
-	fleetChanged := contract.Components.Schemas["WebStreamFleetChanged"]
-	require.Equal(t, "object", fleetChanged.Type)
-	require.Empty(t, fleetChanged.Required)
-	require.Empty(t, fleetChanged.Properties)
+	for _, name := range []string{"WebStreamFleetChanged", "WebStreamOutcomesChanged"} {
+		envelope := contract.Components.Schemas[name]
+		require.Equal(t, "object", envelope.Type)
+		require.Empty(t, envelope.Required)
+		require.Empty(t, envelope.Properties)
+	}
+	require.NotContains(t, schemas["WebTaskActivity"].Required, "attention_eligible")
+	require.Equal(t, "boolean", schemas["WebTaskActivity"].Properties["attention_eligible"].Type)
 
 	synced := schemas["WebStreamSynced"]
 	require.Equal(t, "object", synced.Type)

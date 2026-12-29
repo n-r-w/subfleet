@@ -80,7 +80,13 @@ func TestTaskActivityCursorParity(t *testing.T) {
  INSERT INTO session_activity(cursor,task_id,created_at_ms,run_id,revision,workflow_subms_ns)
  VALUES (30,'orch-1',3,'run',1,0);
  INSERT INTO session_activity(cursor,task_id,caller_id,session_id,seq)
- VALUES (50,'orch-1','orch-1','sf-1',1),(60,'orch-1','orch-1','sf-1',2);`
+ VALUES (50,'orch-1','orch-1','sf-1',1),(60,'orch-1','orch-1','sf-1',2);
+ INSERT INTO orchestrators(id,initialized_at_ms,physical_cwd,parent_session_id) VALUES ('nested',2,'/project','sf-1');
+ INSERT INTO managed_chats(orchestrator_id,configuration) VALUES ('nested','Review');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES ('nested','{}',1,1,'working');
+ INSERT INTO managed_attempts(owner,id,delivery) VALUES ('nested',1,'acknowledged');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES (2,'nested',1,'text','answer','Nested text');
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES (70,'orch-1',5,2);`
 	require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(t.Context(), fixture)
 		return err
@@ -110,9 +116,24 @@ func TestTaskActivityCursorParity(t *testing.T) {
 	// Assert the same ordering and eligibility except for the verified result phase, which only live replays.
 	require.NoError(t, err)
 	require.False(t, gap)
-	require.Equal(t, []int64{10, 20, 30, 50}, cursors)
+	require.Equal(t, []int64{10, 20, 30, 50, 70}, cursors)
 	require.Equal(t, cursors, activityCursors(rest))
-	require.Equal(t, []int64{10, 20, 30, 40, 50}, activityCursors(live))
+	require.Equal(t, []int64{10, 20, 30, 40, 50, 70}, activityCursors(live))
+	require.True(t, live.Rows[0].ActiveManagedRoot)
+	require.False(t, live.Rows[5].ActiveManagedRoot)
+
+	// Act by archiving the managed root before opening a fresh live read of its history.
+	require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), "UPDATE orchestrators SET archived_at_ms=1000 WHERE id=?", id)
+		return err
+	}))
+	archived, gap, err := repo.ReadTaskActivity(t.Context(), id, 0, 10)
+
+	// Assert archived output remains readable but cannot advance attention.
+	require.NoError(t, err)
+	require.False(t, gap)
+	require.Equal(t, activityCursors(live), activityCursors(archived))
+	require.False(t, archived.Rows[0].ActiveManagedRoot)
 }
 
 // activityCursors extracts the observed row positions in read order.

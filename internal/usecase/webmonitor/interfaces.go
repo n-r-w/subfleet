@@ -93,21 +93,22 @@ type RunRow struct {
 
 // ActivityRow describes one observed task event at its committed position.
 type ActivityRow struct {
-	ChildSettlement mo.Option[ChildSettlement]   // Terminal facts for a direct child.
-	ManagedCWD      string                       // Canonical working directory of the managed task.
-	AttemptID       int64                        // Managed attempt associated with native or journal activity.
-	Action          mo.Option[delegation.Action] // Optional delegation action recorded at this position.
-	Seq             mo.Option[int64]             // Optional underlying session history sequence number.
-	Chat            mo.Option[chat.Item]         // Optional managed chat item payload.
-	Cursor          int64                        // Monotonic task timeline cursor for this event.
-	CreatedAt       time.Time                    // Activity time, or start of a paired tool call.
-	CompletedAt     mo.Option[time.Time]         // Result time when the tool call start is known.
-	Kind            execution.EventKind          // Execution event kind for the activity.
-	SessionID       mo.Option[string]            // Associated session identifier, when present.
-	PromptNumber    mo.Option[int64]             // Prompt turn number associated with the event.
-	Outcome         mo.Option[execution.Outcome] // Settlement outcome, when the event closes a turn.
-	StoppedBy       mo.Option[string]            // Identity that stopped the turn, when stopped.
-	Workflow        mo.Option[workflow.Event]    // Workflow lifecycle event payload, when present.
+	ActiveManagedRoot bool                         // Whether the managed fact belongs to the non-archived task root.
+	ChildSettlement   mo.Option[ChildSettlement]   // Terminal facts for a direct child.
+	ManagedCWD        string                       // Canonical working directory of the managed task.
+	AttemptID         int64                        // Managed attempt associated with native or journal activity.
+	Action            mo.Option[delegation.Action] // Optional delegation action recorded at this position.
+	Seq               mo.Option[int64]             // Optional underlying session history sequence number.
+	Chat              mo.Option[chat.Item]         // Optional managed chat item payload.
+	Cursor            int64                        // Monotonic task timeline cursor for this event.
+	CreatedAt         time.Time                    // Activity time, or start of a paired tool call.
+	CompletedAt       mo.Option[time.Time]         // Result time when the tool call start is known.
+	Kind              execution.EventKind          // Execution event kind for the activity.
+	SessionID         mo.Option[string]            // Associated session identifier, when present.
+	PromptNumber      mo.Option[int64]             // Prompt turn number associated with the event.
+	Outcome           mo.Option[execution.Outcome] // Settlement outcome, when the event closes a turn.
+	StoppedBy         mo.Option[string]            // Identity that stopped the turn, when stopped.
+	Workflow          mo.Option[workflow.Event]    // Workflow lifecycle event payload, when present.
 }
 
 // AttemptNativeTool holds native observations for correlation across page boundaries.
@@ -316,6 +317,10 @@ type SessionSource interface {
 	RegistryState() (int64, <-chan struct{})
 	SubscribeDeletedTasks() (<-chan struct{}, func() []string, func())
 	SubscribeHistory(id string) (<-chan struct{}, func())
+	// SubscribeTaskActivity receives output-only commits to the selected task.
+	SubscribeTaskActivity(id string) (<-chan struct{}, func())
+	// SubscribeOutcomes receives attention updates from chats other than excludeTask.
+	SubscribeOutcomes(excludeTask string) (<-chan struct{}, func())
 }
 
 // cutSeparator separates the daemon identity and decimal revisions in continuity cuts.

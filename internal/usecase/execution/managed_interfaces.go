@@ -118,6 +118,7 @@ type Reservation struct {
 // ManagedChange describes one ordered execution commit. Mutating a borrowed
 // record without returning a successful change cannot advance durable state.
 type ManagedChange struct {
+	OutputOnly                bool                     // True when output is the only change to publish.
 	Uploads                   []chat.ImageInput        // New image bytes persisted alongside the change.
 	Record                    ManagedRecord            // Updated conversation record to commit.
 	Bind, Title               string                   // New proof verifier to bind, or updated conversation title.

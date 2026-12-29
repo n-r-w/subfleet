@@ -189,6 +189,7 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 	decide := func(r execuc.ManagedRecord) (execuc.ManagedChange, error) {
 		r.State.Version.AttemptID++
 		return execuc.ManagedChange{
+			OutputOnly:       false,
 			Record:           r,
 			Uploads:          nil,
 			Bind:             "",

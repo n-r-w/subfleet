@@ -73,14 +73,16 @@ func checkOutputBeforeWait(
 	output := nextTaskActivity(t, reader)
 	require.Equal(t, "text", output.Kind)
 	require.Equal(t, part, *output.Chat.Text)
+	require.Equal(t, new(true), output.AttentionEligible)
 	invocation := nextTaskActivity(t, reader)
 	require.NotNil(t, invocation.Action)
 	require.Equal(t, delegation.Wait, string(invocation.Action.Tool))
 	require.Greater(t, invocation.Action.Invoked, output.Cursor)
 	require.Nil(t, invocation.Action.Returned)
 
-	// Assert a fresh read keeps the same positions and incorporates the result.
+	// Assert a fresh read preserves the output without its live-only flag and incorporates the result.
 	timeline := snapshot().Timeline
+	output.AttentionEligible = nil
 	require.Equal(t, output, timeline[len(timeline)-2])
 	last := timeline[len(timeline)-1]
 	require.Equal(t, invocation.Cursor, last.Cursor)

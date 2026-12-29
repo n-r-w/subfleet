@@ -464,11 +464,13 @@ type StreamEventKind string
 
 // Supported SSE event kinds.
 const (
-	StreamEventTaskChanged       StreamEventKind = "task_changed"
-	StreamEventTaskReset         StreamEventKind = "task_reset"
-	StreamEventTasksDeleted      StreamEventKind = "tasks_deleted"
-	StreamEventTaskActivity      StreamEventKind = "task_activity"
-	StreamEventFleetChanged      StreamEventKind = "fleet_changed"
+	StreamEventTaskChanged  StreamEventKind = "task_changed"
+	StreamEventTaskReset    StreamEventKind = "task_reset"
+	StreamEventTasksDeleted StreamEventKind = "tasks_deleted"
+	StreamEventTaskActivity StreamEventKind = "task_activity"
+	StreamEventFleetChanged StreamEventKind = "fleet_changed"
+	// StreamEventOutcomesChanged invalidates unread attention without changing fleet metadata.
+	StreamEventOutcomesChanged   StreamEventKind = "outcomes_changed"
 	StreamEventStreamSynced      StreamEventKind = "stream_synced"
 	StreamEventWorkspaceChanged  StreamEventKind = "workspace_changed"
 	StreamEventSessionUpdated    StreamEventKind = "session_updated"

@@ -2045,6 +2045,8 @@ model WebChildSettlement {
 }
 
 model WebTaskActivity {
+  /** Whether this live root-text fact can advance unread attention. Omitted from history. */
+  attention_eligible?: boolean;
   action?: WebAction;
   child_settlement?: WebChildSettlement;
   seq?: int64;
@@ -3471,6 +3473,9 @@ model WebStreamSynced {
 /** Cursor-free fleet invalidation indicating that fleet snapshots should be refreshed. */
 model WebStreamFleetChanged {}
 
+/** A background chat advanced unread attention without changing fleet metadata. */
+model WebStreamOutcomesChanged {}
+
 /** Cursor-free SSE invalidation for committed workspace changes. */
 model WebStreamWorkspaceChanged {
   rev: int64;
@@ -3519,7 +3524,7 @@ op getSessionDetail(
 @operationId("GetWebStream")
 @tag("web")
 @tag("streaming")
-@doc("Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.")
+@doc("Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.")
 op getWebStream(
   @query task?: string,
   @query session?: string,

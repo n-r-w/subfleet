@@ -177,7 +177,8 @@ func TestUsageObservations(t *testing.T) {
 	// Act on the first observation.
 	e := NewContextUsageEvent(1, usage)
 	c, err := handleEvent(r, e)
-	// Assert the observation is drainable and adds no timeline entry.
+	// Assert usage is a metadata transition with no timeline entry.
+	require.False(t, c.OutputOnly)
 	require.NoError(t, err)
 	require.Nil(t, e.Ack)
 	require.True(t, e.drainable())
@@ -261,6 +262,7 @@ func TestReopenedCapabilities(t *testing.T) {
 	ready, err = a.readyChat(released)
 	// Assert readiness uses the latest accepted snapshot filtered against the live interfaces.
 	require.NoError(t, err)
+	require.False(t, ready.OutputOnly)
 	current := ready.Record.State.Controls.Capabilities
 	require.EqualValues(t, 2, current.Revision)
 	require.EqualValues(t, 50, current.ImageBytes)
@@ -468,6 +470,7 @@ func TestNonResumableSettlementKeepsChatOpenable(t *testing.T) {
 
 	// Assert the handle is revoked and marked failed while remaining resumable with the exact cause.
 	require.NoError(t, err)
+	require.False(t, changed.OutputOnly)
 	require.True(t, changed.Revoke)
 	require.Equal(t, chat.Failed, changed.Record.State.Status)
 	require.False(t, changed.Record.State.Blocked)
@@ -490,7 +493,8 @@ func TestHandleCloseFailureKeepsChatResumable(t *testing.T) {
 	// Act by failing the chat on handle close.
 	changed := failChat(r, cause)
 
-	// Assert the chat stays openable with the exact cleanup diagnostic.
+	// Assert the fault remains a metadata transition and leaves the chat openable.
+	require.False(t, changed.OutputOnly)
 	require.True(t, changed.Revoke)
 	require.Equal(t, chat.Failed, changed.Record.State.Status)
 	require.False(t, changed.Record.State.Blocked)
@@ -549,6 +553,7 @@ func TestStoppedSettlementReleasesChat(t *testing.T) {
 
 	// Assert the binding is revoked and the saved session and partial answer are preserved.
 	require.NoError(t, err)
+	require.False(t, stopped.OutputOnly)
 	require.True(t, stopped.Revoke)
 	require.Equal(t, chat.Released, stopped.Record.State.Status)
 	require.Equal(t, "native-1", stopped.Record.NativeID)
@@ -605,6 +610,7 @@ func TestNativeEditRelease(t *testing.T) {
 		intent.Kind = chat.CancelEdit
 		canceled, err := queueCommand(active.Record, intent, edit, nil)
 		require.NoError(t, err)
+		require.False(t, canceled.OutputOnly)
 		require.False(t, canceled.Record.State.Controls.Held())
 		require.Len(t, canceled.Record.State.Queue, 1)
 		// Act after the ownership check has succeeded but dispatch was busy.

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/samber/mo"
@@ -39,9 +40,18 @@ func taskSignal(kind web.StreamEventKind) web.StreamEvent {
 	}
 }
 
-// drainActivity reads the next task activity page when draining is active and the queue is empty.
+// drainActivity services output wakes without reading task metadata.
 func (s *transcriptStream) drainActivity(ctx context.Context) error {
-	if !s.drainTask || len(s.pending) != 0 {
+	if len(s.pending) != 0 {
+		return nil
+	}
+	// The next pinned page covers any wake buffered since the last read.
+	select {
+	case <-s.activityWake:
+		s.drainTask = true
+	default:
+	}
+	if !s.drainTask {
 		return nil
 	}
 	return s.readTask(ctx)
@@ -64,8 +74,10 @@ func (s *transcriptStream) readTask(ctx context.Context) error {
 	rows, attempts := projectTaskPage(page)
 	s.queueToolCorrections(attempts)
 	for i := range rows {
-		row := &rows[i]
-		s.service.addTaskFileLinks(s.task, page.Rows[i].ManagedCWD, row)
+		row, fact := &rows[i], &page.Rows[i]
+		row.AttentionEligible = fact.ActiveManagedRoot && row.Kind == execution.EventKind(execution.Text) &&
+			strings.TrimSpace(row.Chat.OrEmpty().Text) != ""
+		s.service.addTaskFileLinks(s.task, fact.ManagedCWD, row)
 		s.observeTaskTool(row)
 		s.queueTaskActivity(row)
 		s.cursor = row.Cursor

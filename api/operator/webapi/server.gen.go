@@ -4272,6 +4272,9 @@ type WebStreamMonitorUpdate struct {
 	Revision int64            `json:"revision"`
 }
 
+// WebStreamOutcomesChanged A background chat advanced unread attention without changing fleet metadata.
+type WebStreamOutcomesChanged = map[string]any
+
 // WebStreamSessionMissing SSE payload for session_missing events when the watched session does not exist.
 type WebStreamSessionMissing struct {
 	SessionId string `json:"session_id"`
@@ -4353,6 +4356,9 @@ type WebTaskStatus string
 type WebTaskActivity struct {
 	// Action Verified invocation. Replace by id on later stream phases; order by invoked.
 	Action *WebAction `json:"action,omitempty"`
+
+	// AttentionEligible Whether this live root-text fact can advance unread attention. Omitted from history.
+	AttentionEligible *bool `json:"attention_eligible,omitempty"`
 
 	// Chat Stable item coordinates within a managed attempt. A full update replaces prior deltas.
 	Chat *WebChatItem `json:"chat,omitempty"`

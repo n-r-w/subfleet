@@ -101,6 +101,7 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 // change constructs a no-op ManagedChange initialized with the current record snapshot.
 func change(r ManagedRecord) ManagedChange {
 	return ManagedChange{
+		OutputOnly:       false,
 		Record:           r,
 		Uploads:          nil,
 		Bind:             "",
