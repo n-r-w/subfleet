@@ -1,3 +1,4 @@
+import { fireEvent, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { FileBrowserEntry, WebFileResponse } from '../api/types';
 import { browse, detail, page } from './shell';
@@ -40,6 +41,24 @@ export function inspect(
   };
 }
 
+// Scopes inspector controls apart from the main timeline and the center inspection stage.
+export const inspector = () => within(screen.getByRole('complementary', { name: 'Inspector' }));
+// Reads a file or directory row's semantic activation button.
+export const row = (name: string) => inspector().findByRole('button', { name });
+// Activates a file beneath the standard fixture directory.
+export async function openFile(name: string) {
+  const folder = await row('src');
+  if (folder.getAttribute('aria-expanded') === 'false') fireEvent.click(folder);
+  fireEvent.click(await row(name));
+}
+// Switches the inspector mode without closing the existing preview.
+export async function switchMode(mode: 'Project' | 'File system') {
+  fireEvent.click(await row(mode === 'Project' ? 'File system' : 'Project'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: mode }));
+}
+// Selects an original file line in the inspectable source view.
+export const line = (number: number) => screen.findByRole('button', { name: `Line ${number}` });
+
 // Mounts the production Workbench, replacing only the daemon transport.
 export function openWorkbench({
   path = '/tasks/orch-alpha?panel=files',
@@ -47,6 +66,7 @@ export function openWorkbench({
   archived = false,
   unregistered = false,
   missing = false,
+  git = true,
   override,
 }: {
   path?: string;
@@ -54,6 +74,7 @@ export function openWorkbench({
   archived?: boolean;
   unregistered?: boolean;
   missing?: boolean;
+  git?: boolean;
   override?: (url: URL, init?: RequestInit) => Response | Promise<Response> | undefined;
 } = {}) {
   const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
@@ -77,10 +98,7 @@ export function openWorkbench({
             ? ['main.go', 'other.go', 'guide.md', 'page.html'].map((name) =>
                 entry(name, false, `${base}/src`),
               )
-            : [
-                entry('src', true),
-                ...(ignored ? [{ ...entry('ignored.txt'), ignored: true }] : []),
-              ],
+            : [entry('src', true), ...(ignored ? [entry('ignored.txt')] : [])],
       });
     }
     if (url.pathname.endsWith('/files/search')) {
@@ -150,6 +168,7 @@ export function openWorkbench({
         ...snapshot,
         task: {
           ...snapshot.task,
+          project: { ...snapshot.task.project, is_git: git },
           archived,
           origin: unregistered ? 'observed' : 'registered',
           physical_cwd: base,

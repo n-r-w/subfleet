@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchOutcomes } from '../api/client';
 import type { TaskState } from './taskHistory';
+import { useWorkspaceVisible, workspaceVisible } from './workspaceVisibility';
 
 const prefix = 'subfleet:viewed:';
 function viewed(id: string) {
@@ -16,6 +17,8 @@ function viewed(id: string) {
 export function useOutcomes(snapshot?: TaskState, { covered = false } = {}) {
   const query = useQuery({
     queryKey: ['outcomes'],
+    enabled: useWorkspaceVisible(),
+    refetchOnWindowFocus: false,
     queryFn: ({ signal }) => fetchOutcomes(signal),
   });
   const [seen, setSeen] = useState(new Map<string, number>());
@@ -33,7 +36,7 @@ export function useOutcomes(snapshot?: TaskState, { covered = false } = {}) {
         acknowledge(event.key.slice(prefix.length), Number(event.newValue) || 0);
     }
     function onVisible() {
-      if (covered || !id || !cursor || document.visibilityState !== 'visible') return;
+      if (covered || !id || !cursor || !workspaceVisible()) return;
       acknowledge(id, cursor);
       if (cursor > viewed(id)) {
         try {

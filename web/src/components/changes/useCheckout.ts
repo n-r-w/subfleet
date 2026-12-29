@@ -5,6 +5,7 @@ import { type Diff, type WorkspaceTarget, workspaceTargetKey } from '../../api/t
 import type { DiffSelection } from '../../state/diffRoute';
 import type { TaskState } from '../../state/taskHistory';
 import type { Review } from '../../state/useReview';
+import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { isInsideDirectory, normalizePosixPath } from '../../utils/fileReferences';
 import { DisclosureSummary } from '../ui/Disclosure';
 
@@ -26,9 +27,10 @@ export function useCheckout(
   ];
   const key = hashKey(queryKey);
   const activeKey = enabled && target ? key : undefined;
+  const visible = useWorkspaceVisible();
   const query = useQuery({
     queryKey,
-    enabled: activeKey !== undefined,
+    enabled: visible && activeKey !== undefined,
     queryFn: ({ signal }) => {
       if (!target) throw Error('Checkout is unavailable.');
       return fetchChanges(target, scope, signal);
@@ -36,12 +38,14 @@ export function useCheckout(
     placeholderData: (previous, query) => (query?.queryKey[1] === targetKey ? previous : undefined),
     gcTime: 0,
     retry: false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
   const { refetch } = query;
   useEffect(() => {
     if (!enabled || !targetKey) return;
-    const refresh = () => void refetch();
+    const refresh = () => {
+      if (workspaceVisible()) void refetch({ cancelRefetch: false });
+    };
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [enabled, targetKey, refetch]);
@@ -50,11 +54,11 @@ export function useCheckout(
   useEffect(() => {
     // TanStack reuses a cold read across tab changes. Keep its cursor until that read ends.
     const sameCheckout = last.current.key === key;
-    if (sameCheckout && waitingForInitialRead) return;
+    if (!workspaceVisible() || (sameCheckout && waitingForInitialRead)) return;
     const needsRefresh =
       activeKey !== undefined && sameCheckout && last.current.cursor !== outcomeCursor;
     last.current = { key: activeKey, cursor: outcomeCursor };
-    if (needsRefresh) void refetch();
+    if (needsRefresh) void refetch({ cancelRefetch: false });
   }, [activeKey, key, outcomeCursor, refetch, waitingForInitialRead]);
   return query;
 }

@@ -9,9 +9,12 @@ import type {
   ProjectFilesState,
   WorkspaceFilesState,
 } from '../../state/useFileBrowser';
+import { monitorOwner } from '../../state/useLiveWorkspace';
 import { IconButton } from '../ui/ViewHeader';
+import { CoverageNotice } from './CoverageNotice';
 import { HostBrowser } from './HostBrowser';
 import { canBrowseProjectFiles, ProjectTree } from './ProjectTree';
+import './fileDecorations.css';
 
 /** Two file browsing modes and their inspector toolbar actions. */
 const labels = {
@@ -20,7 +23,6 @@ const labels = {
   search: 'Search',
   refresh: 'Refresh',
   options: 'More options',
-  ignored: 'Show Git-ignored files',
   collapse: 'Collapse all folders',
   hidden: 'Show hidden files',
   chatDirectory: 'Go to chat working directory',
@@ -31,6 +33,8 @@ const labels = {
 interface FilesPaneProps {
   /** Checkout whose Files tab is selected. */
   target: WorkspaceTarget;
+  /** Whether file decoration applies to this workspace. */
+  git: boolean;
   /** Physical registered checkout path, when present. */
   registeredBase?: string;
   /** Absolute path of the currently loaded preview. */
@@ -48,6 +52,7 @@ interface FilesPaneProps {
 /** Right inspector showing the selected browser and refreshing active listings in place. */
 export function FilesPane({
   target,
+  git,
   registeredBase,
   activePath,
   state,
@@ -91,6 +96,7 @@ export function FilesPane({
         queryKey: ['projectSearch', targetKey],
         refetchType: 'active',
       });
+      void queryClient.invalidateQueries({ queryKey: ['fileDecorations', targetKey] });
     } else {
       void queryClient.invalidateQueries({
         queryKey: ['hostFiles'],
@@ -100,15 +106,7 @@ export function FilesPane({
   };
   const options: MenuProps = project
     ? {
-        selectable: true,
-        selectedKeys: state.project.includeIgnored ? ['ignored'] : [],
         items: [
-          {
-            key: 'ignored',
-            label: labels.ignored,
-            onClick: () =>
-              updateProject((old) => ({ ...old, includeIgnored: !old.includeIgnored })),
-          },
           {
             key: 'collapse',
             label: labels.collapse,
@@ -137,6 +135,7 @@ export function FilesPane({
             : []),
         ],
       };
+  const owner = monitorOwner(target);
   return (
     <div className="sf-files">
       <div className="sf-files-toolbar">
@@ -175,9 +174,21 @@ export function FilesPane({
           </Dropdown>
         </div>
       </div>
+      <CoverageNotice
+        refresh={refreshVisible}
+        matches={(interest) =>
+          interest.task_id === owner.task_id &&
+          interest.project_key === owner.project_key &&
+          (project
+            ? interest.scope !== 'host' && interest.worktree_id === owner.worktree_id
+            : interest.scope === 'host') &&
+          (interest.kind === 'listing' || interest.kind === 'search' || interest.kind === 'git')
+        }
+      />
       {project ? (
         <ProjectTree
           target={target}
+          git={git}
           registeredBase={registeredBase}
           state={state.project}
           update={updateProject}
@@ -187,6 +198,7 @@ export function FilesPane({
         />
       ) : (
         <HostBrowser
+          target={target}
           registeredBase={registeredBase}
           state={state.host}
           activePath={activePath}

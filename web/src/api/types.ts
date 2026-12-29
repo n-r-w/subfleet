@@ -28,6 +28,23 @@ export function workspaceTargetKey(target: WorkspaceTarget): string {
   return `${target.kind}:${encodeURIComponent(owner)}${checkout === undefined ? '' : `:${encodeURIComponent(checkout)}`}`;
 }
 
+/** Complete desired workspace coverage for one SSE connection. */
+export type MonitorDemand = components['schemas']['WebMonitorDemand'];
+/** One authorized workspace observation selector. */
+export type MonitorInterest = components['schemas']['WebMonitorInterest'];
+/** Coverage and dirty hint for one interest. */
+export type MonitorItem = components['schemas']['WebMonitorItem'];
+/** Committed scope removal independent of active watch coverage. */
+export type MonitorRemoval = components['schemas']['WebMonitorRemovedItem'];
+/** Cursor-free connection announcement. */
+export type MonitorReady = components['schemas']['WebStreamMonitorReady'];
+/** Cursor-free revision-scoped coverage update. */
+export type MonitorUpdate = components['schemas']['WebStreamMonitorUpdate'];
+/** Independent classification of an admitted visible path. */
+export type FileDecoration = components['schemas']['WebFileDecoration'];
+/** Batched classification and any limitations affecting the result. */
+export type FileDecorations = components['schemas']['WebFileDecorations'];
+
 /** Requested directory scope and optional initial PTY size. */
 export type WebTerminalCreateRequest = components['schemas']['WebTerminalCreateRequest'];
 /** Authoritative directory scope, sessions, and launch eligibility. */

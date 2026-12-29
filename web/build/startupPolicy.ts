@@ -14,6 +14,8 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-findbar',
     '.sf-memory-settings',
     '.sf-changes-toolbar',
+    '.sf-files-git-marker',
+    '.sf-files-coverage',
     '.sf-hosted-review',
     '.sf-git-settings',
     '.sf-settings-dialog',
@@ -32,7 +34,11 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
       pattern: /(^|\/)node_modules\/@xterm\/(xterm|addon-fit|addon-web-links)\//,
     },
     { label: 'TerminalPane', pattern: /(^|\/)src\/components\/terminal\/TerminalPane\.tsx(\?|$)/ },
-    { label: 'FilesPane', pattern: /(^|\/)src\/components\/files\/FilesPane\.tsx(\?|$)/ },
+    {
+      label: 'Files browser and decorations',
+      pattern:
+        /(^|\/)src\/components\/files\/(FilesPane|ProjectTree|HostBrowser|FileRows|CoverageNotice)\.tsx(\?|$)/,
+    },
     {
       label: 'Sending preferences',
       pattern: /(^|\/)src\/components\/shell\/SendingPreferences\.tsx(\?|$)/,

@@ -12,6 +12,7 @@ import {
   worktreeStatusQuery,
 } from '../components/projects/worktreeOverview';
 import { isWorkspaceFileQuery } from './useFileBrowser';
+import { useWorkspaceVisible, workspaceVisible } from './workspaceVisibility';
 
 /** Route selection and transient state owned by the Workbench. */
 interface ProjectWorkspaceOptions {
@@ -33,16 +34,21 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const key = projectKey ?? '';
-  const summary = useQuery({ ...projectSummaryQuery(key), enabled: !!projectKey, retry: false });
+  const visible = useWorkspaceVisible();
+  const summary = useQuery({
+    ...projectSummaryQuery(key),
+    enabled: visible && !!projectKey,
+    retry: false,
+  });
   const registered = summary.data?.registered === true;
   const project = registered ? summary.data?.project : undefined;
   const counts = useQuery({
     ...worktreeCountsQuery(key),
-    enabled: !!projectKey && registered,
+    enabled: visible && !!projectKey && registered,
   });
   const status = useQuery({
     ...worktreeStatusQuery(key),
-    enabled: !!projectKey && project?.is_git === true,
+    enabled: visible && !!projectKey && project?.is_git === true,
   });
   const inventory = worktreeOverview(
     !project?.is_git || status.isError ? undefined : status.data,
@@ -92,7 +98,12 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
     void client.cancelQueries(queries);
     client.removeQueries(queries);
     options.purgeScopes(matches);
-    if (affected.kind !== 'project' || affected.projectKey !== projectKey) return;
+    if (
+      affected.kind !== 'project' ||
+      affected.projectKey !== projectKey ||
+      (!wholeProject && worktreeId !== affected.worktreeId)
+    )
+      return;
     options.clearHostedReview();
     if (wholeProject) void navigate('/', { replace: true });
     else options.resetCheckout();
@@ -130,7 +141,12 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
         isWorkspaceFileQuery(queryKey, (key) => affected.has(key)),
     };
     // Cancel pending cold listings first so an older response cannot outlive the availability change.
-    void client.cancelQueries(queries).then(() => client.invalidateQueries(queries));
+    void client.cancelQueries(queries).then(() =>
+      client.invalidateQueries({
+        ...queries,
+        refetchType: workspaceVisible() ? 'active' : 'none',
+      }),
+    );
   }, [client, counts.data, projectKey]);
 
   return {
@@ -144,5 +160,7 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
     target,
     launch,
     purgeProject,
+    purgeCheckout: (projectKey: string, worktreeId: string) =>
+      purge({ kind: 'project', projectKey, worktreeId }, false),
   };
 }

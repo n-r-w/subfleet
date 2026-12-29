@@ -227,6 +227,7 @@ function CheckoutChanges({
     } finally {
       await refresh();
       void invalidateQueryFamily(client, 'gitReview');
+      void client.invalidateQueries({ queryKey: ['fileDecorations', workspaceTargetKey(target)] });
       update({ running: undefined });
     }
   };

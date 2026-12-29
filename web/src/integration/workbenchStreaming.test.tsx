@@ -546,7 +546,7 @@ describe('Managed workbench', () => {
     await screen.findByText('earlier');
     await connect();
     const stream = StubEventSource.instances.at(-1);
-    expect(stream?.url).toBe('/api/v1/web/stream?task=orch-alpha&after_seq=9');
+    expect(stream?.url).toBe('/api/v1/web/stream?task=orch-alpha&after_seq=9&monitor=true');
     readFragment.mockClear();
     const delta = activity(12, 'text', 'tial', true, 2);
     act(() => {

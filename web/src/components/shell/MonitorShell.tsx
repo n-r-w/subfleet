@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
 import { ApiError, postReload } from '../../api/client';
+import type { MonitorRemoval, WebFileResponse } from '../../api/types';
 import {
   type Chat,
   type SessionDetailCache,
@@ -30,7 +31,12 @@ import { visibleTranscriptEntries } from '../../state/sessionCache';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
-import { isWorkspaceFileQuery, useFileBrowser } from '../../state/useFileBrowser';
+import {
+  isWorkspaceFileQuery,
+  matchesRemovedWorkspace,
+  useFileBrowser,
+} from '../../state/useFileBrowser';
+import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
 import { useOutcomes } from '../../state/useOutcomes';
 import { usePanels } from '../../state/usePanels';
 import { useProjectWorkspace } from '../../state/useProjectWorkspace';
@@ -298,6 +304,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   useLayoutEffect(() => {
     if (groupSessionId && sessionGroup) sessionGroups.set(groupSessionId, sessionGroup);
   }, [groupSessionId, sessionGroup, sessionGroups]);
+  const monitor = useLiveWorkspace();
   const { connectionState, reconnectNow, grantEpoch, refreshWorkspace } = useWebStream({
     sessionId,
     onReconnect,
@@ -305,6 +312,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     reset,
     resumeVersion,
     onTasksDeleted,
+    monitor,
+    onMonitorRemoved,
+    onGrantInvalid,
   });
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
   const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
@@ -327,7 +337,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const removedPositions = useRef(new Set<string>());
 
   // A confirmed deletion has the same effects regardless of its source.
-  function reconcileDeleted(ids: string[], previous?: SidebarView) {
+  function reconcileDeleted(ids: string[], previous?: SidebarView, refresh = true) {
     if (!ids.length) return;
     const deleted = new Set(ids);
     if (id && deleted.has(id)) {
@@ -338,7 +348,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     const deletedFileScopes = new Set(
       ids.map((taskId) => workspaceTargetKey({ kind: 'task', taskId })),
     );
-    fileBrowser.purgeScopes((key) => deletedFileScopes.has(key));
+    fileBrowser.purgeScopes((key) =>
+      [...deletedFileScopes].some((scope) => key === scope || key.startsWith(`${scope}:`)),
+    );
     const sessions = new Set<string>(ids);
     if (sessionId && id && deleted.has(id)) sessions.add(sessionId);
     for (const task of ids) {
@@ -358,20 +370,28 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       if (typeof key === 'string' && cached && deleted.has(cached.session.root_orchestrator_id))
         sessions.add(key);
     }
-    const predicate = ({ queryKey: [family, key] }: { queryKey: readonly unknown[] }) =>
-      typeof key === 'string' &&
-      (family === 'sessionDetail' || family === 'sessionPage'
-        ? sessions.has(key)
-        : family === 'task' || family === 'taskPage' || family === 'stopScope'
-          ? deleted.has(key)
-          : isWorkspaceFileQuery([family, key], (scope) => deletedFileScopes.has(scope)));
+    const predicate = ({ queryKey }: { queryKey: readonly unknown[] }) => {
+      const [family, key] = queryKey;
+      return (
+        typeof key === 'string' &&
+        (family === 'sessionDetail' || family === 'sessionPage'
+          ? sessions.has(key)
+          : family === 'task' || family === 'taskPage' || family === 'stopScope'
+            ? deleted.has(key)
+            : isWorkspaceFileQuery(queryKey, (key) =>
+                [...deletedFileScopes].some(
+                  (scope) => key === scope || key.startsWith(`${scope}:`),
+                ),
+              ))
+      );
+    };
     void queryClient.cancelQueries({ predicate });
     queryClient.removeQueries({ predicate });
     for (const session of sessions) {
       positions.delete(session);
       if (session === sessionId) removedPositions.current.add(session);
     }
-    lifecycle.refresh();
+    if (refresh) lifecycle.refresh();
   }
   // Registry-only deletions have no task-deletion event to reconcile.
   function reconcileProjectDeleted(key: string, ids: string[], previous: SidebarView) {
@@ -381,7 +401,99 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     refreshWorkspace();
   }
   function onTasksDeleted(event: TasksDeleted) {
-    reconcileDeleted(event.task_ids);
+    reconcileDeleted(event.task_ids, undefined, false);
+  }
+  // Revoked content is discarded even when no automatic read is allowed.
+  function onGrantInvalid(token: string) {
+    fileBrowser.purgeToken(token);
+    const filters = {
+      predicate: ({
+        queryKey,
+        state,
+      }: {
+        queryKey: readonly unknown[];
+        state: { data: unknown };
+      }) =>
+        (queryKey[0] === 'browserFile' ||
+          queryKey[0] === 'webFile' ||
+          queryKey[0] === 'fileLocation') &&
+        (state.data as { token?: string } | undefined)?.token === token,
+    };
+    const queries = queryClient.getQueryCache().findAll(filters);
+    if (
+      queries.some((query) => query.getObserversCount() > 0 && query.queryKey[0] === 'fileLocation')
+    )
+      route.closeFiles();
+    if (
+      queries.some((query) => query.getObserversCount() > 0 && query.queryKey[0] === 'browserFile')
+    )
+      fileBrowser.close();
+    void queryClient.cancelQueries(filters);
+    queryClient.removeQueries(filters);
+  }
+  // Apply committed ownership changes to mounted state and to inactive cache entries.
+  function onMonitorRemoved(items: MonitorRemoval[]) {
+    for (const item of items) {
+      const { project_key, worktree_id, task_id, session_id } = item;
+      for (const [queryKey, file] of queryClient.getQueriesData<WebFileResponse>({
+        queryKey: ['webFile'],
+      })) {
+        if (
+          file &&
+          isWorkspaceFileQuery(queryKey, (key) => matchesRemovedWorkspace(key, item), file.origin)
+        ) {
+          const filters = { queryKey, exact: true };
+          void queryClient.cancelQueries(filters);
+          queryClient.removeQueries(filters);
+          onGrantInvalid(file.token);
+        }
+      }
+      if (item.kind === 'project' && project_key) projectWorkspace.purgeProject(project_key);
+      else if (item.kind === 'checkout' && project_key && worktree_id) {
+        projectWorkspace.purgeCheckout(project_key, worktree_id);
+        // Task Files use the task's own recorded checkout, not the review session selector.
+        const aliases = new Set(
+          queryClient
+            .getQueriesData<TaskState>({ queryKey: ['task'] })
+            .flatMap(([, state]) =>
+              state?.task.project.key === project_key && state.task.worktree?.id === worktree_id
+                ? [workspaceTargetKey({ kind: 'task', taskId: state.task.id })]
+                : [],
+            ),
+        );
+        const filters = {
+          predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+            isWorkspaceFileQuery(queryKey, (key) => aliases.has(key)),
+        };
+        fileBrowser.purgeScopes((key) => aliases.has(key));
+        void queryClient.cancelQueries(filters);
+        queryClient.removeQueries(filters);
+        if (hostedReview && aliases.has(workspaceTargetKey(hostedReview.target)))
+          setHostedReview(undefined);
+        if (
+          route.diffSelection &&
+          checkoutTarget &&
+          aliases.has(workspaceTargetKey(checkoutTarget))
+        )
+          route.closeDiff();
+      } else if (item.kind === 'task' && task_id) {
+        if (hostedReview?.target.kind === 'task' && hostedReview.target.taskId === task_id)
+          setHostedReview(undefined);
+        reconcileDeleted([task_id], undefined, false);
+      } else if (item.kind === 'member' && session_id) {
+        const matches = (key: string) => matchesRemovedWorkspace(key, item);
+        const filters = {
+          predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+            isWorkspaceFileQuery(queryKey, matches),
+        };
+        void queryClient.cancelQueries(filters);
+        queryClient.removeQueries(filters);
+        if (hostedReview && matches(workspaceTargetKey(hostedReview.target)))
+          setHostedReview(undefined);
+        if (checkoutTarget && matches(workspaceTargetKey(checkoutTarget)))
+          route.selectWorktree(undefined);
+      }
+    }
   }
   // Transcript cleanup saves its last position on unmount; that final write is also discarded.
   useLayoutEffect(() => {
@@ -1077,6 +1189,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 <FilesPane
                   key={workspaceTargetKey(filesTarget)}
                   target={filesTarget}
+                  git={project?.is_git ?? snapshot?.task.project.is_git ?? false}
                   registeredBase={registeredBase}
                   state={fileBrowser.state}
                   update={fileBrowser.update}
@@ -1194,7 +1307,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       <ExternalEditorProvider
         hostUser={chatList.hostUser ?? sessionDetail?.host_user ?? checkout.data?.host_user}
       >
-        {shell}
+        <LiveWorkspaceProvider.Provider value={monitor}>{shell}</LiveWorkspaceProvider.Provider>
       </ExternalEditorProvider>
     </FileGrantEpoch.Provider>
   );

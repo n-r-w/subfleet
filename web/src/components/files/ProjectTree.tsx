@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query';
 import { Button } from 'antd';
 import {
   FileBrowserApiError,
@@ -8,6 +7,7 @@ import {
 import type { FileBrowserEntry } from '../../api/types';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { ProjectFilesState } from '../../state/useFileBrowser';
+import { monitorOwner, useMonitorInterest } from '../../state/useLiveWorkspace';
 import { treeDepthStyle } from '../ui/ActionRow';
 import {
   browserLabels,
@@ -19,6 +19,7 @@ import {
   useFileFilter,
   useFileNavigation,
 } from './FileRows';
+import { type Membership, useFileDecorations, useMembership } from './monitorFiles';
 
 /** Project browser copy and checkout errors that require switching scope. */
 const labels = {
@@ -50,6 +51,8 @@ function UnavailableCheckout({ error, onSwitch }: { error: Error; onSwitch: () =
 interface ProjectProps {
   /** Owner and checkout whose files are browsed. */
   target: WorkspaceTarget;
+  /** Whether the verified Files owner has Git checkout controls. */
+  git: boolean;
   /** Physical registered checkout path. */
   registeredBase?: string;
   /** Absolute path of the currently loaded preview. */
@@ -67,19 +70,24 @@ export function canBrowseProjectFiles(target: WorkspaceTarget, registeredBase?: 
 }
 
 /** Caches each explicitly expanded directory until the operator refreshes. */
-function useProjectFolder({ target, state, registeredBase }: ProjectProps, path: string) {
-  return useQuery({
-    queryKey: ['projectFiles', workspaceTargetKey(target), path, state.includeIgnored],
-    queryFn: ({ signal }) =>
+function useProjectFolder({ target, registeredBase }: ProjectProps, path: string, exposed = true) {
+  const available = canBrowseProjectFiles(target, registeredBase);
+  const coverage = useMonitorInterest(
+    exposed && available
+      ? { ...monitorOwner(target), kind: 'listing', scope: 'project', path }
+      : undefined,
+  );
+  return useMembership(
+    ['projectFiles', workspaceTargetKey(target), path],
+    available,
+    exposed ? coverage.tick : 0,
+    (signal) =>
       fetchWorkspaceFileTree(
         target,
-        { path: path || undefined, includeIgnored: state.includeIgnored },
+        { path: path || undefined, includeIgnored: true, membershipOnly: true },
         signal,
       ),
-    enabled: canBrowseProjectFiles(target, registeredBase),
-    staleTime: Infinity,
-    retry: false,
-  });
+  );
 }
 
 /** Loads children only while their folder is expanded. */
@@ -87,15 +95,17 @@ function ProjectFolder({
   project,
   path,
   depth,
+  gitTick,
 }: {
   project: ProjectProps;
   path: string;
   depth: number;
+  gitTick: number;
 }) {
-  const { data, error, refetch } = useProjectFolder(project, path);
+  const { data, error, refetch, snapshot } = useProjectFolder(project, path);
   if (checkoutUnavailable(error))
     return <UnavailableCheckout error={error} onSwitch={project.onSwitch} />;
-  if (error) return <ListingError error={error} retry={() => void refetch()} />;
+  if (error && !data) return <ListingError error={error} retry={() => void refetch()} />;
   if (!data) return <ListingLoading />;
   return (
     <ProjectRows
@@ -103,6 +113,8 @@ function ProjectFolder({
       entries={data.entries}
       depth={depth}
       truncated={data.truncated}
+      membership={snapshot}
+      gitTick={gitTick}
     />
   );
 }
@@ -113,12 +125,17 @@ function ProjectRows({
   entries,
   depth,
   truncated,
+  membership,
+  gitTick,
 }: {
   project: ProjectProps;
   entries: FileBrowserEntry[];
   depth: number;
   truncated: boolean;
+  membership: Membership<unknown> | undefined;
+  gitTick: number;
 }) {
+  const decorations = useFileDecorations(project.target, project.git, entries, membership, gitTick);
   if (!entries.length)
     return (
       <div
@@ -136,6 +153,8 @@ function ProjectRows({
           <div key={entry.path}>
             <FileRow
               entry={entry}
+              decoration={decorations?.get(entry.path)}
+              decorationSlot={project.git}
               depth={depth}
               expanded={expanded}
               active={project.activePath === entry.abs_path}
@@ -153,7 +172,14 @@ function ProjectRows({
                 });
               }}
             />
-            {expanded && <ProjectFolder project={project} path={entry.path} depth={depth + 1} />}
+            {expanded && (
+              <ProjectFolder
+                project={project}
+                path={entry.path}
+                depth={depth + 1}
+                gitTick={gitTick}
+              />
+            )}
           </div>
         );
       })}
@@ -165,17 +191,35 @@ function ProjectRows({
 /** Keeps tree and ranked search positions separate so clearing Search restores the tree. */
 export function ProjectTree(project: ProjectProps) {
   const { target, registeredBase, state, update, onSwitch, onOpen, activePath } = project;
-  const root = useProjectFolder(project, '');
   const input = state.searchOpen ? state.searchQuery.trim() : '';
   const query = useFileFilter(input);
-  const search = useQuery({
-    queryKey: ['projectSearch', workspaceTargetKey(target), query, state.includeIgnored],
-    queryFn: ({ signal }) =>
-      searchWorkspaceFiles(target, { q: query, includeIgnored: state.includeIgnored }, signal),
-    enabled: !!query && !!root.data && !root.error,
-    staleTime: Infinity,
-    retry: false,
-  });
+  const root = useProjectFolder(project, '', !input);
+  const available = canBrowseProjectFiles(target, registeredBase);
+  const git = useMonitorInterest(
+    project.git && available ? { ...monitorOwner(target), kind: 'git' } : undefined,
+  );
+  const watchingSearch = !!input && !!query && !!root.data && !root.error;
+  const searchCoverage = useMonitorInterest(
+    watchingSearch ? { ...monitorOwner(target), kind: 'search' } : undefined,
+  );
+  const search = useMembership(
+    ['projectSearch', workspaceTargetKey(target), query],
+    watchingSearch,
+    watchingSearch ? searchCoverage.tick : 0,
+    (signal) =>
+      searchWorkspaceFiles(
+        target,
+        { q: query, includeIgnored: true, membershipOnly: true },
+        signal,
+      ),
+  );
+  const searchDecorations = useFileDecorations(
+    target,
+    project.git && watchingSearch,
+    search.data?.entries,
+    search.snapshot,
+    git.tick,
+  );
   function activate(entry: FileBrowserEntry) {
     if (entry.kind === 'file') return onOpen(entry.path, entry.name);
     update((old) => {
@@ -203,7 +247,7 @@ export function ProjectTree(project: ProjectProps) {
     );
   const searchReady = !!query && !!search.data;
   const treeReady = !!root.data && !root.error;
-  const error = root.error ?? (input ? search.error : null);
+  const error = (!root.data && root.error) || (input && !search.data ? search.error : null);
   const folderName = directory.split('/').filter(Boolean).at(-1) ?? directory;
   return (
     <>
@@ -252,6 +296,8 @@ export function ProjectTree(project: ProjectProps) {
                   <FileRow
                     key={entry.path}
                     entry={entry}
+                    decoration={searchDecorations?.get(entry.path)}
+                    decorationSlot={project.git}
                     parent={entry.path.slice(0, entry.path.lastIndexOf('/') + 1)}
                     registeredBase={registeredBase}
                     active={activePath === entry.abs_path}
@@ -277,6 +323,8 @@ export function ProjectTree(project: ProjectProps) {
             entries={root.data.entries}
             depth={0}
             truncated={root.data.truncated}
+            membership={root.snapshot}
+            gitTick={git.tick}
           />
         ) : (
           <ListingLoading />

@@ -714,9 +714,46 @@ describe('API URL builders', () => {
   it('builds stream URLs omitting unset params', () => {
     expect(buildWebStreamUrl()).toBe('/api/v1/web/stream');
     expect(buildWebStreamUrl(null, 5)).toBe('/api/v1/web/stream');
+    expect(buildWebStreamUrl(null, 5, 'task', { monitor: true })).toBe(
+      '/api/v1/web/stream?task=task&after_seq=5&monitor=true',
+    );
+    expect(buildWebStreamUrl('session', 5, 'task', { monitorOnly: true })).toBe(
+      '/api/v1/web/stream?monitor_only=true',
+    );
     expect(buildWebStreamUrl('sf-1', 0)).toBe('/api/v1/web/stream?session=sf-1&after_seq=0');
     expect(buildWebStreamUrl('sf-1', 42)).toBe('/api/v1/web/stream?session=sf-1&after_seq=42');
   });
+});
+
+// Scoped monitor reads preserve existing owner selectors and opt into background scheduling only when requested.
+it('serializes independent decoration, status, and observation reads', async () => {
+  // Arrange task and linked Project selectors.
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+  const project = { kind: 'project', projectKey: 'project', worktreeId: 'linked' } as const;
+  const task = { kind: 'task', taskId: 'root', sessionId: 'member' } as const;
+
+  // Act by issuing both manual and automatic reads.
+  await workspace.fetchFileDecorations(project, ['src', 'src/app.ts']);
+  await workspace.fetchFileDecorations(task, ['src/app.ts'], true);
+  await workspace.fetchCheckoutStatus('project', 'linked', true);
+  await workspace.fetchCheckoutObservation('root', 'member');
+  await workspace.fetchChanges(task, { selectedOnly: true, automatic: true });
+  await workspace.fetchDiff(project, '/repo', 'src/app.ts', { automatic: true });
+
+  // Assert click-driven reads omit the automatic switch and task Files never use the review member.
+  expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+    '/api/v1/web/projects/project/file-decorations?worktree_id=linked',
+    '/api/v1/web/tasks/root/file-decorations?automatic=true',
+    '/api/v1/web/projects/project/checkout-status?worktree_id=linked&automatic=true',
+    '/api/v1/web/tasks/root/checkout-observation?session_id=member',
+    '/api/v1/web/tasks/root/changes?session_id=member&selected_only=true&automatic=true',
+    '/api/v1/web/projects/project/diff?root=%2Frepo&path=src%2Fapp.ts&worktree_id=linked&automatic=true',
+  ]);
+  expect(fetch.mock.calls[0]?.[1]).toMatchObject({
+    method: 'POST',
+    body: JSON.stringify({ paths: ['src', 'src/app.ts'] }),
+  });
+  fetch.mockRestore();
 });
 
 // Existing workspace-aware operations preserve their added fields.

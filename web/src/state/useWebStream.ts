@@ -1,10 +1,19 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { buildWebStreamUrl } from '../api/client';
-import type { Activity, TasksDeleted } from '../api/types';
+import type {
+  Activity,
+  MonitorReady,
+  MonitorRemoval,
+  MonitorUpdate,
+  TasksDeleted,
+} from '../api/types';
 import { createFleetRefreshCoalescer, type FleetRefreshCoalescer } from './fleetRefresh';
 import { appendActivity, itemKey, type TaskState } from './taskHistory';
 import { unsettledTaskEdge } from './taskWindow';
+import { isWorkspaceFileQuery } from './useFileBrowser';
+import type { useLiveWorkspace } from './useLiveWorkspace';
+import { onWorkspaceVisibility, workspaceVisible } from './workspaceVisibility';
 
 export type StreamConnectionState = 'connecting' | 'live' | 'disconnected';
 
@@ -25,6 +34,14 @@ export interface UseWebStreamOptions {
   resumeVersion?: number;
   /** Reconcile committed deletions without changing the stream subscription. */
   onTasksDeleted?: (event: TasksDeleted) => void;
+  /** Enables combined or standalone workspace monitoring. */
+  monitor?: ReturnType<typeof useLiveWorkspace>;
+  /** Suppresses fleet and history subscriptions on standalone pages. */
+  monitorOnly?: boolean;
+  /** Handles committed removals independently of tab visibility. */
+  onMonitorRemoved?: (items: MonitorRemoval[]) => void;
+  /** Drops cached content for a revoked grant. */
+  onGrantInvalid?: (token: string) => void;
 }
 
 export interface UseWebStreamResult {
@@ -43,6 +60,10 @@ export function useWebStream({
   onReconnect,
   resumeVersion,
   onTasksDeleted,
+  monitor,
+  monitorOnly,
+  onMonitorRemoved,
+  onGrantInvalid,
 }: UseWebStreamOptions): UseWebStreamResult {
   const queryClient = useQueryClient();
   const [connectionState, setConnectionState] = useState<StreamConnectionState>('connecting');
@@ -55,6 +76,13 @@ export function useWebStream({
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentSession = useEffectEvent(() => sessionId);
   const handleDeleted = useEffectEvent((event: TasksDeleted) => onTasksDeleted?.(event));
+  const handleRemoved = useEffectEvent((items: MonitorRemoval[]) => onMonitorRemoved?.(items));
+  const handleGrant = useEffectEvent((token: string) => {
+    onGrantInvalid?.(token);
+    const filters = { queryKey: ['webFile', token], exact: true };
+    void queryClient.cancelQueries(filters);
+    queryClient.removeQueries(filters);
+  });
 
   useEffect(() => {
     const coalescer = createFleetRefreshCoalescer(queryClient);
@@ -89,19 +117,41 @@ export function useWebStream({
     clearReconnectTimer();
     const taskKey = ['task', taskId];
     const detachedReconnect =
-      wasDisconnectedRef.current && queryClient.getQueryData<TaskState>(taskKey)?.has_after;
+      !monitorOnly &&
+      wasDisconnectedRef.current &&
+      queryClient.getQueryData<TaskState>(taskKey)?.has_after;
     let disposed = false;
     let detach: (() => void) | undefined;
     const open = () => {
       if (disposed) return;
       detach = subscribe();
     };
+    let deferredReconnect = false;
+    function recover() {
+      if (!workspaceVisible()) {
+        deferredReconnect = true;
+        return;
+      }
+      return onReconnect?.();
+    }
+    function reconcileSession() {
+      const session = currentSession();
+      if (workspaceVisible() && session)
+        void queryClient.refetchQueries({ queryKey: sessionDetailQueryKey(session), exact: true });
+    }
+    const unsubscribe = onWorkspaceVisibility(() => {
+      if (!workspaceVisible() || !deferredReconnect) return;
+      deferredReconnect = false;
+      void recover();
+      reconcileSession();
+    });
     if (detachedReconnect) {
-      void Promise.resolve(onReconnect?.()).then(open, open);
+      void Promise.resolve(recover()).then(open, open);
     } else open();
     return () => {
       disposed = true;
       clearReconnectTimer();
+      unsubscribe();
       detach?.();
     };
 
@@ -110,6 +160,7 @@ export function useWebStream({
         null,
         queryClient.getQueryData<TaskState>(taskKey)?.transportCursor,
         taskId,
+        { monitor: !!monitor, monitorOnly },
       );
 
       const eventSource = new EventSource(url);
@@ -139,21 +190,17 @@ export function useWebStream({
         clearReconnectTimer();
         backoffAttemptRef.current = 0;
         setConnectionState('live');
+        monitor?.opened(reconnectNow, (token) => handleGrant(token));
+        if (monitorOnly) return;
 
         if (wasDisconnectedRef.current) {
           wasDisconnectedRef.current = false;
           setGrantEpoch((epoch) => epoch + 1);
-          if (!queryClient.getQueryData<TaskState>(taskKey)?.has_after) void onReconnect?.();
+          if (!queryClient.getQueryData<TaskState>(taskKey)?.has_after) void recover();
 
           // A restart invalidates grants even for previously healthy sessions.
           void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
-          const session = currentSession();
-          if (session) {
-            void queryClient.refetchQueries({
-              queryKey: sessionDetailQueryKey(session),
-              exact: true,
-            });
-          }
+          reconcileSession();
         }
         // Even the first connection can miss changes after the initial HTTP reads.
         fleetRefreshRef.current?.request('reconnect', skipBootstrapTask ? 'task' : undefined);
@@ -165,6 +212,17 @@ export function useWebStream({
         }
         wasDisconnectedRef.current = true;
         setConnectionState('disconnected');
+        if (monitor?.disconnected()) {
+          // A disconnected stream cannot prove that cached workspace ownership still holds.
+          const filters = {
+            predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+              queryKey[0] === 'webFile' ||
+              queryKey[0] === 'fileLocation' ||
+              isWorkspaceFileQuery(queryKey, () => true),
+          };
+          void queryClient.cancelQueries(filters);
+          queryClient.removeQueries(filters);
+        }
 
         if (
           eventSource.readyState === EventSource.CLOSED ||
@@ -249,10 +307,45 @@ export function useWebStream({
           payload.task_ids.every((id) => typeof id === 'string')
         ) {
           handleDeleted(payload);
-          fleetRefreshRef.current?.requestFamily('memory');
+          refreshRemoval();
         }
       };
 
+      function refreshRemoval() {
+        fleetRefreshRef.current?.requestFamily('tasks');
+        fleetRefreshRef.current?.requestFamily('outcomes');
+        fleetRefreshRef.current?.requestFamily('memory');
+      }
+
+      function listen<T>(name: string, receive: (payload: T) => void) {
+        const handler = (event: Event) => {
+          if (disposed) return;
+          let payload: T;
+          try {
+            payload = JSON.parse((event as MessageEvent<string>).data) as T;
+          } catch {
+            return;
+          }
+          receive(payload);
+        };
+        eventSource.addEventListener(name, handler);
+        return () => eventSource.removeEventListener(name, handler);
+      }
+      const detachMonitor = monitor && [
+        listen<MonitorReady>('monitor_ready', (event) => {
+          if (event?.connection_id) monitor.ready(event);
+        }),
+        listen<MonitorUpdate>('monitor_update', (event) => {
+          if (Array.isArray(event?.items)) monitor.update(event);
+        }),
+        listen<{ items: MonitorRemoval[] }>('monitor_removed', (event) => {
+          if (!Array.isArray(event?.items)) return;
+          const { items } = event;
+          monitor.removed(items);
+          handleRemoved(items);
+          if (items.some(({ kind }) => kind === 'task' || kind === 'member')) refreshRemoval();
+        }),
+      ];
       eventSource.addEventListener('tasks_deleted', onDeleted);
       eventSource.addEventListener('task_changed', onTaskChanged);
       eventSource.addEventListener('task_reset', onTaskReset);
@@ -261,6 +354,8 @@ export function useWebStream({
       eventSource.addEventListener('workspace_changed', onWorkspaceChanged);
 
       return () => {
+        for (const detach of detachMonitor ?? []) detach();
+        monitor?.close();
         eventSource.removeEventListener('tasks_deleted', onDeleted);
         eventSource.removeEventListener('task_changed', onTaskChanged);
         eventSource.removeEventListener('task_reset', onTaskReset);
@@ -270,7 +365,18 @@ export function useWebStream({
         eventSource.close();
       };
     }
-  }, [clearReconnectTimer, queryClient, reconnectNonce, taskId, reset, onReconnect, resumeVersion]);
+  }, [
+    clearReconnectTimer,
+    queryClient,
+    reconnectNonce,
+    reconnectNow,
+    taskId,
+    reset,
+    onReconnect,
+    resumeVersion,
+    monitor,
+    monitorOnly,
+  ]);
 
   // Local mutations use the same matrix and coalescing as the server's workspace event.
   const refreshWorkspace = useCallback(() => fleetRefreshRef.current?.request('workspace'), []);

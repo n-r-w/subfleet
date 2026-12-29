@@ -10,6 +10,8 @@ import {
 import { type WebFileResponse, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { FileTarget } from '../../state/sourceFiles';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
+import { useMonitorInterest } from '../../state/useLiveWorkspace';
+import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import type { LineRange } from './CodeViewer';
 import { FileViewerBody, showsSource } from './FileViewerBody';
 import {
@@ -126,8 +128,10 @@ export function FileViewer({
     : (['webFile', token] as const);
   // A transient failure of the replacement grant must not restart the entire recovery.
   const triedRecovery = useRef(false);
+  const visible = useWorkspaceVisible();
   const { data, error, refetch } = useQuery({
     queryKey,
+    enabled: visible,
     gcTime: 0,
     refetchOnWindowFocus: isBrowserOpen ? false : undefined,
     networkMode: 'always',
@@ -177,6 +181,8 @@ export function FileViewer({
       }
     },
   });
+  // Keep the loaded grant eligible for explicit invalidation without subscribing to live file reads yet.
+  useMonitorInterest(data?.token ? { kind: 'file', token: data.token } : undefined);
   const location = useLocation();
   const key = scrollKey ?? location.key;
   const inspected = error ? undefined : data;

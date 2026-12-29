@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { FileBrowserEntry } from '../../api/types';
+import type { FileBrowserEntry, FileDecoration } from '../../api/types';
 import { fileNameParts } from '../../utils/fileName';
 import { ActionRow, treeDepthStyle } from '../ui/ActionRow';
 import { FileRowMenu } from './FileRowMenu';
@@ -196,10 +196,26 @@ export function FileFilter({
   );
 }
 
+/** Accessible labels for the fixed Git marker slot. */
+const gitLabels = {
+  U: 'Untracked',
+  A: 'Added',
+  M: 'Modified',
+  R: 'Renamed',
+  '!': 'Conflict',
+  conflict: 'Contains conflicts',
+  modified: 'Contains modifications',
+  added: 'Contains additions',
+} as const;
+
 /** File row inputs shared across tree, ranked matches and host listings. */
 interface FileRowProps {
   /** File or folder as returned by the daemon. */
   entry: FileBrowserEntry;
+  /** Current Git classification, if available. */
+  decoration?: FileDecoration;
+  /** Aligns Git status even when a row is clean or awaiting classification. */
+  decorationSlot?: boolean;
   /** Relative parent context for search matches. */
   parent?: string;
   /** Nesting depth within Project. */
@@ -220,6 +236,8 @@ interface FileRowProps {
 /** An aligned file row with separate activation and action-menu targets. */
 export function FileRow({
   entry,
+  decoration,
+  decorationSlot,
   parent,
   depth = 0,
   expanded,
@@ -230,6 +248,9 @@ export function FileRow({
   onActivate,
 }: FileRowProps) {
   const directory = entry.kind === 'dir';
+  const status = directory ? decoration?.folder_status : decoration?.status;
+  const statusLabel = status && gitLabels[status];
+  const statusId = useId();
   const [head, tail] = fileNameParts(entry.name);
   const content = (
     <>
@@ -258,7 +279,8 @@ export function FileRow({
   return (
     <ActionRow
       className="sf-tree-row sf-files-row"
-      data-ignored={entry.ignored || undefined}
+      data-ignored={(!status && (decoration?.ignored ?? entry.ignored)) || undefined}
+      data-git={status}
       data-active={active || undefined}
       data-highlighted={!!targetId || undefined}
       style={treeDepthStyle(depth)}
@@ -272,6 +294,7 @@ export function FileRow({
           aria-expanded={expanded}
           aria-current={active || undefined}
           aria-label={entry.name}
+          aria-describedby={statusLabel ? statusId : undefined}
           onClick={onActivate}
         >
           {content}
@@ -280,6 +303,21 @@ export function FileRow({
         <div className="sf-files-row-content" title={entry.abs_path}>
           {content}
         </div>
+      )}
+      {decorationSlot && (
+        <span className="sf-files-git-marker">
+          {statusLabel && (
+            <span
+              id={statusId}
+              role="img"
+              aria-label={statusLabel}
+              title={statusLabel}
+              data-folder={directory || undefined}
+            >
+              {directory ? '' : status}
+            </span>
+          )}
+        </span>
       )}
       <FileRowMenu absPath={entry.abs_path} isDir={directory} baseDir={registeredBase} />
     </ActionRow>

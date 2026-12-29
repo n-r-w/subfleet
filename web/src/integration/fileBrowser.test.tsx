@@ -1,35 +1,29 @@
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { base, inspect, notes, openWorkbench, recentKey } from '../test/fileBrowser';
+import {
+  base,
+  inspect,
+  inspector,
+  line,
+  notes,
+  openFile,
+  openWorkbench,
+  recentKey,
+  row,
+  switchMode,
+} from '../test/fileBrowser';
 import { registerMonitorShellHooks } from '../test/monitorShell';
 import { connect, typeText } from '../test/workbench';
 
-// Scopes inspector controls apart from the main timeline and the center inspection stage.
-const inspector = () => within(screen.getByRole('complementary', { name: 'Inspector' }));
 // Scopes controls rendered inside the unified center stage.
 const stage = () => within(screen.getByRole('region', { name: 'Inspection' }));
-// Reads a file or directory row's semantic activation button.
-const row = (name: string) => inspector().findByRole('button', { name });
-// Activates a file beneath the standard fixture directory.
-async function openFile(name: string) {
-  const folder = await row('src');
-  if (folder.getAttribute('aria-expanded') === 'false') fireEvent.click(folder);
-  fireEvent.click(await row(name));
-}
-// Switches the inspector mode without closing the existing preview.
-async function switchMode(mode: 'Project' | 'File system') {
-  fireEvent.click(await row(mode === 'Project' ? 'File system' : 'Project'));
-  fireEvent.click(await screen.findByRole('menuitem', { name: mode }));
-}
 // Installs the clipboard used by the real copy hooks.
 function clipboard() {
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
   return writeText;
 }
-// Selects an original file line in the inspectable source view.
-const line = (number: number) => screen.findByRole('button', { name: `Line ${number}` });
 // Distinguishes the HTML frame from the filename tooltip.
 const htmlFrame = (title: string, element: Element | null) =>
   title === 'page.html' && element instanceof HTMLIFrameElement;
@@ -154,9 +148,19 @@ describe('Workbench Files', () => {
   });
 
   // Ranked search preserves the expanded tree and its separate offset.
-  it('shows parent context, restores the tree after clearing search, and toggles ignored files', async () => {
-    // Arrange an expanded tree and a saved offset.
-    openWorkbench();
+  it('shows parent context and restores the expanded tree with ignored entries after search', async () => {
+    // Arrange an expanded tree and track membership-only requests.
+    const membership: [string | null, string | null][] = [];
+    openWorkbench({
+      override: (url) => {
+        if (/\/files\/(tree|search)$/.test(url.pathname))
+          membership.push([
+            url.searchParams.get('include_ignored'),
+            url.searchParams.get('membership_only'),
+          ]);
+        return undefined;
+      },
+    });
     fireEvent.click(await row('src'));
     await row('main.go');
     const list = inspector().getByRole('region', { name: 'Project files' });
@@ -183,10 +187,10 @@ describe('Workbench Files', () => {
     expect(await row('src')).toHaveAttribute('aria-expanded', 'true');
     expect(await row('other.go')).toBeVisible();
     expect(list.scrollTop).toBe(73);
-    // Act and assert: the ignored file is shown only when explicitly requested.
-    fireEvent.click(await row('More options'));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Show Git-ignored files' }));
+    // Assert unclassified ignored paths are admitted without an extra interaction.
     expect(await row('ignored.txt')).toBeVisible();
+    expect(membership.length).toBeGreaterThan(1);
+    expect(membership.every(([ignored, only]) => ignored === 'true' && only === 'true')).toBe(true);
   });
 
   // Refresh refetches mounted folders in place without unmounting rows or resetting scrollTop.

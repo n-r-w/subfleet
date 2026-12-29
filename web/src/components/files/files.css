@@ -114,8 +114,8 @@
   cursor: default;
 }
 
-.sf-files-row[data-ignored] > .sf-files-row-content {
-  color: var(--sf-text-muted);
+.sf-files-name {
+  flex: 0 1 auto;
 }
 
 .sf-files-parent {
@@ -123,10 +123,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.sf-files-name {
-  flex: 0 1 auto;
 }
 
 .sf-files-parent {

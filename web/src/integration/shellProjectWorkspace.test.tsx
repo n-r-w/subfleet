@@ -467,7 +467,9 @@ describe('Project Workspace in the Workbench', () => {
     fireEvent.click(await screen.findByRole('button', { name: repo.name }));
     fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
     // Assert Files reloads rather than retaining the deleted project's cache or preview.
-    expect(await inspector().findByRole('button', { name: 'guide.md' })).toBeVisible();
+    await waitFor(() =>
+      expect(inspector().getByRole('button', { name: 'guide.md' })).toBeVisible(),
+    );
     expect(requests.mock.calls.filter(([url]) => String(url).includes('/files/tree'))).toHaveLength(
       2,
     );

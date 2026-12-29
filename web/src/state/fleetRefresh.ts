@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 import { memoryKey } from './memoryQueries';
+import { onWorkspaceVisibility, workspaceVisible } from './workspaceVisibility';
 
 /** Query families refreshed by each cursor-free Web Workbench signal. */
 const REFRESH_MATRIX = {
@@ -78,6 +79,11 @@ export function createFleetRefreshCoalescer(queryClient: QueryClient): FleetRefr
       .some((query) => query.state.fetchStatus === 'fetching');
 
   const triggerInvalidation = (family: FleetQueryFamily): void => {
+    if (!workspaceVisible()) {
+      pendingFamilies.add(family);
+      void queryClient.invalidateQueries({ queryKey: [family], refetchType: 'none' });
+      return;
+    }
     pendingFamilies.delete(family);
     void invalidateQueryFamily(queryClient, family);
   };
@@ -104,7 +110,7 @@ export function createFleetRefreshCoalescer(queryClient: QueryClient): FleetRefr
       return;
     }
     const family = event.query.queryKey[0];
-    if (!isTrackedFamily(family) || !pendingFamilies.has(family)) {
+    if (!workspaceVisible() || !isTrackedFamily(family) || !pendingFamilies.has(family)) {
       return;
     }
     if (!isFamilyFetching(family)) {
@@ -133,8 +139,19 @@ export function createFleetRefreshCoalescer(queryClient: QueryClient): FleetRefr
     }
   };
 
+  const unwatch = onWorkspaceVisibility(() => {
+    if (!workspaceVisible()) {
+      // These views also reconcile on reveal when no fleet event arrived while hidden.
+      requestFamily('outcomes');
+      requestFamily('changes');
+      return;
+    }
+    for (const family of pendingFamilies) requestFamily(family);
+  });
+
   const dispose = (): void => {
     disposed = true;
+    unwatch();
     pendingFamilies.clear();
     scheduledFamilies.clear();
     unsubscribe();

@@ -77,11 +77,11 @@ describe('Workspace board shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Workspace board' }));
     const scope = within(await screen.findByRole('region', { name: 'Workspace board' }));
     const card = within(await scope.findByRole('link', { name: new RegExp(task.title) }));
-    expect(card.getByRole('img', { name: 'Failed' })).toBeVisible();
+    expect(card.queryByRole('img', { name: 'Failed' })).toBeNull();
     visibility.mockReturnValue('visible');
     fireEvent(document, new Event('visibilitychange'));
+    expect(await card.findByRole('img', { name: 'Failed' })).toBeVisible();
     expect(localStorage.getItem(seenKey)).toBeNull();
-    expect(card.getByRole('img', { name: 'Failed' })).toBeVisible();
 
     // Act and assert: another tab can acknowledge its chat; then closing resumes the active chat.
     const otherCard = within(scope.getByRole('link', { name: /Other unread chat/ }));

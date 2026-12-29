@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { type WorkspaceTarget, workspaceTargetKey } from '../api/types';
+import {
+  type MonitorRemoval,
+  type WebFileResponse,
+  type WorkspaceTarget,
+  workspaceTargetKey,
+} from '../api/types';
 import type { FileTarget } from './sourceFiles';
 import { useStoredValue } from './usePreference';
 
@@ -14,8 +19,6 @@ export interface ProjectFilesState {
   searchOpen: boolean;
   /** Current filename/path search. */
   searchQuery: string;
-  /** Include Git-ignored entries. */
-  includeIgnored: boolean;
   /** Last offset in the tree. */
   treeScrollTop: number;
   /** Last offset in ranked matches. */
@@ -94,7 +97,6 @@ const initialFiles: WorkspaceFilesState = {
     expanded: new Set(),
     searchOpen: false,
     searchQuery: '',
-    includeIgnored: false,
     treeScrollTop: 0,
     searchScrollTop: 0,
   },
@@ -126,17 +128,71 @@ function readRecent(raw: string): string[] {
     : [];
 }
 
+/** Query families keyed directly by a workspace selector. */
+const workspaceFamilies = new Set([
+  'projectFiles',
+  'projectSearch',
+  'fileDecorations',
+  'browserFile',
+  'checkoutStatus',
+  'checkoutObservation',
+  'changes',
+  'gitReview',
+]);
+
+/** Selects owner keys without assuming member events include a task ID. */
+export function matchesRemovedWorkspace(key: string, removal: MonitorRemoval) {
+  switch (removal.kind) {
+    case 'project': {
+      if (!removal.project_key) return false;
+      const owner = workspaceTargetKey({ kind: 'project', projectKey: removal.project_key });
+      return key === owner || key.startsWith(`${owner}:`);
+    }
+    case 'checkout':
+      return (
+        !!removal.project_key &&
+        !!removal.worktree_id &&
+        key ===
+          workspaceTargetKey({
+            kind: 'project',
+            projectKey: removal.project_key,
+            worktreeId: removal.worktree_id,
+          })
+      );
+    case 'task': {
+      if (!removal.task_id) return false;
+      const owner = workspaceTargetKey({ kind: 'task', taskId: removal.task_id });
+      return key === owner || key.startsWith(`${owner}:`);
+    }
+    case 'member': {
+      const [kind, , session] = key.split(':');
+      const id = removal.session_id && encodeURIComponent(removal.session_id);
+      return !!id && ((kind === 'task' && session === id) || key === `member:${id}`);
+    }
+  }
+}
+
 /** Selects query records whose file access or inspection belongs to affected workspaces. */
 export function isWorkspaceFileQuery(
   queryKey: readonly unknown[],
   matches: (key: string) => boolean,
+  fileOrigin?: WebFileResponse['origin'],
 ) {
   const [family, key] = queryKey;
-  return (
-    (family === 'projectFiles' || family === 'projectSearch' || family === 'browserFile') &&
-    typeof key === 'string' &&
-    matches(key)
-  );
+  if (typeof key !== 'string') return false;
+  if (family === 'webFile' && fileOrigin) {
+    const { kind, id } = fileOrigin;
+    return matches(
+      kind === 'session'
+        ? `member:${encodeURIComponent(id)}`
+        : workspaceTargetKey(kind === 'task' ? { kind, taskId: id } : { kind, projectKey: id }),
+    );
+  }
+  if (family === 'diff') {
+    const [owner] = JSON.parse(key) as [string];
+    return matches(owner);
+  }
+  return typeof family === 'string' && workspaceFamilies.has(family) && matches(key);
 }
 
 /** Owns workspace-local Files navigation and transient browser previews. */
@@ -229,6 +285,12 @@ export function useFileBrowser(target?: WorkspaceTarget) {
     open,
     openNested,
     purgeScopes,
+    purgeToken: (token: string) =>
+      setPreview((old) =>
+        old?.stack.some((entry) => entry.kind === 'nested' && entry.token === token)
+          ? undefined
+          : old,
+      ),
     close: () => setPreview(undefined),
     back: () =>
       setPreview((old) => {

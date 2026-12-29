@@ -300,7 +300,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     let attentionCursor = 9;
     const chat = { ...task, kind: 'managed', status: 'working' };
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    globalThis.fetch = vi.fn(async (input) => {
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/outcomes'))
         return Response.json({
@@ -315,24 +315,33 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       );
     });
 
+    globalThis.fetch = fetch;
     // Act by opening the task while the document remains hidden.
     const first = browse('/tasks/orch-alpha');
     await screen.findByTitle('Check dependencies');
 
-    // Assert the failure remains unread, and the closed Chats toggle counts the task once.
-    expect(await screen.findByRole('button', { name: /Failed/ })).toBeVisible();
-    const toggle = screen.getByRole('button', { name: 'Chats' });
-    expect(toggle).not.toHaveTextContent('1');
-    fireEvent.click(toggle);
-    expect(toggle).toHaveTextContent('1');
-    expect(toggle).toHaveAccessibleName(/Chats · 1 new/);
-    // Act by reopening Chats and making the selected task visible.
-    fireEvent.click(toggle);
+    // Assert background signals and focus cannot request outcomes on the hidden page.
+    await act(async () => {
+      const stream = StubEventSource.instances.at(-1);
+      stream?.emitOpen();
+      stream?.emitEvent('fleet_changed', { rev: 2 });
+      stream?.emitError();
+      stream?.emitOpen();
+      window.dispatchEvent(new Event('focus'));
+    });
+    const outcomesReads = () =>
+      fetch.mock.calls.filter(([url]) => String(url).endsWith('/outcomes'));
+    expect(outcomesReads()).toHaveLength(0);
+    expect(localStorage.getItem(`subfleet:viewed:${chat.id}`)).toBeNull();
+
+    // Act by making the selected task visible.
     visibility.mockReturnValue('visible');
     fireEvent(document, new Event('visibilitychange'));
 
-    // Assert the viewed failure clears.
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Failed/ })).toBeNull());
+    // Assert the returned page reads outcomes once and acknowledges the viewed failure.
+    await waitFor(() => expect(outcomesReads()).toHaveLength(1));
+    expect(localStorage.getItem(`subfleet:viewed:${chat.id}`)).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /Failed/ })).toBeNull();
 
     // Act by revisiting the list after new attention arrives without another settlement.
     first.unmount();
@@ -347,6 +356,54 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'Updated',
     );
     localStorage.clear();
+  });
+
+  // A mounted checkout can receive fleet and focus signals while the page is hidden.
+  it('reconciles Changes once after a hidden fleet signal, focus, and reconnect', async () => {
+    // Arrange a shown Changes projection with settled outcomes.
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/changes'))
+        return Response.json({
+          root: '/workspace',
+          branch: 'main',
+          workspaces: [],
+          unborn: false,
+          restricted: false,
+          files: [{ path: 'changed.md', preview: 'text', index: {}, worktree: { status: 'M' } }],
+        });
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      return Response.json(url.pathname.endsWith('/orch-alpha') ? detail : page);
+    });
+    globalThis.fetch = fetch;
+    browse('/tasks/orch-alpha?panel=changes');
+    await screen.findByRole('button', { name: /changed\.md/ });
+    const reads = () =>
+      fetch.mock.calls.filter(([url]) => /\/(changes|outcomes)$/.test(String(url))).length;
+    const before = reads();
+    expect(before).toBe(2);
+
+    // Act and assert: none of the background triggers starts a workspace HTTP read while hidden.
+    const stream = StubEventSource.instances.at(-1);
+    visibility.mockReturnValue('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      stream?.emitOpen();
+      stream?.emitEvent('fleet_changed', { rev: 2 });
+      stream?.emitEvent('workspace_changed', { rev: 3 });
+      stream?.emitError();
+      stream?.emitOpen();
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(reads()).toBe(before);
+
+    // Act and assert: visibility alone reconciles both mounted projections once.
+    visibility.mockReturnValue('visible');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(reads()).toBe(before + 2));
+    expect(screen.getByRole('button', { name: /changed\.md/ })).toBeVisible();
+    visibility.mockRestore();
   });
 
   // Install controllable viewport measurements for the docked shells.

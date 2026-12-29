@@ -1,0 +1,314 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MonitorDemand } from '../api/types';
+import {
+  base,
+  inspector,
+  line,
+  openFile,
+  openWorkbench,
+  row,
+  switchMode,
+} from '../test/fileBrowser';
+import { registerMonitorShellHooks } from '../test/monitorShell';
+import { StubEventSource } from '../test/shell';
+
+registerMonitorShellHooks();
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe('Live Workbench Files', () => {
+  // A monitor handshake, hidden dirty hint, and search reconciliation exercise the wire and rendered Files together.
+  it('updates exposed Project membership from monitor hints without reading while hidden', async () => {
+    // Arrange transport-backed listings, a search, and a live demand ledger.
+    let demand: MonitorDemand | undefined;
+    let treeReads = 0;
+    let searchReads = 0;
+    const decorationReads: { automatic: boolean; paths: string[] }[] = [];
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    openWorkbench({
+      override: (url, init) => {
+        if (url.pathname.endsWith('/monitor/demand')) {
+          demand = JSON.parse(String(init?.body)) as MonitorDemand;
+          return Response.json({ revision: demand.revision }, { status: 202 });
+        }
+        if (url.pathname.endsWith('/files/tree') && ++treeReads > 1)
+          return Response.json({
+            root_path: base,
+            path: '',
+            truncated: false,
+            entries: [
+              { kind: 'dir', name: 'src', path: 'src', abs_path: `${base}/src` },
+              {
+                kind: 'file',
+                name: 'created.txt',
+                path: 'created.txt',
+                abs_path: `${base}/created.txt`,
+              },
+            ],
+          });
+        if (url.pathname.endsWith('/files/search')) searchReads++;
+        if (url.pathname.endsWith('/file-decorations')) {
+          decorationReads.push({
+            automatic: url.searchParams.has('automatic'),
+            paths: JSON.parse(String(init?.body)).paths,
+          });
+          return Response.json({ entries: {} });
+        }
+        return undefined;
+      },
+    });
+    await row('src');
+    const stream = StubEventSource.instances.at(-1);
+    expect(stream?.url).toContain('monitor=true');
+    await act(async () => {
+      stream?.emitOpen();
+      stream?.emitEvent('monitor_ready', { connection_id: 'workbench' });
+    });
+    await waitFor(() =>
+      expect(demand?.interests.some(({ kind }) => kind === 'listing')).toBe(true),
+    );
+    const emit = (kind: 'listing' | 'search', state = 'ready', message?: string) =>
+      stream?.emitEvent('monitor_update', {
+        revision: demand?.revision,
+        items: [
+          {
+            key: demand?.interests.find((interest) => interest.kind === kind)?.key,
+            state,
+            dirty: true,
+            message,
+          },
+        ],
+      });
+
+    // Act on the visible root and then expose only the search results.
+    const treeBefore = treeReads;
+    await act(async () => emit('listing'));
+    await waitFor(() => expect(treeReads).toBe(treeBefore + 1));
+    expect(await row('created.txt')).toBeVisible();
+    await waitFor(() =>
+      expect(decorationReads).toContainEqual({ automatic: true, paths: ['created.txt', 'src'] }),
+    );
+    fireEvent.click(await row('Search'));
+    const filter = inspector().getByRole('textbox', { name: 'Search project files' });
+    fireEvent.change(filter, { target: { value: 'main' } });
+    await row('main.go');
+    await waitFor(() =>
+      expect(demand?.interests.map(({ kind }) => kind)).toEqual(
+        expect.arrayContaining(['search', 'git']),
+      ),
+    );
+    expect(demand?.interests.some(({ kind }) => kind === 'listing')).toBe(false);
+
+    // Act and assert: a hidden dirty update sends no tree or search request.
+    const before = searchReads;
+    visibility.mockReturnValue('hidden');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    expect(demand?.visible).toBe(false);
+    await act(async () => emit('search'));
+    expect(searchReads).toBe(before);
+
+    // Act and assert: visibility returns and one current read preserves the input and truncation.
+    visibility.mockReturnValue('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(demand?.visible).toBe(true);
+    await act(async () => emit('search', 'partial', 'watch limit reached'));
+    await waitFor(() => expect(searchReads).toBe(before + 1));
+    expect(filter).toHaveValue('main');
+    const list = inspector().getByRole('region', { name: 'Project files' });
+    expect(within(list).getByRole('status')).toHaveTextContent('Showing top matches');
+    expect(inspector().getByText('Some live updates may be missed')).toBeVisible();
+    fireEvent.click(inspector().getByText('Details'));
+    expect(inspector().getByText('watch limit reached')).toBeVisible();
+
+    // Act and assert: retry reconciles that view even without a new dirty hint.
+    const revision = demand?.revision ?? 0;
+    fireEvent.click(inspector().getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(demand?.revision ?? 0).toBeGreaterThan(revision));
+    await waitFor(() => expect(searchReads).toBe(before + 2));
+    visibility.mockRestore();
+  });
+
+  // Host keeps its independent hidden-file preference and only observes the open directory.
+  it('monitors one Host folder and preserves Show hidden files', async () => {
+    // Arrange a tracking transport and a hidden child returned only on request.
+    let demand: MonitorDemand | undefined;
+    const fetch = openWorkbench({
+      override: (url, init) => {
+        if (url.pathname.endsWith('/monitor/demand')) {
+          demand = JSON.parse(String(init?.body)) as MonitorDemand;
+          return Response.json({ revision: demand.revision }, { status: 202 });
+        }
+        if (url.pathname.endsWith('/fs/entries') && url.searchParams.get('show_hidden') === 'true')
+          return Response.json({
+            path: base,
+            home_path: '/home/lee',
+            is_root: false,
+            truncated: false,
+            entries: [
+              { name: '.local', kind: 'file', path: `${base}/.local`, abs_path: `${base}/.local` },
+            ],
+          });
+        return undefined;
+      },
+    });
+    await row('src');
+
+    // Act by switching to Host and opening the monitoring stream.
+    await switchMode('File system');
+    expect(await row('host.go')).toBeVisible();
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => {
+      stream?.emitOpen();
+      stream?.emitEvent('monitor_ready', { connection_id: 'host' });
+    });
+
+    // Assert narrow demand contains no Project or recursive search interests.
+    await waitFor(() =>
+      expect(demand?.interests).toMatchObject([{ kind: 'listing', scope: 'host', path: base }]),
+    );
+    expect(demand?.interests).toHaveLength(1);
+
+    // Act and assert: Show hidden files still changes Host membership.
+    fireEvent.click(await row('More options'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Show hidden files' }));
+    expect(await row('.local')).toBeVisible();
+    expect(fetch.mock.calls.some(([url]) => url.includes('show_hidden=true'))).toBe(true);
+  });
+
+  // Revocation and committed deletion are processed while hidden without a confirming file read.
+  it('purges a current file after hidden grant invalidation and retires removed task demand', async () => {
+    // Arrange a viewed browser file and a connected monitor.
+    let demand: MonitorDemand | undefined;
+    let inspections = 0;
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    openWorkbench({
+      override: (url, init) => {
+        if (url.pathname.endsWith('/monitor/demand')) {
+          demand = JSON.parse(String(init?.body)) as MonitorDemand;
+          return Response.json({ revision: demand.revision }, { status: 202 });
+        }
+        if (url.pathname.endsWith('/files/open')) inspections++;
+        return undefined;
+      },
+    });
+    await openFile('main.go');
+    expect(await line(1)).toBeVisible();
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => {
+      stream?.emitOpen();
+      stream?.emitEvent('monitor_ready', { connection_id: 'files' });
+    });
+    const file = () => demand?.interests.find(({ kind }) => kind === 'file');
+    await waitFor(() => expect(file()).toBeDefined());
+
+    // Act on a grant-invalid frame while the same preview is still open in a hidden page.
+    visible.mockReturnValue('hidden');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await act(async () =>
+      stream?.emitEvent('monitor_update', {
+        revision: demand?.revision,
+        items: [{ key: file()?.key, state: 'unavailable', reason: 'grant_invalid', dirty: true }],
+      }),
+    );
+
+    // Assert content and demand are retired without reinspection.
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Inspection' })).toBeNull());
+    expect(inspections).toBe(1);
+    expect(file()).toBeUndefined();
+
+    // Act and assert: a committed task removal immediately purges the remaining owner scope.
+    await act(async () =>
+      stream?.emitEvent('monitor_removed', { items: [{ kind: 'task', task_id: 'orch-alpha' }] }),
+    );
+    await waitFor(() =>
+      expect(demand?.interests.some(({ task_id }) => task_id === 'orch-alpha')).toBe(false),
+    );
+    expect(screen.queryByRole('button', { name: 'src' })).toBeNull();
+    visible.mockRestore();
+  });
+
+  // Names are visible while Git classification is pending, including plain-folder browsing.
+  it('adds file and collapsed-folder markers without blocking membership or classifying plain folders', async () => {
+    // Arrange a pending Git classification and a membership-only directory response.
+    let finish!: (response: Response) => void;
+    const decorations = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const fixture = {
+      src: { folder_status: 'conflict' },
+      modified: { folder_status: 'modified' },
+      added: { folder_status: 'added' },
+      'u.txt': { status: 'U' },
+      'a.txt': { status: 'A' },
+      'm.txt': { status: 'M', ignored: true },
+      'r.txt': { status: 'R' },
+      'c.txt': { status: '!' },
+      'ignored.txt': { ignored: true },
+    };
+    const entries = Object.keys(fixture).map((name) => ({
+      kind: name.includes('.') ? 'file' : 'dir',
+      name,
+      path: name,
+      abs_path: `${base}/${name}`,
+    }));
+    const git = openWorkbench({
+      override: (url) => {
+        if (/\/files\/(tree|search)$/.test(url.pathname))
+          return Response.json({ root_path: base, path: '', entries, truncated: false });
+        if (url.pathname.endsWith('/file-decorations')) return decorations;
+        return undefined;
+      },
+    });
+
+    // Assert the rows are usable before any decoration arrives.
+    expect(await row('m.txt')).toBeVisible();
+    expect(await row('src')).toHaveAttribute('aria-expanded', 'false');
+    expect(inspector().queryByRole('img', { name: 'Modified' })).toBeNull();
+
+    // Act by releasing classification and verify its marker vocabulary.
+    finish(Response.json({ entries: fixture }));
+    for (const [label, marker] of [
+      ['Untracked', 'U'],
+      ['Added', 'A'],
+      ['Modified', 'M'],
+      ['Renamed', 'R'],
+      ['Conflict', '!'],
+    ] as const) {
+      expect(await inspector().findByRole('img', { name: label })).toHaveTextContent(marker);
+    }
+    for (const label of ['Contains conflicts', 'Contains modifications', 'Contains additions']) {
+      expect(await inspector().findByRole('img', { name: label })).toBeVisible();
+    }
+    expect((await row('m.txt')).parentElement).not.toHaveAttribute('data-ignored');
+    expect((await row('ignored.txt')).parentElement).toHaveAttribute('data-ignored', 'true');
+
+    // Act and assert that ranked matches carry the same status.
+    fireEvent.click(await row('Search'));
+    fireEvent.change(inspector().getByRole('textbox', { name: 'Search project files' }), {
+      target: { value: 'm' },
+    });
+    await waitFor(() =>
+      expect(git.mock.calls.some(([url]) => url.includes('/files/search?'))).toBe(true),
+    );
+    expect(await inspector().findByRole('img', { name: 'Modified' })).toBeVisible();
+  });
+
+  // Plain Project folders keep the same membership behavior without running Git.
+  it('does not request decorations for a plain Project folder', async () => {
+    // Arrange a non-Git registered Files owner.
+    const fetch = openWorkbench({ git: false });
+
+    // Act by exposing its root and a child directory.
+    fireEvent.click(await row('src'));
+    expect(await row('main.go')).toBeVisible();
+
+    // Assert Files still includes admitted entries without probing Git.
+    expect(await row('ignored.txt')).toBeVisible();
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/file-decorations'))).toBe(false);
+  });
+});

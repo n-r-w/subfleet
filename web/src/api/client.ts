@@ -154,7 +154,7 @@ export function imageUrl(task: string, part: string) {
 function reviewRead<T>(
   target: WorkspaceTarget,
   resource: string,
-  params: Record<string, string | undefined>,
+  params: Record<string, string | boolean | undefined>,
   signal?: AbortSignal,
 ) {
   return requestJson<T>(
@@ -202,13 +202,18 @@ function readFileBrowser<T>(
 /** Reads one directory inside the verified workspace root. */
 export function fetchWorkspaceFileTree(
   target: WorkspaceTarget,
-  { path, includeIgnored }: { path?: string; includeIgnored?: boolean },
+  {
+    path,
+    includeIgnored,
+    membershipOnly,
+  }: { path?: string; includeIgnored?: boolean; membershipOnly?: boolean },
   signal?: AbortSignal,
 ): Promise<ProjectTreeResponse> {
   const query: operations['GetProjectFileTree']['parameters']['query'] = {
     worktree_id: target.kind === 'project' ? target.worktreeId : undefined,
     path,
     include_ignored: includeIgnored,
+    membership_only: membershipOnly,
   };
   return readFileBrowser(`${workspaceUrl(target)}/files/tree`, query, signal);
 }
@@ -216,13 +221,18 @@ export function fetchWorkspaceFileTree(
 /** Searches file names and paths inside the verified workspace root. */
 export function searchWorkspaceFiles(
   target: WorkspaceTarget,
-  { q, includeIgnored }: { q?: string; includeIgnored?: boolean },
+  {
+    q,
+    includeIgnored,
+    membershipOnly,
+  }: { q?: string; includeIgnored?: boolean; membershipOnly?: boolean },
   signal?: AbortSignal,
 ): Promise<ProjectSearchResponse> {
   const query: operations['SearchProjectFiles']['parameters']['query'] = {
     worktree_id: target.kind === 'project' ? target.worktreeId : undefined,
     q,
     include_ignored: includeIgnored,
+    membership_only: membershipOnly,
   };
   return readFileBrowser(`${workspaceUrl(target)}/files/search`, query, signal);
 }
@@ -268,12 +278,74 @@ export function openBrowserFile(
   return openWebFile({ ...request, ...owner }, signal);
 }
 
+/** Replaces the complete interest set for one open SSE connection. */
+export function replaceMonitorDemand(
+  payload: import('./types').MonitorDemand,
+  signal?: AbortSignal,
+) {
+  return requestJson<components['schemas']['WebMonitorAccepted']>(`${webUrl}/monitor/demand`, {
+    ...jsonBody(payload, 'PUT'),
+    signal,
+  });
+}
+
+/** Classifies a bounded batch independently from Files membership. */
+export function fetchFileDecorations(
+  target: WorkspaceTarget,
+  paths: string[],
+  automatic?: boolean,
+  signal?: AbortSignal,
+) {
+  const params = queryString({
+    worktree_id: target.kind === 'project' ? target.worktreeId : undefined,
+    automatic: automatic || undefined,
+  });
+  return requestJson<import('./types').FileDecorations>(
+    `${workspaceUrl(target)}/file-decorations${params}`,
+    { ...jsonBody({ paths }), signal },
+  );
+}
+
+/** Reads one registered checkout without refreshing the roster. */
+export function fetchCheckoutStatus(
+  projectKey: string,
+  worktreeId?: string,
+  automatic?: boolean,
+  signal?: AbortSignal,
+) {
+  return reviewRead<components['schemas']['WebWorktree']>(
+    { kind: 'project', projectKey },
+    'checkout-status',
+    { worktree_id: worktreeId, automatic: automatic || undefined },
+    signal,
+  );
+}
+
+/** Reads only the selected task or member checkout observation. */
+export function fetchCheckoutObservation(
+  taskId: string,
+  sessionId?: string,
+  automatic?: boolean,
+  signal?: AbortSignal,
+) {
+  return reviewRead<components['schemas']['WebTaskWorktree']>(
+    { kind: 'task', taskId },
+    'checkout-observation',
+    { session_id: sessionId, automatic: automatic || undefined },
+    signal,
+  );
+}
+
 /** Optional historical comparison for checkout inspection. */
 export interface ChangesOptions {
   /** Branch comparison base. */
   base?: string;
   /** Exact historical commit. */
   commit?: string;
+  /** Use only the selected checkout projection for task Changes. */
+  selectedOnly?: boolean;
+  /** Use daemon scheduling for a background monitor read. */
+  automatic?: boolean;
 }
 
 /** Selects a single patch layer within the requested comparison. */
@@ -291,7 +363,13 @@ export function fetchChanges(
   return reviewRead<Changes>(
     target,
     'changes',
-    { ...scope, ...workspaceCheckoutParams(target) },
+    {
+      base: scope?.base,
+      commit: scope?.commit,
+      ...workspaceCheckoutParams(target),
+      selected_only: (target.kind === 'task' && scope?.selectedOnly) || undefined,
+      automatic: scope?.automatic || undefined,
+    },
     signal,
   );
 }
@@ -304,7 +382,15 @@ export async function fetchDiff(
   scope?: DiffOptions,
   signal?: AbortSignal,
 ): Promise<DiffResult> {
-  const query = queryString({ root, path, ...scope, ...workspaceCheckoutParams(target) });
+  const query = queryString({
+    root,
+    path,
+    base: scope?.base,
+    commit: scope?.commit,
+    layer: scope?.layer,
+    ...workspaceCheckoutParams(target),
+    automatic: scope?.automatic || undefined,
+  });
   const response = await requestResponse(
     `${workspaceUrl(target)}/diff${query}`,
     { signal, cache: 'no-store' },
@@ -648,20 +734,28 @@ export function fetchOutcomes(signal: AbortSignal) {
   return requestJson<TaskOutcomes>(`${tasksUrl}/outcomes`, { signal });
 }
 
+/** Builds a combined or monitor-only SSE URL without leaking replay selectors into monitor-only mode. */
 export function buildWebStreamUrl(
   sessionId?: string | null,
   afterSeq?: number,
   taskId?: string,
+  { monitor, monitorOnly }: { monitor?: boolean; monitorOnly?: boolean } = {},
 ): string {
   const base = '/api/v1/web/stream';
+  if (monitorOnly) return `${base}?monitor_only=true`;
   const search = new URLSearchParams();
   if (sessionId) search.set('session', sessionId);
   else if (taskId) search.set('task', taskId);
-  else return base;
-  if (typeof afterSeq === 'number' && Number.isFinite(afterSeq) && afterSeq >= 0) {
+  if (
+    (sessionId || taskId) &&
+    typeof afterSeq === 'number' &&
+    Number.isFinite(afterSeq) &&
+    afterSeq >= 0
+  ) {
     search.set('after_seq', String(Math.floor(afterSeq)));
   }
-  return `${base}?${search.toString()}`;
+  if (monitor) search.set('monitor', 'true');
+  return search.size ? `${base}?${search}` : base;
 }
 
 export function fetchSessionDetail(

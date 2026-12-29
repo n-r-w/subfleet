@@ -23,6 +23,7 @@ import type { Changes, DiffContentSection, DiffResult, WorkspaceTarget } from '.
 import { type DiffHostNavigation, type DiffSelection, diffViewKey } from '../../state/diffRoute';
 import type { ThemeMode } from '../../state/theme';
 import { usePreference } from '../../state/usePreference';
+import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { detachedCheckoutLabel } from '../../utils/format';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { FileTypeIcon } from '../files/FileTypeIcon';
@@ -191,15 +192,19 @@ function SelectedDiff({
     [],
   );
   const queryKey = ['diff', identity, dataUpdatedAt];
+  const visible = useWorkspaceVisible();
   const bindingMismatch = !!data && !isPlaceholderData && data.root !== root;
   const patch = useQuery({
     queryKey,
     queryFn: async ({ signal }) => {
       const scope = layer === 'local' && !base && !commit ? undefined : { layer, base, commit };
       const first = await fetchDiff(target, root, path, scope, signal);
-      return first.version ? first : fetchDiff(target, root, path, scope, signal);
+      return first.version || !workspaceVisible()
+        ? first
+        : fetchDiff(target, root, path, scope, signal);
     },
-    enabled: confirmed && present && !contentLoss && !contentStale && binding !== 'checking',
+    enabled:
+      visible && confirmed && present && !contentLoss && !contentStale && binding !== 'checking',
     gcTime: 0,
     retry: false,
   });
@@ -213,7 +218,7 @@ function SelectedDiff({
   const checking = binding === 'checking' || (needsBindingCheck && !binding);
   const lost = directLoss || (binding === 'lost' ? Error(unavailable) : undefined);
   useEffect(() => {
-    if (!needsBindingCheck || binding) return;
+    if (!visible || !workspaceVisible() || !needsBindingCheck || binding) return;
     setBinding('checking');
     // One recheck per ambiguous incident; a repeated stale response must not loop.
     void refetch().then((result) => {
@@ -226,7 +231,7 @@ function SelectedDiff({
           : 'lost',
       );
     });
-  }, [binding, needsBindingCheck, refetch, root, listedFiles, selectedFile]);
+  }, [visible, binding, needsBindingCheck, refetch, root, listedFiles, selectedFile]);
   useEffect(() => {
     if (patch.isSuccess && !contentStale && !checking && binding === 'valid') setBinding(undefined);
   }, [binding, checking, contentStale, patch.isSuccess]);

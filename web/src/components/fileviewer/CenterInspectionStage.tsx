@@ -8,6 +8,7 @@ import { buildDiffRoute, diffViewKey } from '../../state/diffRoute';
 import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/sourceFiles';
 import type { ThemeMode } from '../../state/theme';
 import type { Review } from '../../state/useReview';
+import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import type HostedReviewViewComponent from '../changes/HostedReviewView';
 import type { useCheckout } from '../changes/useCheckout';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
@@ -146,9 +147,10 @@ export function CenterInspectionStage({
     if (!link) throw Error('File reference unavailable. Return to the source and reopen the link.');
     return link;
   }
+  const visible = useWorkspaceVisible();
   const { data, error } = useQuery({
     queryKey: ['fileLocation', key],
-    enabled: files.length > 0,
+    enabled: visible && files.length > 0,
     queryFn: ({ signal }) => resolve(signal),
     staleTime: Infinity,
     gcTime: 0,

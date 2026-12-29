@@ -9,8 +9,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Dropdown } from 'antd';
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { FileBrowserApiError, fetchHostEntries } from '../../api/client';
-import type { FileBrowserEntry, HostEntriesResponse } from '../../api/types';
+import type { FileBrowserEntry, HostEntriesResponse, WorkspaceTarget } from '../../api/types';
 import type { HostFilesState } from '../../state/useFileBrowser';
+import { monitorOwner, useMonitorInterest } from '../../state/useLiveWorkspace';
+import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { IconButton } from '../ui/ViewHeader';
 import {
   browserLabels,
@@ -22,6 +24,7 @@ import {
   useFileFilter,
   useFileNavigation,
 } from './FileRows';
+import { useMonitorRead } from './monitorFiles';
 import { PathBar, splitHostPath } from './PathBar';
 
 /** Host navigation and filter labels. */
@@ -39,6 +42,8 @@ const labels = {
 
 /** Host navigation state and browser callbacks for one chat. */
 interface HostProps {
+  /** Owner attributed to the open Host directory watch. */
+  target: WorkspaceTarget;
   /** Initial folder and relative reference base, if the chat is registered. */
   registeredBase?: string;
   /** Absolute path of the currently loaded preview. */
@@ -75,6 +80,7 @@ interface FailedVisit {
 
 /** Browses one host directory, committing only successfully resolved paths to history. */
 export function HostBrowser({
+  target,
   registeredBase,
   activePath,
   state,
@@ -90,8 +96,10 @@ export function HostBrowser({
   const [failure, setFailure] = useState<FailedVisit>();
   const [editingPath, setEditingPath] = useState(false);
   const initialPath = state.path ?? registeredBase;
+  const visible = useWorkspaceVisible();
   const listing = useQuery({
     queryKey: folderKey(state, initialPath),
+    enabled: visible,
     queryFn: async ({ signal }) => {
       const read = (path?: string) =>
         fetchHostEntries({ path, showHidden: state.showHidden }, signal);
@@ -99,7 +107,7 @@ export function HostBrowser({
         return await read(initialPath);
       } catch (error) {
         // Only first use may fall back to the daemon default if the registered folder is gone.
-        if (signal.aborted || state.path || !registeredBase) throw error;
+        if (signal.aborted || !workspaceVisible() || state.path || !registeredBase) throw error;
         return read();
       }
     },
@@ -202,16 +210,35 @@ export function HostBrowser({
   }, [workingDirectoryRequest]);
 
   const directory = listing.data;
+  const coverage = useMonitorInterest(
+    directory?.path
+      ? {
+          ...monitorOwner(target),
+          worktree_id: undefined,
+          kind: 'listing',
+          scope: 'host',
+          path: directory.path,
+        }
+      : undefined,
+  );
+  const identity = directory?.path ?? '';
+  useMonitorRead(identity, coverage.tick, listing.fetchStatus, () => void listing.refetch());
   const filter = state.searchOpen ? state.searchQuery.trim() : '';
   const prefix = useFileFilter(directory?.truncated ? filter : '');
   const filtered = useQuery({
     queryKey: folderKey(state, directory?.path, prefix),
     queryFn: ({ signal }) =>
       fetchHostEntries({ path: directory?.path, showHidden: state.showHidden, prefix }, signal),
-    enabled: !!directory?.truncated && !!prefix,
+    enabled: visible && !!directory?.truncated && !!prefix,
     staleTime: Infinity,
     retry: false,
   });
+  useMonitorRead(
+    `${identity}:${prefix}`,
+    prefix ? coverage.tick : 0,
+    filtered.fetchStatus,
+    () => void filtered.refetch(),
+  );
   const waitingForFilter = !!directory?.truncated && !!filter && !filtered.data;
   const result = directory?.truncated && filter ? filtered.data : directory;
   const needle = filter.toLowerCase();

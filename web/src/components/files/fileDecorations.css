@@ -1,0 +1,55 @@
+.sf-files-row[data-ignored] .sf-files-name {
+  color: var(--sf-text-muted);
+}
+
+.sf-files-row:is([data-git="U"], [data-git="A"], [data-git="added"]) {
+  --sf-file-status: var(--sf-hl-addition);
+}
+
+.sf-files-row:is([data-git="M"], [data-git="R"], [data-git="modified"]) {
+  --sf-file-status: var(--sf-hl-warning);
+}
+
+.sf-files-row:is([data-git="!"], [data-git="conflict"]) {
+  --sf-file-status: var(--sf-hl-keyword);
+}
+
+.sf-files-row[data-git] :is(.sf-files-name, .sf-files-git-marker) {
+  color: var(--sf-file-status);
+}
+
+.sf-files-git-marker {
+  display: grid;
+  place-items: center;
+  flex: 0 0 20px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sf-files-git-marker [data-folder] {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.sf-files-coverage {
+  flex: none;
+  padding: 2px 8px;
+  color: var(--sf-text-muted);
+  font-size: 12px;
+  border-bottom: 1px solid var(--sf-border);
+  overflow-wrap: anywhere;
+}
+
+.sf-files-coverage-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.sf-files-coverage details {
+  max-height: 120px;
+  overflow: auto;
+}

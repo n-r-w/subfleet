@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { fetchReviewStatus, type GitSchemas, type ReviewPair } from '../../api/git';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 
 /** Selector for the status lookup; the host resolves an omitted target. */
 type ReviewSelection = Omit<ReviewPair, 'target_branch'> & {
@@ -79,6 +80,7 @@ export function useReviewStatus(context: ReviewContext | undefined, pair?: Revie
   const sourcePublishedOnRemote =
     !!remoteRef &&
     !!context?.state.compare_refs.some((ref) => ref === remoteRef || ref === `${remote}/${source}`);
+  const visible = useWorkspaceVisible();
   const query = useQuery({
     queryKey: [
       'gitReview',
@@ -93,18 +95,20 @@ export function useReviewStatus(context: ReviewContext | undefined, pair?: Revie
       sourcePublishedOnRemote,
       context?.state.base_ref,
     ],
-    enabled: !!context,
+    enabled: visible && !!context,
     queryFn: ({ signal }) => {
       if (!context) throw Error('Checkout is unavailable.');
       return fetchReviewStatus(context.target, active ?? context.pair, signal);
     },
     retry: false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
   const { refetch } = query;
   useEffect(() => {
     if (!context) return;
-    const refresh = () => void refetch();
+    const refresh = () => {
+      if (workspaceVisible()) void refetch({ cancelRefetch: false });
+    };
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [context, refetch]);
