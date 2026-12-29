@@ -43,7 +43,8 @@ function reviewComparisonFixture() {
   };
   const request = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), location.origin);
-    if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/outcomes'))
+      return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (url.pathname.endsWith('/changes')) {
       const base = url.searchParams.get('base') ?? 'origin/main';
       return Response.json({
@@ -114,7 +115,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     let revoked = false;
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.pathname.endsWith('/sf-cached-1')) return Response.json(snapshot);
       if (url.pathname.endsWith('/orch-alpha'))
         return Response.json({
@@ -304,6 +306,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = String(input);
       if (url.endsWith('/outcomes'))
         return Response.json({
+          outcomes_cut: 'boot:1',
           outcomes: [
             { id: chat.id, cursor: 8, attention_cursor: attentionCursor, failure_cursor: 8 },
           ],
@@ -324,7 +327,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await act(async () => {
       const stream = StubEventSource.instances.at(-1);
       stream?.emitOpen();
-      stream?.emitEvent('fleet_changed', { rev: 2 });
+      stream?.emitEvent('fleet_changed', {});
       stream?.emitError();
       stream?.emitOpen();
       window.dispatchEvent(new Event('focus'));
@@ -373,7 +376,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           restricted: false,
           files: [{ path: 'changed.md', preview: 'text', index: {}, worktree: { status: 'M' } }],
         });
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       return Response.json(url.pathname.endsWith('/orch-alpha') ? detail : page);
     });
     globalThis.fetch = fetch;
@@ -392,7 +396,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
       stream?.emitOpen();
-      stream?.emitEvent('fleet_changed', { rev: 2 });
+      stream?.emitEvent('fleet_changed', {});
       stream?.emitEvent('workspace_changed', { rev: 3 });
       stream?.emitError();
       stream?.emitOpen();
@@ -434,7 +438,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const resize = observeWidth();
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
-      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (new URL(url, location.origin).pathname.endsWith('/changes'))
         return Response.json({ root: '/main', files: [], workspaces: [] });
       return Response.json(url.endsWith('/orch-alpha') ? detail : page);
@@ -494,7 +498,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         return Response.json({ configurations: [], workflows: [], directories: [] });
       if (url.endsWith('/projects'))
         return Response.json([{ ...task.project, root_path: task.project.path }]);
-      return Response.json(url.endsWith('/outcomes') ? { outcomes: [] } : page);
+      return Response.json(
+        url.endsWith('/outcomes') ? { outcomes_cut: 'boot:1', outcomes: [] } : page,
+      );
     });
     browse();
     resize(760);
@@ -533,7 +539,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   it('drags and persists docked widths, protects the timeline and resets on double-click', async () => {
     localStorage.clear();
     globalThis.fetch = vi.fn(async (input) =>
-      Response.json(String(input).endsWith('/outcomes') ? { outcomes: [] } : page),
+      Response.json(
+        String(input).endsWith('/outcomes') ? { outcomes_cut: 'boot:1', outcomes: [] } : page,
+      ),
     );
     const resize = observeWidth();
     // Arrange a viewport wide enough to dock both panels.
@@ -588,7 +596,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   it('retains independent panel visibility across resize and reload without promoting a hidden side', async () => {
     localStorage.clear();
     globalThis.fetch = vi.fn(async (input) =>
-      Response.json(String(input).endsWith('/outcomes') ? { outcomes: [] } : page),
+      Response.json(
+        String(input).endsWith('/outcomes') ? { outcomes_cut: 'boot:1', outcomes: [] } : page,
+      ),
     );
     const resize = observeWidth();
     // Arrange both panel toggles and a viewport that can be resized during the test.
@@ -656,7 +666,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           sessions: [{ id: 'term_a', title: 'Shell', status: 'running' }],
         });
       }
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.pathname.endsWith('/sf-cached-1')) return Response.json(snapshot);
       if (url.pathname.endsWith('/orch-alpha')) return Response.json(detail);
       if (url.pathname.endsWith('/other-chat')) return Response.json({ ...detail, task: other });
@@ -791,7 +802,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     };
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
-      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (new URL(url, location.origin).pathname.endsWith('/tasks/orch-alpha/changes'))
         return Response.json({
           root: '/main',

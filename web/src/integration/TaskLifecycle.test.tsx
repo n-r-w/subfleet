@@ -213,6 +213,7 @@ it('archives from the row, navigates to a neighbor, and activates and focuses on
 
   // Act on Undo and assert the restored chat receives focus.
   fireEvent.click(undo);
+  await connect({ taskId: alpha.id });
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ }),
@@ -575,6 +576,7 @@ it('keeps the inspected chat when restoring a project from Archive', async () =>
     { ...beta, archived: true },
   ]);
   browse(`/tasks/${beta.id}`);
+  await connect({ taskId: beta.id });
   // Assert opening an archived chat automatically switches the sidebar to Archive with its project actions and creation time.
   expect(await screen.findByRole('textbox', { name: 'Search archive' })).toBeVisible();
   expect(await screen.findByRole('button', { name: 'New chat in alpha-repo' })).toBeVisible();
@@ -633,7 +635,7 @@ it('purges recovered edits, operation IDs, stops, failures, and typing without t
   const tab = 'lifecycle-purge-test';
   const key = `workbench:${tab}`;
   sessionStorage.setItem('subfleet:tab', tab);
-  sessionStorage.setItem(key, JSON.stringify({ id: alpha.id, text: 'latest typing', parts: [] }));
+  sessionStorage.setItem(key, JSON.stringify([{ id: alpha.id, text: 'latest typing', parts: [] }]));
   await set(key, saved);
   // Act via the fleet stream before opening or inspecting the task.
   browse();

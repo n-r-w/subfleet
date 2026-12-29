@@ -463,7 +463,7 @@ describe('Managed composer', () => {
 
       act(() => StubEventSource.instances.at(-1)?.emitError());
       expect(button).toBeDisabled();
-      await connect();
+      await connect({ mismatch: true });
       await waitFor(() => expect(reads).toBe(2));
       act(() =>
         StubEventSource.instances.at(-1)?.emitEvent('task_activity', {

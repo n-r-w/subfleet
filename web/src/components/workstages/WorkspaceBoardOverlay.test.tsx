@@ -227,7 +227,7 @@ describe('Workspace board', () => {
     catalog = stages.filter(({ id }) => id !== qa.id).concat({ ...qa, category: 'research' });
     const stream = StubEventSource.instances[0];
     if (!stream) throw new Error('Missing workbench stream');
-    act(() => stream.emitEvent('fleet_changed', { rev: 9 }));
+    act(() => stream.emitEvent('fleet_changed', {}));
     await waitFor(() => expect(scope.queryByRole('link', { name: loaded.title })).toBeNull());
     fireEvent.click(await scope.findByRole('button', { name: '+3 more' }));
     await waitFor(() =>

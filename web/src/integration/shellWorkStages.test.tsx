@@ -31,7 +31,7 @@ function isCatalog(input: RequestInfo | URL) {
 function fleetChanged() {
   const stream = StubEventSource.instances[0];
   if (!stream) throw new Error('Missing workbench stream');
-  act(() => stream.emitEvent('fleet_changed', { rev: 9 }));
+  act(() => stream.emitEvent('fleet_changed', {}));
 }
 
 /** Address the compact task strip without conflating sidebar text with the header. */
@@ -76,7 +76,8 @@ describe('Workbench stages', () => {
               })),
             ],
           });
-        if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+        if (url.pathname.endsWith('/outcomes'))
+          return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
         if (url.pathname.endsWith('/work-stage')) {
           put(JSON.parse(String(init?.body)));
           assigned = stage;
@@ -133,7 +134,8 @@ describe('Workbench stages', () => {
     globalThis.fetch = vi.fn(async (input, init?: RequestInit) => {
       const path = new URL(String(input), location.origin).pathname;
       if (isCatalog(input)) return Response.json({ stages: catalog });
-      if (path.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (path.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (path.endsWith('/work-stage')) {
         writes(JSON.parse(String(init?.body)));
         if (writes.mock.calls.length === 1)
@@ -188,7 +190,7 @@ describe('Workbench stages', () => {
         String(input).endsWith(task.id)
           ? { ...detail, task: archived }
           : String(input).endsWith('/outcomes')
-            ? { outcomes: [] }
+            ? { outcomes_cut: 'boot:1', outcomes: [] }
             : page,
       ),
     );
@@ -210,7 +212,7 @@ describe('Workbench stages', () => {
         isCatalog(input)
           ? { stages: catalog }
           : String(input).endsWith('/outcomes')
-            ? { outcomes: [] }
+            ? { outcomes_cut: 'boot:1', outcomes: [] }
             : page,
       ),
     );
@@ -238,7 +240,9 @@ describe('Workbench stages', () => {
     globalThis.fetch = vi.fn(async (input) =>
       isCatalog(input)
         ? pending
-        : Response.json(String(input).endsWith('/outcomes') ? { outcomes: [] } : page),
+        : Response.json(
+            String(input).endsWith('/outcomes') ? { outcomes_cut: 'boot:1', outcomes: [] } : page,
+          ),
     );
     browse();
     const button = await screen.findByRole('button', { name: `Actions for ${task.title}` });
@@ -264,7 +268,7 @@ describe('Workbench stages', () => {
         isCatalog(input)
           ? { stages: catalog }
           : String(input).endsWith('/outcomes')
-            ? { outcomes: [] }
+            ? { outcomes_cut: 'boot:1', outcomes: [] }
             : page,
       ),
     );
@@ -303,7 +307,7 @@ describe('Workbench stages', () => {
         isCatalog(input)
           ? { stages: catalog }
           : String(input).endsWith('/outcomes')
-            ? { outcomes: [] }
+            ? { outcomes_cut: 'boot:1', outcomes: [] }
             : {
                 ...page,
                 tasks: [{ ...page.tasks[0], task: { ...task, kind, work_stage: stage } }],
@@ -357,7 +361,8 @@ describe('Workbench stages', () => {
         );
       globalThis.fetch = vi.fn(async (input) => {
         const path = new URL(String(input), location.origin).pathname;
-        if (path.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+        if (path.endsWith('/outcomes'))
+          return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
         if (path.endsWith('/archive')) {
           archived = true;
           return Response.json({ task_ids: [task.id], archived: true });
@@ -410,7 +415,8 @@ describe('Workbench stages', () => {
     const readOffset = vi.fn();
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       const offset = Number(url.searchParams.get('offset'));
       readOffset(offset);
       const searching = !!url.searchParams.get('q');
@@ -484,7 +490,8 @@ describe('Workbench stages', () => {
         return fail
           ? Response.json({ error: 'Offline' }, { status: 500 })
           : Response.json({ stages });
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.pathname.endsWith('/worktrees')) return Response.json([]);
       queries(url.searchParams.getAll('stage'));
       return Response.json(page);
@@ -565,7 +572,8 @@ describe('Workbench stages', () => {
     };
     globalThis.fetch = vi.fn(async (input) => {
       const path = new URL(String(input), location.origin).pathname;
-      if (path.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (path.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (path.endsWith(stagedOnly.id)) return Response.json({ ...detail, task: stagedOnly });
       return Response.json({
         ...page,

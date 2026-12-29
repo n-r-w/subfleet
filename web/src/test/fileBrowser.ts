@@ -162,7 +162,8 @@ export function openWorkbench({
       return Response.json(inspect('main.go', 'text', undefined, 'nested-grant'));
     if (url.pathname.endsWith('/file-availability'))
       return Response.json({ available: ['nested-grant'], expired: [] });
-    if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/outcomes'))
+      return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (url.pathname.endsWith('/tasks/orch-alpha')) {
       const snapshot = writable ? managed : detail;
       return Response.json({

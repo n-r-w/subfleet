@@ -49,7 +49,7 @@ describe('Managed workbench', () => {
       showReopened = resolve;
     });
     act(() => StubEventSource.instances.at(-1)?.emitError());
-    await connect();
+    await connect({ mismatch: true });
     await waitFor(() => expect(reads).toHaveLength(2));
     const rebound = { ...ready, attempt_id: 7, epoch: 2, status: 'starting', delivery: 'refused' };
     showReopened(Response.json({ ...managed, chat: { ...rebound, attempt_id: 8 } }));

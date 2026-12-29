@@ -50,9 +50,18 @@ export class StubEventSource {
     this.readyState = StubEventSource.CLOSED;
   }
 
-  emitOpen(): void {
+  /** Opens a quiet same-boot subscription unless the test drives its own handshake. */
+  emitOpen({ synced = true } = {}): void {
     this.readyState = StubEventSource.OPEN;
     this.onopen?.(new Event('open'));
+    if (!synced) return;
+    const params = new URL(this.url, location.origin).searchParams;
+    if (!params.has('monitor_only')) {
+      this.emitEvent('stream_synced', {
+        boot_id: 'boot',
+        task_synced: params.has('task') ? params.has('task_digest') : undefined,
+      });
+    }
   }
 
   emitError(): void {
@@ -81,10 +90,15 @@ export function wheelEarlier() {
 }
 
 // Renders the workbench with its production feedback and test-local routing and cache.
-export function browse(path = '/', { browser = false } = {}) {
+export function browse(
+  path = '/',
+  {
+    browser = false,
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  } = {},
+) {
   const Router = browser ? BrowserRouter : MemoryRouter;
   if (browser) window.history.replaceState(null, '', path);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>

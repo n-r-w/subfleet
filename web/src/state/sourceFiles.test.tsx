@@ -53,8 +53,8 @@ it('renews a second expired argument in the same row and epoch', async () => {
       <Tool args={args} />
     </QueryClientProvider>
   );
+  const rendered = render(view([missing]));
   try {
-    const rendered = render(view([missing]));
     await frame();
     expect(renewals).toHaveLength(0);
     rendered.rerender(view([first, missing]));
@@ -77,6 +77,9 @@ it('renews a second expired argument in the same row and epoch', async () => {
     // Assert renewed replacements cannot start an automatic renewal chain.
     expect(renewals).toHaveLength(2);
   } finally {
+    // Dispose subscriptions before switching their pending frame callbacks back to real timers.
+    rendered.unmount();
+    vi.clearAllTimers();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   }

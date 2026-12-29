@@ -18,7 +18,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       globalThis.fetch = vi.fn(async (input) =>
         Response.json(
           String(input).endsWith('/outcomes')
-            ? { outcomes: [] }
+            ? { outcomes_cut: 'boot:1', outcomes: [] }
             : { ...page, tasks: [{ group_key: live.project.key, task: live }] },
         ),
       );
@@ -46,7 +46,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input) => {
       if (fail) throw new TypeError('Network unavailable');
       const url = String(input);
-      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       const external = { ...task, initiator: 'orchestrator', latest_activity_at: latestActivityAt };
       return Response.json(
         url.includes('/tasks/')
@@ -106,7 +106,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     }));
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
-      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.endsWith('/orch-alpha')) return Response.json(detail);
       if (url.endsWith('/projects'))
         return Response.json([
@@ -195,6 +195,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = String(input);
       if (url.includes('/outcomes'))
         return Response.json({
+          outcomes_cut: 'boot:1',
           outcomes: [
             { id: 't-1', cursor: 4, attention_cursor: 0 },
             { id: 't-7', cursor: 0, attention_cursor: 5 },
@@ -288,7 +289,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     ];
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
-      if (url.includes('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.includes('/outcomes')) return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.includes('/tasks/t-no-meta')) return Response.json(detail);
       return Response.json({
         ...page,
@@ -366,6 +367,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = new URL(String(input), location.origin);
       if (url.pathname.endsWith('/outcomes')) {
         return Response.json({
+          outcomes_cut: 'boot:1',
           outcomes: [
             { id: failed.id, cursor: 8, attention_cursor: 8, failure_cursor: 8 },
             { id: updated.id, cursor: 0, attention_cursor: 9 },
@@ -527,7 +529,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = new URL(String(input), location.origin);
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({
-          outcomes: failure ? [{ id: 'b', cursor: 9, attention_cursor: 9, failure_cursor: 8 }] : [],
+          outcomes_cut: 'boot:1',
+          outcomes: failure
+            ? [{ id: 'b', cursor: 11, attention_cursor: 11, failure_cursor: 10 }]
+            : [],
         });
       if (url.pathname.endsWith('/worktrees')) return Response.json([]);
       if (url.pathname.endsWith('/b')) return Response.json({ ...detail, task: other });
@@ -536,6 +541,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const more = !url.searchParams.get('offset');
       return Response.json({
         ...page,
+        fleet_cut: more ? page.fleet_cut : 'boot:2:1',
         tasks: more
           ? [{ group_key: task.project.key, task }]
           : [{ group_key: other.project.key, task: other }],
@@ -548,8 +554,16 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
     // Act by loading the next page.
     fireEvent.click(await screen.findByText('Load more'));
-    // Assert the second chat is visible.
-    expect(await screen.findByText('Review patch')).toBeVisible();
+    // Assert the second page is visible and cannot replace page one's continuity proof.
+    const nextTask = await screen.findByRole('button', { name: /^(?!Actions for).*Review patch/ });
+    expect(nextTask).toBeVisible();
+    fireEvent.click(nextTask);
+    await waitFor(() => {
+      const params = new URL(StubEventSource.instances.at(-1)?.url ?? '/', location.origin)
+        .searchParams;
+      expect(params.get('task')).toBe(other.id);
+      expect(params.get('fleet_cut')).toBe(page.fleet_cut);
+    });
 
     // Act by hiding external chats.
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
@@ -589,7 +603,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       }
       if (url.pathname.endsWith('/checkout-observation'))
         return Response.json({ ...worktree, branch: 'new-branch' });
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.pathname.endsWith('/tasks/orch-alpha'))
         return Response.json({ ...detail, task: linked });
       lists++;
@@ -649,7 +664,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     };
     const fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.pathname.endsWith('/worktrees'))
         return Response.json([
           {
@@ -706,7 +722,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           { status: 201 },
         );
       }
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       return Response.json({
         ...page,
         tasks: [],
@@ -735,7 +752,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     localStorage.clear();
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       return Response.json(page);
     });
     browse();

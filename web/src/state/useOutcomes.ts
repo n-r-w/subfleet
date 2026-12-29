@@ -67,5 +67,11 @@ export function useOutcomes(snapshot?: TaskState, { covered = false } = {}) {
   }, [seen, query.data]);
   // A reply-only row and a missing row both mean no settlement for Changes.
   const outcomeCursor = query.data?.outcomes.find((item) => item.id === id)?.cursor || undefined;
-  return { unseen, error: query.error, outcomeCursor };
+  return {
+    unseen,
+    error: query.error,
+    outcomeCursor,
+    outcomesCut: query.data?.outcomes_cut,
+    awaitingOutcomesCut: query.isPending && query.isFetching,
+  };
 }

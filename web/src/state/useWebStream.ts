@@ -1,26 +1,33 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { buildWebStreamUrl } from '../api/client';
+import { bootIdFromCut } from '../api/streamCut';
 import type {
   Activity,
   MonitorReady,
   MonitorRemoval,
   MonitorUpdate,
+  StreamSynced,
   TasksDeleted,
 } from '../api/types';
 import { createFleetRefreshCoalescer, type FleetRefreshCoalescer } from './fleetRefresh';
+import { nextReadSequence } from './readSequence';
 import { appendActivity, itemKey, type TaskState } from './taskHistory';
 import { unsettledTaskEdge } from './taskWindow';
 import { isWorkspaceFileQuery } from './useFileBrowser';
 import type { useLiveWorkspace } from './useLiveWorkspace';
+import type { TaskStreamProof } from './useTask';
 import { onWorkspaceVisibility, workspaceVisible } from './workspaceVisibility';
 
+/** Status of the transport, independent of task confirmation. */
 export type StreamConnectionState = 'connecting' | 'live' | 'disconnected';
 
+/** Addresses an individual session's retained transcript. */
 export function sessionDetailQueryKey(sessionId: string): readonly ['sessionDetail', string] {
   return ['sessionDetail', sessionId] as const;
 }
 
+/** Limits for replacing an EventSource after transport exhaustion. */
 const BACKOFF_BASE_MS = 1000;
 const BACKOFF_MAX_MS = 15000;
 
@@ -29,9 +36,25 @@ const monitorReadyEvent = 'monitor_ready';
 const monitorUpdateEvent = 'monitor_update';
 const monitorRemovedEvent = 'monitor_removed';
 
+/** Selection, accepted continuity proofs and consumers for the shared subscription. */
 export interface UseWebStreamOptions {
+  /** Session detail to reconcile after an outage. */
   sessionId?: string;
+  /** Task whose metadata and history the stream should watch. */
   taskId?: string;
+  /** Delays subscription until the selected route can supply its initial cut. */
+  deferred?: boolean;
+  /** First-page cut of the active fleet query. */
+  fleetCut?: string;
+  /** Accepted cut of the outcomes query. */
+  outcomesCut?: string;
+  /** Returns the current grant epoch, including a restart observed during an SSE callback. */
+  getGrantEpoch?: () => number;
+  /** Retires process-local grants and returns the new epoch. */
+  onDaemonRestart?: () => number;
+  /** Installs subscription authority and optionally confirms the exact opening snapshot. */
+  onTaskSynced?: (taskId: string, proof?: TaskStreamProof, expectedCut?: TaskState) => boolean;
+  /** Tasks whose next REST read replaces the retained window. */
   reset?: Set<string>;
   /** Read an authoritative cut before resuming a detached task. */
   onReconnect?: () => void | Promise<void>;
@@ -49,20 +72,28 @@ export interface UseWebStreamOptions {
   onGrantInvalid?: (token: string) => void;
 }
 
+/** Transport state and commands needed by the Workbench. */
 export interface UseWebStreamResult {
+  /** Current transport status. */
   connectionState: StreamConnectionState;
+  /** Reopens the transport without waiting for backoff. */
   reconnectNow: () => void;
-  /** Advances when process-local file grants may have been lost. */
-  grantEpoch: number;
   /** Refreshes workspace families after a successful local mutation. */
   refreshWorkspace: () => void;
   /** Sends registry/reconnect changes through the checkout's scoped read gate. */
   checkoutRevision: number;
 }
 
+/** Owns one EventSource and applies ordered subscription proofs and invalidations. */
 export function useWebStream({
   sessionId,
   taskId,
+  deferred,
+  fleetCut,
+  outcomesCut,
+  getGrantEpoch,
+  onDaemonRestart,
+  onTaskSynced,
   reset,
   onReconnect,
   resumeVersion,
@@ -75,14 +106,21 @@ export function useWebStream({
   const queryClient = useQueryClient();
   const [connectionState, setConnectionState] = useState<StreamConnectionState>('connecting');
   const [reconnectNonce, setReconnectNonce] = useState(0);
-  const [grantEpoch, setGrantEpoch] = useState(0);
   const [checkoutRevision, setCheckoutRevision] = useState(0);
 
   const wasDisconnectedRef = useRef<boolean>(false);
   const fleetRefreshRef = useRef<FleetRefreshCoalescer | null>(null);
   const backoffAttemptRef = useRef<number>(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastBootIdRef = useRef<string>(undefined);
   const currentSession = useEffectEvent(() => sessionId);
+  const acceptedCuts = useEffectEvent(() => ({ fleetCut, outcomesCut }));
+  const currentGrantEpoch = useEffectEvent(() => getGrantEpoch?.() ?? 0);
+  const restartDaemon = useEffectEvent(() => onDaemonRestart?.() ?? 0);
+  const acceptTask = useEffectEvent(
+    (id: string, proof?: TaskStreamProof, expectedCut?: TaskState) =>
+      onTaskSynced?.(id, proof, expectedCut),
+  );
   const handleDeleted = useEffectEvent((event: TasksDeleted) => onTasksDeleted?.(event));
   const handleRemoved = useEffectEvent((items: MonitorRemoval[]) => onMonitorRemoved?.(items));
   const handleGrant = useEffectEvent((token: string) => {
@@ -121,7 +159,7 @@ export function useWebStream({
 
   useEffect(() => {
     // The standalone readers still support manual inspection without EventSource.
-    if (typeof EventSource === 'undefined') return;
+    if (typeof EventSource === 'undefined' || deferred) return;
     // Reference reconnectNonce so manual/backoff increments recreate the EventSource.
     void reconnectNonce;
     void resumeVersion;
@@ -167,18 +205,25 @@ export function useWebStream({
     };
 
     function subscribe() {
-      const url = buildWebStreamUrl(
-        null,
-        queryClient.getQueryData<TaskState>(taskKey)?.transportCursor,
-        taskId,
-        { monitor: !!monitor, monitorOnly },
-      );
-
+      const cut = queryClient.getQueryData<TaskState>(taskKey);
+      const { fleetCut, outcomesCut } = acceptedCuts();
+      const url = buildWebStreamUrl(null, cut?.transportCursor, taskId, {
+        monitor: !!monitor,
+        monitorOnly,
+        fleetCut,
+        outcomesCut,
+        taskDigest: cut?.metadataDigest,
+      });
+      const openingBootIds = [cut?.metadataDigest, fleetCut, outcomesCut].map(bootIdFromCut);
+      const firstOpeningBoot = lastBootIdRef.current === undefined;
+      lastBootIdRef.current ??= openingBootIds.find((boot) => boot !== undefined);
       const eventSource = new EventSource(url);
       let resetting = false;
-      // The daemon emits one bootstrap task_changed after each new subscription.
-      let skipBootstrapTask =
-        detachedReconnect && !queryClient.getQueryData<TaskState>(taskKey)?.dirty;
+      let proof: TaskStreamProof | undefined;
+      let reconciledOpening = false;
+      let registryChanged = false;
+      let awaitingRestartWorkspace = false;
+      let receivedSync = false;
 
       const scheduleReconnect = () => {
         if (disposed || reconnectTimerRef.current !== null) {
@@ -207,15 +252,16 @@ export function useWebStream({
         if (wasDisconnectedRef.current) {
           setCheckoutRevision((current) => current + 1);
           wasDisconnectedRef.current = false;
-          setGrantEpoch((epoch) => epoch + 1);
           if (!queryClient.getQueryData<TaskState>(taskKey)?.has_after) void recover();
-
-          // A restart invalidates grants even for previously healthy sessions.
+          fleetRefreshRef.current?.request('reconnect', 'task');
           void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
           reconcileSession();
         }
-        // Even the first connection can miss changes after the initial HTTP reads.
-        fleetRefreshRef.current?.request('reconnect', skipBootstrapTask ? 'task' : undefined);
+        if (!reconciledOpening) {
+          reconciledOpening = true;
+          if (!fleetCut) fleetRefreshRef.current?.reconcileUnproven('tasks');
+          if (!outcomesCut) fleetRefreshRef.current?.reconcileUnproven('outcomes');
+        }
       };
 
       eventSource.onerror = () => {
@@ -224,6 +270,10 @@ export function useWebStream({
         }
         wasDisconnectedRef.current = true;
         setConnectionState('disconnected');
+        proof = undefined;
+        registryChanged = false;
+        awaitingRestartWorkspace = false;
+        if (taskId) acceptTask(taskId);
         if (monitor?.disconnected()) {
           // A disconnected stream cannot prove that cached workspace ownership still holds.
           const filters = {
@@ -247,32 +297,73 @@ export function useWebStream({
 
       const onFleetChanged = () => {
         if (disposed) return;
-        // Task streams receive task_changed when the watched task changes; mark inactive cached
-        // tasks stale without refetching the active watched task on unrelated fleet updates.
-        if (taskId) {
-          fleetRefreshRef.current?.request('fleet', 'task');
-          return;
-        }
         fleetRefreshRef.current?.request('fleet');
       };
 
       const onWorkspaceChanged = () => {
         if (disposed) return;
+        registryChanged = true;
+        awaitingRestartWorkspace = false;
         setCheckoutRevision((current) => current + 1);
+        requireTaskRead();
         fleetRefreshRef.current?.request('workspace');
       };
 
       const onTaskChanged = () => {
-        if (!disposed && taskId) {
-          if (!skipBootstrapTask) fleetRefreshRef.current?.requestFamily('task');
-          skipBootstrapTask = false;
+        if (!disposed && taskId && !awaitingRestartWorkspace) {
+          fleetRefreshRef.current?.requestTask(taskId);
           fleetRefreshRef.current?.requestFamily('stopScope');
         }
       };
+      // Reads started before a metadata invalidation cannot confirm the subscribed task.
+      function requireTaskRead() {
+        if (!taskId || !proof) return;
+        proof = { ...proof, afterRead: nextReadSequence() };
+        acceptTask(taskId, proof);
+      }
+
+      const onStreamSynced = ({ boot_id: bootId, task_synced: taskSynced }: StreamSynced) => {
+        if (!bootId || monitorOnly) return;
+        const previousBoot = lastBootIdRef.current;
+        const taskBoot = openingBootIds[0];
+        // A task snapshot can be from the old process even if both list reads reached the new one.
+        const restarted =
+          (previousBoot !== undefined && previousBoot !== bootId) ||
+          (firstOpeningBoot &&
+            !receivedSync &&
+            openingBootIds.some((id) => id !== undefined && id !== bootId)) ||
+          (taskBoot !== undefined &&
+            taskBoot !== bootId &&
+            cut?.grantEpoch === currentGrantEpoch());
+        receivedSync = true;
+        lastBootIdRef.current = bootId;
+        const epoch = restarted ? restartDaemon() : currentGrantEpoch();
+        if (restarted) {
+          void queryClient.cancelQueries({ queryKey: ['sessionDetail'] });
+          void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
+          reconcileSession();
+        }
+        proof = { bootId, grantEpoch: epoch, afterRead: nextReadSequence() };
+        if (!taskId) return;
+        const matched = !restarted && taskSynced && cut?.grantEpoch === epoch && !registryChanged;
+        const accepted = acceptTask(taskId, proof, matched ? cut : undefined);
+        if (restarted) {
+          void queryClient.cancelQueries({ queryKey: taskKey, exact: true });
+          // A foreign fleet-family cut guarantees a subsequent workspace frame. Let that frame
+          // reconcile the task once rather than racing the preceding opening task_changed.
+          awaitingRestartWorkspace = openingBootIds
+            .slice(1)
+            .some((id) => id !== undefined && id !== bootId);
+        }
+        if (taskSynced && !accepted && !awaitingRestartWorkspace)
+          fleetRefreshRef.current?.requestTask(taskId);
+      };
+
       const onTaskReset = async () => {
         if (disposed || !taskId || resetting) return;
         // Stop applying the stale task cursor, but keep receiving fleet deletions during the read.
         resetting = true;
+        acceptTask(taskId);
         setConnectionState('connecting');
         reset?.add(taskId);
         queryClient.setQueryData<TaskState>(
@@ -306,7 +397,7 @@ export function useWebStream({
             target === undefined ? next : { ...next, revalidateEnd: target },
           );
           if (!keyed && (target !== undefined || next.dirty))
-            fleetRefreshRef.current?.requestFamily('task');
+            fleetRefreshRef.current?.requestTask(taskId);
         } catch {
           void onTaskReset();
         }
@@ -344,7 +435,7 @@ export function useWebStream({
           } catch {
             return;
           }
-          receive(payload);
+          if (payload != null) receive(payload);
         };
         eventSource.addEventListener(name, handler);
         return () => eventSource.removeEventListener(name, handler);
@@ -364,6 +455,12 @@ export function useWebStream({
           if (items.some(({ kind }) => kind === 'task' || kind === 'member')) refreshRemoval();
         }),
       ];
+      const detachSynced = !monitorOnly && listen<StreamSynced>('stream_synced', onStreamSynced);
+      const detachOutcomes =
+        !monitorOnly &&
+        listen('outcomes_changed', () => {
+          fleetRefreshRef.current?.requestFamily('outcomes');
+        });
       eventSource.addEventListener('tasks_deleted', onDeleted);
       eventSource.addEventListener('task_changed', onTaskChanged);
       eventSource.addEventListener('task_reset', onTaskReset);
@@ -372,6 +469,8 @@ export function useWebStream({
       eventSource.addEventListener('workspace_changed', onWorkspaceChanged);
 
       return () => {
+        if (detachSynced) detachSynced();
+        if (detachOutcomes) detachOutcomes();
         for (const detach of detachMonitor ?? []) detach();
         monitor?.close();
         eventSource.removeEventListener('tasks_deleted', onDeleted);
@@ -389,6 +488,7 @@ export function useWebStream({
     reconnectNonce,
     reconnectNow,
     taskId,
+    deferred,
     reset,
     onReconnect,
     resumeVersion,
@@ -404,7 +504,6 @@ export function useWebStream({
   return {
     connectionState,
     reconnectNow,
-    grantEpoch,
     refreshWorkspace,
     checkoutRevision,
   };

@@ -67,7 +67,7 @@ export function peer(
       });
     if (path === 'launch-options') return Response.json(options);
     if (path.startsWith('directories')) return Response.json({ path: '/home', entries: [] });
-    if (path === 'tasks/outcomes') return Response.json({ outcomes: [] });
+    if (path === 'tasks/outcomes') return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (path === 'memory/status?summary=1') return Response.json({ enabled: false });
     if (path.startsWith('tasks?')) return Response.json(page);
     if (path === 'tasks/orch-alpha') return Response.json(managed);
@@ -79,9 +79,27 @@ export async function chooseOption(label: string, value: string) {
   fireEvent.click(await screen.findByText(value, { selector: '.ant-select-item-option-content' }));
 }
 
-export async function connect() {
-  await waitFor(() => expect(StubEventSource.instances.at(-1)).toBeDefined());
-  act(() => StubEventSource.instances.at(-1)?.emitOpen());
+/** Drives a subscription, optionally selecting its task and rejecting its opening cut. */
+export async function connect({
+  taskId,
+  mismatch = false,
+}: {
+  taskId?: string;
+  mismatch?: boolean;
+} = {}) {
+  const stream = await waitFor(() => {
+    const latest = StubEventSource.instances.at(-1);
+    if (!latest || latest.readyState === StubEventSource.CLOSED) throw new Error('Missing stream');
+    if (taskId) expect(new URL(latest.url, location.origin).searchParams.get('task')).toBe(taskId);
+    return latest;
+  });
+  act(() => {
+    stream.emitOpen({ synced: !mismatch });
+    if (mismatch) {
+      stream.emitEvent('stream_synced', { boot_id: 'boot', task_synced: false });
+      stream.emitEvent('task_changed', {});
+    }
+  });
   await screen.findByText('Live');
 }
 

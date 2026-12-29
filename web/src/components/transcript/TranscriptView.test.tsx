@@ -843,7 +843,7 @@ describe('TranscriptView folding and auto-follow', () => {
     ).not.toBeNull();
     const diagnostic = screen.getByTitle('opaque payload').closest('details');
     if (!diagnostic) throw new Error('Missing diagnostic');
-    expect(within(diagnostic).getByRole('button', { name: 'Copy' })).toHaveTextContent(/^$/);
+    expect(await within(diagnostic).findByRole('button', { name: 'Copy' })).toHaveTextContent(/^$/);
     expect(screen.queryByText('output')).not.toBeInTheDocument();
     expect(screen.queryByText('future_event_v9')).not.toBeInTheDocument();
     expect(screen.queryByText('(no additional details)')).not.toBeInTheDocument();

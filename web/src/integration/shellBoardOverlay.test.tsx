@@ -58,6 +58,7 @@ describe('Workspace board shell', () => {
       if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({
+          outcomes_cut: 'boot:1',
           outcomes: [
             {
               id: task.id,
@@ -112,6 +113,7 @@ describe('Workspace board shell', () => {
       if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({
+          outcomes_cut: 'boot:1',
           outcomes: [
             { id: task.id, cursor, attention_cursor: cursor, failure_cursor: cursor },
             { id: other.id, cursor: updatedCursor, attention_cursor: updatedCursor },
@@ -186,7 +188,8 @@ describe('Workspace board shell', () => {
           }),
         );
       if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.pathname.endsWith('/target')) return Response.json({ ...detail, task: target });
       return Response.json(page);
     });

@@ -237,6 +237,8 @@ export type HistoryPageRanks = Pick<
   'count_before' | 'count_within' | 'count_after' | 'history_indices'
 >;
 export type TaskOutcomes = components['schemas']['WebTaskOutcomesResponse'];
+/** Cursor-free confirmation of the daemon and the optional watched task cut. */
+export type StreamSynced = components['schemas']['WebStreamSynced'];
 
 // Generated lifecycle request, response, and event contracts.
 export type ActiveWorkConflict = components['schemas']['WebActiveWorkConflict'];

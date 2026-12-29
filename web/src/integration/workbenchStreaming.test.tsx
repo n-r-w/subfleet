@@ -5,6 +5,53 @@ import { browse, PRIOR_DAY_ISO, StubEventSource } from '../test/shell';
 import { activity, connect, managed, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed workbench', () => {
+  // A cold task open waits for its REST cut and requires SSE confirmation for controls.
+  it('subscribes once with the initial cuts and waits for positive confirmation', async () => {
+    // Arrange a pending task snapshot with both fleet-family reads available.
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const reads: string[] = [];
+    peer((path) => {
+      reads.push(path);
+      if (path === 'tasks/orch-alpha') return pending;
+      if (path === 'tasks/outcomes') return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      return undefined;
+    });
+    // Act: open the task while its snapshot is pending.
+    browse('/tasks/orch-alpha');
+    await waitFor(() => expect(reads).toContain('tasks/orch-alpha'));
+    // Assert no intermediate fleet subscription.
+    expect(StubEventSource.instances).toHaveLength(0);
+
+    // Act: finish the snapshot and open only the transport.
+    finish(Response.json({ ...managed, cursor: 0, metadata_digest: 'boot:alpha' }));
+    await waitFor(() => expect(StubEventSource.instances).toHaveLength(1));
+    const stream = StubEventSource.instances[0];
+    if (!stream) throw new Error('Missing task stream');
+    act(() => stream.emitOpen({ synced: false }));
+    // Assert the task cut and locked controls, even though transport is live.
+    const params = new URL(stream.url, window.location.origin).searchParams;
+    expect(params.get('task')).toBe('orch-alpha');
+    expect(params.get('task_digest')).toBe('boot:alpha');
+    expect(params.get('outcomes_cut')).toBe('boot:1');
+    const field = await screen.findByLabelText('Instruction');
+    await waitFor(() => expect(field).toHaveAttribute('contenteditable', 'true'));
+    typeText(field, 'early draft');
+    const send = () => screen.getByRole('button', { name: 'Send ↵' });
+    expect(send()).toBeDisabled();
+
+    // Act: confirm the empty task's exact snapshot cut.
+    act(() => stream.emitEvent('stream_synced', { boot_id: 'boot', task_synced: true }));
+    // Assert the composer becomes available without another task or outcome read.
+    await waitFor(() => expect(send()).toBeEnabled());
+    expect(params.get('fleet_cut')).toBe('boot:1:1');
+    expect(params.get('after_seq')).toBe('0');
+    expect(reads.filter((path) => path.startsWith('tasks?'))).toHaveLength(1);
+    expect(reads.filter((path) => path === 'tasks/orch-alpha')).toHaveLength(1);
+    expect(reads.filter((path) => path === 'tasks/outcomes')).toHaveLength(1);
+  });
   it('merges a tool result into its own call without losing arguments or grouping a different attempt', async () => {
     const timeline = ['tool_call', 'tool_result', 'tool_call'].map((kind, i) => {
       const row = activity(
@@ -32,8 +79,9 @@ describe('Managed workbench', () => {
     await connect();
     const rows = await screen.findAllByText('Read');
     expect(rows).toHaveLength(2);
-    const step = screen.getByText('file contents').closest('details');
-    expect(step).toContainElement(rows[0] as HTMLElement);
+    const step = rows[0]?.closest('details');
+    expect(step).not.toBeNull();
+    expect(screen.queryByText('file contents')).not.toBeInTheDocument();
     fireEvent.click(rows[0]?.closest('summary') as HTMLElement);
     expect(step).toHaveAttribute('open');
     await waitFor(() => expect(screen.getByText(/a\.ts/)).toBeVisible());
@@ -68,7 +116,17 @@ describe('Managed workbench', () => {
     expect(thought.closest('.sf-history')?.querySelectorAll('article[data-anchor]')).toHaveLength(
       2,
     );
-    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    const diagnostic = thought
+      .closest('.sf-history')
+      ?.querySelectorAll<HTMLElement>('article[data-anchor]')[1];
+    const summary = diagnostic?.querySelector('summary');
+    if (!diagnostic || !summary) throw new Error('Missing diagnostic disclosure');
+    fireEvent.click(summary);
+    await waitFor(() => {
+      expect(
+        within(diagnostic).getByText('Unavailable', { selector: 'pre' }).closest('details'),
+      ).toHaveAttribute('open');
+    });
   });
 
   it('renders all thoughts consistently as collapsible rows', async () => {
@@ -91,12 +149,12 @@ describe('Managed workbench', () => {
     await waitFor(() => expect(shortSummary).toBeVisible());
     expect(shortSummary.closest('details')).not.toBeNull();
     fireEvent.click(shortSummary.closest('summary') as HTMLElement);
-    expect(screen.getByText('Check the UI', { selector: 'pre' })).toBeVisible();
+    expect(await screen.findByText('Check the UI', { selector: 'pre' })).toBeVisible();
 
     // Assert multi-line thinking also expands from its single-line summary.
     const multiSummary = screen.getByText(/Read files/, { selector: 'summary .sf-step-preview' });
     fireEvent.click(multiSummary.closest('summary') as HTMLElement);
-    expect(screen.getByText(/Check usage/, { selector: 'pre' })).toBeVisible();
+    expect(await screen.findByText(/Check usage/, { selector: 'pre' })).toBeVisible();
   });
 
   it('does not guess which message was interrupted from a separate terminal event', async () => {
@@ -308,11 +366,11 @@ describe('Managed workbench', () => {
       expect(status).toHaveTextContent(/^Waiting for 1 subagent and 1 command…$/),
     );
 
-    // Act: miss a result while disconnected, then reopen SSE without a task_changed event.
+    // Act: miss a result while disconnected; the daemon rejects the earlier metadata cut.
     act(() => StubEventSource.instances.at(-1)?.emitError());
     task.background.subagents = 0;
     task.waiting = false;
-    await connect();
+    await connect({ mismatch: true });
 
     // Assert that reconnect refreshes the same row and cursor from the authoritative snapshot.
     await waitFor(() => expect(status).toHaveTextContent(/^Working… · 1 command$/));
@@ -445,7 +503,11 @@ describe('Managed workbench', () => {
       });
     });
     await screen.findByText(/Timed out/);
-    await screen.findByText('Stopped');
+    const firstWait = (await screen.findAllByRole('img', { name: /Wait: succeeded/ }))[0];
+    const waitSummary = firstWait?.closest('summary');
+    if (!waitSummary) throw new Error('Missing wait disclosure');
+    fireEvent.click(waitSummary);
+    expect(await screen.findByText('Stopped')).toBeVisible();
     const entries = await screen.findAllByRole('article');
     expect(entries).toHaveLength(paged ? 4 : 3);
     expect(entries[0]?.querySelector('svg[data-entity="wait"]')).toHaveAttribute(
@@ -458,8 +520,13 @@ describe('Managed workbench', () => {
     expect(entries[1]).toHaveTextContent('unit tests');
     expect(entries[1]).not.toHaveTextContent(/unverified-call|private-call/);
     expect(entries[1]).not.toHaveTextContent('Stopped');
-    expect(entries[1]).toHaveTextContent('web');
-    expect(entries[1]).toHaveTextContent('raw result');
+    const toolSummary = entries[1]?.querySelector('summary');
+    if (!toolSummary) throw new Error('Missing tool disclosure');
+    fireEvent.click(toolSummary);
+    await waitFor(() => {
+      expect(entries[1]).toHaveTextContent('web');
+      expect(entries[1]).toHaveTextContent('raw result');
+    });
     expect(entries.at(-1)).not.toHaveTextContent('Stopped');
     // A snapshot folds results at invocation, which can now be on a previous page.
     if (!paged) await refresh();
@@ -546,7 +613,14 @@ describe('Managed workbench', () => {
     await screen.findByText('earlier');
     await connect();
     const stream = StubEventSource.instances.at(-1);
-    expect(stream?.url).toBe('/api/v1/web/stream?task=orch-alpha&after_seq=9&monitor=true');
+    expect(Object.fromEntries(new URL(stream?.url ?? '/', location.origin).searchParams)).toEqual({
+      task: 'orch-alpha',
+      after_seq: '9',
+      task_digest: 'boot:task',
+      fleet_cut: 'boot:1:1',
+      outcomes_cut: 'boot:1',
+      monitor: 'true',
+    });
     readFragment.mockClear();
     const delta = activity(12, 'text', 'tial', true, 2);
     act(() => {

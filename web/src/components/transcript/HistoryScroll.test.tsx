@@ -25,7 +25,7 @@ it.each(['header', 'first child'] as const)(
     fireEvent.scroll(scroll);
     const group = await screen.findByRole('button', { name: /2 thoughts/ });
     fireEvent.click(group);
-    const child = await screen.findByText('Passage 40', { selector: 'pre' });
+    const child = await screen.findByText('Passage 40', { selector: 'summary .sf-step-preview' });
     const anchor = (row === 'header' ? group : child).closest('[data-anchor]');
     if (!anchor) throw new Error('Missing reading row');
     vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -7, 300, 50));
@@ -66,14 +66,20 @@ it.each(['text', 'thinking'] as const)(
     fireEvent.wheel(viewport, { deltaY: -600 });
     viewport.scrollTop = 2000;
     fireEvent.scroll(viewport);
-    const body = await screen.findByText('Passage 50', { selector });
+    const body = await screen.findByText('Passage 50', {
+      selector: kind === 'thinking' ? 'summary .sf-step-preview' : undefined,
+    });
     const passage = body.closest<HTMLElement>('[data-anchor]');
     if (!passage) throw new Error('Missing reading anchor');
     if (kind === 'thinking') {
       const summary = passage.querySelector('summary');
       if (!summary) throw new Error('Missing step disclosure');
       fireEvent.click(summary);
-      await waitFor(() => expect(body.closest('details')).toHaveAttribute('open'));
+      await waitFor(() => {
+        expect(
+          screen.getByText('Passage 50', { selector: 'pre' }).closest('details'),
+        ).toHaveAttribute('open');
+      });
     }
 
     // Act by leaving the view with the passage partially scrolled and returning after an append.

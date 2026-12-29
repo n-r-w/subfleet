@@ -556,7 +556,9 @@ it('keeps the initial project through a live reorder and retries chat creation o
   expect(await dialog.findByText('Demo refreshed')).toBeInTheDocument();
   ready = true;
   await dialog.findByText('Catalog changed');
-  fireEvent.click(dialog.getByRole('button', { name: 'Retry' }));
+  const retry = dialog.getByRole('button', { name: 'Retry' });
+  await waitFor(() => expect(retry).toBeEnabled());
+  fireEvent.click(retry);
 
   // Assert the initial and retried admissions use the same path and ID.
   await waitFor(() => expect(requests).toHaveLength(2));

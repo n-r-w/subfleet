@@ -748,11 +748,20 @@ export function buildWebStreamUrl(
   {
     monitor,
     monitorOnly,
+    taskDigest,
+    fleetCut,
+    outcomesCut,
   }: {
     /** Adds monitor frames to the normal Workbench stream. */
     monitor?: boolean;
     /** Opens the monitor stream without fleet events or replay. */
     monitorOnly?: boolean;
+    /** Metadata cut from the selected task. */
+    taskDigest?: string;
+    /** Accepted first page of the active fleet list. */
+    fleetCut?: string;
+    /** Accepted outcome listing. */
+    outcomesCut?: string;
   } = {},
 ): string {
   const base = '/api/v1/web/stream';
@@ -768,6 +777,9 @@ export function buildWebStreamUrl(
   ) {
     search.set('after_seq', String(Math.floor(afterSeq)));
   }
+  if (!sessionId && taskId && taskDigest) search.set('task_digest', taskDigest);
+  if (fleetCut) search.set('fleet_cut', fleetCut);
+  if (outcomesCut) search.set('outcomes_cut', outcomesCut);
   if (monitor) search.set(monitorParam, 'true');
   return search.size ? `${base}?${search}` : base;
 }

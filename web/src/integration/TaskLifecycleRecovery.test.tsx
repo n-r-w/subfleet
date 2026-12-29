@@ -29,8 +29,9 @@ it.each(['first', 'cached'])('keeps the draft editable during a %s chat read', a
   defer = true;
   const reads = calls.filter(([path]) => path === detail).length;
 
-  // Act by switching chats and trying Enter while the server is still silent.
+  // Act by switching chats and trying Enter while the detail read is still pending.
   fireEvent.click(await screen.findByRole('button', { name: /^(?!Actions for).*Plan migration/ }));
+  if (visit === 'cached') await connect({ taskId: alpha.id, mismatch: true });
   await waitFor(() =>
     expect(calls.filter(([path]) => path === detail).length).toBeGreaterThan(reads),
   );
@@ -48,6 +49,7 @@ it.each(['first', 'cached'])('keeps the draft editable during a %s chat read', a
 
   // Act by completing the detail read.
   await act(async () => resolve(Response.json(managed)));
+  if (visit === 'first') await connect({ taskId: alpha.id });
 
   // Assert the editor keeps the text, focus and caret as delivery becomes available.
   await waitFor(() => expect(send()).toBeEnabled());

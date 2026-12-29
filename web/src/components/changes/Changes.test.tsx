@@ -78,7 +78,7 @@ it.each(['ready', 'pending success', 'pending failure', 'pending across tabs'] a
       has_after: true,
       history: { settlement: 3 },
     } as unknown as TaskState;
-    vi.mocked(fetchOutcomes).mockResolvedValue({ outcomes: [] });
+    vi.mocked(fetchOutcomes).mockResolvedValue({ outcomes_cut: 'boot:1', outcomes: [] });
     const stale: Changes = {
       root: '/repo',
       unborn: false,
@@ -119,6 +119,7 @@ it.each(['ready', 'pending success', 'pending failure', 'pending across tabs'] a
 
     // Act: publish the first reply without changing the historical window.
     vi.mocked(fetchOutcomes).mockResolvedValue({
+      outcomes_cut: 'boot:1',
       outcomes: [{ id: 'detached', cursor: 0, attention_cursor: 123 }],
     });
     await client.invalidateQueries({ queryKey: ['outcomes'] });
@@ -129,6 +130,7 @@ it.each(['ready', 'pending success', 'pending failure', 'pending across tabs'] a
 
     // Act: a delegated agent settles without adding operator-facing attention.
     vi.mocked(fetchOutcomes).mockResolvedValue({
+      outcomes_cut: 'boot:1',
       outcomes: [{ id: 'detached', cursor: 124, attention_cursor: 123 }],
     });
     await client.invalidateQueries({ queryKey: ['outcomes'] });

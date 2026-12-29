@@ -18,16 +18,19 @@ import { ApiError, postReload } from '../../api/client';
 import type { MonitorRemoval, WebFileResponse } from '../../api/types';
 import {
   type Chat,
-  type SessionDetailCache,
   type TaskCard,
   type TasksDeleted,
   type WorkspaceTarget,
   workspaceTargetKey,
 } from '../../api/types';
+import {
+  FileAvailabilityProvider,
+  useFileAvailabilityStore,
+} from '../../state/fileAvailabilityStore';
 import { FileGrantEpoch } from '../../state/fileGrantEpoch';
 import type { MemoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
-import { visibleTranscriptEntries } from '../../state/sessionCache';
+import { type SessionDetailCache, visibleTranscriptEntries } from '../../state/sessionCache';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
@@ -51,6 +54,7 @@ import { useTask } from '../../state/useTask';
 import { useWebStream } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
 import { useWorkbench } from '../../state/useWorkbench';
+import { WorkbenchJournalProvider } from '../../state/workbenchJournalStore';
 import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import type { CheckoutWork } from '../changes/ChangesPanel';
 import type { TreeScope } from '../changes/ChangesToolbar';
@@ -180,7 +184,9 @@ export function MonitorShell(props: MonitorShellProps) {
   const monitor = useLiveWorkspace();
   return (
     <LiveWorkspaceProvider.Provider value={monitor}>
-      <WorkbenchShell {...props} monitor={monitor} />
+      <FileAvailabilityProvider>
+        <WorkbenchShell {...props} monitor={monitor} />
+      </FileAvailabilityProvider>
     </LiveWorkspaceProvider.Provider>
   );
 }
@@ -247,6 +253,9 @@ function WorkbenchShell({
   }, []);
   const chatList = useChatList(id, sidebarRouteTarget);
   const { homePath } = chatList;
+  const fileAvailability = useFileAvailabilityStore();
+  const [grantEpoch, setGrantEpoch] = useState(() => fileAvailability.epoch);
+  const getGrantEpoch = useCallback(() => fileAvailability.epoch, [fileAvailability]);
   const {
     query: task,
     loading,
@@ -266,10 +275,12 @@ function WorkbenchShell({
     mounted,
     readError,
     onReconnect,
+    acceptStream,
   } = useTask(
     leavingDeleted === locationKey ? undefined : id,
     !sessionId,
     !leavingDeleted || visible,
+    getGrantEpoch,
   );
   const snapshot = task.data;
   // Prefer the selected list entry over stale detail when reopening an archived chat.
@@ -333,23 +344,48 @@ function WorkbenchShell({
   useLayoutEffect(() => {
     if (groupSessionId && sessionGroup) sessionGroups.set(groupSessionId, sessionGroup);
   }, [groupSessionId, sessionGroup, sessionGroups]);
-  const { connectionState, reconnectNow, grantEpoch, refreshWorkspace, checkoutRevision } =
-    useWebStream({
-      sessionId,
-      onReconnect,
-      taskId: snapshot?.task.id,
-      reset,
-      resumeVersion,
-      onTasksDeleted,
-      monitor,
-      onMonitorRemoved,
-      onGrantInvalid,
-    });
-  const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
-  const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
-  const { unseen, error, outcomeCursor } = useOutcomes(snapshot, {
+  const { unseen, error, outcomeCursor, outcomesCut, awaitingOutcomesCut } = useOutcomes(snapshot, {
     covered: boardOpen,
   });
+  const [initialCutsSettled, setInitialCutsSettled] = useState(false);
+  const awaitingCuts = chatList.awaitingFleetCut || awaitingOutcomesCut;
+  useEffect(() => {
+    if (!awaitingCuts) setInitialCutsSettled(true);
+  }, [awaitingCuts]);
+  const taskNotFound = task.error instanceof ApiError && task.error.status === 404;
+  // Keep the deletion/monitor feed during a hidden redirect without reading its fallback chat.
+  const hiddenDeletion = !!leavingDeleted && !visible;
+  const streamTask = !hiddenDeletion && snapshot?.task.id === id ? id : undefined;
+  const deferredStream =
+    !hiddenDeletion &&
+    (leavingDeleted === locationKey ||
+      taskNotFound ||
+      (!!sessionId && !id && !sessionDetail && !sessionDetailQuery.error) ||
+      (!!id && ((!streamTask && !task.error) || (!initialCutsSettled && awaitingCuts))));
+  const { connectionState, reconnectNow, refreshWorkspace, checkoutRevision } = useWebStream({
+    sessionId,
+    onReconnect,
+    taskId: streamTask,
+    deferred: deferredStream,
+    fleetCut: chatList.fleetCut,
+    outcomesCut,
+    getGrantEpoch,
+    onDaemonRestart: () => {
+      const epoch = fileAvailability.epoch + 1;
+      fileAvailability.setEpoch(epoch);
+      setGrantEpoch(epoch);
+      return epoch;
+    },
+    onTaskSynced: (target, proof, cut) => target === streamTask && acceptStream(proof, cut),
+    reset,
+    resumeVersion,
+    onTasksDeleted,
+    monitor,
+    onMonitorRemoved,
+    onGrantInvalid,
+  });
+  const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
+  const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
   const { chats, activity, overlay, dismiss } = panels;
   const activeSubagents = snapshot?.task.active_count ?? 0;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
@@ -393,6 +429,13 @@ function WorkbenchShell({
     for (const task of ids) {
       const cached = queryClient.getQueryData<TaskState>(['task', task]);
       for (const session of cached?.sessions ?? []) sessions.add(session.id);
+      for (const row of cached?.timeline ?? []) {
+        const chat = row.chat;
+        for (const link of chat?.file_links ?? []) fileAvailability.invalidate(link.token);
+        for (const links of Object.values(chat?.tool_arg_links ?? {})) {
+          for (const link of links) fileAvailability.invalidate(link.token);
+        }
+      }
       reset.delete(task);
       historyPositions.delete(task);
       taskGroups.delete(task);
@@ -404,8 +447,15 @@ function WorkbenchShell({
       queryKey: ['sessionDetail'],
     });
     for (const [[, key], cached] of sessionQueries) {
-      if (typeof key === 'string' && cached && deleted.has(cached.session.root_orchestrator_id))
+      if (typeof key === 'string' && cached && deleted.has(cached.session.root_orchestrator_id)) {
         sessions.add(key);
+        for (const entry of visibleTranscriptEntries(cached)) {
+          for (const link of entry.file_links ?? []) fileAvailability.invalidate(link.token);
+          for (const arg of entry.tool_args ?? []) {
+            for (const link of arg.file_links ?? []) fileAvailability.invalidate(link.token);
+          }
+        }
+      }
     }
     const predicate = ({ queryKey }: { queryKey: readonly unknown[] }) => {
       const [family, key] = queryKey;
@@ -482,6 +532,7 @@ function WorkbenchShell({
   }
   // Revoked content is discarded even when no automatic read is allowed.
   function onGrantInvalid(token: string) {
+    fileAvailability.invalidate(token);
     fileBrowser.purgeToken(token);
     const filters = {
       predicate: ({
@@ -586,7 +637,6 @@ function WorkbenchShell({
     }
   }, [positions, sessionId]);
   const reconcileMissing = useEffectEvent((missing: string) => reconcileDeleted([missing]));
-  const taskNotFound = task.error instanceof ApiError && task.error.status === 404;
   useEffect(() => {
     if (id && taskNotFound) reconcileMissing(id);
   }, [id, taskNotFound]);
@@ -842,30 +892,31 @@ function WorkbenchShell({
     boardButtonRef.current?.focus({ preventScroll: true });
   }
 
-  useEffect(() => {
-    function handleEscape(event: KeyboardEvent) {
-      if (
-        event.key !== 'Escape' ||
-        event.defaultPrevented ||
-        (event.target instanceof HTMLElement &&
-          (event.target.isContentEditable ||
-            event.target.closest('input, textarea, .sf-terminal-viewport'))) ||
-        hasVisibleOverlayPopup()
-      )
-        return;
-      if (boardOpen) closeBoard();
-      else if (overlay) closeOverlay();
-      else if (focusMode === 'terminal') return;
-      else if (focusMode === 'center') setFocusMode('none');
-      else if (inspectionKind === 'hosted') setHostedReview(undefined);
-      else if (inspectionKind === 'link') route.back();
-      else if (inspectionKind === 'browser') fileBrowser.back();
-      else if (inspectionKind === 'diff') route.closeDiff();
-      else if (viewingSession) route.close();
-    }
-    window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
+  const handleEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.key !== 'Escape' ||
+      event.defaultPrevented ||
+      (event.target instanceof HTMLElement &&
+        (event.target.isContentEditable ||
+          event.target.closest('input, textarea, .sf-terminal-viewport'))) ||
+      hasVisibleOverlayPopup()
+    )
+      return;
+    if (boardOpen) closeBoard();
+    else if (overlay) closeOverlay();
+    else if (focusMode === 'terminal') return;
+    else if (focusMode === 'center') setFocusMode('none');
+    else if (inspectionKind === 'hosted') setHostedReview(undefined);
+    else if (inspectionKind === 'link') route.back();
+    else if (inspectionKind === 'browser') fileBrowser.back();
+    else if (inspectionKind === 'diff') route.closeDiff();
+    else if (viewingSession) route.close();
   });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => handleEscape(event);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   // A transient read failure revokes mutation permission, not the mounted branch's feedback.
   const branchChat =
     mounted &&
@@ -1397,7 +1448,7 @@ function WorkbenchShell({
       <ExternalEditorProvider
         hostUser={chatList.hostUser ?? sessionDetail?.host_user ?? checkout.data?.host_user}
       >
-        {shell}
+        <WorkbenchJournalProvider store={work.store}>{shell}</WorkbenchJournalProvider>
       </ExternalEditorProvider>
     </FileGrantEpoch.Provider>
   );

@@ -31,7 +31,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Arrange a chat with a known active count.
     globalThis.fetch = vi.fn(async (input) => {
       const { pathname } = new URL(String(input), location.origin);
-      if (pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (pathname.endsWith('/orch-alpha'))
         return Response.json({ ...detail, task: { ...task, active_count: active } });
       return Response.json(page);
@@ -302,7 +303,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     localStorage.clear();
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.pathname.endsWith('/sf-cached-1'))
         return Response.json({ ...snapshot, history: transcriptHistory([original]) });
       if (!url.pathname.endsWith('/orch-alpha')) return Response.json(page);
@@ -443,7 +445,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input) =>
       Response.json(
         String(input).endsWith('/outcomes')
-          ? { outcomes: [] }
+          ? { outcomes_cut: 'boot:1', outcomes: [] }
           : String(input).endsWith('/orch-alpha')
             ? { ...detail, cursor: 14, sessions: [session], timeline }
             : page,
@@ -476,7 +478,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(expanded.querySelector('summary')).toHaveTextContent('Wait · coder');
     expect(expanded.querySelector('summary')).not.toHaveTextContent('Cached task description');
     expect(
-      within(expanded).getByRole('button', { name: 'coder' }).closest('[title]'),
+      (await within(expanded).findByRole('button', { name: 'coder' })).closest('[title]'),
     ).toHaveAttribute('title', 'Cached task description');
   });
 
@@ -516,7 +518,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input) =>
       Response.json(
         String(input).endsWith('/outcomes')
-          ? { outcomes: [] }
+          ? { outcomes_cut: 'boot:1', outcomes: [] }
           : String(input).endsWith('/orch-alpha')
             ? { ...detail, workflows: [run], timeline }
             : page,
@@ -538,12 +540,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(step.closest('summary')).toHaveTextContent('Fix requested');
     expect(step.closest('details')).not.toHaveAttribute('open');
     fireEvent.click(step);
-    expect(step.closest('details')).toHaveTextContent('Build the patch');
+    await waitFor(() => expect(step.closest('details')).toHaveTextContent('Build the patch'));
     const replacement = screen.getByTitle('coding → review');
     expect(replacement).toHaveTextContent('coding → review');
     await waitFor(() => expect(replacement).toBeVisible());
     fireEvent.click(replacement);
-    expect(replacement.closest('details')).toHaveTextContent('review · inspect');
+    await waitFor(() =>
+      expect(replacement.closest('details')).toHaveTextContent('review · inspect'),
+    );
     expect(document.body).not.toHaveTextContent(/Run ID|Revision|Successor run|opaque|417/);
   });
 
@@ -564,7 +568,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     let rootOwner: string | undefined;
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
-      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.endsWith('/sf-cached-1'))
         return Response.json({
           ...snapshot,

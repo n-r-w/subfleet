@@ -234,7 +234,12 @@ function project(history: ReturnType<typeof emptyHistory>, row: Activity) {
 
 // Persistent collections share unchanged rows and indices between query
 // versions. Keep raw facts for page boundaries, file grants and reconciliation.
-export function taskState(snapshot: TaskSnapshot, previous?: TaskState, seq = 0): TaskState {
+export function taskState(
+  snapshot: TaskSnapshot,
+  previous?: TaskState,
+  seq = 0,
+  grantEpoch = previous?.grantEpoch ?? 0,
+): TaskState {
   const { cursor, timeline, task, chat, sessions, workflows, has_before, has_after } = snapshot;
   const facts = List(timeline);
   return {
@@ -248,6 +253,8 @@ export function taskState(snapshot: TaskSnapshot, previous?: TaskState, seq = 0)
     transportCursor: Math.max(cursor, previous?.transportCursor ?? 0),
     snapshotCursor: cursor,
     metadataSeq: seq,
+    metadataDigest: snapshot.metadata_digest,
+    grantEpoch,
     windowGen: previous?.windowGen ?? 0,
     loadedBounds: timelineBounds(facts),
     dirty: false,
@@ -258,7 +265,14 @@ export function taskState(snapshot: TaskSnapshot, previous?: TaskState, seq = 0)
 }
 
 // TaskState keeps the loaded historical cut independent of live transport.
-export type TaskState = Omit<TaskSnapshot, 'timeline' | 'cursor' | keyof HistoryPageRanks> & {
+export type TaskState = Omit<
+  TaskSnapshot,
+  'timeline' | 'cursor' | 'metadata_digest' | keyof HistoryPageRanks
+> & {
+  /** Server digest of the winning metadata snapshot. */
+  metadataDigest?: string;
+  /** Grant epoch of the winning metadata snapshot. */
+  grantEpoch: number;
   /** Absolute position of the loaded history, independent of transport. */
   historyWindow: HistoryWindow;
   /** Applied server metadata cut. */

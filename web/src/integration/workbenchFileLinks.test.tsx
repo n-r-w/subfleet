@@ -113,9 +113,15 @@ describe('Managed workbench', () => {
     const next = linked(9, 'arrived');
     const batches: string[][] = [];
     let renewals = 0;
+    let restarted = false;
     peer((path) => {
       if (path === 'tasks/orch-alpha')
-        return Response.json({ ...managed, cursor: first.cursor, timeline: [first] });
+        return Response.json({
+          ...managed,
+          metadata_digest: restarted ? 'next:task' : managed.metadata_digest,
+          cursor: first.cursor,
+          timeline: [first],
+        });
       if (path.startsWith('file-availability?')) {
         const tokens = new URLSearchParams(path.split('?')[1]).getAll('token');
         batches.push(tokens);
@@ -133,8 +139,11 @@ describe('Managed workbench', () => {
     visibility.mockReturnValue('hidden');
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
+      restarted = true;
       stream?.emitError();
-      stream?.emitOpen();
+      stream?.emitOpen({ synced: false });
+      stream?.emitEvent('stream_synced', { boot_id: 'next', task_synced: false });
+      stream?.emitEvent('workspace_changed', { rev: 1 });
       stream?.emitEvent('task_activity', next);
     });
     expect(await screen.findByText('arrived')).toBeVisible();
@@ -301,6 +310,7 @@ describe('Managed workbench', () => {
         return Response.json({
           ...managed,
           task: { ...managed.task, active_count: active },
+          metadata_digest: restarted ? 'next:task' : managed.metadata_digest,
           has_before: true,
           timeline: [activity(9, 'input_sent', 'Recent', false, 2, 'instruction')],
         });
@@ -332,7 +342,9 @@ describe('Managed workbench', () => {
     const stream = StubEventSource.instances.at(-1);
     act(() => {
       stream?.emitError();
-      stream?.emitOpen();
+      stream?.emitOpen({ synced: false });
+      stream?.emitEvent('stream_synced', { boot_id: 'next', task_synced: false });
+      stream?.emitEvent('workspace_changed', { rev: 1 });
     });
 
     // Assert the existing row stays mounted and only a surviving file activates.

@@ -28,6 +28,7 @@ export const task = {
 
 // Single-page task list with the default task in its project.
 export const page = {
+  fleet_cut: 'boot:1:1',
   archived_count: 0,
   tasks: [{ group_key: task.project.key, task }],
   projects: [ALPHA_PROJECT],
@@ -65,6 +66,7 @@ export function emptyProjectPage(project: {
 
 // Default task snapshot with one workflow transition and no sessions.
 export const detail = {
+  metadata_digest: 'boot:task',
   task,
   cursor: 9,
   count_before: 0,

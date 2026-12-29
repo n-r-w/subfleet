@@ -19,7 +19,8 @@ function installCheckout(
   const reviews: URL[] = [];
   globalThis.fetch = vi.fn(async (input, init) => {
     const url = new URL(String(input), location.origin);
-    if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/outcomes'))
+      return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (url.pathname.endsWith('/orch-alpha')) return Response.json({ ...detail, task });
     if (url.pathname.endsWith('/changes')) return Response.json(checkout);
     if (url.pathname.endsWith('/diff')) {
@@ -635,7 +636,8 @@ it('shows non-Git directories as a neutral state without alert chrome or duplica
   // Arrange a task checkout response reporting not_repository for a plain folder.
   globalThis.fetch = vi.fn(async (input) => {
     const url = new URL(String(input), location.origin);
-    if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/outcomes'))
+      return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (url.pathname.endsWith('/orch-alpha')) return Response.json({ ...detail, task });
     if (url.pathname.endsWith('/changes'))
       return Response.json(
@@ -670,7 +672,8 @@ it('keeps expanded error details open while Changes refreshes in place', async (
   });
   globalThis.fetch = vi.fn(async (input) => {
     const url = new URL(String(input), location.origin);
-    if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/outcomes'))
+      return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (url.pathname.endsWith('/orch-alpha')) return Response.json({ ...detail, task });
     if (url.pathname.endsWith('/changes')) {
       calls += 1;

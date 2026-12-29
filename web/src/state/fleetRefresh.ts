@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query';
+import type { QueryClient, QueryFilters } from '@tanstack/react-query';
 
 import { memoryKey } from './memoryQueries';
 import { onWorkspaceVisibility, workspaceVisible } from './workspaceVisibility';
@@ -7,7 +7,6 @@ import { onWorkspaceVisibility, workspaceVisible } from './workspaceVisibility';
 const REFRESH_MATRIX = {
   fleet: [
     'tasks',
-    'task',
     'outcomes',
     'stopScope',
     'worktreeCounts',
@@ -36,128 +35,121 @@ const REFRESH_MATRIX = {
   ],
 } as const;
 
-/** A signal or a reconnect, which can miss either kind of event. */
+/** A reconnect can miss either kind of fleet signal. */
 type RefreshSignal = keyof typeof REFRESH_MATRIX | 'reconnect';
-
-/** Every family that participates in coalescing. */
-const TRACKED_FAMILIES = new Set([...REFRESH_MATRIX.fleet, ...REFRESH_MATRIX.workspace]);
 /** A cache family refreshed by one or both signals. */
 type FleetQueryFamily = (typeof REFRESH_MATRIX)[keyof typeof REFRESH_MATRIX][number];
+/** Families whose initial reads may predate the subscription without a continuity proof. */
+type CutFamily = 'tasks' | 'outcomes';
+/** Every family that participates in coalescing. */
+const trackedFamilies = new Set([...REFRESH_MATRIX.fleet, ...REFRESH_MATRIX.workspace]);
 
 /** Refreshes active queries in a family without interrupting an ongoing read. */
 export function invalidateQueryFamily(queryClient: QueryClient, family: FleetQueryFamily) {
   return queryClient.invalidateQueries({ queryKey: [family] }, { cancelRefetch: false });
 }
 
-/** Narrows cache keys to the coalescer's refresh matrix. */
-function isTrackedFamily(key: unknown): key is FleetQueryFamily {
-  return typeof key === 'string' && TRACKED_FAMILIES.has(key as FleetQueryFamily);
-}
-
-/** Coordinates invalidations without canceling ongoing requests. */
-export interface FleetRefreshCoalescer {
-  /** Requests one family, e.g. for a selected-task signal. */
-  requestFamily: (family: FleetQueryFamily) => void;
-  /** Requests the matrix, marking a family stale without a second read if it is handled separately. */
-  request: (signal: RefreshSignal, invalidateOnly?: FleetQueryFamily) => void;
-  /** Unsubscribes from query-cache events. */
-  dispose: () => void;
-}
-
-// Coalesces fleet list refreshes per query family without cancelling active fetches
-// (such as infinite pagination fetchNextPage() or initial empty-cache requests).
-export function createFleetRefreshCoalescer(queryClient: QueryClient): FleetRefreshCoalescer {
+/** Coalesces invalidations while keeping unrelated task snapshots fresh. */
+export function createFleetRefreshCoalescer(client: QueryClient) {
   const pendingFamilies = new Set<FleetQueryFamily>();
-  const scheduledFamilies = new Set<FleetQueryFamily>();
+  const pendingTasks = new Set<string>();
   let disposed = false;
+  let scheduled = false;
 
-  const isFamilyFetching = (family: FleetQueryFamily): boolean =>
-    queryClient
-      .getQueryCache()
-      .findAll({ queryKey: [family], type: 'active' })
-      .some((query) => query.state.fetchStatus === 'fetching');
+  function refresh(filters: QueryFilters) {
+    if (client.isFetching({ ...filters, type: 'active' })) return false;
+    void client.invalidateQueries(filters, { cancelRefetch: false });
+    return true;
+  }
 
-  const triggerInvalidation = (family: FleetQueryFamily): void => {
-    if (!workspaceVisible()) {
-      pendingFamilies.add(family);
-      void queryClient.invalidateQueries({ queryKey: [family], refetchType: 'none' });
-      return;
-    }
-    pendingFamilies.delete(family);
-    void invalidateQueryFamily(queryClient, family);
-  };
-
-  const scheduleTrailingFlush = (family: FleetQueryFamily): void => {
-    if (disposed || scheduledFamilies.has(family)) {
-      return;
-    }
-    scheduledFamilies.add(family);
+  function schedule() {
+    if (disposed || scheduled || !workspaceVisible()) return;
+    scheduled = true;
     queueMicrotask(() => {
-      scheduledFamilies.delete(family);
-      if (disposed || !pendingFamilies.has(family)) {
-        return;
+      scheduled = false;
+      if (disposed || !workspaceVisible()) return;
+      for (const family of pendingFamilies) {
+        if (refresh({ queryKey: [family] })) {
+          pendingFamilies.delete(family);
+          if (family === 'task') pendingTasks.clear();
+        }
       }
-      if (isFamilyFetching(family)) {
-        return;
+      if (!pendingFamilies.has('task')) {
+        for (const id of pendingTasks)
+          if (refresh({ queryKey: ['task', id], exact: true })) pendingTasks.delete(id);
       }
-      triggerInvalidation(family);
     });
-  };
+  }
 
-  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
-    if (disposed || (event.type !== 'updated' && event.type !== 'removed')) {
-      return;
-    }
-    const family = event.query.queryKey[0];
-    if (!workspaceVisible() || !isTrackedFamily(family) || !pendingFamilies.has(family)) {
-      return;
-    }
-    if (!isFamilyFetching(family)) {
-      scheduleTrailingFlush(family);
-    }
-  });
-
-  const requestFamily = (family: FleetQueryFamily): void => {
-    if (disposed) {
-      return;
-    }
-    if (isFamilyFetching(family)) {
-      pendingFamilies.add(family);
-      return;
-    }
-    triggerInvalidation(family);
-  };
-
-  const request = (signal: RefreshSignal, invalidateOnly?: FleetQueryFamily): void => {
+  function requestFamily(family: FleetQueryFamily) {
     if (disposed) return;
-    const families = signal === 'reconnect' ? TRACKED_FAMILIES : REFRESH_MATRIX[signal];
-    for (const family of families) {
+    pendingFamilies.add(family);
+    if (!workspaceVisible() || family === 'task') {
+      // Even if the active read is busy, an inactive task must not be certified on revisit.
+      void client.invalidateQueries({
+        queryKey: [family],
+        type: workspaceVisible() ? 'inactive' : 'all',
+        refetchType: 'none',
+      });
+    }
+    schedule();
+  }
+
+  function requestTask(id: string) {
+    if (disposed) return;
+    pendingTasks.add(id);
+    if (!workspaceVisible())
+      void client.invalidateQueries({ queryKey: ['task', id], exact: true, refetchType: 'none' });
+    schedule();
+  }
+
+  function request(signal: RefreshSignal, invalidateOnly?: FleetQueryFamily) {
+    if (disposed) return;
+    for (const family of signal === 'reconnect' ? trackedFamilies : REFRESH_MATRIX[signal]) {
       if (family === invalidateOnly) {
-        void queryClient.invalidateQueries({ queryKey: [family], refetchType: 'none' });
+        void client.invalidateQueries({ queryKey: [family], refetchType: 'none' });
       } else requestFamily(family);
     }
-  };
+  }
 
-  const unwatch = onWorkspaceVisibility(() => {
-    if (!workspaceVisible()) {
-      // Outcomes reconcile on reveal even without a fleet event. Checkout reads have their own gate.
-      requestFamily('outcomes');
-      return;
-    }
-    for (const family of pendingFamilies) requestFamily(family);
+  function reconcileUnproven(family: CutFamily) {
+    // Fence the pre-subscription result, including a delayed first page that still lists deletions.
+    void client.cancelQueries({ queryKey: [family], type: 'active' });
+    requestFamily(family);
+  }
+
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
+    // Re-enabling the single outcomes query on reveal can itself satisfy pending work.
+    if (
+      event.type === 'updated' &&
+      event.action.type === 'fetch' &&
+      event.query.queryKey[0] === 'outcomes' &&
+      workspaceVisible()
+    )
+      pendingFamilies.delete('outcomes');
+    if (
+      (pendingFamilies.size || pendingTasks.size) &&
+      (event.type === 'updated' || event.type === 'removed')
+    )
+      schedule();
   });
-
-  const dispose = (): void => {
-    disposed = true;
-    unwatch();
-    pendingFamilies.clear();
-    scheduledFamilies.clear();
-    unsubscribe();
-  };
+  const unwatch = onWorkspaceVisibility(() => {
+    if (workspaceVisible()) schedule();
+    else requestFamily('outcomes');
+  });
 
   return {
     requestFamily,
+    requestTask,
     request,
-    dispose,
+    reconcileUnproven,
+    dispose: () => {
+      disposed = true;
+      unwatch();
+      unsubscribe();
+    },
   };
 }
+
+/** Refresh operations owned by one Workbench stream. */
+export type FleetRefreshCoalescer = ReturnType<typeof createFleetRefreshCoalescer>;

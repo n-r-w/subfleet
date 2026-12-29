@@ -59,7 +59,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const rejected = vi.fn(() => Response.json({ message: 'Seek failed' }, { status: 500 }));
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (session && url.pathname.endsWith('/orch-alpha')) return Response.json(detail);
       if (!url.pathname.endsWith(session ? '/sf-cached-1' : '/orch-alpha'))
         return Response.json(page);
@@ -126,7 +127,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     };
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
-      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (new URL(url, location.origin).pathname.endsWith('/sf-cached-1')) {
         reads++;
         return Response.json({
@@ -196,7 +197,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(answerPanel as HTMLElement).getByText('Stopped')).toBeVisible();
     expect(history).not.toHaveTextContent(/\bstopped\s+by\b/i);
     const stream = await taskStream();
-    expect(stream?.url).toBe('/api/v1/web/stream?task=orch-alpha&after_seq=9&monitor=true');
+    expect(Object.fromEntries(new URL(stream?.url ?? '/', location.origin).searchParams)).toEqual({
+      task: 'orch-alpha',
+      after_seq: '9',
+      task_digest: 'boot:task',
+      fleet_cut: 'boot:1:1',
+      outcomes_cut: 'boot:1',
+      monitor: 'true',
+    });
     expect(StubEventSource.instances.some(({ url }) => url.includes('session='))).toBe(false);
     // A sibling settlement and a root reply advance the task, not this transcript.
     cursor = 11;

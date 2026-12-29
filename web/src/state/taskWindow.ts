@@ -45,14 +45,31 @@ export function unsettledTaskEdge(state: TaskState) {
 }
 
 // Merge snapshot metadata without changing the historical cut or transport watermark.
-export function overlayTask(state: TaskState, page: TaskSnapshot, seq: number): TaskState {
+export function overlayTask(
+  state: TaskState,
+  page: TaskSnapshot,
+  seq: number,
+  grantEpoch = state.grantEpoch,
+): TaskState {
   if (
-    page.cursor < state.snapshotCursor ||
-    (page.cursor === state.snapshotCursor && seq < state.metadataSeq)
+    grantEpoch < state.grantEpoch ||
+    (grantEpoch === state.grantEpoch &&
+      (page.cursor < state.snapshotCursor ||
+        (page.cursor === state.snapshotCursor && seq < state.metadataSeq)))
   )
     return state;
-  const { chat, task, sessions, workflows, cursor } = page;
-  return { ...state, chat, task, sessions, workflows, snapshotCursor: cursor, metadataSeq: seq };
+  const { chat, task, sessions, workflows, cursor, metadata_digest } = page;
+  return {
+    ...state,
+    chat,
+    task,
+    sessions,
+    workflows,
+    snapshotCursor: cursor,
+    metadataSeq: seq,
+    metadataDigest: metadata_digest,
+    grantEpoch,
+  };
 }
 
 // Refresh the total from an authoritative sample without moving either loaded boundary.
@@ -118,12 +135,14 @@ export function attachTask(
   state: TaskState,
   page: TaskSnapshot,
   seq: number,
-  installed = taskState(page, state, seq),
+  joined?: TaskState,
+  grantEpoch = state.grantEpoch,
 ) {
+  const installed = joined ?? taskState(page, state, seq, grantEpoch);
   const pending = state.handoff ?? [];
   const cursor = Math.max(page.cursor, state.transportCursor);
   const atCut: TaskState = {
-    ...overlayTask(state, page, seq),
+    ...overlayTask(state, page, seq, grantEpoch),
     timeline: installed.timeline,
     history: installed.history,
     historyWindow: installed.historyWindow,

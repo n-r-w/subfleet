@@ -4,7 +4,7 @@ import { board } from '../test/board';
 import { original as sessionEntry, snapshot as sessionSnapshot } from '../test/monitorShell';
 import { browse, PRIOR_DAY_ISO, page, StubEventSource } from '../test/shell';
 import { transcriptHistory } from '../test/transcript';
-import { activity, managed as detail, managedTask as task } from '../test/workbench';
+import { activity, connect, managed as detail, managedTask as task } from '../test/workbench';
 
 /** Creates a literal match anchored to a durable cursor. */
 function match(cursor: number, snippet: string) {
@@ -51,7 +51,8 @@ it('lands in cold Subagent Detail at the selected slot instead of its same-curso
           },
         ],
       });
-    if (url.pathname.endsWith('/tasks/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/tasks/outcomes'))
+      return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
     if (url.pathname.endsWith(`/${task.id}`)) return Response.json(detail);
     if (url.pathname.endsWith(`/${targetSession}`)) {
@@ -110,7 +111,8 @@ it('refreshes the No memory badge over SSE and opens a non-Git project at its Me
     vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
       if (url.pathname.endsWith('/memory/status')) return Response.json({ enabled: false });
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
       const project = { ...task.project, is_git: false, memory_excluded: excluded };
       return Response.json({
@@ -160,7 +162,8 @@ it('closes global search and hides its trigger after a config reload warning dis
       const path = String(input);
       if (path.endsWith('/reload')) return reloading;
       if (path.includes('/memory/status')) return Response.json({ enabled });
-      if (path.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (path.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (path.endsWith('/work-stages')) return Response.json({ stages: [] });
       return Response.json(page);
     }),
@@ -207,7 +210,8 @@ it('offers local find with memory disabled and leaves the second shortcut to the
           : [];
         return Response.json({ total_entries: matches.length, has_more: false, matches });
       }
-      if (path.endsWith('/tasks/outcomes')) return Response.json({ outcomes: [] });
+      if (path.endsWith('/tasks/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (path.endsWith('/work-stages')) return Response.json({ stages: [] });
       if (path.startsWith(`/api/v1/web/tasks/${task.id}`)) {
         const centered = Number(new URL(path, location.origin).searchParams.get('around_cursor'));
@@ -334,7 +338,8 @@ it.each(['child response', 'tool output'])('reveals a match inside %s', async (k
       if (path.endsWith('/memory/status')) return Response.json({ enabled: true });
       if (path.endsWith('/memory/find'))
         return Response.json({ total_entries: 1, matches: [match(76, 'Needle')] });
-      if (path.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (path.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (path.endsWith('/work-stages')) return Response.json({ stages: [] });
       if (path.endsWith(`/tasks/${task.id}`))
         return Response.json({ ...detail, cursor: 76, timeline: [event] });
@@ -349,7 +354,9 @@ it.each(['child response', 'tool output'])('reveals a match inside %s', async (k
       target: { value: 'Needle' },
     });
     // Assert the response is rendered and its first match is within the inner viewport.
-    const response = await screen.findByText(/Needle at the end/);
+    const response = await screen.findByText(/Needle at the end/, {
+      selector: '.sf-payload-scroll *',
+    });
     expect(response).toBeVisible();
     const scroll = response.closest('.sf-payload-scroll');
     if (!scroll) throw new Error('Expected a bounded payload');
@@ -393,7 +400,8 @@ it('shows fresh degraded Settings diagnostics from Search', async () => {
           mode: 'full_text_fallback',
           degraded_reason: 'Provider unavailable',
         });
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
       return Response.json(page);
     }),
@@ -462,7 +470,8 @@ it.each([false, true])('navigates to a cold archived hit (stale: %s)', async (st
         ],
       });
     if (url.pathname.endsWith('/board')) return Response.json(board);
-    if (url.pathname.endsWith('/tasks/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/tasks/outcomes'))
+      return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
     if (url.pathname.endsWith(`/${archived.id}`)) {
       const cursor = url.searchParams.get('around_cursor');
@@ -555,7 +564,8 @@ it('synchronizes the left sidebar between Active and Archive on search navigatio
         ],
       });
     }
-    if (url.pathname.endsWith('/tasks/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/tasks/outcomes'))
+      return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
     if (url.pathname.endsWith(`/tasks/${archived.id}`)) {
       return Response.json({
@@ -594,6 +604,7 @@ it('synchronizes the left sidebar between Active and Archive on search navigatio
       target: { value: 'archived' },
     });
     fireEvent.click(await screen.findByRole('option', { name: /Archived findings/ }));
+    await connect({ taskId: archived.id });
 
     // Assert the left sidebar switches to Archive and selects the opened archived chat.
     expect(await screen.findByRole('textbox', { name: 'Search archive' })).toBeVisible();
@@ -615,6 +626,7 @@ it('synchronizes the left sidebar between Active and Archive on search navigatio
       target: { value: 'active' },
     });
     fireEvent.click(await screen.findByRole('option', { name: new RegExp(task.title, 'i') }));
+    await connect({ taskId: task.id });
 
     // Assert the left sidebar switches back to Active chats and selects the opened active chat.
     expect(await screen.findByRole('textbox', { name: 'Search chats' })).toBeVisible();
@@ -638,7 +650,8 @@ it('expires manual Archive browsing when leaving to root and resynchronizes on b
   const fetch = vi.fn(async (input) => {
     const url = new URL(String(input), location.origin);
     if (url.pathname.endsWith('/memory/status')) return Response.json({ enabled: true });
-    if (url.pathname.endsWith('/tasks/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/tasks/outcomes'))
+      return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
     if (url.pathname.endsWith(`/tasks/${task.id}`)) {
       return Response.json({
@@ -685,6 +698,7 @@ it('expires manual Archive browsing when leaving to root and resynchronizes on b
       window.history.forward();
     });
     await waitFor(() => expect(window.location.pathname).toBe(`/tasks/${task.id}`));
+    await connect({ taskId: task.id });
 
     // Assert Forward arrival resynchronizes the sidebar back to Active chats and selects the chat.
     expect(await screen.findByRole('textbox', { name: 'Search chats' })).toBeVisible();
@@ -761,7 +775,8 @@ it('opens project-scoped search from an empty project menu, omits excluded proje
         managed_worktrees_count: 0,
       });
     }
-    if (url.pathname.endsWith('/tasks/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/tasks/outcomes'))
+      return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
     if (url.pathname.endsWith(`/tasks/${task.id}`)) return Response.json(detail);
     if (url.pathname.endsWith('/tasks')) {

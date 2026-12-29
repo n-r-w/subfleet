@@ -106,7 +106,8 @@ function daemon(
       });
     if (url.pathname.endsWith('/worktrees'))
       return Response.json({ main_checkout: main, worktrees: project.is_git ? worktrees : [] });
-    if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/outcomes'))
+      return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (url.pathname.endsWith('/tasks')) return Response.json(page);
     return Response.json({}, { status: 404 });
   });
