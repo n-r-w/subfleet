@@ -1,0 +1,167 @@
+/* Directory headers reserve their editor slot before allocating space to the title. */
+.sf-editor-header {
+  container: editor-header / inline-size;
+}
+
+.sf-editor-split {
+  --sf-editor-launch-width: 118px;
+  display: inline-flex;
+  flex: none;
+  height: 26px;
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sf-text) 3%, transparent);
+  color: var(--sf-text-muted);
+}
+
+.sf-editor-split button,
+.sf-editor-connection button,
+.sf-editor-connection input {
+  font: inherit;
+  color: inherit;
+}
+
+.sf-editor-split button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sf-editor-split .sf-editor-launch {
+  width: var(--sf-editor-launch-width);
+  justify-content: flex-start;
+  font-size: 11px;
+}
+
+.sf-editor-split .sf-editor-picker {
+  width: 22px;
+  font-size: 10px;
+  border-inline-start: 1px solid var(--sf-border);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.sf-editor-split[data-compact] .sf-editor-name {
+  display: none;
+}
+.sf-editor-split[data-compact] {
+  --sf-editor-launch-width: 24px;
+}
+
+@container editor-header (width < 700px) {
+  .sf-editor-split .sf-editor-name {
+    display: none;
+  }
+  .sf-editor-split {
+    --sf-editor-launch-width: 24px;
+  }
+}
+
+@media (width < 920px) {
+  .sf-editor-header .sf-editor-name {
+    display: none;
+  }
+  .sf-editor-header .sf-editor-split {
+    --sf-editor-launch-width: 24px;
+  }
+}
+
+.sf-editor-dropdown {
+  width: min(274px, calc(100vw - 24px));
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--sf-border);
+  border-radius: 8px;
+  background: var(--sf-surface);
+  box-shadow: 0 8px 24px #0004;
+}
+
+.ant-dropdown .sf-editor-dropdown .ant-dropdown-menu {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.sf-editor-connection {
+  border-top: 1px solid var(--sf-border);
+  padding: 4px;
+  color: var(--sf-text-muted);
+  font-size: 12px;
+}
+
+.sf-editor-connection button,
+.sf-editor-connection input {
+  padding: 4px 6px;
+  border: 1px solid var(--sf-border);
+  border-radius: 4px;
+  background: transparent;
+}
+
+.sf-editor-connection input {
+  flex: 1;
+  min-width: 0;
+  color: var(--sf-text);
+}
+.sf-editor-connection input[aria-invalid="true"] {
+  border-color: var(--sf-hl-keyword);
+}
+
+.sf-editor-connection button.sf-editor-connection-summary {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  border-color: transparent;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.sf-editor-connection-form {
+  display: grid;
+  gap: 6px;
+  padding: 4px;
+}
+.sf-editor-connection-form > button {
+  justify-self: start;
+}
+.sf-editor-connection button:not(:disabled) {
+  cursor: pointer;
+}
+.sf-editor-connection button:disabled {
+  opacity: 0.55;
+}
+.sf-editor-connection-modes {
+  display: flex;
+  gap: 4px;
+}
+.sf-editor-split button:focus-visible,
+.sf-editor-connection :is(button, input):focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: -1px;
+}
+
+.sf-editor-split[aria-disabled="true"] button {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sf-editor-split button:not([aria-disabled="true"], :disabled):hover,
+.sf-editor-split button[aria-expanded="true"],
+.sf-editor-connection button:not(:disabled):hover,
+.sf-editor-connection button[aria-pressed="true"] {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+
+.sf-editor-submenu-arrow {
+  padding-inline: 5px;
+}

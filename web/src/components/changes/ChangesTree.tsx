@@ -10,6 +10,7 @@ import { type ReactNode, useState } from 'react';
 import type { DiffOptions } from '../../api/client';
 import type { Changes } from '../../api/types';
 import type { DiffSelection } from '../../state/diffRoute';
+import { editorSubmenuTrigger } from '../editor/OpenInEditorMenuItem';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { useReferenceActions } from '../files/ReferenceActions';
 import { ActionRow, RowDropdown, treeDepthStyle, useRowMenu } from '../ui/ActionRow';
@@ -349,7 +350,15 @@ function TreeActions({
   /** Opens a frozen bulk confirmation. */ ask: TreeLevelProps['ask'];
 }) {
   const { open, setOpen } = useRowMenu();
-  const { items, manualDialog } = useReferenceActions({ ...reference, isDir: level === 'folder' });
+  const { items, manualDialog } = useReferenceActions({
+    ...reference,
+    isDir: level === 'folder',
+    omitEditor:
+      level === 'file' &&
+      (layer === 'local' || layer === 'staged' || layer === 'unstaged') &&
+      files[0]?.status === 'D',
+    onAction: () => setOpen(false),
+  });
   const { disabled = true, stagePrimary, run } = mutations ?? {};
   const changes = !!mutations && layer === 'unstaged';
   const bulkChanges = changes && level !== 'file';
@@ -451,7 +460,11 @@ function TreeActions({
       )}
       {menu.length > 0 && (
         <RowDropdown
-          menu={{ items: menu, onClick: () => setOpen(false) }}
+          menu={{
+            items: menu,
+            triggerSubMenuAction: editorSubmenuTrigger,
+            onClick: () => setOpen(false),
+          }}
           onOpenChange={setOpen}
           placement="bottomRight"
         >

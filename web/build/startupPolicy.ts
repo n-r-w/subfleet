@@ -32,6 +32,7 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
       pattern: /(^|\/)node_modules\/@xterm\/(xterm|addon-fit|addon-web-links)\//,
     },
     { label: 'TerminalPane', pattern: /(^|\/)src\/components\/terminal\/TerminalPane\.tsx(\?|$)/ },
+    { label: 'FilesPane', pattern: /(^|\/)src\/components\/files\/FilesPane\.tsx(\?|$)/ },
     {
       label: 'Sending preferences',
       pattern: /(^|\/)src\/components\/shell\/SendingPreferences\.tsx(\?|$)/,

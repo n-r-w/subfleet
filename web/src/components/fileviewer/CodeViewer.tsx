@@ -1,7 +1,17 @@
-import { Button, type MenuProps } from 'antd';
+import { CopyOutlined } from '@ant-design/icons';
+import { Button } from 'antd';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { editorSubmenuTrigger } from '../editor/OpenInEditorMenuItem';
+import { type ReferenceActionsProps, useReferenceActions } from '../files/ReferenceActions';
 import { PointDropdown, type PointMenuAnchor, useDismissPointMenuOnScroll } from '../ui/ActionRow';
-import { highlightCodeLines, MAX_VISIBLE_LINES } from './highlight';
+import { highlightCodeLines, MAX_VISIBLE_LINES, sourceExcerpt } from './highlight';
+
+/** Menu copy and confirmation labels for complete selected lines. */
+const lineCopyLabels = {
+  action: 'Copy contents',
+  single: 'Copied selected line',
+  multiple: 'Copied selected lines',
+};
 
 const PREVIOUS = 'Previous';
 const NEXT = 'Next';
@@ -24,8 +34,10 @@ export interface LineRange {
 interface CodeViewerProps {
   /** Current interactive range. */
   selectedRange?: LineRange;
-  /** Actions for the active selection, if the caller offers them. */
-  lineActions?: MenuProps['items'];
+  /** Host path and relative base, when line reference actions are available. */
+  reference?: Pick<ReferenceActionsProps, 'absPath' | 'baseDir'>;
+  /** Keeps copy feedback for this viewer in one slot. */
+  copyNotice?: string;
   /** Whether the incoming locator also paints a non-interactive highlight. */
   highlightLocator?: boolean;
   onSelectRange?: (range?: LineRange) => void;
@@ -83,16 +95,49 @@ export function CodeViewer({
   scrollNonce,
   highlightLocator = true,
   selectedRange,
-  lineActions,
+  reference,
+  copyNotice,
   onSelectRange,
 }: CodeViewerProps) {
   const anchor = useRef<number>(undefined);
   const [menuAnchor, setMenuAnchor] = useState<SourceMenuAnchor>();
+  const dismissMenu = () => setMenuAnchor(undefined);
+  const {
+    items: lineActions,
+    copyValue,
+    manualDialog,
+  } = useReferenceActions(
+    {
+      ...reference,
+      absPath: selectedRange ? reference?.absPath : undefined,
+      lineRange: selectedRange,
+      onAction: () => {
+        menuAnchor?.origin.focus({ preventScroll: true });
+        dismissMenu();
+      },
+    },
+    copyNotice,
+  );
+  if (selectedRange && text) {
+    if (lineActions.length) lineActions.push({ type: 'divider' });
+    lineActions.push({
+      key: 'copy-contents',
+      icon: <CopyOutlined aria-hidden />,
+      label: lineCopyLabels.action,
+      onClick: ({ domEvent }) => {
+        domEvent.stopPropagation();
+        const notice =
+          selectedRange.start === selectedRange.end
+            ? lineCopyLabels.single
+            : lineCopyLabels.multiple;
+        void copyValue(sourceExcerpt(text, selectedRange), notice);
+      },
+    });
+  }
   // Reconcile before rendering so a changed range cannot reuse an old anchor.
   const openMenu =
-    lineActions?.length && menuAnchor?.range === selectedRange ? menuAnchor : undefined;
+    lineActions.length && menuAnchor?.range === selectedRange ? menuAnchor : undefined;
   if (menuAnchor && !openMenu) setMenuAnchor(undefined);
-  const dismissMenu = () => setMenuAnchor(undefined);
   useDismissPointMenuOnScroll(openMenu?.origin, dismissMenu);
   const isSelected = (number: number) =>
     !!selectedRange && number >= selectedRange.start && number <= selectedRange.end;
@@ -248,11 +293,13 @@ export function CodeViewer({
         </nav>
       )}
       {table}
+      {manualDialog}
       {openMenu && (
         <PointDropdown
           anchor={openMenu}
           menu={{
             items: lineActions,
+            triggerSubMenuAction: editorSubmenuTrigger,
             'aria-label': lineActionsLabel,
             onKeyDown: dismissWithEscape,
           }}

@@ -9,6 +9,7 @@ import {
 import { App as AntApp, Button, Segmented } from 'antd';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
+import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { useCopyText } from '../ui/useCopyText';
@@ -48,6 +49,8 @@ interface HeaderProps {
   lineEnd?: number;
   // Selected source range appended to copied file paths.
   selectedRange?: LineRange;
+  /** Verified source line for external launch, if selected. */
+  editorLine?: number;
   /** Shared toast identity for toolbar and selected-line copy actions. */
   copyNotice: string;
   /** Surface owning the toolbar. */
@@ -125,6 +128,7 @@ export function FileViewerHeader({
   lineStart,
   lineEnd,
   selectedRange,
+  editorLine,
   copyNotice,
   presentation,
   registeredBase,
@@ -211,6 +215,7 @@ export function FileViewerHeader({
         tools={
           file && (
             <>
+              <OpenInEditorButton absPath={file.path} isDir={false} line={editorLine} compact />
               {switchable ? (
                 <Segmented<PreviewMode>
                   className="sf-viewer-mode"

@@ -797,7 +797,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(menu).queryByRole('menuitem', { name: 'Copy relative path' })).toBeNull();
     const absolute = within(menu).getByRole('menuitem', { name: 'Copy absolute path' });
     fireEvent.keyDown(trigger, { key: 'Tab', keyCode: 9 });
-    expect(absolute).toHaveFocus();
+    const editor = within(menu).getByRole('menuitem', { name: 'Open in VS Code' });
+    expect(editor).toHaveFocus();
+    // jsdom has no layout boxes for AntD's arrow-key focus traversal.
+    absolute.focus();
     fireEvent.keyDown(absolute, { key: 'Enter', keyCode: 13, which: 13 });
     // Assert the manual copy dialog contains the normalized root and leaves its group open.
     const copyField = await screen.findByRole('textbox', { name: 'Text to copy' });
@@ -859,7 +862,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const activeDiff = await screen.findByLabelText('Diff');
     const files = within(inspector).getByRole('button', { name: 'Files' });
     fireEvent.click(files);
-    expect(files).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(files).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.getByLabelText('Diff')).toBe(activeDiff);
 
     // Act and assert: selecting Activity replaces the diff only once a subagent is chosen.

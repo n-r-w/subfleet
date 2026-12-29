@@ -1,7 +1,8 @@
+// @vitest-environment-options {"url":"http://workbox.test:7777"}
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { TaskCard } from '../api/types';
-import { browse, page, task } from '../test/shell';
+import { browse, page, StubEventSource, task } from '../test/shell';
 import { connect, managed, peer } from '../test/workbench';
 
 // A project with a single ready registered linked checkout.
@@ -43,6 +44,7 @@ async function openCheckout(checkout: typeof linked, archive = false) {
         tasks: archived ? [{ group_key: card.project.key, task: card }] : page.tasks,
       });
     }
+    if (path.startsWith('tasks?')) return Response.json({ ...page, host_user: 'dev' });
     if (path === 'tasks/orch-alpha')
       return Response.json({
         ...managed,
@@ -50,6 +52,7 @@ async function openCheckout(checkout: typeof linked, archive = false) {
           ...managed.task,
           project: { key: project.key, name: project.name, path: project.root_path, is_git: true },
           worktree: checkout,
+          physical_cwd: checkout.path,
         },
       });
     if (path === 'projects') return Response.json([project]);
@@ -100,6 +103,23 @@ it.each([false, true])('shows plain branch metadata with removed=%s', async (rem
   expect(branch.closest('button, a, [role="button"], [tabindex]')).toBeNull();
   expect(branch.querySelector('del')?.textContent).toBe(removed ? 'feature' : undefined);
   expect(main.queryByText(/2 chats/)).not.toBeInTheDocument();
+  // Act by clicking the checkout launcher even when it is marked removed.
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  const launch = main.getByRole('button', { name: 'Open in VS Code' });
+  fireEvent.click(launch);
+  // Assert the removed path is explained without handing it to the desktop.
+  if (removed) {
+    expect(launch).toHaveAttribute('aria-disabled', 'true');
+    expect(launch).toHaveAttribute('title', 'Worktree was removed');
+    expect(click).not.toHaveBeenCalled();
+  } else {
+    expect(click.mock.contexts.at(-1)).toHaveAttribute(
+      'href',
+      'vscode://vscode-remote/ssh-remote+dev@workbox.test/linked/?windowId=_blank',
+    );
+    expect(StubEventSource.instances.at(-1)?.readyState).toBe(StubEventSource.OPEN);
+  }
+  click.mockRestore();
 });
 
 // The quick header button initializes the launcher from the live checkout identity.

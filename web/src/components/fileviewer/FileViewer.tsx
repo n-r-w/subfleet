@@ -1,4 +1,3 @@
-import { CopyOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
@@ -10,7 +9,7 @@ import {
 } from '../../api/client';
 import { type WebFileResponse, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { FileTarget } from '../../state/sourceFiles';
-import { useReferenceActions } from '../files/ReferenceActions';
+import { ExternalEditorProvider } from '../../state/useExternalEditor';
 import type { LineRange } from './CodeViewer';
 import { FileViewerBody, showsSource } from './FileViewerBody';
 import {
@@ -19,14 +18,7 @@ import {
   startNativeDownload,
   type ViewerPresentation,
 } from './FileViewerHeader';
-import { countSourceLines, sourceExcerpt } from './highlight';
-
-/** Menu copy and confirmation labels for complete selected lines. */
-const lineCopyLabels = {
-  action: 'Copy contents',
-  single: 'Copied selected line',
-  multiple: 'Copied selected lines',
-} as const;
+import { countSourceLines } from './highlight';
 
 /** Identifies a browser open whose POST response is already a complete inspection. */
 export interface BrowserRequest {
@@ -93,7 +85,8 @@ function initialSourceRange(
   start?: number,
   end?: number,
 ): LineRange | undefined {
-  if (!start || start < 1 || !showsSource(file.preview_kind, mode)) return undefined;
+  if (!start || !Number.isInteger(start) || start < 1 || !showsSource(file.preview_kind, mode))
+    return undefined;
   const count = countSourceLines(file.text ?? '');
   if (start > count) return undefined;
   return { start, end: Math.min(end ?? start, count) };
@@ -214,27 +207,6 @@ export function FileViewer({
   const loadedPath = loaded?.path;
   const copyNotice = useId();
   const lineRange = loaded && showsSource(loaded.preview_kind, mode) ? selectedRange : undefined;
-  const { items, copyValue, manualDialog } = useReferenceActions(
-    { absPath: lineRange ? loadedPath : undefined, baseDir: registeredBase, lineRange },
-    copyNotice,
-  );
-  const source = loaded?.text;
-  if (lineRange && source) {
-    items.push(
-      { type: 'divider' },
-      {
-        key: 'copy-contents',
-        icon: <CopyOutlined aria-hidden />,
-        label: lineCopyLabels.action,
-        onClick: ({ domEvent }) => {
-          domEvent.stopPropagation();
-          const notice =
-            lineRange.start === lineRange.end ? lineCopyLabels.single : lineCopyLabels.multiple;
-          void copyValue(sourceExcerpt(source, lineRange), notice);
-        },
-      },
-    );
-  }
   useLayoutEffect(() => {
     onLoadedPath?.(loadedPath);
   }, [loadedPath, onLoadedPath]);
@@ -317,52 +289,59 @@ export function FileViewer({
   const targetStart = selectedRange?.start ?? (!locatorDismissed ? lineStart : undefined);
   const targetEnd = selectedRange?.end ?? (!locatorDismissed ? lineEnd : undefined);
 
+  const editorLine =
+    selectedRange?.start ??
+    (loaded && !locatorDismissed
+      ? initialSourceRange(loaded, 'raw', lineStart, lineEnd)?.start
+      : undefined);
   return (
-    <div ref={viewer} className="sf-viewer">
-      {manualDialog}
-      <FileViewerHeader
-        copyNotice={copyNotice}
-        file={inspected}
-        onDownloadFailure={recoverDownload}
-        error={error instanceof WebFileApiError ? error : undefined}
-        lineStart={activeStart}
-        lineEnd={activeEnd}
-        selectedRange={lineRange}
-        presentation={presentation}
-        registeredBase={registeredBase}
-        mode={mode}
-        onModeChange={changeMode}
-        onJump={jump}
-        onClearSelection={activeStart ? clearSelection : undefined}
-        onClose={onClose}
-        onBack={onBack}
-        focusExpanded={focusExpanded}
-        canToggleFocus={canToggleFocus}
-        onToggleFocus={onToggleFocus}
-      />
-      <div
-        ref={body}
-        className={showFrame ? 'sf-viewer-body sf-viewer-body-frame' : 'sf-viewer-body'}
-      >
-        <FileViewerBody
-          file={data}
-          registeredBase={registeredBase}
+    <ExternalEditorProvider hostUser={inspected?.host_user}>
+      <div ref={viewer} className="sf-viewer">
+        <FileViewerHeader
+          copyNotice={copyNotice}
+          file={inspected}
           onDownloadFailure={recoverDownload}
-          error={error}
-          isBrowserOpen={isBrowserOpen}
-          onRetry={() => void refetch()}
+          error={error instanceof WebFileApiError ? error : undefined}
+          lineStart={activeStart}
+          lineEnd={activeEnd}
           selectedRange={lineRange}
-          lineActions={items.length ? items : undefined}
-          highlightLocator={!locatorDismissed && !lineRange}
-          onSelectRange={setSelectedRange}
+          editorLine={editorLine}
+          presentation={presentation}
+          registeredBase={registeredBase}
           mode={mode}
-          refreshingPreview={refreshingPreview}
-          lineStart={targetStart}
-          lineEnd={targetEnd}
-          scrollNonce={scrollNonce}
-          onNavigateFile={onNavigateFile}
+          onModeChange={changeMode}
+          onJump={jump}
+          onClearSelection={activeStart ? clearSelection : undefined}
+          onClose={onClose}
+          onBack={onBack}
+          focusExpanded={focusExpanded}
+          canToggleFocus={canToggleFocus}
+          onToggleFocus={onToggleFocus}
         />
+        <div
+          ref={body}
+          className={showFrame ? 'sf-viewer-body sf-viewer-body-frame' : 'sf-viewer-body'}
+        >
+          <FileViewerBody
+            file={data}
+            registeredBase={registeredBase}
+            onDownloadFailure={recoverDownload}
+            error={error}
+            isBrowserOpen={isBrowserOpen}
+            onRetry={() => void refetch()}
+            selectedRange={lineRange}
+            copyNotice={copyNotice}
+            highlightLocator={!locatorDismissed && !lineRange}
+            onSelectRange={setSelectedRange}
+            mode={mode}
+            refreshingPreview={refreshingPreview}
+            lineStart={targetStart}
+            lineEnd={targetEnd}
+            scrollNonce={scrollNonce}
+            onNavigateFile={onNavigateFile}
+          />
+        </div>
       </div>
-    </div>
+    </ExternalEditorProvider>
   );
 }

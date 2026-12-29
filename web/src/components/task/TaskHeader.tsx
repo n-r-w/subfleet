@@ -4,6 +4,7 @@ import { type ReactNode, type RefObject, useState } from 'react';
 import type { Chat } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import type { Workbench } from '../../state/useWorkbench';
+import { isEditorPath } from '../../utils/externalEditor';
 import {
   abbreviateHomePath,
   detachedCheckoutLabel,
@@ -18,6 +19,7 @@ import {
   type TaskLifecycle,
 } from '../chats/useTaskLifecycle';
 import { RenameChat } from '../composer/ManagedControls';
+import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
@@ -27,6 +29,8 @@ import { WorkflowPicker } from './WorkflowPicker';
 
 // Labels for terminal metadata and chat icon states.
 const archivedLabel = 'Archived';
+/** Explanation shown when a chat's worktree no longer exists. */
+const removedWorktreeTitle = 'Worktree was removed';
 const failedLabel = 'Failed';
 const launchFailedLabel = 'Launch failed';
 const workingLabel = 'Working';
@@ -216,7 +220,7 @@ export function TaskHeader({
   const locationFacts = linked && facts ? ` · ${facts}` : facts;
   return (
     <ViewHeader
-      className="sf-task-head"
+      className="sf-task-head sf-editor-header"
       icon={
         chat ? (
           <EntityIcon
@@ -244,7 +248,7 @@ export function TaskHeader({
         )
       }
       tools={
-        canRecover || stopAction ? (
+        canRecover || stopAction || isEditorPath(workspace) ? (
           <>
             {canRecover && (
               <Button
@@ -258,6 +262,12 @@ export function TaskHeader({
               </Button>
             )}
             {stopAction}
+            <OpenInEditorButton
+              absPath={workspace}
+              isDir
+              disabled={Boolean(task.worktree?.removed)}
+              disabledTitle={removedWorktreeTitle}
+            />
           </>
         ) : undefined
       }

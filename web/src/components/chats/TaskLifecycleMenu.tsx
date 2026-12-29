@@ -18,6 +18,11 @@ import { type MenuProps, Modal, Popconfirm } from 'antd';
 import { type ReactElement, useRef, useState } from 'react';
 import type { TaskCard } from '../../api/types';
 import type { LaunchPreset } from '../../state/useWorkbench';
+import {
+  editorSubmenuTrigger,
+  isEditorMenuKey,
+  useOpenInEditorMenuItem,
+} from '../editor/OpenInEditorMenuItem';
 import { COPY_REFERENCE } from '../memory/referenceLabels';
 import { RowDropdown, useRowMenu } from '../ui/ActionRow';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
@@ -169,6 +174,12 @@ export function TaskLifecycleMenu({
     });
   const path = task.physical_cwd || task.cwd;
   if (path) items.push(COPY_PATH);
+  const openInEditor = useOpenInEditorMenuItem({
+    absPath: task.worktree?.removed ? undefined : path,
+    isDir: true,
+    onAction: () => setOpen(false),
+  });
+  if (openInEditor) items.push(openInEditor);
   const memoryRef = task.memory_ref;
   if (memoryRef) items.push(COPY_MEMORY_REF);
   if (!task.archived && task.kind === 'managed')
@@ -243,6 +254,7 @@ export function TaskLifecycleMenu({
               // AntD retains closed submenus. Unmount the picker to reset filtering and focus.
               onOpenChange: (keys) => setStageMenuOpen(keys.includes(STAGE_KEY)),
               onClick: ({ key }) => {
+                if (isEditorMenuKey(key)) return;
                 setOpen(false);
                 if (key === STAGE_KEY) setPickingStage(true);
                 else if (key === COPY_PATH.key) {
@@ -253,9 +265,11 @@ export function TaskLifecycleMenu({
                 else if (key === 'lifecycle') {
                   if (task.archived) void lifecycle.restore(task);
                   else void lifecycle.item('archiveTask', task);
-                } else if (itemHasActiveWork(task) || canOfferWorktreeRemoval(task))
-                  void lifecycle.item('deleteTask', task);
-                else setDeleting(true);
+                } else if (key === 'delete') {
+                  if (itemHasActiveWork(task) || canOfferWorktreeRemoval(task))
+                    void lifecycle.item('deleteTask', task);
+                  else setDeleting(true);
+                }
               },
             }}
           >
@@ -313,6 +327,12 @@ export function ProjectLifecycleMenu({
   if (onSearchHistory && !project.memory_excluded)
     items.push({ key: 'search', icon: <SearchOutlined aria-hidden />, label: SEARCH_HISTORY });
   if (project.path) items.push(COPY_PATH);
+  const openInEditor = useOpenInEditorMenuItem({
+    absPath: project.path,
+    isDir: true,
+    onAction: () => setOpen(false),
+  });
+  if (openInEditor) items.push(openInEditor);
   if (onOpenSettings)
     items.push({ key: 'settings', icon: <SettingOutlined aria-hidden />, label: PROJECT_SETTINGS });
   if (archived) {
@@ -361,6 +381,7 @@ export function ProjectLifecycleMenu({
       onOpenChange={setOpen}
       menu={{
         items,
+        triggerSubMenuAction: editorSubmenuTrigger,
         onClick: ({ key }) => {
           if (key === 'retry') {
             void summary.refetch();

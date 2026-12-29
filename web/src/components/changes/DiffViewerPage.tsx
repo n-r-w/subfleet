@@ -11,6 +11,7 @@ import {
   parseDiffSelection,
 } from '../../state/diffRoute';
 import { ThemeModeContext } from '../../state/theme';
+import { ExternalEditorProvider } from '../../state/useExternalEditor';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { IconButton } from '../ui/ViewHeader';
 import { ChangesTree } from './ChangesTree';
@@ -107,80 +108,82 @@ function StandaloneDiff({
     void navigate(buildDiffRoute(target, next));
   };
   return (
-    <main className="sf-standalone-diff">
-      <DiffView
-        selection={selection}
-        selectDiff={open}
-        target={target}
-        checkout={checkout}
-        theme={theme}
-        search={search}
-        exposed={!overlay}
-        changesToggle={
-          !checkout.isError && (
-            <IconButton
-              ref={toggle}
-              icon={<MenuOutlined />}
-              label={collapsed ? changesLabels.show : changesLabels.hide}
-              aria-expanded={!collapsed}
-              aria-controls="standalone-diff-changes"
-              onClick={() => setCollapsed(!collapsed)}
-            />
-          )
-        }
-      />
-      {overlay && (
-        <button
-          className="sf-standalone-changes-backdrop"
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
-          onClick={dismiss}
+    <ExternalEditorProvider hostUser={changes?.host_user}>
+      <main className="sf-standalone-diff">
+        <DiffView
+          selection={selection}
+          selectDiff={open}
+          target={target}
+          checkout={checkout}
+          theme={theme}
+          search={search}
+          exposed={!overlay}
+          changesToggle={
+            !checkout.isError && (
+              <IconButton
+                ref={toggle}
+                icon={<MenuOutlined />}
+                label={collapsed ? changesLabels.show : changesLabels.hide}
+                aria-expanded={!collapsed}
+                aria-controls="standalone-diff-changes"
+                onClick={() => setCollapsed(!collapsed)}
+              />
+            )
+          }
         />
-      )}
-      {!checkout.isError && (
-        <aside
-          className="sf-standalone-changes"
-          id="standalone-diff-changes"
-          aria-label="Changes"
-          hidden={collapsed}
-        >
-          <div className="sf-standalone-changes-head">
-            <div className="sf-standalone-changes-title">
-              <strong>Changes</strong>
-              {overlay && (
-                <IconButton
-                  icon={<CloseOutlined />}
-                  label={changesLabels.dismiss}
-                  onClick={dismiss}
+        {overlay && (
+          <button
+            className="sf-standalone-changes-backdrop"
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={dismiss}
+          />
+        )}
+        {!checkout.isError && (
+          <aside
+            className="sf-standalone-changes"
+            id="standalone-diff-changes"
+            aria-label="Changes"
+            hidden={collapsed}
+          >
+            <div className="sf-standalone-changes-head">
+              <div className="sf-standalone-changes-title">
+                <strong>Changes</strong>
+                {overlay && (
+                  <IconButton
+                    icon={<CloseOutlined />}
+                    label={changesLabels.dismiss}
+                    onClick={dismiss}
+                  />
+                )}
+              </div>
+              <Input
+                size="small"
+                placeholder={changesLabels.filter}
+                aria-label={changesLabels.filter}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                allowClear
+              />
+            </div>
+            <div className="sf-scroll sf-standalone-changes-body">
+              {changes?.restricted && <div>{restrictedPathsNotice}</div>}
+              {changes && (
+                <ChangesTree
+                  data={changes}
+                  selected={selection}
+                  search={search}
+                  registeredBase={baseDir}
+                  uncommitted={!!uncommitted}
+                  commit={commit}
+                  open={open}
                 />
               )}
             </div>
-            <Input
-              size="small"
-              placeholder={changesLabels.filter}
-              aria-label={changesLabels.filter}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              allowClear
-            />
-          </div>
-          <div className="sf-scroll sf-standalone-changes-body">
-            {changes?.restricted && <div>{restrictedPathsNotice}</div>}
-            {changes && (
-              <ChangesTree
-                data={changes}
-                selected={selection}
-                search={search}
-                registeredBase={baseDir}
-                uncommitted={!!uncommitted}
-                commit={commit}
-                open={open}
-              />
-            )}
-          </div>
-        </aside>
-      )}
-    </main>
+          </aside>
+        )}
+      </main>
+    </ExternalEditorProvider>
   );
 }

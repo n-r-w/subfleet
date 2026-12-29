@@ -90,6 +90,61 @@ it('copies the project root and the chat working directory separately', async ()
   expect(within(menu).queryByRole('menuitem', { name: 'Copy reference' })).toBeNull();
 });
 
+// Preset activation in the sidebar uses the checkout, never chat deletion.
+it('launches a preset from the chat submenu while keeping directory scopes distinct', async () => {
+  // Arrange a linked chat and intercept the desktop handoff.
+  const checkout = '/work/linked checkout';
+  fleet([{ ...alpha, physical_cwd: checkout }]);
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  browse();
+  // Act by opening the chat submenu from its arrow and selecting Cursor.
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions for Plan migration' }));
+  const submenu = await screen.findByRole('menuitem', { name: 'Open in VS Code' });
+  const arrow = submenu.querySelector('.sf-editor-submenu-arrow');
+  if (!arrow) throw Error('Missing editor submenu arrow');
+  fireEvent.click(arrow);
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Cursor' }));
+  // Assert the URI, persisted preset and lack of a confirmation or deletion request.
+  expect(click.mock.contexts.at(-1)).toHaveAttribute(
+    'href',
+    'cursor://file/work/linked%20checkout/?windowId=_blank',
+  );
+  expect(localStorage.getItem('subfleet.externalEditor.id')).toBe('cursor');
+  expect(screen.queryByRole('menuitem', { name: 'Delete permanently' })).toBeNull();
+  expect(screen.queryByText(/Permanently delete/)).toBeNull();
+  expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+  // Act and assert: the same default now opens the canonical project root from its own menu.
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for alpha-repo' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in Cursor' }));
+  expect(click.mock.contexts.at(-1)).toHaveAttribute(
+    'href',
+    `cursor://file${ALPHA_PROJECT.path}/?windowId=_blank`,
+  );
+  click.mockRestore();
+});
+
+// A removed worktree remains copyable but is not actionable in an editor.
+it('omits the editor submenu for a removed chat worktree', async () => {
+  // Arrange a chat with a known but removed checkout directory.
+  const worktree = {
+    id: 'old',
+    is_linked: true,
+    path: '/work/old',
+    removed: true,
+    branch_exists: false,
+    branch_occupied: false,
+    chat_count: 1,
+  };
+  const removed = { ...alpha, physical_cwd: worktree.path, worktree };
+  fleet([removed]);
+  browse();
+  // Act by opening the chat actions.
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions for Plan migration' }));
+  // Assert only the still-valid copy action is offered for that directory.
+  expect(await screen.findByRole('menuitem', { name: 'Copy path' })).toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: /^Open in / })).toBeNull();
+});
+
 // Archive entry follows the total count, and Archive search distinguishes its empty states.
 it('shows the Archive footer only when nonempty and preserves the Archive match query', async () => {
   // Arrange two active chats and no archived items.

@@ -12,6 +12,7 @@ import type { useProjectWorkspace } from '../../state/useProjectWorkspace';
 import type { ProjectInspectorTab, Review } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { abbreviateHomePath, formatCount } from '../../utils/format';
+import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
@@ -26,6 +27,7 @@ const labels = {
   refresh: 'Refresh checkouts',
   retry: 'Retry',
   missing: 'Missing on disk',
+  editorUnavailable: 'Checkout directory is missing on disk',
   folder: 'Folder',
   clean: 'Clean',
   main: 'Main',
@@ -163,7 +165,7 @@ export default function ProjectWorkspace({
   return (
     <section className="sf-project-workspace" aria-label={project.name}>
       <ViewHeader
-        className="sf-project-workspace-header"
+        className="sf-project-workspace-header sf-editor-header"
         inert={headerCovered}
         heading={<h1 title={project.name}>{project.name}</h1>}
         icon={<EntityIcon kind="project" />}
@@ -187,6 +189,12 @@ export default function ProjectWorkspace({
                 onChange={(id) => onSelectCheckout(id || undefined)}
               />
             )}
+            <OpenInEditorButton
+              absPath={path}
+              isDir
+              disabled={Boolean(selected?.missing_on_disk)}
+              disabledTitle={labels.editorUnavailable}
+            />
             <Button
               size="small"
               type="text"

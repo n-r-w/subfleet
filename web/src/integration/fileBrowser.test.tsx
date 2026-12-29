@@ -255,8 +255,8 @@ describe('Workbench Files', () => {
     }
   });
 
-  // Row menus are copy-only and omit relative path on the project root directory itself.
-  it('offers copy-only row menus and omits Copy relative path on the project root row', async () => {
+  // The root row supports opening the directory but has no relative reference to itself.
+  it('offers editor actions and omits Copy relative path on the project root row', async () => {
     // Arrange an editable chat and inspect both the project root row and a child folder row.
     const write = clipboard();
     openWorkbench({ writable: true });
@@ -265,8 +265,9 @@ describe('Workbench Files', () => {
     if (!rootHeader) throw new Error('Missing project root header');
     const rootMenu = within(rootHeader).getByRole('button', { name: 'File actions' });
 
-    // Act and assert: the project root exposes only Copy absolute path (no relative "." or Insert).
+    // Act and assert: the project root exposes the launcher and absolute path copy only.
     fireEvent.click(rootMenu);
+    expect(await screen.findByRole('menuitem', { name: 'Open in VS Code' })).toBeInTheDocument();
     const rootAbs = await screen.findByRole('menuitem', { name: 'Copy absolute path' });
     expect(screen.queryByRole('menuitem', { name: 'Copy relative path' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /Insert into chat/ })).toBeNull();
@@ -640,7 +641,15 @@ describe('Workbench Files', () => {
     fireEvent.click(await row('src'));
     await row('other.go');
     await switchMode('File system');
-    expect(await row('host.go')).toBeVisible();
+    const hostFile = await row('host.go');
+    expect(hostFile).toBeVisible();
+    // Act and assert: a File system row launches using the host path without opening a preview.
+    const launch = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    fireEvent.contextMenu(hostFile, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in VS Code' }));
+    expect(launch.mock.contexts.at(-1)).toHaveAttribute('href', `vscode://file${base}/host.go`);
+    expect(screen.queryByRole('region', { name: 'Inspection' })).toBeNull();
+    launch.mockRestore();
     expect(inspector().getByRole('button', { name: 'alpha-repo' })).toHaveAttribute(
       'aria-current',
       'location',
@@ -712,9 +721,9 @@ describe('Workbench Files', () => {
     expect(JSON.parse(localStorage.getItem(recentKey) ?? '[]')[0]).toBe(notes);
   });
 
-  // External and archived chats keep copy-only row menus and stage path copy buttons.
+  // External and archived chats can open or copy paths without changing the chat.
   it.each([{ writable: false }, { writable: true, archived: true }])(
-    'keeps copy-only path actions in a read-only chat (%o)',
+    'keeps file path actions available in a read-only chat (%o)',
     async (options) => {
       // Arrange a read-only chat and its file inspector.
       const write = clipboard();
@@ -726,6 +735,7 @@ describe('Workbench Files', () => {
       );
       const copy = await screen.findByRole('menuitem', { name: 'Copy absolute path' });
       await waitFor(() => expect(copy).toBeVisible());
+      expect(screen.getByRole('menuitem', { name: 'Open in VS Code' })).toBeVisible();
       expect(screen.queryByRole('menuitem', { name: /Insert into chat/ })).toBeNull();
       fireEvent.click(copy);
       await openFile('main.go');

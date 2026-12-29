@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"http://workbox.test:7777"}
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -14,7 +15,7 @@ it.each([
     const files = ['first.png', 'second.png'].map((path) => ({
       path,
       index: { status: '' },
-      worktree: { status: 'M' },
+      worktree: { status: path === 'first.png' ? 'M' : 'D' },
       preview: 'binary',
     }));
     window.history.replaceState(
@@ -26,7 +27,7 @@ it.each([
       const url = new URL(input, 'http://localhost');
       expect(url.searchParams.get(apiSelector)).toBe('linked');
       if (url.pathname.endsWith('/changes'))
-        return Response.json({ root: '/repo', branch: 'topic', files });
+        return Response.json({ root: '/repo', branch: 'topic', files, host_user: 'dev' });
       expect(url.pathname).toBe(`/api/v1/web/${owner}/one/diff`);
       expect(url.searchParams.get('root')).toBe('/repo');
       return Response.json(
@@ -45,6 +46,18 @@ it.each([
     expect(first).toHaveAttribute('aria-current', 'true');
     expect(changes.queryByRole('button', { name: /stage|discard|delete/i })).toBeNull();
     expect(screen.getByText('1/2')).toBeVisible();
+    // Act and assert: both the header and read-only tree reuse confirmed daemon metadata.
+    const launch = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Open in VS Code' }));
+    fireEvent.contextMenu(first, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in VS Code' }));
+    expect(
+      launch.mock.contexts.map((link) => (link as HTMLAnchorElement).getAttribute('href')),
+    ).toEqual([
+      'vscode://vscode-remote/ssh-remote+dev@workbox.test/repo/first.png',
+      'vscode://vscode-remote/ssh-remote+dev@workbox.test/repo/first.png',
+    ]);
+    launch.mockRestore();
     // Act through the standalone filter and the remaining row.
     fireEvent.change(changes.getByRole('textbox', { name: 'Filter paths' }), {
       target: { value: 'second' },
@@ -55,6 +68,12 @@ it.each([
     // Assert the new URL and filter-scoped position.
     expect(await screen.findByText('1/1')).toBeVisible();
     expect(new URLSearchParams(location.search).get('diff')).toBe('second.png');
+    // Assert a deleted local file is copyable but not editor-openable from either surface.
+    expect(screen.queryByRole('button', { name: 'Open in VS Code' })).toBeNull();
+    fireEvent.contextMenu(changes.getByRole('button', { name: /second\.png/ }), { button: 2 });
+    expect(await screen.findByRole('menuitem', { name: 'Copy absolute path' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Open in VS Code' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape', keyCode: 27 });
     fireEvent.click(screen.getByRole('button', { name: 'Hide Changes' }));
     expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull();
   },

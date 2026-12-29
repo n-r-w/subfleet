@@ -74,8 +74,11 @@
   }
 }
 
-/* Reclaim header space for the filename and mode toggle on narrow LAN viewports. */
+/* Reclaim header space without reducing the file tools' hit areas. */
 @container (max-width: 480px) {
+  .sf-viewer-header :is(.sf-view-header-row, .sf-view-header-group) {
+    column-gap: 4px;
+  }
   .sf-viewer-size {
     display: none;
   }

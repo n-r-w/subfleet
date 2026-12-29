@@ -29,6 +29,7 @@ import { memoryKey } from '../../state/memoryQueries';
 import { visibleTranscriptEntries } from '../../state/sessionCache';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
+import { ExternalEditorProvider } from '../../state/useExternalEditor';
 import { isWorkspaceFileQuery, useFileBrowser } from '../../state/useFileBrowser';
 import { useOutcomes } from '../../state/useOutcomes';
 import { usePanels } from '../../state/usePanels';
@@ -53,7 +54,6 @@ import { Launch } from '../chats/Launch';
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
 import { useChatList } from '../chats/useChatList';
 import { type SidebarView, useTaskLifecycle } from '../chats/useTaskLifecycle';
-import { FilesPane } from '../files/FilesPane';
 import { CenterInspectionStage, centerSurface } from '../fileviewer/CenterInspectionStage';
 import { type OpenProjectDialog, ProjectDialogs } from '../projects/ProjectDialogs';
 import { SessionHeader } from '../sessions/SessionHeader';
@@ -84,6 +84,12 @@ const BOARD_LOAD_ERROR = 'The workspace board could not be loaded.';
 const TerminalPane = lazy(() => import('../terminal/TerminalPane'));
 /** Inline recovery title when the terminal chunk fails to load. */
 const TERMINAL_LOAD_ERROR = 'The terminal could not be loaded.';
+/** Files downloads only when the Inspector needs it. */
+const FilesPane = lazy(() =>
+  import('../files/FilesPane').then(({ FilesPane }) => ({ default: FilesPane })),
+);
+/** Inline recovery title when the Files chunk fails. */
+const FILES_LOAD_ERROR = 'Files could not be loaded.';
 
 /** History search and find are only loaded when explicitly requested. */
 const GlobalSearchOverlay = lazy(() => import('../memory/GlobalSearchOverlay'));
@@ -1066,17 +1072,21 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               </ChunkErrorBoundary>
             )
           ) : (snapshot || project) && filesTarget && route.panel === 'files' ? (
-            <FilesPane
-              key={workspaceTargetKey(filesTarget)}
-              target={filesTarget}
-              registeredBase={registeredBase}
-              state={fileBrowser.state}
-              update={fileBrowser.update}
-              activePath={previewPath}
-              recent={fileBrowser.recent}
-              remember={fileBrowser.remember}
-              onOpen={openBrowserFile}
-            />
+            <ChunkErrorBoundary errorTitle={FILES_LOAD_ERROR}>
+              <Suspense fallback={<ChunkLoading />}>
+                <FilesPane
+                  key={workspaceTargetKey(filesTarget)}
+                  target={filesTarget}
+                  registeredBase={registeredBase}
+                  state={fileBrowser.state}
+                  update={fileBrowser.update}
+                  activePath={previewPath}
+                  recent={fileBrowser.recent}
+                  remember={fileBrowser.remember}
+                  onOpen={openBrowserFile}
+                />
+              </Suspense>
+            </ChunkErrorBoundary>
           ) : checkoutTarget && (snapshot || project) && route.panel === 'changes' ? (
             <ChunkErrorBoundary errorTitle="Changes could not be loaded.">
               <Suspense fallback={<ChunkLoading />}>
@@ -1179,5 +1189,13 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       </div>
     </div>
   );
-  return <FileGrantEpoch.Provider value={grantEpoch}>{shell}</FileGrantEpoch.Provider>;
+  return (
+    <FileGrantEpoch.Provider value={grantEpoch}>
+      <ExternalEditorProvider
+        hostUser={chatList.hostUser ?? sessionDetail?.host_user ?? checkout.data?.host_user}
+      >
+        {shell}
+      </ExternalEditorProvider>
+    </FileGrantEpoch.Provider>
+  );
 }

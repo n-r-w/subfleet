@@ -129,6 +129,9 @@ describe('Project Workspace in the Workbench', () => {
   it('opens a zero-chat Git project without toggling its disclosure', async () => {
     // Arrange a registered project and a closed Inspector.
     daemon();
+    const launchEditor = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
     localStorage.setItem('subfleet:activity', 'closed');
     const view = browse('/', { browser: true });
     const name = await screen.findByRole('button', { name: repo.name });
@@ -140,6 +143,11 @@ describe('Project Workspace in the Workbench', () => {
     // Assert the project route, independent disclosure, and Git Inspector tabs.
     expect(await center().findByRole('heading', { name: repo.name })).toBeVisible();
     expect(await center().findByRole('button', { name: /topic.*2 chats/ })).toBeVisible();
+    fireEvent.click(await center().findByRole('button', { name: 'Open in VS Code' }));
+    expect(launchEditor.mock.contexts.at(-1)).toHaveAttribute(
+      'href',
+      'vscode://file/work/repo/?windowId=_blank',
+    );
     expect(center().queryAllByText('0 chats')).toHaveLength(0);
     expect(location.pathname).toBe(route);
     expect(name).toHaveAttribute('aria-current', 'page');
@@ -163,12 +171,22 @@ describe('Project Workspace in the Workbench', () => {
       'aria-expanded',
       'false',
     );
+    // Act and assert: the same launcher follows the selected checkout after reload.
+    fireEvent.click(await center().findByRole('button', { name: 'Open in VS Code' }));
+    expect(launchEditor.mock.contexts.at(-1)).toHaveAttribute(
+      'href',
+      'vscode://file/work/topic/?windowId=_blank',
+    );
     // Act by choosing the missing checkout, which remains in the list.
     await connect();
     await waitFor(() => expect(center().getByRole('button', { name: 'New chat' })).toBeEnabled());
     fireEvent.click(await center().findByRole('button', { name: /missing.*External/i }));
-    // Assert no chat can be launched there.
+    // Assert neither a chat nor an editor can be launched there.
     expect(center().getByRole('button', { name: 'New chat' })).toBeDisabled();
+    expect(center().getByRole('button', { name: 'Open in VS Code' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   // A non-Git project exposes Files and Terminal, not Git or Activity.
@@ -305,20 +323,25 @@ describe('Project Workspace in the Workbench', () => {
     expect(location.search).toContain(`checkout=${linked.id}`);
     await inspector().findByTitle(linked.path);
     fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
+    await inspector().findByRole('button', { name: 'Project' });
     await inspector().findByRole('button', { name: 'guide.md' });
     fireEvent.click(inspector().getByRole('button', { name: 'Terminal' }));
     expect(await inspector().findByTitle(linked.path)).toBeVisible();
-    for (const endpoint of ['changes', 'files/tree', 'terminals']) {
-      expect(
-        requests.mock.calls.some(([input]) => {
-          const url = new URL(String(input), location.origin);
-          return (
-            url.pathname.endsWith(`/projects/${repo.key}/${endpoint}`) &&
-            url.searchParams.get('worktree_id') === linked.id
-          );
-        }),
-      ).toBe(true);
-    }
+    // The lazy Inspector panes may issue their first request after the header paints.
+    await waitFor(() => {
+      for (const endpoint of ['changes', 'files/tree', 'terminals']) {
+        expect(
+          requests.mock.calls.some(([input]) => {
+            const url = new URL(String(input), location.origin);
+            return (
+              url.pathname.endsWith(`/projects/${repo.key}/${endpoint}`) &&
+              url.searchParams.get('worktree_id') === linked.id
+            );
+          }),
+          endpoint,
+        ).toBe(true);
+      }
+    });
     // Act in Launch without changing the preset.
     fireEvent.click(center().getByRole('button', { name: 'New chat' }));
     const launch = within(await screen.findByRole('dialog'));

@@ -72,6 +72,8 @@ An Active sidebar group for a registered project with a directory has two button
 
 In the file viewer, right-click a highlighted source row or its line number for the same eligible line references as the toolbar and **Copy contents** for just the selected lines. Keep native Copy on selected text. The toolbar still copies the whole file.
 
+For checkout, file, and source-line rows with an openable path, **Open in <Editor>** launches the remembered editor from the row label. Its submenu arrow opens the editor presets; picking one launches it and remembers it as the default. Keep the File Viewer and Diff View header path menus copy-only.
+
 In a chat context menu, **Set stage** opens a nested picker beside the highlighted item. Keep the parent menu visible until assignment succeeds or the user dismisses it. Keep the button as the anchor for button-initiated assignment and for inline deletion confirmation. Hold sidebar order through the initiating press.
 
 ## 2. Top Bar Sidebar Layout Toggles
@@ -103,11 +105,15 @@ Every view header follows one consistent left-to-right structure across the enti
 4. **Loading and error fallback headers.**
    - Loading and error headers keep the same Back/Close actions and positions as the loaded view.
 
+### External editor controls
+
+Place **Open in <Editor>** in the header’s context tools as a `26px` quiet-chrome split control. The editor half launches immediately; the caret opens presets and an inline local/SSH connection override. Reserve a fixed label slot so changing presets or hovering never moves adjacent controls. Use compact icon-plus-caret controls in File Viewer and Diff View, and collapse chat and project header labels with a container query when the header is narrow. Retain accessible names when labels are hidden. Keep a focusable explanation when the checkout is known to be unavailable, and omit the control when there is no absolute host path.
+
 ### Center-stage inspection
 
 Open files, diffs, and Hosted Review inline in the center stage, not in an inspection drawer. Keep docked sidebars usable, and keep the underlying conversation, draft, or overview at its previous position. Switching Inspector tabs leaves the current inspection open. Selecting another item replaces it; reselecting the active item returns to its parent. Opening an inspection from a narrow floating Inspector dismisses that overlay.
 
-In Diff View, group `Split | Unified`, `Word wrap`, file steppers with a `<current>/<total>` counter, and refresh in the header. Favor Unified when the diff area is too narrow for split columns. `[` and `]` step between files while the diff is exposed. Show the branch in the metadata bar. `Open in new tab` opens a dedicated diff view with a collapsible, read-only Changes list. Use the shared path-copy menu (`PathCopyMenu`) beside the filename for available relative and absolute references; in File Viewer it offers line references when lines are selected.
+In Diff View, group `Split | Unified`, `Word wrap`, file steppers with a `<current>/<total>` counter, and refresh in the header. Favor Unified when the diff area is too narrow for split columns. `[` and `]` step between files while the diff is exposed. Show the branch in the metadata bar. At very narrow widths, move the trailing tools to a second header row rather than covering the filename or its copy control. `Open in new tab` opens a dedicated diff view with a collapsible, read-only Changes list. Use the shared path-copy menu (`PathCopyMenu`) beside the filename for available relative and absolute references; in File Viewer it offers line references when lines are selected.
 
 On desktop, place `Expand to full width` / `Restore width` in the Diff and File Viewer header tools and next to `+` in the Terminal. Omit the viewer toggle in standalone tabs and when neither sidebar is open, except while already expanded. Omit the Terminal toggle when no terminal session is open, except while already expanded. Full-width focus is temporary and does not change saved sidebar preferences. `Escape` dismisses a menu or dialog first, then the Board or floating sidebar, then center focus, then one inspection level. It does not navigate away from expanded Terminal, and keystrokes inside the terminal viewport remain with the shell.
 

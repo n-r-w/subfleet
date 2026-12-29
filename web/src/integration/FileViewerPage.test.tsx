@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"http://workbox.test:7777"}
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -52,6 +53,37 @@ describe('standalone viewer', () => {
     vi.restoreAllMocks();
     window.history.replaceState({}, '', '/');
   });
+  // A standalone locator opens at its verified line, and clearing removes the jump.
+  it('opens the standalone source file in the editor at the selected line', async () => {
+    // Arrange a verified two-line source response and intercept external dispatch.
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    open(Response.json({ ...file, host_user: 'dev' }), '#L2');
+    // Act.
+    const launch = await screen.findByRole('button', { name: 'Open in VS Code' });
+    fireEvent.click(launch);
+    // Assert a line jump, with no tab navigation.
+    expect(clicked.mock.contexts.at(-1)).toHaveAttribute(
+      'href',
+      'vscode://vscode-remote/ssh-remote+dev@workbox.test/tmp/test.md:2',
+    );
+    expect(location.pathname).toBe('/files/grant');
+    // Act and assert: the selected-line menu uses the same standalone host and line.
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Line 2' }), { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in VS Code' }));
+    expect(clicked).toHaveBeenCalledTimes(2);
+    expect(clicked.mock.contexts.at(-1)).toHaveAttribute(
+      'href',
+      'vscode://vscode-remote/ssh-remote+dev@workbox.test/tmp/test.md:2',
+    );
+    // Act and assert: clearing the selected line removes the suffix on the next launch.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear line selection' }));
+    fireEvent.click(launch);
+    expect(clicked.mock.contexts.at(-1)).toHaveAttribute(
+      'href',
+      'vscode://vscode-remote/ssh-remote+dev@workbox.test/tmp/test.md',
+    );
+  });
+
   it('renders safe Markdown by default and offers raw source, copy, and download', async () => {
     // Arrange a Markdown file response with active clipboard permissions.
     const writeText = vi.fn().mockResolvedValue(undefined);

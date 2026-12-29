@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { afterEach, expect, it, vi } from 'vitest';
+import { ExternalEditorProvider } from '../../state/useExternalEditor';
 import { FeedbackProvider } from '../ui/FeedbackProvider';
 import { PathCopyMenu } from './PathCopyMenu';
 
@@ -14,11 +15,13 @@ it('copies a relative reference and offers manual copy when the clipboard is den
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <FeedbackProvider>
-        <PathCopyMenu
-          baseDir={baseDir}
-          absPath={`${baseDir}/${relative.split('#')[0]}`}
-          lineRange={{ start: 18, end: 26 }}
-        />
+        <ExternalEditorProvider>
+          <PathCopyMenu
+            baseDir={baseDir}
+            absPath={`${baseDir}/${relative.split('#')[0]}`}
+            lineRange={{ start: 18, end: 26 }}
+          />
+        </ExternalEditorProvider>
       </FeedbackProvider>
     </ConfigProvider>,
   );
@@ -27,6 +30,7 @@ it('copies a relative reference and offers manual copy when the clipboard is den
   fireEvent.click(trigger);
   const item = await screen.findByRole('menuitem', { name: 'Copy relative line reference' });
   // Assert the preview retains the filename and range while copying the full value.
+  expect(screen.queryByRole('menuitem', { name: /^Open in / })).toBeNull();
   expect(item).toHaveTextContent('…');
   expect(item).toHaveTextContent('file.ts#L18-L26');
   fireEvent.click(item);

@@ -323,6 +323,7 @@ export function useChatList(selected?: string, routeTarget?: string) {
     archivedCount,
     activeFilterCount,
     homePath: first?.home_path,
+    hostUser: first?.host_user,
     openArchive,
     activeWorkspace,
     syncView,

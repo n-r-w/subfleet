@@ -24,6 +24,7 @@ import { type DiffHostNavigation, type DiffSelection, diffViewKey } from '../../
 import type { ThemeMode } from '../../state/theme';
 import { usePreference } from '../../state/usePreference';
 import { detachedCheckoutLabel } from '../../utils/format';
+import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
@@ -294,6 +295,12 @@ function SelectedDiff({
       ? checkoutReference(data.root, path, baseDir)
       : undefined;
   const branch = reference && data ? data.branch || detachedCheckoutLabel : undefined;
+  // The disk state comes from the current checkout, not the selected patch's historical status.
+  const localFile = data?.files.find((file) => file.path === path);
+  const deletedOnDisk =
+    localFile?.worktree.status === 'D' ||
+    (localFile?.index.status === 'D' && !localFile.worktree.status);
+  const editorPath = live && !contentStale && !deletedOnDisk ? reference?.absPath : undefined;
   const body = useRef<HTMLDivElement>(null);
   const focus = useRef<HTMLElement>(null);
   const [narrowPane, setNarrowPane] = useState(false);
@@ -407,6 +414,7 @@ function SelectedDiff({
         }
         tools={
           <>
+            <OpenInEditorButton absPath={editorPath} isDir={false} compact />
             {parts.length > 0 && !lost && (
               <>
                 {!narrowPane && (
