@@ -787,6 +787,7 @@ it('passes directory, task creation and changes checkout fields on the wire', as
         },
       },
       'create-1',
+      [],
     );
     await expect(
       workspace.fetchChanges({ kind: 'task', taskId: 'task' }, undefined, signal),
@@ -823,6 +824,7 @@ it('posts a compact request without its local draft marker', async () => {
         fromDraft: true,
       },
       'compact-1',
+      [],
     );
     // Assert the encoded route, method, and exact JSON body.
     const [url, init] = fetch.mock.calls[0] ?? [];

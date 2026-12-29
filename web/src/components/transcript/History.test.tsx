@@ -102,10 +102,8 @@ it('keeps call and output reference actions visible through settlement', async (
 // Managed allowlisted arguments open the exact task source independent of display sorting.
 it('opens a tool argument grant from the timeline instead of inferring tool output paths', async () => {
   // Arrange an allowed path argument and an ungranted textual result.
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => Response.json({ available: ['available'], expired: [] })),
-  );
+  const probe = vi.fn(async () => Response.json({ available: ['available'], expired: [] }));
+  vi.stubGlobal('fetch', probe);
   try {
     const view = history([
       {
@@ -124,8 +122,16 @@ it('opens a tool argument grant from the timeline instead of inferring tool outp
         },
       },
     ]);
+    // Assert the closed row has neither a payload nor a grant probe after the viewport commit.
+    const summary = await view.findByText('read', { selector: 'summary span' });
+    for (let frame = 0; frame < 2; frame++) {
+      await act(() => new Promise(requestAnimationFrame));
+    }
+    expect(summary.closest('details')?.querySelector('.sf-payload')).toBeNull();
+    expect(probe).not.toHaveBeenCalled();
+
     // Act by expanding the native tool and activating its granted file.
-    fireEvent.click(await view.findByText('read', { selector: 'summary span' }));
+    fireEvent.click(summary);
     fireEvent.click(await view.findByRole('link', { name: 'input.md' }));
     // Assert a stable source identifies the original row and argument.
     expect(view.onFile).toHaveBeenCalledWith(
@@ -139,6 +145,7 @@ it('opens a tool argument grant from the timeline instead of inferring tool outp
         },
       }),
     );
+    expect(probe).toHaveBeenCalledTimes(1);
     expect(view.queryByRole('link', { name: 'not-linked.md' })).toBeNull();
     expect(view.queryByText('Earlier activity')).toBeNull();
   } finally {
@@ -283,13 +290,12 @@ it('keeps peer activity columns and shows collapsible thoughts and useful tool c
     whiteSpace: 'nowrap',
     textOverflow: 'ellipsis',
   });
-  expect(rows[0]?.querySelector('pre')).toHaveTextContent('final phrase');
+  expect(container.querySelector('details:not([open]) :is(pre, .sf-payload)')).toBeNull();
   expect(rows[1]?.querySelector('summary')).toHaveTextContent('*First* `second`');
   expect(rows[1]?.querySelector('.sf-step-preview')).toHaveStyle({
     whiteSpace: 'nowrap',
     textOverflow: 'ellipsis',
   });
-  expect(rows[1]?.querySelector('pre')?.textContent).toBe('*First*\n`second`');
   expect(rows[2]?.querySelector('summary')).toHaveTextContent('read · line one line two');
   expect(rows[0]?.querySelector('summary')).not.toHaveTextContent('10s');
   expect(rows[2]?.querySelector('summary')).toHaveTextContent('10s');
@@ -300,15 +306,35 @@ it('keeps peer activity columns and shows collapsible thoughts and useful tool c
   expect(failedToolIcon).toHaveAttribute('data-call-state', 'failed');
   expect(failedToolIcon).toHaveAttribute('aria-label', 'Tool: failed');
   expect(failedToolIcon?.querySelector('.sf-ic-badge-err')).not.toBeNull();
-  expect(rows[2]?.querySelector('.sf-payload[data-error="true"] pre')).toHaveTextContent(
-    'operator cause',
-  );
   expect(rows[3]?.querySelector('summary')).toHaveTextContent(/run · .*code.*execute/);
   const succeededToolIcon = rows[3]?.querySelector('svg[data-entity="tool"]');
   expect(succeededToolIcon).toHaveAttribute('data-call-state', 'succeeded');
   expect(succeededToolIcon?.querySelector('.sf-ic-badge')).toBeNull();
-  expect(rows[3]?.querySelector('dl.sf-args-list dt')).toHaveTextContent('code');
+  // Act by opening all four rows after checking their collapsed summaries.
+  for (const row of rows) {
+    const summary = row.querySelector('summary');
+    if (!summary) throw new Error('Missing activity summary');
+    fireEvent.click(summary);
+  }
+  // Assert each body mounts with its original detail.
+  await waitFor(() => {
+    expect(rows[0]?.querySelector('pre')).toHaveTextContent('final phrase');
+    expect(rows[1]?.querySelector('pre')?.textContent).toBe('*First*\n`second`');
+    expect(rows[2]?.querySelector('.sf-payload[data-error="true"] pre')).toHaveTextContent(
+      'operator cause',
+    );
+    expect(rows[3]?.querySelector('dl.sf-args-list dt')).toHaveTextContent('code');
+  });
   expect(rows[3]?.querySelector('dl.sf-args-list dd')).toHaveTextContent(/^execute$/);
+
+  // Act by folding the group and recreating the thought rows.
+  fireEvent.click(group);
+  await waitFor(() => expect(rows[0]).not.toBeInTheDocument());
+  fireEvent.click(group);
+
+  // Assert the originally opened thought remounts expanded.
+  const thought = await findByTitle(/Short/);
+  expect(thought.closest('details')?.querySelector('pre')).toHaveTextContent('final phrase');
 });
 
 // Workflow reads and foreign calls keep their own presentation in the managed timeline.
@@ -365,10 +391,11 @@ it('shows compact managed workflow reads and ordinary foreign tools', async () =
   const summary = await findByText('coding · Inspected · replaced');
   const disclosure = summary.closest('details');
   expect(disclosure).not.toHaveAttribute('open');
+  expect(disclosure).not.toHaveTextContent('Apply the changes.');
   fireEvent.click(summary);
   // Assert opening the row reveals its details without exposing opaque fields.
   expect(disclosure).toHaveAttribute('open');
-  expect(disclosure).toHaveTextContent('Apply the changes.');
+  await waitFor(() => expect(disclosure).toHaveTextContent('Apply the changes.'));
   expect(container.querySelector('summary:has([aria-label="Tool: succeeded"])')).toHaveTextContent(
     'other/workflow_transition',
   );
@@ -514,7 +541,7 @@ it('resolves subagent roles only for direct children keyed by local ID', async (
   // Assert the grandchild's role does not appear in either the summary or expanded body.
   expect(summary.closest('summary')).not.toHaveTextContent('reviewer');
   expect(container).not.toHaveTextContent('reviewer');
-  expect(container).toHaveTextContent('session sf-2 not found');
+  await waitFor(() => expect(container).toHaveTextContent('session sf-2 not found'));
 });
 
 // Failed multi-target waits list requested targets and show the error inline.
@@ -564,8 +591,10 @@ it('renders requested targets and inline error text for failed multi-target wait
   expect(details).toHaveTextContent('coder');
   expect(details).toHaveTextContent('Subagent');
   expect(details).not.toHaveTextContent(/Operation|State/);
-  expect(details?.querySelector('.sf-payload[data-error="true"] pre')).toHaveTextContent(
-    'unknown session sf-99',
+  await waitFor(() =>
+    expect(details?.querySelector('.sf-payload[data-error="true"] pre')).toHaveTextContent(
+      'unknown session sf-99',
+    ),
   );
   expect(details?.querySelector('details')).toBeNull();
   expect(container).not.toHaveTextContent('Technical details');
@@ -640,7 +669,7 @@ it('shows a live step group through a successful settlement and breaks out a fai
 });
 
 // Background results update their original disclosure while neighboring foreground tools still fold.
-it('shows individually timed background commands through out-of-order completion', () => {
+it('shows individually timed background commands through out-of-order completion', async () => {
   // Arrange two background invocations followed by adjacent foreground results.
   vi.useFakeTimers();
   try {
@@ -718,6 +747,7 @@ it('shows individually timed background commands through out-of-order completion
     act(() => vi.advanceTimersByTime(5000));
     fireEvent.click(first);
     fireEvent.click(second);
+    await act(() => vi.advanceTimersByTimeAsync(1));
     // Assert the original positions and arguments survive, with their own frozen results.
     expect(within(first).getByRole('img', { name: 'Tool: succeeded' })).toBeVisible();
     expect(within(first).getByText('3s')).toBeVisible();
@@ -860,6 +890,54 @@ it('prioritizes workflow labels and plain context over free-text previews', asyn
     'web/src/components/History.tsx',
   );
   expect(container.querySelectorAll('article > .sf-step')).toHaveLength(4);
+});
+
+// Workflow detail and historical failure text have independently controlled disclosure bodies.
+it('mounts workflow and failure details independently', async () => {
+  // Arrange a workflow transition beside a failed historical prompt.
+  const created_at = new Date(2026, 11, 21, 18, 52, 10).toISOString();
+  const view = history([
+    {
+      cursor: 1,
+      created_at,
+      kind: 'workflow_transition',
+      workflow: {
+        kind: 'transition',
+        run_id: 'workflow-run',
+        workflow_id: 'coding',
+        revision: 2,
+        created_at,
+        from: { id: 'implement', summary: 'Implement changes' },
+        to: { id: 'verify', summary: 'Verify implementation' },
+      },
+    },
+    {
+      cursor: 2,
+      created_at,
+      kind: 'input_sent',
+      chat: { attempt_id: 1, item_id: 'prompt', text: 'Original prompt', error: 'Delivery failed' },
+    },
+  ]);
+  const workflow = await view.findByTitle('coding · implement → verify');
+  const failure = await view.findByText('Technical details');
+  expect(view.queryByText(/Verify implementation/)).not.toBeInTheDocument();
+  expect(view.queryByText('Delivery failed')).not.toBeInTheDocument();
+
+  // Act by opening just the workflow, then opening the failure and closing the workflow.
+  fireEvent.click(workflow);
+  await waitFor(() =>
+    expect(workflow.closest('details')).toHaveTextContent('Verify implementation'),
+  );
+  expect(view.queryByText('Delivery failed')).not.toBeInTheDocument();
+  fireEvent.click(failure);
+  expect((await view.findByText('Delivery failed')).closest('details')).toHaveAttribute('open');
+  fireEvent.click(workflow);
+
+  // Assert only the selected failure details remain mounted.
+  await waitFor(() =>
+    expect(workflow.closest('details')).not.toHaveTextContent('Verify implementation'),
+  );
+  expect(view.getByText('Delivery failed').closest('details')).toHaveAttribute('open');
 });
 
 // Expanded tool rows preserve raw inputs and sole output without repeating their previews.

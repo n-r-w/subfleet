@@ -90,6 +90,45 @@ function activityCallState(row: HistoryRow): CallIconState | undefined {
   );
 }
 
+// Remember native disclosure choices even when virtualization unmounts the row.
+function useActivityDisclosure(openItems: Set<string>, key: string, initiallyOpen = false) {
+  const [open, setOpen] = useState(() => openItems.has(key) || initiallyOpen);
+  return {
+    open,
+    onToggle: (event: React.ToggleEvent<HTMLDetailsElement>) => {
+      const open = event.currentTarget.open;
+      if (open) openItems.add(key);
+      else openItems.delete(key);
+      setOpen(open);
+    },
+  };
+}
+
+// Label for the optional historical delivery failure disclosure.
+const technicalDetailsLabel = 'Technical details';
+
+// The historical failure disclosure does not share state with the row's regular payload.
+function TechnicalDetails({
+  error,
+  item,
+  openItems,
+}: {
+  /** Original error text for the historical message. */
+  error: string;
+  /** Stable timeline item identity. */
+  item: string;
+  /** Disclosure choices shared across virtual remounts. */
+  openItems: Set<string>;
+}) {
+  const disclosure = useActivityDisclosure(openItems, `technical-details:${item}`);
+  return (
+    <details className="sf-failure" {...disclosure}>
+      <DisclosureSummary>{technicalDetailsLabel}</DisclosureSummary>
+      {disclosure.open && <pre className="sf-plain-text">{error}</pre>}
+    </details>
+  );
+}
+
 // ActivityItem renders one projected fact without interpreting native tool output.
 function ActivityItem({
   row,
@@ -117,17 +156,16 @@ function ActivityItem({
     'data-anchor': key,
     'data-timing-target': key,
   } as const;
-  const [expanded, setExpanded] = useState(() => openItems.has(key) || openOnLanding !== undefined);
-  const disclosure = {
-    open: expanded,
-    onToggle: (event: React.ToggleEvent<HTMLDetailsElement>) => {
-      const open = event.currentTarget.open;
-      if (open) openItems.add(key);
-      else openItems.delete(key);
-      setExpanded(open);
-    },
-  };
-  const available = useTaskFiles(snapshot.task.id, row);
+  const disclosure = useActivityDisclosure(
+    openItems,
+    key,
+    !row.workflow && openOnLanding !== undefined,
+  );
+  const expanded = disclosure.open;
+  const steer = kind === 'turn_steered';
+  const prompt = chat && (kind === 'input_sent' || kind === 'turn_accepted' || steer);
+  const answer = chat && (kind === 'text' || (kind === 'turn_finished' && chat.text));
+  const available = useTaskFiles(snapshot.task.id, row, expanded || !!prompt || !!answer);
   const links = useMemo(
     () => chat?.file_links?.filter((l) => available.has(l.token)),
     [available, chat?.file_links],
@@ -136,13 +174,14 @@ function ActivityItem({
   const source = useMemo(() => ({ kind: 'task' as const, cursor, item: key }), [cursor, key]);
   const open = onFile;
   const argLinks =
-    chat?.tool_arg_links &&
-    Object.fromEntries(
-      Object.entries(chat.tool_arg_links).map(([key, grants]) => [
-        key,
-        grants.filter((link) => available.has(link.token)),
-      ]),
-    );
+    expanded && chat?.tool_arg_links
+      ? Object.fromEntries(
+          Object.entries(chat.tool_arg_links).map(([key, grants]) => [
+            key,
+            grants.filter((link) => available.has(link.token)),
+          ]),
+        )
+      : undefined;
   if (row.child_settlement)
     return (
       <article {...timingAttrs}>
@@ -165,9 +204,6 @@ function ActivityItem({
         />
       </article>
     );
-  const steer = kind === 'turn_steered';
-  const prompt = chat && (kind === 'input_sent' || kind === 'turn_accepted' || steer);
-  const answer = chat && (kind === 'text' || (kind === 'turn_finished' && chat.text));
   const text = chat?.text;
   const toolState = toolCallState(row);
   const tool = toolState !== undefined;
@@ -193,9 +229,11 @@ function ActivityItem({
         {hasWorkflowCallBody(call) ? (
           <details className="sf-step" {...disclosure}>
             <DisclosureSummary className="sf-row sf-stream-summary">{heading}</DisclosureSummary>
-            <div>
-              <WorkflowCallBody call={call} />
-            </div>
+            {expanded && (
+              <div>
+                <WorkflowCallBody call={call} />
+              </div>
+            )}
           </details>
         ) : (
           <div className="sf-step sf-row">{heading}</div>
@@ -246,7 +284,8 @@ function ActivityItem({
         {wait || hasSubagentCallBody(call) ? (
           <details className={wait ? 'sf-step sf-wait-step' : 'sf-step'} {...disclosure}>
             <DisclosureSummary className="sf-row sf-stream-summary">{heading}</DisclosureSummary>
-            {waitSummary?.body ?? <SubagentCallBody call={call} subagentRoles={subagentRoles} />}
+            {expanded &&
+              (waitSummary?.body ?? <SubagentCallBody call={call} subagentRoles={subagentRoles} />)}
           </details>
         ) : (
           <div className="sf-step sf-row">{heading}</div>
@@ -257,12 +296,12 @@ function ActivityItem({
   if (row.workflow)
     return (
       <article {...timingAttrs}>
-        <details className="sf-step">
+        <details className="sf-step" {...disclosure}>
           <DisclosureSummary className="sf-row sf-stream-summary">
             <WorkflowEventHeading event={row.workflow} />
             {timestamp}
           </DisclosureSummary>
-          <WorkflowEventBody event={row.workflow} />
+          {expanded && <WorkflowEventBody event={row.workflow} />}
         </details>
       </article>
     );
@@ -301,26 +340,29 @@ function ActivityItem({
             {qualifier && <span className="sf-tool-qualifier">{qualifier}</span>}
             {tool && kind !== 'thinking' && (!qualifier || pending) ? callTiming : timestamp}
           </DisclosureSummary>
-          {tool ? (
-            <ToolPayload
-              subject={chat?.tool_subject}
-              args={chat?.tool_args}
-              links={argLinks}
-              source={source}
-              onOpenFile={open}
-              result={text}
-              error={chat?.error}
-              failed={chat?.tool_failed}
-              showEmptyResult={isSuccessfulBackgroundTool(background, toolState)}
-            />
-          ) : (
-            text && (
-              <pre className="sf-plain-text">
-                {renderTextWithFileLinks(text, links, source, open)}
-              </pre>
-            )
+          {expanded &&
+            (tool ? (
+              <ToolPayload
+                subject={chat?.tool_subject}
+                args={chat?.tool_args}
+                links={argLinks}
+                source={source}
+                onOpenFile={open}
+                result={text}
+                error={chat?.error}
+                failed={chat?.tool_failed}
+                showEmptyResult={isSuccessfulBackgroundTool(background, toolState)}
+              />
+            ) : (
+              text && (
+                <pre className="sf-plain-text">
+                  {renderTextWithFileLinks(text, links, source, open)}
+                </pre>
+              )
+            ))}
+          {expanded && !tool && chat?.error && (
+            <BoundedPayloadBlock label="Error" text={chat.error} error />
           )}
-          {!tool && chat?.error && <BoundedPayloadBlock label="Error" text={chat.error} error />}
         </details>
       </article>
     );
@@ -364,10 +406,7 @@ function ActivityItem({
           {chat?.error &&
             (chat.error !== snapshot.chat?.error ||
               chat.attempt_id !== snapshot.chat?.attempt_id) && (
-              <details className="sf-failure">
-                <DisclosureSummary>Technical details</DisclosureSummary>
-                <pre className="sf-plain-text">{chat.error}</pre>
-              </details>
+              <TechnicalDetails error={chat.error} item={key} openItems={openItems} />
             )}
         </div>
       </article>
@@ -395,10 +434,7 @@ function ActivityItem({
           {chat?.error &&
             (chat.error !== snapshot.chat?.error ||
               chat.attempt_id !== snapshot.chat?.attempt_id) && (
-              <details className="sf-failure">
-                <DisclosureSummary>Technical details</DisclosureSummary>
-                <pre className="sf-plain-text">{chat.error}</pre>
-              </details>
+              <TechnicalDetails error={chat.error} item={key} openItems={openItems} />
             )}
         </div>
       </article>

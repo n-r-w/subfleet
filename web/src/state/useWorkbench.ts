@@ -1,27 +1,23 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { get, set } from 'idb-keyval';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, submit } from '../api/client';
-import type { Intent, Receipt } from '../api/types';
+import { type Intent, isMessageIntent, type Receipt } from '../api/types';
+import { uploads } from '../components/composer/Attachments';
 import type { TaskState } from './taskHistory';
 import { usePreference } from './usePreference';
 import { useReceiptPolling } from './useReceiptPolling';
 import {
   blocking,
   blocksOpen,
-  type Draft,
-  type Edit,
   failures,
   keyOf,
-  type Local,
   matchesTaskKey,
   type Operation,
   operationOwner,
-  orphanedJournal,
   queueEdit,
-  type Typing,
-  withoutTasks,
+  randomId,
 } from './workbenchJournal';
+import { useWorkbenchCold, WorkbenchJournalStore } from './workbenchJournalStore';
 
 export {
   type Attachment,
@@ -29,6 +25,7 @@ export {
   type Edit,
   type Operation,
   queueEdit,
+  randomId,
   stopKey,
 } from './workbenchJournal';
 
@@ -42,181 +39,36 @@ export interface LaunchPreset {
   mode?: 'main' | 'new_worktree' | 'existing';
   /** Registered checkout to reuse. */
   worktreeId?: string;
-  /** Initial qualified ref or local branch name. */
   /** Fully qualified Git base ref from the originating checkout, when known. */
   baseRef?: string;
   /** Prefer checking out that branch without creating another branch. */
   checkoutDirectly?: boolean;
 }
 
-/** Creates an identifier for a client-owned operation. */
-export function randomId() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-    b.toString(16).padStart(2, '0'),
-  ).join('');
-}
-
-const tabKey = 'subfleet:tab';
-const liveKey = 'subfleet:live-tab';
-
 // Tab-local recovery state and managed mutations used by Workbench views.
 export type Workbench = ReturnType<typeof useWorkbench>;
 
-// Owns the editable workbench state and its tab-local recovery journal.
+// Owns the tab journal and subscribes the shell only to cold changes.
 export function useWorkbench(
   live: boolean,
   snapshot: TaskState | undefined,
   onDeleted: (ids: string[]) => void,
 ) {
   const client = useQueryClient();
-  const [storageError, setStorageError] = useState<string>();
-  const [ready, setReady] = useState(false);
+  const [store] = useState(() => new WorkbenchJournalStore());
+  const { local, ready, storageError } = useWorkbenchCold(store);
   const [errors, setErrors] = useState<Record<string, Error | undefined>>({});
   const [launchPreset, setLaunchPreset] = useState<LaunchPreset>();
   const sendingMode = usePreference('subfleet:sending', 'queue', 'steer');
-  const [local, setLocal] = useState<Local>({ drafts: {}, edits: {}, pending: {} });
-  const current = useRef(local);
-  const key = useRef('');
-  const sending = useRef(new Set<string>());
-  const typing = useRef<Typing | undefined>(undefined);
-  // Deletion can arrive before the asynchronous journal handoff has completed.
-  const restoringDeletes = useRef<Set<string> | null>(new Set());
+  const sending = useRef(new Set<Operation>());
+  const save = store.save;
 
-  const unavailable = useCallback((error: unknown) => {
-    setStorageError(
-      `Local recovery is unavailable. Enable browser storage before submitting. ${String(error)}`,
-    );
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    let release: (() => void) | undefined;
-    let handoff: (() => void) | undefined;
-    async function restore() {
-      let tab = sessionStorage.getItem(tabKey) ?? randomId();
-      // Duplicating a tab also copies sessionStorage. A live owner keeps
-      // its journal; the duplicate starts a new one instead of sharing it.
-      while (navigator.locks) {
-        const held = await new Promise<boolean>((resolve, reject) => {
-          void navigator.locks
-            .request(`subfleet:${tab}`, { ifAvailable: true }, (lock) => {
-              resolve(!!lock);
-              if (lock && active)
-                return new Promise<void>((done) => {
-                  release = done;
-                });
-            })
-            .catch(reject);
-        });
-        if (!active) return;
-        if (held) break;
-        tab = randomId();
-      }
-      key.current = `workbench:${tab}`;
-      if (navigator.locks) sessionStorage.setItem(tabKey, tab);
-      else {
-        // Plain HTTP: only reuse a key explicitly handed off by a departing document.
-        const previous = sessionStorage.getItem(liveKey);
-        if (previous) {
-          const snapshot = await orphanedJournal(previous);
-          if (!active) return;
-          if (snapshot) await set(key.current, snapshot);
-          if (!active) return;
-        }
-        const channel = new BroadcastChannel(key.current);
-        channel.onmessage = ({ data }) => {
-          if (data === 'probe') channel.postMessage('owned');
-        };
-        sessionStorage.removeItem(tabKey);
-        sessionStorage.setItem(liveKey, tab);
-        handoff = () => {
-          channel.close();
-          sessionStorage.removeItem(liveKey);
-          sessionStorage.setItem(tabKey, tab);
-        };
-      }
-      const saved = (await get<Local>(key.current)) ?? current.current;
-      if (!active) return;
-      const tail = sessionStorage.getItem(key.current);
-      if (tail) {
-        const { id, text, command, parts, item, revision }: Typing = JSON.parse(tail);
-        const previous = item === undefined ? saved.drafts[id] : saved.edits[id];
-        const images = previous?.images ?? [];
-        // Picking a command can change its binding without editing the text.
-        const selectionChanged =
-          item === undefined &&
-          (command?.kind !== previous?.command?.kind ||
-            command?.command !== previous?.command?.command ||
-            command?.epoch !== previous?.command?.epoch ||
-            command?.capability_revision !== previous?.command?.capability_revision);
-        // Never reconstruct text without its exact set of attachments.
-        if (
-          parts.length === images.length &&
-          parts.every((part, i) => part === images[i]?.id) &&
-          (text !== previous?.text || selectionChanged)
-        ) {
-          if (item === undefined) saved.drafts[id] = { text, command, images };
-          else if (saved.edits[id]?.item === item && saved.edits[id]?.revision === revision)
-            saved.edits[id] = { ...saved.edits[id], text, command };
-          await set(key.current, saved);
-        }
-        sessionStorage.removeItem(key.current);
-      }
-      if (!active) return;
-      const deleted = restoringDeletes.current;
-      restoringDeletes.current = null;
-      const recovered = deleted?.size ? withoutTasks(saved, deleted) : saved;
-      current.current = recovered;
-      setLocal(recovered);
-      if (recovered !== saved) await set(key.current, recovered);
-      if (!active) return;
-      setReady(true);
-    }
-    // Reload can abort IndexedDB writes queued behind large image blobs.
-    // Hand off only the uncommitted keystrokes, never a request or a file.
-    function pageHide(event: PageTransitionEvent) {
-      if (event.persisted) return;
-      handoff?.();
-      if (typing.current) sessionStorage.setItem(key.current, JSON.stringify(typing.current));
-    }
-    window.addEventListener('pagehide', pageHide);
-    void restore().catch((error) => {
-      if (active) {
-        unavailable(error);
-        setReady(true);
-      }
-    });
-    return () => {
-      active = false;
-      window.removeEventListener('pagehide', pageHide);
-      release?.();
-      handoff?.();
-    };
-  }, [unavailable]);
-
-  // Update the in-memory view synchronously, including any edits made while a
-  // previous write or request was outstanding. IndexedDB serializes the writes.
-  const save = useCallback(
-    async (next: Local, change?: Typing) => {
-      if (change) typing.current = change;
-      current.current = next;
-      setLocal(next);
-      try {
-        await set(key.current, next);
-        if (typing.current === change) typing.current = undefined;
-        return true;
-      } catch (error) {
-        unavailable(error);
-        return false;
-      }
-    },
-    [unavailable],
-  );
+  useEffect(() => store.open(), [store]);
 
   // Detect recovery state even when its task is not in the current inventory.
   function tracksTask(id: string) {
-    const { created, drafts, edits, failed, pending, stops } = current.current;
-    if (created === id || typing.current?.id === id || drafts[id] || edits[id]) return true;
+    const { created, drafts, edits, failed, pending, stops } = store.getLocal();
+    if (created === id || store.tracksTyping(id) || drafts[id] || edits[id]) return true;
     const ids = new Set([id]);
     return (
       Object.values(pending).some((op) => operationOwner(op) === id) ||
@@ -229,48 +81,13 @@ export function useWorkbench(
   // Clear a confirmed deletion synchronously so late receipts cannot settle it.
   function purgeTasks(taskIds: string[]) {
     const ids = new Set(taskIds);
-    if (typing.current && ids.has(typing.current.id)) typing.current = undefined;
-    if (restoringDeletes.current) {
-      for (const id of ids) restoringDeletes.current.add(id);
-      return;
-    }
-    const state = current.current;
-    for (const [key, stop] of Object.entries(state.stops ?? {})) {
+    for (const [key, stop] of Object.entries(store.getLocal().stops ?? {})) {
       if (matchesTaskKey(key, ids)) client.removeQueries({ queryKey: ['stopReceipt', stop.id] });
     }
     setErrors((previous) =>
       Object.fromEntries(Object.entries(previous).filter(([key]) => !matchesTaskKey(key, ids))),
     );
-    void save(withoutTasks(state, ids));
-  }
-
-  const draft = useCallback(
-    (id: string, value: Draft) => {
-      const state = current.current;
-      const drafts = { ...state.drafts };
-      if (value.text || value.images.length) drafts[id] = value;
-      else delete drafts[id];
-      void save(
-        { ...state, drafts },
-        { id, text: value.text, command: value.command, parts: value.images.map((img) => img.id) },
-      );
-    },
-    [save],
-  );
-
-  function edit(id: string, value: Edit) {
-    const state = current.current;
-    void save(
-      { ...state, edits: { ...state.edits, [id]: value } },
-      {
-        id,
-        text: value.text,
-        item: value.item,
-        command: value.command,
-        revision: value.revision,
-        parts: value.images.map((img) => img.id),
-      },
-    );
+    store.purge(ids);
   }
 
   const report = useCallback((key: string, error?: Error) => {
@@ -281,7 +98,7 @@ export function useWorkbench(
     (op: Operation, receipt: Receipt) => {
       const { intent } = op;
       const key = keyOf(intent);
-      const state = current.current;
+      const state = store.getLocal();
       if (state.pending[op.id] !== op) return;
       if (intent.kind === 'stop') {
         const pending = { ...state.pending };
@@ -329,20 +146,23 @@ export function useWorkbench(
         else if (op.source && drafts[key] === op.source) delete drafts[key];
       }
       report(key);
-      void save({
-        ...state,
-        pending,
-        drafts,
-        edits,
-        failed,
-        created: intent.kind === 'create' ? receipt.task_id : state.created,
-      });
+      save(
+        {
+          ...state,
+          pending,
+          drafts,
+          edits,
+          failed,
+          created: intent.kind === 'create' ? receipt.task_id : state.created,
+        },
+        true,
+      );
       if (!op.receipt || !waiting) {
         void client.invalidateQueries({ queryKey: ['task', receipt.task_id] });
         void client.invalidateQueries({ queryKey: ['tasks'] });
       }
     },
-    [client, save, report],
+    [client, save, report, store],
   );
 
   // A committed instruction can precede the terminal receipt by minutes.
@@ -365,51 +185,49 @@ export function useWorkbench(
     pending: local.pending,
     task: snapshot?.task.id,
     attemptSnapshot: snapshot?.chat,
-    current,
+    store,
     sending,
     reconcile,
     report,
-    save,
     onDeleted,
   });
 
   const enabled = ready && live && !storageError;
   async function run(intent: Intent, retry?: Operation) {
     const key = keyOf(intent);
-    const existing = blocking(current.current, key);
+    const state = store.getLocal();
+    const existing = blocking(state, key);
     const reopening = intent.kind === 'open' && !retry && !blocksOpen(existing);
-    if (!enabled || (!reopening && existing !== retry) || (retry && sending.current.has(retry.id)))
+    if (
+      !live ||
+      !store.getCold().ready ||
+      store.getCold().storageError ||
+      (!reopening && existing !== retry) ||
+      (retry && (sending.current.has(retry) || store.dispatchGate(retry)))
+    )
       return;
     const source = retry
       ? retry.source
       : intent.kind === 'edit' || intent.kind === 'cancel_edit'
-        ? current.current.edits[key]
-        : 'images' in intent || (intent.kind === 'compact' && intent.fromDraft === true)
-          ? current.current.drafts[key]
+        ? state.edits[key]
+        : isMessageIntent(intent) || (intent.kind === 'compact' && intent.fromDraft === true)
+          ? state.drafts[key]
           : undefined;
     const op: Operation = { id: retry?.id ?? randomId(), intent, source };
-    sending.current.add(op.id);
     report(key);
     try {
-      const state = current.current;
-      if (!(await save({ ...state, pending: { ...state.pending, [op.id]: op } }))) {
-        // This request never left the browser. Preserve newer edits and, for
-        // an explicit retry, the original unresolved operation.
-        if (current.current.pending[op.id] !== op) return;
-        const pending = { ...current.current.pending };
-        if (retry) pending[op.id] = retry;
-        else delete pending[op.id];
-        current.current = { ...current.current, pending };
-        setLocal(current.current);
-        return;
-      }
-      if (current.current.pending[op.id] !== op) return;
-      const receipt = await submit(intent, op.id);
-      if (current.current.pending[op.id] !== op) return;
+      if (!(await store.reserve(op, retry)) || store.getLocal().pending[op.id] !== op) return;
+      // The persisted operation owns the upload order even if the editor changed while waiting.
+      const files = uploads(op.source?.images ?? []);
+      sending.current.add(op);
+      const dispatched = submit(intent, op.id, files);
+      store.finishReservation(op);
+      const receipt = await dispatched;
+      if (store.getLocal().pending[op.id] !== op) return;
       reconcile(op, receipt);
       return receipt;
     } catch (error) {
-      const state = current.current;
+      const state = store.getLocal();
       if (state.pending[op.id] !== op) return;
       const pending = { ...state.pending };
       let edits = state.edits;
@@ -442,14 +260,15 @@ export function useWorkbench(
           queryKey: ['task', intent.kind === 'stop' ? intent.task : key],
         });
       } else pending[op.id] = { ...op, error: String(error) };
-      void save({ ...state, edits, pending, failed });
+      save({ ...state, edits, pending, failed }, pending[op.id] === undefined);
     } finally {
-      sending.current.delete(op.id);
+      store.finishReservation(op);
+      sending.current.delete(op);
     }
   }
 
   function consume(id: string, op: Operation, restore: boolean) {
-    const state = current.current;
+    const state = store.getLocal();
     const remaining = state.failed?.[id]?.filter((item) => item.id !== op.id) ?? [];
     let drafts = state.drafts;
     if (restore && op.source && !drafts[id]) {
@@ -460,14 +279,15 @@ export function useWorkbench(
           : source;
       drafts = { ...drafts, [id]: restored };
     }
-    void save({ ...state, drafts, failed: { ...state.failed, [id]: remaining } });
+    save({ ...state, drafts, failed: { ...state.failed, [id]: remaining } }, true);
   }
 
   function acknowledgeCreation() {
-    void save({ ...current.current, created: undefined });
+    save({ ...store.getLocal(), created: undefined });
   }
 
   return {
+    store,
     local,
     pending: (id: string) => blocking(local, id),
     blocksOpen: (id: string) => blocksOpen(blocking(local, id)),
@@ -477,8 +297,8 @@ export function useWorkbench(
     live,
     storageError,
     errors,
-    draft,
-    edit,
+    draft: store.draft,
+    edit: store.edit,
     launchPreset,
     setLaunchPreset,
     sending: sendingMode,

@@ -1,6 +1,8 @@
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import * as idb from 'idb-keyval';
 import { describe, expect, it, vi } from 'vitest';
+import type { StoredLocal } from '../state/workbenchJournal';
 import {
   changed,
   chooseMode,
@@ -12,7 +14,63 @@ import {
 import { browse, PRIOR_DAY_ISO, StubEventSource, task } from '../test/shell';
 import { connect, managed, managedTask, peer, ready, typeText } from '../test/workbench';
 
+vi.mock('idb-keyval', { spy: true });
+
 describe('Managed composer', () => {
+  // CodeMirror Enter must reach the synchronous reservation even before the UI can disable Send.
+  it('sends one durable submission for two immediate Enter presses', async () => {
+    // Arrange a ready editor and a peer that checks durability at the POST boundary.
+    const posts: string[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') return Response.json(managed);
+      if (!path.endsWith('/messages')) return undefined;
+      const id = body.operation_id ?? '';
+      return idb.get<StoredLocal>(key).then((record) => {
+        expect(record?.pending[id]?.source?.text).toBe('immediate');
+        posts.push(id);
+        return Response.json({ task_id: task.id, operation_id: id, disposition: 'completed' });
+      });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    await waitFor(() => expect(field).toHaveAttribute('contenteditable', 'true'));
+    typeText(field, 'immediate');
+    await waitFor(() => expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled());
+    const tab =
+      sessionStorage.getItem('subfleet:tab') ?? sessionStorage.getItem('subfleet:live-tab');
+    const key = `workbench:${tab}`;
+    await waitFor(async () =>
+      expect((await idb.get<StoredLocal>(key))?.drafts[task.id]?.text).toBe('immediate'),
+    );
+    const real = await vi.importActual<typeof idb>('idb-keyval');
+    let commit!: () => void;
+    const beforeCommit = new Promise<void>((resolve) => {
+      commit = resolve;
+    });
+    vi.mocked(idb.set).mockImplementationOnce(async (name, value, store) => {
+      await beforeCommit;
+      await real.set(name, value, store);
+    });
+
+    // Act by pressing Enter twice in the same editor turn while storage is waiting.
+    act(() => {
+      fireEvent.keyDown(field, { key: 'Enter' });
+      fireEvent.keyDown(field, { key: 'Enter' });
+    });
+
+    // Assert neither Enter dispatched before the journal write.
+    expect(posts).toEqual([]);
+    expect((await idb.get<StoredLocal>(key))?.pending).toEqual({});
+
+    // Act by allowing the reservation to commit.
+    await act(async () => commit());
+
+    // Assert the original instruction was delivered once and the editor was cleared.
+    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
+    expect(posts).toHaveLength(1);
+  });
+
   // An explicit restore selects the same skill once, even if discovery finishes later.
   it.each(['ready', 'missing', 'standalone'])(
     'recovers a refused skill with a %s catalog entry after reconnect',

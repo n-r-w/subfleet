@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { AVAILABILITY_TTL_MS } from '../state/fileAvailabilityStore';
 import {
   advanceSession,
   availableResponse,
@@ -91,8 +92,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     return { pending, resolveRefresh };
   }
 
-  it('renews an expired link on cached session re-entry with a targeted page', async () => {
+  // Re-entering a cached session after the freshness window can discover grant expiry.
+  it('renews an expired link on stale cached session re-entry with a targeted page', async () => {
     // Arrange two sessions; only the first has a link.
+    const realNow = Date.now;
+    let offset = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
     let requests = 0;
     let expired = false;
     const { pending, resolveRefresh } = pendingRefresh();
@@ -123,6 +128,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Act by switching away and back with a pending grant refresh.
     fireEvent.click(screen.getByText('switch session'));
     await screen.findByText('Alternate session');
+    offset = AVAILABILITY_TTL_MS;
     expired = true;
     fireEvent.click(screen.getByText('return to session'));
     await waitFor(() =>

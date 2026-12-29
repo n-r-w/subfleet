@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { singleLine } from '../../utils/format';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
 import { DisclosureSummary } from '../ui/Disclosure';
@@ -18,6 +19,7 @@ export function DiagnosticRow({
   timestamp?: string;
   failed?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const summary = singleLine(text || error || fallback);
   const heading = (
     <>
@@ -34,10 +36,18 @@ export function DiagnosticRow({
   );
   if (!error && !text) return <div className="sf-step sf-row sf-diagnostic">{heading}</div>;
   return (
-    <details className="sf-step sf-diagnostic">
+    <details
+      className="sf-step sf-diagnostic"
+      open={expanded}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
       <DisclosureSummary className="sf-row sf-stream-summary">{heading}</DisclosureSummary>
-      {text && <BoundedPayloadBlock label="Details" text={text} error={failed && !error} />}
-      {error && error !== text && <BoundedPayloadBlock label="Error" text={error} error />}
+      {expanded && text && (
+        <BoundedPayloadBlock label="Details" text={text} error={failed && !error} />
+      )}
+      {expanded && error && error !== text && (
+        <BoundedPayloadBlock label="Error" text={error} error />
+      )}
     </details>
   );
 }

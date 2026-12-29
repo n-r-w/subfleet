@@ -131,6 +131,7 @@ const callStateBadges: Partial<Record<CallIconState, ReactNode>> = {
       d="M15.8 15.8 21.2 21.2M21.2 15.8 15.8 21.2"
     />
   ),
+  // Keep the badge geometry fixed; motion is an opacity treatment only.
   pending: (
     <>
       <circle className="sf-ic-pulse-halo" cx="18.5" cy="18.5" r="5.1" />

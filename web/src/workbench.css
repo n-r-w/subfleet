@@ -224,7 +224,6 @@
   stroke: var(--sf-hl-value);
   stroke-width: 2.2;
   opacity: 0.28;
-  transform-origin: 18.5px 18.5px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .sf-ic-pulse-dot {
@@ -241,7 +240,6 @@
 }
 @keyframes sf-ic-pulse-halo {
   to {
-    transform: scale(1.38);
     opacity: 0;
   }
 }

@@ -11,9 +11,10 @@ import { Dropdown } from 'antd';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Chat, Controls } from '../../api/types';
 import { type Edit, queueEdit, type Workbench } from '../../state/useWorkbench';
+import { useQueueEdit } from '../../state/workbenchJournalStore';
 import { IntentButton } from '../ui/IntentButton';
 import { IconButton } from '../ui/ViewHeader';
-import { uploads, useImages } from './Attachments';
+import { useImages } from './Attachments';
 import { commandIntent, hasCompactPrefix, promptBinding, skillIssue } from './commands';
 import { DraftEditor, insertTrigger } from './DraftEditor';
 
@@ -53,7 +54,7 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
     () => controls.commands.filter((c) => c.kind === 'prompt_bound'),
     [controls.commands],
   );
-  const edit = work.local.edits[id];
+  const edit = useQueueEdit(id, work.store);
   const picker = useRef<HTMLInputElement>(null);
   const editor = useRef<EditorView>(null);
   const listId = useId();
@@ -71,7 +72,7 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
     if (edit && !finishing) work.edit(id, { ...edit, ...value });
   };
   const images = useImages(id, edit?.images ?? [], (next) => change({ images: next }));
-  const files = uploads(edit?.images ?? []);
+  const hasUploads = edit?.images.some((part) => 'file' in part);
   // A pause receipt can reach us before the refreshed controls. Only newer snapshots can revoke it.
   const revoked = edit && controls.editing === false && queue_revision > edit.beforePause;
   const issue = !edit
@@ -85,7 +86,7 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
           : hasCompactPrefix(edit.text)
             ? compactInQueue
             : (skillIssue(edit, chat) ??
-              (files.length ? images.problem(controls.images) : undefined));
+              (hasUploads ? images.problem(controls.images) : undefined));
   const attachments = edit?.images;
   const inRecovery = !target;
   useLayoutEffect(() => {
@@ -106,7 +107,6 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
       kind: 'edit',
       task: id,
       item: edit.item,
-      images: files,
       body: {
         edit_owner: edit.owner,
         revision: edit.revision,

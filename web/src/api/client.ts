@@ -59,6 +59,7 @@ import type {
   WorkStagesResponse,
   WorkspaceTarget,
 } from './types';
+import { isMessageIntent } from './types';
 import { workspaceCheckoutParams, workspaceConflict, workspaceUrl } from './workspace';
 
 export { ApiError } from './transport';
@@ -448,7 +449,7 @@ export function pauseQueue(taskId: string, body: PauseQueueBody) {
 }
 
 // Dispatch a journaled request without changing its idempotency key.
-export function submit(intent: Intent, operation_id: string) {
+export function submit(intent: Intent, operation_id: string, files: readonly File[]) {
   if (intent.kind === 'pause')
     return pauseQueue(intent.task, {
       edit_owner: operation_id,
@@ -459,7 +460,7 @@ export function submit(intent: Intent, operation_id: string) {
   const task = intent.kind === 'create' ? '' : `/${encodeURIComponent(intent.task)}`;
   const url = tasksUrl + task;
   const metadata = { ...intent.body, operation_id };
-  if ('images' in intent) {
+  if (isMessageIntent(intent)) {
     const action =
       intent.kind === 'edit'
         ? `/queue/${intent.item}`
@@ -468,7 +469,7 @@ export function submit(intent: Intent, operation_id: string) {
           : '/messages';
     return requestJson<Receipt>(url + action, {
       method: intent.kind === 'edit' ? 'PATCH' : 'POST',
-      body: messageBody(metadata, intent.images),
+      body: messageBody(metadata, files),
       signal: AbortSignal.timeout(65000),
     });
   }

@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { AVAILABILITY_TTL_MS } from '../state/fileAvailabilityStore';
 import { browse, page, StubEventSource, task, wheelEarlier } from '../test/shell';
 import { activity, connect, managed, peer } from '../test/workbench';
 
@@ -140,7 +141,7 @@ describe('Managed workbench', () => {
     expect(batches).toEqual([]);
     expect(renewals).toBe(0);
 
-    // Act and assert: one pass per mounted row accounts for both links on reveal.
+    // Act and assert: the visible workspace accounts for both grants on reveal.
     visibility.mockReturnValue('visible');
     await act(async () => document.dispatchEvent(new Event('visibilitychange')));
     expect(await screen.findByRole('link', { name: 'arrived' })).toBeVisible();
@@ -186,7 +187,7 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     await waitFor(() => expect(checks).toBe(1));
 
-    // Act and assert: a missing probe completed while hidden cannot renew its source.
+    // Act and assert: an expired grant reported while hidden cannot renew its source.
     visibility.mockReturnValue('hidden');
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -203,7 +204,8 @@ describe('Managed workbench', () => {
       '/files/fresh',
     );
     expect(renewals).toBe(1);
-    expect(checks).toBe(3);
+    // The completed probe is still fresh on reveal; only the replacement needs a new check.
+    expect(checks).toBe(2);
     visibility.mockRestore();
   });
 
@@ -358,8 +360,15 @@ describe('Managed workbench', () => {
     expect(screen.getByText('remove')).not.toHaveAttribute('href');
   });
 
-  it('renews expired links on virtual remount without retrying removed paths', async () => {
+  // A stale virtual revisit rechecks the retained row without renewing valid missing grants.
+  it('renews expired links on a stale virtual remount without retrying removed paths', async ({
+    onTestFinished,
+  }) => {
     // Arrange a retained page outside the latest snapshot and enough rows to scroll it away.
+    const realNow = Date.now;
+    let offset = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
+    onTestFinished(() => clock.mockRestore());
     let expired = false;
     const reads: string[] = [];
     const checks: string[] = [];
@@ -416,6 +425,7 @@ describe('Managed workbench', () => {
     expect(await screen.findByText('Recent 19')).toBeVisible();
     await waitFor(() => expect(screen.queryByLabelText('Jump to latest')).toBeNull());
     await waitFor(() => expect(original).not.toBeInTheDocument());
+    offset = AVAILABILITY_TTL_MS;
     fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
 
     // Assert one source read, rechecking only the changed token.

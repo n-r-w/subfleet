@@ -261,14 +261,19 @@ function drillMention(view: EditorView, completion: Completion): boolean {
 export function DraftEditor(props: Props) {
   const node = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const latest = useRef(props);
+  const callbacksRef = useRef(props);
+  const appliedRef = useRef({ commands: props.commands, task: props.task });
+  // CodeMirror callbacks read the latest committed props, independent of editor reconfiguration.
+  useLayoutEffect(() => {
+    callbacksRef.current = props;
+  });
   const disabled = !!props.disabled;
   const placeholderText = props.placeholderText;
   const completionMode = props.completionMode ?? 'all';
   useLayoutEffect(() => {
     const parent = node.current;
     if (!parent) return;
-    const { editor, cancel, text } = latest.current;
+    const { editor, cancel, text } = callbacksRef.current;
     // The autocomplete extension can be pending even for ordinary input.
     function handlingCompletion(view: EditorView) {
       if (completionMode === 'none') return false;
@@ -280,7 +285,7 @@ export function DraftEditor(props: Props) {
         view.state,
         head,
         completionMode,
-        (latest.current.commands?.length ?? 0) > 0,
+        (callbacksRef.current.commands?.length ?? 0) > 0,
       );
     }
     async function suggestions(context: CompletionContext) {
@@ -288,11 +293,11 @@ export function DraftEditor(props: Props) {
         context.state,
         context.pos,
         completionMode,
-        (latest.current.commands?.length ?? 0) > 0,
+        (callbacksRef.current.commands?.length ?? 0) > 0,
       );
       if (!match) return null;
       if (match.kind === '@') {
-        const task = latest.current.task;
+        const task = callbacksRef.current.task;
         if (!task) return null;
         const request = new AbortController();
         context.addEventListener('abort', () => request.abort(), { onDocChange: true });
@@ -347,7 +352,7 @@ export function DraftEditor(props: Props) {
         }
       }
       const query = match.text.slice(1);
-      const ranked = rankCommands(latest.current.commands ?? [], query);
+      const ranked = rankCommands(callbacksRef.current.commands ?? [], query);
       if (!ranked.length) return null;
       return {
         from: match.from,
@@ -378,7 +383,7 @@ export function DraftEditor(props: Props) {
         EditorView.lineWrapping,
         // Keep recognized invocations editable while distinguishing them from surrounding text.
         commandDecorations.init((state) => {
-          const initialCommands = latest.current.commands ?? [];
+          const initialCommands = callbacksRef.current.commands ?? [];
           return {
             commands: initialCommands,
             decorations: buildCommandDecorations(state.doc.toString(), initialCommands),
@@ -474,7 +479,7 @@ export function DraftEditor(props: Props) {
               if (disabled) return true;
               const files = Array.from(event.clipboardData?.files ?? []);
               if (!files.length) return false;
-              latest.current.attach(files);
+              callbacksRef.current.attach(files);
               return true;
             },
           }),
@@ -486,7 +491,7 @@ export function DraftEditor(props: Props) {
               run(view) {
                 if (view.state.field(emptyMention, false)) return true;
                 if (handlingCompletion(view)) acceptCompletion(view);
-                else latest.current.submit();
+                else callbacksRef.current.submit();
                 return true;
               },
             },
@@ -506,8 +511,8 @@ export function DraftEditor(props: Props) {
                   return true;
                 }
                 if (handlingCompletion(view) && closeCompletion(view)) return true;
-                latest.current.cancel?.();
-                return !!latest.current.cancel;
+                callbacksRef.current.cancel?.();
+                return !!callbacksRef.current.cancel;
               },
             },
           ]),
@@ -524,7 +529,8 @@ export function DraftEditor(props: Props) {
                 tr.state.sliceDoc(0, tr.state.selection.main.head).trimEnd() === option.label
               );
             });
-            if (picked || text !== latest.current.text) latest.current.change(text, picked);
+            if (picked || text !== callbacksRef.current.text)
+              callbacksRef.current.change(text, picked);
           }
         }),
       ],
@@ -540,9 +546,9 @@ export function DraftEditor(props: Props) {
   }, [completionMode, disabled, placeholderText]);
   useLayoutEffect(() => {
     const cm = view.current;
-    const old = latest.current;
-    latest.current = props;
     if (!cm) return;
+    const old = appliedRef.current;
+    appliedRef.current = { commands: props.commands, task: props.task };
     const docChanged = cm.state.doc.toString() !== props.text;
     const commandsChanged = old.commands !== props.commands;
     if (docChanged || commandsChanged) {
@@ -556,6 +562,6 @@ export function DraftEditor(props: Props) {
     }
     if ((old.task !== props.task || commandsChanged) && completionStatus(cm.state))
       closeCompletion(cm);
-  });
+  }, [props.text, props.commands, props.task]);
   return <div ref={node} className="sf-draft" />;
 }

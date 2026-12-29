@@ -88,6 +88,7 @@ export function Delegation({
   sessions?: WebSessionSummary[];
   now?: number;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const pending = action.returned === undefined;
   const timing = (
     <OperationTiming
@@ -102,12 +103,16 @@ export function Delegation({
     case 'subagent_wait': {
       const wait = verifiedWait(action, sessions, onSelect);
       return (
-        <details className="sf-step sf-wait-step">
+        <details
+          className="sf-step sf-wait-step"
+          open={expanded}
+          onToggle={(event) => setExpanded(event.currentTarget.open)}
+        >
           <DisclosureSummary className="sf-row sf-stream-summary">
             <WaitHeading {...wait} />
             {timing}
           </DisclosureSummary>
-          {wait.body}
+          {expanded && wait.body}
         </details>
       );
     }

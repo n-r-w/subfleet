@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useEffectEvent } from 'react';
 import { ApiError, fetchReceipt, fetchTask } from '../api/client';
 import type { Chat, Receipt } from '../api/types';
 import { keyOf, type Local, type Operation, operationOwner } from './workbenchJournal';
+import type { WorkbenchJournalStore } from './workbenchJournalStore';
 
 // Preserve API error details when displaying a receipt or owner read failure.
 function pollingError(error: unknown): Error {
@@ -14,11 +15,10 @@ export function useReceiptPolling({
   pending,
   task,
   attemptSnapshot,
-  current,
+  store,
   sending,
   reconcile,
   report,
-  save,
   onDeleted,
 }: {
   live: boolean;
@@ -27,18 +27,25 @@ export function useReceiptPolling({
   task?: string;
   // Selected attempt's snapshot evidence, not an operation result.
   attemptSnapshot?: Pick<Chat, 'attempt_id' | 'status' | 'delivery'>;
-  current: RefObject<Local>;
-  sending: RefObject<Set<string>>;
+  /** Authoritative journal, including reservations that have not yet dispatched. */
+  store: WorkbenchJournalStore;
+  /** POSTs on the current live connection. */
+  sending: RefObject<Set<Operation>>;
+  /** Applies a receipt only to the same current operation. */
   reconcile: (op: Operation, receipt: Receipt) => void;
+  /** Surfaces task or receipt errors to the operator. */
   report: (key: string, error?: Error) => void;
-  save: (state: Local) => Promise<boolean>;
   onDeleted: (ids: string[]) => void;
 }) {
   // Returns whether the current entry still needs polling after an authoritative read.
   const check = useEffectEvent(async (op: Operation, signal: AbortSignal) => {
-    const stale = () => signal.aborted || current.current.pending[op.id] !== op;
+    const stale = () => signal.aborted || store.getLocal().pending[op.id] !== op;
     if (stale()) return false;
-    if (sending.current.has(op.id)) return true;
+    // Disconnect may release dispatched POSTs for recovery, but cannot supersede initial dispatch.
+    const gate = store.dispatchGate(op);
+    if (gate) await gate;
+    if (stale()) return false;
+    if (sending.current.has(op)) return true;
     try {
       const receipt = await fetchReceipt(op.id, signal);
       if (stale()) return false;
@@ -72,9 +79,9 @@ export function useReceiptPolling({
           }
         }
         // Without a receipt the original POST may still arrive, even after a 404.
-        const state = current.current;
+        const state = store.getLocal();
         if (!op.error && !op.receipt && state.pending[op.id] === op) {
-          void save({
+          store.save({
             ...state,
             pending: { ...state.pending, [op.id]: { ...op, error: 'Receipt not found yet.' } },
           });
@@ -110,7 +117,7 @@ export function useReceiptPolling({
 
   const checkSettledAttempt = useEffectEvent(
     (task: string, attempt: number, signal: AbortSignal) => {
-      for (const op of Object.values(current.current.pending)) {
+      for (const op of Object.values(store.getLocal().pending)) {
         const { intent } = op;
         // Daemon recovery can rebind the same attempt to a different handle epoch.
         if (

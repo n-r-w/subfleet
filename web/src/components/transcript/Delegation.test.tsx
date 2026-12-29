@@ -17,7 +17,7 @@ it.each([
   ],
 ] as const)(
   'renders the wait outcome as %s (%s)',
-  (outcome, label, state, callState, diagnostic) => {
+  async (outcome, label, state, callState, diagnostic) => {
     // Arrange a wait for two unfinished subagents.
     const action: Action = {
       id: 'wait',
@@ -40,14 +40,14 @@ it.each([
 
     // Assert the icon state, trailing note, results, and optional diagnostic.
     if (label) expect(screen.getByText(label)).toHaveAttribute('data-state', state);
-    expect(screen.getByText('1h:30m')).toBeVisible();
+    expect(await screen.findByText('1h:30m')).toBeVisible();
     expect(screen.queryAllByText('Unknown session')).toHaveLength(diagnostic ? 1 : 0);
     expect(screen.getByText('10s')).toBeVisible();
   },
 );
 
 // A verified wait exposes its returned response on both streams.
-it('exposes an expandable wait response without repeating the launch description', () => {
+it('exposes an expandable wait response without repeating the launch description', async () => {
   // Arrange a mixed result and its inactive sibling.
   const action: Action = {
     id: 'wait',
@@ -71,10 +71,11 @@ it('exposes an expandable wait response without repeating the launch description
     'succeeded',
   );
   expect(heading.closest('summary')).not.toHaveTextContent(/Waited|Waiting/);
+  expect(screen.queryByText('Monitor-only report')).not.toBeInTheDocument();
   fireEvent.click(heading);
 
   // Assert the body groups results and inactive targets and preserves the response.
-  expect(screen.getByText('Inactive sessions')).toBeVisible();
+  expect(await screen.findByText('Inactive sessions')).toBeVisible();
   expect(screen.getByText('Monitor-only report')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
 });

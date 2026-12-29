@@ -326,7 +326,7 @@ it('checks known owners of recovered missing receipts', async () => {
   const draft = { text: 'keep', images: [] };
   const op = (id: string, task: string, admitted: boolean): Operation => ({
     id,
-    intent: { kind: 'send', task, body: { text: 'message' }, images: [] },
+    intent: { kind: 'send', task, body: { text: 'message' } },
     receipt: admitted
       ? { operation_id: id, task_id: task, epoch: 1, kind: 'send', disposition: 'admitted' }
       : undefined,

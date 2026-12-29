@@ -162,9 +162,9 @@ export type Intent =
     }
   | { kind: 'create'; body: Omit<components['schemas']['WebCreateTask'], 'operation_id'> }
   | { kind: 'rename'; task: string; body: Omit<components['schemas']['WebTitle'], 'operation_id'> }
-  | { kind: 'send' | 'steer' | 'command'; task: string; body: Body<'WebMessage'>; images: File[] }
-  | { kind: 'queue'; task: string; body: Body<'WebQueuedMessage'>; images: File[] }
-  | { kind: 'edit'; task: string; item: number; body: Body<'WebEditMessage'>; images: File[] }
+  | { kind: 'send' | 'steer' | 'command'; task: string; body: Body<'WebMessage'> }
+  | { kind: 'queue'; task: string; body: Body<'WebQueuedMessage'> }
+  | { kind: 'edit'; task: string; item: number; body: Body<'WebEditMessage'> }
   | { kind: 'withdraw'; task: string; item: number; body: { revision: number } }
   | { kind: 'resume'; task: string; body: Body<'WebResumeQueue'> }
   | { kind: 'settings'; task: string; body: Body<'WebSettings'> }
@@ -180,6 +180,16 @@ export type Intent =
       fromDraft?: boolean;
     }
   | { kind: 'open'; task: string; body?: never };
+// Message intents use multipart transport and capture content from an editor.
+export function isMessageIntent(
+  intent: Intent,
+): intent is Extract<Intent, { kind: 'send' | 'steer' | 'command' | 'queue' | 'edit' }> {
+  const { kind } = intent;
+  return (
+    kind === 'send' || kind === 'steer' || kind === 'command' || kind === 'queue' || kind === 'edit'
+  );
+}
+
 /** Project contract from the Operator API. */
 export type Project = components['schemas']['WebProject'];
 /** Project Detail contract from the Operator API. */

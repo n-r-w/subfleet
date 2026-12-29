@@ -4,9 +4,10 @@ import { Dropdown } from 'antd';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Chat, Intent } from '../../api/types';
 import type { Draft, Workbench } from '../../state/useWorkbench';
+import { useDraft } from '../../state/workbenchJournalStore';
 import { IntentButton } from '../ui/IntentButton';
 import { IconButton } from '../ui/ViewHeader';
-import { uploads, useImages } from './Attachments';
+import { useImages } from './Attachments';
 import { ContextUsageRing } from './ContextUsageRing';
 import {
   commandIntent,
@@ -65,7 +66,7 @@ export function Composer({
   focusRecovery?: () => void;
 }) {
   const { controls, epoch, attempt_id, can_send } = chat ?? {};
-  const draft = work.local.drafts[id] ?? empty;
+  const draft = useDraft(id, work.store) ?? empty;
   const { text, command } = draft;
   const editor = useRef<EditorView>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -103,7 +104,7 @@ export function Composer({
   const submit = (
     kind: 'send' | 'queue' | 'steer' | 'command',
     body: Extract<Intent, { kind: 'send' | 'steer' | 'command' }>['body'],
-  ) => void work.run({ kind, task: id, body, images: uploads(draft.images) });
+  ) => void work.run({ kind, task: id, body });
 
   // Both entry points submit the same guards; only slash submission owns the draft.
   function compact(fromDraft: boolean) {
@@ -216,7 +217,7 @@ export function Composer({
             <DraftEditor
               task={work.live ? id : undefined}
               editor={editor}
-              disabled={failed}
+              disabled={failed || !work.ready}
               placeholderText={
                 failed
                   ? chat.can_open

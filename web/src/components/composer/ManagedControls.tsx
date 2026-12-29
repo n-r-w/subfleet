@@ -4,6 +4,7 @@ import { useLayoutEffect, useState } from 'react';
 import type { Chat } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import type { Operation, Workbench } from '../../state/useWorkbench';
+import { useRecoverySource } from '../../state/workbenchJournalStore';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { IconButton } from '../ui/ViewHeader';
 import { Attachments } from './Attachments';
@@ -31,6 +32,7 @@ const progress: Record<Operation['intent']['kind'], string> = {
   compact: 'Compacting context',
 };
 
+// Shows recoverable operation content without subscribing to editor text itself.
 function Recovery({
   work,
   id,
@@ -46,8 +48,8 @@ function Recovery({
 }) {
   const { intent, source, receipt: failed } = operation;
   const queueEdit = intent.kind === 'edit' || intent.kind === 'cancel_edit';
-  const original = queueEdit ? work.local.edits[id] : work.local.drafts[id];
-  const recoverable = source && source !== original && failed?.delivery !== 'acknowledged';
+  const editor = useRecoverySource(id, queueEdit, source, work.store);
+  const recoverable = source && editor !== 'same' && failed?.delivery !== 'acknowledged';
   if (reported && !recoverable) return null;
   return (
     <>
@@ -80,7 +82,7 @@ function Recovery({
       )}
       {!pending && (
         <div className="sf-recovery-actions">
-          {recoverable && !original && !queueEdit && (
+          {recoverable && editor === 'empty' && !queueEdit && (
             <Button size="small" onClick={() => work.consume(id, operation, true)}>
               Restore draft
             </Button>

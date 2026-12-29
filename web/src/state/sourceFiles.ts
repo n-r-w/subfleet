@@ -1,5 +1,5 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useContext, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { fetchSessionDetail, fetchTask } from '../api/client';
 import type {
   Activity,
@@ -7,7 +7,6 @@ import type {
   TranscriptEntry,
   TranscriptFileLink,
 } from '../api/types';
-import { FileGrantEpoch } from './fileGrantEpoch';
 import { itemKey, replaceTimeline, type TaskState } from './taskHistory';
 import { useAvailableFiles } from './useAvailableFiles';
 
@@ -197,32 +196,58 @@ export async function renewFileGrant(
   return fresh.get(group)?.find((link) => link.raw_target === raw);
 }
 
-// Check grants only for mounted rows. Retry a source once per mount if its tokens have expired.
-function useRowGrants(origin: FileOrigin, grants: Grants) {
-  const client = useQueryClient();
-  const epoch = useContext(FileGrantEpoch);
-  const renewed = useRef<number | undefined>(undefined);
-  const links = useMemo(() => [...grants.values()].flat(), [grants]);
-  const refresh = useCallback(
-    async (signal: AbortSignal, missing: ReadonlySet<string>) => {
-      if (renewed.current === epoch) return;
-      renewed.current = epoch;
-      const selected: LinkTargets = new Map(
-        [...grants].map(([key, links]) => [
-          key,
-          new Set(links.filter((link) => missing.has(link.token)).map((link) => link.raw_target)),
-        ]),
-      );
-      await renew(client, origin, selected, signal);
-    },
-    [client, origin, grants, epoch],
-  );
-  return useAvailableFiles(links, refresh);
+// Encode the scope without collisions between task/session IDs or argument names.
+function renewalKey(argument: string | undefined, token: string) {
+  return JSON.stringify([argument, token]);
 }
 
-// Select available prose and tool-argument grants from a mounted task row.
-export function useTaskFiles(id: string, row: Activity) {
-  const grants = useMemo(() => taskGrants(row), [row]);
+// A mounted source can renew distinct grants independently within one continuity epoch.
+function useRowGrants(origin: FileOrigin, grants: Grants | undefined) {
+  const client = useQueryClient();
+  const guard = useRef<{ signal: AbortSignal; attempted: Set<string> } | undefined>(undefined);
+  const { id, source } = origin;
+  const sourceKey = JSON.stringify([
+    source.kind,
+    id,
+    source.cursor,
+    source.kind === 'task' ? source.item : source.slot,
+  ]);
+  const links = useMemo(() => grants && [...grants.values()].flat(), [grants]);
+  const refresh = useCallback(
+    async (signal: AbortSignal, expired: ReadonlySet<string>) => {
+      if (!grants) return;
+      if (guard.current?.signal !== signal) guard.current = { signal, attempted: new Set() };
+      const { attempted } = guard.current;
+      const selected = new Map<string | undefined, Set<string>>();
+      const keys = new Set<string>();
+      for (const [argument, links] of grants) {
+        const targets = new Set<string>();
+        for (const link of links) {
+          const key = renewalKey(argument, link.token);
+          if (!expired.has(link.token) || attempted.has(key)) continue;
+          targets.add(link.raw_target);
+          keys.add(key);
+        }
+        if (targets.size) selected.set(argument, targets);
+      }
+      if (!selected.size) return;
+      for (const key of keys) attempted.add(key);
+      const fresh = await renew(client, origin, selected, signal);
+      // A replacement may itself be expired by the next probe. Do not start a renewal chain.
+      for (const [argument, targets] of selected) {
+        for (const link of fresh.get(argument) ?? []) {
+          if (targets.has(link.raw_target)) attempted.add(renewalKey(argument, link.token));
+        }
+      }
+    },
+    [client, origin, grants],
+  );
+  return useAvailableFiles(links, refresh, sourceKey);
+}
+
+// Select available grants without extracting grants for a closed task disclosure.
+export function useTaskFiles(id: string, row: Activity, enabled = true) {
+  const grants = useMemo(() => (enabled ? taskGrants(row) : undefined), [enabled, row]);
   const { cursor } = row;
   const item = itemKey(row);
   const origin = useMemo<FileOrigin>(

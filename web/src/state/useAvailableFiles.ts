@@ -1,102 +1,65 @@
-import { useContext, useEffect, useRef, useState } from 'react';
-import { fetchAvailableFiles } from '../api/client';
+import { useCallback, useEffect, useId, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { TranscriptFileLink } from '../api/types';
-import { FileGrantEpoch } from './fileGrantEpoch';
+import { useFileAvailabilityStore } from './fileAvailabilityStore';
 import { useWorkspaceVisible, workspaceVisible } from './workspaceVisibility';
 
-// Keep repeated query parameters below common request-line limits.
-const BATCH_SIZE = 128;
-
-// Checks mounted grants in bounded batches and reports missing tokens once per pass.
+// Observe the visible source's grants and pass only expired grants to automatic renewal.
 export function useAvailableFiles(
   links: TranscriptFileLink[] | undefined,
-  onMissing?: (signal: AbortSignal, missing: ReadonlySet<string>) => Promise<void>,
+  onExpired?: (signal: AbortSignal, expired: ReadonlySet<string>) => Promise<void>,
+  sourceKey?: string,
 ) {
-  const [available, setAvailable] = useState(new Set<string>());
-  const epoch = useContext(FileGrantEpoch);
+  const store = useFileAvailabilityStore();
+  const instance = useId();
+  const source = sourceKey ?? instance;
   const visible = useWorkspaceVisible();
-  const checks = useRef(
-    new Map<string, { count: number; request: AbortController; epoch: number }>(),
+  const counts = useMemo(() => {
+    const result = new Map<string, number>();
+    for (const { token } of links ?? []) result.set(token, (result.get(token) ?? 0) + 1);
+    return result;
+  }, [links]);
+  const subscribe = useCallback(
+    (listener: () => void) => (counts.size ? store.subscribe(source, counts, listener) : () => {}),
+    [store, source, counts],
   );
-
-  useEffect(() => {
-    const active = checks.current;
-    return () => {
-      for (const check of active.values()) check.request.abort();
-      active.clear();
-    };
-  }, []);
-
-  useEffect(() => {
-    const active = checks.current;
-    const counts = new Map<string, number>();
-    for (const { token } of links ?? []) counts.set(token, (counts.get(token) ?? 0) + 1);
-    const removed = [...active.keys()].filter((token) => !counts.has(token));
-    if (removed.length) {
-      for (const token of removed) active.delete(token);
-      setAvailable((previous) => {
-        const next = new Set(previous);
-        for (const token of removed) next.delete(token);
-        return next;
-      });
+  const read = useCallback(
+    () =>
+      [
+        store.epoch,
+        ...Array.from(counts.keys(), (token) =>
+          store.isRetrying(token) ? 'retrying' : store.state(token),
+        ),
+      ].join(':'),
+    [store, counts],
+  );
+  const snapshot = useSyncExternalStore(subscribe, read);
+  const { epoch, available, expired, pending } = useMemo(() => {
+    const [epoch, ...states] = snapshot.split(':');
+    const available = new Set<string>();
+    const expired = new Set<string>();
+    let index = 0;
+    for (const token of counts.keys()) {
+      const state = states[index++];
+      if (state === 'available') available.add(token);
+      if (state === 'expired') expired.add(token);
     }
-    // Keep removals immediate, but leave new counts and epochs unchecked until reveal.
-    if (!visible || !workspaceVisible()) return;
-    // A later reference can report a file created since the original prompt.
-    const fresh = [...counts.keys()].filter(
-      (token) =>
-        active.get(token)?.count !== counts.get(token) || active.get(token)?.epoch !== epoch,
-    );
-    if (!fresh.length) return;
-    const request = new AbortController();
-    const batches = [];
-    for (let i = 0; i < fresh.length; i += BATCH_SIZE) {
-      const batch = fresh.slice(i, i + BATCH_SIZE);
-      for (const token of batch)
-        active.set(token, { count: counts.get(token) ?? 0, request, epoch });
-      batches.push(
-        fetchAvailableFiles(batch, request.signal)
-          .then(({ available: found, expired }) => {
-            const current = batch.filter((token) => active.get(token)?.request === request);
-            if (!current.length) return [];
-            const confirmed = new Set(found);
-            setAvailable((previous) => {
-              const next = new Set(previous);
-              for (const token of current) {
-                if (confirmed.has(token)) next.add(token);
-                else next.delete(token);
-              }
-              return next;
-            });
-            const expiredSet = new Set(expired);
-            return current.filter((token) => expiredSet.has(token));
-          })
-          .catch(() => {
-            for (const token of batch) {
-              if (active.get(token)?.request === request) active.delete(token);
-            }
-            return [];
-          }),
-      );
-    }
-    // A row renews at most once per epoch, so no individual batch can spend that retry.
-    void Promise.all(batches)
-      .then((missing) => {
-        const current = new Set(
-          missing.flat().filter((token) => active.get(token)?.request === request),
-        );
-        if (!workspaceVisible()) {
-          // A check started in a visible tab can finish after it is hidden. Revisit missing grants on reveal.
-          for (const token of current) active.delete(token);
-          return;
-        }
-        if (current.size && !request.signal.aborted) return onMissing?.(request.signal, current);
-      })
-      .catch(() => {
-        for (const token of fresh) {
-          if (active.get(token)?.request === request) active.delete(token);
-        }
+    return { epoch, available, expired, pending: states.includes('pending') };
+  }, [snapshot, counts]);
+  const renewal = useRef<AbortController | null>(null);
+
+  // One renewal lifetime spans grant updates; a changed source or epoch must not patch old data.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: These dependencies delimit the lifetime, not the setup logic.
+  useEffect(() => {
+    const controller = new AbortController();
+    renewal.current = controller;
+    return () => controller.abort();
+  }, [store, source, epoch]);
+  useEffect(() => {
+    const signal = renewal.current?.signal;
+    if (!pending && expired.size && visible && workspaceVisible() && signal && !signal.aborted)
+      void onExpired?.(signal, expired).catch(() => {
+        // A failed automatic renewal does not block explicit renewal on click.
       });
-  }, [epoch, links, onMissing, visible]);
+  }, [expired, onExpired, pending, visible]);
   return available;
 }

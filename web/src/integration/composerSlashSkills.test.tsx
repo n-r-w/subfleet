@@ -297,7 +297,7 @@ describe('Managed composer', () => {
         edits: {},
       });
       const parts = images.length ? ['other'] : [];
-      sessionStorage.setItem(key, JSON.stringify({ id: task.id, text, command, parts }));
+      sessionStorage.setItem(key, JSON.stringify([{ id: task.id, text, command, parts }]));
 
       // Act by reloading the same tab.
       browse('/tasks/orch-alpha');
@@ -499,7 +499,8 @@ describe('Managed composer', () => {
     browse('/tasks/orch-alpha');
     await connect();
 
-    // Act: open the first queued message for editing and verify mid-text slash does not open completion.
+    // Act: open the first queued message once recovery is ready, then type a mid-text slash.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Edit' })[0]).toBeEnabled());
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0] as HTMLElement);
     const edit = await screen.findByLabelText('Queued message');
     typeText(edit, 'Please /');
@@ -669,8 +670,10 @@ describe('Managed composer', () => {
     browse('/tasks/orch-alpha');
     await connect();
 
-    // Act: open the queued skill message for editing.
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    // Act: open the queued skill message once the recovery journal enables queue actions.
+    const edit = screen.getByRole('button', { name: 'Edit' });
+    await waitFor(() => expect(edit).toBeEnabled());
+    fireEvent.click(edit);
     await screen.findByLabelText('Queued message');
 
     // Assert: no stale-skill alert appears and Save remains enabled.
