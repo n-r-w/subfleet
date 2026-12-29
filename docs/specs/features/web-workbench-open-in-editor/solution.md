@@ -166,7 +166,7 @@ No material impact on performance, memory, storage, or startup transfer size:
 
 ## Security Considerations
 - Subfleet operates within a single-owner local/LAN trust boundary.
-- Exposing `host_user` on already-authenticated Operator Web API responses that already expose `home_path` (which typically contains the username) introduces no new trust boundary exposure.
+- Exposing `host_user` on existing Operator Web API responses that already expose `home_path` (which typically contains the username) introduces no new trust boundary exposure.
 - Only allow-listed built-in editor URI schemes (`vscode`, `vscode-insiders`, `cursor`, `windsurf`, `antigravity`, `vscodium`, `zed`) are ever constructed; arbitrary `javascript:` or untrusted schemes cannot be generated.
 - Custom SSH host overrides sanitize/reject whitespace, `/`, `?`, and `#` characters to prevent malformed URI injection into path or query segments.
 

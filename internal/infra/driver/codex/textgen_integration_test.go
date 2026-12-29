@@ -5,6 +5,7 @@ package codex
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -111,8 +112,13 @@ func draftTestRequest(dir string) gitopsuc.GenerateTextRequest {
 	}
 }
 
-// writeDraftCLI installs a stub in the test backend's PATH.
+// writeDraftCLI installs a stub in the test backend's PATH via a child shell so the test process
+// never holds an open writable fd to the executable during concurrent parallel fork/exec (ETXTBSY).
 func writeDraftCLI(t *testing.T, dir, script string) {
 	t.Helper()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\n"+script+"\n"), 0o700))
+	target := filepath.Join(dir, "codex")
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", `cat > "$1" && chmod 0700 "$1"`, "sh", target)
+	cmd.Stdin = strings.NewReader("#!/bin/sh\n" + script + "\n")
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
 }

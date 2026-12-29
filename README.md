@@ -59,7 +59,7 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
 **Browse project and host files and inspect code in the unified center stage** alongside the live right Inspector, with multi-line selection, full-width focus mode, and a path-copy menu for relative or absolute paths and line references:
 
 <p align="center">
-  <img src="docs/assets/workbench-files.png" alt="Subfleet Web Workbench right-side file viewer drawer displaying retry.go with lines 26-32 selected and relative/absolute path copy controls" />
+  <img src="docs/assets/workbench-files.png" alt="Subfleet Web Workbench unified center stage file viewer displaying retry.go with lines 26-32 selected, path copy and external editor controls, alongside the live Files inspector with Git status markers and muted ignored entries" />
 </p>
 
 **Follow workspace edits live** in Project Files, checkout labels, and open files and diffs. Project Files includes ignored entries in muted styling and marks Git changes on files and folders. Interactive HTML keeps running until you choose **Reload**.
@@ -67,7 +67,7 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
 **Review Git changes across worktrees** directly inside Web Workbench with staged, unstaged, committed, and single-commit file lists, split or unified syntax-highlighted diffs, on-demand unmodified context expansion, line-wrap toggling, and standalone diff tabs:
 
 <p align="center">
-  <img src="docs/assets/workbench-changes.png" alt="Subfleet Web Workbench unified diff drawer displaying syntax-highlighted Git changes for internal/webhook/retry.go" />
+  <img src="docs/assets/workbench-changes.png" alt="Subfleet Web Workbench unified center stage diff viewer displaying syntax-highlighted Git changes for internal/webhook/retry.go alongside the live Changes inspector" />
 </p>
 
 **Drill into any delegated subagent** to inspect its backend, model, active workflow transitions, structured tool calls, and nested delegations live:

@@ -58,6 +58,32 @@ it('preserves a project checkout across tabs and diff navigation', () => {
   expect(result.current).toMatchObject({ path: null, checkout: 'w' });
 });
 
+// Selecting the provisional default tab before Git metadata loads persists the user's choice.
+it('persists an explicit Files selection before project Git status settles', () => {
+  // Arrange a project URL before the project metadata identifies it as a Git repository.
+  const wrapper = ({ children }: PropsWithChildren) =>
+    createElement(MemoryRouter, {
+      initialEntries: ['/projects/p'],
+      children,
+    });
+  const { result, rerender } = renderHook(
+    ({ isGit }: { isGit: boolean }) => ({
+      review: useReview(undefined, undefined, { projectKey: 'p', isGit }),
+      location: useLocation(),
+    }),
+    { initialProps: { isGit: false }, wrapper },
+  );
+  expect(result.current.review.panel).toBe('files');
+
+  // Act by explicitly selecting Files, then resolving the project as a Git repository.
+  act(() => result.current.review.tab('files'));
+  rerender({ isGit: true });
+
+  // Assert the explicit tab stays selected instead of flipping to Changes.
+  expect(result.current.location.search).toBe('?panel=files');
+  expect(result.current.review.panel).toBe('files');
+});
+
 // A diff replaces a transcript inspection without navigating away from its session or Inspector.
 it('keeps the session and Inspector while replacing a link and paging diffs', () => {
   // Arrange a session link opened in the Terminal tab.

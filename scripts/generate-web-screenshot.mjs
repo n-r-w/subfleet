@@ -119,6 +119,7 @@ function secondsAgoIso(secondsAgo) {
 
 function buildFixtures() {
   const homePath = '/home/dev';
+  const hostUser = 'dev';
   const checkoutRoot = '/home/dev/workspace/checkout-service';
   const webhookWorktreeRoot = '/home/dev/workspace/wt/webhook-retries';
   const gatewayRoot = '/home/dev/workspace/edge-gateway';
@@ -1113,11 +1114,13 @@ function buildFixtures() {
     '': [
       { kind: 'dir', name: '.github', path: '.github', abs_path: `${webhookWorktreeRoot}/.github` },
       { kind: 'dir', name: 'api', path: 'api', abs_path: `${webhookWorktreeRoot}/api` },
+      { kind: 'dir', name: 'dist', path: 'dist', abs_path: `${webhookWorktreeRoot}/dist` },
       { kind: 'dir', name: 'docs', path: 'docs', abs_path: `${webhookWorktreeRoot}/docs` },
       { kind: 'dir', name: 'internal', path: 'internal', abs_path: `${webhookWorktreeRoot}/internal` },
       { kind: 'dir', name: 'migrations', path: 'migrations', abs_path: `${webhookWorktreeRoot}/migrations` },
       { kind: 'file', name: '.gitignore', path: '.gitignore', abs_path: `${webhookWorktreeRoot}/.gitignore` },
       { kind: 'file', name: '.golangci.yml', path: '.golangci.yml', abs_path: `${webhookWorktreeRoot}/.golangci.yml` },
+      { kind: 'file', name: 'coverage.out', path: 'coverage.out', abs_path: `${webhookWorktreeRoot}/coverage.out` },
       { kind: 'file', name: 'Dockerfile', path: 'Dockerfile', abs_path: `${webhookWorktreeRoot}/Dockerfile` },
       { kind: 'file', name: 'go.mod', path: 'go.mod', abs_path: `${webhookWorktreeRoot}/go.mod` },
       { kind: 'file', name: 'go.sum', path: 'go.sum', abs_path: `${webhookWorktreeRoot}/go.sum` },
@@ -1139,6 +1142,18 @@ function buildFixtures() {
     ],
   };
 
+  const fileDecorations = {
+    dist: { ignored: true },
+    'coverage.out': { ignored: true },
+    docs: { folder_status: 'modified' },
+    'docs/webhooks.md': { status: 'M' },
+    internal: { folder_status: 'modified' },
+    'internal/webhook': { folder_status: 'modified' },
+    'internal/webhook/retry.go': { status: 'M' },
+    'internal/webhook/retry_test.go': { status: 'A' },
+    'internal/webhook/store.go': { status: 'M' },
+  };
+
   const openFileResponses = {
     'internal/webhook/retry.go': {
       token: fileTokens.retryGo,
@@ -1146,6 +1161,7 @@ function buildFixtures() {
       name: 'retry.go',
       path: `${webhookWorktreeRoot}/internal/webhook/retry.go`,
       home_path: homePath,
+      host_user: hostUser,
       size: Buffer.byteLength(retrySource, 'utf8'),
       media_type: 'text/plain; charset=utf-8',
       preview_kind: 'text',
@@ -1316,6 +1332,7 @@ function buildFixtures() {
 
   return {
     homePath,
+    hostUser,
     mainTaskId,
     reviewerSessionId,
     checkoutRoot,
@@ -1356,7 +1373,9 @@ function buildFixtures() {
     diffsByPath,
     fileTokens,
     fileTreeByPath,
+    fileDecorations,
     openFileResponses,
+    retrySource,
   };
 }
 
@@ -1382,6 +1401,7 @@ function buildTasksResponse(fixtures, searchParams) {
   return {
     archived_count: 14,
     home_path: fixtures.homePath,
+    host_user: fixtures.hostUser,
     tasks: cards,
     groups,
     projects: fixtures.projects,
@@ -1703,6 +1723,89 @@ function startMockServer(fixtures, theme) {
       return;
     }
 
+    const fileDecorationsMatch = pathname.match(
+      /^\/api\/v1\/web\/(?:tasks\/[^/]+|projects\/[^/]+)\/file-decorations$/,
+    );
+    if (fileDecorationsMatch && req.method === 'POST') {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+      });
+      req.on('end', () => {
+        const parsed = body ? JSON.parse(body) : {};
+        const entries = {};
+        for (const p of parsed.paths || []) {
+          if (fixtures.fileDecorations[p]) entries[p] = fixtures.fileDecorations[p];
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ entries }));
+      });
+      return;
+    }
+
+    if (pathname === '/api/v1/web/monitor/demand' && req.method === 'PUT') {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+      });
+      req.on('end', () => {
+        const parsed = body ? JSON.parse(body) : {};
+        const revision = Number(parsed.revision || 1);
+        const items = (parsed.interests || []).map(({ key }) => ({
+          key,
+          state: 'ready',
+          dirty: false,
+        }));
+        res.writeHead(202, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ revision }));
+        const frame = `event: monitor_update\ndata: ${JSON.stringify({ revision, items })}\n\n`;
+        for (const client of sseClients) {
+          client.write(frame);
+        }
+      });
+      return;
+    }
+
+    const checkoutObsMatch = pathname.match(
+      /^\/api\/v1\/web\/tasks\/([^/]+)\/checkout-observation$/,
+    );
+    if (checkoutObsMatch) {
+      const id = decodeURIComponent(checkoutObsMatch[1]);
+      const snap = fixtures.taskSnapshots[id] || fixtures.taskSnapshots[fixtures.mainTaskId];
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(snap.task.worktree || {}));
+      return;
+    }
+
+    const checkoutStatusMatch = pathname.match(
+      /^\/api\/v1\/web\/projects\/([^/]+)\/checkout-status$/,
+    );
+    if (checkoutStatusMatch) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(fixtures.checkoutWorktrees.main_checkout));
+      return;
+    }
+
+    const gitReviewMatch = pathname.match(
+      /^\/api\/v1\/web\/(?:tasks\/[^/]+|projects\/[^/]+)\/git\/review$/,
+    );
+    if (gitReviewMatch) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          provider: 'github',
+          host: 'github.com',
+          repo: 'acme/checkout-service',
+          remote: 'origin',
+          source_branch: 'feat/webhook-retries',
+          target_branch: 'main',
+          cli_name: 'gh',
+          cli_status: 'ready',
+        }),
+      );
+      return;
+    }
+
     if (pathname === '/api/v1/web/files/open' && req.method === 'POST') {
       let body = '';
       req.on('data', (chunk) => {
@@ -1741,12 +1844,32 @@ function startMockServer(fixtures, theme) {
       return;
     }
 
+    // /api/v1/web/tasks/:id/diff/contents
+    const diffContentsMatch = pathname.match(/^\/api\/v1\/web\/tasks\/([^/]+)\/diff\/contents$/);
+    if (diffContentsMatch) {
+      const filePath = url.searchParams.get('path') || 'internal/webhook/retry.go';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          preview: 'text',
+          old_name: filePath,
+          old_content: fixtures.retrySource,
+          new_name: filePath,
+          new_content: fixtures.retrySource,
+        }),
+      );
+      return;
+    }
+
     // /api/v1/web/tasks/:id/diff
     const diffMatch = pathname.match(/^\/api\/v1\/web\/tasks\/([^/]+)\/diff$/);
     if (diffMatch) {
       const filePath = url.searchParams.get('path') || 'internal/webhook/retry.go';
       const diff = fixtures.diffsByPath[filePath] || Object.values(fixtures.diffsByPath)[0];
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Subfleet-Patch-Version': 'demo-v1',
+      });
       res.end(JSON.stringify(diff));
       return;
     }
@@ -1805,6 +1928,9 @@ function startMockServer(fixtures, theme) {
         Connection: 'keep-alive',
       });
       res.write(': connected\n\n');
+      if (url.searchParams.get('monitor') === 'true') {
+        res.write('event: monitor_ready\ndata: {"connection_id":"demo-monitor"}\n\n');
+      }
       sseClients.add(res);
       req.on('close', () => {
         sseClients.delete(res);

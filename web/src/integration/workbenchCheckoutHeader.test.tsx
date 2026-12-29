@@ -164,6 +164,8 @@ it('recovers a missing checkout through scoped observation and fences committed 
   await waitFor(() => expect(observations).toBe(1));
   expect(removalNotice()).toBeVisible();
   expect(composer()).toBeNull();
+  expect(main.queryByText('What would you like to work on?')).toBeNull();
+  expect(main.getByText('No recorded events')).toBeVisible();
   expect(main.getByRole('button', { name: 'New chat on feature' })).toBeVisible();
 
   // Act by restoring the directory and delivering Git coverage for the existing binding.
@@ -177,6 +179,7 @@ it('recovers a missing checkout through scoped observation and fences committed 
     'true',
   );
   expect(composer()).toHaveAttribute('contenteditable', 'true');
+  expect(main.getByText('What would you like to work on?')).toBeVisible();
   expect(removalNotice()).toBeNull();
   const sidebar = within(screen.getByRole('complementary', { name: 'Chats' }));
   expect(await sidebar.findByTitle('restored · /linked')).toBeVisible();

@@ -3,8 +3,10 @@
 package projectdir
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/samber/mo"
@@ -218,7 +220,13 @@ func TestBrowserUTF8Names(t *testing.T) {
 	// Arrange distinct names that a lossy encoder could otherwise collapse into one.
 	root := reviewDir(t)
 	const valid = "name�"
-	writeReviewFile(t, root, "name\xff", "invalid")
+	if err := os.WriteFile(filepath.Join(root, "name\xff"), []byte("invalid"), 0o600); err != nil {
+		// Filesystems such as macOS APFS reject invalid UTF-8 names at the kernel boundary.
+		if errors.Is(err, syscall.EILSEQ) {
+			t.Skip("filesystem rejects non-UTF-8 filenames")
+		}
+		require.NoError(t, err)
+	}
 	writeReviewFile(t, root, valid, "valid")
 	require.NoError(t, os.Mkdir(filepath.Join(root, "dir\xff"), 0o700))
 	files := hostfile.New()

@@ -132,7 +132,9 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
     );
   }
   function tab(next: InspectorTab) {
-    if (next === panel || !compatiblePanel(next, project)) return;
+    const persisted = next === 'activity' ? undefined : next;
+    // Persist an explicit project tab even if it matches a provisional default before metadata loads.
+    if ((next === panel && explicitPanel === persisted) || !compatiblePanel(next, project)) return;
     const params = new URLSearchParams(query);
     if (next === 'activity') params.delete('panel');
     else params.set('panel', next);

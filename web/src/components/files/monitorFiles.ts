@@ -132,7 +132,16 @@ export function useDecorationIssues(target: WorkspaceTarget) {
   const client = useQueryClient();
   const cache = client.getQueryCache();
   const owner = workspaceTargetKey(target);
-  const subscribe = useCallback((listener: () => void) => cache.subscribe(listener), [cache]);
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      cache.subscribe((event) => {
+        // Skip observer lifecycle events fired synchronously during another component's render.
+        if (event.query.queryKey[0] !== 'fileDecorations') return;
+        if (event.type === 'updated' || event.type === 'removed') listener();
+        else if (event.type === 'observerRemoved') queueMicrotask(listener);
+      }),
+    [cache],
+  );
   const scope = { queryKey: ['fileDecorations', owner], type: 'active' as const };
   const messages = useSyncExternalStore(subscribe, () =>
     JSON.stringify([...new Set(cache.findAll(scope).flatMap(decorationErrors))]),

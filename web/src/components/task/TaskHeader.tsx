@@ -384,10 +384,13 @@ export function ChatNotice({
   chat,
   empty,
   archived,
+  removed,
 }: {
   chat?: Chat;
   empty: boolean;
   archived: boolean;
+  /** Whether the chat's checkout is currently missing or removed, making history read-only. */
+  removed?: boolean;
 }) {
   // A reopened handle can retain the previous turn's outcome without its diagnostic.
   const failed = chat?.status === 'failed' || !!chat?.error;
@@ -399,6 +402,7 @@ export function ChatNotice({
         <div role="alert" className="sf-failure">
           <strong>{failureSummary(chat)}</strong>
           {!archived &&
+            !removed &&
             !chat.can_send &&
             !chat.can_open &&
             !chat.stopping &&
@@ -411,7 +415,7 @@ export function ChatNotice({
             </details>
           )}
         </div>
-      ) : archived ? (
+      ) : archived || removed ? (
         'No recorded events'
       ) : live ? null : (chat?.status === 'released' || chat?.status === 'ready') &&
         chat.outcome === 'stopped' ? (

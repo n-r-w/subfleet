@@ -329,7 +329,12 @@ export function Timeline({
           </div>
         )
       )}
-      <ChatNotice chat={chat} empty={!hasEvents && !hasLive} archived={task.archived} />
+      <ChatNotice
+        chat={chat}
+        empty={!hasEvents && !hasLive}
+        archived={task.archived}
+        removed={Boolean(removed)}
+      />
       {!showHistory && progress}
       {task.archived
         ? mounted && <ArchivedBar task={task} />
