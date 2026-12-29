@@ -1,5 +1,4 @@
 import { MoreOutlined } from '@ant-design/icons';
-import { editorSubmenuTrigger } from '../editor/OpenInEditorMenuItem';
 import { RowDropdown, useRowMenu } from '../ui/ActionRow';
 import { IconButton } from '../ui/ViewHeader';
 import { type ReferenceActionsProps, useReferenceActions } from './ReferenceActions';
@@ -13,11 +12,7 @@ export function FileRowMenu(props: ReferenceActionsProps) {
   const { items, manualDialog } = useReferenceActions({ ...props, onAction: () => setOpen(false) });
   return (
     <>
-      <RowDropdown
-        menu={{ items, triggerSubMenuAction: editorSubmenuTrigger }}
-        placement="bottomRight"
-        onOpenChange={setOpen}
-      >
+      <RowDropdown menu={{ items }} placement="bottomRight" onOpenChange={setOpen}>
         <IconButton
           className="sf-files-row-menu"
           data-open={open}

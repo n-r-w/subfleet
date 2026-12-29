@@ -10,7 +10,6 @@ import { type ReactNode, useState } from 'react';
 import type { DiffOptions } from '../../api/client';
 import type { Changes } from '../../api/types';
 import type { DiffSelection } from '../../state/diffRoute';
-import { editorSubmenuTrigger } from '../editor/OpenInEditorMenuItem';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { useReferenceActions } from '../files/ReferenceActions';
 import { ActionRow, RowDropdown, treeDepthStyle, useRowMenu } from '../ui/ActionRow';
@@ -21,6 +20,7 @@ import './changes.css';
 import {
   fileGroups,
   formatRefLabel,
+  knownDeletedPaths,
   type Layer,
   type Leaf,
   matchesPath,
@@ -107,6 +107,7 @@ export function ChangesTree({
         >
           <TreeLevel
             files={files}
+            deletedPaths={knownDeletedPaths(data, scope.layer)}
             scope={scope}
             prefix=""
             depth={0}
@@ -187,6 +188,7 @@ function TreeDisclosure({
 /** Shared inputs for a directory or a file row. */
 interface TreeLevelProps {
   /** Complete subtree before search filtering. */ files: Leaf[];
+  /** Paths known to be absent on disk in this scope. */ deletedPaths: ReadonlySet<string>;
   /** Layer and comparison bound to the diff. */ scope: DiffOptions & { layer: Layer };
   /** Repository-relative directory prefix. */ prefix: string;
   /** Indentation depth after compression. */ depth: number;
@@ -208,8 +210,19 @@ interface TreeLevelProps {
 
 /** Compresses single-child directories without narrowing the mutation scope to search matches. */
 function TreeLevel(props: TreeLevelProps) {
-  const { files, scope, prefix, depth, show, root, registeredBase, selected, open, ...actions } =
-    props;
+  const {
+    files,
+    deletedPaths,
+    scope,
+    prefix,
+    depth,
+    show,
+    root,
+    registeredBase,
+    selected,
+    open,
+    ...actions
+  } = props;
   const { directories, local } = splitLevel(files, prefix);
   const rootGroup = scope.layer === 'local' && !prefix && local.some(({ path }) => show(path));
   const renderLocal = () =>
@@ -257,6 +270,7 @@ function TreeLevel(props: TreeLevelProps) {
                 layer={scope.layer}
                 level="file"
                 files={[file]}
+                omitEditor={deletedPaths.has(file.path)}
                 reference={checkoutReference(root, file.path, registeredBase)}
               />
             </div>
@@ -339,6 +353,7 @@ function TreeActions({
   level,
   files,
   reference,
+  omitEditor,
   mutations,
   ask,
 }: {
@@ -346,6 +361,7 @@ function TreeActions({
   /** Determines the available action scope. */ level: 'file' | 'folder' | 'group';
   /** Complete selection, including filtered-out paths. */ files: Leaf[];
   /** Reference copy target when applicable. */ reference?: ReturnType<typeof checkoutReference>;
+  /** The file path is known to be absent on disk. */ omitEditor?: boolean;
   /** Mutations are absent on the standalone page. */ mutations?: TreeMutations;
   /** Opens a frozen bulk confirmation. */ ask: TreeLevelProps['ask'];
 }) {
@@ -353,10 +369,7 @@ function TreeActions({
   const { items, manualDialog } = useReferenceActions({
     ...reference,
     isDir: level === 'folder',
-    omitEditor:
-      level === 'file' &&
-      (layer === 'local' || layer === 'staged' || layer === 'unstaged') &&
-      files[0]?.status === 'D',
+    omitEditor,
     onAction: () => setOpen(false),
   });
   const { disabled = true, stagePrimary, run } = mutations ?? {};
@@ -462,7 +475,6 @@ function TreeActions({
         <RowDropdown
           menu={{
             items: menu,
-            triggerSubMenuAction: editorSubmenuTrigger,
             onClick: () => setOpen(false),
           }}
           onOpenChange={setOpen}

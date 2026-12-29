@@ -1,7 +1,6 @@
 import { CopyOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { editorSubmenuTrigger } from '../editor/OpenInEditorMenuItem';
 import { type ReferenceActionsProps, useReferenceActions } from '../files/ReferenceActions';
 import { PointDropdown, type PointMenuAnchor, useDismissPointMenuOnScroll } from '../ui/ActionRow';
 import { highlightCodeLines, MAX_VISIBLE_LINES, sourceExcerpt } from './highlight';
@@ -299,7 +298,6 @@ export function CodeViewer({
           anchor={openMenu}
           menu={{
             items: lineActions,
-            triggerSubMenuAction: editorSubmenuTrigger,
             'aria-label': lineActionsLabel,
             onKeyDown: dismissWithEscape,
           }}

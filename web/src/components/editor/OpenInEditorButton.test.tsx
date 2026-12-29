@@ -87,7 +87,11 @@ it('applies a validated SSH alias and resets to automatic loopback targeting', a
   fireEvent.click(screen.getByRole('button', { name: 'Custom SSH' }));
   const host = screen.getByRole('textbox', { name: 'SSH host' });
   fireEvent.change(host, { target: { value: 'bad/host' } });
+  // Assert invalid input is identified and an unapplied option does not offer a reset.
+  expect(host).toHaveAttribute('aria-invalid', 'true');
   expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Reset to auto' })).toBeNull();
+  // Act by applying a valid alias.
   fireEvent.change(host, { target: { value: 'devbox' } });
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
   // Assert the menu stays open and the override takes effect.

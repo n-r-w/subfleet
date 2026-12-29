@@ -97,12 +97,15 @@ it('launches a preset from the chat submenu while keeping directory scopes disti
   fleet([{ ...alpha, physical_cwd: checkout }]);
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   browse();
-  // Act by opening the chat submenu from its arrow and selecting Cursor.
+  // Act by opening the editor submenu with the keyboard.
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Plan migration' }));
   const submenu = await screen.findByRole('menuitem', { name: 'Open in VS Code' });
-  const arrow = submenu.querySelector('.sf-editor-submenu-arrow');
-  if (!arrow) throw Error('Missing editor submenu arrow');
-  fireEvent.click(arrow);
+  submenu.focus();
+  fireEvent.keyDown(submenu, { key: 'ArrowRight', keyCode: 39 });
+  // Assert the choices mark the default without launching it.
+  expect(await screen.findByRole('img', { name: 'Current default' })).toBeInTheDocument();
+  expect(click).not.toHaveBeenCalled();
+  // Act by choosing another preset.
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Cursor' }));
   // Assert the URI, persisted preset and lack of a confirmation or deletion request.
   expect(click.mock.contexts.at(-1)).toHaveAttribute(

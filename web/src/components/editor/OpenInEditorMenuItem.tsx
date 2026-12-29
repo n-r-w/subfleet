@@ -2,7 +2,7 @@ import { RightOutlined } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import { useExternalEditor } from '../../state/useExternalEditor';
 import { type EditorLocation, editorLabels, isEditorPath } from '../../utils/externalEditor';
-import { EditorIcon } from './EditorIcons';
+import { CurrentEditorMark, EditorIcon } from './EditorIcons';
 import './OpenInEditorButton.css';
 
 /** Menu key namespace shared by the default command and its preset choices. */
@@ -13,9 +13,6 @@ const presetPrefix = 'editor:';
 export function isEditorMenuKey(key: string) {
   return key === openKey || key.startsWith(presetPrefix);
 }
-
-/** Reusable menu configuration for the split title and submenu arrow. */
-export const editorSubmenuTrigger = 'click' satisfies MenuProps['triggerSubMenuAction'];
 
 /** Builds a default launch action with a separate arrow for choosing a preset. */
 export function useOpenInEditorMenuItem({
@@ -30,6 +27,7 @@ export function useOpenInEditorMenuItem({
   const { editor, editors, openTarget, selectEditor } = prefs;
   return {
     key: openKey,
+    className: 'sf-editor-submenu',
     label: `Open in ${editorLabels[editor]}`,
     icon: <EditorIcon editor={editor} />,
     expandIcon: (
@@ -38,7 +36,7 @@ export function useOpenInEditorMenuItem({
       </span>
     ),
     onTitleClick: ({ domEvent }) => {
-      // Leave arrow clicks to AntD's normal submenu trigger (also usable by keyboard).
+      // The arrow is for browsing presets, not for launching the default.
       if (domEvent.target instanceof Element && domEvent.target.closest('.sf-editor-submenu-arrow'))
         return;
       openTarget(location);
@@ -48,6 +46,7 @@ export function useOpenInEditorMenuItem({
       key: `${presetPrefix}${id}`,
       label: editorLabels[id],
       icon: <EditorIcon editor={id} />,
+      extra: id === editor ? <CurrentEditorMark /> : undefined,
       onClick: () => {
         openTarget(location, id);
         selectEditor(id);

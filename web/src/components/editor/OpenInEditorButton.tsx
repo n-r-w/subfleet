@@ -1,5 +1,5 @@
-import { CheckOutlined, DownOutlined } from '@ant-design/icons';
-import { Dropdown, Tooltip } from 'antd';
+import { DownOutlined } from '@ant-design/icons';
+import { Dropdown, Input, Tooltip } from 'antd';
 import { useRef, useState } from 'react';
 import { useExternalEditor } from '../../state/useExternalEditor';
 import {
@@ -9,7 +9,7 @@ import {
   isEditorPath,
   validateCustomSshHost,
 } from '../../utils/externalEditor';
-import { EditorIcon } from './EditorIcons';
+import { CurrentEditorMark, EditorIcon } from './EditorIcons';
 import './OpenInEditorButton.css';
 
 /** Accessible names and commands for the launcher and its connection footer. */
@@ -38,6 +38,7 @@ function ConnectionFooter({
   const [editing, setEditing] = useState(connection.mode === 'ssh');
   const [host, setHost] = useState(connection.sshHost ?? '');
   const valid = validateCustomSshHost(host);
+  const sshInvalid = Boolean(host) && !valid;
   return (
     <div className="sf-editor-connection">
       <button
@@ -93,21 +94,27 @@ function ConnectionFooter({
               }}
             >
               <div className="sf-editor-connection-modes">
-                <input
+                <Input
+                  size="small"
+                  status={sshInvalid ? 'error' : undefined}
                   aria-label={labels.host}
                   placeholder={labels.example}
                   value={host}
-                  aria-invalid={Boolean(host) && !valid}
+                  aria-invalid={sshInvalid}
                   onChange={(event) => setHost(event.target.value)}
                 />
                 <button type="submit" disabled={!valid}>
                   {labels.apply}
                 </button>
               </div>
-              {host && !valid && <div role="status">{labels.invalid}</div>}
+              {sshInvalid && (
+                <div role="status" className="sf-editor-connection-error">
+                  {labels.invalid}
+                </div>
+              )}
             </form>
           )}
-          {(editing || connection.mode !== 'auto') && (
+          {connection.mode !== 'auto' && (
             <button
               type="button"
               onClick={() => {
@@ -167,7 +174,12 @@ export function OpenInEditorButton({
           <EditorIcon editor={editor} />
           <span className="sf-editor-name">{editorLabels[editor]}</span>
         </button>
+        {/* Shift along the viewport edge instead of reversing the preferred right alignment. */}
         <Dropdown
+          placement="bottomRight"
+          autoAdjustOverflow
+          align={{ overflow: { shiftX: true, adjustY: true } }}
+          classNames={{ root: 'sf-editor-popup' }}
           trigger={['click']}
           disabled={disabled}
           autoFocus
@@ -178,7 +190,7 @@ export function OpenInEditorButton({
               key: id,
               icon: <EditorIcon editor={id} />,
               label: editorLabels[id],
-              extra: id === editor ? <CheckOutlined aria-label="Current default" /> : undefined,
+              extra: id === editor ? <CurrentEditorMark /> : undefined,
               onClick: () => {
                 openTarget(location, id);
                 selectEditor(id);

@@ -79,6 +79,68 @@ it.each([
   },
 );
 
+// Editor eligibility follows the live checkout in both the diff header and the layered tree.
+it.each([
+  { layer: 'committed', deleted: true },
+  { layer: 'commit', commit: 'head', deleted: true },
+  { layer: 'commit', commit: 'older', deleted: false },
+  { layer: 'staged', index: 'M', worktree: 'D', deleted: true },
+  { layer: 'staged', index: 'D', worktree: '', deleted: true },
+  { layer: 'staged', index: 'D', worktree: '?', deleted: false },
+])('uses live editor eligibility for $layer ($commit $index/$worktree)', async (scenario) => {
+  // Arrange a deletion comparison or a local path with independent index and worktree entries.
+  const path = 'example.png';
+  const gitFile = { path, status: 'D', preview: 'binary' };
+  const localFile = {
+    path,
+    index: { status: scenario.index ?? '' },
+    worktree: { status: scenario.worktree ?? '' },
+    preview: 'binary',
+  };
+  const { layer, commit } = scenario;
+  const locator = new URLSearchParams({ root: '/repo', diff: path, layer });
+  if (commit) locator.set('commit', commit);
+  if (layer === 'committed') locator.set('base', 'main');
+  window.history.replaceState({}, '', `/projects/one/diff?${locator}`);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (new URL(input, location.origin).pathname.endsWith('/changes'))
+        return Response.json({
+          root: '/repo',
+          branch: 'topic',
+          git_state: { head_oid: 'head' },
+          files: layer === 'staged' ? [localFile] : [],
+          committed: layer === 'committed' ? { base_ref: 'main', files: [gitFile] } : undefined,
+          selected_commit: commit ? { oid: commit, files: [gitFile] } : undefined,
+        });
+      return Response.json(
+        { file: localFile, committed_layer: layer === 'staged' ? undefined : { status: 'D' } },
+        { headers: { 'Subfleet-Patch-Version': 'v1' } },
+      );
+    }),
+  );
+
+  // Act by loading the patch and opening the context menu on its selected row.
+  render(<App />);
+  expect(await screen.findByText('Preview unavailable: binary')).toBeVisible();
+  const tree = within(screen.getByRole('complementary', { name: 'Changes' }));
+  const row = tree
+    .getAllByRole('button', { name: /example\.png/ })
+    .find((button) => button.getAttribute('aria-current') === 'true');
+  expect(row).toBeDefined();
+  if (!row) throw Error('Missing selected diff row');
+  fireEvent.contextMenu(row, { button: 2 });
+
+  // Assert copy stays available and both surfaces agree on whether the file can be opened.
+  expect(await screen.findByRole('menuitem', { name: 'Copy absolute path' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Copy file path' })).toBeVisible();
+  expect({
+    header: !!screen.queryByRole('button', { name: 'Open in VS Code' }),
+    row: !!screen.queryByRole('menuitem', { name: 'Open in VS Code' }),
+  }).toEqual({ header: !scenario.deleted, row: !scenario.deleted });
+});
+
 // Combined paging visits each local path at its first position in the rendered tree.
 it('pages combined-local changes in tree order without revisiting partially staged files', async () => {
   // Arrange raw status in an order that differs from the grouped, directories-first tree.

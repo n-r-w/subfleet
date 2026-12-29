@@ -1,3 +1,4 @@
+import { CheckOutlined } from '@ant-design/icons';
 import type { EditorId } from '../../utils/externalEditor';
 
 /** Compact editor silhouettes; labels supply the accessible names. */
@@ -22,6 +23,14 @@ const glyphs = {
   ],
   zed: ['#4c81bd', 'M1 1h14v14H1zm3 3v2h5l-5 5v1h8v-2H7l5-5V4z'],
 } as const;
+
+/** Accessible name of the checkmark used by both preset lists. */
+const currentDefaultLabel = 'Current default';
+
+/** Marks the preset remembered by the browser. */
+export function CurrentEditorMark() {
+  return <CheckOutlined aria-label={currentDefaultLabel} />;
+}
 
 /** Renders a self-contained 14px SVG for the given preset. */
 export function EditorIcon({

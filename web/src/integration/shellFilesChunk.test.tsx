@@ -21,8 +21,15 @@ registerMonitorShellHooks();
 it('requests the Files chunk on demand and shows an explicit recovery action', async () => {
   // Arrange an idle chat with Changes selected rather than Files.
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  openWorkbench({ path: '/tasks/orch-alpha?panel=changes' });
+  openWorkbench({
+    path: '/tasks/orch-alpha?panel=changes',
+    override: (url) =>
+      url.pathname.endsWith('/changes')
+        ? Response.json({ root: '/work/alpha-repo', files: [] })
+        : undefined,
+  });
   await connect();
+  expect(await screen.findByText('No local changes.')).toBeVisible();
   expect(chunk.start).not.toHaveBeenCalled();
   // Act by selecting Files, then failing its download.
   fireEvent.click(await screen.findByRole('button', { name: 'Files' }));
@@ -32,6 +39,8 @@ it('requests the Files chunk on demand and shows an explicit recovery action', a
   expect(await screen.findByText('Files could not be loaded.')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Reload page' })).toBeVisible();
   expect(screen.getByRole('main')).toBeVisible();
+  // Act by switching directly from the failed Files tab to Changes.
   fireEvent.click(screen.getByRole('button', { name: 'Changes' }));
-  expect(screen.queryByText('Files could not be loaded.')).toBeNull();
+  // Assert the healthy tab mounts its own content rather than inheriting the error.
+  expect(await screen.findByText('No local changes.')).toBeVisible();
 });

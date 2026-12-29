@@ -18,6 +18,27 @@ export interface Leaf {
   /** Alternate preview kind for non-text files. */ preview?: Changes['files'][number]['preview'];
 }
 
+/** Returns the paths known to be absent on disk while reviewing the given layer. */
+export function knownDeletedPaths(data: Changes, layer: Layer): ReadonlySet<string> {
+  const selected = data.selected_commit;
+  const historical =
+    layer === 'committed'
+      ? data.committed?.files
+      : layer === 'commit' && selected && selected.oid === data.git_state?.head_oid
+        ? selected.files
+        : undefined;
+  const deleted = new Set(
+    historical?.filter(({ status }) => status === 'D').map(({ path }) => path),
+  );
+
+  // A local entry takes precedence over history; a nonempty worktree status takes precedence over the index.
+  for (const { path, index, worktree } of data.files) {
+    if ((worktree.status || index.status) === 'D') deleted.add(path);
+    else deleted.delete(path);
+  }
+  return deleted;
+}
+
 /** Formats Git refs for display without changing their identity. */
 export function formatRefLabel(ref: string) {
   return ref.replace(/^refs\/(heads|remotes)\//, '');

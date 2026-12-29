@@ -18,11 +18,7 @@ import { type MenuProps, Modal, Popconfirm } from 'antd';
 import { type ReactElement, useRef, useState } from 'react';
 import type { TaskCard } from '../../api/types';
 import type { LaunchPreset } from '../../state/useWorkbench';
-import {
-  editorSubmenuTrigger,
-  isEditorMenuKey,
-  useOpenInEditorMenuItem,
-} from '../editor/OpenInEditorMenuItem';
+import { isEditorMenuKey, useOpenInEditorMenuItem } from '../editor/OpenInEditorMenuItem';
 import { COPY_REFERENCE } from '../memory/referenceLabels';
 import { RowDropdown, useRowMenu } from '../ui/ActionRow';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
@@ -381,7 +377,6 @@ export function ProjectLifecycleMenu({
       onOpenChange={setOpen}
       menu={{
         items,
-        triggerSubMenuAction: editorSubmenuTrigger,
         onClick: ({ key }) => {
           if (key === 'retry') {
             void summary.refetch();

@@ -30,7 +30,7 @@ import { PathCopyMenu } from '../files/PathCopyMenu';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { WorktreeLabel } from '../ui/EntityIcon';
 import { focusWidthLabels, IconButton, ViewHeader } from '../ui/ViewHeader';
-import { diffFiles, formatRefLabel, matchesPath } from './changeFiles';
+import { diffFiles, formatRefLabel, knownDeletedPaths, matchesPath } from './changeFiles';
 import { PatchPart, patchSections } from './DiffPatchPart';
 import {
   checkoutReference,
@@ -295,12 +295,10 @@ function SelectedDiff({
       ? checkoutReference(data.root, path, baseDir)
       : undefined;
   const branch = reference && data ? data.branch || detachedCheckoutLabel : undefined;
-  // The disk state comes from the current checkout, not the selected patch's historical status.
-  const localFile = data?.files.find((file) => file.path === path);
-  const deletedOnDisk =
-    localFile?.worktree.status === 'D' ||
-    (localFile?.index.status === 'D' && !localFile.worktree.status);
-  const editorPath = live && !contentStale && !deletedOnDisk ? reference?.absPath : undefined;
+  const editorPath =
+    live && !contentStale && !knownDeletedPaths(data, layer).has(path)
+      ? reference?.absPath
+      : undefined;
   const body = useRef<HTMLDivElement>(null);
   const focus = useRef<HTMLElement>(null);
   const [narrowPane, setNarrowPane] = useState(false);

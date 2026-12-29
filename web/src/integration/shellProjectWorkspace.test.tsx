@@ -315,7 +315,8 @@ describe('Project Workspace in the Workbench', () => {
     expect(overview).toBeVisible();
     expect(overview.scrollTop).toBe(90);
     expect(center().queryByRole('combobox', { name: 'Checkout' })).not.toBeInTheDocument();
-    fireEvent.click(open);
+    // Act on the row in the restored Changes tab, not the previously mounted tab.
+    fireEvent.click(await inspector().findByRole('button', { name: /guide\.md/ }));
     await center().findByRole('combobox', { name: 'Checkout' });
     await chooseOption('Checkout', 'topic · Linked');
     // Assert a fresh target and no stale preview, then exercise the other scoped tabs.

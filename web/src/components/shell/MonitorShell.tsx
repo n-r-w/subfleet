@@ -1054,7 +1054,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           {route.panel === 'terminal' ? (
             terminalTarget &&
             (activity.visible || terminalExpanded) && (
-              <ChunkErrorBoundary errorTitle={TERMINAL_LOAD_ERROR}>
+              <ChunkErrorBoundary key="terminal" errorTitle={TERMINAL_LOAD_ERROR}>
                 <Suspense fallback={<ChunkLoading />}>
                   <TerminalPane
                     target={terminalTarget}
@@ -1072,7 +1072,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               </ChunkErrorBoundary>
             )
           ) : (snapshot || project) && filesTarget && route.panel === 'files' ? (
-            <ChunkErrorBoundary errorTitle={FILES_LOAD_ERROR}>
+            <ChunkErrorBoundary key="files" errorTitle={FILES_LOAD_ERROR}>
               <Suspense fallback={<ChunkLoading />}>
                 <FilesPane
                   key={workspaceTargetKey(filesTarget)}
@@ -1088,7 +1088,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               </Suspense>
             </ChunkErrorBoundary>
           ) : checkoutTarget && (snapshot || project) && route.panel === 'changes' ? (
-            <ChunkErrorBoundary errorTitle="Changes could not be loaded.">
+            <ChunkErrorBoundary key="changes" errorTitle="Changes could not be loaded.">
               <Suspense fallback={<ChunkLoading />}>
                 <ChangesPanel
                   target={checkoutTarget}
