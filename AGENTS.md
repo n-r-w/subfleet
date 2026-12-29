@@ -105,7 +105,8 @@ Prefer the Go standard library, existing project dependencies, or an established
     1) `task fmt`
     2) `task fix_dry_run` -> analyze proposal -> `task fix` or manually fix issues
     3) `task lint`
-    4) `task check`: runs unit and integration tests with the race detector and checks combined coverage
+    4) `task check`: run unit and integration tests and check combined coverage.
+    5) After all code changes and other checks for the entire task are complete, run `task check-race` once.
 2. Empty structs may use `T{}`. If any field is set, struct literal must initialize every field explicitly. Must not assign fields after `T{}` to bypass `exhaustruct_v5`.
 3. Suppressing `//nolint:exhaustruct_v5` is prohibited except when partial struct initialization is intentional, such as in Protobuf `oneof` builders that set only active field.
 4. Use `mo.Option[T]` directly for required JSON fields, but use `*T` with `omitempty` when `Some` zero values must remain distinguishable from `None`.
@@ -114,7 +115,7 @@ Prefer the Go standard library, existing project dependencies, or an established
 7. Unused parameter such as `_ name` is allowed only in these cases:
     1) Current stage is an intermediate compile state and parameter will be used by a later approved stage
     2) Function implements a shared interface whose parameter is used by another implementation
-8. `internal/controller/web/dist/` is a gitignored build output embedded via `//go:embed dist`. Run `task build-web` after changing files under `web/` or before invoking `go build` or `go test` on a fresh checkout (`task build-web` also enforces the startup bundle budget and lazy-load boundaries in `web/vite.config.ts`); `task build`, `task lint`, `task test`, `task itest`, and `task check` populate it automatically.
+8. `internal/controller/web/dist/` is a gitignored build output embedded via `//go:embed dist`. Run `task build-web` after changing files under `web/` or before invoking `go build` or `go test` on a fresh checkout (`task build-web` also enforces the startup bundle budget and lazy-load boundaries in `web/vite.config.ts`); `task build`, `task lint`, `task test`, `task itest`, `task check`, and `task check-race` populate it automatically.
 
 ## Code structure
 1. Avoid large files. More than 500 lines of code is a reason to consider splitting.
@@ -135,7 +136,7 @@ Prefer the Go standard library, existing project dependencies, or an established
 ### End-to-end tests
 Keep end-to-end suite wiring and assertions in the `tests/` root and test infrastructure in `tests/internal/`.
 
-Use `itestkit` to test Subfleet through its public API. External dependencies may be replaced with mocks or test processes, depending on what the scenario needs to verify. Neither `task itest` nor `task check` sends requests to real LLMs or requires provider API keys. Tests that call a real model run separately and only when explicitly requested.
+Use `itestkit` to test Subfleet through its public API. External dependencies may be replaced with mocks or test processes, depending on what the scenario needs to verify. `task itest`, `task check`, and `task check-race` run without real LLM requests or provider API keys. Tests that call a real model run separately and only when explicitly requested.
 
 When adding or changing behavior exposed through a public API (for example, MCP tools, Operator HTTP endpoints, driver lifecycle, or CLI commands), add or update end-to-end tests in `tests/` covering the full request-to-persistence chain, extending `tests/internal/` handlers or fixtures when needed. Do not rely on unit tests or package-level integration tests alone, because they do not exercise the full daemon wiring, transport, and API contract end to end.
 

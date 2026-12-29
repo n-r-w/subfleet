@@ -31,7 +31,7 @@ func ClientBinary(dir, builtDaemon string) func(context.Context) (ClientExecutab
 	}
 }
 
-// buildClient reuses an explicitly supplied executable or builds a race binary with the requested coverage.
+// buildClient reuses a supplied executable or builds one with inherited Go flags and optional coverage.
 func buildClient(ctx context.Context, dir, builtDaemon string) (ClientExecutable, error) {
 	if builtDaemon != "" {
 		return ClientExecutable{
@@ -40,8 +40,8 @@ func buildClient(ctx context.Context, dir, builtDaemon string) (ClientExecutable
 		}, nil
 	}
 	path := filepath.Join(dir, "subfleet")
-	const goCommand, build, race, output, target = "go", "build", "-race", "-o", "../cmd/subfleet"
-	args := []string{build, race, output, path}
+	const goCommand, build, output, target = "go", "build", "-o", "../cmd/subfleet"
+	args := []string{build, output, path}
 	var env []string
 	const coverDirEnv, coverPkgEnv = "SUBFLEET_TEST_CLIENT_COVERDIR", "SUBFLEET_TEST_CLIENT_COVERPKG"
 	if coverDir := os.Getenv(coverDirEnv); coverDir != "" && testing.CoverMode() != "" {

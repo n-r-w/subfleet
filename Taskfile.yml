@@ -40,13 +40,13 @@ tasks:
     desc: "Run unit tests"
     cmds:
       - task: ensure-web-dist
-      - go test -race ./...
+      - go test ./...
 
   itest:
     desc: "Run end-to-end tests with itestkit"
     cmds:
       - task: ensure-web-dist
-      - go test -race -tags=integration ./tests/...
+      - go test -tags=integration ./tests/...
 
   fix:
     desc: "Run go fix the codebase"
@@ -151,13 +151,25 @@ tasks:
           go build -o '{{default "bin" .BUILD_ROOT}}/subfleet' ./cmd/subfleet
         fi
 
-  # check runs every test once with the race detector and coverage collection, and then checks the coverage threshold.
+  check-race:
+    desc: "Run unit and integration tests with the race detector"
+    vars:
+      # Bound concurrent daemon scenarios even on many-core hosts; CI uses a smaller budget.
+      INTEGRATION_TEST_FLAGS: &integration_flags '{{default "-parallel 8" .INTEGRATION_TEST_FLAGS}}'
+    cmds:
+      - task: ensure-web-dist
+      - |
+        set -eu
+        # The test harness also builds a client with the inherited Go flags.
+        export GOFLAGS="$(go env GOFLAGS) -race"
+        go test -count=1 ./...
+        go test -count=1 -tags=integration {{.INTEGRATION_TEST_FLAGS}} ./...
+
   check:
-    desc: "Run unit and integration tests with race detection and check combined coverage"
+    desc: "Run unit and integration tests and check combined coverage"
     vars:
       COVERAGE_MIN: '{{default "90" .COVERAGE_MIN}}'
-      # Bound concurrent daemon scenarios even on many-core hosts; CI uses a smaller budget.
-      INTEGRATION_TEST_FLAGS: '{{default "-parallel 8" .INTEGRATION_TEST_FLAGS}}'
+      INTEGRATION_TEST_FLAGS: *integration_flags
     cmds:
       - task: ensure-web-dist
       - |
@@ -171,9 +183,9 @@ tasks:
 
         cover_packages="$(go list ./... | paste -sd, -)"
 
-        go test -race -count=1 -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
+        go test -count=1 -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
         SUBFLEET_TEST_CLIENT_COVERDIR="$client_coverage_dir" SUBFLEET_TEST_CLIENT_COVERPKG="$cover_packages" \
-          go test -race -count=1 -tags=integration {{.INTEGRATION_TEST_FLAGS}} -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
+          go test -count=1 -tags=integration {{.INTEGRATION_TEST_FLAGS}} -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
 
         # Report combined test and client coverage without generated mock and OpenAPI files.
         go tool covdata textfmt -i="$coverage_dir,$client_coverage_dir" -o="$work_dir/coverage.out"
