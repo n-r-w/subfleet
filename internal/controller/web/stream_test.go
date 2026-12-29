@@ -41,7 +41,7 @@ func taskWorkspaceEventFixture() StreamEvent {
 		Monitor:           mo.None[MonitorEvent](),
 		Kind:              StreamEventWorkspaceChanged,
 		WorkspaceRev:      mo.Some(int64(12)),
-		FleetRev:          0,
+		Sync:              mo.None[StreamSync](),
 		Activity:          mo.None[TaskActivity](),
 		DeletedTaskIDs:    nil,
 		Session:           mo.None[SessionDetail](),
@@ -59,7 +59,7 @@ func TestTasksDeletedEventFrame(t *testing.T) {
 		Kind:              StreamEventTasksDeleted,
 		DeletedTaskIDs:    []string{"orch-1", "orch-2"},
 		Activity:          mo.None[TaskActivity](),
-		FleetRev:          0,
+		Sync:              mo.None[StreamSync](),
 		WorkspaceRev:      mo.None[int64](),
 		Session:           mo.None[SessionDetail](),
 		MissingSessionID:  "",
@@ -107,7 +107,7 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 		Monitor:           mo.None[MonitorEvent](),
 		Kind:              StreamEventTaskActivity,
 		DeletedTaskIDs:    nil,
-		FleetRev:          0,
+		Sync:              mo.None[StreamSync](),
 		WorkspaceRev:      mo.None[int64](),
 		Session:           mo.None[SessionDetail](),
 		MissingSessionID:  "",
@@ -172,6 +172,9 @@ func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 	monitor.EXPECT().OpenStream(gomock.Any(), StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.None[string](),
 		SessionID:   mo.None[string](),
 		AfterSeq:    0,
@@ -211,6 +214,14 @@ func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 		{url: "/api/v1/web/stream?monitor_only=true&task=task", lastEventID: ""},
 		{url: "/api/v1/web/stream?monitor_only=true&session=session", lastEventID: ""},
 		{url: "/api/v1/web/stream?monitor_only=true", lastEventID: "0"},
+		{url: "/api/v1/web/stream?task=task&task_digest=invalid", lastEventID: ""},
+		{url: "/api/v1/web/stream?task=task&task_digest=a&task_digest=b", lastEventID: ""},
+		{url: "/api/v1/web/stream?task_digest=" + strings.Repeat("a", 64), lastEventID: ""},
+		{url: "/api/v1/web/stream?fleet_cut=a&fleet_cut=b", lastEventID: ""},
+		{url: "/api/v1/web/stream?outcomes_cut=a&outcomes_cut=b", lastEventID: ""},
+		{url: "/api/v1/web/stream?monitor_only=true&task_digest=a", lastEventID: ""},
+		{url: "/api/v1/web/stream?monitor_only=true&fleet_cut=a", lastEventID: ""},
+		{url: "/api/v1/web/stream?monitor_only=true&outcomes_cut=a", lastEventID: ""},
 	} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.url, http.NoBody)
 		req.Header.Set("Accept", "text/event-stream")
@@ -259,6 +270,9 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	monitor.EXPECT().OpenStream(gomock.Any(), StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.None[string](),
 		SessionID:   mo.Some("sf-1"),
 		AfterSeq:    42, // Last-Event-ID takes precedence over after_seq=5.
@@ -287,7 +301,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			DeletedTaskIDs:   nil,
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
-			FleetRev:         0,
+			Sync:             mo.None[StreamSync](),
 			WorkspaceRev:     mo.None[int64](),
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
@@ -310,7 +324,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			DeletedTaskIDs: nil,
 			Activity:       mo.None[TaskActivity](),
 			Kind:           StreamEventSessionUpdated,
-			FleetRev:       0,
+			Sync:           mo.None[StreamSync](),
 			WorkspaceRev:   mo.None[int64](),
 			Session: mo.Some(SessionDetail{
 				Summary:       makeSessionSummary("sf-1", now),
@@ -332,7 +346,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			DeletedTaskIDs:    nil,
 			Activity:          mo.None[TaskActivity](),
 			Kind:              StreamEventFleetChanged,
-			FleetRev:          7,
+			Sync:              mo.None[StreamSync](),
 			WorkspaceRev:      mo.None[int64](),
 			Session:           mo.None[SessionDetail](),
 			MissingSessionID:  "",
@@ -344,7 +358,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			DeletedTaskIDs:    nil,
 			Activity:          mo.None[TaskActivity](),
 			Kind:              StreamEventSessionMissing,
-			FleetRev:          0,
+			Sync:              mo.None[StreamSync](),
 			WorkspaceRev:      mo.None[int64](),
 			Session:           mo.None[SessionDetail](),
 			MissingSessionID:  "sf-1",
@@ -356,7 +370,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			DeletedTaskIDs:   nil,
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
-			FleetRev:         0,
+			Sync:             mo.None[StreamSync](),
 			WorkspaceRev:     mo.None[int64](),
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
@@ -372,7 +386,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			DeletedTaskIDs:   nil,
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
-			FleetRev:         0,
+			Sync:             mo.None[StreamSync](),
 			WorkspaceRev:     mo.None[int64](),
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
@@ -440,7 +454,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	require.NotContains(t, frames[3], "\nid:")
 	require.Contains(t, frames[3], `"response":""`)
 
-	require.Equal(t, "event: fleet_changed\ndata: {\"rev\":7}", frames[4])
+	require.Equal(t, "event: fleet_changed\ndata: {}", frames[4])
 	require.Equal(t, "event: session_missing\ndata: {\"session_id\":\"sf-1\"}", frames[5])
 
 	data, ok = strings.CutPrefix(frames[6], "id: 44\nevent: transcript_patches\ndata: ")

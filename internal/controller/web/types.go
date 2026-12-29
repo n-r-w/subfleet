@@ -447,6 +447,12 @@ type StreamRequest struct {
 	SessionID mo.Option[string]
 	// AfterSeq resumes events strictly after this sequence or cursor.
 	AfterSeq int64
+	// TaskDigest is the metadata proof from the selected task's snapshot.
+	TaskDigest mo.Option[string]
+	// FleetCut identifies the accepted fleet snapshot.
+	FleetCut mo.Option[string]
+	// OutcomesCut identifies the accepted outcomes snapshot.
+	OutcomesCut mo.Option[string]
 	// Monitor opts into live workspace events.
 	Monitor bool
 	// MonitorOnly suppresses fleet, workspace revision and transcript events.
@@ -463,6 +469,7 @@ const (
 	StreamEventTasksDeleted      StreamEventKind = "tasks_deleted"
 	StreamEventTaskActivity      StreamEventKind = "task_activity"
 	StreamEventFleetChanged      StreamEventKind = "fleet_changed"
+	StreamEventStreamSynced      StreamEventKind = "stream_synced"
 	StreamEventWorkspaceChanged  StreamEventKind = "workspace_changed"
 	StreamEventSessionUpdated    StreamEventKind = "session_updated"
 	StreamEventSessionMissing    StreamEventKind = "session_missing"
@@ -492,6 +499,14 @@ type TranscriptPatchesEvent struct {
 	SubagentRoles map[string]string
 }
 
+// StreamSync confirms the daemon identity and optionally the selected task metadata.
+type StreamSync struct {
+	// BootID identifies the daemon serving this connection.
+	BootID string
+	// TaskSynced reports whether the supplied digest matched, if a task was selected.
+	TaskSynced mo.Option[bool]
+}
+
 // StreamEvent carries one discriminated SSE update returned by TranscriptStream.ReadNext.
 type StreamEvent struct {
 	// Activity carries the event payload for task_activity.
@@ -500,8 +515,8 @@ type StreamEvent struct {
 	DeletedTaskIDs []string
 	// Kind selects which payload field is populated.
 	Kind StreamEventKind
-	// FleetRev carries the revision number for fleet_changed.
-	FleetRev int64
+	// Sync carries the opening continuity result for stream_synced.
+	Sync mo.Option[StreamSync]
 	// WorkspaceRev carries the independent revision for workspace_changed.
 	WorkspaceRev mo.Option[int64]
 	// Session carries the updated header for session_updated.

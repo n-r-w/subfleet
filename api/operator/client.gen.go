@@ -524,7 +524,7 @@ type ClientInterface interface {
 
 	// GetWebStream performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
-	// Fleet invalidations, cursor-free workspace_changed (WebStreamWorkspaceChanged), cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
+	// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
 	GetWebStream(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetTasks performs a GET /api/v1/web/tasks (the `GetTasks` operationId) request.
@@ -2395,7 +2395,7 @@ func (c *Client) StopWork(ctx context.Context, body StopWorkJSONRequestBody, req
 
 // GetWebStream performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 //
-// Fleet invalidations, cursor-free workspace_changed (WebStreamWorkspaceChanged), cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
+// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
 func (c *Client) GetWebStream(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetWebStreamRequest(c.Server, params)
 	if err != nil {
@@ -8045,6 +8045,42 @@ func NewGetWebStreamRequest(server string, params *GetWebStreamParams) (*http.Re
 
 		}
 
+		if params.TaskDigest != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "task_digest", *params.TaskDigest, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.FleetCut != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "fleet_cut", *params.FleetCut, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.OutcomesCut != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "outcomes_cut", *params.OutcomesCut, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Monitor != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "monitor", *params.Monitor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
@@ -12162,7 +12198,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
-	// Fleet invalidations, cursor-free workspace_changed (WebStreamWorkspaceChanged), cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
+	// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetWebStreamWithResponse(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*GetWebStreamResponse, error)
@@ -23636,7 +23672,7 @@ func (c *ClientWithResponses) StopWorkWithResponse(ctx context.Context, body Sto
 
 // GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 //
-// Fleet invalidations, cursor-free workspace_changed (WebStreamWorkspaceChanged), cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
+// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetWebStreamWithResponse(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*GetWebStreamResponse, error) {

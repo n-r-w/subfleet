@@ -553,6 +553,7 @@ func TestTasksProjectSort(t *testing.T) {
 					slices.Equal(query.StageFilter.StageIDs, tc.stageFilter.StageIDs)
 				return sortMatches && filterMatches
 			})).Return(TasksPage{
+				FleetCut:       "",
 				ArchivedCount:  0,
 				ArchiveMatches: mo.None[int32](),
 				HomePath:       mo.None[string](),

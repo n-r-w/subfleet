@@ -42,6 +42,9 @@ func TestDirectSessionStreamVerifiedAction(t *testing.T) {
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.None[string](),
 		SessionID:   mo.Some("sf-1"),
 		AfterSeq:    0,
@@ -99,15 +102,23 @@ func TestDirectSessionStreamVerifiedAction(t *testing.T) {
 	resumed, err := monitor.OpenStream(ctx, web.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.None[string](),
 		SessionID:   mo.Some("sf-1"),
 		AfterSeq:    initial.Seq,
 	})
 	require.NoError(t, err)
 	t.Cleanup(resumed.Close)
-	replay, err := resumed.ReadNext(ctx)
-	// Assert the first frame reconciles the already delivered entry at the same sequence.
+	sync, err := resumed.ReadNext(ctx)
 	require.NoError(t, err)
+	replay, err := resumed.ReadNext(ctx)
+	// Assert the cursor-free opening precedes reconciliation of the delivered entry at the same sequence.
+	require.NoError(t, err)
+	require.Equal(t, web.StreamEventStreamSynced, sync.Kind)
+	require.Equal(t, source.BootID(), sync.Sync.MustGet().BootID)
+	require.True(t, sync.Sync.MustGet().TaskSynced.IsNone())
 	require.Equal(t, web.StreamEventTranscriptPatches, replay.Kind)
 	require.Equal(t, update, replay.TranscriptPatches.MustGet())
 
@@ -226,6 +237,9 @@ func openWaitSSE(t *testing.T, ctx context.Context, client *operator.ClientWithR
 		Session:     new("caller"),
 		AfterSeq:    nil,
 		LastEventID: new("1"),
+		TaskDigest:  nil,
+		FleetCut:    nil,
+		OutcomesCut: nil,
 	}
 	accept := func(_ context.Context, req *http.Request) error {
 		req.Header.Set("Accept", "text/event-stream")

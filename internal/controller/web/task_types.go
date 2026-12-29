@@ -203,6 +203,8 @@ type TaskGroup struct {
 
 // TasksPage includes unfiltered choices even for an empty search result.
 type TasksPage struct {
+	// FleetCut identifies the live state before reading this page.
+	FleetCut string
 	// ArchivedCount is independent of page and query filters.
 	ArchivedCount int32
 	// ArchiveMatches counts archived task matches for an active-list search.
@@ -223,6 +225,14 @@ type TasksPage struct {
 	Matching int
 	// HasMore reports whether additional pages exist.
 	HasMore bool
+}
+
+// TaskOutcomes pairs freshness and attention marks with their continuity cut.
+type TaskOutcomes struct {
+	// Outcomes holds the visible marks.
+	Outcomes []TaskOutcome
+	// OutcomesCut identifies the live state before reading the marks.
+	OutcomesCut string
 }
 
 // TaskOutcome separates checkout freshness from unread attention.
@@ -281,6 +291,8 @@ type TaskActivity struct {
 
 // TaskSnapshot combines the current tree with a page from the same committed history.
 type TaskSnapshot struct {
+	// MetadataDigest identifies the task metadata independently of timeline position.
+	MetadataDigest string
 	// Chat carries the managed chat state when the task is managed.
 	Chat mo.Option[chat.State]
 	// Task holds the shared task header metadata.

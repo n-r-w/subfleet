@@ -441,7 +441,8 @@ type MonitorUsecase interface {
 	CheckoutObservationUsecase
 	ListTasks(context.Context, TasksQuery) (TasksPage, error)
 	GetBoard(context.Context, BoardQuery) (BoardView, error)
-	ListTaskOutcomes(context.Context) ([]TaskOutcome, error)
+	// ListTaskOutcomes reads the settlement and attention marks with their continuity cut.
+	ListTaskOutcomes(context.Context) (TaskOutcomes, error)
 	GetTask(context.Context, TaskQuery) (TaskSnapshot, error)
 	GetSessionDetail(ctx context.Context, query SessionQuery) (SessionDetailView, error)
 	OpenStream(ctx context.Context, req StreamRequest) (TranscriptStream, error)

@@ -525,6 +525,18 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Equal(t, "binary", streamBody.Format)
 	require.Empty(t, streamBody.Ref)
 	assertOptInBoolean(t, streamOp, "monitor", "monitor_only")
+	cuts := map[string]bool{"task_digest": false, "fleet_cut": false, "outcomes_cut": false}
+	for _, param := range streamOp.Parameters {
+		if _, present := cuts[param.Name]; present {
+			require.Equal(t, "query", param.In)
+			require.Equal(t, "string", param.Schema.Type)
+			require.False(t, param.Required)
+			cuts[param.Name] = true
+		}
+	}
+	for name, found := range cuts {
+		require.True(t, found, name)
+	}
 	assertOptInBoolean(t, contract.Paths["/api/v1/web/tasks/{id}/changes"].Get, "selected_only")
 	for _, op := range []*webOperation{
 		contract.Paths["/api/v1/web/tasks/{id}/file-decorations"].Post,
@@ -689,9 +701,22 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	// Assert SSE envelope schemas are published in components.schemas.
 	fleetChanged := contract.Components.Schemas["WebStreamFleetChanged"]
 	require.Equal(t, "object", fleetChanged.Type)
-	require.ElementsMatch(t, []string{"rev"}, fleetChanged.Required)
-	require.Equal(t, "integer", fleetChanged.Properties["rev"].Type)
-	require.Equal(t, "int64", fleetChanged.Properties["rev"].Format)
+	require.Empty(t, fleetChanged.Required)
+	require.Empty(t, fleetChanged.Properties)
+
+	synced := schemas["WebStreamSynced"]
+	require.Equal(t, "object", synced.Type)
+	require.Equal(t, []string{"boot_id"}, synced.Required)
+	require.Equal(t, "string", synced.Properties["boot_id"].Type)
+	require.Equal(t, "boolean", synced.Properties["task_synced"].Type)
+	for model, field := range map[string]string{
+		"WebTaskResponse":         "metadata_digest",
+		"WebTasksResponse":        "fleet_cut",
+		"WebTaskOutcomesResponse": "outcomes_cut",
+	} {
+		require.Contains(t, schemas[model].Required, field)
+		require.Equal(t, "string", schemas[model].Properties[field].Type)
+	}
 
 	sessionMissing := contract.Components.Schemas["WebStreamSessionMissing"]
 	require.Equal(t, "object", sessionMissing.Type)

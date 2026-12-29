@@ -24,8 +24,11 @@ const nativeStartJoin = `
  AND s.tool_id IS NOT NULL AND s.tool_id=m.tool_id
  ORDER BY s.id ASC LIMIT 1)`
 
-// workflowEffectPosition relates a workflow event to its effect immediately before it in the writer transaction.
-const workflowEffectPosition = `a.cursor=eff.cursor+1 AND a.task_id=eff.task_id`
+// Workflow events and effects are adjacent within a task. Each direction keeps the lookup key bare.
+const (
+	workflowEffectBeforeEvent = `eff.cursor=a.cursor-1 AND eff.task_id=a.task_id`
+	workflowEventAfterEffect  = `a.cursor=eff.cursor+1 AND a.task_id=eff.task_id`
+)
 
 // taskAttemptEvidence returns journal and native facts for attempts represented on the page.
 func taskAttemptEvidence(
@@ -175,7 +178,7 @@ func readJournalAttempts(
  FROM managed_calls t JOIN session_activity i ON i.call_id=t.id AND i.phase='tool_call'
  LEFT JOIN session_activity eff ON eff.call_id=t.id AND eff.phase='tool_effect'
  LEFT JOIN session_activity r ON r.call_id=t.id AND r.phase='tool_result'
- LEFT JOIN session_activity a ON ` + workflowEffectPosition + ` AND a.run_id=t.target_id
+ LEFT JOIN session_activity a ON ` + workflowEventAfterEffect + ` AND a.run_id=t.target_id
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
  WHERE t.owner=? AND t.attempt_id IN (SELECT value FROM json_each(?))
  AND t.caller_session IS NULL AND ` + visibleDiagnosticTool + ` AND t.tool NOT IN ` + verifiedToolsSQL() + `

@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -40,7 +42,10 @@ const (
 const (
 	streamMonitorParam        = "monitor"
 	streamMonitorOnlyParam    = "monitor_only"
-	monitorOnlySelectionError = "monitor_only does not accept a task, session, or replay cursor"
+	streamTaskDigestParam     = "task_digest"
+	streamFleetCutParam       = "fleet_cut"
+	streamOutcomesCutParam    = "outcomes_cut"
+	monitorOnlySelectionError = "monitor_only does not accept task, session, replay, or continuity parameters"
 )
 
 // serveStream negotiates and streams unified SSE updates until the client disconnects or errors.
@@ -181,8 +186,12 @@ func encodeStreamEvent(event *StreamEvent, memoryEnabled bool) ([]byte, error) {
 	case StreamEventTasksDeleted:
 		return formatSSEFrame("", string(event.Kind), webapi.WebStreamTasksDeleted{TaskIds: event.DeletedTaskIDs})
 	case StreamEventFleetChanged:
-		return formatSSEFrame("", string(StreamEventFleetChanged), webapi.WebStreamFleetChanged{
-			Rev: event.FleetRev,
+		return formatSSEFrame("", string(StreamEventFleetChanged), webapi.WebStreamFleetChanged{})
+	case StreamEventStreamSynced:
+		sync := event.Sync.OrEmpty()
+		return formatSSEFrame("", string(StreamEventStreamSynced), webapi.WebStreamSynced{
+			BootId:     sync.BootID,
+			TaskSynced: sync.TaskSynced.ToPointer(),
 		})
 
 	case StreamEventWorkspaceChanged:
@@ -305,13 +314,47 @@ func parseStreamRequest(r *http.Request) (StreamRequest, error) {
 	if err != nil {
 		return StreamRequest{}, err
 	}
+	digest, err := parseStreamTaskDigest(query[streamTaskDigestParam], task.IsSome())
+	if err != nil {
+		return StreamRequest{}, err
+	}
+	fleet, err := singleParam(query[streamFleetCutParam], streamFleetCutParam)
+	if err != nil {
+		return StreamRequest{}, err
+	}
+	outcomes, err := singleParam(query[streamOutcomesCutParam], streamOutcomesCutParam)
+	if err != nil {
+		return StreamRequest{}, err
+	}
 	return StreamRequest{
 		SessionID:   sessionParam,
 		TaskID:      task,
 		AfterSeq:    cursor,
+		TaskDigest:  digest,
+		FleetCut:    fleet,
+		OutcomesCut: outcomes,
 		Monitor:     monitor || monitorOnly,
 		MonitorOnly: monitorOnly,
 	}, nil
+}
+
+// parseStreamTaskDigest accepts a task-only SHA-256 proof and normalizes its hexadecimal spelling.
+func parseStreamTaskDigest(values []string, taskMode bool) (mo.Option[string], error) {
+	digest, err := singleParam(values, streamTaskDigestParam)
+	if err != nil || digest.IsNone() {
+		return digest, err
+	}
+	value := digest.OrEmpty()
+	if !taskMode || len(value) != hex.EncodedLen(sha256.Size) {
+		return mo.None[string](), fmt.Errorf(
+			"%s requires a task and a hexadecimal SHA-256 digest",
+			streamTaskDigestParam,
+		)
+	}
+	if _, decodeErr := hex.DecodeString(value); decodeErr != nil {
+		return mo.None[string](), fmt.Errorf("invalid %s: %w", streamTaskDigestParam, decodeErr)
+	}
+	return mo.Some(strings.ToLower(value)), nil
 }
 
 // parseStreamCursor validates the explicit after value before applying a reconnect cursor override.
@@ -348,7 +391,8 @@ func parseStreamMode(query url.Values, lastID bool) (monitor, monitorOnly bool, 
 	if err != nil {
 		return false, false, err
 	}
-	if monitorOnly && (query.Has("task") || query.Has("session") || query.Has("after_seq") || lastID) {
+	if monitorOnly && (query.Has("task") || query.Has("session") || query.Has("after_seq") || lastID ||
+		query.Has(streamTaskDigestParam) || query.Has(streamFleetCutParam) || query.Has(streamOutcomesCutParam)) {
 		return false, false, errors.New(monitorOnlySelectionError)
 	}
 	return monitor, monitorOnly, nil

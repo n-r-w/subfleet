@@ -4098,7 +4098,7 @@ paths:
   /api/v1/web/stream:
     get:
       operationId: GetWebStream
-      description: Fleet invalidations, cursor-free workspace_changed (WebStreamWorkspaceChanged), cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
+      description: Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
       parameters:
         - name: task
           in: query
@@ -4120,6 +4120,27 @@ paths:
             format: int64
             minimum: 0
           explode: false
+        - name: task_digest
+          in: query
+          required: false
+          description: Metadata digest from the task snapshot; valid only with a task target.
+          schema:
+            type: string
+          explode: false
+        - name: fleet_cut
+          in: query
+          required: false
+          description: Continuity cut from the fleet snapshot.
+          schema:
+            type: string
+          explode: false
+        - name: outcomes_cut
+          in: query
+          required: false
+          description: Continuity cut from the outcomes snapshot.
+          schema:
+            type: string
+          explode: false
         - name: Last-Event-ID
           in: header
           required: false
@@ -4136,7 +4157,7 @@ paths:
         - name: monitor_only
           in: query
           required: false
-          description: Subscribe only to workspace monitoring, without task, session, or replay parameters.
+          description: Subscribe only to workspace monitoring, without task, session, replay, or continuity parameters.
           schema:
             type: boolean
             default: false
@@ -11946,13 +11967,7 @@ components:
             type: string
     WebStreamFleetChanged:
       type: object
-      required:
-        - rev
-      properties:
-        rev:
-          type: integer
-          format: int64
-      description: SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
+      description: Cursor-free fleet invalidation indicating that fleet snapshots should be refreshed.
     WebStreamMonitorReady:
       type: object
       required:
@@ -11993,6 +12008,18 @@ components:
         session_id:
           type: string
       description: SSE payload for session_missing events when the watched session does not exist.
+    WebStreamSynced:
+      type: object
+      required:
+        - boot_id
+      properties:
+        boot_id:
+          type: string
+          description: Identity of the daemon process serving this stream.
+        task_synced:
+          type: boolean
+          description: Whether the supplied task digest matched; omitted without a task target.
+      description: Cursor-free opening frame on every stream except monitor-only streams.
     WebStreamTasksDeleted:
       type: object
       required:
@@ -12271,8 +12298,12 @@ components:
     WebTaskOutcomesResponse:
       type: object
       required:
+        - outcomes_cut
         - outcomes
       properties:
+        outcomes_cut:
+          type: string
+          description: Opaque continuity cut to pass when opening a live stream.
         outcomes:
           type: array
           items:
@@ -12305,6 +12336,7 @@ components:
         - count_within
         - count_after
         - history_indices
+        - metadata_digest
         - task
         - cursor
         - sessions
@@ -12334,6 +12366,9 @@ components:
             type: integer
             format: int64
           description: Zero-based source rank for each returned activity, in activity order.
+        metadata_digest:
+          type: string
+          description: Metadata digest to pass with the committed cursor when opening a task stream.
         chat:
           $ref: '#/components/schemas/WebChat'
         task:
@@ -12463,6 +12498,7 @@ components:
     WebTasksResponse:
       type: object
       required:
+        - fleet_cut
         - archived_count
         - tasks
         - groups
@@ -12471,6 +12507,9 @@ components:
         - matching
         - has_more
       properties:
+        fleet_cut:
+          type: string
+          description: Opaque continuity cut to pass when opening a live stream.
         archived_count:
           type: integer
           format: int32

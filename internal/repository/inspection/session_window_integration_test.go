@@ -187,6 +187,9 @@ func assertChildOnlySessionUpdate(t *testing.T, db *sqlite.Service, monitor *web
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.None[string](),
 		SessionID:   mo.Some("parent"),
 		AfterSeq:    65,

@@ -36,13 +36,12 @@ const (
  ELSE '` + string(execution.Failed) + `' END END`
 )
 
-// ListOutcomeRows projects checkout freshness and operator attention on the same committed activity sequence.
-func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRow, err error) {
-	// SQLite's default trim removes only ASCII spaces. Use Unicode White_Space, as Go's strings.TrimSpace does.
-	const whitespace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005" +
-		"\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
-	// Include managed roots with no settlement, then probe backwards for text newer than their settled attention.
-	const query = `WITH delegated AS (
+// outcomeWhitespace matches strings.TrimSpace's Unicode set; SQLite's default trim removes only ASCII spaces.
+const outcomeWhitespace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005" +
+	"\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+
+// taskOutcomeQuery includes unsettled managed roots and probes backwards for newer text attention.
+const taskOutcomeQuery = `WITH delegated AS (
  SELECT a.task_id,a.cursor,` + settlementOutcome + ` AS outcome
  FROM session_events x JOIN session_activity a ON a.session_id=x.session_id AND a.seq=x.seq
  WHERE x.kind IN ` + settlementKinds + `
@@ -81,7 +80,10 @@ func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRo
  FROM settlements
  ) SELECT task_id,freshness,attention,failure FROM marks
  WHERE freshness>0 OR attention>0 ORDER BY max(freshness,attention) DESC`
-	rows, err := s.reader.QueryContext(ctx, query, whitespace)
+
+// ListOutcomeRows projects checkout freshness and operator attention on the same committed activity sequence.
+func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRow, err error) {
+	rows, err := s.reader.QueryContext(ctx, taskOutcomeQuery, outcomeWhitespace)
 	if err != nil {
 		return nil, fmt.Errorf("query task outcomes: %w", err)
 	}
@@ -164,40 +166,55 @@ func (s *Service) ReadTaskActivity(
 	return page, false, err
 }
 
-// taskCandidateSource contains only the joins needed to decide membership in the task stream.
-const taskCandidateSource = `
- FROM session_activity a
+// Candidate joins are shared between the body projection and cursor ranking.
+const (
+	taskActivitySource = ` FROM session_activity a`
+	taskExecutionJoins = `
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
- LEFT JOIN sessions cs ON cs.id=a.session_id AND cs.orchestrator_id=a.task_id
- LEFT JOIN managed_events m ON m.id=a.managed_event
+ LEFT JOIN sessions cs ON cs.id=a.session_id AND cs.orchestrator_id=a.task_id`
+	taskCallJoin = `
  LEFT JOIN managed_calls t ON t.id=a.call_id
  `
+	taskCandidateSource = taskActivitySource + taskExecutionJoins + `
+ LEFT JOIN managed_events m ON m.id=a.managed_event` + taskCallJoin
+)
 
-// taskCandidateFilter is shared by body reads and header-only rank reads.
-func taskCandidateFilter() string {
-	return ` WHERE a.task_id=? AND (
- (a.call_id IS NOT NULL AND t.caller_session IS NULL AND t.tool IN ` + verifiedToolsSQL() + `
- AND (? OR a.phase='tool_call'))
- OR (a.call_id IS NOT NULL AND t.caller_session IS NULL AND ` + visibleDiagnosticTool + `
- AND t.tool NOT IN ` + verifiedToolsSQL() + `
- AND a.phase='tool_result'
- AND a.diagnostic IS NOT NULL AND a.diagnostic!='' AND NOT EXISTS (
- SELECT 1 FROM session_activity effect WHERE effect.call_id=a.call_id AND effect.phase='tool_effect'))
- OR m.id IS NOT NULL OR (a.run_id IS NOT NULL AND a.session_id IS NULL)
- OR (` + directChildSettlement + `)
+// Task candidates are partitioned by the mutually exclusive activity source enforced by SQLite.
+const (
+	taskDirectCandidate    = `a.managed_event IS NOT NULL OR (a.run_id IS NOT NULL AND a.session_id IS NULL)`
+	taskExecutionCandidate = `(a.execution_seq IS NOT NULL AND ((` + directChildSettlement + `)
  OR (cs.id IS NOT NULL AND x.kind IN ('` + string(execution.SessionCreated) + `',
  '` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `') AND NOT EXISTS (
  SELECT 1 FROM managed_calls c JOIN execution_attempts p
  ON p.session_id=c.target_id AND p.attempt_id=c.target_attempt
  WHERE c.target_id=x.session_id AND (p.evidence_seq=x.seq
- OR (x.kind='` + string(execution.SessionCreated) + `' AND c.tool='` + delegation.Start + `')))))
- `
+ OR (x.kind='` + string(execution.SessionCreated) + `' AND c.tool='` + delegation.Start + `'))))))`
+)
+
+// taskCallCandidate includes visible call phases and unpaired diagnostics; ?2 enables live call phases.
+func taskCallCandidate() string {
+	return `(a.call_id IS NOT NULL AND t.caller_session IS NULL AND (
+ (t.tool IN ` + verifiedToolsSQL() + ` AND (?2 OR a.phase='tool_call'))
+ OR (` + visibleDiagnosticTool + `
+ AND t.tool NOT IN ` + verifiedToolsSQL() + `
+ AND a.phase='tool_result'
+ AND a.diagnostic IS NOT NULL AND a.diagnostic!='' AND NOT EXISTS (
+ SELECT 1 FROM session_activity effect WHERE effect.call_id=a.call_id AND effect.phase='tool_effect'))))`
+}
+
+// taskCursorsQuery ranks eligible activity without joining managed payloads or probing unrelated sources.
+func taskCursorsQuery() string {
+	const selectTaskCursor = `SELECT a.cursor` + taskActivitySource
+	const byTask = ` WHERE a.task_id=?1 AND `
+	return selectTaskCursor + byTask + `(` + taskDirectCandidate + `)` +
+		` UNION ALL ` + selectTaskCursor + taskCallJoin + byTask + taskCallCandidate() +
+		` UNION ALL ` + selectTaskCursor + taskExecutionJoins + byTask + taskExecutionCandidate +
+		` ORDER BY cursor`
 }
 
 // ReadTaskCursors reads only the positions of eligible REST candidates from the committed snapshot.
 func (s *readSnapshot) ReadTaskCursors(ctx context.Context, id string) ([]int64, error) {
-	query := `SELECT a.cursor ` + taskCandidateSource + taskCandidateFilter() + ` ORDER BY a.cursor`
-	return readHistoryCursors(ctx, s.tx, query, id, false)
+	return readHistoryCursors(ctx, s.tx, taskCursorsQuery(), id, false)
 }
 
 // Managed delivery text and member lookups are shared by the timeline and text-only history readers.
@@ -212,14 +229,9 @@ const (
  LEFT JOIN managed_messages msg ON msg.owner=g.owner AND msg.id=g.message_id`
 )
 
-// taskSlice reads one bounded page of task activity before or after boundary and enriches verified delegation actions.
-func taskSlice(
-	ctx context.Context,
-	tx dbtx,
-	batch webmonitor.TaskBatch,
-	streamPhases bool,
-) (_ webmonitor.ActivityPage, err error) {
-	query := `SELECT a.cursor,a.session_id,a.seq,coalesce(x.prompt_number,a.prompt_number),
+// taskSliceQuery selects the eligible facts and their workflow, tool and settlement context.
+func taskSliceQuery() string {
+	return `SELECT a.cursor,a.session_id,a.seq,coalesce(x.prompt_number,a.prompt_number),
  coalesce(a.phase,m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
  coalesce(started_act.created_at_ms,call_start.created_at_ms),
  ` + "coalesce(m.outcome," + settlementOutcome + `),
@@ -247,18 +259,33 @@ func taskSlice(
  ` + managedInputMembers + `
  LEFT JOIN session_activity call_start ON call_start.call_id=a.call_id AND call_start.phase='tool_call'
  AND a.phase='tool_result' AND t.tool NOT IN ` + verifiedToolsSQL() + `
- LEFT JOIN session_activity eff ON ` + workflowEffectPosition + ` AND eff.phase='tool_effect'
+ LEFT JOIN session_activity eff ON ` + workflowEffectBeforeEvent + `
+ AND a.run_id IS NOT NULL AND eff.phase='tool_effect'
  LEFT JOIN managed_calls w ON w.id=eff.call_id AND w.target_id=a.run_id AND w.owner=a.task_id
- ` + taskCandidateFilter()
-	const previous = " AND a.cursor<? ORDER BY a.cursor DESC LIMIT ?"
-	const following = " AND a.cursor>? AND a.cursor<=? ORDER BY a.cursor LIMIT ?"
-	order := previous
+ WHERE a.task_id=?1 AND ((` + taskDirectCandidate + `)
+ OR ` + taskCallCandidate() + ` OR ` + taskExecutionCandidate + `)`
+}
+
+// Paging clauses order each bounded candidate read by the corresponding timeline direction.
+const (
+	taskSlicePrevious  = ` AND a.cursor<?3 ORDER BY a.cursor DESC LIMIT ?4`
+	taskSliceFollowing = ` AND a.cursor>?3 AND a.cursor<=?4 ORDER BY a.cursor LIMIT ?5`
+)
+
+// taskSlice reads one bounded page of task activity before or after boundary and enriches verified delegation actions.
+func taskSlice(
+	ctx context.Context,
+	tx dbtx,
+	batch webmonitor.TaskBatch,
+	streamPhases bool,
+) (_ webmonitor.ActivityPage, err error) {
+	order := taskSlicePrevious
 	args := []any{batch.ID, streamPhases, batch.Boundary}
 	if batch.Direction == webmonitor.Forward {
-		order = following
+		order = taskSliceFollowing
 		args = append(args, batch.Through)
 	}
-	rows, err := tx.QueryContext(ctx, query+order, append(args, batch.Limit+1)...)
+	rows, err := tx.QueryContext(ctx, taskSliceQuery()+order, append(args, batch.Limit+1)...)
 	if err != nil {
 		return webmonitor.ActivityPage{}, fmt.Errorf("query task timeline: %w", err)
 	}

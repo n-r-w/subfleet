@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -33,6 +34,7 @@ const (
 
 // ListTasks filters the unified navigation projection before grouping and paging.
 func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.TasksPage, error) {
+	cut := s.source.FleetCut()
 	cards, keys, checkouts, err := s.loadNavigation(ctx)
 	if err != nil {
 		return web.TasksPage{}, err
@@ -74,6 +76,7 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 		addSplitGroupTail(groups, ordered, start, end)
 	}
 	return web.TasksPage{
+		FleetCut:       cut.Format(),
 		HomePath:       mo.EmptyableToOption(s.homeDir),
 		HostUser:       s.hostUser,
 		Tasks:          ordered[start:end],
@@ -370,8 +373,7 @@ func (s *Service) activeBackground(taskID string, state mo.Option[chat.State]) m
 }
 
 // overlayBackground applies active-turn live telemetry onto a task card.
-func (s *Service) overlayBackground(card *web.Task, state mo.Option[chat.State]) {
-	progress := s.activeBackground(card.ID, state)
+func overlayBackground(card *web.Task, progress mo.Option[chat.BackgroundProgress]) {
 	if snapshot, found := progress.Get(); found {
 		card.Background = progress
 		card.Waiting = snapshot.Waiting
@@ -396,16 +398,21 @@ func taskWorkflow(row *RunRow) web.TaskWorkflow {
 }
 
 // ListTaskOutcomes reads committed outcomes, never inferred client state or transient faults.
-func (s *Service) ListTaskOutcomes(ctx context.Context) ([]web.TaskOutcome, error) {
+func (s *Service) ListTaskOutcomes(ctx context.Context) (web.TaskOutcomes, error) {
+	cut := s.source.OutcomesCut()
 	rows, err := s.repo.ListOutcomeRows(ctx)
 	if err != nil {
-		return nil, err
+		return web.TaskOutcomes{}, err
 	}
-	return lo.Map(rows, func(row OutcomeRow, _ int) web.TaskOutcome { return web.TaskOutcome(row) }), nil
+	return web.TaskOutcomes{
+		Outcomes:    lo.Map(rows, func(row OutcomeRow, _ int) web.TaskOutcome { return web.TaskOutcome(row) }),
+		OutcomesCut: cut.Format(),
+	}, nil
 }
 
 // GetTask projects a consistent committed snapshot with the same version-checked fault overlay as Session.
 func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSnapshot, error) {
+	cut := s.source.FleetCut()
 	faults := s.source.InspectLiveFaults()
 	var record TaskRecord
 	var page taskWindow
@@ -438,10 +445,7 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	if err != nil {
 		return web.TaskSnapshot{}, err
 	}
-	sessions := make([]web.SessionSummary, len(record.Sessions))
-	for i := range record.Sessions {
-		sessions[i] = buildSessionSummary(&record.Sessions[i], faults)
-	}
+	sessions := taskSessionSummaries(record.Sessions, faults)
 	timeline := make([]web.TaskActivity, 0, len(page.rows))
 	for i := range page.rows {
 		row := &page.rows[i]
@@ -453,16 +457,31 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	if err != nil {
 		return web.TaskSnapshot{}, err
 	}
-	s.overlayBackground(&card, record.Task.Chat)
+	progress := s.activeBackground(record.Task.ID, record.Task.Chat)
+	overlayBackground(&card, progress)
+	digest, err := computeTaskMetadataDigest(cut, record, progress, origins, sessions)
+	if err != nil {
+		return web.TaskSnapshot{}, fmt.Errorf("hash task metadata: %w", err)
+	}
 	return web.TaskSnapshot{
-		Chat:      record.Task.Chat,
-		Task:      card,
-		Cursor:    record.Task.Cursor,
-		Sessions:  sessions,
-		Workflows: lo.Map(record.Workflows, func(r RunRow, _ int) web.TaskWorkflow { return taskWorkflow(&r) }),
-		Timeline:  timeline,
-		Position:  page.position,
-		HasBefore: page.hasBefore,
-		HasAfter:  page.hasAfter,
+		MetadataDigest: formatTaskDigest(digest),
+		Chat:           record.Task.Chat,
+		Task:           card,
+		Cursor:         record.Task.Cursor,
+		Sessions:       sessions,
+		Workflows:      lo.Map(record.Workflows, func(r RunRow, _ int) web.TaskWorkflow { return taskWorkflow(&r) }),
+		Timeline:       timeline,
+		Position:       page.position,
+		HasBefore:      page.hasBefore,
+		HasAfter:       page.hasAfter,
 	}, nil
+}
+
+// taskSessionSummaries projects the same live session view for both response and continuity checks.
+func taskSessionSummaries(records []SessionRecord, faults map[string]delegation.View) []web.SessionSummary {
+	sessions := make([]web.SessionSummary, len(records))
+	for i := range records {
+		sessions[i] = buildSessionSummary(&records[i], faults)
+	}
+	return sessions
 }

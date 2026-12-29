@@ -72,21 +72,25 @@ func TestAutomaticWaitJournal(t *testing.T) {
 	require.Greater(t, open.Cursor, open.Timeline[0].Cursor)
 	require.False(t, open.Task.Waiting)
 
-	// Arrange a stream at the raw watermark and consume its bootstrap signals.
+	// Arrange a stream at the nonzero durable watermark with the accepted task digest.
 	changes, err := monitor.OpenStream(ctx, web.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.Some(open.MetadataDigest),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.Some(query.ID),
 		SessionID:   mo.None[string](),
 		AfterSeq:    open.Cursor,
 	})
 	require.NoError(t, err)
 	t.Cleanup(changes.Close)
-	for _, kind := range []web.StreamEventKind{web.StreamEventTaskChanged, web.StreamEventFleetChanged} {
-		event, readErr := changes.ReadNext(ctx)
-		require.NoError(t, readErr)
-		require.Equal(t, kind, event.Kind)
-	}
+	// Act by reading the opening frame.
+	sync, err := changes.ReadNext(ctx)
+	// Assert the nonzero snapshot is confirmed without a task invalidation.
+	require.NoError(t, err)
+	require.Equal(t, web.StreamEventStreamSynced, sync.Kind)
+	require.Equal(t, mo.Some(true), sync.Sync.MustGet().TaskSynced)
 
 	// Act by publishing an authoritative zero snapshot and reading the Operator detail response.
 	source.PublishBackgroundProgress(query.ID, 7, 1, chat.BackgroundProgress{})
@@ -230,6 +234,9 @@ func TestAutomaticWaitJournal(t *testing.T) {
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.Some(query.ID),
 		SessionID:   mo.None[string](),
 		AfterSeq:    failed.Cursor,

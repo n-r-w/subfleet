@@ -1,0 +1,144 @@
+//go:build integration
+
+package inspection
+
+import (
+	"database/sql"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+)
+
+// TestTaskActivityPlans verifies that history ranks, workflow adjacency and outcomes use bounded SQLite lookups.
+func TestTaskActivityPlans(t *testing.T) {
+	t.Parallel()
+	// Arrange the current schema on the production SQLite driver.
+	db, err := sqlite.New(t.Context(), t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	t.Run("outcomes", func(t *testing.T) {
+		t.Parallel()
+		// Act by planning the outcome projection.
+		plan := explainTaskQuery(t, db, taskOutcomeQuery, outcomeWhitespace)
+		// Assert the settlement arm walks only outcome-bearing events.
+		require.Contains(t, plan, "SCAN m USING INDEX managed_events_outcome")
+	})
+	t.Run("adjacency", func(t *testing.T) {
+		t.Parallel()
+		// Act by planning a bounded forward activity slice.
+		plan := explainTaskQuery(t, db, taskSliceQuery()+taskSliceFollowing, "orch-1", true, 0, 100, 5)
+		// Assert the effect join uses a single rowid, not a nested scan across the task.
+		require.Contains(t, plan, "SEARCH eff USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN")
+	})
+	t.Run("ranks", func(t *testing.T) {
+		t.Parallel()
+		// Act by planning the REST cursor ranking query.
+		plan := explainTaskQuery(t, db, taskCursorsQuery(), "orch-1", false)
+		// Assert cursors come from the task index without looking up managed payloads.
+		require.Contains(t, plan, "SEARCH a USING INDEX task_cursor")
+		require.NotContains(t, plan, "SEARCH m ")
+		require.NotContains(t, plan, "SCAN m ")
+	})
+}
+
+// TestTaskActivityCursorParity checks that the REST ranker and both body readers agree on mixed activity.
+func TestTaskActivityCursorParity(t *testing.T) {
+	t.Parallel()
+	// Arrange managed output, a verified journaled call, a standalone workflow event, and direct child history.
+	const id = "orch-1"
+	db, err := sqlite.New(t.Context(), t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	const fixture = `
+ INSERT INTO orchestrators(id,initialized_at_ms,physical_cwd) VALUES ('orch-1',1,'/project');
+ INSERT INTO managed_chats(orchestrator_id,configuration) VALUES ('orch-1','Review');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES ('orch-1','{}',1,1,'working');
+ INSERT INTO managed_attempts(owner,id,delivery) VALUES ('orch-1',1,'acknowledged');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES (1,'orch-1',1,'text','answer','Hello');
+ INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool) VALUES ('call','orch-1',0,1,'subagent_wait');
+ INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,
+ stage_id,revision,status,created_at_ms,updated_at_ms,orchestrator_id)
+ VALUES ('run','flow','orch-1','/project','/project','{}','[]','{}','plan',1,'active',1,1,'orch-1');
+ INSERT INTO workflow_events(run_id,revision,kind,workflow_id,to_stage_id,to_stage_summary,created_at_ms)
+ VALUES ('run',1,'activate','flow','plan','Plan',1);
+ INSERT INTO sessions(id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,
+ description,status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,
+ last_activity_at_ms,launch_settings_json,driver_launch_json)
+ VALUES ('sf-1','orch-1','sf-1','worker','local','pi_rpc','owner','/project','/project','child',
+ 'running',1,2,'h','1',1,2,2,'{}','{}');
+ INSERT INTO session_events VALUES ('sf-1',1,1,'turn_accepted','{"prompt":"child task"}',1),
+ ('sf-1',2,1,'output','{"kind":"text","text":"child output"}',2);
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES (10,'orch-1',1,1);
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,call_id,phase)
+ VALUES (20,'orch-1',2,'call','tool_call'),(40,'orch-1',4,'call','tool_result');
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,run_id,revision,workflow_subms_ns)
+ VALUES (30,'orch-1',3,'run',1,0);
+ INSERT INTO session_activity(cursor,task_id,caller_id,session_id,seq)
+ VALUES (50,'orch-1','orch-1','sf-1',1),(60,'orch-1','orch-1','sf-1',2);`
+	require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), fixture)
+		return err
+	}))
+	repo := New(db.Reader)
+
+	// Act by ranking the snapshot, reading the same REST window, and draining live activity.
+	var cursors []int64
+	var rest webmonitor.ActivityPage
+	require.NoError(t, repo.WithReadSnapshot(t.Context(), func(s webmonitor.SessionReadSnapshot) error {
+		cursors, err = s.ReadTaskCursors(t.Context(), id)
+		if err != nil {
+			return err
+		}
+		rest, err = s.ReadTaskBatch(t.Context(), webmonitor.TaskBatch{
+			ID:        id,
+			Boundary:  0,
+			Through:   math.MaxInt64,
+			Limit:     10,
+			Direction: webmonitor.Forward,
+			Evidence:  nil,
+		})
+		return err
+	}))
+	live, gap, err := repo.ReadTaskActivity(t.Context(), id, 0, 10)
+
+	// Assert the same ordering and eligibility except for the verified result phase, which only live replays.
+	require.NoError(t, err)
+	require.False(t, gap)
+	require.Equal(t, []int64{10, 20, 30, 50}, cursors)
+	require.Equal(t, cursors, activityCursors(rest))
+	require.Equal(t, []int64{10, 20, 30, 40, 50}, activityCursors(live))
+}
+
+// activityCursors extracts the observed row positions in read order.
+func activityCursors(page webmonitor.ActivityPage) []int64 {
+	cursors := make([]int64, len(page.Rows))
+	for i := range page.Rows {
+		cursors[i] = page.Rows[i].Cursor
+	}
+	return cursors
+}
+
+// explainTaskQuery returns the plan details from the same SQLite driver as the repository.
+func explainTaskQuery(t *testing.T, db *sqlite.Service, query string, args ...any) string {
+	t.Helper()
+	const explain = "EXPLAIN QUERY PLAN "
+	rows, err := db.Reader.QueryContext(t.Context(), explain+query, args...)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rows.Close()) }()
+	var plan strings.Builder
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		plan.WriteString(detail)
+		plan.WriteByte('\n')
+	}
+	require.NoError(t, rows.Err())
+	return plan.String()
+}

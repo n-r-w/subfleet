@@ -15,6 +15,10 @@ func TestWorkspaceInvalidation(t *testing.T) {
 	service := New()
 	rev, wake := service.WorkspaceState()
 	fleet := service.SubscribeChanges()
+	fleetStart, outcomesStart := service.FleetCut(), service.OutcomesCut()
+	require.Equal(t, service.BootID(), fleetStart.BootID)
+	require.Equal(t, fleetStart.BootID, outcomesStart.BootID)
+	require.NotEqual(t, fleetStart.BootID, New().BootID())
 	require.Zero(t, rev)
 	require.NotNil(t, wake)
 
@@ -30,11 +34,17 @@ func TestWorkspaceInvalidation(t *testing.T) {
 	requireClosed(t, firstWake)
 	requireOpen(t, secondWake)
 	requireOpen(t, fleet)
+	registryCut := service.FleetCut()
+	require.EqualValues(t, 2, registryCut.RegistryRev)
+	require.Equal(t, fleetStart.FleetRev, registryCut.FleetRev)
+	require.Equal(t, outcomesStart, service.OutcomesCut())
 
 	// Act with a fleet-producing task commit.
 	service.NotifyTasksChanged([]string{"task-1"})
 	// Assert it wakes fleet subscribers without invalidating the workspace snapshot.
 	requireClosed(t, fleet)
+	require.Equal(t, registryCut.FleetRev+1, service.FleetCut().FleetRev)
+	require.Equal(t, outcomesStart.OutcomesRev+1, service.OutcomesCut().OutcomesRev)
 	rev, wake = service.WorkspaceState()
 	require.Equal(t, secondRev, rev)
 	require.Equal(t, secondWake, wake)

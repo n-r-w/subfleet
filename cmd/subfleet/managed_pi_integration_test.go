@@ -402,6 +402,9 @@ orchestrator:
 			AfterSeq:    new(int64),
 			Session:     nil,
 			LastEventID: nil,
+			TaskDigest:  nil,
+			FleetCut:    nil,
+			OutcomesCut: nil,
 		})
 		require.NoError(t, e)
 		defer func() { _ = stream.Body.Close() }()

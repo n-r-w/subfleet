@@ -46,6 +46,9 @@ func TestManagedToolProjection(t *testing.T) {
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.Some("managed"),
 		SessionID:   mo.None[string](),
 		AfterSeq:    0,
@@ -60,17 +63,37 @@ func TestManagedToolProjection(t *testing.T) {
 	require.Equal(t, "native", first.Chat.MustGet().ToolID)
 	require.False(t, first.Hidden)
 
-	// Act by recording the move to background before a verified effect exists.
+	// Arrange a snapshot from before the tool emits its background confirmation.
+	query := web.TaskQuery{
+		ID: "managed",
+		Page: web.TimelinePage{
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        10,
+		},
+	}
+	before, err := monitor.GetTask(ctx, query)
+	require.NoError(t, err)
+
+	// Act by recording an output-only background marker before a verified effect exists.
 	const confirming = `INSERT INTO managed_events(
  id,owner,attempt_id,kind,item_id,tool_id,tool_server,tool,tool_background)
  VALUES(5,'managed',1,'tool_call','native','native','subfleet','workflow_activate',1);
- INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',2,5);`
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',2,5);
+ UPDATE managed_conversations SET revision=revision+1 WHERE owner='managed';`
 	_, err = writer.ExecContext(ctx, confirming)
 	require.NoError(t, err)
 	source.CallCommitted("managed")
 	confirmed := nextManagedActivity(t, ctx, stream)
+	afterMarker, err := monitor.GetTask(ctx, query)
 
-	// Assert the confirmation shares the same logical invocation but advances the live cursor.
+	// Assert the confirmation advances live output and the returned revision without invalidating metadata.
+	require.NoError(t, err)
+	require.Equal(t, before.MetadataDigest, afterMarker.MetadataDigest)
+	require.Equal(t, confirmed.Cursor, afterMarker.Cursor)
+	require.Equal(t, before.Chat.MustGet().Version.Revision+1, afterMarker.Chat.MustGet().Version.Revision)
 	require.Equal(t, first.Chat.MustGet().ToolID, confirmed.Chat.MustGet().ToolID)
 	require.Greater(t, confirmed.Cursor, first.Cursor)
 	require.False(t, confirmed.Hidden)

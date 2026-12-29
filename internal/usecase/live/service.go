@@ -2,6 +2,8 @@
 package live
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"maps"
 	"sync"
 
@@ -31,10 +33,16 @@ import (
 
 // Service owns observation snapshots, never execution eligibility.
 type Service struct {
+	// bootID is immutable and distinguishes snapshots across daemon restarts.
+	bootID string
 	// mu guards all fields below.
 	mu sync.Mutex
 	// wake is closed and replaced whenever committed state or faults change.
 	wake chan struct{}
+	// fleetRev advances whenever task inventory may change.
+	fleetRev int64
+	// outcomesRev advances whenever outcome or attention snapshots may change.
+	outcomesRev int64
 	// workspaceRev advances when workspace snapshots need refreshing.
 	workspaceRev int64
 	// workspaceWake is closed and replaced on workspace invalidation only.
@@ -88,7 +96,12 @@ var (
 
 // New creates a shared observation source for the daemon.
 func New() *Service {
+	var boot [16]byte
+	rand.Read(boot[:])
 	return &Service{
+		bootID:            hex.EncodeToString(boot[:]),
+		fleetRev:          0,
+		outcomesRev:       0,
 		mu:                sync.Mutex{},
 		wake:              make(chan struct{}),
 		workspaceRev:      0,
@@ -107,6 +120,30 @@ func New() *Service {
 		memoryWake:        make(chan struct{}, 1),
 		dirtyMemory:       make(map[string]struct{}),
 		fullMemoryScan:    false,
+	}
+}
+
+// BootID identifies the daemon serving this live state.
+func (s *Service) BootID() string { return s.bootID }
+
+// FleetCut samples the task and registry revisions under a single lock.
+func (s *Service) FleetCut() webmonitor.FleetCut {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return webmonitor.FleetCut{
+		BootID:      s.bootID,
+		FleetRev:    s.fleetRev,
+		RegistryRev: s.registryRev,
+	}
+}
+
+// OutcomesCut samples the outcome and attention revision.
+func (s *Service) OutcomesCut() webmonitor.OutcomesCut {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return webmonitor.OutcomesCut{
+		BootID:      s.bootID,
+		OutcomesRev: s.outcomesRev,
 	}
 }
 
@@ -221,6 +258,8 @@ func (s *Service) PublishFault(view delegation.View) {
 
 // broadcastLocked wakes all current subscribers while holding the observation lock.
 func (s *Service) broadcastLocked() {
+	s.fleetRev++
+	s.outcomesRev++
 	close(s.wake)
 	s.wake = make(chan struct{})
 }

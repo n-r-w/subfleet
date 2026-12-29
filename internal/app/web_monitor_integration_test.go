@@ -465,12 +465,26 @@ agents:
 	resp, reader := openSSEStream(t, fleetCtx, baseURL+"/api/v1/web/stream", "", nil)
 	defer func() { _ = resp.Body.Close() }()
 	requireSSEConnected(t, reader)
+
+	// Assert the fleet-only handoff announces the daemon without a replay cursor or task confirmation.
+	opening := readSSEFrame(t, reader)
+	require.Equal(t, "stream_synced", opening.event)
+	require.Empty(t, opening.id)
+	var sync operator.WebStreamSynced
+	require.NoError(t, json.Unmarshal([]byte(opening.data), &sync))
+	require.NotEmpty(t, sync.BootId)
+	require.Nil(t, sync.TaskSynced)
+
+	// Act by activating the first workflow after the handoff.
 	run := callMCPTool(t, ctx, mcpSession, "workflow_activate", map[string]any{
 		"orchestrator_token": token, "workflow_id": "audit", "cwd": workDir, "description": "Standalone plan",
 	})
 
 	// Assert standalone activation wakes the browser and exposes only observed work.
-	require.Equal(t, "fleet_changed", readSSEFrame(t, reader).event)
+	fleetChanged := readSSEFrame(t, reader)
+	require.Equal(t, "fleet_changed", fleetChanged.event)
+	require.Empty(t, fleetChanged.id)
+	require.JSONEq(t, `{}`, fleetChanged.data)
 	cancelFleet()
 	before, err := client.GetTaskWithResponse(ctx, "orch-1", &operator.GetTaskParams{})
 	require.NoError(t, err)

@@ -1159,10 +1159,10 @@ func (mr *MockMonitorUsecaseMockRecorder) GetTask(arg0, arg1 any) *gomock.Call {
 }
 
 // ListTaskOutcomes mocks base method.
-func (m *MockMonitorUsecase) ListTaskOutcomes(arg0 context.Context) ([]TaskOutcome, error) {
+func (m *MockMonitorUsecase) ListTaskOutcomes(arg0 context.Context) (TaskOutcomes, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListTaskOutcomes", arg0)
-	ret0, _ := ret[0].([]TaskOutcome)
+	ret0, _ := ret[0].(TaskOutcomes)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

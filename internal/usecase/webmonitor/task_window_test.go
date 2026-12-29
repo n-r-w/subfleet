@@ -27,6 +27,11 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	read := NewMockSessionReadSnapshot(ctrl)
 	source := NewMockSessionSource(ctrl)
+	source.EXPECT().FleetCut().Return(FleetCut{
+		BootID:      continuityBoot,
+		FleetRev:    0,
+		RegistryRev: 0,
+	}).AnyTimes()
 	grants := NewMockFileGrantIssuer(ctrl)
 	record := TaskRecord{
 		Task: TaskRow{

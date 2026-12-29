@@ -5,19 +5,38 @@
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\n"}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
     {"id":"seed","kind":"prepare","handler":"ExecSQL","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,cwd,physical_cwd,git_common_dir,managed_epoch) VALUES('watched','tok-w',1000,'/alpha','/alpha','',1),('unrelated','tok-u',1000,'/alpha','/alpha','',1); INSERT INTO managed_chats(orchestrator_id,configuration,title) VALUES('watched','Review','Watched'),('unrelated','Review','Unrelated'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('watched','{}',1,0,'released'),('unrelated','{}',1,0,'released'); COMMIT;"}},
-    // Act by subscribing to the watched task stream and consuming its bootstrap pair.
-    {"id":"stream","kind":"action","handler":"OpenRawSSE","request":{"name":"watched","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["watched"]},"headers":{"Accept":"text/event-stream"}}}},
-    {"id":"bootstrap","kind":"action","handler":"ReadRawSSE","request":{"name":"watched","count":2},
-      "expect_mode":"partial","expect":{"frames":[{"event":"task_changed"},{"event":"fleet_changed","data":{"rev":0}}]}},
+    // Act by reading the watched empty chat and both fleet families, then opening with their accepted cuts.
+    {"id":"task","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/watched"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"cursor":0,"metadata_digest":{"$matches":"^[0-9a-f]{64}$"}}}},
+    {"id":"fleet","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"fleet_cut":{"$not_empty":true}}}},
+    {"id":"outcomes","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/outcomes"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"outcomes_cut":{"$not_empty":true}}}},
+    {"id":"stream","kind":"action","handler":"OpenRawSSE","request":{"name":"watched","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["watched"],"after_seq":["0"],"task_digest":["{{steps.task.response.body.metadata_digest}}"],"fleet_cut":["{{steps.fleet.response.body.fleet_cut}}"],"outcomes_cut":["{{steps.outcomes.response.body.outcomes_cut}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    // Assert the cursor-zero snapshot is positively confirmed without a bootstrap refresh.
+    {"id":"sync","kind":"action","handler":"ReadRawSSE","request":{"name":"watched","count":1},
+      "expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","id":{"$absent":true},"data":{"boot_id":{"$not_empty":true},"task_synced":true}}]}},
     // Act by archiving the unrelated task to emit a global fleet change without changing watched.
     {"id":"archive-unrelated","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/unrelated/archive","body":{"stop_active":false},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":200}},
     {"id":"fleet-unrelated","kind":"action","handler":"ReadRawSSE","request":{"name":"watched","count":1},
-      // Assert the unrelated mutation delivers fleet_changed (rev 1).
-      "expect_mode":"partial","expect":{"frames":[{"event":"fleet_changed","data":{"rev":1}}]}},
+      // Assert the unrelated mutation delivers a cursor-free fleet invalidation.
+      "expect_mode":"partial","expect":{"frames":[{"event":"fleet_changed","id":{"$absent":true},"data":{}}]}},
+    // Act by opening after the unrelated commit with only a stale outcomes cut.
+    {"id":"open-stale-outcomes","kind":"action","handler":"OpenRawSSE","request":{"name":"stale-outcomes","request":{"method":"GET","path":"/api/v1/web/stream","query":{"outcomes_cut":["{{steps.outcomes.response.body.outcomes_cut}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    // Assert a fleet-only handoff independently invalidates stale outcomes without claiming a task match.
+    {"id":"stale-outcomes","kind":"action","handler":"ReadRawSSE","request":{"name":"stale-outcomes","count":2},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","id":{"$absent":true},"data":{"boot_id":"{{steps.sync.response.frames.0.data.boot_id}}","task_synced":{"$absent":true}}},{"event":"fleet_changed","data":{}}]}},
     // Act by archiving the watched task itself.
     {"id":"archive-watched","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/watched/archive","body":{"stop_active":false},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":200}},
-    // Assert no spurious task_changed preceded fleet_changed (rev 2), and task_changed follows the watched mutation.
+    // Assert no spurious task_changed preceded the fleet signal, and the watched mutation invalidates the task.
     {"id":"watched-frames","kind":"action","handler":"ReadRawSSE","request":{"name":"watched","count":2},
-      "expect_mode":"partial","expect":{"frames":[{"event":"fleet_changed","data":{"rev":2}},{"event":"task_changed"}]}}
+      "expect_mode":"partial","expect":{"frames":[{"event":"fleet_changed","data":{}},{"event":"task_changed"}]}},
+    // Arrange a fresh snapshot of the unchanged archived task before restarting the daemon.
+    {"id":"before-restart","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/watched"},"expect_mode":"partial","expect":{"status":200,"body":{"task":{"archived":true}}}},
+    {"id":"stop","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
+    // Act by offering the pre-restart task and fleet proofs to the new daemon.
+    {"id":"open-restarted","kind":"action","handler":"OpenRawSSE","request":{"name":"restarted","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["watched"],"task_digest":["{{steps.before-restart.response.body.metadata_digest}}"],"fleet_cut":["{{steps.fleet.response.body.fleet_cut}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    // Assert the old process cannot confirm the archived task, and fleet and workspace refresh together.
+    {"id":"restart-sync","kind":"action","handler":"ReadRawSSE","request":{"name":"restarted","count":4},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","id":{"$absent":true},"data":{"boot_id":{"$not_contains":"{{steps.sync.response.frames.0.data.boot_id}}"},"task_synced":false}},{"event":"task_changed"},{"event":"fleet_changed","data":{}},{"event":"workspace_changed","data":{"rev":0}}]}}
   ]
 }

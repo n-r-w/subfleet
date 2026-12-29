@@ -506,6 +506,20 @@ func (mr *MockSessionSourceMockRecorder) BackgroundProgress(owner, epoch, attemp
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BackgroundProgress", reflect.TypeOf((*MockSessionSource)(nil).BackgroundProgress), owner, epoch, attemptID)
 }
 
+// BootID mocks base method.
+func (m *MockSessionSource) BootID() string {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BootID")
+	ret0, _ := ret[0].(string)
+	return ret0
+}
+
+// BootID indicates an expected call of BootID.
+func (mr *MockSessionSourceMockRecorder) BootID() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BootID", reflect.TypeOf((*MockSessionSource)(nil).BootID))
+}
+
 // ChatFaults mocks base method.
 func (m *MockSessionSource) ChatFaults() map[string]chat.State {
 	m.ctrl.T.Helper()
@@ -520,6 +534,20 @@ func (mr *MockSessionSourceMockRecorder) ChatFaults() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ChatFaults", reflect.TypeOf((*MockSessionSource)(nil).ChatFaults))
 }
 
+// FleetCut mocks base method.
+func (m *MockSessionSource) FleetCut() FleetCut {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FleetCut")
+	ret0, _ := ret[0].(FleetCut)
+	return ret0
+}
+
+// FleetCut indicates an expected call of FleetCut.
+func (mr *MockSessionSourceMockRecorder) FleetCut() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FleetCut", reflect.TypeOf((*MockSessionSource)(nil).FleetCut))
+}
+
 // InspectLiveFaults mocks base method.
 func (m *MockSessionSource) InspectLiveFaults() map[string]delegation.View {
 	m.ctrl.T.Helper()
@@ -532,6 +560,20 @@ func (m *MockSessionSource) InspectLiveFaults() map[string]delegation.View {
 func (mr *MockSessionSourceMockRecorder) InspectLiveFaults() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectLiveFaults", reflect.TypeOf((*MockSessionSource)(nil).InspectLiveFaults))
+}
+
+// OutcomesCut mocks base method.
+func (m *MockSessionSource) OutcomesCut() OutcomesCut {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OutcomesCut")
+	ret0, _ := ret[0].(OutcomesCut)
+	return ret0
+}
+
+// OutcomesCut indicates an expected call of OutcomesCut.
+func (mr *MockSessionSourceMockRecorder) OutcomesCut() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OutcomesCut", reflect.TypeOf((*MockSessionSource)(nil).OutcomesCut))
 }
 
 // RegistryState mocks base method.

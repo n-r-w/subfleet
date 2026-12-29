@@ -258,11 +258,12 @@ func TestTaskBrowsing(t *testing.T) {
 	marks, err := monitor.ListTaskOutcomes(ctx)
 	// Assert a later successful delegation advances freshness but not attention on an external task.
 	require.NoError(t, err)
-	require.Len(t, marks, 1)
-	require.Equal(t, "orch-1", marks[0].ID)
-	require.Equal(t, snapshot.Timeline[1].Cursor, marks[0].Cursor)
-	require.Equal(t, snapshot.Timeline[0].Cursor, marks[0].AttentionCursor)
-	require.Equal(t, snapshot.Timeline[0].Cursor, marks[0].FailureCursor.MustGet())
+	require.Equal(t, observations.OutcomesCut().Format(), marks.OutcomesCut)
+	require.Len(t, marks.Outcomes, 1)
+	require.Equal(t, "orch-1", marks.Outcomes[0].ID)
+	require.Equal(t, snapshot.Timeline[1].Cursor, marks.Outcomes[0].Cursor)
+	require.Equal(t, snapshot.Timeline[0].Cursor, marks.Outcomes[0].AttentionCursor)
+	require.Equal(t, snapshot.Timeline[0].Cursor, marks.Outcomes[0].FailureCursor.MustGet())
 
 	// Act by reading migrated history alongside a new call with canonical server identity.
 	_, err = db.ExecContext(ctx, `INSERT INTO session_events VALUES
@@ -343,10 +344,10 @@ func TestTaskBrowsing(t *testing.T) {
 		}
 	}
 	require.Equal(t, mo.Some("user"), settled.Timeline[2].StoppedBy)
-	require.Len(t, marks, 1)
-	require.Equal(t, settled.Timeline[3].Cursor, marks[0].Cursor)
-	require.Equal(t, marks[0].Cursor, marks[0].AttentionCursor)
-	require.Equal(t, mo.Some(marks[0].Cursor), marks[0].FailureCursor)
+	require.Len(t, marks.Outcomes, 1)
+	require.Equal(t, settled.Timeline[3].Cursor, marks.Outcomes[0].Cursor)
+	require.Equal(t, marks.Outcomes[0].Cursor, marks.Outcomes[0].AttentionCursor)
+	require.Equal(t, mo.Some(marks.Outcomes[0].Cursor), marks.Outcomes[0].FailureCursor)
 
 	// Act by opening the historical run directly.
 	selected.ID, selected.Page.Before = "old", mo.None[int64]()
@@ -376,7 +377,7 @@ func TestTaskBrowsing(t *testing.T) {
 	// Assert neither archived task nor its outcome contributes to the active list.
 	require.NoError(t, err)
 	require.Equal(t, 2, afterArchive.Total)
-	require.Empty(t, marks)
+	require.Empty(t, marks.Outcomes)
 	verifyArchivedReaders(t, ctx, state, queries, monitor)
 }
 
@@ -452,6 +453,9 @@ func TestNestedWaitHistory(t *testing.T) {
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.Some(query.ID),
 		SessionID:   mo.None[string](),
 		AfterSeq:    initial.Cursor,
@@ -461,6 +465,9 @@ func TestNestedWaitHistory(t *testing.T) {
 	callerStream, err := monitor.OpenStream(ctx, web.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.None[string](),
 		SessionID:   mo.Some(parent.ID),
 		AfterSeq:    3,
@@ -615,7 +622,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	}
 	marks, err := reloaded.ListTaskOutcomes(ctx)
 	require.NoError(t, err)
-	require.Empty(t, marks)
+	require.Empty(t, marks.Outcomes)
 
 	// Act by completing a later accepted turn on the same child and reloading both surfaces.
 	const followup = `INSERT INTO execution_attempts(session_id,attempt_id,prompt_number,phase)

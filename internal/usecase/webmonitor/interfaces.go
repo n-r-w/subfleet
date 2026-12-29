@@ -3,6 +3,9 @@ package webmonitor
 
 import (
 	"context"
+	"encoding/hex"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/samber/mo"
@@ -297,6 +300,12 @@ type BranchObservationStore interface {
 
 // SessionSource exposes live write faults and fleet/session notification subscriptions.
 type SessionSource interface {
+	// BootID identifies the daemon serving these observations.
+	BootID() string
+	// FleetCut samples the fleet and registry revisions together.
+	FleetCut() FleetCut
+	// OutcomesCut samples the outcome and attention revision.
+	OutcomesCut() OutcomesCut
 	// BackgroundProgress returns counts only when the owner, handle epoch, and attempt match.
 	BackgroundProgress(owner string, epoch, attemptID int64) mo.Option[chat.BackgroundProgress]
 	ChatFaults() map[string]chat.State
@@ -307,6 +316,83 @@ type SessionSource interface {
 	RegistryState() (int64, <-chan struct{})
 	SubscribeDeletedTasks() (<-chan struct{}, func() []string, func())
 	SubscribeHistory(id string) (<-chan struct{}, func())
+}
+
+// cutSeparator separates the daemon identity and decimal revisions in continuity cuts.
+const cutSeparator = ":"
+
+// FleetCut identifies the live task inventory and workspace registry before a snapshot read.
+type FleetCut struct {
+	// BootID identifies the daemon that produced the cut.
+	BootID string
+	// FleetRev advances on fleet changes.
+	FleetRev int64
+	// RegistryRev advances on workspace registry and configuration changes.
+	RegistryRev int64
+}
+
+// Format returns the opaque fleet cut sent over HTTP.
+func (c FleetCut) Format() string {
+	fleet, registry := strconv.FormatInt(c.FleetRev, 10), strconv.FormatInt(c.RegistryRev, 10)
+	return c.BootID + cutSeparator + fleet + cutSeparator + registry
+}
+
+// ParseFleetCut decodes a fleet cut, returning false if it cannot prove continuity.
+func ParseFleetCut(raw string) (FleetCut, bool) {
+	boot, revisions, valid := splitCut(raw)
+	fleetRaw, registryRaw, found := strings.Cut(revisions, cutSeparator)
+	if !valid || !found {
+		return FleetCut{}, false
+	}
+	fleet, fleetOK := parseCutRevision(fleetRaw)
+	registry, registryOK := parseCutRevision(registryRaw)
+	return FleetCut{
+		BootID:      boot,
+		FleetRev:    fleet,
+		RegistryRev: registry,
+	}, fleetOK && registryOK
+}
+
+// OutcomesCut identifies live settlement and unread attention before a snapshot read.
+type OutcomesCut struct {
+	// BootID identifies the daemon that produced the cut.
+	BootID string
+	// OutcomesRev advances when settlement or unread attention may change.
+	OutcomesRev int64
+}
+
+// Format returns the opaque outcomes cut sent over HTTP.
+func (c OutcomesCut) Format() string {
+	return c.BootID + cutSeparator + strconv.FormatInt(c.OutcomesRev, 10)
+}
+
+// ParseOutcomesCut decodes an outcomes cut, returning false if it cannot prove continuity.
+func ParseOutcomesCut(raw string) (OutcomesCut, bool) {
+	boot, rawRevision, valid := splitCut(raw)
+	if !valid {
+		return OutcomesCut{}, false
+	}
+	revision, ok := parseCutRevision(rawRevision)
+	return OutcomesCut{
+		BootID:      boot,
+		OutcomesRev: revision,
+	}, ok
+}
+
+// splitCut separates and validates the common hexadecimal daemon identity.
+func splitCut(raw string) (boot, revisions string, valid bool) {
+	boot, revisions, found := strings.Cut(raw, cutSeparator)
+	if !found || boot == "" {
+		return "", "", false
+	}
+	_, err := hex.DecodeString(boot)
+	return boot, revisions, err == nil
+}
+
+// parseCutRevision accepts nonnegative revisions representable by the live source.
+func parseCutRevision(raw string) (int64, bool) {
+	rev, err := strconv.ParseInt(raw, 10, 64)
+	return rev, err == nil && rev >= 0
 }
 
 // LaunchReader extracts saved model and thinking selections without performing I/O.

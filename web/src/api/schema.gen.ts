@@ -1137,7 +1137,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Fleet invalidations, cursor-free workspace_changed (WebStreamWorkspaceChanged), cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state). */
+        /** @description Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state. */
         get: operations["GetWebStream"];
         put?: never;
         post?: never;
@@ -3848,11 +3848,8 @@ export interface components {
             stopping: boolean;
             operations: string[];
         };
-        /** @description SSE payload for fleet_changed events notifying the browser to refresh project and session summaries. */
-        WebStreamFleetChanged: {
-            /** Format: int64 */
-            rev: number;
-        };
+        /** @description Cursor-free fleet invalidation indicating that fleet snapshots should be refreshed. */
+        WebStreamFleetChanged: Record<string, never>;
         /** @description Cursor-free monitor_ready payload. */
         WebStreamMonitorReady: {
             connection_id: string;
@@ -3870,6 +3867,13 @@ export interface components {
         /** @description SSE payload for session_missing events when the watched session does not exist. */
         WebStreamSessionMissing: {
             session_id: string;
+        };
+        /** @description Cursor-free opening frame on every stream except monitor-only streams. */
+        WebStreamSynced: {
+            /** @description Identity of the daemon process serving this stream. */
+            boot_id: string;
+            /** @description Whether the supplied task digest matched; omitted without a task target. */
+            task_synced?: boolean;
         };
         /** @description SSE payload for tasks_deleted events, carrying committed deletions to all connected tabs. */
         WebStreamTasksDeleted: {
@@ -4018,6 +4022,8 @@ export interface components {
             failure_cursor?: number;
         };
         WebTaskOutcomesResponse: {
+            /** @description Opaque continuity cut to pass when opening a live stream. */
+            outcomes_cut: string;
             outcomes: components["schemas"]["WebTaskOutcome"][];
         };
         WebTaskProject: {
@@ -4046,6 +4052,8 @@ export interface components {
             count_after: number;
             /** @description Zero-based source rank for each returned activity, in activity order. */
             history_indices: number[];
+            /** @description Metadata digest to pass with the committed cursor when opening a task stream. */
+            metadata_digest: string;
             chat?: components["schemas"]["WebChat"];
             task: components["schemas"]["WebTask"];
             /**
@@ -4104,6 +4112,8 @@ export interface components {
             branch_occupied?: boolean;
         };
         WebTasksResponse: {
+            /** @description Opaque continuity cut to pass when opening a live stream. */
+            fleet_cut: string;
             /** Format: int32 */
             archived_count: number;
             /** Format: int32 */
@@ -9308,9 +9318,15 @@ export interface operations {
                 task?: string;
                 session?: string;
                 after_seq?: number;
+                /** @description Metadata digest from the task snapshot; valid only with a task target. */
+                task_digest?: string;
+                /** @description Continuity cut from the fleet snapshot. */
+                fleet_cut?: string;
+                /** @description Continuity cut from the outcomes snapshot. */
+                outcomes_cut?: string;
                 /** @description Enable cursor-free live workspace monitoring. */
                 monitor?: boolean;
-                /** @description Subscribe only to workspace monitoring, without task, session, or replay parameters. */
+                /** @description Subscribe only to workspace monitoring, without task, session, replay, or continuity parameters. */
                 monitor_only?: boolean;
             };
             header?: {

@@ -4253,10 +4253,8 @@ type WebStopScope struct {
 	Stopping    bool     `json:"stopping"`
 }
 
-// WebStreamFleetChanged SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
-type WebStreamFleetChanged struct {
-	Rev int64 `json:"rev"`
-}
+// WebStreamFleetChanged Cursor-free fleet invalidation indicating that fleet snapshots should be refreshed.
+type WebStreamFleetChanged = map[string]any
 
 // WebStreamMonitorReady Cursor-free monitor_ready payload.
 type WebStreamMonitorReady struct {
@@ -4277,6 +4275,15 @@ type WebStreamMonitorUpdate struct {
 // WebStreamSessionMissing SSE payload for session_missing events when the watched session does not exist.
 type WebStreamSessionMissing struct {
 	SessionId string `json:"session_id"`
+}
+
+// WebStreamSynced Cursor-free opening frame on every stream except monitor-only streams.
+type WebStreamSynced struct {
+	// BootId Identity of the daemon process serving this stream.
+	BootId string `json:"boot_id"`
+
+	// TaskSynced Whether the supplied task digest matched; omitted without a task target.
+	TaskSynced *bool `json:"task_synced,omitempty"`
 }
 
 // WebStreamTasksDeleted SSE payload for tasks_deleted events, carrying committed deletions to all connected tabs.
@@ -4447,6 +4454,9 @@ type WebTaskOutcome struct {
 // WebTaskOutcomesResponse defines model for WebTaskOutcomesResponse.
 type WebTaskOutcomesResponse struct {
 	Outcomes []WebTaskOutcome `json:"outcomes"`
+
+	// OutcomesCut Opaque continuity cut to pass when opening a live stream.
+	OutcomesCut string `json:"outcomes_cut"`
 }
 
 // WebTaskProject defines model for WebTaskProject.
@@ -4478,7 +4488,10 @@ type WebTaskResponse struct {
 	HasBefore bool  `json:"has_before"`
 
 	// HistoryIndices Zero-based source rank for each returned activity, in activity order.
-	HistoryIndices []int64             `json:"history_indices"`
+	HistoryIndices []int64 `json:"history_indices"`
+
+	// MetadataDigest Metadata digest to pass with the committed cursor when opening a task stream.
+	MetadataDigest string              `json:"metadata_digest"`
 	Sessions       []WebSessionSummary `json:"sessions"`
 
 	// Task External means observation only, never a claim about the external client's availability or completion.
@@ -4546,6 +4559,9 @@ type WebTaskWorktree struct {
 type WebTasksResponse struct {
 	ArchiveMatches *int32 `json:"archive_matches,omitempty"`
 	ArchivedCount  int32  `json:"archived_count"`
+
+	// FleetCut Opaque continuity cut to pass when opening a live stream.
+	FleetCut string `json:"fleet_cut"`
 
 	// Groups Project groups and their matching chat counts before pagination, in traversal order.
 	Groups   []WebTaskGroup `json:"groups"`

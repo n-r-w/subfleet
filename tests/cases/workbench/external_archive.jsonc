@@ -34,7 +34,7 @@
     {"id":"open-renewed","kind":"prepare","handler":"OpenSSE","request":{"name":"renewed","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
     {"id":"renew","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}},"expect_mode":"partial","expect":{"is_error":false}},
     // Assert the call wakes the fleet stream and makes the original root active again.
-    {"id":"renew-wake","kind":"action","handler":"ReadSSE","request":{"name":"renewed","count":1,"event":"fleet_changed","timeout_ms":20000},"expect":[{"event":"fleet_changed","data":{"rev":1}}]},
+    {"id":"renew-wake","kind":"action","handler":"ReadSSE","request":{"name":"renewed","count":1,"event":"fleet_changed","timeout_ms":20000},"expect":[{"event":"fleet_changed","data":{}}]},
     {"id":"close-renewed","kind":"prepare","handler":"CloseSSE","request":{"name":"renewed"}},
     {"id":"revived","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks","capture_headers":["Mcp-Session-Id"]},"expect_mode":"partial","expect":{"status":200,"media_type":"application/json","body":{"tasks":[{"task":{"id":"orch-1","archived":false}}],"archived_count":0},"headers":{"Mcp-Session-Id":[]}}},
     {"id":"restored-committed","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(count(*) AS TEXT) FROM orchestrators WHERE archived_at_ms IS NOT NULL","format":"column"},"expect":{"values":["0"]}},

@@ -43,7 +43,7 @@ func (s *Service) loadNavigation(ctx context.Context) ([]web.Task, []checkoutKey
 	})
 	cards, keys := navigationCards(rows, s.source.ChatFaults(), checkouts)
 	for i := range cards {
-		s.overlayBackground(&cards[i], rows[i].Chat)
+		overlayBackground(&cards[i], s.activeBackground(cards[i].ID, rows[i].Chat))
 	}
 	return cards, keys, checkouts, nil
 }

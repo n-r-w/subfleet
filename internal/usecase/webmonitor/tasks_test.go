@@ -28,6 +28,11 @@ func TestTaskOrdering(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
+	source.EXPECT().FleetCut().Return(FleetCut{
+		BootID:      continuityBoot,
+		FleetRev:    0,
+		RegistryRev: 0,
+	}).AnyTimes()
 	probes := NewMockCheckoutInspector(ctrl)
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.Some("daemon-user"), probes, nil, nil)
 	outcomes := map[string]mo.Option[execution.Outcome]{
@@ -198,6 +203,11 @@ func TestTaskStageOrdering(t *testing.T) {
 	), NewMockCheckoutInspector(
 		ctrl,
 	)
+	source.EXPECT().FleetCut().Return(FleetCut{
+		BootID:      continuityBoot,
+		FleetRev:    0,
+		RegistryRev: 0,
+	}).AnyTimes()
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil)
 	rows := []TaskRow{
 		stagedNavigationRow("a", "/alpha", 10, workstage.CategoryWaiting, 1),
@@ -293,6 +303,11 @@ func TestArchiveSearchHint(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
+	cut := FleetCut{
+		BootID:      continuityBoot,
+		FleetRev:    4,
+		RegistryRev: 2,
+	}
 	probes := NewMockCheckoutInspector(ctrl)
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil)
 	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations)
@@ -303,11 +318,14 @@ func TestArchiveSearchHint(t *testing.T) {
 		navigationRow("c", "/older", chat.Ready, 1, 3, noOutcome),
 	}
 	rows[1].ArchivedAt, rows[2].ArchivedAt = mo.Some(time.UnixMilli(7)), mo.Some(time.UnixMilli(6))
-	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{
-		Tasks:    slices.Clone(rows),
-		Registry: CheckoutRegistry{},
-	}, nil)
-	source.EXPECT().InspectLiveFaults().Return(nil)
+	gomock.InOrder(
+		source.EXPECT().FleetCut().Return(cut),
+		source.EXPECT().InspectLiveFaults().Return(nil),
+		repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{
+			Tasks:    slices.Clone(rows),
+			Registry: CheckoutRegistry{},
+		}, nil),
+	)
 	source.EXPECT().ChatFaults().Return(nil)
 	// Act through active search with external cards hidden and a term only found in Archive.
 	page, err := svc.ListTasks(t.Context(), web.TasksQuery{
@@ -331,6 +349,7 @@ func TestArchiveSearchHint(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, page.Tasks)
 	require.True(t, page.HostUser.IsNone())
+	require.Equal(t, cut.Format(), page.FleetCut)
 	require.Equal(t, mo.Some(int32(1)), page.ArchiveMatches)
 	require.EqualValues(t, 2, page.ArchivedCount)
 	require.Len(t, page.Projects, 1)

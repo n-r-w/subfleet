@@ -58,6 +58,7 @@ func (s *Service) GetTasks(
 	}
 	memoryEnabled := s.memoryEnabled()
 	return webapi.GetTasks200JSONResponse{
+		FleetCut:       page.FleetCut,
 		ArchivedCount:  page.ArchivedCount,
 		ArchiveMatches: page.ArchiveMatches.ToPointer(),
 		HomePath:       page.HomePath.ToPointer(),
@@ -111,7 +112,8 @@ func (s *Service) GetTaskOutcomes(
 		return webapi.GetTaskOutcomes500JSONResponse{Error: err.Error()}, nil
 	}
 	return webapi.GetTaskOutcomes200JSONResponse{
-		Outcomes: lo.Map(marks, func(mark TaskOutcome, _ int) webapi.WebTaskOutcome {
+		OutcomesCut: marks.OutcomesCut,
+		Outcomes: lo.Map(marks.Outcomes, func(mark TaskOutcome, _ int) webapi.WebTaskOutcome {
 			return webapi.WebTaskOutcome{
 				Id:              mark.ID,
 				Cursor:          mark.Cursor,
@@ -146,6 +148,7 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 	}
 	memoryEnabled := s.memoryEnabled()
 	return webapi.GetTask200JSONResponse{
+		MetadataDigest: view.MetadataDigest,
 		Task:           mapTask(&view.Task, memoryEnabled),
 		Chat:           mapChat(view.Chat, view.Task.Worktree.OrEmpty().Removed),
 		Cursor:         view.Cursor,

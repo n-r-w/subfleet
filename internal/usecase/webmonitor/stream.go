@@ -47,7 +47,6 @@ type transcriptStream struct {
 	throttlePending  bool            // Reports whether a throttled fleet/session refresh is armed.
 	throttleTimer    *time.Timer     // Trailing-edge timer coalescing rapid change signals.
 	throttleInterval time.Duration   // Coalescing delay applied to change broadcasts.
-	fleetRev         int64           // Monotonic revision emitted on fleet_changed events.
 	workspaceRev     int64           // Last workspace revision observed by this stream.
 	workspaceWake    <-chan struct{} // Signal for the next workspace revision.
 
@@ -83,11 +82,7 @@ func (s *Service) OpenStream(
 		return &monitorStream{feed: feed}, nil
 	}
 	deletionWake, takeDeleted, releaseDeleted := s.source.SubscribeDeletedTasks()
-	state := s.source.WorkspaceState
-	if feed != nil {
-		state = s.source.RegistryState
-	}
-	workspaceRev, workspaceWake := state()
+	workspaceRev, workspaceWake := s.workspaceState(feed != nil)
 	stream := &transcriptStream{
 		service:               s,
 		sessionID:             "",
@@ -118,7 +113,6 @@ func (s *Service) OpenStream(
 		throttlePending:       false,
 		throttleTimer:         nil,
 		throttleInterval:      s.throttleInterval,
-		fleetRev:              0,
 		workspaceRev:          workspaceRev,
 		workspaceWake:         workspaceWake,
 		pending:               nil,
@@ -126,20 +120,15 @@ func (s *Service) OpenStream(
 		feedLast:              false,
 	}
 
+	// Subscribe before sampling so intervening commits are either in the cut or signaled by a wake.
 	if stream.task != "" {
-		// Subscribe before initial sampling so targeted mutations during startup are not missed.
 		stream.taskWake, stream.releaseTaskWake = s.source.SubscribeHistory(stream.task)
-		digest, err := stream.watchedTaskDigest(ctx)
-		if err != nil {
-			stream.Close()
-			return nil, err
-		}
-		stream.lastTaskDigest = digest
-		stream.pending = append(
-			stream.pending,
-			taskSignal(webcontroller.StreamEventTaskChanged),
-			taskSignal(webcontroller.StreamEventFleetChanged),
-		)
+	}
+	if err := stream.queueOpeningSync(ctx, req); err != nil {
+		stream.Close()
+		return nil, err
+	}
+	if stream.task != "" {
 		return stream, nil
 	}
 	sessionID, hasTarget := req.SessionID.Get()
@@ -173,6 +162,60 @@ func (s *Service) OpenStream(
 	stream.hasSession = true
 	stream.initialSummaryPending = true
 	return stream, nil
+}
+
+// queueOpeningSync confirms the selected task and reconciles each supplied fleet-family cut.
+func (s *transcriptStream) queueOpeningSync(ctx context.Context, req webcontroller.StreamRequest) error {
+	source := s.service.source
+	fleet, outcomes := source.FleetCut(), source.OutcomesCut()
+	var taskSynced mo.Option[bool]
+	if s.task != "" {
+		digest, _, err := s.watchedTaskDigest(ctx)
+		if err != nil {
+			return err
+		}
+		s.lastTaskDigest = digest
+		value, found := digest.Get()
+		taskSynced = mo.Some(found && req.TaskDigest.IsSome() && formatTaskDigest(value) == req.TaskDigest.OrEmpty())
+	}
+	synced := taskSignal(webcontroller.StreamEventStreamSynced)
+	synced.Sync = mo.Some(webcontroller.StreamSync{
+		BootID:     source.BootID(),
+		TaskSynced: taskSynced,
+	})
+	s.pending = append(s.pending, synced)
+	if s.task != "" && !taskSynced.OrEmpty() {
+		s.pending = append(s.pending, taskSignal(webcontroller.StreamEventTaskChanged))
+	}
+	fleetChanged, workspaceChanged := openingInvalidations(req, fleet, outcomes)
+	if fleetChanged {
+		s.pending = append(s.pending, taskSignal(webcontroller.StreamEventFleetChanged))
+	}
+	if workspaceChanged {
+		// The invalidation covers revisions advanced during startup; keep the next wake for later changes.
+		s.workspaceRev, s.workspaceWake = s.service.workspaceState(s.feed != nil)
+		s.pending = append(s.pending, workspaceChangedEvent(s.workspaceRev))
+	}
+	return nil
+}
+
+// openingInvalidations compares only the continuity proofs supplied by the subscriber.
+func openingInvalidations(
+	req webcontroller.StreamRequest, fleet FleetCut, outcomes OutcomesCut,
+) (fleetChanged, workspaceChanged bool) {
+	if raw, supplied := req.FleetCut.Get(); supplied {
+		cut, valid := ParseFleetCut(raw)
+		unproven := !valid || cut.BootID != fleet.BootID
+		fleetChanged = unproven || cut.FleetRev != fleet.FleetRev
+		workspaceChanged = unproven || cut.RegistryRev != fleet.RegistryRev
+	}
+	if raw, supplied := req.OutcomesCut.Get(); supplied {
+		cut, valid := ParseOutcomesCut(raw)
+		// Phase 1 uses the fleet signal for outcome changes as well.
+		fleetChanged = fleetChanged || !valid || cut != outcomes
+		workspaceChanged = workspaceChanged || (valid && cut.BootID != outcomes.BootID)
+	}
+	return fleetChanged, workspaceChanged
 }
 
 // ReadNext returns the next queued, catch-up, live transcript, or throttled fleet/session event.
@@ -227,6 +270,9 @@ func (s *transcriptStream) waitForWake(ctx context.Context) error {
 
 // nextInterleaved gives both the replay lane and the cursor-free lane service under sustained load.
 func (s *transcriptStream) nextInterleaved(ctx context.Context) (webcontroller.StreamEvent, bool, error) {
+	if len(s.pending) > 0 && s.pending[0].Kind == webcontroller.StreamEventStreamSynced {
+		return s.popPending(), true, nil
+	}
 	if !s.feedLast && s.feed != nil {
 		if ev, ready := s.feed.TryNext(); ready {
 			s.feedLast = true
@@ -246,13 +292,17 @@ func (s *transcriptStream) nextInterleaved(ctx context.Context) (webcontroller.S
 	return webcontroller.StreamEvent{}, false, nil
 }
 
+// workspaceState excludes checkout-local Git changes when the dedicated monitor feed is active.
+func (s *Service) workspaceState(monitored bool) (revision int64, wake <-chan struct{}) {
+	if monitored {
+		return s.source.RegistryState()
+	}
+	return s.source.WorkspaceState()
+}
+
 // queueWorkspaceChange invalidates the workspace and refreshes the summary of an idle watched session.
 func (s *transcriptStream) queueWorkspaceChange(ctx context.Context) error {
-	state := s.service.source.WorkspaceState
-	if s.feed != nil {
-		state = s.service.source.RegistryState
-	}
-	rev, wake := state()
+	rev, wake := s.service.workspaceState(s.feed != nil)
 	if rev <= s.workspaceRev {
 		s.workspaceWake = wake
 		return nil
@@ -272,13 +322,18 @@ func (s *transcriptStream) queueWorkspaceChange(ctx context.Context) error {
 	// Commit revision and wake only after a successful watched refresh so a timed-out read retries cleanly.
 	s.workspaceRev = rev
 	s.workspaceWake = wake
-	event := taskSignal(webcontroller.StreamEventWorkspaceChanged)
-	event.WorkspaceRev = mo.Some(rev)
-	s.pending = append(s.pending, event)
+	s.pending = append(s.pending, workspaceChangedEvent(rev))
 	if ev, ok := sessionEvent.Get(); ok {
 		s.pending = append(s.pending, ev)
 	}
 	return nil
+}
+
+// workspaceChangedEvent carries the current revision for workspace invalidations.
+func workspaceChangedEvent(rev int64) webcontroller.StreamEvent {
+	event := taskSignal(webcontroller.StreamEventWorkspaceChanged)
+	event.WorkspaceRev = mo.Some(rev)
+	return event
 }
 
 // nextReady prioritizes queued output and durable history over waiting for notifications.
@@ -421,7 +476,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 			Activity:         mo.None[webcontroller.TaskActivity](),
 			Kind:             webcontroller.StreamEventTranscriptPatches,
 			DeletedTaskIDs:   nil,
-			FleetRev:         0,
+			Sync:             mo.None[webcontroller.StreamSync](),
 			WorkspaceRev:     mo.None[int64](),
 			Session:          mo.None[webcontroller.SessionDetail](),
 			MissingSessionID: "",
@@ -454,19 +509,7 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 	s.throttlePending = false
 	// Re-subscribe BEFORE reading state so changes occurring during read close the new channel.
 	s.changes = s.service.source.SubscribeChanges()
-	s.fleetRev++
-
-	s.pending = append(s.pending, webcontroller.StreamEvent{
-		Monitor:           mo.None[webcontroller.MonitorEvent](),
-		Activity:          mo.None[webcontroller.TaskActivity](),
-		Kind:              webcontroller.StreamEventFleetChanged,
-		DeletedTaskIDs:    nil,
-		FleetRev:          s.fleetRev,
-		WorkspaceRev:      mo.None[int64](),
-		Session:           mo.None[webcontroller.SessionDetail](),
-		MissingSessionID:  "",
-		TranscriptPatches: mo.None[webcontroller.TranscriptPatchesEvent](),
-	})
+	s.pending = append(s.pending, taskSignal(webcontroller.StreamEventFleetChanged))
 
 	if s.task != "" {
 		s.taskDirty = true
@@ -576,7 +619,7 @@ func (s *transcriptStream) refreshWatchedSession(
 		Activity:          mo.None[webcontroller.TaskActivity](),
 		Kind:              webcontroller.StreamEventSessionUpdated,
 		DeletedTaskIDs:    nil,
-		FleetRev:          0,
+		Sync:              mo.None[webcontroller.StreamSync](),
 		WorkspaceRev:      mo.None[int64](),
 		Session:           mo.Some(detail),
 		MissingSessionID:  "",
@@ -591,7 +634,7 @@ func missingSessionEvent(sessionID string) webcontroller.StreamEvent {
 		Activity:          mo.None[webcontroller.TaskActivity](),
 		Kind:              webcontroller.StreamEventSessionMissing,
 		DeletedTaskIDs:    nil,
-		FleetRev:          0,
+		Sync:              mo.None[webcontroller.StreamSync](),
 		WorkspaceRev:      mo.None[int64](),
 		Session:           mo.None[webcontroller.SessionDetail](),
 		MissingSessionID:  sessionID,

@@ -21,6 +21,34 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
+// continuityBoot is the fixed daemon identity in stream unit tests.
+const continuityBoot = "aabb"
+
+// stubStreamCuts supplies a constant live cut for scenarios not mutating continuity revisions.
+func stubStreamCuts(source *MockSessionSource) {
+	source.EXPECT().FleetCut().Return(FleetCut{
+		BootID:      continuityBoot,
+		FleetRev:    0,
+		RegistryRev: 0,
+	}).AnyTimes()
+	source.EXPECT().OutcomesCut().Return(OutcomesCut{
+		BootID:      continuityBoot,
+		OutcomesRev: 0,
+	}).AnyTimes()
+	source.EXPECT().BootID().Return(continuityBoot).AnyTimes()
+}
+
+// requireStreamOpening consumes and verifies the opening confirmation common to non-monitor-only streams.
+func requireStreamOpening(t *testing.T, stream webcontroller.TranscriptStream) webcontroller.StreamSync {
+	t.Helper()
+	ev, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventStreamSynced, ev.Kind)
+	sync := ev.Sync.MustGet()
+	require.Equal(t, continuityBoot, sync.BootID)
+	return sync
+}
+
 // TestOpenStreamFleetOnlyEmitsThrottledFleetChanged checks fleet-only streams with no watched session.
 func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	t.Parallel()
@@ -28,6 +56,7 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
+	stubStreamCuts(source)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 	workspaceWake := make(chan struct{})
 	gomock.InOrder(
@@ -47,6 +76,9 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.None[string](),
 		SessionID:   mo.None[string](),
 		AfterSeq:    0,
@@ -54,6 +86,7 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	require.NoError(t, err)
 	defer stream.Close()
 
+	requireStreamOpening(t, stream)
 	close(workspaceWake)
 	readCtx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
@@ -68,10 +101,9 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	close(changes1)
 	ev, err := stream.ReadNext(readCtx)
 
-	// Assert fleet_changed arrives with rev=1.
+	// Assert fleet_changed arrives after a fleet notification.
 	require.NoError(t, err)
 	require.Equal(t, webcontroller.StreamEventFleetChanged, ev.Kind)
-	require.Equal(t, int64(1), ev.FleetRev)
 }
 
 // TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive checks SCN.08 behavior on /api/v1/web/stream.
@@ -81,6 +113,7 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
+	stubStreamCuts(source)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 	source.EXPECT().WorkspaceState().Return(int64(0), nil)
 
@@ -99,6 +132,9 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.None[string](),
 		SessionID:   mo.Some("sf-gone"),
 		AfterSeq:    0,
@@ -106,18 +142,18 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 	require.NoError(t, err)
 	defer stream.Close()
 
+	requireStreamOpening(t, stream)
 	ev1, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
 	close(changes1)
 	ev2, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
 
-	// Assert history subscription was released immediately, session_missing arrived first, and fleet_changed works.
+	// Assert the missing session releases its history subscription but preserves fleet updates.
 	require.True(t, released)
 	require.Equal(t, webcontroller.StreamEventSessionMissing, ev1.Kind)
 	require.Equal(t, "sf-gone", ev1.MissingSessionID)
 	require.Equal(t, webcontroller.StreamEventFleetChanged, ev2.Kind)
-	require.Equal(t, int64(1), ev2.FleetRev)
 }
 
 // TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle verifies catch-up ordering, persistent throttle,
@@ -144,6 +180,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
+	stubStreamCuts(source)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 	workspaceWake := make(chan struct{})
 	source.EXPECT().WorkspaceState().Return(int64(0), workspaceWake)
@@ -297,6 +334,9 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.None[string](),
 		SessionID:   mo.Some("sf-live"),
 		AfterSeq:    1,
@@ -304,6 +344,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	require.NoError(t, err)
 
 	// 1. Catch-up transcript_patches (seq 2) MUST precede initial session_updated.
+	requireStreamOpening(t, stream)
 	evCatchUp, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, webcontroller.StreamEventTranscriptPatches, evCatchUp.Kind)
@@ -353,7 +394,6 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	evFleet1, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, webcontroller.StreamEventFleetChanged, evFleet1.Kind)
-	require.Equal(t, int64(1), evFleet1.FleetRev)
 
 	evFaultSummary, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
@@ -366,7 +406,6 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	evFleet2, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, webcontroller.StreamEventFleetChanged, evFleet2.Kind)
-	require.Equal(t, int64(2), evFleet2.FleetRev)
 
 	noDupCtx, cancelNoDup := context.WithTimeout(t.Context(), 30*time.Millisecond)
 	_, noDupErr := stream.ReadNext(noDupCtx)
@@ -414,6 +453,7 @@ func TestOpenStreamWorkspaceChangeForcesSummaryRefresh(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
+	stubStreamCuts(source)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 	workspaceWake := make(chan struct{})
 	changes1 := make(chan struct{})
@@ -447,6 +487,9 @@ func TestOpenStreamWorkspaceChangeForcesSummaryRefresh(t *testing.T) {
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.None[string](),
 		SessionID:   mo.Some("sf-idle"),
 		AfterSeq:    0,
@@ -456,6 +499,7 @@ func TestOpenStreamWorkspaceChangeForcesSummaryRefresh(t *testing.T) {
 
 	// Consume the initial session_updated snapshot.
 	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-idle").Return(history, true, nil)
+	requireStreamOpening(t, stream)
 	initEvent, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, webcontroller.StreamEventSessionUpdated, initEvent.Kind)
@@ -501,6 +545,7 @@ func TestOpenStreamWorkspaceChangeRetriesAfterDeadline(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
+	stubStreamCuts(source)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 	workspaceWake := make(chan struct{})
 	changes := make(chan struct{})
@@ -533,6 +578,9 @@ func TestOpenStreamWorkspaceChangeRetriesAfterDeadline(t *testing.T) {
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.None[string](),
 		SessionID:   mo.Some("sf-retry"),
 		AfterSeq:    0,
@@ -542,6 +590,7 @@ func TestOpenStreamWorkspaceChangeRetriesAfterDeadline(t *testing.T) {
 
 	// Consume the initial session_updated snapshot.
 	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-retry").Return(initial, true, nil)
+	requireStreamOpening(t, stream)
 	initEvent, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, webcontroller.StreamEventSessionUpdated, initEvent.Kind)
@@ -616,6 +665,7 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	snap := NewMockSessionReadSnapshot(ctrl)
 	source := NewMockSessionSource(ctrl)
+	stubStreamCuts(source)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 	taskWake := make(chan struct{}, 1)
 	released := false
@@ -718,6 +768,9 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.Some("orch-1"),
 		SessionID:   mo.None[string](),
 		AfterSeq:    10,
@@ -725,13 +778,12 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 	require.NoError(t, err)
 	defer stream.Close()
 
-	// Consume bootstrap task_changed and fleet_changed.
+	// A task without a digest opens unconfirmed and gets one task invalidation.
+	sync := requireStreamOpening(t, stream)
+	require.Equal(t, mo.Some(false), sync.TaskSynced)
 	ev1, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, webcontroller.StreamEventTaskChanged, ev1.Kind)
-	ev2, err := stream.ReadNext(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, webcontroller.StreamEventFleetChanged, ev2.Kind)
 
 	// Act by firing an unrelated fleet change while orch-1 metadata and cursor stay unchanged.
 	source.EXPECT().SubscribeChanges().Return(changes2)
@@ -821,6 +873,7 @@ func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	snap := NewMockSessionReadSnapshot(ctrl)
 	source := NewMockSessionSource(ctrl)
+	stubStreamCuts(source)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 	taskWake := make(chan struct{}, 1)
 	source.EXPECT().SubscribeHistory("orch-1").Return((<-chan struct{})(taskWake), func() {})
@@ -876,7 +929,7 @@ func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
 		},
 	).AnyTimes()
 	snap.EXPECT().ReadCheckoutOrigins(gomock.Any(), "", "/repos/demo").Return(nil, nil).AnyTimes()
-	// Drain runs on bootstrap, on the retried cursor bump, and on the forced direct wake.
+	// Drain runs on open, on the retried metadata change, and on the forced direct wake.
 	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-1", int64(10), historyPageSize).
 		Return(ActivityPage{
 			Rows:     nil,
@@ -890,6 +943,9 @@ func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.Some("orch-1"),
 		SessionID:   mo.None[string](),
 		AfterSeq:    10,
@@ -897,14 +953,14 @@ func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
 	require.NoError(t, err)
 	defer stream.Close()
 
-	// Consume bootstrap pair.
-	_, err = stream.ReadNext(t.Context())
+	// Consume the opening confirmation and initial invalidation.
+	requireStreamOpening(t, stream)
+	initial, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
-	_, err = stream.ReadNext(t.Context())
-	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventTaskChanged, initial.Kind)
 
-	// Act by advancing the task cursor while simulating a keepalive deadline during digest sampling.
-	current.Task.Cursor = 11
+	// Act by changing task metadata while simulating a keepalive deadline during digest sampling.
+	current.Task.Title = mo.Some("Renamed chat")
 	failNext = true
 	source.EXPECT().SubscribeChanges().Return(changes2)
 	close(changes1)

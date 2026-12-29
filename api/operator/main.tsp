@@ -1353,6 +1353,8 @@ model WebTaskCard {
 }
 
 model WebTasksResponse {
+  /** Opaque continuity cut to pass when opening a live stream. */
+  fleet_cut: string;
   archived_count: int32;
   archive_matches?: int32;
   home_path?: string;
@@ -1501,6 +1503,8 @@ model WebTaskOutcome {
 }
 
 model WebTaskOutcomesResponse {
+  /** Opaque continuity cut to pass when opening a live stream. */
+  outcomes_cut: string;
   outcomes: WebTaskOutcome[];
 }
 
@@ -2076,6 +2080,8 @@ model HistoryWindowPosition {
 
 model WebTaskResponse {
   ...HistoryWindowPosition;
+  /** Metadata digest to pass with the committed cursor when opening a task stream. */
+  metadata_digest: string;
   chat?: WebChat;
   task: WebTask;
   /** Committed high-water mark, independent of the requested timeline page. */
@@ -3454,10 +3460,16 @@ model TranscriptPatch {
   entry: TranscriptEntry;
 }
 
-/** SSE payload for fleet_changed events notifying the browser to refresh project and session summaries. */
-model WebStreamFleetChanged {
-  rev: int64;
+/** Cursor-free opening frame on every stream except monitor-only streams. */
+model WebStreamSynced {
+  /** Identity of the daemon process serving this stream. */
+  boot_id: string;
+  /** Whether the supplied task digest matched; omitted without a task target. */
+  task_synced?: boolean;
 }
+
+/** Cursor-free fleet invalidation indicating that fleet snapshots should be refreshed. */
+model WebStreamFleetChanged {}
 
 /** Cursor-free SSE invalidation for committed workspace changes. */
 model WebStreamWorkspaceChanged {
@@ -3507,15 +3519,21 @@ op getSessionDetail(
 @operationId("GetWebStream")
 @tag("web")
 @tag("streaming")
-@doc("Fleet invalidations, cursor-free workspace_changed (WebStreamWorkspaceChanged), cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).")
+@doc("Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.")
 op getWebStream(
   @query task?: string,
   @query session?: string,
   @query @minValue(0) after_seq?: int64,
+  /** Metadata digest from the task snapshot; valid only with a task target. */
+  @query task_digest?: string,
+  /** Continuity cut from the fleet snapshot. */
+  @query fleet_cut?: string,
+  /** Continuity cut from the outcomes snapshot. */
+  @query outcomes_cut?: string,
   @header("Last-Event-ID") lastEventId?: string,
   /** Enable cursor-free live workspace monitoring. */
   @query monitor?: boolean = false,
-  /** Subscribe only to workspace monitoring, without task, session, or replay parameters. */
+  /** Subscribe only to workspace monitoring, without task, session, replay, or continuity parameters. */
   @query monitor_only?: boolean = false,
 ): {
   @header contentType: "text/event-stream";

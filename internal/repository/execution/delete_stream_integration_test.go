@@ -41,6 +41,9 @@ func TestDeletionInvalidatesOpenStreams(t *testing.T) {
 	watched, err := browser.OpenStream(ctx, web.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
 		TaskID:      mo.Some("orch-1"),
 		SessionID:   mo.None[string](),
 		AfterSeq:    0,
