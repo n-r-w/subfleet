@@ -25,6 +25,7 @@ func TestReviewCheckoutContext(t *testing.T) {
 	r := NewMockReviewUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil)
 	result := Changes{
+		HostUser:        mo.Some("daemon-user"),
 		Status:          review.Status{},
 		RootBranch:      mo.Some("root-topic"),
 		RootPath:        "/root",
@@ -49,6 +50,7 @@ func TestReviewCheckoutContext(t *testing.T) {
 	gomock.InOrder(
 		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(result, nil),
 		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(result, review.ErrProtected),
+		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(Changes{}, nil),
 	)
 	const url = "/api/v1/web/tasks/task/changes?session_id=child&base=main&commit=tip"
 	// Act and assert the live checkout facts and return location are separate.
@@ -56,6 +58,7 @@ func TestReviewCheckoutContext(t *testing.T) {
 	require.Equal(t, 200, success.Code)
 	var changes webapi.WebChanges
 	require.NoError(t, json.Unmarshal(success.Body.Bytes(), &changes))
+	require.Equal(t, new("daemon-user"), changes.HostUser)
 	require.Equal(t, new("project"), changes.ProjectKey)
 	require.Equal(t, new("root-topic"), changes.RootBranch)
 	require.Equal(t, new("/root"), changes.RootPath)
@@ -71,6 +74,15 @@ func TestReviewCheckoutContext(t *testing.T) {
 	require.Equal(t, changes.RootBranch, problem.RootBranch)
 	require.Equal(t, changes.RootPath, problem.RootPath)
 	require.Equal(t, changes.Workspaces, *problem.Workspaces)
+
+	// Act on a successful response with no host metadata.
+	unknown := workspaceHTTP(t, svc, http.MethodGet, url, "")
+
+	// Assert unknown usernames are omitted, not encoded as null or empty strings.
+	require.Equal(t, http.StatusOK, unknown.Code)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(unknown.Body.Bytes(), &body))
+	require.NotContains(t, body, "host_user")
 }
 
 // TestDiffStaleRef reports a vanished historical ref as a stale review selection.

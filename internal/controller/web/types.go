@@ -144,6 +144,8 @@ const (
 type FileInspectView struct {
 	// HomePath is the daemon host's home directory for path display.
 	HomePath mo.Option[string]
+	// HostUser is the daemon's OS username when known.
+	HostUser mo.Option[string]
 	// Token is the opaque file grant token.
 	Token string
 	// Origin identifies the conversation authorizing this file.
@@ -413,6 +415,8 @@ type SessionActivity struct {
 type SessionDetailView struct {
 	// HomePath is the daemon host's home directory for path shortening.
 	HomePath mo.Option[string]
+	// HostUser is the daemon's OS username when known.
+	HostUser mo.Option[string]
 	// Cursor is the high-water timeline cursor at snapshot time.
 	Cursor int64
 	// History holds durable session activity entries.

@@ -324,6 +324,7 @@ func assertUnassociatedWait(t *testing.T, ctx context.Context, db *sqlite.Servic
 		nil,
 		nil,
 		"",
+		mo.None[string](),
 		gitworktree.New(hostfile.New(), 0),
 		nil,
 	)
@@ -374,6 +375,7 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 		nil,
 		nil,
 		"",
+		mo.None[string](),
 		gitworktree.New(hostfile.New(), 0),
 		nil,
 	)

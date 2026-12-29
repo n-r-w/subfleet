@@ -61,6 +61,7 @@ func (s *Service) GetTasks(
 		ArchivedCount:  page.ArchivedCount,
 		ArchiveMatches: page.ArchiveMatches.ToPointer(),
 		HomePath:       page.HomePath.ToPointer(),
+		HostUser:       page.HostUser.ToPointer(),
 		Tasks: lo.Map(page.Tasks, func(task Task, _ int) webapi.WebTaskCard {
 			return webapi.WebTaskCard{
 				GroupKey: task.Project.Key,

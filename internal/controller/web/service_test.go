@@ -234,6 +234,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 		Page: page,
 	}).Return(SessionDetailView{
 		HomePath: mo.None[string](),
+		HostUser: mo.Some("daemon-user"),
 		Cursor:   0,
 		History:  history,
 		Position: HistoryPosition{
@@ -287,6 +288,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(rec200.Body.Bytes(), &body))
+	require.Equal(t, "daemon-user", body["host_user"])
 	require.Equal(t, map[string]any{}, body["subagent_roles"])
 
 	sessMap := body["session"].(map[string]any)
@@ -324,6 +326,21 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	require.Equal(t, "user", secondWait["stopped_by"])
 	_, hasSecondWaitResp := secondWait["response"]
 	require.False(t, hasSecondWaitResp, "absent wait result response must be omitted")
+
+	// Arrange another successful projection without host metadata.
+	monitor.EXPECT().GetSessionDetail(gomock.Any(), SessionQuery{
+		ID:   "sf-2",
+		Page: page,
+	}).Return(SessionDetailView{}, nil)
+
+	// Act through the session route.
+	unknown := workspaceHTTP(t, svc, http.MethodGet, "/api/v1/sessions/sf-2", "")
+
+	// Assert the optional username is omitted from the wire response.
+	require.Equal(t, http.StatusOK, unknown.Code)
+	var unknownBody map[string]any
+	require.NoError(t, json.Unmarshal(unknown.Body.Bytes(), &unknownBody))
+	require.NotContains(t, unknownBody, "host_user")
 }
 
 // TestTaskWireOutcome verifies optional outcomes and work stages remain independent of lifecycle status.
@@ -497,19 +514,20 @@ func TestTasksProjectSort(t *testing.T) {
 		parkedLast  bool
 		stageFilter StageFilter
 		code        int
+		hostUser    mo.Option[string]
 	}{
-		{"", ProjectSortLatestChat, TaskSortCreated, false, StageFilter{}, http.StatusOK},
-		{"?project_sort=name", ProjectSortName, TaskSortCreated, false, StageFilter{}, http.StatusOK},
+		{"", ProjectSortLatestChat, TaskSortCreated, false, StageFilter{}, http.StatusOK, mo.Some("daemon-user")},
+		{"?project_sort=name", ProjectSortName, TaskSortCreated, false, StageFilter{}, http.StatusOK, mo.None[string]()},
 		{
 			query: "?task_sort=stage&parked_last=true&stage=qa&stage=none&stage=None",
 			sort:  ProjectSortLatestChat, taskSort: TaskSortStage, parkedLast: true, stageFilter: StageFilter{
 				StageIDs:        []string{"qa", "None"},
 				IncludeUnstaged: true,
-			}, code: http.StatusOK,
+			}, code: http.StatusOK, hostUser: mo.None[string](),
 		},
-		{"?project_sort=other", "", "", false, StageFilter{}, http.StatusBadRequest},
-		{"?project_sort=", "", "", false, StageFilter{}, http.StatusBadRequest},
-		{"?task_sort=other", "", "", false, StageFilter{}, http.StatusBadRequest},
+		{"?project_sort=other", "", "", false, StageFilter{}, http.StatusBadRequest, mo.None[string]()},
+		{"?project_sort=", "", "", false, StageFilter{}, http.StatusBadRequest, mo.None[string]()},
+		{"?task_sort=other", "", "", false, StageFilter{}, http.StatusBadRequest, mo.None[string]()},
 	} {
 		// Arrange the HTTP boundary and accept only the expected query in the monitor.
 		ctrl := gomock.NewController(t)
@@ -534,7 +552,18 @@ func TestTasksProjectSort(t *testing.T) {
 				filterMatches := query.StageFilter.IncludeUnstaged == tc.stageFilter.IncludeUnstaged &&
 					slices.Equal(query.StageFilter.StageIDs, tc.stageFilter.StageIDs)
 				return sortMatches && filterMatches
-			})).Return(TasksPage{}, nil)
+			})).Return(TasksPage{
+				ArchivedCount:  0,
+				ArchiveMatches: mo.None[int32](),
+				HomePath:       mo.None[string](),
+				HostUser:       tc.hostUser,
+				Tasks:          nil,
+				Groups:         nil,
+				Projects:       nil,
+				Total:          0,
+				Matching:       0,
+				HasMore:        false,
+			}, nil)
 		}
 
 		// Act through the generated HTTP route.
@@ -545,6 +574,15 @@ func TestTasksProjectSort(t *testing.T) {
 
 		// Assert valid requests reach the monitor and invalid requests stop at the boundary.
 		require.Equal(t, tc.code, rec.Code, tc.query)
+		if tc.code == http.StatusOK {
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			if user, ok := tc.hostUser.Get(); ok {
+				require.Equal(t, user, body["host_user"])
+			} else {
+				require.NotContains(t, body, "host_user")
+			}
+		}
 	}
 }
 

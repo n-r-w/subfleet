@@ -29,7 +29,16 @@ func newCheckoutMonitor(
 	repo webmonitor.SessionQueryRepository, source webmonitor.SessionSource,
 	launches map[driver.Kind]webmonitor.LaunchReader, grants webmonitor.FileGrantIssuer, home string,
 ) *webmonitor.Service {
-	return webmonitor.New(repo, source, launches, grants, home, gitworktree.New(hostfile.New(), 0), nil)
+	return webmonitor.New(
+		repo,
+		source,
+		launches,
+		grants,
+		home,
+		mo.None[string](),
+		gitworktree.New(hostfile.New(), 0),
+		nil,
+	)
 }
 
 // TestCheckoutNavigation projects zero-chat projects, live branches, and permanently bound removed checkouts.
@@ -103,6 +112,7 @@ func TestCheckoutNavigation(t *testing.T) {
 		nil,
 		nil,
 		"",
+		mo.None[string](),
 		gitAdapter,
 		branches,
 	)

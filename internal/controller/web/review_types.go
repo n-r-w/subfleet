@@ -88,6 +88,8 @@ type ReviewWorkspace struct {
 
 // Changes includes navigation to other sessions even when the selected checkout is unavailable.
 type Changes struct {
+	// HostUser is the daemon's OS username when known.
+	HostUser        mo.Option[string]
 	checkout.Status                                    // Local uncommitted changes.
 	ProjectKey      mo.Option[string]                  // Live project associated with the selected checkout.
 	GitState        mo.Option[gitops.CheckoutState]    // Branch, index, and comparison state.

@@ -29,7 +29,8 @@ const (
 // Service orchestrates Workbench task and session queries and live SSE streams.
 type Service struct {
 	grants           FileGrantIssuer
-	homeDir          string // User home directory used when resolving tilde-prefixed file references.
+	homeDir          string            // User home directory used when resolving tilde-prefixed file references.
+	hostUser         mo.Option[string] // Daemon OS username resolved at startup.
 	repo             SessionQueryRepository
 	source           SessionSource
 	checkouts        CheckoutInspector
@@ -47,6 +48,7 @@ func New(
 	launches map[driver.Kind]LaunchReader,
 	grants FileGrantIssuer,
 	homeDir string,
+	hostUser mo.Option[string],
 	checkouts CheckoutInspector,
 	branches BranchObservationStore,
 ) *Service {
@@ -58,6 +60,7 @@ func New(
 		launches:         launches,
 		grants:           grants,
 		homeDir:          homeDir,
+		hostUser:         hostUser,
 		throttleInterval: defaultThrottleInterval,
 	}
 }
@@ -96,6 +99,7 @@ func (s *Service) GetSessionDetail(
 	}
 	return webcontroller.SessionDetailView{
 		HomePath:      mo.EmptyableToOption(s.homeDir),
+		HostUser:      s.hostUser,
 		Cursor:        window.Cursor,
 		History:       history,
 		ProjectKey:    key,

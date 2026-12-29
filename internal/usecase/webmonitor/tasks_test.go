@@ -29,7 +29,7 @@ func TestTaskOrdering(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	probes := NewMockCheckoutInspector(ctrl)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", probes, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.Some("daemon-user"), probes, nil)
 	outcomes := map[string]mo.Option[execution.Outcome]{
 		"e": mo.Some(execution.Stopped),
 		"g": mo.Some(execution.Failed),
@@ -154,6 +154,7 @@ func TestTaskOrdering(t *testing.T) {
 		})
 		// Assert page order, unchanged recorded outcomes, and exactly the opening group's ordered tail.
 		require.NoError(t, err)
+		require.Equal(t, mo.Some("daemon-user"), page.HostUser)
 		var ids, groups []string
 		for _, card := range page.Tasks {
 			ids = append(ids, card.ID)
@@ -197,7 +198,7 @@ func TestTaskStageOrdering(t *testing.T) {
 	), NewMockCheckoutInspector(
 		ctrl,
 	)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", probes, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil)
 	rows := []TaskRow{
 		stagedNavigationRow("a", "/alpha", 10, workstage.CategoryWaiting, 1),
 		stagedNavigationRow("b", "/alpha", 7, workstage.CategoryActive, 1),
@@ -293,7 +294,7 @@ func TestArchiveSearchHint(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	probes := NewMockCheckoutInspector(ctrl)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", probes, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil)
 	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations)
 	noOutcome := mo.None[execution.Outcome]()
 	rows := []TaskRow{
@@ -329,6 +330,7 @@ func TestArchiveSearchHint(t *testing.T) {
 	// Assert the hint and global count do not depend on active matches or page size.
 	require.NoError(t, err)
 	require.Empty(t, page.Tasks)
+	require.True(t, page.HostUser.IsNone())
 	require.Equal(t, mo.Some(int32(1)), page.ArchiveMatches)
 	require.EqualValues(t, 2, page.ArchivedCount)
 	require.Len(t, page.Projects, 1)

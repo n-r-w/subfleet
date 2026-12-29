@@ -7720,6 +7720,9 @@ components:
           description: Zero-based source rank for each returned activity, in activity order.
         home_path:
           type: string
+        host_user:
+          type: string
+          description: OS username of the daemon, when known.
         cursor:
           type: integer
           format: int64
@@ -8471,6 +8474,9 @@ components:
         - files
         - workspaces
       properties:
+        host_user:
+          type: string
+          description: OS username of the daemon, when known.
         root:
           type: string
         root_branch:
@@ -9212,6 +9218,9 @@ components:
       properties:
         home_path:
           type: string
+        host_user:
+          type: string
+          description: OS username of the daemon, when known.
         token:
           type: string
         origin:
@@ -11858,6 +11867,9 @@ components:
           format: int32
         home_path:
           type: string
+        host_user:
+          type: string
+          description: OS username of the daemon, when known.
         tasks:
           type: array
           items:

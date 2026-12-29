@@ -2132,8 +2132,11 @@ type SessionDetailResponse struct {
 	// HistoryIndices Zero-based source rank for each returned activity, in activity order.
 	HistoryIndices []int64 `json:"history_indices"`
 	HomePath       *string `json:"home_path,omitempty"`
-	LastEventSeq   int64   `json:"last_event_seq"`
-	ProjectKey     string  `json:"project_key"`
+
+	// HostUser OS username of the daemon, when known.
+	HostUser     *string `json:"host_user,omitempty"`
+	LastEventSeq int64   `json:"last_event_seq"`
+	ProjectKey   string  `json:"project_key"`
 
 	// Session Full metadata for a selected session, including live storage fault overlay.
 	Session       WebSessionDetail  `json:"session"`
@@ -2505,10 +2508,13 @@ type WebChangeLayer struct {
 
 // WebChanges defines model for WebChanges.
 type WebChanges struct {
-	Branch          *string                `json:"branch,omitempty"`
-	Committed       *WebCommittedChanges   `json:"committed,omitempty"`
-	Files           []WebChange            `json:"files"`
-	GitState        *WebGitCheckoutState   `json:"git_state,omitempty"`
+	Branch    *string              `json:"branch,omitempty"`
+	Committed *WebCommittedChanges `json:"committed,omitempty"`
+	Files     []WebChange          `json:"files"`
+	GitState  *WebGitCheckoutState `json:"git_state,omitempty"`
+
+	// HostUser OS username of the daemon, when known.
+	HostUser        *string                `json:"host_user,omitempty"`
 	InitialGitError *string                `json:"initial_git_error,omitempty"`
 	ProjectKey      *string                `json:"project_key,omitempty"`
 	RecentCommits   *[]WebGitCommitSummary `json:"recent_commits,omitempty"`
@@ -2865,6 +2871,9 @@ type WebFileResponse struct {
 	// FileLinks Direct file and image grants for this Markdown preview, resolved beside the opened file.
 	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
 	HomePath  *string               `json:"home_path,omitempty"`
+
+	// HostUser OS username of the daemon, when known.
+	HostUser *string `json:"host_user,omitempty"`
 
 	// Language Optional language hint for offline syntax highlighting of text and raw HTML.
 	Language  *string `json:"language,omitempty"`
@@ -4306,7 +4315,10 @@ type WebTasksResponse struct {
 	Groups   []WebTaskGroup `json:"groups"`
 	HasMore  bool           `json:"has_more"`
 	HomePath *string        `json:"home_path,omitempty"`
-	Matching int            `json:"matching"`
+
+	// HostUser OS username of the daemon, when known.
+	HostUser *string `json:"host_user,omitempty"`
+	Matching int     `json:"matching"`
 
 	// Projects Unfiltered project choices in the same project sort order.
 	Projects []WebTaskProject `json:"projects"`

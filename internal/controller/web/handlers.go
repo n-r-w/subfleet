@@ -49,6 +49,7 @@ func (s *Service) GetSessionDetail(
 	}
 	return webapi.GetSessionDetail200JSONResponse{
 		HomePath:       detail.HomePath.ToPointer(),
+		HostUser:       detail.HostUser.ToPointer(),
 		Cursor:         detail.Cursor,
 		History:        mapSessionHistory(detail.History),
 		ProjectKey:     detail.ProjectKey,

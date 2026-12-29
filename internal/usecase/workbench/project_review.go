@@ -54,6 +54,7 @@ func (s *Reviewer) projectChanges(
 		return web.Changes{}, err
 	}
 	result := web.Changes{
+		HostUser:        s.hostUser,
 		Status:          status,
 		ProjectKey:      mo.Some(selected.ProjectKey),
 		GitState:        mo.None[gitops.CheckoutState](),

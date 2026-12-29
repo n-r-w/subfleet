@@ -83,6 +83,7 @@ func TestReviewScope(t *testing.T) {
 		checkouts,
 		gitopsinfra.New(files, gitInspector),
 		checkouts,
+		mo.None[string](),
 	)
 	task := web.ReviewTarget{
 		Kind:       web.TargetKindTask,

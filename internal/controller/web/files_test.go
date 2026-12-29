@@ -54,6 +54,7 @@ func TestFileInspection(t *testing.T) {
 	svc, files := fileHandler(t)
 	files.EXPECT().InspectFile(gomock.Any(), "tok").Return(FileInspectView{
 		HomePath: mo.None[string](),
+		HostUser: mo.None[string](),
 		Token:    "tok",
 		Origin: FileOrigin{
 			Kind: FileOriginSession,
@@ -83,6 +84,7 @@ func TestFileInspection(t *testing.T) {
 	// Arrange a Markdown preview with a line reference.
 	files.EXPECT().InspectFile(gomock.Any(), "doc").Return(FileInspectView{
 		HomePath: mo.None[string](),
+		HostUser: mo.Some("daemon-user"),
 		Token:    "doc",
 		Origin: FileOrigin{
 			Kind: FileOriginTask,
@@ -104,9 +106,13 @@ func TestFileInspection(t *testing.T) {
 	rec = fileRequest(t, svc, "GET", "doc", "")
 	// Assert the response pairs the raw text with the granted target.
 	require.Equal(t, 200, rec.Code)
-	require.JSONEq(t, `{"token":"doc","origin":{"kind":"task","id":"s"},"name":"a.md","path":"/a.md","size":6,
+	require.JSONEq(
+		t,
+		`{"host_user":"daemon-user","token":"doc","origin":{"kind":"task","id":"s"},"name":"a.md","path":"/a.md","size":6,
  "media_type":"text/markdown","preview_kind":"markdown","text":"a.go:2",
- "file_links":[{"raw_target":"a.go:2","token":"child","line_start":2}]}`, rec.Body.String())
+ "file_links":[{"raw_target":"a.go:2","token":"child","line_start":2}]}`,
+		rec.Body.String(),
+	)
 }
 
 // TestFileErrors verifies identical status and disclosure rules across all file endpoints.

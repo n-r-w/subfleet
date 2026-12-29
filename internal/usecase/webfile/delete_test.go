@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -19,7 +20,7 @@ func TestRevokeOrigins(t *testing.T) {
 	reader := NewMockHostFileReader(gomock.NewController(t))
 	reader.EXPECT().IsDenied("/example").Return(false).Times(3)
 	reader.EXPECT().IsRegular("/example").Return(true)
-	svc := New(reader, time.Now, "", nil)
+	svc := New(reader, time.Now, "", mo.None[string](), nil)
 	task := svc.IssueGrant(web.FileOrigin{
 		Kind: web.FileOriginTask,
 		ID:   "orch-1",

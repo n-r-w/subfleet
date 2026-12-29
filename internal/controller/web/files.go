@@ -194,6 +194,7 @@ func (s *Service) GetWebFile(
 func fileResponse(view FileInspectView) webapi.WebFileResponse {
 	return webapi.WebFileResponse{
 		HomePath:          view.HomePath.ToPointer(),
+		HostUser:          view.HostUser.ToPointer(),
 		Token:             view.Token,
 		Origin:            mapFileOrigin(view.Origin),
 		Name:              view.Name,

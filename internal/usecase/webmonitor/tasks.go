@@ -75,6 +75,7 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	}
 	return web.TasksPage{
 		HomePath:       mo.EmptyableToOption(s.homeDir),
+		HostUser:       s.hostUser,
 		Tasks:          ordered[start:end],
 		Groups:         groups,
 		Projects:       choices,

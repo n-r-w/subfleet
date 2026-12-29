@@ -101,6 +101,19 @@ func makeHistoryFacts(
 // TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch checks detail loading, bounding, and projection.
 func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testing.T) {
 	t.Parallel()
+	t.Run("known username", func(t *testing.T) {
+		t.Parallel()
+		checkSessionDetailProjection(t, mo.Some("daemon-user"))
+	})
+	t.Run("unknown username", func(t *testing.T) {
+		t.Parallel()
+		checkSessionDetailProjection(t, mo.None[string]())
+	})
+}
+
+// checkSessionDetailProjection exercises the same bounded detail with either startup username.
+func checkSessionDetailProjection(t *testing.T, hostUser mo.Option[string]) {
+	t.Helper()
 	// Arrange one session at LastSeq=3 with prompt, subagent_start tool call+result, and saved launch reader.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
@@ -233,7 +246,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	grants := NewMockFileGrantIssuer(ctrl)
 	grants.EXPECT().IssueGrant(sessionOrigin("sf-1"), "/notes.md").Return("snapshot")
 	grants.EXPECT().IssueGrant(sessionOrigin("sf-1"), "/injected/home.md").Return("home")
-	svc := New(repo, source, launches, grants, "/injected", nil, nil)
+	svc := New(repo, source, launches, grants, "/injected", hostUser, nil, nil)
 
 	// Act on missing and valid session IDs.
 	page := webcontroller.TimelinePage{
@@ -255,6 +268,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	// Assert unknown error, bounded snapshot projection, subagent role learning, and preserved empty response.
 	require.ErrorIs(t, missingErr, webcontroller.ErrUnknownSession)
 	require.NoError(t, err)
+	require.Equal(t, hostUser, detail.HostUser)
 	require.Equal(t, projectid.Key(gitDir, ""), detail.ProjectKey)
 	require.Equal(t, int64(3), detail.LastEventSeq)
 	require.Equal(t, mo.Some("claude-sonnet"), detail.Session.Model)
@@ -286,7 +300,7 @@ func TestWebTranscriptRestoresSoleToolOutput(t *testing.T) {
 	entry := fileEntry(transcript.Tool, "", nil)
 	entry.Detail = "line one\n  line two"
 	entry.SoleResult = true
-	monitor := New(nil, nil, nil, nil, "", nil, nil)
+	monitor := New(nil, nil, nil, nil, "", mo.None[string](), nil, nil)
 
 	// Act by mapping that entry for both Web transports.
 	mapped := monitor.mapTranscriptEntry(&entry, "session", "/app")
@@ -368,7 +382,7 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 	}
 
 	// Act by mapping to controller contract entry.
-	svc := New(nil, nil, nil, NewMockFileGrantIssuer(gomock.NewController(t)), "", nil, nil)
+	svc := New(nil, nil, nil, NewMockFileGrantIssuer(gomock.NewController(t)), "", mo.None[string](), nil, nil)
 	mapped := svc.mapTranscriptEntry(&src, "sf-1", "/repo")
 
 	// Assert all nested slices, options, and fields survived losslessly.
@@ -405,7 +419,7 @@ func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 		driver.PiRPC: func(_ driver.SavedLaunch) (driver.LaunchSelection, error) {
 			return driver.LaunchSelection{}, errors.New("corrupt snapshot")
 		},
-	}, NewMockFileGrantIssuer(ctrl), "", nil, nil)
+	}, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil)
 
 	// Act by inspecting launch on a corrupted record.
 	sel := svc.inspectLaunch(t.Context(), &SessionRecord{

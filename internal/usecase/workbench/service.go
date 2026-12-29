@@ -29,6 +29,7 @@ type Reviewer struct {
 	tasks    TaskDirectoryVerifier
 	git      GitInspector
 	bindings WorkspaceCheckouts
+	hostUser mo.Option[string] // Daemon OS username resolved at startup.
 }
 
 // Reviewer authorizes checkout commands and supports Workbench reads.
@@ -45,6 +46,7 @@ func NewReviewer(
 	tasks TaskDirectoryVerifier,
 	git GitInspector,
 	bindings WorkspaceCheckouts,
+	hostUser mo.Option[string],
 ) *Reviewer {
 	return &Reviewer{
 		origins:  origins,
@@ -53,6 +55,7 @@ func NewReviewer(
 		tasks:    tasks,
 		git:      git,
 		bindings: bindings,
+		hostUser: hostUser,
 	}
 }
 

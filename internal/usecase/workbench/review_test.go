@@ -23,7 +23,7 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 	// Arrange a verified registered task and an explicitly selected member in another directory.
 	ctrl := gomock.NewController(t)
 	tasks, origins, files := NewMockTaskDirectoryVerifier(ctrl), NewMockReviewOrigins(ctrl), NewMockReviewFiles(ctrl)
-	reviewer := NewReviewer(origins, files, nil, tasks, nil, nil)
+	reviewer := NewReviewer(origins, files, nil, tasks, nil, nil, mo.None[string]())
 	ctx := t.Context()
 	item := MentionEntry{
 		AbsPath: "/checkout/sub/docs",
@@ -137,7 +137,7 @@ func TestDiffContentsRevalidatesPatch(t *testing.T) {
 			ctx := t.Context()
 			ctrl := gomock.NewController(t)
 			origins, files := NewMockReviewOrigins(ctrl), NewMockReviewFiles(ctrl)
-			svc := NewReviewer(origins, files, nil, nil, nil, nil)
+			svc := NewReviewer(origins, files, nil, nil, nil, nil, mo.None[string]())
 			const root, path = "/checkout", " odd\npath "
 			target := web.ReviewTarget{
 				Kind:       web.TargetKindTask,
@@ -250,11 +250,24 @@ func TestDiffContentsRevalidatesPatch(t *testing.T) {
 // TestChangesKeepsLocalStatusOnHistoryFailure keeps local files and available history visible when comparison fails.
 func TestChangesKeepsLocalStatusOnHistoryFailure(t *testing.T) {
 	t.Parallel()
+	t.Run("known username", func(t *testing.T) {
+		t.Parallel()
+		checkTaskChangesOnHistoryFailure(t, mo.Some("daemon-user"))
+	})
+	t.Run("unknown username", func(t *testing.T) {
+		t.Parallel()
+		checkTaskChangesOnHistoryFailure(t, mo.None[string]())
+	})
+}
+
+// checkTaskChangesOnHistoryFailure exercises the task review projection with either startup username.
+func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) {
+	t.Helper()
 	// Arrange a local edit, a linked checkout with a base, and an isolated comparison failure.
 	ctrl := gomock.NewController(t)
 	origins, files := NewMockReviewOrigins(ctrl), NewMockReviewFiles(ctrl)
 	reader, git, bindings := NewMockRootCheckoutReader(ctrl), NewMockGitInspector(ctrl), NewMockWorkspaceCheckouts(ctrl)
-	reviewer := NewReviewer(origins, files, reader, nil, git, bindings)
+	reviewer := NewReviewer(origins, files, reader, nil, git, bindings, hostUser)
 	target := web.ReviewTarget{
 		Kind:       web.TargetKindTask,
 		TaskID:     "task",
@@ -345,6 +358,7 @@ func TestChangesKeepsLocalStatusOnHistoryFailure(t *testing.T) {
 
 	// Assert successful projections remain available alongside the exact history diagnostic.
 	require.NoError(t, err)
+	require.Equal(t, hostUser, result.HostUser)
 	require.Equal(t, local, result.Status)
 	require.Equal(t, mo.Some("project"), result.ProjectKey)
 	require.Equal(t, mo.Some(failure.Error()), result.GitState.MustGet().HistoryError)

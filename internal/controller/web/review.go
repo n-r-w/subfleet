@@ -137,6 +137,7 @@ func mapChanges(v Changes) webapi.WebChanges {
 		selected = new(mapGitCommitDetail(commit))
 	}
 	return webapi.WebChanges{
+		HostUser:        v.HostUser.ToPointer(),
 		Root:            v.Root,
 		RootBranch:      v.RootBranch.ToPointer(),
 		RootPath:        optionalStringPtr(v.RootPath),

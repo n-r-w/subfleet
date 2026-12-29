@@ -100,6 +100,7 @@ func (s *Reviewer) Changes(
 	selected := s.reviewWorkspace(ctx, selectedOrigin, known)
 	root := s.reviewWorkspace(ctx, origins[0], known)
 	result := web.Changes{
+		HostUser:        s.hostUser,
 		Status:          checkout.Status{},
 		Workspaces:      nil,
 		InitialGitError: selectedOrigin.InitialGitError,

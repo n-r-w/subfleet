@@ -24,7 +24,7 @@ func TestProjectReviewRejectsRedirectedGitRoot(t *testing.T) {
 			// Arrange a single successful registry lookup whose live Git top level has moved.
 			ctrl := gomock.NewController(t)
 			files, bindings := NewMockReviewFiles(ctrl), NewMockWorkspaceCheckouts(ctrl)
-			reviewer := NewReviewer(nil, files, nil, nil, NewMockGitInspector(ctrl), bindings)
+			reviewer := NewReviewer(nil, files, nil, nil, NewMockGitInspector(ctrl), bindings, mo.None[string]())
 			ctx := t.Context()
 			target := web.ReviewTarget{
 				Kind:       web.TargetKindProject,
@@ -66,6 +66,52 @@ func TestProjectReviewRejectsRedirectedGitRoot(t *testing.T) {
 
 			// Assert stale is returned without requesting status, history, a patch, or authorization for mutation.
 			require.ErrorIs(t, err, review.ErrStale)
+		})
+	}
+}
+
+// TestProjectChangesHostUser verifies project-only reviews report the optional daemon username.
+func TestProjectChangesHostUser(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		user mo.Option[string]
+	}{
+		{"known username", mo.Some("daemon-user")},
+		{"unknown username", mo.None[string]()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a verified registered checkout and its local status.
+			ctrl := gomock.NewController(t)
+			files, bindings, git := NewMockReviewFiles(ctrl), NewMockWorkspaceCheckouts(ctrl), NewMockGitInspector(ctrl)
+			reviewer := NewReviewer(nil, files, nil, nil, git, bindings, tc.user)
+			none := mo.None[string]()
+			target := web.ReviewTarget{
+				Kind:       web.TargetKindProject,
+				TaskID:     "",
+				SessionID:  none,
+				ProjectKey: "project",
+				WorktreeID: none,
+			}
+			selected := ProjectCheckout{
+				ProjectKey:   target.ProjectKey,
+				PhysicalCWD:  "/registered",
+				GitCommonDir: mo.Some("/registered/.git"),
+				BaseRef:      none,
+			}
+			bindings.EXPECT().ResolveProjectCheckout(gomock.Any(), target.ProjectKey, none).Return(selected, nil)
+			files.EXPECT().Worktree(gomock.Any(), selected.PhysicalCWD).Return(selected.PhysicalCWD, nil)
+			files.EXPECT().Status(gomock.Any(), selected.PhysicalCWD).Return(review.Status{}, nil)
+			git.EXPECT().InspectState(gomock.Any(), selected.PhysicalCWD, none, none).
+				Return(gitops.CheckoutState{}, review.ErrNotRepository)
+
+			// Act through the shared review entry point with a project target.
+			got, err := reviewer.Changes(t.Context(), target, none, none)
+
+			// Assert the optional username survives the project projection.
+			require.NoError(t, err)
+			require.Equal(t, tc.user, got.HostUser)
 		})
 	}
 }

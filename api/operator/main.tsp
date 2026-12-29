@@ -1345,6 +1345,8 @@ model WebTasksResponse {
   archived_count: int32;
   archive_matches?: int32;
   home_path?: string;
+  /** OS username of the daemon, when known. */
+  host_user?: string;
   tasks: WebTaskCard[];
   /** Project groups and their matching chat counts before pagination, in traversal order. */
   groups: WebTaskGroup[];
@@ -2474,6 +2476,8 @@ model WebChange {
 }
 
 model WebChanges {
+  /** OS username of the daemon, when known. */
+  host_user?: string;
   root: string;
   root_branch?: string;
   root_path?: string;
@@ -3409,6 +3413,8 @@ model WebSessionActivity {
 model SessionDetailResponse {
   ...HistoryWindowPosition;
   home_path?: string;
+  /** OS username of the daemon, when known. */
+  host_user?: string;
   cursor: int64;
   history: WebSessionActivity[];
   project_key: string;
@@ -3776,6 +3782,8 @@ model WebFileErrorDetail {
 /** Metadata and optional inline text for a transcript-linked or browser-opened file grant. */
 model WebFileResponse {
   home_path?: string;
+  /** OS username of the daemon, when known. */
+  host_user?: string;
   token: string;
   origin: WebFileOrigin;
   name: string;

@@ -70,7 +70,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 		Kind: web.FileOriginTask,
 		ID:   "task",
 	}, "/app/selected.md").Return("grant")
-	monitor := New(repo, source, nil, grants, "", nil, nil)
+	monitor := New(repo, source, nil, grants, "", mo.None[string](), nil, nil)
 
 	// Act by requesting only the first visible item.
 	snapshot, err := monitor.GetTask(t.Context(), web.TaskQuery{

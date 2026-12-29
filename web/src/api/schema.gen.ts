@@ -2171,6 +2171,8 @@ export interface components {
             /** @description Zero-based source rank for each returned activity, in activity order. */
             history_indices: number[];
             home_path?: string;
+            /** @description OS username of the daemon, when known. */
+            host_user?: string;
             /** Format: int64 */
             cursor: number;
             history: components["schemas"]["WebSessionActivity"][];
@@ -2497,6 +2499,8 @@ export interface components {
             lines?: components["schemas"]["WebLineCounts"];
         };
         WebChanges: {
+            /** @description OS username of the daemon, when known. */
+            host_user?: string;
             root: string;
             root_branch?: string;
             root_path?: string;
@@ -2804,6 +2808,8 @@ export interface components {
         /** @description Metadata and optional inline text for a transcript-linked or browser-opened file grant. */
         WebFileResponse: {
             home_path?: string;
+            /** @description OS username of the daemon, when known. */
+            host_user?: string;
             token: string;
             origin: components["schemas"]["WebFileOrigin"];
             name: string;
@@ -3916,6 +3922,8 @@ export interface components {
             /** Format: int32 */
             archive_matches?: number;
             home_path?: string;
+            /** @description OS username of the daemon, when known. */
+            host_user?: string;
             tasks: components["schemas"]["WebTaskCard"][];
             /** @description Project groups and their matching chat counts before pagination, in traversal order. */
             groups: components["schemas"]["WebTaskGroup"][];

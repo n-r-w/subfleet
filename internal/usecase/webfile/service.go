@@ -22,8 +22,9 @@ const maxDocumentFileLinks = 500
 type Service struct {
 	reader   HostFileReader
 	resolver BrowserPathResolver
-	grants   *grantStore // Bounded LRU cache of active origin-scoped file grants.
-	homeDir  string      // User home directory used to resolve tilde-prefixed file links.
+	grants   *grantStore       // Bounded LRU cache of active origin-scoped file grants.
+	homeDir  string            // User home directory used to resolve tilde-prefixed file links.
+	hostUser mo.Option[string] // Daemon OS username resolved at startup.
 }
 
 // Service serves file previews and owns lifecycle grant revocation.
@@ -34,12 +35,19 @@ var (
 )
 
 // New creates an empty grant set.
-func New(reader HostFileReader, now func() time.Time, homeDir string, resolver BrowserPathResolver) *Service {
+func New(
+	reader HostFileReader,
+	now func() time.Time,
+	homeDir string,
+	hostUser mo.Option[string],
+	resolver BrowserPathResolver,
+) *Service {
 	return &Service{
 		reader:   reader,
 		resolver: resolver,
 		grants:   newGrantStore(now),
 		homeDir:  homeDir,
+		hostUser: hostUser,
 	}
 }
 
@@ -95,6 +103,7 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 	format := classify(key.path, file.Path)
 	view := web.FileInspectView{
 		HomePath:          mo.EmptyableToOption(s.homeDir),
+		HostUser:          s.hostUser,
 		Token:             token,
 		Origin:            key.origin,
 		Name:              filepath.Base(key.path),

@@ -352,6 +352,13 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.NotContains(t, schema.Required, "home_path")
 	}
 
+	// Assert the daemon username is optional on all responses that provide editor targets.
+	for _, name := range []string{"WebTasksResponse", "SessionDetailResponse", "WebFileResponse", "WebChanges"} {
+		schema := contract.Components.Schemas[name]
+		require.Equal(t, "string", schema.Properties["host_user"].Type, name)
+		require.NotContains(t, schema.Required, "host_user", name)
+	}
+
 	// Assert launch, recovery and admission use the same generated web subset as browsing.
 	for path, id := range map[string]string{
 		"/api/v1/web/workspace-resolution":    "ResolveWorkspace",

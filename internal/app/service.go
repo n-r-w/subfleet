@@ -231,13 +231,14 @@ func New(
 		return nil, errors.Join(recoveryErr, closeStartup())
 	}
 	homeDir := projectdir.HomePath().OrEmpty()
+	hostUser := projectdir.HostUser()
 	browser := projectdir.NewBrowser(hostFiles, homeDir)
 	fileBrowser := filebrowser.New(checkouts, browser)
-	webFiles := webfile.New(hostFiles, time.Now, homeDir, fileBrowser)
+	webFiles := webfile.New(hostFiles, time.Now, homeDir, hostUser, fileBrowser)
 	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
-	}, webFiles, homeDir, git, workspaceStore)
+	}, webFiles, homeDir, hostUser, git, workspaceStore)
 	gitOpsAdapter := gitopsinfra.New(hostFiles, git)
 	writers := []gitopsuc.TextGeneratorRegistration{
 		{Driver: driver.PiRPC, Generator: piAdapter},
@@ -255,6 +256,7 @@ func New(
 		checkouts,
 		gitOpsAdapter,
 		checkouts,
+		hostUser,
 	)
 	gitOps := gitopsuc.New(reviewer, gitOpsAdapter, hostreview.New(), writers, settings, agents, observations)
 	registrations := registration.New(db)

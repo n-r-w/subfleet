@@ -209,6 +209,8 @@ type TasksPage struct {
 	ArchiveMatches mo.Option[int32]
 	// HomePath is the daemon host's home directory for path shortening.
 	HomePath mo.Option[string]
+	// HostUser is the daemon's OS username when known.
+	HostUser mo.Option[string]
 	// Tasks holds the task headers in this page.
 	Tasks []Task
 	// Groups holds per-group match counts across all pages.

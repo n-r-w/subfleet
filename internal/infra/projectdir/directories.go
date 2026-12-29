@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,6 +26,24 @@ func HomePath() mo.Option[string] {
 		return mo.None[string]()
 	}
 	return mo.Some(filepath.Clean(home))
+}
+
+// HostUser returns the daemon's OS username when known.
+func HostUser() mo.Option[string] {
+	return resolveHostUser(user.Current, os.Getenv)
+}
+
+// hostUserEnv is the fallback environment key for the daemon username.
+const hostUserEnv = "USER"
+
+// resolveHostUser prefers the OS account over the environment fallback.
+func resolveHostUser(current func() (*user.User, error), getenv func(string) string) mo.Option[string] {
+	if account, err := current(); err == nil {
+		if username := strings.TrimSpace(account.Username); username != "" {
+			return mo.Some(username)
+		}
+	}
+	return mo.EmptyableToOption(strings.TrimSpace(getenv(hostUserEnv)))
 }
 
 // ListDirectories follows directory links while preserving their names for parent navigation.

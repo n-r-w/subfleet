@@ -21,7 +21,7 @@ func TestOpenBrowserFile(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	reader := NewMockHostFileReader(ctrl)
 	resolver := NewMockBrowserPathResolver(ctrl)
-	svc := New(reader, time.Now, "", resolver)
+	svc := New(reader, time.Now, "", mo.None[string](), resolver)
 	ctx := t.Context()
 	owner := BrowserOpenOwner{
 		Kind:       BrowserOwnerTask,
@@ -72,6 +72,7 @@ func TestOpenBrowserFile(t *testing.T) {
 	require.NotErrorIs(t, protected, workspace.ErrWorkingDirectoryProtected)
 	require.NoError(t, err)
 	require.NotEmpty(t, view.Token)
+	require.True(t, view.HostUser.IsNone())
 	require.Equal(t, origin, view.Origin)
 	require.Equal(t, "notes", view.Text.OrEmpty())
 
