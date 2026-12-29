@@ -36,7 +36,7 @@
     {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
     // Act by offering the pre-restart task and fleet proofs to the new daemon.
     {"id":"open-restarted","kind":"action","handler":"OpenRawSSE","request":{"name":"restarted","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["watched"],"task_digest":["{{steps.before-restart.response.body.metadata_digest}}"],"fleet_cut":["{{steps.fleet.response.body.fleet_cut}}"]},"headers":{"Accept":"text/event-stream"}}}},
-    // Assert the old process cannot confirm the archived task, and fleet and workspace refresh together.
-    {"id":"restart-sync","kind":"action","handler":"ReadRawSSE","request":{"name":"restarted","count":4},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","id":{"$absent":true},"data":{"boot_id":{"$not_contains":"{{steps.sync.response.frames.0.data.boot_id}}"},"task_synced":false}},{"event":"task_changed"},{"event":"fleet_changed","data":{}},{"event":"workspace_changed","data":{"rev":0}}]}}
+    // Assert the old process cannot confirm the archived task, and the workspace frame covers the target.
+    {"id":"restart-sync","kind":"action","handler":"ReadRawSSE","request":{"name":"restarted","count":3},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","id":{"$absent":true},"data":{"boot_id":{"$not_contains":"{{steps.sync.response.frames.0.data.boot_id}}"},"task_synced":false}},{"event":"fleet_changed","data":{}},{"event":"workspace_changed","data":{"rev":0}}]}}
   ]
 }

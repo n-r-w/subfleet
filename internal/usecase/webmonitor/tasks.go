@@ -459,7 +459,7 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	}
 	progress := s.activeBackground(record.Task.ID, record.Task.Chat)
 	overlayBackground(&card, progress)
-	digest, err := computeTaskMetadataDigest(cut, record, progress, origins, sessions)
+	digest, err := computeTaskMetadataDigest(cut, record, progress, origins, sessions, card.Worktree.OrEmpty().Removed)
 	if err != nil {
 		return web.TaskSnapshot{}, fmt.Errorf("hash task metadata: %w", err)
 	}

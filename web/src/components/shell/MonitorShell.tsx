@@ -31,6 +31,7 @@ import { FileGrantEpoch } from '../../state/fileGrantEpoch';
 import type { MemoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { type SessionDetailCache, visibleTranscriptEntries } from '../../state/sessionCache';
+import { TranscriptGrantContinuity } from '../../state/sourceFiles';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
@@ -362,28 +363,29 @@ function WorkbenchShell({
       taskNotFound ||
       (!!sessionId && !id && !sessionDetail && !sessionDetailQuery.error) ||
       (!!id && ((!streamTask && !task.error) || (!initialCutsSettled && awaitingCuts))));
-  const { connectionState, reconnectNow, refreshWorkspace, checkoutRevision } = useWebStream({
-    sessionId,
-    onReconnect,
-    taskId: streamTask,
-    deferred: deferredStream,
-    fleetCut: chatList.fleetCut,
-    outcomesCut,
-    getGrantEpoch,
-    onDaemonRestart: () => {
-      const epoch = fileAvailability.epoch + 1;
-      fileAvailability.setEpoch(epoch);
-      setGrantEpoch(epoch);
-      return epoch;
-    },
-    onTaskSynced: (target, proof, cut) => target === streamTask && acceptStream(proof, cut),
-    reset,
-    resumeVersion,
-    onTasksDeleted,
-    monitor,
-    onMonitorRemoved,
-    onGrantInvalid,
-  });
+  const { connectionState, grantContinuity, reconnectNow, refreshWorkspace, checkoutRevision } =
+    useWebStream({
+      sessionId,
+      onReconnect,
+      taskId: streamTask,
+      deferred: deferredStream,
+      fleetCut: chatList.fleetCut,
+      outcomesCut,
+      getGrantEpoch,
+      onDaemonRestart: () => {
+        const epoch = fileAvailability.epoch + 1;
+        fileAvailability.setEpoch(epoch);
+        setGrantEpoch(epoch);
+        return epoch;
+      },
+      onTaskSynced: (target, proof, cut) => target === streamTask && acceptStream(proof, cut),
+      reset,
+      resumeVersion,
+      onTasksDeleted,
+      monitor,
+      onMonitorRemoved,
+      onGrantInvalid,
+    });
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
   const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
   const { chats, activity, overlay, dismiss } = panels;
@@ -1448,7 +1450,9 @@ function WorkbenchShell({
       <ExternalEditorProvider
         hostUser={chatList.hostUser ?? sessionDetail?.host_user ?? checkout.data?.host_user}
       >
-        <WorkbenchJournalProvider store={work.store}>{shell}</WorkbenchJournalProvider>
+        <TranscriptGrantContinuity.Provider value={grantContinuity}>
+          <WorkbenchJournalProvider store={work.store}>{shell}</WorkbenchJournalProvider>
+        </TranscriptGrantContinuity.Provider>
       </ExternalEditorProvider>
     </FileGrantEpoch.Provider>
   );

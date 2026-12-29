@@ -3,6 +3,7 @@ import { waitFor } from '@testing-library/react';
 import * as idb from 'idb-keyval';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  applyTyping,
   blobKey,
   type Edit,
   journalKey,
@@ -210,6 +211,95 @@ it('protects blobs until the replacing journal commits and respects newer reserv
   // Assert the blob is deleted only after the durable record no longer references it.
   await waitFor(async () => expect(await real.get(upload)).toBeUndefined());
   expect((await real.get<StoredLocal>(key))?.failed).toEqual({});
+});
+
+// Builds a committed local attachment for a tail replay.
+async function part(id: string) {
+  return { id, file: await image(id) };
+}
+
+// A pagehide tail can remove committed attachments without losing text or pending uploads.
+it('restores a coalesced removal-only tail after pagehide', async () => {
+  // Arrange committed images, including a file shared by a pending operation.
+  const tab = 'removal-tail';
+  const key = journalKey(tab);
+  vi.stubGlobal('navigator', {});
+  sessionStorage.setItem('subfleet:tab', tab);
+  const store = await open();
+  const [a, b, c, shared] = await Promise.all([part('a'), part('b'), part('c'), part('shared')]);
+  const pending: Operation = {
+    id: 'pending',
+    intent: {
+      kind: 'edit',
+      task: 'hold',
+      item: 1,
+      body: { edit_owner: 'hold', revision: 1, text: '', image_ids: [''] },
+    },
+    source: { text: '', images: [shared] },
+  };
+  store.draft('chat', { text: 'old', images: [a, b, c] });
+  store.draft('empty', { text: '', images: [shared] });
+  expect(await store.reserve(pending)).toBe(true);
+  store.finishReservation(pending);
+  const real = await vi.importActual<typeof idb>('idb-keyval');
+  // The held transaction belongs to the departing page and never completes.
+  vi.mocked(idb.set).mockReturnValueOnce(new Promise<void>(() => {}));
+  const command = {
+    command: '/skill',
+    kind: 'prompt_bound' as const,
+    epoch: 2,
+    capability_revision: 3,
+  };
+
+  // Act by leaving while the earlier write is held and the newer edits exist only in the tail.
+  store.draft('chat', { text: 'earlier', images: [a, b, c] });
+  store.draft('chat', { text: '/skill final', command, images: [a, c] });
+  store.draft('empty', { text: '', images: [] });
+  window.dispatchEvent(new Event('pagehide'));
+  openTabs.pop()?.();
+  expect((await real.get<StoredLocal>(key))?.drafts.chat?.text).toBe('old');
+  const restored = await open();
+
+  // Assert the restored graph keeps ordered parts and the pending source, but retires the orphan.
+  expect(restored.getLocal().drafts.chat).toMatchObject({ text: '/skill final', command });
+  expect(restored.getLocal().drafts.chat?.images.map(({ id }) => id)).toEqual(['a', 'c']);
+  expect(restored.getLocal().drafts.empty).toBeUndefined();
+  expect(restored.getLocal().pending.pending?.source?.images.map(({ id }) => id)).toEqual([
+    'shared',
+  ]);
+  expect(await real.get(blobKey(tab, 'shared'))).toBeDefined();
+  await waitFor(async () => expect(await real.get(blobKey(tab, 'b'))).toBeUndefined());
+});
+
+// A replay only changes a draft when the tail contains an admissible edit.
+it('preserves identical sources and rejects unknown or reordered tail parts', async () => {
+  // Arrange committed parts shared across several editor histories.
+  const [a, b] = await Promise.all([part('a'), part('b')]);
+  const draft = { text: 'unchanged', images: [a, b] };
+  const state: Local = {
+    drafts: { same: draft, unknown: draft, reordered: draft, removal: draft },
+    edits: {},
+    pending: {},
+  };
+
+  // Act by replaying identical, unresolvable, reordered and removal-only tails.
+  const next = applyTyping(
+    state,
+    JSON.stringify([
+      { id: 'same', text: draft.text, parts: ['a', 'b'] },
+      { id: 'unknown', text: 'new', parts: ['z'] },
+      { id: 'reordered', text: 'new', parts: ['b', 'a'] },
+      { id: 'removal', text: draft.text, parts: ['b'] },
+    ]),
+  );
+
+  // Assert only the removal changes source identity, reusing the committed binary part.
+  expect(next.drafts.same).toBe(draft);
+  expect(next.drafts.unknown).toBe(draft);
+  expect(next.drafts.reordered).toBe(draft);
+  expect(next.drafts.removal).not.toBe(draft);
+  expect(next.drafts.removal?.images).toEqual([b]);
+  expect(next.drafts.removal?.images[0]).toBe(b);
 });
 
 // Restoring multiple dirty tails respects erase-to-empty and discriminates cancelled/reopened holds.

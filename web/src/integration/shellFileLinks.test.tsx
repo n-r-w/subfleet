@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AVAILABILITY_TTL_MS } from '../state/fileAvailabilityStore';
 import {
@@ -12,6 +12,12 @@ import {
   taskStream,
 } from '../test/monitorShell';
 import { transcriptHistory } from '../test/transcript';
+
+// Deliver the current transcript's boot proof before interacting with its grants.
+async function confirmTranscript() {
+  const stream = await taskStream();
+  act(() => stream?.emitOpen());
+}
 
 describe('MonitorShell cached data preservation and timestamps', () => {
   registerMonitorShellHooks();
@@ -66,10 +72,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(scroll.querySelector('a[href]')).toBeNull();
 
     // Act and assert both aliases activate together without activating the missing file.
+    await confirmTranscript();
     resolveRefresh(Response.json({ available: ['src'], expired: [] }));
     await waitFor(() => expect(scroll.querySelectorAll('a[href]')).toHaveLength(2));
     expect(scroll).toHaveTextContent('missing.md');
-    await taskStream();
     advanceSession(++cursor);
     await waitFor(() => expect(batches).toEqual([['src', 'missing'], ['new']]));
 
@@ -118,6 +124,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return pending;
     });
     renderSession();
+    await confirmTranscript();
     await screen.findByText('Answer', { selector: '.sf-entry-tag' });
     expect(await screen.findByRole('link', { name: 'src' })).toHaveAttribute(
       'href',
@@ -136,6 +143,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     );
 
     // Assert the cached answer stays visible and its native anchor is renewed in place.
+    await confirmTranscript();
     expect(screen.getByText('src')).not.toHaveAttribute('href');
     resolveRefresh(Response.json({ ...snapshot, history: transcriptHistory([entry('fresh')]) }));
     await waitFor(() =>
@@ -191,6 +199,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json({ code: 'grant_invalid', error: 'expired' }, { status: 404 });
     });
     renderSession();
+    await confirmTranscript();
     const scroll = await screen.findByTestId('transcript-scroll-container');
     await screen.findByText('Answer', { selector: '.sf-entry-tag' });
     await screen.findByRole('link', { name: 'report' });
@@ -311,6 +320,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json({ code: 'grant_invalid', error: 'expired grant' }, { status: 404 });
     });
     renderSession();
+    await confirmTranscript();
     await screen.findByText('Answer', { selector: '.sf-entry-tag' });
     fireEvent.click(await screen.findByRole('link', { name: 'src' }));
     const dialog = await screen.findByRole('region', { name: 'Inspection' });
@@ -373,7 +383,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       });
       renderSession();
       const scroll = await screen.findByTestId('transcript-scroll-container');
-      await taskStream();
+      await confirmTranscript();
       advanceSession(10);
       await screen.findByText('Answer', { selector: '.sf-entry-tag' });
       Object.defineProperties(scroll, {

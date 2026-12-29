@@ -18,11 +18,21 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
 // continuityBoot is the fixed daemon identity in stream unit tests.
 const continuityBoot = "aabb"
+
+// stubWatchedCheckout keeps the target directory available in stream metadata scenarios.
+func stubWatchedCheckout(ctrl *gomock.Controller, snap *MockSessionReadSnapshot) *MockCheckoutInspector {
+	snap.EXPECT().ReadCheckoutRegistry(gomock.Any(), gomock.Any()).Return(CheckoutRegistry{}, nil).AnyTimes()
+	inspector := NewMockCheckoutInspector(ctrl)
+	inspector.EXPECT().InspectCheckouts(gomock.Any(), []string{"/repos/demo"}).
+		Return([]workspace.CheckoutInfo{{}}, nil).AnyTimes()
+	return inspector
+}
 
 // stubStreamCuts supplies default observation subscriptions and continuity cuts.
 func stubStreamCuts(source *MockSessionSource) {
@@ -763,6 +773,7 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 			return append([]CheckoutOrigin(nil), origins...), nil
 		},
 	).AnyTimes()
+	inspector := stubWatchedCheckout(ctrl, snap)
 	// Initial open, background update, and checkout-origin update drain activity; unchanged and missing ticks do not.
 	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-1", int64(10), historyPageSize).
 		Return(ActivityPage{
@@ -771,7 +782,7 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 			More:     false,
 		}, false, nil).Times(3)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), inspector, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
 
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
@@ -940,6 +951,7 @@ func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
 		},
 	).AnyTimes()
 	snap.EXPECT().ReadCheckoutOrigins(gomock.Any(), "", "/repos/demo").Return(nil, nil).AnyTimes()
+	inspector := stubWatchedCheckout(ctrl, snap)
 	// Drain runs on open, on the retried metadata change, and on the forced direct wake.
 	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-1", int64(10), historyPageSize).
 		Return(ActivityPage{
@@ -948,7 +960,7 @@ func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
 			More:     false,
 		}, false, nil).Times(3)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), inspector, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
 
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{

@@ -1,5 +1,5 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useRef } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { fetchSessionDetail, fetchTask } from '../api/client';
 import type {
   Activity,
@@ -201,6 +201,12 @@ function renewalKey(argument: string | undefined, token: string) {
   return JSON.stringify([argument, token]);
 }
 
+// Workbench transcripts can paint before their subscription proves grant continuity.
+export const TranscriptGrantContinuity = createContext(true);
+
+// A source awaiting continuity displays prose without grant links.
+const unconfirmedGrants: ReadonlySet<string> = new Set();
+
 // A mounted source can renew distinct grants independently within one continuity epoch.
 function useRowGrants(origin: FileOrigin, grants: Grants | undefined) {
   const client = useQueryClient();
@@ -242,7 +248,17 @@ function useRowGrants(origin: FileOrigin, grants: Grants | undefined) {
     },
     [client, origin, grants],
   );
-  return useAvailableFiles(links, refresh, sourceKey);
+  const continuous = useContext(TranscriptGrantContinuity);
+  const available = useAvailableFiles(links, continuous ? refresh : undefined, sourceKey);
+  useLayoutEffect(() => {
+    // A checked replacement can expire independently; only unverified replacements suppress loops.
+    for (const [argument, links] of grants ?? []) {
+      for (const { token } of links) {
+        if (available.has(token)) guard.current?.attempted.delete(renewalKey(argument, token));
+      }
+    }
+  }, [available, grants]);
+  return continuous ? available : unconfirmedGrants;
 }
 
 // Select available grants without extracting grants for a closed task disclosure.

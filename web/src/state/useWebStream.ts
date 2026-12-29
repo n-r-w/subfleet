@@ -76,6 +76,8 @@ export interface UseWebStreamOptions {
 export interface UseWebStreamResult {
   /** Current transport status. */
   connectionState: StreamConnectionState;
+  /** The current subscription has established the serving daemon's identity. */
+  grantContinuity: boolean;
   /** Reopens the transport without waiting for backoff. */
   reconnectNow: () => void;
   /** Refreshes workspace families after a successful local mutation. */
@@ -107,6 +109,14 @@ export function useWebStream({
   const [connectionState, setConnectionState] = useState<StreamConnectionState>('connecting');
   const [reconnectNonce, setReconnectNonce] = useState(0);
   const [checkoutRevision, setCheckoutRevision] = useState(0);
+  const [syncedSubscription, setSyncedSubscription] = useState<{
+    /** Task targeted by the confirmed subscription, if any. */
+    taskId?: string;
+    /** Transport replacement on manual reconnect, reset, or backoff. */
+    reconnectNonce: number;
+    /** Transport replacement on advancing the history cut. */
+    resumeVersion?: number;
+  }>();
 
   const wasDisconnectedRef = useRef<boolean>(false);
   const fleetRefreshRef = useRef<FleetRefreshCoalescer | null>(null);
@@ -158,11 +168,11 @@ export function useWebStream({
   }, [clearReconnectTimer]);
 
   useEffect(() => {
+    setSyncedSubscription(undefined);
+    // A replacement must establish its own proof, even when the target did not change.
+    if (taskId) acceptTask(taskId);
     // The standalone readers still support manual inspection without EventSource.
     if (typeof EventSource === 'undefined' || deferred) return;
-    // Reference reconnectNonce so manual/backoff increments recreate the EventSource.
-    void reconnectNonce;
-    void resumeVersion;
     clearReconnectTimer();
     const taskKey = ['task', taskId];
     const detachedReconnect =
@@ -176,11 +186,14 @@ export function useWebStream({
       detach = subscribe();
     };
     let deferredReconnect = false;
+    let proof: TaskStreamProof | undefined;
     function recover() {
       if (!workspaceVisible()) {
         deferredReconnect = true;
         return;
       }
+      // A hidden reconnect may already have confirmed an attached window or started its fresh read.
+      if (proof && !queryClient.getQueryData<TaskState>(taskKey)?.has_after) return;
       return onReconnect?.();
     }
     function reconcileSession() {
@@ -219,10 +232,8 @@ export function useWebStream({
       lastBootIdRef.current ??= openingBootIds.find((boot) => boot !== undefined);
       const eventSource = new EventSource(url);
       let resetting = false;
-      let proof: TaskStreamProof | undefined;
       let reconciledOpening = false;
       let registryChanged = false;
-      let awaitingRestartWorkspace = false;
       let receivedSync = false;
 
       const scheduleReconnect = () => {
@@ -272,7 +283,7 @@ export function useWebStream({
         setConnectionState('disconnected');
         proof = undefined;
         registryChanged = false;
-        awaitingRestartWorkspace = false;
+        setSyncedSubscription(undefined);
         if (taskId) acceptTask(taskId);
         if (monitor?.disconnected()) {
           // A disconnected stream cannot prove that cached workspace ownership still holds.
@@ -303,14 +314,13 @@ export function useWebStream({
       const onWorkspaceChanged = () => {
         if (disposed) return;
         registryChanged = true;
-        awaitingRestartWorkspace = false;
         setCheckoutRevision((current) => current + 1);
         requireTaskRead();
         fleetRefreshRef.current?.request('workspace');
       };
 
       const onTaskChanged = () => {
-        if (!disposed && taskId && !awaitingRestartWorkspace) {
+        if (!disposed && taskId) {
           fleetRefreshRef.current?.requestTask(taskId);
           fleetRefreshRef.current?.requestFamily('stopScope');
         }
@@ -343,19 +353,16 @@ export function useWebStream({
           void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
           reconcileSession();
         }
+        setSyncedSubscription({ taskId, reconnectNonce, resumeVersion });
         proof = { bootId, grantEpoch: epoch, afterRead: nextReadSequence() };
         if (!taskId) return;
         const matched = !restarted && taskSynced && cut?.grantEpoch === epoch && !registryChanged;
         const accepted = acceptTask(taskId, proof, matched ? cut : undefined);
-        if (restarted) {
-          void queryClient.cancelQueries({ queryKey: taskKey, exact: true });
-          // A foreign fleet-family cut guarantees a subsequent workspace frame. Let that frame
-          // reconcile the task once rather than racing the preceding opening task_changed.
-          awaitingRestartWorkspace = openingBootIds
-            .slice(1)
-            .some((id) => id !== undefined && id !== bootId);
-        }
-        if (taskSynced && !accepted && !awaitingRestartWorkspace)
+        if (restarted) void queryClient.cancelQueries({ queryKey: taskKey, exact: true });
+        // A foreign fleet cut guarantees a workspace frame, including when the server matched the task.
+        const fleetBoot = openingBootIds[1];
+        const openingWorkspace = fleetBoot !== undefined && fleetBoot !== bootId;
+        if (taskSynced && !accepted && !openingWorkspace)
           fleetRefreshRef.current?.requestTask(taskId);
       };
 
@@ -363,6 +370,8 @@ export function useWebStream({
         if (disposed || !taskId || resetting) return;
         // Stop applying the stale task cursor, but keep receiving fleet deletions during the read.
         resetting = true;
+        proof = undefined;
+        setSyncedSubscription(undefined);
         acceptTask(taskId);
         setConnectionState('connecting');
         reset?.add(taskId);
@@ -503,6 +512,12 @@ export function useWebStream({
   }, []);
   return {
     connectionState,
+    grantContinuity:
+      !deferred &&
+      !!syncedSubscription &&
+      syncedSubscription.taskId === taskId &&
+      syncedSubscription.reconnectNonce === reconnectNonce &&
+      syncedSubscription.resumeVersion === resumeVersion,
     reconnectNow,
     refreshWorkspace,
     checkoutRevision,

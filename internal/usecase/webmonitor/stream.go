@@ -202,10 +202,11 @@ func (s *transcriptStream) queueOpeningSync(ctx context.Context, req webcontroll
 		TaskSynced: taskSynced,
 	})
 	s.pending = append(s.pending, synced)
-	if s.task != "" && !taskSynced.OrEmpty() {
+	fleetChanged, outcomesChanged, workspaceChanged := openingInvalidations(req, fleet, outcomes)
+	// The opening workspace invalidation already covers the selected task.
+	if s.task != "" && !taskSynced.OrEmpty() && !workspaceChanged {
 		s.pending = append(s.pending, taskSignal(webcontroller.StreamEventTaskChanged))
 	}
-	fleetChanged, outcomesChanged, workspaceChanged := openingInvalidations(req, fleet, outcomes)
 	if fleetChanged {
 		s.pending = append(s.pending, taskSignal(webcontroller.StreamEventFleetChanged))
 	} else if outcomesChanged {

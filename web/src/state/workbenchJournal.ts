@@ -262,8 +262,15 @@ export function applyTyping(state: Local, raw: string): Local {
       continue;
     const previous = edit ?? drafts[id];
     const images = previous?.images ?? [];
-    if (parts.length !== images.length || !parts.every((part, i) => part === images[i]?.id))
-      continue;
+    // Only replay removals: every requested ID must match a committed part in order.
+    let index = 0;
+    const retained = images.filter(({ id }) => {
+      if (id !== parts[index]) return false;
+      index++;
+      return true;
+    });
+    if (index !== parts.length) continue;
+    const sameImages = retained.length === images.length;
     const token = command && leadingToken(text);
     if (
       command &&
@@ -274,9 +281,10 @@ export function applyTyping(state: Local, raw: string): Local {
         (command.kind !== undefined && command.kind !== 'prompt_bound'))
     )
       continue;
-    if (previous?.text === text && sameCommand(previous.command, command)) continue;
-    if (edit) next.edits[id] = { ...edit, text, command };
-    else if (text || images.length) next.drafts[id] = { text, command, images };
+    if (sameImages && previous?.text === text && sameCommand(previous.command, command)) continue;
+    const draft = { text, command, images: sameImages ? images : retained };
+    if (edit) next.edits[id] = { ...edit, ...draft };
+    else if (text || retained.length) next.drafts[id] = draft;
     else delete next.drafts[id];
   }
   return next;

@@ -224,7 +224,7 @@ export class WorkbenchJournalStore {
       if (tail) sessionStorage.removeItem(tailKey);
       this.restoringDeletes = undefined;
       this.files = files;
-      if (purged) {
+      if (purged || tail) {
         this.retireUnreachable(state, this.committedGen);
         this.deleteRetired();
       }

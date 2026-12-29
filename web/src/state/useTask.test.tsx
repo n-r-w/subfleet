@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { fetchTask } from '../api/client';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { detail } from '../test/fixtures';
+import { nextReadSequence } from './readSequence';
 import { appendActivity, type TaskState } from './taskHistory';
 import { useTask } from './useTask';
 
@@ -57,15 +58,68 @@ function harness() {
 // A held HTTP response is released only after the test advances another operation.
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((accept) => {
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((accept, fail) => {
     resolve = accept;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 beforeEach(() => {
   vi.mocked(fetchTask).mockReset();
 });
+
+// Only winning post-proof history metadata can replace a discarded confirmation read.
+it.each(['success', 'failure', 'pre-proof'])(
+  'reconciles proof across a %s history jump',
+  async (outcome) => {
+    // Arrange a warm window, an independently held refresh and a head read.
+    const initial = { ...page([fact(10)], 10, true), metadata_digest: 'boot:old' };
+    const updated = { ...page([fact(10)], 10, true), metadata_digest: 'boot:new' };
+    const refresh = deferred<TaskSnapshot>();
+    const jump = deferred<TaskSnapshot>();
+    vi.mocked(fetchTask)
+      .mockResolvedValueOnce(initial)
+      .mockImplementationOnce(() => refresh.promise)
+      .mockImplementationOnce(() => jump.promise)
+      .mockResolvedValue(updated);
+    const { result, client, key, current } = harness();
+    await waitFor(() => expect(current()?.metadataDigest).toBe('boot:old'));
+    const accept = () =>
+      result.current.acceptStream({ bootId: 'boot', grantEpoch: 0, afterRead: nextReadSequence() });
+    if (outcome !== 'pre-proof') act(accept);
+
+    // Act by starting a refresh, superseding its window and delivering a live-only write.
+    let reading!: ReturnType<typeof result.current.query.refetch>;
+    let navigating!: ReturnType<typeof result.current.jumpToTop>;
+    act(() => {
+      reading = result.current.query.refetch();
+      navigating = result.current.jumpToTop();
+      if (outcome === 'pre-proof') accept();
+      client.setQueryData<TaskState>(key, (cached) => cached && appendActivity(cached, fact(11)));
+    });
+    await act(async () => {
+      refresh.resolve(updated);
+      await reading;
+    });
+    // Assert that neither the discarded result nor the live write confirms the task.
+    expect(result.current.confirmed).toBe(false);
+
+    // Act by settling the replacement before any further stream activity.
+    await act(async () => {
+      if (outcome === 'failure') jump.reject(new Error('head unavailable'));
+      else jump.resolve({ ...updated, has_after: true });
+      await navigating;
+    });
+    // Assert that a pre-proof jump cannot confirm, and a failed replacement retries the task read.
+    if (outcome === 'pre-proof') expect(result.current.confirmed).toBe(false);
+    else {
+      await waitFor(() => expect(result.current.confirmed).toBe(true));
+      expect(fetchTask).toHaveBeenCalledTimes(outcome === 'failure' ? 4 : 3);
+    }
+  },
+);
 
 // The historical cut never captures the transport resume watermark or a racing live tail.
 it('fences older paging across a disjoint jump and preserves live handoff frames', async () => {

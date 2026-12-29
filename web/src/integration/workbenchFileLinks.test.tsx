@@ -194,6 +194,7 @@ describe('Managed workbench', () => {
       }
     });
     browse('/tasks/orch-alpha');
+    await connect();
     await waitFor(() => expect(checks).toBe(1));
 
     // Act and assert: an expired grant reported while hidden cannot renew its source.
@@ -264,6 +265,7 @@ describe('Managed workbench', () => {
         }
       });
       browse('/tasks/orch-alpha');
+      await connect();
       await waitFor(() => expect([...availability.keys()].sort((a, b) => a - b)).toEqual([1, 128]));
 
       // Act: complete both batches in the chosen order.
@@ -364,6 +366,13 @@ describe('Managed workbench', () => {
     await waitFor(() => expect(anchor).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ }));
 
+    // Allow the revisited stream to prove continuity with the restarted daemon.
+    await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('task=orch-alpha'));
+    await act(async () => {
+      const revisited = StubEventSource.instances.at(-1);
+      revisited?.emitOpen({ synced: false });
+      revisited?.emitEvent('stream_synced', { boot_id: 'next', task_synced: true });
+    });
     // Assert a remounted row requests availability with the renewed grant.
     expect(await screen.findByRole('link', { name: 'keep' })).toHaveAttribute(
       'href',

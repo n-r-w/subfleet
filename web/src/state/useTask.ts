@@ -37,6 +37,21 @@ export type TaskStreamProof = {
   afterRead: number;
 };
 
+/** Checks whether metadata was read under the current subscription's proof boundary. */
+function provesTaskSnapshot(
+  proof: TaskStreamProof | undefined,
+  digest: string | undefined,
+  seq: number,
+  epoch: number,
+) {
+  return (
+    !!proof &&
+    epoch === proof.grantEpoch &&
+    seq > proof.afterRead &&
+    bootIdFromCut(digest) === proof.bootId
+  );
+}
+
 /** Default epoch for readers without a grant lifecycle. */
 const initialGrantEpoch = () => 0;
 
@@ -61,6 +76,8 @@ export function useTask(
         replacement: Exclude<TaskPageMode, 'older' | 'newer'> | undefined;
         /** Generation used to address and fence the request. */
         generation: number;
+        /** A proof-bearing refresh displaced while this replacement was in flight. */
+        discardedProof?: TaskStreamProof;
       }
     | undefined
   >(undefined);
@@ -87,7 +104,8 @@ export function useTask(
       cached.grantEpoch === proof.grantEpoch;
     setSnapshotRead((prev) => ({
       id,
-      mounted: !!cached || (prev?.id === id && prev.mounted),
+      // Revocation must not promote a cached pre-sync snapshot over the current fleet card.
+      mounted: (!!proof && !!cached) || (prev?.id === id && prev.mounted),
       result: ready
         ? 'ready'
         : prev?.id === id && prev.result instanceof Error
@@ -112,13 +130,14 @@ export function useTask(
       const { action } = event;
       if (action.type === 'success' && !action.manual) {
         const cached = client.getQueryData<TaskState>(['task', id]);
-        const proof = proofRef.current;
         const ready =
           cached &&
-          proof &&
-          cached.grantEpoch === proof.grantEpoch &&
-          cached.metadataSeq > proof.afterRead &&
-          bootIdFromCut(cached.metadataDigest) === proof.bootId;
+          provesTaskSnapshot(
+            proofRef.current,
+            cached.metadataDigest,
+            cached.metadataSeq,
+            cached.grantEpoch,
+          );
         setSnapshotRead((prev) => ({
           id,
           mounted: true,
@@ -150,9 +169,10 @@ export function useTask(
   }, [client, id, historyActive]);
   const onReconnect = useCallback(async () => {
     if (!id) return;
-    setSnapshotRead((prev) => (prev?.id === id ? { ...prev, result: undefined } : undefined));
     const queryKey = ['task', id];
     const state = client.getQueryData<TaskState>(queryKey);
+    if (state?.has_after)
+      setSnapshotRead((prev) => (prev?.id === id ? { ...prev, result: undefined } : undefined));
     await client.cancelQueries({ queryKey, exact: true }, { revert: true });
     client.setQueryData<TaskState>(queryKey, (cached) => {
       // Query cancellation can restore pre-request data; preserve live corrections already received.
@@ -169,6 +189,15 @@ export function useTask(
   }, [client, id]);
 
   const current = () => client.getQueryData<TaskState>(key);
+  // Preserve a fresh metadata sample when no replacement is pending, but never merge its rows.
+  const replaceFencedRead = (state: TaskState, page: TaskSnapshot, seq: number, epoch: number) => {
+    const proof = proofRef.current;
+    if (!proof || !provesTaskSnapshot(proof, page.metadata_digest, seq, epoch)) return state;
+    const replacement = activePage.current;
+    if (!replacement?.replacement) return overlayTask(state, page, seq, epoch);
+    replacement.discardedProof = proof;
+    return state;
+  };
   const query = useQuery({
     queryKey: key,
     enabled: readEnabled && !!id,
@@ -193,7 +222,8 @@ export function useTask(
           signal,
         );
         const cached = current() ?? started;
-        if (cached.windowGen !== started.windowGen) return cached;
+        if (cached.windowGen !== started.windowGen)
+          return replaceFencedRead(cached, page, seq, grantEpoch);
         const state = overlayTask(cached, page, seq, grantEpoch);
         if (
           !end ||
@@ -231,7 +261,8 @@ export function useTask(
         };
       }
       const cached = current();
-      if (cached && started && cached.windowGen !== started.windowGen) return cached;
+      if (cached && started && cached.windowGen !== started.windowGen)
+        return replaceFencedRead(cached, page, seq, grantEpoch);
       if (!cached || replacing) {
         if (replacing) reset.delete(id);
         return {
@@ -258,7 +289,11 @@ export function useTask(
       (newer && (!lastCursor || !started.has_after))
     )
       return;
-    const ticket = { replacement: jumping ? mode : undefined, generation: gen };
+    const ticket: NonNullable<typeof activePage.current> = {
+      replacement: jumping ? mode : undefined,
+      generation: gen,
+      discardedProof: activePage.current?.discardedProof,
+    };
     activePage.current = ticket;
     setLoading(id);
     setFailure(undefined);
@@ -300,6 +335,7 @@ export function useTask(
         (newer && cached.loadedBounds.lastCursor !== lastCursor)
       )
         return;
+      let installed: TaskState | undefined;
       if (mode === 'latest' || (!page.has_after && (newer || mode === 'seek'))) {
         const mutable = cached.revalidateEnd ?? unsettledTaskEdge(cached);
         if (newer && (cached.dirty || mutable !== undefined)) {
@@ -327,10 +363,13 @@ export function useTask(
           );
         }
         const joined = newer ? joinTaskPage(cached, page, false, seq) : undefined;
-        client.setQueryData(key, attachTask(cached, page, seq, joined, grantEpoch));
+        installed = client.setQueryData<TaskState>(
+          key,
+          attachTask(cached, page, seq, joined, grantEpoch),
+        );
         if (cached.transportCursor < page.cursor) setResumeVersion((value) => value + 1);
       } else if (jumping) {
-        client.setQueryData(key, {
+        installed = client.setQueryData<TaskState>(key, {
           ...overlayTask(cached, page, seq, grantEpoch),
           ...pickWindow(taskState(page, cached, seq)),
           // Retire reads started while the replacement was still pending.
@@ -345,6 +384,13 @@ export function useTask(
           handoff: undefined,
         });
       }
+      // Only a replacement that won metadata can prove a manual cache write.
+      if (
+        jumping &&
+        installed?.metadataSeq === seq &&
+        provesTaskSnapshot(proofRef.current, installed.metadataDigest, seq, installed.grantEpoch)
+      )
+        setSnapshotRead({ id, mounted: true, result: 'ready' });
       if (mode === 'seek' && index !== undefined)
         setLanding({ id, generation: gen + 1, target: { index, version: seq } });
       return true;
@@ -360,6 +406,16 @@ export function useTask(
       if (activePage.current === ticket) {
         activePage.current = undefined;
         setLoading(undefined);
+        const cached = current();
+        const proof = proofRef.current;
+        // If the replacement could not supply proof, reconcile only the displaced task read.
+        if (
+          proof &&
+          proof === ticket.discardedProof &&
+          cached &&
+          !provesTaskSnapshot(proof, cached.metadataDigest, cached.metadataSeq, cached.grantEpoch)
+        )
+          void client.refetchQueries({ queryKey: key, exact: true });
       }
     }
   }

@@ -123,6 +123,178 @@ it('opens one stream per switch and confirms a warm empty chat without REST read
   expect(StubEventSource.instances).toHaveLength(4);
 });
 
+// Revealing a tab does not revoke a quiet reconnect's proof or accidentally unlock a mismatch.
+it.each([true, false])('keeps hidden reconnect proof after reveal (match: %s)', async (match) => {
+  // Arrange a confirmed attached task and track its metadata reads.
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const { calls } = fleet([alpha, beta]);
+  browse(`/tasks/${alpha.id}`);
+  const stream = await subscription(alpha.id);
+  act(() => stream.emitOpen());
+  await draft();
+  await waitFor(() => expect(send()).toBeEnabled());
+  const reads = () => calls.filter(([path]) => path === `tasks/${alpha.id}`).length;
+  const initial = reads();
+  try {
+    // Act by receiving sync while hidden, then revealing before any independent mutation.
+    visibility.mockReturnValue('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      stream.emitError();
+    });
+    expect(send()).toBeDisabled();
+    await act(async () => {
+      stream.emitOpen({ synced: false });
+      stream.emitEvent('stream_synced', { boot_id: 'boot', task_synced: match });
+    });
+    visibility.mockReturnValue('visible');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+
+    // Assert a quiet match needs no read and a mismatch needs fresh metadata.
+    expect(reads()).toBe(initial);
+    if (match) expect(send()).toBeEnabled();
+    else {
+      expect(send()).toBeDisabled();
+      await act(async () => stream.emitEvent('task_changed', {}));
+      await waitFor(() => expect(send()).toBeEnabled());
+      expect(reads()).toBe(initial + 1);
+    }
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
+// A warm route can keep its prose while withholding cached grants until daemon identity is known.
+it.each(['boot', 'next'])('gates cached transcript links until %s sync', async (boot) => {
+  // Arrange a cached link and a reboot that issues a different token for the same text.
+  let servingBoot = 'boot';
+  const row = activity(7, 'turn_finished', 'Saved answer. [existing](file.md)');
+  const batches: string[] = [];
+  fleet([alpha, beta], {
+    intercept(path) {
+      if (path === `tasks/${alpha.id}`)
+        return Response.json({
+          ...managed,
+          cursor: 7,
+          metadata_digest: `${servingBoot}:task`,
+          timeline: [
+            {
+              ...row,
+              chat: { ...row.chat, file_links: [{ raw_target: 'file.md', token: servingBoot }] },
+            },
+          ],
+        });
+      if (path.startsWith('file-availability?')) {
+        const tokens = new URLSearchParams(path.split('?')[1]).getAll('token');
+        batches.push(...tokens);
+        return Response.json({
+          available: tokens.filter((token) => token === servingBoot),
+          expired: [],
+        });
+      }
+    },
+  });
+  browse(`/tasks/${alpha.id}`);
+  const a = await subscription(alpha.id);
+  act(() => a.emitOpen());
+  expect(await screen.findByRole('link', { name: 'existing' })).toHaveAttribute(
+    'href',
+    '/files/boot',
+  );
+  await select(beta.title);
+  const b = await subscription(beta.id);
+  act(() => b.emitOpen());
+  servingBoot = boot;
+  await select(alpha.title);
+  const reopened = await subscription(alpha.id);
+  await act(async () => reopened.emitOpen({ synced: false }));
+
+  // Assert that text stays visible, but the cached destination is not actionable before sync.
+  await waitFor(() => expect(screen.getByText(/Saved answer/)).toBeVisible());
+  expect(screen.queryByRole('link', { name: 'existing' })).not.toBeInTheDocument();
+
+  // Act by confirming continuity or handing off to the new daemon.
+  await act(async () =>
+    reopened.emitEvent('stream_synced', { boot_id: boot, task_synced: boot === 'boot' }),
+  );
+  if (boot === 'next') {
+    expect(screen.queryByRole('link', { name: 'existing' })).not.toBeInTheDocument();
+    await act(async () => reopened.emitEvent('workspace_changed', { rev: 1 }));
+  }
+  // Assert immediate same-boot reuse; after restart only the new checked link is actionable.
+  const link =
+    boot === 'boot'
+      ? screen.getByRole('link', { name: 'existing' })
+      : await screen.findByRole('link', { name: 'existing' });
+  expect(link).toHaveAttribute('href', `/files/${boot}`);
+  if (boot === 'boot') expect(batches).toEqual(['boot']);
+});
+
+// The workspace frame is the sole reconciliation for a coupled opening mismatch.
+it('reconciles an opening registry mismatch once across separate event turns', async () => {
+  // Arrange a selected warm task and independently count metadata and Stop scope reads.
+  let name = alpha.project.name;
+  let finish!: (response: Response) => void;
+  const refreshed = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  let hold = false;
+  const { calls } = fleet([alpha, beta], {
+    intercept(path) {
+      if (path === `tasks/${alpha.id}`) {
+        if (hold) return refreshed;
+        return Response.json({
+          ...managed,
+          metadata_digest: `boot:${name}`,
+          task: { ...alpha, project: { ...alpha.project, name } },
+        });
+      }
+    },
+  });
+  browse(`/tasks/${alpha.id}`);
+  const a = await subscription(alpha.id);
+  act(() => a.emitOpen());
+  const reads = () => calls.filter(([path]) => path === `tasks/${alpha.id}`).length;
+  const stops = () => calls.filter(([path]) => path === `tasks/${alpha.id}/stop-scope`).length;
+  await waitFor(() => expect(stops()).toBe(1));
+  await select(beta.title);
+  const b = await subscription(beta.id);
+  act(() => b.emitOpen());
+  await select(alpha.title);
+  const reopened = await subscription(alpha.id);
+  name = 'Renamed project';
+  hold = true;
+
+  // Act: sync alone is not a request; the next browser event covers the task and workspace.
+  await act(async () => {
+    reopened.emitOpen({ synced: false });
+    reopened.emitEvent('stream_synced', { boot_id: 'boot', task_synced: false });
+  });
+  expect(reads()).toBe(1);
+  await act(async () => reopened.emitEvent('workspace_changed', { rev: 2 }));
+  await waitFor(() => expect(reads()).toBe(2));
+  expect(stops()).toBe(1);
+  hold = false;
+  await act(async () =>
+    finish(
+      Response.json({
+        ...managed,
+        metadata_digest: `boot:${name}`,
+        task: { ...alpha, project: { ...alpha.project, name } },
+      }),
+    ),
+  );
+  await waitFor(() => expect(stops()).toBe(2));
+  expect(reads()).toBe(2);
+
+  // Act and assert: a later independent task mutation still refreshes both endpoints.
+  await act(async () => reopened.emitEvent('task_changed', {}));
+  await waitFor(() => {
+    expect(reads()).toBe(3);
+    expect(stops()).toBe(3);
+  });
+});
+
 // A registry change invalidates inactive task metadata without retiring same-boot grants.
 it('reads fresh project metadata when revisiting an inactive chat', async () => {
   // Arrange B as a cached chat and let A observe the registry signal.
@@ -204,11 +376,10 @@ it.each(['cold', 'warm'])(
     act(() => {
       stream.emitOpen({ synced: false });
       stream.emitEvent('stream_synced', { boot_id: 'next', task_synced: false });
-      stream.emitEvent('task_changed', {});
       if (visit === 'warm') {
         stream.emitEvent('fleet_changed', {});
         stream.emitEvent('workspace_changed', { rev: 1 });
-      }
+      } else stream.emitEvent('task_changed', {});
     });
     // Assert one grant epoch reset and exactly one post-subscription read while controls are locked.
     await waitFor(() => expect(reads).toBe(2));

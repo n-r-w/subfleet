@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/client"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
@@ -214,14 +215,15 @@ func (s *transcriptStream) queueTaskActivity(row *web.TaskActivity) {
 	s.pending = append(s.pending, event)
 }
 
-// watchedTaskDigestSnapshot holds durable task, session, workflow, checkout-origin, and active
-// live-overlay inputs used to detect changes without reading timeline history rows.
+// watchedTaskDigestSnapshot holds task metadata, checkout availability, and live overlays
+// independently of timeline history.
 type watchedTaskDigestSnapshot struct {
 	BootID          string                             // Daemon identity at the start of the read.
 	RegistryRev     int64                              // Registry revision at the start of the read.
 	Task            TaskRow                            // Durable task row with UTC timestamps and live chat fault overlay.
 	Background      mo.Option[chat.BackgroundProgress] // Live active-turn background counters.
 	CheckoutOrigins []CheckoutOrigin                   // Sorted project origins driving checkout chat_count.
+	WorktreeRemoved bool                               // Whether the selected working directory is unavailable.
 	Sessions        []normalizedSessionBase            // Normalized child session summaries with live faults.
 	Workflows       []RunRow                           // All workflow runs associated with the task.
 }
@@ -267,6 +269,7 @@ func (s *transcriptStream) watchedTaskDigest(ctx context.Context) (mo.Option[[32
 	faults := s.service.source.InspectLiveFaults()
 	var record TaskRecord
 	var origins []CheckoutOrigin
+	var registry CheckoutRegistry
 	var found bool
 	err := s.service.repo.WithReadSnapshot(ctx, func(read SessionReadSnapshot) error {
 		var readErr error
@@ -277,6 +280,13 @@ func (s *transcriptStream) watchedTaskDigest(ctx context.Context) (mo.Option[[32
 		if readErr != nil || !found || record.Task.PhysicalCWD == "" {
 			return readErr
 		}
+		registry, readErr = read.ReadCheckoutRegistry(
+			ctx,
+			projectid.Key(record.Task.GitCommonDir, record.Task.PhysicalCWD),
+		)
+		if readErr != nil {
+			return readErr
+		}
 		origins, readErr = read.ReadCheckoutOrigins(ctx, record.Task.GitCommonDir, record.Task.PhysicalCWD)
 		return readErr
 	})
@@ -285,12 +295,27 @@ func (s *transcriptStream) watchedTaskDigest(ctx context.Context) (mo.Option[[32
 	}
 	applyChatFault(&record.Task, s.service.source.ChatFaults())
 	progress := s.service.activeBackground(record.Task.ID, record.Task.Chat)
+	// Use the detail projection for control availability, without sampling peer task origins.
+	var worktreeRemoved bool
+	if record.Task.PhysicalCWD != "" {
+		projection, inspectErr := s.service.inspectCheckouts(ctx, registry, []string{record.Task.PhysicalCWD})
+		if inspectErr != nil {
+			return mo.None[[32]byte](), 0, inspectErr
+		}
+		project, _ := projection.project(&record.Task)
+		worktree, _, _ := projection.taskCheckout(project, CheckoutOrigin{
+			PhysicalCWD: record.Task.PhysicalCWD,
+			WorktreeID:  record.Task.WorktreeID,
+		})
+		worktreeRemoved = worktree.Removed
+	}
 	digest, err := computeTaskMetadataDigest(
 		cut,
 		record,
 		progress,
 		origins,
 		taskSessionSummaries(record.Sessions, faults),
+		worktreeRemoved,
 	)
 	return mo.TupleToOption(digest, err == nil), record.Task.Cursor, err
 }
@@ -298,7 +323,7 @@ func (s *transcriptStream) watchedTaskDigest(ctx context.Context) (mo.Option[[32
 // computeTaskMetadataDigest hashes metadata independent of timeline output and read time zone.
 func computeTaskMetadataDigest(
 	cut FleetCut, record TaskRecord, progress mo.Option[chat.BackgroundProgress], origins []CheckoutOrigin,
-	sessions []web.SessionSummary,
+	sessions []web.SessionSummary, worktreeRemoved bool,
 ) ([32]byte, error) {
 	task := record.Task
 	task.CreatedAt = task.CreatedAt.UTC()
@@ -320,6 +345,7 @@ func computeTaskMetadataDigest(
 		Task:            task,
 		Background:      progress,
 		CheckoutOrigins: orderedOrigins,
+		WorktreeRemoved: worktreeRemoved,
 		Sessions:        normalizeTaskSessions(sessions),
 		Workflows:       record.Workflows,
 	}

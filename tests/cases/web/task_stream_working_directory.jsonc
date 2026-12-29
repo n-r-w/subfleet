@@ -1,0 +1,31 @@
+{
+  "name": "Task SSE rejects snapshots when the working directory disappears or returns",
+  "steps": [
+    // Arrange a managed task in an ordinary directory and read its available checkout.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\n"}},
+    {"id":"start","kind":"prepare","handler":"Start","request":{}},
+    {"id":"dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"chat-dir","alias":"chat-dir-alias"}},
+    {"id":"seed","kind":"prepare","handler":"ExecSQL","request":{"sql":"INSERT INTO orchestrators(id,token_hash,initialized_at_ms,cwd,physical_cwd,git_common_dir,managed_epoch) VALUES('watched','tok-w',1000,?1,?1,'',1); INSERT INTO managed_chats(orchestrator_id,configuration,title) VALUES('watched','Review','Watched');","args":["{{steps.dir.response.cwd}}"]}},
+    {"id":"present","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/watched"},"expect_mode":"partial","expect":{"status":200,"body":{"task":{"worktree":{"removed":false,"is_linked":false}}}}},
+    // Act by moving only the directory and opening with an otherwise unchanged task digest.
+    {"id":"move","kind":"action","handler":"RenameReloadPath","request":{"from":"chat-dir","to":"moved-dir"}},
+    {"id":"open-missing","kind":"action","handler":"OpenRawSSE","request":{"name":"missing","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["watched"],"task_digest":["{{steps.present.response.body.metadata_digest}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    // Assert a single targeted invalidation yields a fresh read of the missing directory.
+    {"id":"missing-sync","kind":"verify","handler":"ReadRawSSE","request":{"name":"missing","count":1},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","data":{"task_synced":false}}]}},
+    {"id":"missing-refresh","kind":"verify","handler":"ReadRawSSE","request":{"name":"missing","count":1},"expect_mode":"partial","expect":{"frames":[{"event":"task_changed"}]}},
+    {"id":"missing","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/watched"},"expect_mode":"partial","expect":{"status":200,"body":{"task":{"worktree":{"removed":true,"is_linked":false}}}}},
+    // Act by returning the same directory without making a durable task change.
+    {"id":"restore","kind":"action","handler":"RenameReloadPath","request":{"from":"moved-dir","to":"chat-dir"}},
+    {"id":"open-restored","kind":"action","handler":"OpenRawSSE","request":{"name":"restored","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["watched"],"task_digest":["{{steps.missing.response.body.metadata_digest}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    // Assert the reverse transition also invalidates the stale projection and restores availability.
+    {"id":"restored-sync","kind":"verify","handler":"ReadRawSSE","request":{"name":"restored","count":2},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","data":{"task_synced":false}},{"event":"task_changed"}]}},
+    {"id":"restored","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/watched"},"expect_mode":"partial","expect":{"status":200,"body":{"metadata_digest":"{{steps.present.response.body.metadata_digest}}","task":{"worktree":{"removed":false,"is_linked":false}}}}},
+    // Arrange the fleet cut, then register the directory without changing the selected task row.
+    {"id":"fleet","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks"},"expect_mode":"partial","expect":{"status":200,"body":{"fleet_cut":{"$not_empty":true}}}},
+    {"id":"register","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects","body":{"path":"{{steps.dir.response.cwd}}"},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":201}},
+    // Act by presenting both stale cuts to the same daemon.
+    {"id":"open-registry","kind":"action","handler":"OpenRawSSE","request":{"name":"registry","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["watched"],"task_digest":["{{steps.restored.response.body.metadata_digest}}"],"fleet_cut":["{{steps.fleet.response.body.fleet_cut}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    // Assert the workspace frame is the only opening invalidation and covers the task.
+    {"id":"registry-sync","kind":"verify","handler":"ReadRawSSE","request":{"name":"registry","count":2},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","data":{"task_synced":false,"boot_id":"{{steps.missing-sync.response.frames.0.data.boot_id}}"}},{"event":"workspace_changed","data":{"rev":1}}]}}
+  ]
+}
