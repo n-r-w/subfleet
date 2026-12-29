@@ -12,8 +12,8 @@ import type {
 } from '../api/types';
 import { createFleetRefreshCoalescer, type FleetRefreshCoalescer } from './fleetRefresh';
 import { nextReadSequence } from './readSequence';
-import { appendActivity, itemKey, type TaskState } from './taskHistory';
-import { unsettledTaskEdge } from './taskWindow';
+import { appendActivity, type TaskState } from './taskHistory';
+import { detachedActivityRefresh } from './taskWindow';
 import { isWorkspaceFileQuery } from './useFileBrowser';
 import type { useLiveWorkspace } from './useLiveWorkspace';
 import type { TaskStreamProof } from './useTask';
@@ -56,6 +56,10 @@ export interface UseWebStreamOptions {
   onTaskSynced?: (taskId: string, proof?: TaskStreamProof, expectedCut?: TaskState) => boolean;
   /** Tasks whose next REST read replaces the retained window. */
   reset?: Set<string>;
+  /** Whether a shell surface currently covers the watched timeline. */
+  timelineCovered?: boolean;
+  /** Advances unread attention without refreshing the outcomes family. */
+  onCoveredAttention?: (taskId: string, cursor: number) => void;
   /** Read an authoritative cut before resuming a detached task. */
   onReconnect?: () => void | Promise<void>;
   /** Changes when a tail read overtakes the old task subscription. */
@@ -97,6 +101,8 @@ export function useWebStream({
   onDaemonRestart,
   onTaskSynced,
   reset,
+  timelineCovered,
+  onCoveredAttention,
   onReconnect,
   resumeVersion,
   onTasksDeleted,
@@ -131,6 +137,9 @@ export function useWebStream({
     (id: string, proof?: TaskStreamProof, expectedCut?: TaskState) =>
       onTaskSynced?.(id, proof, expectedCut),
   );
+  const handleCoveredAttention = useEffectEvent((task: string, row: Activity) => {
+    if (timelineCovered && row.attention_eligible === true) onCoveredAttention?.(task, row.cursor);
+  });
   const handleDeleted = useEffectEvent((event: TasksDeleted) => onTasksDeleted?.(event));
   const handleRemoved = useEffectEvent((items: MonitorRemoval[]) => onMonitorRemoved?.(items));
   const handleGrant = useEffectEvent((token: string) => {
@@ -389,24 +398,16 @@ export function useWebStream({
         try {
           const row = JSON.parse((event as MessageEvent<string>).data) as Activity;
           const cached = queryClient.getQueryData<TaskState>(taskKey);
+          if (!cached) return;
+          // A turn boundary retires its mutable edge during append; inspect the old cut first.
+          const refresh = detachedActivityRefresh(cached, row);
           const next = appendActivity(cached, row);
-          if (!cached?.has_after || !next || row.cursor <= cached.transportCursor) {
-            queryClient.setQueryData<TaskState>(taskKey, next);
-            return;
-          }
-          // Direct corrections need no HTTP, even when an action phase has a new cursor.
-          const keyed = cached.timeline.some((fact) =>
-            row.action
-              ? fact.action?.id === row.action.id
-              : fact.cursor === row.cursor && itemKey(fact) === itemKey(row),
-          );
-          const target = keyed ? undefined : unsettledTaskEdge(cached);
           queryClient.setQueryData<TaskState>(
             taskKey,
-            target === undefined ? next : { ...next, revalidateEnd: target },
+            next && refresh?.end !== undefined ? { ...next, revalidateEnd: refresh.end } : next,
           );
-          if (!keyed && (target !== undefined || next.dirty))
-            fleetRefreshRef.current?.requestTask(taskId);
+          if (row.cursor > cached.transportCursor) handleCoveredAttention(taskId, row);
+          if (refresh) fleetRefreshRef.current?.requestTask(taskId);
         } catch {
           void onTaskReset();
         }

@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
+import { liveClock } from './liveClock';
 
-// Samples the wall clock on activation and updates it once a second while active.
-export function useLiveNow(active: boolean) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [active]);
-  return now;
+// An inactive leaf neither starts nor observes the shared clock.
+const ignore = () => () => {};
+const inactive = () => undefined;
+
+// Observes clock updates only while this timing leaf needs them.
+export function useLiveTick(active: boolean) {
+  return useSyncExternalStore(
+    active ? liveClock.subscribe : ignore,
+    active ? liveClock.getSnapshot : inactive,
+  );
 }

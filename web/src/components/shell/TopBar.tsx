@@ -1,7 +1,7 @@
 import { MoonOutlined, ReloadOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
 import { Alert, Button, Tag } from 'antd';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ReloadResult } from '../../api/types';
 import type { ThemeMode } from '../../state/theme';
@@ -231,7 +231,7 @@ export interface TopBarProps {
 }
 
 // Keeps global controls and connection feedback in stable positions.
-export function TopBar({
+export const TopBar = memo(function TopBar({
   connectionState,
   navigation,
   boardOpen,
@@ -386,4 +386,4 @@ export function TopBar({
       ) : null}
     </div>
   );
-}
+});

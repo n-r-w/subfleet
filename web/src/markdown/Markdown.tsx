@@ -16,6 +16,35 @@ interface MarkdownProps extends MarkdownOptions {
   onContent?: (root: HTMLElement) => void;
 }
 
+// Maximum wait from the first unpublished streaming update.
+const STREAM_RENDER_MS = 90;
+
+// Retains the latest rendered document and its source metadata until a non-sliding deadline.
+export function useStreamingMarkdown<T>(input: T, key: string | undefined): T {
+  const [rendered, setRendered] = useState(() => ({ key, input }));
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const publish = useEffectEvent(() => setRendered({ key, input }));
+  if (rendered.key !== key) setRendered({ key, input });
+
+  // Replacement and settlement bypass the throttle and discard any old deadline.
+  useLayoutEffect(() => {
+    if (key === undefined) return;
+    return () => {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+    };
+  }, [key]);
+  useLayoutEffect(() => {
+    if (key === undefined || timer.current !== undefined || input === rendered.input) return;
+    timer.current = setTimeout(() => {
+      timer.current = undefined;
+      publish();
+    }, STREAM_RENDER_MS);
+  }, [key, input, rendered.input]);
+
+  return key !== undefined && key === rendered.key ? rendered.input : input;
+}
+
 // An authenticated slot with a host that survives ordinary Markdown updates.
 interface Slot {
   /** Index issued by the Markdown renderer. */

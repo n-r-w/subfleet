@@ -90,8 +90,83 @@ describe('Workspace board shell', () => {
     fireEvent(window, new StorageEvent('storage', { key: 'subfleet:viewed:other', newValue: '1' }));
     expect(otherCard.queryByRole('img', { name: 'Updated' })).toBeNull();
     fireEvent.click(scope.getByRole('button', { name: 'Close workspace board' }));
-    await waitFor(() => expect(localStorage.getItem(seenKey)).toBe(String(detail.cursor)));
+    fireEvent(window, new Event('pagehide'));
+    expect(localStorage.getItem(seenKey)).toBe(String(detail.cursor));
     expect(screen.getByTitle('Check dependencies')).toBe(timeline);
+  });
+
+  // Each covering surface shows a first live reply without consulting REST outcomes.
+  it.each(['board', 'drawer'])('shows local unread attention behind the %s', async (surface) => {
+    // Arrange a watched chat with no outcome row and a clean, cut-validated subscription.
+    if (surface === 'drawer') vi.stubGlobal('innerWidth', 390);
+    const watched = { ...task, kind: 'managed', status: 'working' };
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/board'))
+        return Response.json(
+          board([lane({ ...boardTask, id: task.id, title: task.title })], {
+            counts: { ...board().counts, unstaged: 1 },
+          }),
+        );
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      return Response.json(
+        url.pathname.endsWith(task.id)
+          ? { ...detail, task: watched }
+          : { ...page, tasks: [{ group_key: watched.project.key, task: watched }] },
+      );
+    });
+    globalThis.fetch = fetch;
+    browse(`/tasks/${task.id}`);
+    await screen.findByTitle('Check dependencies');
+    await waitFor(() => expect(StubEventSource.instances).toHaveLength(1));
+    const stream = StubEventSource.instances[0];
+    await act(async () => stream?.emitOpen());
+    const trigger = screen.getByRole('button', {
+      name: surface === 'board' ? 'Workspace board' : 'Chats',
+    });
+    fireEvent.click(trigger);
+    if (surface === 'board') await screen.findByRole('link', { name: new RegExp(task.title) });
+    fetch.mockClear();
+    const cursor = detail.cursor + 1;
+
+    // Act on a qualifying root text frame while the selected chat is covered.
+    await act(async () => {
+      stream?.emitEvent('task_activity', {
+        cursor,
+        created_at: task.created_at,
+        kind: 'text',
+        attention_eligible: true,
+        chat: { attempt_id: 1, item_id: 'first-reply', text: 'First live reply' },
+      });
+      window.dispatchEvent(new Event('pagehide'));
+    });
+
+    // Assert the badge is local, with no read or acknowledgement of the new cursor.
+    const card =
+      surface === 'board'
+        ? screen.getByRole('link', { name: new RegExp(task.title) })
+        : screen.getByRole('button', { name: new RegExp(`^(?!Actions for).*${task.title}`) });
+    expect(await within(card).findByRole('img', { name: 'Updated' })).toBeVisible();
+    expect(
+      fetch.mock.calls.map(([url]) => String(url)).filter((url) => url.endsWith('/outcomes')),
+    ).toEqual([]);
+    const key = `subfleet:viewed:${task.id}`;
+    expect(localStorage.getItem(key)).toBe(String(detail.cursor));
+
+    // Act by uncovering the chat and flushing on pagehide.
+    fireEvent.click(
+      surface === 'board'
+        ? screen.getByRole('button', { name: 'Close workspace board' })
+        : screen.getByLabelText('Dismiss panel'),
+    );
+    await screen.findByText('First live reply');
+    fireEvent(window, new Event('pagehide'));
+
+    // Assert the selected reply is now acknowledged without replacing the subscription.
+    expect(localStorage.getItem(key)).toBe(String(cursor));
+    expect(StubEventSource.instances).toEqual([stream]);
   });
 
   // Selecting another card never acknowledges the newly updated chat behind the board.
@@ -142,7 +217,9 @@ describe('Workspace board shell', () => {
       return Response.json(page);
     });
     const { container } = browse(`/tasks/${task.id}`, { browser: true });
-    await waitFor(() => expect(viewed(task.id)).toBe(String(detail.cursor)));
+    await screen.findByTitle('Check dependencies');
+    fireEvent(window, new Event('pagehide'));
+    expect(viewed(task.id)).toBe(String(detail.cursor));
 
     // Act and assert: both the updated chat snapshot and its unread outcome arrive under cover.
     const toggle = screen.getByRole('button', { name: 'Workspace board' });
@@ -163,7 +240,9 @@ describe('Workspace board shell', () => {
     // Act and assert: clicking the timestamp navigates and acknowledges only the target.
     const targetLink = scope.getByRole('link', { name: /^Target chat(?: Updated)?$/ });
     fireEvent.click(within(targetLink).getByTitle(formatFullDateTime(other.created_at)));
-    await waitFor(() => expect(viewed(other.id)).toBe(String(updatedCursor)));
+    await waitFor(() => expect(screen.getByRole('main')).toHaveTextContent(other.title));
+    fireEvent(window, new Event('pagehide'));
+    expect(viewed(other.id)).toBe(String(updatedCursor));
     expect(window.location.pathname).toBe(`/tasks/${other.id}`);
     expect(screen.getByRole('main')).toHaveTextContent(other.title);
     expect(viewed(task.id)).toBe(String(detail.cursor));

@@ -3,7 +3,6 @@ import { Alert, Tag } from 'antd';
 import type { ReactNode } from 'react';
 import type { TaskSnapshot, WebSessionDetail } from '../../api/types';
 import { isActiveStatus } from '../../state/sessionTree';
-import { useLiveNow } from '../../state/useLiveNow';
 import { abbreviateHomePath } from '../../utils/format';
 import { COPY_REFERENCE, REFERENCE_COPIED } from '../memory/referenceLabels';
 import { CopyButton } from '../ui/CopyButton';
@@ -100,7 +99,6 @@ function SessionInfo({
 }: SessionInfoProps) {
   const path = session.physical_cwd || session.cwd;
   const active = isActiveStatus(session.status);
-  const now = useLiveNow(active);
   const parentId = session.parent_session_id;
   const initiator =
     !parentId && session.initiator !== 'orchestrator' && session.initiator !== session.backend
@@ -169,7 +167,6 @@ function SessionInfo({
               createdAt={session.created_at}
               latestActivityAt={session.latest_activity_at}
               active={active}
-              now={now}
             />
           </span>
         </span>

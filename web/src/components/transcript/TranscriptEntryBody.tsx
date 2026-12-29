@@ -1,8 +1,8 @@
 import { Tag } from 'antd';
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute } from '../../api/client';
 import type { TranscriptEntry } from '../../api/types';
-import { Markdown } from '../../markdown/Markdown';
+import { Markdown, useStreamingMarkdown } from '../../markdown/Markdown';
 import type { FileSource, OpenFile } from '../../state/sourceFiles';
 import { toolOutput } from '../../utils/format';
 
@@ -53,17 +53,29 @@ function bindAnswerImages(root: HTMLElement, links: TranscriptEntry['file_links'
 }
 
 // Renders sanitized Markdown and keeps file navigation bound to its source row.
-export function Answer({
-  text,
-  links,
-  source,
+export const Answer = memo(function Answer({
+  text: sourceText,
+  links: sourceLinks,
+  source: sourceRow,
   onOpenFile,
+  streamingKey,
 }: {
+  /** Identity of the unsettled answer at the live tail. */
+  streamingKey?: string;
+  /** Exact answer source, independent of the currently displayed version. */
   text: string;
+  /** Grants issued for the supplied text. */
   links: TranscriptEntry['file_links'];
+  /** Source identity used to resolve viewer grants. */
   source: FileSource;
+  /** Current file viewer callback. */
   onOpenFile?: OpenFile;
 }) {
+  const input = useMemo(
+    () => ({ text: sourceText, links: sourceLinks, source: sourceRow }),
+    [sourceText, sourceLinks, sourceRow],
+  );
+  const { text, links, source } = useStreamingMarkdown(input, streamingKey);
   const markdownRef = useRef<HTMLDivElement>(null);
 
   // Keep the click handler synchronized with the rendered grants before the new DOM can be used.
@@ -101,7 +113,7 @@ export function Answer({
       onContent={(root) => bindAnswerImages(root, links)}
     />
   );
-}
+});
 
 // Inputs for rendering one transcript body with optional grant navigation.
 interface TranscriptEntryBodyProps {

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useLiveTick } from '../../state/useLiveNow';
 import { formatDateTime, formatDuration, formatFullDateTime, formatTime } from '../../utils/time';
 
 // Entity timing spans creation to latest activity, or to the live clock while active.
@@ -6,13 +7,19 @@ interface EntityTimingProps {
   createdAt?: string; // Entity creation stamp.
   latestActivityAt?: string; // Most recent recorded activity stamp.
   active: boolean; // Whether the entity is still running.
-  now: number; // Current wall-clock sample in milliseconds.
+  live?: boolean; // Whether the containing panel is visible.
 }
 
 // Shows when the entity started and how long it has run.
-export function EntityTiming({ createdAt, latestActivityAt, active, now }: EntityTimingProps) {
+export function EntityTiming({
+  createdAt,
+  latestActivityAt,
+  active,
+  live = true,
+}: EntityTimingProps) {
+  const now = useLiveTick(active && live && !!createdAt);
   if (!createdAt) return null;
-  const end = active ? now : Date.parse(latestActivityAt ?? '');
+  const end = active ? (now ?? Date.now()) : Date.parse(latestActivityAt ?? '');
   const duration = formatDuration(end - Date.parse(createdAt));
   return (
     <>
@@ -29,7 +36,8 @@ interface OperationTimingProps {
   timestamp?: string; // Start or instantaneous event stamp.
   completedAt?: string; // Authoritative finish stamp, if recorded.
   pending?: boolean; // Whether execution has yet to finish.
-  now?: number; // Current wall-clock sample for a pending operation.
+  live?: boolean; // Whether the containing panel is visible.
+  minDurationMs?: number; // Smallest visible span; group headers suppress sub-second spans.
   durationMs?: number; // Optional precomputed span in milliseconds (for grouped rows).
   leading?: ReactNode; // Optional control before the duration and time.
   className?: string; // Additional row-specific styling hook.
@@ -40,14 +48,18 @@ export function OperationTiming({
   timestamp,
   completedAt,
   pending,
-  now,
+  live = true,
   durationMs,
+  minDurationMs,
   leading,
   className,
 }: OperationTimingProps) {
-  const end = pending ? (now ?? Number.NaN) : Date.parse(completedAt ?? '');
-  const spanMs = durationMs ?? end - Date.parse(timestamp ?? '');
-  const duration = formatDuration(spanMs);
+  const start = Date.parse(timestamp ?? '');
+  const now = useLiveTick(!!pending && live && durationMs === undefined && Number.isFinite(start));
+  const end = pending ? (now ?? Date.now()) : Date.parse(completedAt ?? '');
+  const spanMs = durationMs ?? end - start;
+  const duration =
+    minDurationMs !== undefined && spanMs < minDurationMs ? '' : formatDuration(spanMs);
   const livePending = Boolean(pending && duration);
   const fullStamp = formatFullDateTime(timestamp);
   const timingLabel = [fullStamp, duration].filter(Boolean).join(' · ');

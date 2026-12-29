@@ -30,7 +30,7 @@ it('uses loaded edges and a twenty-pixel tolerance', () => {
 });
 
 // Ordinary traversal through sparse history must not change the estimated visible share.
-it('keeps the thumb scale during ordinary scrolling and adjacent paging', () => {
+it('keeps the thumb scale during ordinary scrolling and adjacent paging', async () => {
   // Arrange mixed-height rows, including a large gap in the middle of the committed ranks.
   const node = document.createElement('div');
   const list = document.createElement('div');
@@ -59,8 +59,10 @@ it('keeps the thumb scale during ordinary scrolling and adjacent paging', () => 
     }
   };
   renderRows(8);
+  const render = vi.fn();
   const { result, rerender } = renderHook(
     ({ count, within }) => {
+      render();
       const items = ranks.slice(0, count);
       const position = {
         before: 200,
@@ -79,19 +81,21 @@ it('keeps the thumb scale during ordinary scrolling and adjacent paging', () => 
     { initialProps: { count: 8, within: 440 } },
   );
   act(() => result.current.scrollerRef(node));
-  const scrollTo = (top: number) => {
+  const scrollTo = async (top: number) => {
     node.scrollTop = top;
     fireEvent.scroll(node);
+    await act(async () => void (await new Promise(requestAnimationFrame)));
   };
+  const renders = render.mock.calls.length;
 
   // Act by scrolling down through the gap in ordinary small increments.
-  const firstShare = result.current.scrollbar?.share ?? 0;
-  const positions = [result.current.scrollbar?.progress ?? 0];
+  const firstShare = result.current.getModelSnapshot()?.share ?? 0;
+  const positions = [result.current.getModelSnapshot()?.progress ?? 0];
   const shares = [firstShare];
   for (const top of [50, 100, 150, 200, 250, 300, 350]) {
-    scrollTo(top);
-    positions.push(result.current.scrollbar?.progress ?? 0);
-    shares.push(result.current.scrollbar?.share ?? 0);
+    await scrollTo(top);
+    positions.push(result.current.getModelSnapshot()?.progress ?? 0);
+    shares.push(result.current.getModelSnapshot()?.share ?? 0);
   }
   // Assert position moves forward and the thumb represents a fraction of the full history.
   expect(positions.at(-1)).toBeGreaterThan(positions[0] ?? 0);
@@ -99,26 +103,27 @@ it('keeps the thumb scale during ordinary scrolling and adjacent paging', () => 
   expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(0.01);
   expect(firstShare).toBeGreaterThan(0.05);
   expect(firstShare).toBeLessThan(0.2);
+  expect(render).toHaveBeenCalledTimes(renders);
 
   // Act by adding a sparser adjacent page without moving the visible rows or growing the history.
-  const previousPosition = result.current.scrollbar?.progress;
+  const previousPosition = result.current.getModelSnapshot()?.progress;
   renderRows(10);
   windowHeight = 1000;
   rerender({ count: 10, within: 700 });
-  scrollTo(350);
+  await scrollTo(350);
   // Assert the same passage retains both the thumb scale and its position.
-  expect(result.current.scrollbar?.share).toBeCloseTo(firstShare);
-  expect(result.current.scrollbar?.progress).toBe(previousPosition);
+  expect(result.current.getModelSnapshot()?.share).toBeCloseTo(firstShare);
+  expect(result.current.getModelSnapshot()?.progress).toBe(previousPosition);
 
   // Act by increasing the viewport height while keeping the same history.
   clientHeight = 300;
-  scrollTo(350);
+  await scrollTo(350);
   // Assert the thumb reflects the larger visible share rather than a fixed size.
-  expect(result.current.scrollbar?.share).toBeGreaterThan(firstShare * 1.25);
+  expect(result.current.getModelSnapshot()?.share).toBeGreaterThan(firstShare * 1.25);
 });
 
 // Disclosure changes the displayed layout, not the ordinal window.
-it.each([400, 150])('recalibrates a folded history with a %ipx viewport', (clientHeight) => {
+it.each([400, 150])('recalibrates a folded history with a %ipx viewport', async (clientHeight) => {
   // Arrange a fully loaded history with ten ranks folded into a single display row.
   const node = document.createElement('div');
   const list = document.createElement('div');
@@ -170,7 +175,7 @@ it.each([400, 150])('recalibrates a folded history with a %ipx viewport', (clien
     { initialProps: collapsed },
   );
   act(() => result.current.scrollerRef(node));
-  const collapsedShare = result.current.scrollbar?.share;
+  const collapsedShare = result.current.getModelSnapshot()?.share;
   if (clientHeight > listHeight) expect(collapsedShare).toBeUndefined();
   else expect(collapsedShare).toBeCloseTo(clientHeight / listHeight);
 
@@ -178,24 +183,27 @@ it.each([400, 150])('recalibrates a folded history with a %ipx viewport', (clien
   renderRows([50, 100, ...group.map(() => 100), 50]);
   rerender(expanded);
   fireEvent.scroll(node);
+  await act(async () => void (await new Promise(requestAnimationFrame)));
   // Assert the expanded history has usable rail travel, including on first overflow.
   const expandedShare = clientHeight / listHeight;
-  expect(result.current.scrollbar?.share).toBeCloseTo(expandedShare);
+  expect(result.current.getModelSnapshot()?.share).toBeCloseTo(expandedShare);
 
   // Act as the virtualizer refines its row measurements during ordinary traversal.
   renderRows([50, 100, ...group.map(() => 160), 50]);
   node.scrollTop = 500;
   fireEvent.scroll(node);
+  await act(async () => void (await new Promise(requestAnimationFrame)));
   // Assert estimate corrections alone do not resize the thumb.
-  expect(result.current.scrollbar?.share).toBeCloseTo(expandedShare);
+  expect(result.current.getModelSnapshot()?.share).toBeCloseTo(expandedShare);
 
   // Act by closing the group.
   renderRows([50, 100, 50]);
   node.scrollTop = 0;
   rerender(collapsed);
   fireEvent.scroll(node);
+  await act(async () => void (await new Promise(requestAnimationFrame)));
   // Assert the original coverage is restored.
-  expect(result.current.scrollbar?.share).toBe(collapsedShare);
+  expect(result.current.getModelSnapshot()?.share).toBe(collapsedShare);
 });
 
 // A measuring virtualizer can have no sized items even when it has rows to render.

@@ -1,6 +1,6 @@
-import { type PointerEvent, useRef, useState } from 'react';
+import { memo, type PointerEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { unit } from './historyCoordinates';
-import type { useStreamScroll } from './useStreamScroll';
+import type { ScrollbarController } from './useStreamScroll';
 
 // Accessible name of the single history-wide navigation control.
 const HISTORY_SCROLL = 'Activity history';
@@ -20,15 +20,20 @@ interface Drag {
 }
 
 // Previews a drag locally and delegates committed moves to the shared stream navigator.
-export function HistoryScrollbar({
-  model,
+export const HistoryScrollbar = memo(function HistoryScrollbar({
+  subscribeModel,
+  getModelSnapshot,
+  readModel,
+  move,
+  scrollBy,
+  jumpTop,
+  jumpLatest,
   viewportId,
-}: {
-  /** Scale and actions for the current stream. */
-  model: NonNullable<ReturnType<typeof useStreamScroll>['scrollbar']>;
+}: ScrollbarController & {
   /** Associated scrollable region. */
   viewportId: string;
 }) {
+  const model = useSyncExternalStore(subscribeModel, getModelSnapshot);
   const thumb = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag>(undefined);
   const [preview, setPreview] = useState<number>();
@@ -40,6 +45,7 @@ export function HistoryScrollbar({
     unit(
       (event.clientY - event.currentTarget.getBoundingClientRect().top - held.grab) / held.travel,
     );
+  if (!model) return null;
   const progress = preview ?? model.progress;
   return (
     // The scrollbar itself is the only keyboard stop; the thumb is its visual handle.
@@ -83,10 +89,12 @@ export function HistoryScrollbar({
           track.setPointerCapture(event.pointerId);
           setPreview(model.progress);
         } else {
+          const destination = readModel();
+          if (!destination) return;
           const offset = event.clientY - bounds.top;
-          if (offset <= 1) model.jumpTop();
-          else if (offset >= bounds.height - 1) model.jumpLatest();
-          else model.move(unit(offset / bounds.height) * model.scale);
+          if (offset <= 1) jumpTop();
+          else if (offset >= bounds.height - 1) jumpLatest();
+          else move(unit(offset / bounds.height) * destination.scale);
         }
       }}
       onPointerMove={(event) => {
@@ -100,9 +108,12 @@ export function HistoryScrollbar({
         // Release outside either end commits that exact endpoint, not an approximate seek.
         if (held.initialY === event.clientY) return;
         const next = relative(event, held);
-        if (next === 0) model.jumpTop();
-        else if (next === 1) model.jumpLatest();
-        else model.move(next * (model.range || model.scale));
+        if (next === 0) jumpTop();
+        else if (next === 1) jumpLatest();
+        else {
+          const destination = readModel();
+          if (destination) move(next * (destination.range || destination.scale));
+        }
       }}
       onPointerCancel={(event) => {
         if (drag.current?.pointerId === event.pointerId) clear();
@@ -123,18 +134,18 @@ export function HistoryScrollbar({
         }
         switch (event.key) {
           case 'Home':
-            model.jumpTop();
+            jumpTop();
             break;
           case 'End':
-            model.jumpLatest();
+            jumpLatest();
             break;
           case 'ArrowUp':
           case 'PageUp':
-            model.scrollBy('older', event.key === 'PageUp');
+            scrollBy('older', event.key === 'PageUp');
             break;
           case 'ArrowDown':
           case 'PageDown':
-            model.scrollBy('newer', event.key === 'PageDown');
+            scrollBy('newer', event.key === 'PageDown');
             break;
           default:
             return;
@@ -145,4 +156,4 @@ export function HistoryScrollbar({
       <div className="sf-history-scrollbar-thumb" data-testid="history-scroll-thumb" ref={thumb} />
     </div>
   );
-}
+});

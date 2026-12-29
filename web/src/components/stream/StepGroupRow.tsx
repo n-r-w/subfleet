@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { Step } from '../../state/stepGroups';
 import { singleLine } from '../../utils/format';
 import { Chevron } from '../ui/Disclosure';
@@ -7,13 +8,15 @@ import './StepGroupRow.css';
 
 // Accessible name of the group icon when it carries a running badge.
 const STEPS_LABEL = 'Steps';
+// A group duration is only useful once a full second has elapsed.
+const MIN_GROUP_DURATION_MS = 1000;
 
 // A virtual step-group header has the same timing and inline disclosure axis as an event.
-export function StepGroupRow({
+export const StepGroupRow = memo(function StepGroupRow({
   steps,
   expanded,
   onToggle,
-  now,
+  live,
 }: {
   /** Intermediate steps summarized by this row. */
   steps: readonly Step[];
@@ -21,8 +24,8 @@ export function StepGroupRow({
   expanded: boolean;
   /** Toggle disclosure for the group. */
   onToggle: () => void;
-  /** Latest shared clock sample for running calls. */
-  now?: number;
+  /** Whether the containing panel is visible. */
+  live?: boolean;
 }) {
   const counts = new Map<string, number>();
   const thoughts: string[] = [];
@@ -58,8 +61,7 @@ export function StepGroupRow({
       lastMs = ms;
     }
   }
-  const endMs = pending ? (now ?? Date.now()) : lastMs;
-  const duration = endMs - Date.parse(first ?? '');
+  const duration = pending ? undefined : lastMs - Date.parse(first ?? '');
   return (
     <button
       type="button"
@@ -84,9 +86,11 @@ export function StepGroupRow({
       <Chevron />
       <OperationTiming
         timestamp={first}
-        durationMs={duration >= 1000 ? duration : Number.NaN}
+        durationMs={duration}
+        minDurationMs={MIN_GROUP_DURATION_MS}
+        live={live}
         pending={pending}
       />
     </button>
   );
-}
+});

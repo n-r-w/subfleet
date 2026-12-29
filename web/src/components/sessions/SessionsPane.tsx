@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react';
 import type { TaskSnapshot, WebSessionSummary } from '../../api/types';
 import { isActiveStatus, type SessionSort, sessionRows } from '../../state/sessionTree';
 import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
-import { useLiveNow } from '../../state/useLiveNow';
 import { abbreviateHomePath } from '../../utils/format';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, EntityIcon, sessionCallState } from '../ui/EntityIcon';
@@ -125,9 +124,6 @@ export function SessionsPane({
       return next;
     });
   }
-  const now = useLiveNow(
-    visible && renderedRows.some(({ session }) => isActiveStatus(session.status)),
-  );
 
   if (!sessions.length) return null;
   return (
@@ -297,7 +293,7 @@ export function SessionsPane({
                     createdAt={session.created_at}
                     latestActivityAt={session.latest_activity_at}
                     active={running}
-                    now={now}
+                    live={visible}
                   />
                 </span>
               </div>

@@ -1,7 +1,7 @@
 import { LoadingOutlined } from '@ant-design/icons';
 import { Spin } from 'antd';
 import type { ReactNode } from 'react';
-import { useLayoutEffect, useRef } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import type { FileRequest } from '../../state/sourceFiles';
 import type { TaskState } from '../../state/taskHistory';
 import { useChatCheckout } from '../../state/useChatCheckout';
@@ -27,32 +27,50 @@ import { ChatNotice, TaskHeader } from './TaskHeader';
 import '../files/files.css';
 
 interface ActivityProps {
-  visible?: boolean; // Whether the activity surface is shown and may tick.
+  /** Whether the activity surface is shown and may tick. */
+  visible?: boolean;
+  /** Operator home path used to abbreviate session directories. */
   homePath?: string;
-  snapshot: TaskState;
+  /** Opens or closes a subagent session from the Inspector. */
   onSelect: (id: string) => void;
 }
 
-export function Inspector({
+interface InspectorProps extends ActivityProps {
+  /** Canonical working directory for the selected chat. */
+  workspace?: string;
+  /** Delegated subagent sessions belonging to the selected chat. */
+  sessions: TaskState['sessions'];
+  /** Workflow runs associated with the selected chat. */
+  workflows: TaskState['workflows'];
+  /** Currently inspected subagent session ID, when open. */
+  selected?: string;
+}
+
+// Presents the current chat's subagent inventory and active workflows.
+export const Inspector = memo(function Inspector({
   visible,
   homePath,
-  snapshot,
+  workspace,
+  sessions,
+  workflows: runs,
   onSelect,
   selected,
-}: { selected?: string } & ActivityProps) {
-  const workspace = snapshot.task.physical_cwd || snapshot.task.cwd;
-  // Task workflows arrive active first, then newest first for each owner.
-  const workflows = new Map<string, TaskState['workflows'][number]>();
-  for (const run of snapshot.workflows) {
-    if (run.session_id && run.status === 'active' && !workflows.has(run.session_id))
-      workflows.set(run.session_id, run);
-  }
-  return snapshot.sessions.length ? (
+}: InspectorProps) {
+  const workflows = useMemo(() => {
+    // Task workflows arrive active first, then newest first for each owner.
+    const active = new Map<string, TaskState['workflows'][number]>();
+    for (const run of runs) {
+      if (run.session_id && run.status === 'active' && !active.has(run.session_id))
+        active.set(run.session_id, run);
+    }
+    return active;
+  }, [runs]);
+  return sessions.length ? (
     <SessionsPane
       visible={visible}
       homePath={homePath}
       workspace={workspace}
-      sessions={snapshot.sessions}
+      sessions={sessions}
       workflows={workflows}
       selectedSessionId={selected}
       onSelectSession={onSelect}
@@ -60,7 +78,7 @@ export function Inspector({
   ) : (
     <div className="sf-center-pad">No subagents yet</div>
   );
-}
+});
 
 function pendingSend(work: Workbench, snapshot: TaskState): PendingMessage | undefined {
   const chat = snapshot.chat;
@@ -181,7 +199,7 @@ export function Timeline({
   find,
   notice,
   findControl,
-}: Omit<ActivityProps, 'snapshot'> &
+}: ActivityProps &
   HistoryNavigation & {
     /** Selected task identity and lifecycle, available from the sidebar. */
     task: TaskState['task'];

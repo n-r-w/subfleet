@@ -345,9 +345,38 @@ function WorkbenchShell({
   useLayoutEffect(() => {
     if (groupSessionId && sessionGroup) sessionGroups.set(groupSessionId, sessionGroup);
   }, [groupSessionId, sessionGroup, sessionGroups]);
-  const { unseen, error, outcomeCursor, outcomesCut, awaitingOutcomesCut } = useOutcomes(snapshot, {
-    covered: boardOpen,
-  });
+  const { chats, activity, overlay, dismiss } = panels;
+  const projectRoute = projectKey ? { projectKey, isGit: !!project?.is_git } : undefined;
+  const route = useReview(id, sessionId, projectRoute);
+  const viewingSession = !!sessionId;
+  const [hostedReview, setHostedReview] = useState<ReviewContext>();
+  const checkoutTarget: WorkspaceTarget | undefined = project?.is_git
+    ? projectTarget
+    : id
+      ? { kind: 'task', taskId: id, sessionId: route.worktree }
+      : undefined;
+  const scopeKey = checkoutTarget ? workspaceTargetKey(checkoutTarget) : '';
+  const hosted =
+    hostedReview && workspaceTargetKey(hostedReview.target) === scopeKey ? hostedReview : undefined;
+  const inspectionKind = centerSurface(
+    route,
+    !!hosted,
+    !!fileBrowser.previewStack.length,
+    !!checkoutTarget,
+  );
+  const centerStageActive = inspectionKind !== undefined;
+  const centerExposed = !boardOpen && !overlay && focusMode !== 'terminal';
+  const timelineVisible = centerExposed && !centerStageActive;
+  const timelineCovered = !timelineVisible || !!projectDialog;
+  const {
+    unseen,
+    error,
+    outcomeCursor,
+    outcomesCut,
+    awaitingOutcomesCut,
+    noteCoveredAttention,
+    retireCoveredAttention,
+  } = useOutcomes(snapshot, { timelineCovered });
   const [initialCutsSettled, setInitialCutsSettled] = useState(false);
   const awaitingCuts = chatList.awaitingFleetCut || awaitingOutcomesCut;
   useEffect(() => {
@@ -371,6 +400,8 @@ function WorkbenchShell({
       deferred: deferredStream,
       fleetCut: chatList.fleetCut,
       outcomesCut,
+      timelineCovered,
+      onCoveredAttention: noteCoveredAttention,
       getGrantEpoch,
       onDaemonRestart: () => {
         const epoch = fileAvailability.epoch + 1;
@@ -388,7 +419,6 @@ function WorkbenchShell({
     });
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
   const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
-  const { chats, activity, overlay, dismiss } = panels;
   const activeSubagents = snapshot?.task.active_count ?? 0;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
   const lifecycle = useTaskLifecycle({
@@ -417,6 +447,7 @@ function WorkbenchShell({
     } = {},
   ) {
     if (!ids.length) return;
+    retireCoveredAttention(ids);
     const deleted = new Set(ids);
     if (id && deleted.has(id)) {
       setLeavingDeleted(locationKey);
@@ -643,29 +674,8 @@ function WorkbenchShell({
     if (id && taskNotFound) reconcileMissing(id);
   }, [id, taskNotFound]);
   const failures = [...unseen.values()].filter((label) => label === 'Failed').length;
-  const projectRoute = projectKey ? { projectKey, isGit: !!project?.is_git } : undefined;
-  const route = useReview(id, sessionId, projectRoute);
-  const viewingSession = !!sessionId;
-  const [hostedReview, setHostedReview] = useState<ReviewContext>();
-  const checkoutTarget: WorkspaceTarget | undefined = project?.is_git
-    ? projectTarget
-    : id
-      ? { kind: 'task', taskId: id, sessionId: route.worktree }
-      : undefined;
-  const scopeKey = checkoutTarget ? workspaceTargetKey(checkoutTarget) : '';
-  const hosted =
-    hostedReview && workspaceTargetKey(hostedReview.target) === scopeKey ? hostedReview : undefined;
-  const inspectionKind = centerSurface(
-    route,
-    !!hosted,
-    !!fileBrowser.previewStack.length,
-    !!checkoutTarget,
-  );
-  const centerStageActive = inspectionKind !== undefined;
   const inspectorCovered = boardOpen || overlay === 'Chats' || focusMode === 'center';
   const filesExposed = activity.visible && !inspectorCovered;
-  const centerExposed = !boardOpen && !overlay && focusMode !== 'terminal';
-  const timelineVisible = centerExposed && !centerStageActive;
   const canFocusCenter =
     panels.desktop && (focusMode === 'center' || chats.visible || activity.visible);
   const clearTransient = useEffectEvent(() => {
@@ -685,7 +695,7 @@ function WorkbenchShell({
   const memory = useWorkbenchMemory({
     managed: managedView,
     ready: managedView && (sessionId ? !!sessionDetail : mounted),
-    covered: !timelineVisible || !!projectDialog,
+    covered: timelineCovered,
     contains: (jump) =>
       sessionId
         ? !!sessionDetail?.history.some(
@@ -837,10 +847,11 @@ function WorkbenchShell({
     />
   );
 
-  function clearLocalInspection() {
+  const closeFileBrowser = fileBrowser.close;
+  const clearLocalInspection = useCallback(() => {
     setHostedReview(undefined);
-    fileBrowser.close();
-  }
+    closeFileBrowser();
+  }, [closeFileBrowser]);
 
   function openBrowserFile(scope: 'project' | 'host', path: string, name: string) {
     // The browser projects only the stack belonging to the current workspace target.
@@ -858,11 +869,15 @@ function WorkbenchShell({
     route.openFile(request);
   }
 
-  const handleSelectSession = (target: string) => {
-    clearLocalInspection();
-    dismiss();
-    route.select(target);
-  };
+  const selectSessionRoute = route.select;
+  const handleSelectSession = useCallback(
+    (target: string) => {
+      clearLocalInspection();
+      dismiss();
+      selectSessionRoute(target);
+    },
+    [clearLocalInspection, dismiss, selectSessionRoute],
+  );
   useRefreshSessionDetail(detail, snapshot, id, sessionId);
   const { refetch } = sessionDetailQuery;
 
@@ -889,10 +904,10 @@ function WorkbenchShell({
     startTransition(() => setBoardOpen(false));
   }
 
-  function closeBoard() {
+  const closeBoard = useCallback(() => {
     setBoardOpen(false);
     boardButtonRef.current?.focus({ preventScroll: true });
-  }
+  }, []);
 
   const handleEscape = useEffectEvent((event: KeyboardEvent) => {
     if (
@@ -1025,6 +1040,79 @@ function WorkbenchShell({
     );
   };
 
+  const handleReloadConfig = useCallback(async () => {
+    const result = await postReload();
+    refreshWorkspace();
+    void queryClient.invalidateQueries({ queryKey: memoryKey });
+    return result;
+  }, [queryClient, refreshWorkspace]);
+  const handleRestoreWidth = useCallback(() => setFocusMode('none'), []);
+  const handleToggleBoard = useCallback(() => {
+    if (boardOpen) {
+      closeBoard();
+      return;
+    }
+    setBoardOpen(true);
+  }, [boardOpen, closeBoard]);
+  const topBarNavigation = useMemo(
+    () => ({
+      chats,
+      activity,
+      inspectorButton,
+      unseen: unseen.size,
+      failures,
+      active: activeSubagents,
+      projectGit: projectRoute?.isGit,
+      restoreWidth: focusMode !== 'none' ? handleRestoreWidth : undefined,
+    }),
+    [
+      activeSubagents,
+      activity,
+      chats,
+      failures,
+      focusMode,
+      handleRestoreWidth,
+      projectRoute?.isGit,
+      unseen.size,
+    ],
+  );
+  const handleSelectChat = useCallback(() => {
+    clearLocalInspection();
+    setFocusMode('none');
+    dismiss();
+  }, [clearLocalInspection, dismiss]);
+  const handleOpenAddProject = useCallback(() => setProjectDialog({ kind: 'add' }), []);
+  const handleOpenProjectSettings = useCallback(
+    (project: TaskCard['project']) => setProjectDialog({ kind: 'settings', project }),
+    [],
+  );
+  const openGlobalSearch = memory.openSearch;
+  const handleSearchProject = useMemo(
+    () =>
+      openGlobalSearch
+        ? (project: TaskCard['project'], trigger: HTMLElement | null) => {
+            openGlobalSearch(trigger, {
+              key: project.key,
+              name: project.name,
+              path: project.path,
+            });
+          }
+        : undefined,
+    [openGlobalSearch],
+  );
+  const handleSelectInspectorSession = useCallback(
+    (target: string) => {
+      if (target === sessionId) {
+        clearLocalInspection();
+        dismiss();
+        route.close();
+        return;
+      }
+      handleSelectSession(target);
+    },
+    [clearLocalInspection, dismiss, handleSelectSession, route, sessionId],
+  );
+
   const shell = (
     <div className="sf-app-shell">
       <LifecycleModal lifecycle={lifecycle} homePath={homePath} />
@@ -1043,29 +1131,15 @@ function WorkbenchShell({
         connectionState={connectionState}
         themeMode={themeMode}
         onToggleTheme={onToggleTheme}
-        onReloadConfig={async () => {
-          const result = await postReload();
-          refreshWorkspace();
-          void queryClient.invalidateQueries({ queryKey: memoryKey });
-          return result;
-        }}
-        onSearch={memory.openSearch}
+        onReloadConfig={handleReloadConfig}
+        onSearch={openGlobalSearch}
         settings={memory.settings}
         onReconnect={reconnectNow}
-        navigation={{
-          chats,
-          activity,
-          inspectorButton,
-          unseen: unseen.size,
-          failures,
-          active: activeSubagents,
-          projectGit: projectRoute?.isGit,
-          restoreWidth: focusMode !== 'none' ? () => setFocusMode('none') : undefined,
-        }}
+        navigation={topBarNavigation}
         sending={work.sending}
         boardOpen={boardOpen}
         boardButtonRef={boardButtonRef}
-        onToggleBoard={() => (boardOpen ? closeBoard() : setBoardOpen(true))}
+        onToggleBoard={handleToggleBoard}
       />
       {memory.searchOpen && (
         <ChunkErrorBoundary
@@ -1124,26 +1198,12 @@ function WorkbenchShell({
             lifecycle={lifecycle}
             selected={id}
             selectedProject={projectKey}
-            onSelect={() => {
-              clearLocalInspection();
-              setFocusMode('none');
-              dismiss();
-            }}
+            onSelect={handleSelectChat}
             onSelectProject={selectProject}
             onNewChat={work.live ? work.setLaunchPreset : undefined}
-            onOpenAddProject={() => setProjectDialog({ kind: 'add' })}
-            onOpenProjectSettings={(project) => setProjectDialog({ kind: 'settings', project })}
-            onSearchProject={
-              memory.openSearch
-                ? (project, trigger) => {
-                    memory.openSearch?.(trigger, {
-                      key: project.key,
-                      name: project.name,
-                      path: project.path,
-                    });
-                  }
-                : undefined
-            }
+            onOpenAddProject={handleOpenAddProject}
+            onOpenProjectSettings={handleOpenProjectSettings}
+            onSearchProject={handleSearchProject}
             unseen={unseen}
             error={error}
           />
@@ -1402,17 +1462,11 @@ function WorkbenchShell({
               visible={activity.visible}
               homePath={homePath}
               key={id}
-              snapshot={snapshot}
+              workspace={snapshot.task.physical_cwd || snapshot.task.cwd}
+              sessions={snapshot.sessions}
+              workflows={snapshot.workflows}
               selected={sessionId}
-              onSelect={(target) => {
-                if (target === sessionId) {
-                  clearLocalInspection();
-                  dismiss();
-                  route.close();
-                  return;
-                }
-                handleSelectSession(target);
-              }}
+              onSelect={handleSelectInspectorSession}
             />
           ) : id ? (
             <div className="sf-center-pad">No activity available</div>

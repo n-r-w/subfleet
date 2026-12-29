@@ -93,7 +93,18 @@ export function FloatingScrollNav({
         )}
       </div>
       {footer}
-      {nav.scrollbar && <HistoryScrollbar model={nav.scrollbar} viewportId={viewportId} />}
+      {nav.hasScrollbar && (
+        <HistoryScrollbar
+          subscribeModel={nav.subscribeModel}
+          getModelSnapshot={nav.getModelSnapshot}
+          readModel={nav.readModel}
+          move={nav.move}
+          scrollBy={nav.scrollBy}
+          jumpTop={nav.jumpTop}
+          jumpLatest={nav.jumpLatest}
+          viewportId={viewportId}
+        />
+      )}
     </div>
   );
 }

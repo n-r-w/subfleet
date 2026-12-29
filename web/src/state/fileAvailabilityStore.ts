@@ -69,6 +69,8 @@ export class FileAvailabilityStore {
   private stopVisibility?: () => void;
   /** Current grant continuity generation. */
   private currentEpoch = 0;
+  /** Suppresses post-teardown scheduling when parent cleanup runs before child unmounts. */
+  private disposed = false;
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -89,6 +91,7 @@ export class FileAvailabilityStore {
 
   /** Observe the given occurrence counts for a mounted source. */
   subscribe(source: string, counts: Counts, listener: Listener) {
+    this.disposed = false;
     this.stopVisibility ??= onWorkspaceVisibility(() => this.schedule());
     const now = this.now();
     const releasedAt = this.idleSources.get(source);
@@ -127,7 +130,7 @@ export class FileAvailabilityStore {
       if (remaining) this.activeSources.set(source, remaining);
       else {
         this.activeSources.delete(source);
-        this.idleSources.set(source, this.now());
+        if (!this.disposed) this.idleSources.set(source, this.now());
       }
       for (const token of counts.keys()) {
         const listeners = this.listeners.get(token);
@@ -136,7 +139,7 @@ export class FileAvailabilityStore {
         const entry = this.entries.get(token);
         if (entry) entry.lastAccessed = this.now();
       }
-      this.schedule();
+      if (!this.disposed) this.schedule();
     };
   }
 
@@ -163,6 +166,7 @@ export class FileAvailabilityStore {
 
   /** Release pending work on provider teardown. The store can be mounted again. */
   dispose() {
+    this.disposed = true;
     this.clearChecks();
     this.sources.clear();
     this.idleSources.clear();
@@ -206,6 +210,7 @@ export class FileAvailabilityStore {
   /** Collect committed rows in one frame, and resume queued work on reveal. */
   private schedule() {
     if (
+      this.disposed ||
       this.frameTimer !== undefined ||
       (!this.queued.size && !this.idleSources.size) ||
       !workspaceVisible()

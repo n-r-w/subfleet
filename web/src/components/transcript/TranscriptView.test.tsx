@@ -8,6 +8,7 @@ import {
   COPY_REFERENCE,
   COPY_RESULT_REFERENCE,
 } from '../memory/referenceLabels';
+import * as streamScroll from '../stream/useStreamScroll';
 import { type TranscriptPosition, TranscriptView } from './TranscriptView';
 import { makeEntry, mockScrollMetrics } from './transcriptTestUtils';
 
@@ -446,6 +447,7 @@ it.each(['result', 'stop'] as const)(
 // A pending native call ticks until its completion stamp arrives; adjacent outcomes remain instantaneous.
 it('ticks pending transcript entries and freezes at the recorded completion', () => {
   // Arrange a pending native tool and adjacent standalone outcome.
+  const transcriptRender = vi.spyOn(streamScroll, 'useStreamScroll');
   vi.useFakeTimers();
   try {
     const start = new Date(2026, 11, 21, 1, 21, 38);
@@ -477,8 +479,11 @@ it('ticks pending transcript entries and freezes at the recorded completion', ()
         subagentRoles={{}}
       />,
     );
+    act(() => vi.advanceTimersByTime(20));
+    const renders = transcriptRender.mock.calls.length;
     act(() => vi.advanceTimersByTime(2000));
-    // Assert the duration ticks and both timestamps expose hover precision.
+    // Assert just the timing leaf ticks and both timestamps expose hover precision.
+    expect(transcriptRender).toHaveBeenCalledTimes(renders);
     expect(screen.getByText('2s')).toBeVisible();
     expect(screen.getAllByTitle('Dec 21, 01:21:38')).toHaveLength(2);
     expect(screen.getByTitle('Stopped').parentElement).not.toHaveTextContent('2s');
@@ -503,6 +508,7 @@ it('ticks pending transcript entries and freezes at the recorded completion', ()
     expect(screen.getByText('1s')).toBeVisible();
     expect(screen.queryByText('2s')).toBeNull();
   } finally {
+    transcriptRender.mockRestore();
     vi.useRealTimers();
   }
 });

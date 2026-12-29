@@ -81,12 +81,13 @@ export function Delegation({
   action,
   onSelect,
   sessions,
-  now,
+  live,
 }: {
   action: Action;
   onSelect?: (id: string) => void;
   sessions?: WebSessionSummary[];
-  now?: number;
+  /** Whether the containing panel is visible. */
+  live?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const pending = action.returned === undefined;
@@ -95,7 +96,7 @@ export function Delegation({
       timestamp={action.invoked_at}
       completedAt={action.returned_at}
       pending={pending}
-      now={now}
+      live={live}
     />
   );
   let verb: string;

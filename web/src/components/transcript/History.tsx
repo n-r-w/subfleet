@@ -1,7 +1,17 @@
-import { type ReactNode, useCallback, useId, useMemo, useState } from 'react';
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import type { Activity } from '../../api/types';
-import { type FileRequest, useTaskFiles } from '../../state/sourceFiles';
+import { type FileRequest, TranscriptGrantContinuity, useTaskFiles } from '../../state/sourceFiles';
 import {
   isFoldableCall,
   isIntermediateSubagent,
@@ -9,7 +19,6 @@ import {
   type Step,
 } from '../../state/stepGroups';
 import { type HistoryRow, itemKey, type TaskState } from '../../state/taskHistory';
-import { useLiveNow } from '../../state/useLiveNow';
 import type { Attachment } from '../../state/useWorkbench';
 import {
   activityLabel,
@@ -130,21 +139,36 @@ function TechnicalDetails({
 }
 
 // ActivityItem renders one projected fact without interpreting native tool output.
-function ActivityItem({
+const ActivityItem = memo(function ActivityItem({
   row,
-  snapshot,
+  taskId,
   onSelect,
   onFile,
+  sessions,
   subagentRoles,
   pending,
-  now,
+  live,
+  streaming,
+  error,
   openItems,
   openOnLanding,
-}: Props & {
+}: Pick<Props, 'onSelect' | 'onFile'> & {
+  /** Projected fact for this row. */
   row: HistoryRow;
+  /** Task that owns attachments and file grants. */
+  taskId: string;
+  /** Session inventory, only needed by delegation and wait rows. */
+  sessions?: TaskState['sessions'];
+  /** Role labels for local subagents. */
   subagentRoles: Record<string, string>;
+  /** Whether this operation is still in progress. */
   pending: boolean;
-  now: number;
+  /** Whether the timeline is visible. */
+  live: boolean;
+  /** Whether this is the current streaming answer. */
+  streaming: boolean;
+  /** Inline error not already shown by the chat-level status. */
+  error?: string;
   /** Shares step disclosure choices across row virtualization and reading restoration. */
   openItems: Set<string>;
   /** Opens the exact disclosed row on a new landing. */
@@ -165,7 +189,7 @@ function ActivityItem({
   const steer = kind === 'turn_steered';
   const prompt = chat && (kind === 'input_sent' || kind === 'turn_accepted' || steer);
   const answer = chat && (kind === 'text' || (kind === 'turn_finished' && chat.text));
-  const available = useTaskFiles(snapshot.task.id, row, expanded || !!prompt || !!answer);
+  const available = useTaskFiles(taskId, row, expanded || !!prompt || !!answer);
   const links = useMemo(
     () => chat?.file_links?.filter((l) => available.has(l.token)),
     [available, chat?.file_links],
@@ -196,12 +220,7 @@ function ActivityItem({
   if (row.action)
     return (
       <article {...timingAttrs}>
-        <Delegation
-          action={row.action}
-          onSelect={onSelect}
-          sessions={snapshot.sessions}
-          now={now}
-        />
+        <Delegation action={row.action} onSelect={onSelect} sessions={sessions ?? []} live={live} />
       </article>
     );
   const text = chat?.text;
@@ -213,7 +232,7 @@ function ActivityItem({
       timestamp={row.created_at}
       completedAt={row.completed_at}
       pending={pending}
-      now={now}
+      live={live}
     />
   );
   if (row.workflow_call) {
@@ -246,7 +265,7 @@ function ActivityItem({
     const { title, detail } = subagentCallPreview(call, subagentRoles);
     const wait = call.op === 'subagent_wait';
     const waitSummary = wait
-      ? nativeWait(call, subagentRoles, snapshot.sessions, snapshot.task.id, onSelect)
+      ? nativeWait(call, subagentRoles, sessions ?? [], taskId, onSelect)
       : undefined;
     const heading = (
       <>
@@ -387,7 +406,7 @@ function ActivityItem({
       <article className="sf-message sf-message-prompt" data-speaker="You" {...timingAttrs}>
         <OperationTiming timestamp={row.created_at} />
         <div className="sf-prompt-main">
-          {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
+          {chat?.images && <Attachments task={taskId} images={chat.images} />}
           {text && (
             <pre className="sf-plain-text">
               {renderTextWithFileLinks(text, links, source, open)}
@@ -403,11 +422,7 @@ function ActivityItem({
               {inlineOutcome && <b data-state={inlineOutcome}>{outcomeLabel(inlineOutcome)}</b>}
             </div>
           )}
-          {chat?.error &&
-            (chat.error !== snapshot.chat?.error ||
-              chat.attempt_id !== snapshot.chat?.attempt_id) && (
-              <TechnicalDetails error={chat.error} item={key} openItems={openItems} />
-            )}
+          {error && <TechnicalDetails error={error} item={key} openItems={openItems} />}
         </div>
       </article>
     );
@@ -423,28 +438,27 @@ function ActivityItem({
       <article className="sf-message sf-message-answer" data-speaker="Answer" {...timingAttrs}>
         <OperationTiming timestamp={row.created_at} />
         <div className="sf-answer-main">
-          {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
-          {text && <Answer text={text} links={links} source={source} onOpenFile={open} />}
+          {chat?.images && <Attachments task={taskId} images={chat.images} />}
+          {text && (
+            <Answer
+              text={text}
+              links={links}
+              source={source}
+              onOpenFile={open}
+              streamingKey={streaming ? key : undefined}
+            />
+          )}
           {hasStatus && (
             <div className="sf-message-status">
               {partial && <span className="sf-pill">Partial</span>}
               {inlineOutcome && <b data-state={inlineOutcome}>{outcomeLabel(inlineOutcome)}</b>}
             </div>
           )}
-          {chat?.error &&
-            (chat.error !== snapshot.chat?.error ||
-              chat.attempt_id !== snapshot.chat?.attempt_id) && (
-              <TechnicalDetails error={chat.error} item={key} openItems={openItems} />
-            )}
+          {error && <TechnicalDetails error={error} item={key} openItems={openItems} />}
         </div>
       </article>
     );
   }
-  const error =
-    chat?.error &&
-    (chat.error !== snapshot.chat?.error || chat.attempt_id !== snapshot.chat?.attempt_id)
-      ? chat.error
-      : undefined;
   if (!finished || text || error)
     return (
       <article {...timingAttrs}>
@@ -470,7 +484,7 @@ function ActivityItem({
       </div>
     </article>
   );
-}
+});
 
 // A detached task's reading position, with a physical fallback for unmeasured rows.
 interface HistoryPosition extends SavedReadingPosition {
@@ -522,6 +536,9 @@ export function LiveActivityFooter({
 function TimelineFooter({ context }: { context: TimelineContext }) {
   return <LiveActivityFooter taskId={context.taskId} pendingMessage={context.pendingMessage} />;
 }
+
+// Keep the virtualizer's footer type fixed across timeline updates.
+const TIMELINE_COMPONENTS = { Footer: TimelineFooter };
 
 // Renders the durable history and follows live additions until the user scrolls away.
 export function History({
@@ -587,10 +604,19 @@ export function History({
   }) {
   const id = snapshot.task.id;
   const viewportId = useId();
+  const confirmedGrants = useContext(TranscriptGrantContinuity);
+  // Rows keep stable event props while actions still read the latest shell handlers.
+  const actions = useRef({ onFile, onSelect });
+  useLayoutEffect(() => {
+    actions.current = { onFile, onSelect };
+  }, [onFile, onSelect]);
+  const openFile = useCallback((request: FileRequest) => actions.current.onFile(request), []);
+  const selectSession = useCallback((id: string) => actions.current.onSelect(id), []);
   const [saved] = useState(() => positions.get(id));
   const [openItems] = useState(() => saved?.openItems ?? new Set<string>());
   const { rows } = snapshot.history;
-  const { timeline, chat, task } = snapshot;
+  const { timeline, chat, task, sessions, has_after: hasAfter } = snapshot;
+  const { status: chatStatus, attempt_id: attemptId, error: currentError } = chat ?? {};
   const settledAttempts = useMemo(() => {
     const attempts = new Set<number>();
     for (const row of timeline) {
@@ -608,22 +634,40 @@ export function History({
       if (task.archived) return false;
       if (task.kind === 'external') return true;
       // A newer streamed attempt may arrive before the managed chat summary refreshes.
-      if (attempt !== undefined && chat?.attempt_id !== undefined && attempt !== chat.attempt_id)
-        return attempt > chat.attempt_id;
-      return chat ? chat.status === 'working' : task.status === 'working';
+      if (attempt !== undefined && attemptId !== undefined && attempt !== attemptId)
+        return attempt > attemptId;
+      return (chatStatus ?? task.status) === 'working';
     },
-    [chat, settledAttempts, task.archived, task.kind, task.status],
+    [attemptId, chatStatus, settledAttempts, task.archived, task.kind, task.status],
   );
-  const hasPending = useMemo(() => rows.some(isPending), [rows, isPending]);
-  const now = useLiveNow(visible && hasPending);
+  // Throttle only an answer at the active attempt's loaded tail. A lost grant cut
+  // must drop links immediately, even when the answer would otherwise be throttled.
+  const streamingKey = useMemo(() => {
+    if (
+      !confirmedGrants ||
+      hasAfter ||
+      task.archived ||
+      chatStatus !== 'working' ||
+      attemptId === undefined ||
+      settledAttempts.has(attemptId)
+    )
+      return undefined;
+    const tail = rows.last();
+    return tail?.kind === 'text' &&
+      tail.chat?.attempt_id === attemptId &&
+      !tail.partial &&
+      !tail.completed_at
+      ? itemKey(tail)
+      : undefined;
+  }, [confirmedGrants, hasAfter, task.archived, chatStatus, attemptId, settledAttempts, rows]);
   const subagentRoles = useMemo(() => {
     const roles: Record<string, string> = {};
-    for (const session of snapshot.sessions) {
+    for (const session of sessions) {
       // Only direct children use local IDs in the managed caller's namespace.
       if (session.orchestrator_id === id) roles[session.local_id] = session.agent;
     }
     return roles;
-  }, [id, snapshot.sessions]);
+  }, [id, sessions]);
   const items = useMemo(() => rows.map((row) => ({ key: itemKey(row), row })).toArray(), [rows]);
   const classify = useCallback(
     ({ row }: { row: HistoryRow }): Step | undefined => {
@@ -759,7 +803,102 @@ export function History({
   });
   const { origin: firstItemIndex, indices } = useStreamIndex(rendered, virtualKey);
   const initialTarget = useStreamInitialTarget(placement, indices, saved, restoreOffset, seekIndex);
-  const at = (index: number) => rendered[index - firstItemIndex];
+  const at = useCallback(
+    (index: number) => rendered[index - firstItemIndex],
+    [rendered, firstItemIndex],
+  );
+  const computeItemKey = useCallback((index: number) => at(index)?.key ?? index, [at]);
+  const context = useMemo(
+    () => ({ taskId: id, pendingMessage: hasAfter ? undefined : pendingMessage }),
+    [id, hasAfter, pendingMessage],
+  );
+  const rangeChanged = useCallback(
+    ({ endIndex }: { endIndex: number }) => {
+      listChanged();
+      const row = at(endIndex);
+      if (row)
+        setVisibleEnd?.(
+          (row.kind === 'group-header' ? (row.members.at(-1) ?? row.item) : row.item).row.cursor,
+        );
+    },
+    [at, listChanged, setVisibleEnd],
+  );
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
+  const matchKey = match?.key;
+  const findQuery = jump?.findQuery;
+  const openToken = jump && (jump.expandTool || jump.findQuery) ? jump.token : undefined;
+  const itemContent = useCallback(
+    (index: number) => {
+      const item = at(index);
+      if (!item) return null;
+      if (item.kind === 'group-header')
+        return (
+          <div
+            className="sf-step-group-header"
+            data-anchor={item.item.key}
+            data-group-key={item.key}
+            data-timing-target={item.key}
+          >
+            <StepGroupRow
+              steps={item.steps}
+              expanded={item.expanded}
+              live={visible}
+              onToggle={() => toggleRef.current(item.members, !item.expanded)}
+            />
+          </div>
+        );
+      const { row } = item.item;
+      const landed = item.key === matchKey;
+      return (
+        <div
+          data-find-match={(landed && !!findQuery) || undefined}
+          className={[
+            item.kind === 'group-child' && 'sf-step-group-child',
+            landed && 'sf-memory-landed',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
+          <ActivityItem
+            row={row}
+            taskId={id}
+            sessions={row.action || row.subagent?.op === 'subagent_wait' ? sessions : undefined}
+            error={
+              row.chat?.error === currentError && row.chat?.attempt_id === attemptId
+                ? undefined
+                : row.chat?.error
+            }
+            streaming={item.key === streamingKey}
+            onSelect={selectSession}
+            onFile={openFile}
+            subagentRoles={subagentRoles}
+            pending={isPending(row)}
+            live={visible}
+            openItems={openItems}
+            openOnLanding={landed ? openToken : undefined}
+          />
+        </div>
+      );
+    },
+    [
+      at,
+      matchKey,
+      findQuery,
+      openToken,
+      visible,
+      id,
+      sessions,
+      currentError,
+      attemptId,
+      streamingKey,
+      selectSession,
+      openFile,
+      subagentRoles,
+      isPending,
+      openItems,
+    ],
+  );
 
   return (
     <FloatingScrollNav
@@ -775,74 +914,20 @@ export function History({
       <Virtuoso
         key={virtualKey}
         id={viewportId}
-        components={{ Footer: TimelineFooter }}
-        context={{ taskId: id, pendingMessage: snapshot.has_after ? undefined : pendingMessage }}
+        components={TIMELINE_COMPONENTS}
+        context={context}
         scrollerRef={contextMenu.scrollerRef}
         tabIndex={0}
-        rangeChanged={({ endIndex }) => {
-          listChanged();
-          const row = at(endIndex);
-          if (row)
-            setVisibleEnd?.(
-              (row.kind === 'group-header' ? (row.members.at(-1) ?? row.item) : row.item).row
-                .cursor,
-            );
-        }}
+        rangeChanged={rangeChanged}
         className="sf-timeline"
         totalCount={rendered.length}
         defaultItemHeight={STREAM_DEFAULT_ITEM_HEIGHT}
-        computeItemKey={(index) => at(index)?.key ?? index}
+        computeItemKey={computeItemKey}
         firstItemIndex={firstItemIndex}
         initialTopMostItemIndex={initialTarget}
         itemsRendered={listChanged}
         totalListHeightChanged={listChanged}
-        itemContent={(index) => {
-          const item = at(index);
-          if (!item) return null;
-          if (item.kind === 'group-header')
-            return (
-              <div
-                className="sf-step-group-header"
-                data-anchor={item.item.key}
-                data-group-key={item.key}
-                data-timing-target={item.key}
-              >
-                <StepGroupRow
-                  steps={item.steps}
-                  expanded={item.expanded}
-                  now={now}
-                  onToggle={() => toggle(item.members, !item.expanded)}
-                />
-              </div>
-            );
-          const { row } = item.item;
-          const landed = item.key === match?.key;
-          return (
-            <div
-              data-find-match={(landed && !!jump?.findQuery) || undefined}
-              className={[
-                item.kind === 'group-child' && 'sf-step-group-child',
-                landed && 'sf-memory-landed',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-            >
-              <ActivityItem
-                row={row}
-                snapshot={snapshot}
-                onSelect={onSelect}
-                onFile={onFile}
-                subagentRoles={subagentRoles}
-                pending={isPending(row)}
-                now={now}
-                openItems={openItems}
-                openOnLanding={
-                  landed && (jump?.expandTool || jump?.findQuery) ? jump.token : undefined
-                }
-              />
-            </div>
-          );
-        }}
+        itemContent={itemContent}
       />
       {contextMenu.menuPortal}
     </FloatingScrollNav>

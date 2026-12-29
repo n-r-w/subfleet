@@ -395,6 +395,22 @@ it.each(['cold', 'warm'])(
   },
 );
 
+// Background attention refreshes outcomes without touching any task or stop-scope request.
+it('reads only outcomes on outcomes_changed', async () => {
+  // Arrange a quiet, watched chat with active fleet observers.
+  const { calls } = fleet([alpha, beta]);
+  browse(`/tasks/${alpha.id}`);
+  const stream = await subscription(alpha.id);
+  await act(async () => stream.emitOpen());
+  const start = calls.length;
+
+  // Act by delivering a cursor-free attention signal from another chat.
+  await act(async () => stream.emitEvent('outcomes_changed', {}));
+
+  // Assert the only request was the outcomes refresh.
+  expect(calls.slice(start).map(([path]) => path)).toEqual(['tasks/outcomes']);
+});
+
 // An omitted fleet cut must not let a response from before subscription resurrect a deleted chat.
 it('fences the cutless list read and refreshes only the unproven family', async () => {
   // Arrange a pending stale page and a settled independent outcomes cut.

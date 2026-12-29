@@ -324,6 +324,17 @@ export function replaceTimeline(
   };
 }
 
+/** Identifies an activity that may revise an already-loaded fact. */
+export function isActivityCorrection(row: Activity) {
+  return (
+    row.hidden !== undefined ||
+    row.workflow_call !== undefined ||
+    row.subagent !== undefined ||
+    row.chat?.tool_failed === true ||
+    !!row.chat?.tool_server
+  );
+}
+
 // Apply a raw wire fact without attaching a live tail to a historical window.
 export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
   if (!snapshot) return snapshot;
@@ -374,13 +385,7 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
 
   // Apply a correction to its original fact, not a newer result with the same tool key.
   // Replay so a retracted item can reappear in its original position.
-  if (
-    !action &&
-    (row.hidden !== undefined ||
-      row.workflow_call ||
-      row.subagent ||
-      row.chat?.tool_failed !== undefined)
-  ) {
+  if (!action && isActivityCorrection(row)) {
     const key = itemKey(row);
     const index = snapshot.timeline.findLastIndex(
       (item) => item.cursor === row.cursor && itemKey(item) === key,

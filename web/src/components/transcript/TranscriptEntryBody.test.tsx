@@ -1,11 +1,95 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../../api/types';
 import { renderDiagram, renderMath } from '../../markdown/engines';
+import * as markdownRenderer from '../../markdown/render';
 import { type ThemeMode, ThemeModeContext } from '../../state/theme';
 import { renderStream } from '../../test/virtual';
-import { TranscriptEntryBody } from './TranscriptEntryBody';
+import { Answer, TranscriptEntryBody } from './TranscriptEntryBody';
 import { TranscriptView } from './TranscriptView';
+
+// A streaming answer publishes on the first update's deadline and flushes on lifecycle boundaries.
+it('throttles paired text and grants without delaying settlement or replacement', () => {
+  // Arrange a stream with a local file grant and two click handlers.
+  vi.useFakeTimers();
+  const source = { kind: 'task' as const, cursor: 7, item: 'answer' };
+  const parse = vi.spyOn(markdownRenderer, 'renderMarkdownDocument');
+  const oldClick = vi.fn();
+  const currentClick = vi.fn();
+  const content = (
+    text: string,
+    token: string,
+    streamingKey?: string,
+    onOpenFile = currentClick,
+    cursor = source.cursor,
+  ) => (
+    <Answer
+      text={`${text} [file](./notes.md)`}
+      links={[{ raw_target: './notes.md', token }]}
+      streamingKey={streamingKey}
+      source={cursor === source.cursor ? source : { ...source, cursor }}
+      onOpenFile={onOpenFile}
+    />
+  );
+  const view = render(content('First', 'original', 'a', oldClick));
+  try {
+    // Act by streaming twice within the same window and replacing the click handler.
+    view.rerender(content('Second', 'second', 'a'));
+    act(() => vi.advanceTimersByTime(60));
+    view.rerender(content('Third', 'third', 'a', currentClick, 9));
+
+    // Assert the displayed text still uses its matching grant and the current callback.
+    expect(view.container).toHaveTextContent('First');
+    const link = screen.getByRole('link', { name: 'file' });
+    expect(link.getAttribute('href')).toContain('original');
+    fireEvent.click(link);
+    expect(currentClick).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        token: 'original',
+        sourceRef: expect.objectContaining({ cursor: 7 }),
+      }),
+    );
+    expect(parse).toHaveBeenCalledTimes(1);
+    expect(oldClick).not.toHaveBeenCalled();
+
+    // Act and assert: the second update did not move the first update's deadline.
+    act(() => vi.advanceTimersByTime(30));
+    expect(view.container).toHaveTextContent('Third');
+    expect(screen.getByRole('link', { name: 'file' }).getAttribute('href')).toContain('third');
+    expect(parse).toHaveBeenCalledTimes(2);
+
+    // Act and assert: subsequent updates publish on the next bounded deadline.
+    view.rerender(content('Fourth', 'fourth', 'a'));
+    act(() => vi.advanceTimersByTime(60));
+    view.rerender(content('Fifth', 'fifth', 'a'));
+    act(() => vi.advanceTimersByTime(30));
+    expect(view.container).toHaveTextContent('Fifth');
+    expect(parse).toHaveBeenCalledTimes(3);
+
+    // Act and assert a replacement flushes immediately and fences the old timer.
+    view.rerender(content('Withheld', 'withheld', 'a'));
+    view.rerender(content('Replacement', 'replacement', 'b'));
+    expect(view.container).toHaveTextContent('Replacement');
+    act(() => vi.advanceTimersByTime(90));
+    expect(view.container).toHaveTextContent('Replacement');
+
+    // Act and assert settlement flushes even with a pending same-item update.
+    view.rerender(content('Withheld again', 'pending', 'b'));
+    const settled = { text: 'Settled', source, links: undefined, onOpenFile: currentClick };
+    view.rerender(<Answer {...settled} />);
+    expect(view.container).toHaveTextContent('Settled');
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Act and assert: an equivalent settled answer needs no new Markdown document.
+    const parses = parse.mock.calls.length;
+    view.rerender(<Answer {...settled} />);
+    expect(parse).toHaveBeenCalledTimes(parses);
+  } finally {
+    view.unmount();
+    parse.mockRestore();
+    vi.useRealTimers();
+  }
+});
 
 vi.mock('../../markdown/engines', () => ({ renderDiagram: vi.fn(), renderMath: vi.fn() }));
 

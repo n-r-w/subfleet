@@ -145,6 +145,42 @@ interface HistoryScale {
   pixelsPerRank: number;
 }
 
+// The snapshot contains the entire scrollbar geometry as measured in one pass.
+interface ScrollbarModel {
+  /** Fraction of estimated history covered by the viewport. */
+  share: number;
+  /** Thumb progress from oldest to latest. */
+  progress: number;
+  /** Absolute seek scale, in ranks or local pixels. */
+  scale: number;
+  /** Maximum thumb start after accounting for its visible span. */
+  range: number;
+  /** First visible rank, or the physical offset for a local rail. */
+  start: number;
+  /** A tall entry or uncommitted content uses pixels instead of ranks. */
+  local: boolean;
+  /** Committed ranks actually visible in the viewport. */
+  ranks?: HistorySpan;
+}
+
+// The isolated rail subscribes to snapshots and resolves input against current geometry.
+export interface ScrollbarController {
+  /** Observe changes to the scrollbar model. */
+  subscribeModel: (listener: () => void) => () => void;
+  /** Published immutable snapshot; undefined while the rail is hidden. */
+  getModelSnapshot: () => ScrollbarModel | undefined;
+  /** Sample any pending geometry at input time. */
+  readModel: () => ScrollbarModel | undefined;
+  /** Jump to a destination on the current scale. */
+  move: (destination: number) => void;
+  /** Scroll physically for an arrow or page key. */
+  scrollBy: (next: Direction, page: boolean) => void;
+  /** Go to the start of the stream. */
+  jumpTop: () => void;
+  /** Resume at the live tail. */
+  jumpLatest: () => void;
+}
+
 // Coordinate physical scroll measurements with bounded automatic and intentional paging.
 export function useStreamScroll(
   pages: StreamOptions,
@@ -159,15 +195,20 @@ export function useStreamScroll(
     version: 0,
     atTail: following.current && !pages.after,
   }));
-  const [viewport, setViewport] = useState<HTMLElement | null>(null);
-  const [geometry, setGeometry] = useState({
-    scrollTop: 0,
-    scrollHeight: 0,
-    clientHeight: 0,
-    detached: false,
-  });
-  const [visibleRanks, setVisibleRanks] = useState<HistorySpan>();
-  const [historyScale, setHistoryScale] = useState<HistoryScale>();
+  const viewportRef = useRef<HTMLElement | null>(null);
+  const disconnectRef = useRef<() => void>(undefined);
+  const pendingOffset = useRef<number>(undefined);
+  const modelRef = useRef<ScrollbarModel>(undefined);
+  const modelListeners = useRef(new Set<() => void>());
+  const historyScale = useRef<HistoryScale>(undefined);
+  const initialEdges = {
+    showTop: false,
+    showLatest: pages.after || !following.current,
+    detached: !following.current,
+    hasScrollbar: false,
+  };
+  const edgesRef = useRef(initialEdges);
+  const [edges, setEdges] = useState(initialEdges);
   const pending = useRef<object | undefined>(undefined);
   const budget = useRef(UNDERFILL_CAP);
   const direction = useRef<Direction>(pages.after ? 'newer' : 'older');
@@ -187,66 +228,222 @@ export function useStreamScroll(
       input.current = undefined;
     },
   );
-  const options = useRef({ pages, error, itemCount: items.length, history, seek, historyScale });
-  options.current = { pages, error, itemCount: items.length, history, seek, historyScale };
+  const options = useRef({ pages, error, itemCount: items.length, history, seek });
+  options.current = { pages, error, itemCount: items.length, history, seek };
   const scrollByKey = useRef<(next: Direction, page: boolean) => void>(undefined);
   const geometryFrame = useRef(0);
+  const maintainLayout = useRef(false);
+  const readingDirty = useRef(false);
   const retryAction = useRef<(() => void) | undefined>(undefined);
-  const scrollerRef = useCallback((node: HTMLElement | Window | null) => {
-    setViewport(node instanceof HTMLElement ? node : null);
+
+  const getModelSnapshot = useCallback(() => modelRef.current, []);
+  const subscribeModel = useCallback((listener: () => void) => {
+    modelListeners.current.add(listener);
+    return () => {
+      modelListeners.current.delete(listener);
+    };
+  }, []);
+  const requiresLatest = useCallback(() => {
+    const { pages, error } = options.current;
+    // Even an attached cut needs an owner request to supersede a move or clear its failure.
+    return pages.after || Boolean(pending.current || error);
+  }, []);
+  const syncEdges = useCallback(
+    (geometry: StreamGeometry) => {
+      const { pages } = options.current;
+      const { showTop, showLatest } = streamEdges(geometry, pages.before, pages.after);
+      const old = edgesRef.current;
+      const next = {
+        showTop,
+        showLatest: showLatest || !following.current || Boolean(pages.latest && requiresLatest()),
+        detached: !following.current,
+        hasScrollbar: modelRef.current !== undefined,
+      };
+      if (
+        old.showTop !== next.showTop ||
+        old.showLatest !== next.showLatest ||
+        old.detached !== next.detached ||
+        old.hasScrollbar !== next.hasScrollbar
+      ) {
+        edgesRef.current = next;
+        setEdges(next);
+      }
+    },
+    [requiresLatest],
+  );
+  const sampleModel = useCallback(
+    (viewport: HTMLElement) => {
+      const { history, pages } = options.current;
+      const { before, after, covered } = pages;
+      const { scrollTop, scrollHeight, clientHeight } = viewport;
+      const max = Math.max(0, scrollHeight - clientHeight);
+      const position = history?.position;
+      let next: ScrollbarModel | undefined;
+      if (!covered && position) {
+        const { spans } = history;
+        const ranks = visibleHistory(viewport, spans);
+        const scaleSample = historyScale.current;
+        const sameWindow =
+          scaleSample !== undefined &&
+          scaleSample.before === position.before &&
+          scaleSample.within === position.within;
+        const rows = spans.length;
+        if (ranks && position.within > 0 && (!sameWindow || rows !== scaleSample?.rows)) {
+          // Re-sample layout changes at unchanged ranks, not density changes across adjacent pages.
+          const resample = !scaleSample || sameWindow;
+          const list = resample ? historyList(viewport) : null;
+          const height = list && list.style.visibility !== 'hidden' ? list.offsetHeight : 0;
+          const pixelsPerRank = resample ? height / position.within : scaleSample?.pixelsPerRank;
+          if (pixelsPerRank)
+            historyScale.current = {
+              before: position.before,
+              within: position.within,
+              rows,
+              pixelsPerRank,
+            };
+        }
+        const total = position.before + position.within + position.after;
+        const local = !before && !after && (total <= 1 || !spans.some(Boolean));
+        const start = local ? scrollTop : (ranks?.start ?? position.before);
+        const end = ranks?.end ?? position.before + position.within;
+        const range = local ? max : Math.max(0, total - (end - start));
+        const estimatedHeight = local
+          ? scrollHeight
+          : total * (historyScale.current?.pixelsPerRank ?? STREAM_DEFAULT_ITEM_HEIGHT);
+        if (before || after || max > 1) {
+          next = {
+            share: unit(clientHeight / Math.max(1, estimatedHeight)),
+            progress:
+              !after && max > 0 && scrollTop >= max - 1 ? 1 : unit(start / Math.max(1e-6, range)),
+            scale: local ? max : total,
+            range,
+            start,
+            local,
+            ranks,
+          };
+        }
+      }
+      const old = modelRef.current;
+      if (
+        old?.share !== next?.share ||
+        old?.progress !== next?.progress ||
+        old?.scale !== next?.scale ||
+        old?.range !== next?.range ||
+        old?.start !== next?.start ||
+        old?.local !== next?.local ||
+        old?.ranks?.start !== next?.ranks?.start ||
+        old?.ranks?.end !== next?.ranks?.end
+      ) {
+        modelRef.current = next;
+        for (const listener of modelListeners.current) listener();
+      }
+      syncEdges({ scrollTop, scrollHeight, clientHeight });
+    },
+    [syncEdges],
+  );
+  const readModel = useCallback(() => {
+    const viewport = viewportRef.current;
+    if (viewport) sampleModel(viewport);
+    return modelRef.current;
+  }, [sampleModel]);
+  const flushReading = useCallback(() => {
+    const viewport = viewportRef.current;
+    const { pages, seek } = options.current;
+    if (!viewport || !readingDirty.current || pages.covered || seek.isPlacing()) return;
+    readingDirty.current = false;
+    pages.onViewportChange?.(viewport, following.current);
   }, []);
   const measure = useCallback(() => {
+    const viewport = viewportRef.current;
     if (!viewport) return;
-    const { history, pages, seek, historyScale } = options.current;
-    seek.place(viewport);
-    if (history?.position) {
-      const { position, spans } = history;
-      const next = visibleHistory(viewport, spans);
-      setVisibleRanks((old) => (old?.start === next?.start && old?.end === next?.end ? old : next));
-      const { before, within } = position;
-      const sameWindow =
-        historyScale !== undefined &&
-        historyScale.before === before &&
-        historyScale.within === within;
-      const rows = spans.length;
-      if (next && within > 0 && (!sameWindow || rows !== historyScale?.rows)) {
-        // A row-count change at unchanged ranks is a new display layout (e.g. group disclosure).
-        // Across rank windows, record the new layout without importing its page density.
-        const resample = !historyScale || sameWindow;
-        const list = resample ? historyList(viewport) : null;
-        const height = list && list.style.visibility !== 'hidden' ? list.offsetHeight : 0;
-        const pixelsPerRank = resample ? height / within : historyScale?.pixelsPerRank;
-        if (pixelsPerRank) setHistoryScale({ before, within, rows, pixelsPerRank });
-      }
-    }
-    const { scrollTop, scrollHeight, clientHeight } = viewport;
-    // Latest also reflects reading intent when geometry alone looks like the live tail.
-    const detached = !following.current;
-    setGeometry((old) =>
-      old.scrollTop === scrollTop &&
-      old.scrollHeight === scrollHeight &&
-      old.clientHeight === clientHeight &&
-      old.detached === detached
-        ? old
-        : { scrollTop, scrollHeight, clientHeight, detached },
-    );
-    if (!pages.covered && !seek.isPlacing()) pages.onViewportChange?.(viewport, following.current);
-  }, [viewport]);
+    options.current.seek.place(viewport);
+    sampleModel(viewport);
+    flushReading();
+  }, [sampleModel, flushReading]);
+  const schedule = useCallback(
+    (layout = false) => {
+      // Native scroll and virtualizer notifications share one measurement per frame.
+      readingDirty.current = true;
+      maintainLayout.current ||= layout;
+      if (!viewportRef.current || geometryFrame.current) return;
+      geometryFrame.current = requestAnimationFrame(() => {
+        geometryFrame.current = 0;
+        const layout = maintainLayout.current;
+        maintainLayout.current = false;
+        const viewport = viewportRef.current;
+        if (!viewport) return;
+        const { pages, error, itemCount, seek } = options.current;
+        if (
+          layout &&
+          !pages.covered &&
+          following.current &&
+          !pages.after &&
+          !seek.isPlacing() &&
+          viewport.clientHeight > 0
+        ) {
+          const { scrollHeight, clientHeight, scrollTop } = viewport;
+          const nudge = wheelNudge.current;
+          if (
+            !nudge ||
+            nudge.scrollHeight !== scrollHeight ||
+            nudge.clientHeight !== clientHeight ||
+            nudge.scrollTop !== scrollTop
+          ) {
+            wheelNudge.current = undefined;
+            const max = scrollHeight - clientHeight;
+            if (max - scrollTop > TAIL_PIN_EPSILON_PX) viewport.scrollTop = max;
+          }
+        }
+        measure();
+        if (
+          !layout ||
+          pages.covered ||
+          pages.busy ||
+          error ||
+          pending.current ||
+          seek.isPlacing() ||
+          !viewport.clientHeight ||
+          viewport.scrollHeight > viewport.clientHeight ||
+          budget.current <= 0 ||
+          (itemCount > 0 && !viewport.querySelector(MEASURED_ITEM))
+        )
+          return;
+        if (direction.current === 'older' ? !pages.before : !pages.after) return;
+        budget.current -= 1;
+        continueAtRef.current(direction.current, false);
+      });
+    },
+    [measure],
+  );
+  const listChanged = useCallback(() => schedule(true), [schedule]);
+  const viewportChanged = useCallback(() => schedule(), [schedule]);
+  const followChanged = useCallback(() => {
+    const viewport = viewportRef.current;
+    if (viewport) syncEdges(viewport);
+    schedule();
+    // Reconciliation can run before the next frame and must see the new follow intent.
+    flushReading();
+  }, [schedule, syncEdges, flushReading]);
   const pauseFollow = useCallback(() => {
     wheelNudge.current = undefined;
     options.current.seek.interrupt();
     if (following.current) {
       following.current = false;
-      measure();
+      followChanged();
     }
-  }, [measure]);
+  }, [followChanged]);
   const restoreOffset = useCallback(
     (offset: number | undefined) => {
-      if (!viewport || offset === undefined) return;
+      const viewport = viewportRef.current;
+      if (!viewport) {
+        pendingOffset.current = offset;
+        return;
+      }
+      if (offset === undefined) return;
       viewport.scrollTop = offset;
-      measure();
+      schedule();
     },
-    [viewport, measure],
+    [schedule],
   );
   const run = useCallback(
     async (
@@ -281,11 +478,11 @@ export function useStreamScroll(
         if (pending.current === ticket) {
           pending.current = undefined;
           // A successful window jump reports from the replacement viewport, not the old rows.
-          if (!jump) measure();
+          if (!jump) schedule();
         }
       }
     },
-    [measure, pauseFollow],
+    [schedule, pauseFollow],
   );
   const continueAt = useCallback(
     (next: Direction, user: boolean) => {
@@ -296,50 +493,9 @@ export function useStreamScroll(
     [run],
   );
 
-  const listChanged = useCallback(() => {
-    if (!viewport || geometryFrame.current) return;
-    // Virtuoso reports both rendered list and footer measurements. Coalesce them with viewport changes.
-    geometryFrame.current = requestAnimationFrame(() => {
-      geometryFrame.current = 0;
-      const { pages, error, itemCount, seek } = options.current;
-      if (pages.covered) return;
-      if (following.current && !pages.after && !seek.isPlacing() && viewport.clientHeight > 0) {
-        const { scrollHeight, clientHeight, scrollTop } = viewport;
-        const nudge = wheelNudge.current;
-        if (
-          !nudge ||
-          nudge.scrollHeight !== scrollHeight ||
-          nudge.clientHeight !== clientHeight ||
-          nudge.scrollTop !== scrollTop
-        ) {
-          wheelNudge.current = undefined;
-          const max = scrollHeight - clientHeight;
-          if (max - scrollTop > TAIL_PIN_EPSILON_PX) viewport.scrollTop = max;
-        }
-      }
-      measure();
-      if (
-        pages.busy ||
-        error ||
-        pending.current ||
-        seek.isPlacing() ||
-        !viewport.clientHeight ||
-        viewport.scrollHeight > viewport.clientHeight ||
-        budget.current <= 0 ||
-        (itemCount > 0 && !viewport.querySelector(MEASURED_ITEM))
-      )
-        return;
-      if (direction.current === 'older' ? !pages.before : !pages.after) return;
-      budget.current -= 1;
-      continueAt(direction.current, false);
-    });
-  }, [viewport, measure, continueAt]);
+  const continueAtRef = useRef(continueAt);
+  continueAtRef.current = continueAt;
 
-  const requiresLatest = useCallback(() => {
-    const { pages, error } = options.current;
-    // Even an attached cut needs an owner request to supersede a move or clear its failure.
-    return pages.after || Boolean(pending.current || error);
-  }, []);
   const jump = useCallback(
     (target: 'top' | 'latest') => {
       const { pages, seek } = options.current;
@@ -351,314 +507,353 @@ export function useStreamScroll(
       } else if (target === 'top' || !requiresLatest()) {
         input.current = undefined;
         seek.interrupt();
+        const changed = following.current !== (target === 'latest');
         following.current = target === 'latest';
-        if (target === 'top' && viewport) viewport.scrollTop = 0;
-        measure();
+        const viewport = viewportRef.current;
+        if (viewport && target === 'top') viewport.scrollTop = 0;
+        if (changed) followChanged();
         listChanged();
       }
     },
-    [viewport, run, measure, listChanged, requiresLatest],
+    [run, followChanged, listChanged, requiresLatest],
   );
 
-  useLayoutEffect(() => {
-    if (!viewport) return;
-    let last = viewport.scrollTop;
-    let height = viewport.scrollHeight;
-    let clientHeight = viewport.clientHeight;
-    let touchOrigin: { x: number; y: number } | undefined;
-    let touchY: number | undefined;
-    let touchAxis: 'horizontal' | 'vertical' | undefined;
-    const nearTop = () => viewport.scrollTop <= SCROLL_THRESHOLD_PX;
-    const nearBottom = () =>
-      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= SCROLL_THRESHOLD_PX;
-    const arm = (direction?: Direction, dragging = false, gentleWheel = false) => {
-      height = viewport.scrollHeight;
-      clientHeight = viewport.clientHeight;
-      // A passive wheel callback can see the new offset before scroll reports it. Keep the
-      // last observed offset for gentle ticks, excluding any clamp to a smaller viewport range.
-      const top = viewport.scrollTop;
-      last = gentleWheel ? Math.max(top, Math.min(last, height - clientHeight)) : top;
-      input.current = {
-        direction,
-        gentleWheel,
-        until: dragging ? Infinity : performance.now() + SCROLL_INPUT_MS,
+  const attach = useCallback(
+    (viewport: HTMLElement) => {
+      let last = viewport.scrollTop;
+      let height = viewport.scrollHeight;
+      let clientHeight = viewport.clientHeight;
+      let touchOrigin: { x: number; y: number } | undefined;
+      let touchY: number | undefined;
+      let touchAxis: 'horizontal' | 'vertical' | undefined;
+      const nearTop = () => viewport.scrollTop <= SCROLL_THRESHOLD_PX;
+      const nearBottom = () =>
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= SCROLL_THRESHOLD_PX;
+      const arm = (direction?: Direction, dragging = false, gentleWheel = false) => {
+        height = viewport.scrollHeight;
+        clientHeight = viewport.clientHeight;
+        // A passive wheel callback can see the new offset before scroll reports it. Keep the
+        // last observed offset for gentle ticks, excluding any clamp to a smaller viewport range.
+        const top = viewport.scrollTop;
+        last = gentleWheel ? Math.max(top, Math.min(last, height - clientHeight)) : top;
+        input.current = {
+          direction,
+          gentleWheel,
+          until: dragging ? Infinity : performance.now() + SCROLL_INPUT_MS,
+        };
       };
-    };
-    const scrollEnd = () => {
-      if (input.current?.until !== Infinity) input.current = undefined;
-    };
-    const scroll = () => {
-      const top = viewport.scrollTop;
-      const next = top < last ? 'older' : top > last ? 'newer' : undefined;
-      const gesture = input.current;
-      const userScroll =
-        !options.current.pages.covered &&
-        next &&
-        gesture &&
-        gesture.until >= performance.now() &&
-        (!gesture.direction || gesture.direction === next);
-      const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight - top);
-      const prevBottom = Math.max(0, height - clientHeight - last);
-      const clampedLast = Math.min(
-        last,
-        Math.max(0, viewport.scrollHeight - viewport.clientHeight),
-      );
-      const movedUp = top < clampedLast;
-      // An upward clamp is not travel into history. Compare against the previous offset clamped
-      // to the new scrollable range so virtual row shrinkage during an upward fling still counts.
-      if (userScroll && next === 'older' && movedUp) {
-        const nudge = wheelNudge.current;
-        const priorTravel =
-          nudge?.scrollTop === last ? nudge.scrollHeight - nudge.clientHeight - last : 0;
-        if (
-          !gesture.gentleWheel ||
-          !following.current ||
-          priorTravel + (last - top) > SCROLL_THRESHOLD_PX
-        ) {
-          pauseFollow();
-        } else if (
-          bottom <= SCROLL_THRESHOLD_PX &&
-          prevBottom <= priorTravel + TAIL_PIN_EPSILON_PX &&
-          height === viewport.scrollHeight &&
-          clientHeight === viewport.clientHeight
-        ) {
-          // Hold a nudge only if layout has not opened a gap that needs a pin.
-          wheelNudge.current = { scrollTop: top, scrollHeight: height, clientHeight };
-        }
-      }
-      // Compare with geometry sampled at input time, including any silent growth before the gesture.
-      if (
-        userScroll &&
-        next === 'newer' &&
-        !options.current.pages.after &&
-        !options.current.seek.isPlacing() &&
-        approachesTail(bottom, prevBottom)
-      )
-        following.current = true;
-      // Ignore layout jumps, but allow small estimate corrections during virtual scrolling
-      // and genuine user travel reaching an edge even when virtualized rows remeasure mid-fling.
-      const layoutSafe = Math.abs(height - viewport.scrollHeight) <= SCROLL_THRESHOLD_PX;
-      const genuineEdgeTravel =
-        (next === 'older' && nearTop() && movedUp) ||
-        (next === 'newer' && nearBottom() && bottom < prevBottom);
-      if (userScroll && (layoutSafe || genuineEdgeTravel)) {
-        arm(gesture.direction, gesture.until === Infinity, gesture.gentleWheel);
-        if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
-      }
-      last = top;
-      height = viewport.scrollHeight;
-      clientHeight = viewport.clientHeight;
-      // A late virtualizer scroll can invalidate the last correction with no size notification.
-      measure();
-      if (following.current && !options.current.pages.after && bottom > TAIL_PIN_EPSILON_PX)
-        listChanged();
-    };
-    const wheel = (event: WheelEvent) => {
-      if (!event.deltaY) return;
-      const next = event.deltaY < 0 ? 'older' : 'newer';
-      if (
-        options.current.pages.covered ||
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        innerCanScroll(event.target, viewport, next)
-      ) {
-        input.current = undefined;
-        return;
-      }
-      // Pixel wheel ticks can be smaller than the bottom tolerance; line/page gestures are deliberate.
-      const gentleWheel =
-        next === 'older' &&
-        event.deltaMode === WheelEvent.DOM_DELTA_PIXEL &&
-        -event.deltaY <= SCROLL_THRESHOLD_PX &&
-        !(nearTop() && options.current.pages.before);
-      arm(next, false, gentleWheel);
-      if (!gentleWheel) noteDirectInput(next);
-      if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
-    };
-    const touchStart = (event: TouchEvent) => {
-      const touch = event.touches.length === 1 ? event.touches[0] : undefined;
-      touchOrigin = touch ? { x: touch.clientX ?? 0, y: touch.clientY } : undefined;
-      touchY = touch?.clientY;
-      touchAxis = undefined;
-      input.current = undefined;
-    };
-    const touchMove = (event: TouchEvent) => {
-      const touch = event.touches.length === 1 ? event.touches[0] : undefined;
-      const previousY = touchY;
-      touchY = touch?.clientY;
-      if (!touch || event.defaultPrevented || options.current.pages.covered) {
-        touchOrigin = undefined;
-        touchAxis = undefined;
-        input.current = undefined;
-        return;
-      }
-      const x = touch.clientX ?? 0;
-      const y = touch.clientY;
-      if (!touchOrigin) touchOrigin = { x, y };
-      const totalDx = Math.abs(x - touchOrigin.x);
-      const totalDy = Math.abs(y - touchOrigin.y);
-      if (touchAxis === undefined) {
-        if (totalDx > totalDy && totalDx >= TOUCH_AXIS_LOCK_PX) touchAxis = 'horizontal';
-        else if (totalDy > totalDx && totalDy >= TOUCH_AXIS_LOCK_PX) touchAxis = 'vertical';
-      }
-      // Horizontal panning (e.g. wide code blocks or tables) must not arm or trigger edge paging.
-      if (touchAxis === 'horizontal' || totalDx >= totalDy) {
-        input.current = undefined;
-        return;
-      }
-      if (previousY !== undefined && y !== previousY) {
-        const next = y > previousY ? 'older' : 'newer';
-        if (innerCanScroll(event.target, viewport, next)) {
-          input.current = undefined;
-        } else {
-          arm(next);
-          if ((next === 'older' ? nearTop() : nearBottom()) && totalDy >= TOUCH_AXIS_LOCK_PX) {
-            if (next === 'older' && options.current.pages.before) pauseFollow();
-            continueAt(next, true);
+      const scrollEnd = () => {
+        if (input.current?.until !== Infinity) input.current = undefined;
+      };
+      const scroll = () => {
+        const { scrollTop: top, scrollHeight, clientHeight: viewportHeight } = viewport;
+        const next = top < last ? 'older' : top > last ? 'newer' : undefined;
+        const gesture = input.current;
+        const userScroll =
+          !options.current.pages.covered &&
+          next &&
+          gesture &&
+          gesture.until >= performance.now() &&
+          (!gesture.direction || gesture.direction === next);
+        const max = scrollHeight - viewportHeight;
+        const bottom = Math.max(0, max - top);
+        const prevBottom = Math.max(0, height - clientHeight - last);
+        const clampedLast = Math.min(last, Math.max(0, max));
+        const movedUp = top < clampedLast;
+        // An upward clamp is not travel into history. Compare against the previous offset clamped
+        // to the new scrollable range so virtual row shrinkage during an upward fling still counts.
+        if (userScroll && next === 'older' && movedUp) {
+          const nudge = wheelNudge.current;
+          const priorTravel =
+            nudge?.scrollTop === last ? nudge.scrollHeight - nudge.clientHeight - last : 0;
+          if (
+            !gesture.gentleWheel ||
+            !following.current ||
+            priorTravel + (last - top) > SCROLL_THRESHOLD_PX
+          ) {
+            pauseFollow();
+          } else if (
+            bottom <= SCROLL_THRESHOLD_PX &&
+            prevBottom <= priorTravel + TAIL_PIN_EPSILON_PX &&
+            height === scrollHeight &&
+            clientHeight === viewportHeight
+          ) {
+            // Hold a nudge only if layout has not opened a gap that needs a pin.
+            wheelNudge.current = { scrollTop: top, scrollHeight: height, clientHeight };
           }
         }
-      }
-    };
-    const touchCancel = () => {
-      input.current = undefined;
-      touchOrigin = undefined;
-      touchY = undefined;
-      touchAxis = undefined;
-    };
-    const pointer = (event: MouseEvent) => {
-      if (event.button === 0 && event.target === viewport) arm(undefined, true);
-    };
-    const mouseUp = () => {
-      // The final drag scroll can be delivered after mouseup.
-      if (input.current?.until === Infinity)
-        input.current = { direction: undefined, until: performance.now() + SCROLL_INPUT_MS };
-    };
-    const noteDirectInput = (next: Direction) => {
-      const { pages, seek } = options.current;
-      if (next === 'older' && (viewport.scrollTop > 0 || pages.before)) {
-        pauseFollow();
-      } else if (
-        next === 'newer' &&
-        !pages.after &&
-        !seek.isPlacing() &&
-        !following.current &&
-        viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= TAIL_PIN_EPSILON_PX
-      ) {
-        // A reader can already be at the exact bottom after a clamp, with no possible downward scroll event.
-        following.current = true;
-        measure();
-      }
-    };
-    scrollByKey.current = (next, page) => {
-      const { pages, seek } = options.current;
-      if (pages.covered || !viewport.clientHeight) return;
-      noteDirectInput(next);
-      if (seek.isPlacing()) return;
-      const top = viewport.scrollTop;
-      const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-      const distance = page ? viewport.clientHeight : ARROW_SCROLL_PX;
-      const older = next === 'older';
-      const destination = Math.max(0, Math.min(max, top + (older ? -distance : distance)));
-      // The focused rail has no native scroll action; use the same physical paging checks.
-      if (older ? destination < top : destination > top) {
-        arm(next);
-        viewport.scrollTop = destination;
-        if (viewport.scrollTop !== top) {
-          scroll();
+        // Compare with geometry sampled at input time, including any silent growth before the gesture.
+        if (
+          userScroll &&
+          next === 'newer' &&
+          !options.current.pages.after &&
+          !options.current.seek.isPlacing() &&
+          !following.current &&
+          approachesTail(bottom, prevBottom)
+        ) {
+          following.current = true;
+          followChanged();
+        }
+        // Ignore layout jumps, but allow small estimate corrections during virtual scrolling
+        // and genuine user travel reaching an edge even when virtualized rows remeasure mid-fling.
+        const layoutSafe = Math.abs(height - scrollHeight) <= SCROLL_THRESHOLD_PX;
+        const nearEdge =
+          next === 'older' ? top <= SCROLL_THRESHOLD_PX : bottom <= SCROLL_THRESHOLD_PX;
+        const genuineEdgeTravel = nearEdge && (next === 'older' ? movedUp : bottom < prevBottom);
+        if (userScroll && (layoutSafe || genuineEdgeTravel)) {
+          arm(gesture.direction, gesture.until === Infinity, gesture.gentleWheel);
+          if (nearEdge) continueAt(next, true);
+        }
+        last = top;
+        height = scrollHeight;
+        clientHeight = viewportHeight;
+        syncEdges({ scrollTop: top, scrollHeight: height, clientHeight });
+        // A late virtualizer scroll can invalidate the last correction with no size notification.
+        schedule(following.current && !options.current.pages.after && bottom > TAIL_PIN_EPSILON_PX);
+      };
+      const wheel = (event: WheelEvent) => {
+        if (!event.deltaY) return;
+        const next = event.deltaY < 0 ? 'older' : 'newer';
+        if (
+          options.current.pages.covered ||
+          event.defaultPrevented ||
+          event.ctrlKey ||
+          innerCanScroll(event.target, viewport, next)
+        ) {
+          input.current = undefined;
           return;
         }
-      }
-      if (older ? nearTop() : nearBottom()) continueAt(next, true);
-    };
-    const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
-      const { target } = event;
-      // Space activates row controls, while editors and form fields own their navigation keys.
-      if (
-        (event.key === ' ' && target !== viewport) ||
-        (target instanceof HTMLElement && target.isContentEditable) ||
-        (target instanceof Element && target.closest('input, select, textarea'))
-      )
-        return;
-      const { pages } = options.current;
-      const isScrollUpKey =
-        event.key === 'Home' ||
-        event.key === 'PageUp' ||
-        event.key === 'ArrowUp' ||
-        (event.key === ' ' && event.shiftKey);
-      const next = isScrollUpKey
-        ? 'older'
-        : ['End', 'PageDown', 'ArrowDown', ' '].includes(event.key)
-          ? 'newer'
-          : undefined;
-      if (pages.covered || !next || innerCanScroll(target, viewport, next)) return;
-      // End targets the live tail, which can move as the virtualizer measures the last rows.
-      if (event.key === 'End' && !pages.after && (!following.current || requiresLatest())) {
-        event.preventDefault();
-        jump('latest');
-        return;
-      }
-      noteDirectInput(next);
-      if (event.key === 'Home' && nearTop() && pages.before && pages.top) {
-        event.preventDefault();
-        jump('top');
-      } else if (
-        (event.key === 'PageUp' ||
+        // Pixel wheel ticks can be smaller than the bottom tolerance; line/page gestures are deliberate.
+        const gentleWheel =
+          next === 'older' &&
+          event.deltaMode === WheelEvent.DOM_DELTA_PIXEL &&
+          -event.deltaY <= SCROLL_THRESHOLD_PX &&
+          !(nearTop() && options.current.pages.before);
+        arm(next, false, gentleWheel);
+        if (!gentleWheel) noteDirectInput(next);
+        if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
+      };
+      const touchStart = (event: TouchEvent) => {
+        const touch = event.touches.length === 1 ? event.touches[0] : undefined;
+        touchOrigin = touch ? { x: touch.clientX ?? 0, y: touch.clientY } : undefined;
+        touchY = touch?.clientY;
+        touchAxis = undefined;
+        input.current = undefined;
+      };
+      const touchMove = (event: TouchEvent) => {
+        const touch = event.touches.length === 1 ? event.touches[0] : undefined;
+        const previousY = touchY;
+        touchY = touch?.clientY;
+        if (!touch || event.defaultPrevented || options.current.pages.covered) {
+          touchOrigin = undefined;
+          touchAxis = undefined;
+          input.current = undefined;
+          return;
+        }
+        const x = touch.clientX ?? 0;
+        const y = touch.clientY;
+        if (!touchOrigin) touchOrigin = { x, y };
+        const totalDx = Math.abs(x - touchOrigin.x);
+        const totalDy = Math.abs(y - touchOrigin.y);
+        if (touchAxis === undefined) {
+          if (totalDx > totalDy && totalDx >= TOUCH_AXIS_LOCK_PX) touchAxis = 'horizontal';
+          else if (totalDy > totalDx && totalDy >= TOUCH_AXIS_LOCK_PX) touchAxis = 'vertical';
+        }
+        // Horizontal panning (e.g. wide code blocks or tables) must not arm or trigger edge paging.
+        if (touchAxis === 'horizontal' || totalDx >= totalDy) {
+          input.current = undefined;
+          return;
+        }
+        if (previousY !== undefined && y !== previousY) {
+          const next = y > previousY ? 'older' : 'newer';
+          if (innerCanScroll(event.target, viewport, next)) {
+            input.current = undefined;
+          } else {
+            arm(next);
+            if ((next === 'older' ? nearTop() : nearBottom()) && totalDy >= TOUCH_AXIS_LOCK_PX) {
+              if (next === 'older' && options.current.pages.before) pauseFollow();
+              continueAt(next, true);
+            }
+          }
+        }
+      };
+      const touchCancel = () => {
+        input.current = undefined;
+        touchOrigin = undefined;
+        touchY = undefined;
+        touchAxis = undefined;
+      };
+      const pointer = (event: MouseEvent) => {
+        if (event.button === 0 && event.target === viewport) arm(undefined, true);
+      };
+      const mouseUp = () => {
+        // The final drag scroll can be delivered after mouseup.
+        if (input.current?.until === Infinity)
+          input.current = { direction: undefined, until: performance.now() + SCROLL_INPUT_MS };
+      };
+      const noteDirectInput = (next: Direction) => {
+        const { pages, seek } = options.current;
+        if (next === 'older' && (viewport.scrollTop > 0 || pages.before)) {
+          pauseFollow();
+        } else if (
+          next === 'newer' &&
+          !pages.after &&
+          !seek.isPlacing() &&
+          !following.current &&
+          viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= TAIL_PIN_EPSILON_PX
+        ) {
+          // A reader can already be at the exact bottom after a clamp, with no possible downward scroll event.
+          following.current = true;
+          followChanged();
+        }
+      };
+      scrollByKey.current = (next, page) => {
+        const { pages, seek } = options.current;
+        if (pages.covered || !viewport.clientHeight) return;
+        noteDirectInput(next);
+        if (seek.isPlacing()) return;
+        const top = viewport.scrollTop;
+        const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+        const distance = page ? viewport.clientHeight : ARROW_SCROLL_PX;
+        const older = next === 'older';
+        const destination = Math.max(0, Math.min(max, top + (older ? -distance : distance)));
+        // The focused rail has no native scroll action; use the same physical paging checks.
+        if (older ? destination < top : destination > top) {
+          arm(next);
+          viewport.scrollTop = destination;
+          if (viewport.scrollTop !== top) {
+            scroll();
+            return;
+          }
+        }
+        if (older ? nearTop() : nearBottom()) continueAt(next, true);
+      };
+      const key = (event: KeyboardEvent) => {
+        if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+        const { target } = event;
+        // Space activates row controls, while editors and form fields own their navigation keys.
+        if (
+          (event.key === ' ' && target !== viewport) ||
+          (target instanceof HTMLElement && target.isContentEditable) ||
+          (target instanceof Element && target.closest('input, select, textarea'))
+        )
+          return;
+        const { pages } = options.current;
+        const isScrollUpKey =
+          event.key === 'Home' ||
+          event.key === 'PageUp' ||
           event.key === 'ArrowUp' ||
-          (event.key === ' ' && event.shiftKey)) &&
-        nearTop() &&
-        pages.before
-      ) {
-        event.preventDefault();
-        continueAt('older', true);
-      } else if (
-        (event.key === 'PageDown' || event.key === 'ArrowDown') &&
-        nearBottom() &&
-        pages.after
-      ) {
-        event.preventDefault();
-        continueAt('newer', true);
-      } else arm(next);
-    };
-    const resize = new ResizeObserver(() => {
-      const { pages, seek } = options.current;
-      if (!pages.covered && !seek.isPlacing()) pages.onResize?.(viewport, following.current);
-      listChanged();
-    });
-    resize.observe(viewport);
-    // The virtualizer can reveal its initial rows without emitting a new range.
-    const list = options.current.history && historyList(viewport);
-    const reveal = list && new MutationObserver(listChanged);
-    if (reveal && list) reveal.observe(list, { attributes: true, attributeFilter: ['style'] });
-    viewport.addEventListener('scroll', scroll);
-    viewport.addEventListener('scrollend', scrollEnd);
-    viewport.addEventListener('wheel', wheel, { passive: true });
-    viewport.addEventListener('touchstart', touchStart, { passive: true });
-    viewport.addEventListener('touchmove', touchMove, { passive: true });
-    viewport.addEventListener('touchcancel', touchCancel);
-    viewport.addEventListener('mousedown', pointer);
-    window.addEventListener('mouseup', mouseUp);
-    viewport.addEventListener('keydown', key);
-    measure();
-    return () => {
-      cancelAnimationFrame(geometryFrame.current);
-      geometryFrame.current = 0;
-      input.current = undefined;
-      wheelNudge.current = undefined;
-      scrollByKey.current = undefined;
-      resize.disconnect();
-      reveal?.disconnect();
-      viewport.removeEventListener('scroll', scroll);
-      viewport.removeEventListener('scrollend', scrollEnd);
-      viewport.removeEventListener('wheel', wheel);
-      viewport.removeEventListener('touchstart', touchStart);
-      viewport.removeEventListener('touchmove', touchMove);
-      viewport.removeEventListener('touchcancel', touchCancel);
-      viewport.removeEventListener('mousedown', pointer);
-      window.removeEventListener('mouseup', mouseUp);
-      viewport.removeEventListener('keydown', key);
-    };
-  }, [viewport, measure, listChanged, continueAt, jump, requiresLatest, pauseFollow]);
+          (event.key === ' ' && event.shiftKey);
+        const next = isScrollUpKey
+          ? 'older'
+          : ['End', 'PageDown', 'ArrowDown', ' '].includes(event.key)
+            ? 'newer'
+            : undefined;
+        if (pages.covered || !next || innerCanScroll(target, viewport, next)) return;
+        // End targets the live tail, which can move as the virtualizer measures the last rows.
+        if (event.key === 'End' && !pages.after && (!following.current || requiresLatest())) {
+          event.preventDefault();
+          jump('latest');
+          return;
+        }
+        noteDirectInput(next);
+        if (event.key === 'Home' && nearTop() && pages.before && pages.top) {
+          event.preventDefault();
+          jump('top');
+        } else if (
+          (event.key === 'PageUp' ||
+            event.key === 'ArrowUp' ||
+            (event.key === ' ' && event.shiftKey)) &&
+          nearTop() &&
+          pages.before
+        ) {
+          event.preventDefault();
+          continueAt('older', true);
+        } else if (
+          (event.key === 'PageDown' || event.key === 'ArrowDown') &&
+          nearBottom() &&
+          pages.after
+        ) {
+          event.preventDefault();
+          continueAt('newer', true);
+        } else arm(next);
+      };
+      const resize = new ResizeObserver(() => {
+        const { pages, seek } = options.current;
+        if (!pages.covered && !seek.isPlacing()) pages.onResize?.(viewport, following.current);
+        listChanged();
+      });
+      resize.observe(viewport);
+      // The virtualizer can reveal its initial rows without emitting a new range.
+      const list = options.current.history && historyList(viewport);
+      const reveal = list && new MutationObserver(listChanged);
+      if (reveal && list) reveal.observe(list, { attributes: true, attributeFilter: ['style'] });
+      viewport.addEventListener('scroll', scroll);
+      viewport.addEventListener('scrollend', scrollEnd);
+      viewport.addEventListener('wheel', wheel, { passive: true });
+      viewport.addEventListener('touchstart', touchStart, { passive: true });
+      viewport.addEventListener('touchmove', touchMove, { passive: true });
+      viewport.addEventListener('touchcancel', touchCancel);
+      viewport.addEventListener('mousedown', pointer);
+      window.addEventListener('mouseup', mouseUp);
+      viewport.addEventListener('keydown', key);
+      readingDirty.current = true;
+      measure();
+      return () => {
+        flushReading();
+        cancelAnimationFrame(geometryFrame.current);
+        geometryFrame.current = 0;
+        maintainLayout.current = false;
+        readingDirty.current = false;
+        input.current = undefined;
+        wheelNudge.current = undefined;
+        scrollByKey.current = undefined;
+        resize.disconnect();
+        reveal?.disconnect();
+        viewport.removeEventListener('scroll', scroll);
+        viewport.removeEventListener('scrollend', scrollEnd);
+        viewport.removeEventListener('wheel', wheel);
+        viewport.removeEventListener('touchstart', touchStart);
+        viewport.removeEventListener('touchmove', touchMove);
+        viewport.removeEventListener('touchcancel', touchCancel);
+        viewport.removeEventListener('mousedown', pointer);
+        window.removeEventListener('mouseup', mouseUp);
+        viewport.removeEventListener('keydown', key);
+      };
+    },
+    [
+      measure,
+      flushReading,
+      followChanged,
+      schedule,
+      syncEdges,
+      listChanged,
+      continueAt,
+      jump,
+      requiresLatest,
+      pauseFollow,
+    ],
+  );
+  const scrollerRef = useCallback(
+    (node: HTMLElement | Window | null) => {
+      const viewport = node instanceof HTMLElement ? node : null;
+      if (viewportRef.current === viewport) return;
+      disconnectRef.current?.();
+      viewportRef.current = viewport;
+      if (viewport) {
+        if (pendingOffset.current !== undefined) viewport.scrollTop = pendingOffset.current;
+        pendingOffset.current = undefined;
+        disconnectRef.current = attach(viewport);
+        listChanged();
+      } else {
+        disconnectRef.current = undefined;
+      }
+    },
+    [attach, listChanged],
+  );
+
+  // Flush while the viewport is still mounted; Virtuoso clears its scroller in a passive cleanup.
+  useLayoutEffect(() => () => scrollerRef(null), [scrollerRef]);
 
   const { before, after, busy, covered } = pages;
   const position = history?.position;
@@ -675,60 +870,46 @@ export function useStreamScroll(
     void spans;
     listChanged();
   }, [items, before, after, busy, covered, error, position, spans, listChanged]);
-  const jumpTop = () => jump('top');
-  const jumpLatest = () => jump('latest');
-  const total = position ? position.before + position.within + position.after : 0;
-  const max = Math.max(0, geometry.scrollHeight - geometry.clientHeight);
-  // Without unloaded rows, pixel navigation covers a tall entry or uncommitted content.
-  const local = !before && !after && (total <= 1 || !history?.spans.some(Boolean));
-  const scale = local ? max : total;
-  const start = local ? geometry.scrollTop : (visibleRanks?.start ?? position?.before ?? 0);
-  const end = visibleRanks?.end ?? (position ? position.before + position.within : 0);
-  // Display size estimates physical coverage, but rail progress and seeks use ordinal geometry.
-  const estimatedHeight = local
-    ? geometry.scrollHeight
-    : total * (historyScale?.pixelsPerRank ?? STREAM_DEFAULT_ITEM_HEIGHT);
-  const share = unit(geometry.clientHeight / Math.max(1, estimatedHeight));
-  const range = local ? max : Math.max(0, total - (end - start));
-  const progress =
-    !after && max > 0 && geometry.scrollTop >= max - 1 ? 1 : unit(start / Math.max(1e-6, range));
-  const scrollbar =
-    !covered && position && history && (before || after || max > 1)
-      ? {
-          progress,
-          share,
-          scale,
-          range,
-          scrollBy: (next: Direction, page: boolean) => scrollByKey.current?.(next, page),
-          move: (destination: number) => {
-            if (destination <= 0) return jumpTop();
-            if (destination >= scale) return jumpLatest();
-            if (local && viewport) {
-              input.current = undefined;
-              pauseFollow();
-              viewport.scrollTop = destination;
-              measure();
-            } else if (history.seek) {
-              const action = () => options.current.seek.seek?.(destination);
-              void run(action, destination < start ? 'newer' : 'older', true, 'seek');
-            }
-          },
-          jumpTop,
-          jumpLatest,
-        }
-      : undefined;
-  const edges = streamEdges(geometry, before, after);
+  const jumpTop = useCallback(() => jump('top'), [jump]);
+  const jumpLatest = useCallback(() => jump('latest'), [jump]);
+  const move = useCallback(
+    (destination: number) => {
+      const model = modelRef.current;
+      if (!model) return;
+      if (destination <= 0) return jumpTop();
+      if (destination >= model.scale) return jumpLatest();
+      const viewport = viewportRef.current;
+      if (model.local && viewport) {
+        input.current = undefined;
+        pauseFollow();
+        viewport.scrollTop = destination;
+        schedule();
+      } else if (options.current.history?.seek) {
+        const action = () => options.current.seek.seek?.(destination);
+        void run(action, destination < model.start ? 'newer' : 'older', true, 'seek');
+      }
+    },
+    [jumpTop, jumpLatest, pauseFollow, run, schedule],
+  );
+  const scrollBy = useCallback(
+    (next: Direction, page: boolean) => scrollByKey.current?.(next, page),
+    [],
+  );
   return {
     ...edges,
-    showLatest: edges.showLatest || geometry.detached || Boolean(pages.latest && requiresLatest()),
-    scrollbar,
+    subscribeModel,
+    getModelSnapshot,
+    readModel,
+    move,
+    scrollBy,
     // Adjacent reads keep the same mount; accepted replacements get a distinct virtual list.
     virtualKey: `${placement.version}:${seek.landing?.version ?? ''}`,
     seekIndex: seek.landing && (seek.landing.row?.index ?? 0),
     feedbackAtTop: feedbackAtTop.current,
     scrollerRef,
-    measure,
+    flushReading,
     listChanged,
+    viewportChanged,
     restoreOffset,
     placement,
     isFollowing,

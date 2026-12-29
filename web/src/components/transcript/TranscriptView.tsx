@@ -11,7 +11,6 @@ import {
   isSubagentQuery,
   type Step,
 } from '../../state/stepGroups';
-import { useLiveNow } from '../../state/useLiveNow';
 import {
   buildEntryPreview,
   entryContent,
@@ -104,6 +103,9 @@ function LinkedEntryBody({
 function TranscriptFooter() {
   return <div className="sf-transcript-foot" aria-hidden="true" />;
 }
+
+// Keep the virtualizer's footer type fixed across transcript updates.
+const TRANSCRIPT_COMPONENTS = { Footer: TranscriptFooter };
 
 // TranscriptView accepts both a bounded history and its current paging controls.
 export interface TranscriptViewProps extends HistoryNavigation {
@@ -248,8 +250,6 @@ export function TranscriptView({
     },
     [sessionActive, activeTurn],
   );
-  const hasPending = useMemo(() => panels.some(isPendingPanel), [panels, isPendingPanel]);
-  const now = useLiveNow(hasPending);
   const expandable = useMemo(() => panels.filter((panel) => panel.expandable), [panels]);
   const active = useMemo(
     () =>
@@ -375,8 +375,9 @@ export function TranscriptView({
     },
   );
   const {
-    measure,
+    flushReading,
     listChanged,
+    viewportChanged,
     placement,
     virtualKey,
     seekIndex,
@@ -420,6 +421,7 @@ export function TranscriptView({
   latestOverrides.current = overrides;
   useLayoutEffect(
     () => () => {
+      flushReading();
       const autoFollow = isFollowing();
       positions?.set(sessionId, {
         ...(autoFollow ? { top: 0, offset: 0 } : reading.current),
@@ -427,212 +429,288 @@ export function TranscriptView({
         autoFollow,
       });
     },
-    [isFollowing, positions, sessionId],
+    [flushReading, isFollowing, positions, sessionId],
   );
 
+  const linked = Boolean(pages);
   // Render the visible row and keep its disclosure separate from copy and timing controls.
-  function panel(item: TranscriptPanel, expanded: boolean, toggle: () => void) {
-    const { key, entry, row, expandable } = item;
-    const action = row?.action;
-    if (row?.child_settlement)
-      return {
-        key,
-        className: 'sf-entry-panel sf-entry-static',
-        label: (
-          <ChildSettlement
-            settlement={row.child_settlement}
-            timestamp={row.created_at}
-            onSelect={onSelect}
-            openOnLanding={key === matchKey ? openToken : undefined}
-          />
-        ),
-        children: null,
-      };
-    if (entry && systemEntries.has(entry.kind)) {
-      const failureCard = failureCardEntries.has(entry.kind) && entry.status === 'failure';
-      return {
-        key,
-        className: `sf-entry-panel sf-entry-static${failureCard ? ' sf-entry-failure-card' : ''}`,
-        label: (
-          <DiagnosticRow
-            text={entryContent(entry)}
-            fallback={
-              entry.kind === 'session_started' ? 'Session started' : entryKindLabel(entry.kind)
-            }
-            error={entry.result && entry.result !== entryContent(entry) ? entry.result : undefined}
-            timestamp={entry.created_at}
-            failed={entry.status === 'failure'}
-          />
-        ),
-        children: null,
-      };
-    }
-    const verified =
-      !entry && action?.tool === 'subagent_wait'
-        ? verifiedWait(action, sessions, onSelect)
-        : undefined;
-    if (!entry && !verified) {
-      const failureCard = !action && row?.outcome === 'failed';
-      return {
-        key,
-        className: `sf-entry-panel sf-entry-static${failureCard ? ' sf-entry-failure-card' : ''}`,
-        label: (
-          <div data-entry={key}>
-            {action ? (
-              <Delegation sessions={sessions} action={action} onSelect={onSelect} now={now} />
+  const panel = useCallback(
+    (item: TranscriptPanel, expanded: boolean, toggle: () => void) => {
+      const { key, entry, row, expandable } = item;
+      const action = row?.action;
+      if (row?.child_settlement)
+        return {
+          key,
+          className: 'sf-entry-panel sf-entry-static',
+          label: (
+            <ChildSettlement
+              settlement={row.child_settlement}
+              timestamp={row.created_at}
+              onSelect={onSelect}
+              openOnLanding={key === matchKey ? openToken : undefined}
+            />
+          ),
+          children: null,
+        };
+      if (entry && systemEntries.has(entry.kind)) {
+        const failureCard = failureCardEntries.has(entry.kind) && entry.status === 'failure';
+        return {
+          key,
+          className: `sf-entry-panel sf-entry-static${failureCard ? ' sf-entry-failure-card' : ''}`,
+          label: (
+            <DiagnosticRow
+              text={entryContent(entry)}
+              fallback={
+                entry.kind === 'session_started' ? 'Session started' : entryKindLabel(entry.kind)
+              }
+              error={
+                entry.result && entry.result !== entryContent(entry) ? entry.result : undefined
+              }
+              timestamp={entry.created_at}
+              failed={entry.status === 'failure'}
+            />
+          ),
+          children: null,
+        };
+      }
+      const verified =
+        !entry && action?.tool === 'subagent_wait'
+          ? verifiedWait(action, sessions, onSelect)
+          : undefined;
+      if (!entry && !verified) {
+        const failureCard = !action && row?.outcome === 'failed';
+        return {
+          key,
+          className: `sf-entry-panel sf-entry-static${failureCard ? ' sf-entry-failure-card' : ''}`,
+          label: (
+            <div data-entry={key}>
+              {action ? (
+                <Delegation
+                  sessions={sessions}
+                  action={action}
+                  onSelect={onSelect}
+                  live={!covered}
+                />
+              ) : (
+                <DiagnosticRow
+                  fallback={row?.outcome && outcomeLabel(row.outcome)}
+                  timestamp={row?.created_at}
+                  failed={row?.outcome === 'failed'}
+                />
+              )}
+            </div>
+          ),
+        };
+      }
+      const workflowCall = entry?.workflow_call;
+      const wait =
+        verified ??
+        (entry?.subagent?.op === 'subagent_wait'
+          ? nativeWait(entry.subagent, subagentRoles, sessions, sessionId, onSelect)
+          : undefined);
+      const message = entry?.kind === 'prompt' || entry?.kind === 'answer';
+      const subagentPreview =
+        entry?.subagent && !wait ? subagentCallPreview(entry.subagent, subagentRoles) : undefined;
+      const toolName =
+        entry?.kind === 'tool'
+          ? (toolDisplayName(entry.tool_name, entry.tool_server) ?? 'tool')
+          : undefined;
+      const preview =
+        !entry ||
+        workflowCall ||
+        entry.workflow ||
+        wait ||
+        (message && expanded) ||
+        (toolName && expanded)
+          ? undefined
+          : (subagentPreview?.detail ??
+            (toolName
+              ? buildEntryPreview(entry, subagentRoles).slice(toolName.length).trim()
+              : buildEntryPreview(entry, subagentRoles)));
+      const entryClass = entry ? ` sf-entry-${entry.kind} sf-status-${entry.status}` : '';
+      const waitClass = wait ? ' sf-entry-wait' : '';
+      const timestamp = entry?.created_at ?? action?.invoked_at;
+      const pending = isPendingPanel(item);
+      const qualifier = backgroundToolQualifier(entry?.tool_background, entry?.tool_state, pending);
+      const completedAt = entry
+        ? isTimedEntry(entry) && !qualifier
+          ? entry.completed_at
+          : undefined
+        : action?.returned_at;
+      const heading = (
+        <span className="sf-entry-header-left">
+          {workflowCall ? (
+            <WorkflowCallHeading call={workflowCall} pending={pending} />
+          ) : entry?.workflow ? (
+            <WorkflowEventHeading event={entry.workflow} />
+          ) : wait ? (
+            <WaitHeading
+              {...wait}
+              callState={wait.callState === 'pending' && !pending ? 'succeeded' : wait.callState}
+            />
+          ) : (
+            entry &&
+            (entry.kind === 'tool' || entry.kind === 'thinking' || entry.kind === 'subagent' ? (
+              <>
+                <EntityIcon
+                  kind={entry.subagent?.op === 'init' ? 'setup' : entry.kind}
+                  subtle={entry.subagent ? isSubagentQuery(entry.subagent.op) : undefined}
+                  callState={
+                    entry.tool_state === 'failed' || entry.subagent?.state === 'failed'
+                      ? 'failed'
+                      : pending
+                        ? 'pending'
+                        : entry.kind !== 'thinking' && !qualifier
+                          ? 'succeeded'
+                          : undefined
+                  }
+                  title={entry.subagent?.op === 'init' ? 'Setup' : entryKindLabel(entry.kind)}
+                />
+                {(toolName || subagentPreview?.title) && (
+                  <span className="sf-priority-primary" title={toolName || subagentPreview?.title}>
+                    {toolName || subagentPreview?.title}
+                  </span>
+                )}
+              </>
+            ) : message ? (
+              <span className="sf-entry-tag sf-entry-kind">{entryKindLabel(entry.kind)}</span>
             ) : (
-              <DiagnosticRow
-                fallback={row?.outcome && outcomeLabel(row.outcome)}
-                timestamp={row?.created_at}
-                failed={row?.outcome === 'failed'}
-              />
+              <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
+                {entryKindLabel(entry.kind)}
+              </Tag>
+            ))
+          )}
+          {entry?.settlement ? (
+            <Tag color="warning" className="sf-entry-tag">
+              {entry.settlement}
+            </Tag>
+          ) : null}
+          {preview ? (
+            <span
+              className={`sf-entry-preview sf-priority-preview${toolName ? ' sf-tool-preview' : ''}`}
+              title={preview}
+            >
+              {subagentPreview ? ` · ${preview}` : preview}
+            </span>
+          ) : null}
+          {expandable && <Chevron />}
+          {entry && row?.outcome && <b data-state={row.outcome}>{outcomeLabel(row.outcome)}</b>}
+        </span>
+      );
+      return {
+        key,
+        className: `sf-entry-panel${entryClass}${waitClass}${expandable ? '' : ' sf-entry-static'}`,
+        label: (
+          <div className="sf-entry-header" data-entry={key}>
+            {expandable ? (
+              <button
+                type="button"
+                className="sf-entry-toggle"
+                aria-expanded={expanded}
+                onClick={toggle}
+              >
+                {heading}
+              </button>
+            ) : (
+              heading
             )}
+            {qualifier && <span className="sf-tool-qualifier">{qualifier}</span>}
+            <OperationTiming
+              className="sf-entry-time"
+              timestamp={timestamp}
+              completedAt={completedAt}
+              pending={pending}
+              live={!covered}
+            />
           </div>
         ),
+        children: wait ? (
+          wait.body
+        ) : expandable && entry ? (
+          linked ? (
+            <LinkedEntryBody
+              sessionId={sessionId}
+              onOpenFile={onOpenFile}
+              entry={entry}
+              subagentRoles={subagentRoles}
+            />
+          ) : (
+            <TranscriptEntryBody
+              onOpenFile={onOpenFile}
+              entry={entry}
+              subagentRoles={subagentRoles}
+            />
+          )
+        ) : null,
       };
-    }
-    const workflowCall = entry?.workflow_call;
-    const wait =
-      verified ??
-      (entry?.subagent?.op === 'subagent_wait'
-        ? nativeWait(entry.subagent, subagentRoles, sessions, sessionId, onSelect)
-        : undefined);
-    const message = entry?.kind === 'prompt' || entry?.kind === 'answer';
-    const subagentPreview =
-      entry?.subagent && !wait ? subagentCallPreview(entry.subagent, subagentRoles) : undefined;
-    const toolName =
-      entry?.kind === 'tool'
-        ? (toolDisplayName(entry.tool_name, entry.tool_server) ?? 'tool')
-        : undefined;
-    const preview =
-      !entry ||
-      workflowCall ||
-      entry.workflow ||
-      wait ||
-      (message && expanded) ||
-      (toolName && expanded)
-        ? undefined
-        : (subagentPreview?.detail ??
-          (toolName
-            ? buildEntryPreview(entry, subagentRoles).slice(toolName.length).trim()
-            : buildEntryPreview(entry, subagentRoles)));
-    const entryClass = entry ? ` sf-entry-${entry.kind} sf-status-${entry.status}` : '';
-    const waitClass = wait ? ' sf-entry-wait' : '';
-    const timestamp = entry?.created_at ?? action?.invoked_at;
-    const pending = isPendingPanel(item);
-    const qualifier = backgroundToolQualifier(entry?.tool_background, entry?.tool_state, pending);
-    const completedAt = entry
-      ? isTimedEntry(entry) && !qualifier
-        ? entry.completed_at
-        : undefined
-      : action?.returned_at;
-    const heading = (
-      <span className="sf-entry-header-left">
-        {workflowCall ? (
-          <WorkflowCallHeading call={workflowCall} pending={pending} />
-        ) : entry?.workflow ? (
-          <WorkflowEventHeading event={entry.workflow} />
-        ) : wait ? (
-          <WaitHeading
-            {...wait}
-            callState={wait.callState === 'pending' && !pending ? 'succeeded' : wait.callState}
-          />
-        ) : (
-          entry &&
-          (entry.kind === 'tool' || entry.kind === 'thinking' || entry.kind === 'subagent' ? (
-            <>
-              <EntityIcon
-                kind={entry.subagent?.op === 'init' ? 'setup' : entry.kind}
-                subtle={entry.subagent ? isSubagentQuery(entry.subagent.op) : undefined}
-                callState={
-                  entry.tool_state === 'failed' || entry.subagent?.state === 'failed'
-                    ? 'failed'
-                    : pending
-                      ? 'pending'
-                      : entry.kind !== 'thinking' && !qualifier
-                        ? 'succeeded'
-                        : undefined
-                }
-                title={entry.subagent?.op === 'init' ? 'Setup' : entryKindLabel(entry.kind)}
-              />
-              {(toolName || subagentPreview?.title) && (
-                <span className="sf-priority-primary" title={toolName || subagentPreview?.title}>
-                  {toolName || subagentPreview?.title}
-                </span>
-              )}
-            </>
-          ) : message ? (
-            <span className="sf-entry-tag sf-entry-kind">{entryKindLabel(entry.kind)}</span>
-          ) : (
-            <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
-              {entryKindLabel(entry.kind)}
-            </Tag>
-          ))
-        )}
-        {entry?.settlement ? (
-          <Tag color="warning" className="sf-entry-tag">
-            {entry.settlement}
-          </Tag>
-        ) : null}
-        {preview ? (
-          <span
-            className={`sf-entry-preview sf-priority-preview${toolName ? ' sf-tool-preview' : ''}`}
-            title={preview}
+    },
+    [
+      covered,
+      isPendingPanel,
+      linked,
+      matchKey,
+      onOpenFile,
+      onSelect,
+      openToken,
+      sessionId,
+      sessions,
+      subagentRoles,
+    ],
+  );
+  const computeItemKey = useCallback(
+    (index: number) => rendered[index - origin]?.key ?? index,
+    [rendered, origin],
+  );
+  const toggleGroupRef = useRef(toggleGroup);
+  toggleGroupRef.current = toggleGroup;
+  const findQuery = jump?.findQuery;
+  const itemContent = useCallback(
+    (index: number) => {
+      const virtual = rendered[index - origin];
+      if (!virtual) return null;
+      const cursor = (item: TranscriptPanel) => item.row?.cursor ?? item.entry?.index;
+      if (virtual.kind === 'group-header')
+        return (
+          <div
+            className="sf-step-group-header"
+            data-member={virtual.item.key}
+            data-group-key={virtual.key}
+            data-timing-target={virtual.key}
+            data-cursor={cursor(virtual.item)}
+            data-cursor-end={cursor(virtual.members.at(-1) ?? virtual.item)}
           >
-            {subagentPreview ? ` · ${preview}` : preview}
-          </span>
-        ) : null}
-        {expandable && <Chevron />}
-        {entry && row?.outcome && <b data-state={row.outcome}>{outcomeLabel(row.outcome)}</b>}
-      </span>
-    );
-    return {
-      key,
-      className: `sf-entry-panel${entryClass}${waitClass}${expandable ? '' : ' sf-entry-static'}`,
-      label: (
-        <div className="sf-entry-header" data-entry={key}>
-          {expandable ? (
-            <button
-              type="button"
-              className="sf-entry-toggle"
-              aria-expanded={expanded}
-              onClick={toggle}
-            >
-              {heading}
-            </button>
-          ) : (
-            heading
+            <StepGroupRow
+              steps={virtual.steps}
+              expanded={virtual.expanded}
+              live={!covered}
+              onToggle={() => toggleGroupRef.current(virtual.members, !virtual.expanded)}
+            />
+          </div>
+        );
+      const item = virtual.item;
+      const expanded = active.has(item.key);
+      const landed = item.key === matchKey;
+      const toggle = () => setOverrides((old) => ({ ...old, [item.key]: !expanded }));
+      const { className, label, children } = panel(item, expanded, toggle);
+      return (
+        <article
+          data-find-match={(landed && !!findQuery) || undefined}
+          className={`${className}${virtual.kind === 'group-child' ? ' sf-step-group-child' : ''}${landed ? ' sf-memory-landed' : ''}`}
+          data-member={item.key}
+          data-cursor={item.row?.cursor ?? item.entry?.index}
+          data-timing-target={item.key}
+        >
+          <div className="sf-transcript-row-header">{label}</div>
+          {expanded && children && (
+            <div className="sf-transcript-row-panel">
+              <div className="sf-transcript-row-body">{children}</div>
+            </div>
           )}
-          {qualifier && <span className="sf-tool-qualifier">{qualifier}</span>}
-          <OperationTiming
-            className="sf-entry-time"
-            timestamp={timestamp}
-            completedAt={completedAt}
-            pending={pending}
-            now={now}
-          />
-        </div>
-      ),
-      children: wait ? (
-        wait.body
-      ) : expandable && entry ? (
-        pages ? (
-          <LinkedEntryBody
-            sessionId={sessionId}
-            onOpenFile={onOpenFile}
-            entry={entry}
-            subagentRoles={subagentRoles}
-          />
-        ) : (
-          <TranscriptEntryBody
-            onOpenFile={onOpenFile}
-            entry={entry}
-            subagentRoles={subagentRoles}
-          />
-        )
-      ) : null,
-    };
-  }
+        </article>
+      );
+    },
+    [active, covered, findQuery, matchKey, origin, panel, rendered],
+  );
   return (
     <FloatingScrollNav
       className="sf-transcript-wrapper"
@@ -646,63 +724,20 @@ export function TranscriptView({
       <Virtuoso
         key={virtualKey}
         id={viewportId}
-        components={{ Footer: TranscriptFooter }}
+        components={TRANSCRIPT_COMPONENTS}
         className="sf-transcript-scroll"
         data-testid="transcript-scroll-container"
         tabIndex={0}
         totalCount={rendered.length}
         defaultItemHeight={STREAM_DEFAULT_ITEM_HEIGHT}
         firstItemIndex={origin}
-        computeItemKey={(index) => rendered[index - origin]?.key ?? index}
+        computeItemKey={computeItemKey}
         initialTopMostItemIndex={initialTarget}
         scrollerRef={contextMenu.scrollerRef}
-        rangeChanged={measure}
+        rangeChanged={viewportChanged}
         itemsRendered={listChanged}
         totalListHeightChanged={listChanged}
-        itemContent={(index) => {
-          const virtual = rendered[index - origin];
-          if (!virtual) return null;
-          const cursor = (item: TranscriptPanel) => item.row?.cursor ?? item.entry?.index;
-          if (virtual.kind === 'group-header')
-            return (
-              <div
-                className="sf-step-group-header"
-                data-member={virtual.item.key}
-                data-group-key={virtual.key}
-                data-timing-target={virtual.key}
-                data-cursor={cursor(virtual.item)}
-                data-cursor-end={cursor(virtual.members.at(-1) ?? virtual.item)}
-              >
-                <StepGroupRow
-                  steps={virtual.steps}
-                  expanded={virtual.expanded}
-                  now={now}
-                  onToggle={() => toggleGroup(virtual.members, !virtual.expanded)}
-                />
-              </div>
-            );
-          const item = virtual.item;
-          const expanded = active.has(item.key);
-          const landed = item.key === matchKey;
-          const toggle = () => setOverrides((old) => ({ ...old, [item.key]: !expanded }));
-          const { className, label, children } = panel(item, expanded, toggle);
-          return (
-            <article
-              data-find-match={(landed && !!jump?.findQuery) || undefined}
-              className={`${className}${virtual.kind === 'group-child' ? ' sf-step-group-child' : ''}${landed ? ' sf-memory-landed' : ''}`}
-              data-member={item.key}
-              data-cursor={item.row?.cursor ?? item.entry?.index}
-              data-timing-target={item.key}
-            >
-              <div className="sf-transcript-row-header">{label}</div>
-              {expanded && children && (
-                <div className="sf-transcript-row-panel">
-                  <div className="sf-transcript-row-body">{children}</div>
-                </div>
-              )}
-            </article>
-          );
-        }}
+        itemContent={itemContent}
       />
       {panels.length === 0 && (
         <div className="sf-transcript-empty">

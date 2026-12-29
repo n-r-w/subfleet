@@ -1,8 +1,99 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Activity } from '../../api/types';
+import * as sourceFiles from '../../state/sourceFiles';
+import { taskState } from '../../state/taskHistory';
+import { detail } from '../../test/fixtures';
+import { renderStream } from '../../test/virtual';
+import { History, type HistoryPositions } from './History';
 import { history } from './historyTestUtils';
 import { mockScrollMetrics } from './transcriptTestUtils';
+
+// The isolated rail reflects scroll frames without revisiting an already-mounted answer row.
+it('updates the rail independently and commits drag against the current scroll range', async () => {
+  // Arrange one tall answer with a scrollbar and enter detached reading mode.
+  const row: Activity = {
+    cursor: 1,
+    kind: 'text',
+    chat: { attempt_id: 1, item_id: 'answer', text: 'Tall answer' },
+    created_at: '2026-01-01T00:00:00Z',
+  };
+  const snapshot = taskState({
+    ...detail,
+    task: { ...detail.task, kind: 'external', origin: 'observed', status: 'external' },
+    timeline: [row],
+  });
+  const positions: HistoryPositions = new Map();
+  const rowRender = vi.spyOn(sourceFiles, 'useTaskFiles');
+  try {
+    const { container } = renderStream(
+      <History
+        snapshot={snapshot}
+        historyPosition={{ before: 0, within: 1, after: 0, indices: new Map([[1, 0]]) }}
+        positions={positions}
+        onSelect={vi.fn()}
+        onFile={vi.fn()}
+        hasMore={false}
+        loadingOlder={false}
+        loadOlder={vi.fn()}
+      />,
+    );
+    await screen.findByText('Tall answer');
+    const viewport = container.querySelector<HTMLElement>('.sf-timeline');
+    if (!viewport) throw new Error('Missing timeline');
+    mockScrollMetrics(viewport, { scrollHeight: 1000, clientHeight: 300, scrollTop: 700 });
+    const scroll = (top: number) => {
+      viewport.scrollTop = top;
+      fireEvent.scroll(viewport);
+    };
+    fireEvent.wheel(viewport, { deltaY: -350 });
+    scroll(350);
+    const bar = await screen.findByRole('scrollbar');
+    expect(bar).toHaveAttribute('aria-valuenow', '50');
+    const renders = rowRender.mock.calls.length;
+
+    // Act and assert: rail progress advances on frames without re-rendering the answer.
+    for (const [top, percent] of [
+      [280, '40'],
+      [210, '30'],
+    ] as const) {
+      scroll(top);
+      await act(async () => void (await new Promise(requestAnimationFrame)));
+      expect(bar).toHaveAttribute('aria-valuenow', percent);
+    }
+    expect(rowRender).toHaveBeenCalledTimes(renders);
+    expect(positions.has(snapshot.task.id)).toBe(true);
+
+    // Act and assert: a captured thumb keeps its size until cancelled, then shows the new share.
+    const thumb = screen.getByTestId('history-scroll-thumb');
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 20, 200));
+    vi.spyOn(thumb, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 20, 60));
+    Object.defineProperty(bar, 'setPointerCapture', { value: vi.fn() });
+    const share = () => bar.style.getPropertyValue('--sf-history-share');
+    const initialShare = share();
+    fireEvent.pointerDown(thumb, { pointerId: 1, button: 0, clientY: 10 });
+    fireEvent.pointerMove(bar, { pointerId: 1, clientY: 80 });
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 400 });
+    scroll(210);
+    await act(async () => void (await new Promise(requestAnimationFrame)));
+    expect(share()).toBe(initialShare);
+    fireEvent.pointerCancel(bar, { pointerId: 1 });
+    expect(share()).toBe('40%');
+    expect(bar).toHaveAttribute('aria-valuenow', '35');
+
+    // Act and assert: release reads a larger range even before a new frame can measure it.
+    fireEvent.pointerDown(thumb, { pointerId: 2, button: 0, clientY: 10 });
+    Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1300 });
+    fireEvent.pointerUp(bar, { pointerId: 2, clientY: 80 });
+    expect(viewport.scrollTop).toBe(450);
+    fireEvent.keyDown(bar, { key: 'ArrowDown' });
+    expect(viewport.scrollTop).toBe(490);
+    fireEvent.keyDown(bar, { key: 'End' });
+    expect(positions.has(snapshot.task.id)).toBe(false);
+  } finally {
+    rowRender.mockRestore();
+  }
+});
 
 // The timeline distinguishes an expanded group's header from its first child on reopening.
 it.each(['header', 'first child'] as const)(

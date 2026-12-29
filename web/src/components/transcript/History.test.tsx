@@ -4,9 +4,95 @@ import type { Activity, TaskSnapshot } from '../../api/types';
 import { appendActivity, replaceTimeline, taskState } from '../../state/taskHistory';
 import baseStyles from '../../styles.css?inline';
 import { detail } from '../../test/fixtures';
+import { renderStream } from '../../test/virtual';
 import styles from '../../workbench.css?inline';
 import { COPY_CALL_REFERENCE, COPY_RESULT_REFERENCE } from '../memory/referenceLabels';
+import * as streamScroll from '../stream/useStreamScroll';
+import { History, type HistoryPositions } from './History';
 import { history } from './historyTestUtils';
+
+// The active answer can lag visually without losing its newest verbatim copy text.
+it('copies the current streaming source and flushes on interruption', async () => {
+  // Arrange a working managed attempt and a clipboard observer.
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  const positions: HistoryPositions = new Map();
+  const select = vi.fn();
+  const openFile = vi.fn();
+  const loadOlder = vi.fn();
+  const initial: Activity = {
+    cursor: 1,
+    kind: 'text',
+    chat: { attempt_id: 1, item_id: 'a', text: 'First answer' },
+    created_at: '2026-01-01T00:00:00Z',
+  };
+  const snapshot = taskState({
+    ...detail,
+    cursor: initial.cursor,
+    task: { ...detail.task, kind: 'managed', origin: 'registered', status: 'working' },
+    chat: {
+      status: 'working',
+      attempt_id: 1,
+      revision: 1,
+      epoch: 1,
+      can_send: false,
+      can_open: false,
+    },
+    timeline: [initial],
+  });
+  const view = (state: typeof snapshot) => (
+    <History
+      snapshot={state}
+      positions={positions}
+      onSelect={select}
+      onFile={openFile}
+      hasMore={false}
+      loadingOlder={false}
+      loadOlder={loadOlder}
+    />
+  );
+  const { rerender, unmount } = renderStream(view(snapshot));
+  try {
+    await screen.findByText('First answer');
+    vi.useFakeTimers();
+
+    // Act by adding more source and copying before the Markdown deadline.
+    const latest = 'First answer **with more**';
+    const updated = appendActivity(snapshot, {
+      ...initial,
+      cursor: 2,
+      chat: { attempt_id: 1, item_id: 'a', text: latest },
+    });
+    if (!updated) throw new Error('Missing updated history');
+    rerender(view(updated));
+    const first = screen.getByText('First answer');
+    fireEvent.contextMenu(first, { clientX: 25, clientY: 25 });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: /Copy message/ }));
+    });
+
+    // Assert the latest original Markdown was copied even though the view has not rendered it.
+    expect(writeText).toHaveBeenCalledWith(latest);
+    expect(screen.queryByText('with more')).not.toBeInTheDocument();
+
+    // Act and assert: an interruption flushes before the chat summary changes status.
+    const interrupted = appendActivity(updated, {
+      cursor: 3,
+      kind: 'turn_finished',
+      outcome: 'failed',
+      chat: { attempt_id: 1, item_id: '', interrupted_answer_id: 'a' },
+      created_at: initial.created_at,
+    });
+    if (!interrupted) throw new Error('Missing interrupted history');
+    rerender(view(interrupted));
+    expect(screen.getByText('with more')).toBeInTheDocument();
+    expect(screen.getByText('Partial')).toBeInTheDocument();
+  } finally {
+    unmount();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
 
 // Independent child settlements in the parent timeline are outside settled parent memory.
 it('keeps the original timing menu for a managed child settlement', async () => {
@@ -603,6 +689,7 @@ it('renders requested targets and inline error text for failed multi-target wait
 // A live tool joins the History group without adding a row, but a failure stays visible.
 it('shows a live step group through a successful settlement and breaks out a failure', async () => {
   // Arrange an external timeline with a thought and a completed tool at its tail.
+  const historyRender = vi.spyOn(streamScroll, 'useStreamScroll');
   try {
     const started = '2026-12-17T08:00:00Z';
     const base: Activity[] = [
@@ -639,8 +726,13 @@ it('shows a live step group through a successful settlement and breaks out a fai
     expect(group).toHaveTextContent('read · src/main.ts');
     expect(group).toHaveTextContent('2s');
     expect(rows()).toHaveLength(1);
+
+    // Act and assert: the clock updates the timing leaf without re-rendering History.
+    act(() => vi.advanceTimersByTime(20));
+    const renders = historyRender.mock.calls.length;
     act(() => vi.advanceTimersByTime(1000));
     expect(group).toHaveTextContent('3s');
+    expect(historyRender).toHaveBeenCalledTimes(renders);
 
     // Act by replacing the pending row with its successful result.
     const result = {
@@ -664,6 +756,7 @@ it('shows a live step group through a successful settlement and breaks out a fai
     expect(rows()).toHaveLength(2);
     expect(screen.getByRole('img', { name: 'Tool: failed' })).toBeVisible();
   } finally {
+    historyRender.mockRestore();
     vi.useRealTimers();
   }
 });

@@ -343,6 +343,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
     // Assert the returned page reads outcomes once and acknowledges the viewed failure.
     await waitFor(() => expect(outcomesReads()).toHaveLength(1));
+    fireEvent(window, new Event('pagehide'));
     expect(localStorage.getItem(`subfleet:viewed:${chat.id}`)).not.toBeNull();
     expect(screen.queryByRole('button', { name: /Failed/ })).toBeNull();
 

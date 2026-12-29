@@ -1,7 +1,14 @@
 import { List } from 'immutable';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { mergeHistoryWindow, readHistoryWindow } from './historyPosition';
-import { appendActivity, itemKey, replaceTimeline, type TaskState, taskState } from './taskHistory';
+import {
+  appendActivity,
+  isActivityCorrection,
+  itemKey,
+  replaceTimeline,
+  type TaskState,
+  taskState,
+} from './taskHistory';
 
 // Native operations whose already-loaded rows can change after their initial observation.
 const MUTABLE_OPERATIONS = new Set([
@@ -38,10 +45,26 @@ export function unsettledTaskEdge(state: TaskState) {
         chat.attempt_id > attempt ||
         (chat.attempt_id === attempt && !terminal)) &&
       (row.kind === 'tool_call' || row.kind === 'tool_result') &&
-      (chat.tool_failed ||
+      (chat.tool_failed === true ||
         (chat.tool_server === 'subfleet' && MUTABLE_OPERATIONS.has(chat.tool ?? '')))
     );
   })?.cursor;
+}
+
+/** Revalidates detached history only when live evidence can affect the loaded slice. */
+export function detachedActivityRefresh(state: TaskState, row: Activity) {
+  // Replayed facts can still correct loaded rows locally, but do not invalidate the slice.
+  if (!state.has_after || row.cursor <= state.transportCursor) return;
+  if (row.action && state.timeline.some((fact) => fact.action?.id === row.action?.id)) return;
+  if (row.kind === 'tool_result' && row.chat?.tool_id) {
+    const key = itemKey(row);
+    // Results have their own cursors; use the invocation's attempt-local tool identity.
+    const match = state.timeline.findLast((fact) => itemKey(fact) === key);
+    if (match) return { end: match.cursor };
+  }
+  if (row.kind !== 'turn_finished' && !row.action && !isActivityCorrection(row)) return;
+  const end = unsettledTaskEdge(state);
+  if (end !== undefined || state.dirty) return { end };
 }
 
 // Merge snapshot metadata without changing the historical cut or transport watermark.

@@ -1,17 +1,20 @@
 import { render, screen } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { EntityTiming, OperationTiming } from './Timing';
+
+afterEach(() => vi.useRealTimers());
 
 // Entity timing pairs creation with the settled or live elapsed span.
 it('shows creation time and measures elapsed time to last activity or the live clock', () => {
   // Arrange known local timestamps and a later wall clock.
   const createdAt = new Date(2026, 11, 21, 1, 21, 38).toISOString();
   const latestActivityAt = new Date(2026, 11, 21, 1, 25, 38).toISOString();
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse(latestActivityAt) + 60000);
   const props = {
     createdAt,
     latestActivityAt,
     active: false,
-    now: Date.parse(latestActivityAt) + 60000,
   };
   // Act by rendering a settled entity.
   const { rerender, container } = render(<EntityTiming {...props} />);
@@ -34,14 +37,11 @@ it('shows creation time and measures elapsed time to last activity or the live c
 it('shows only valid operation durations next to a timestamp with pending marker and tooltip precision', () => {
   // Arrange a start timestamp and a pending span.
   const timestamp = new Date(2026, 11, 21, 1, 21, 38).toISOString();
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse(timestamp) + 10000);
   // Act and assert a pending operation with a leading action marks itself pending.
   const { container, rerender } = render(
-    <OperationTiming
-      timestamp={timestamp}
-      pending
-      now={Date.parse(timestamp) + 10000}
-      leading={<button type="button">Copy</button>}
-    />,
+    <OperationTiming timestamp={timestamp} pending leading={<button type="button">Copy</button>} />,
   );
   const pill = container.querySelector('.sf-op-timing');
   expect(pill).toHaveAttribute('data-pending', 'true');
@@ -71,7 +71,7 @@ it('shows only valid operation durations next to a timestamp with pending marker
   expect(container).toHaveTextContent(/^46s01:21$/);
 
   // Act and assert an instantaneous row omits duration and pending marker.
-  rerender(<OperationTiming timestamp={timestamp} pending />);
+  rerender(<OperationTiming timestamp={timestamp} />);
   expect(container.querySelector('.sf-op-timing')).not.toHaveAttribute('data-pending');
   expect(container.querySelector('.sf-op-timing')).toHaveAttribute(
     'data-timing-label',

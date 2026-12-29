@@ -34,6 +34,10 @@ const VENDOR_GROUPS = [
   },
   { name: 'vendor-xterm', test: /node_modules\/@xterm\// },
   { name: 'vendor-markdown', test: /node_modules\/(marked|dompurify)\// },
+  {
+    name: 'vendor-stream',
+    test: /node_modules\/(react-virtuoso|@virtuoso\.dev|immutable|idb-keyval)\//,
+  },
 ];
 
 // Name lazy entry points without merging their dependencies or moving code across load boundaries.

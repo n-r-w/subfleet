@@ -8,13 +8,21 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getProjectWorktrees } from '../api/client';
-import type { SessionDetailResponse, TranscriptEntry, WebSessionDetail } from '../api/types';
+import type {
+  Activity,
+  SessionDetailResponse,
+  TaskSnapshot,
+  TranscriptEntry,
+  WebSessionDetail,
+} from '../api/types';
+import { detail } from '../test/fixtures';
 import { transcriptHistory } from '../test/transcript';
 import {
   createSessionDetailCache,
   reconcileSessionTail,
   visibleTranscriptEntries,
 } from './sessionCache';
+import { type TaskState, taskState } from './taskHistory';
 import { sessionDetailQueryKey, useWebStream } from './useWebStream';
 
 class FakeEventSource {
@@ -665,6 +673,101 @@ describe('useWebStream hook', () => {
       expect.objectContaining({ queryKey: sessionDetailQueryKey('sf-1') }),
     );
   });
+
+  // Detached prose does not revalidate even a dirty slice; real settlements still refresh it.
+  it.each(['turn_finished', 'tool_result', 'failed tool', 'MCP tool', 'released visibility'])(
+    'gates detached refresh until %s',
+    async (settlement) => {
+      vi.useRealTimers();
+      // Arrange a dirty historical window with both an ordinary and a mutable tool.
+      const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+      const key = ['task', detail.task.id];
+      const chat = { attempt_id: 1, item_id: 'invoke', tool_id: 'one', tool_failed: false };
+      const call: Activity = {
+        cursor: 1,
+        created_at: detail.task.created_at,
+        kind: 'tool_call',
+        hidden: settlement === 'released visibility' ? true : undefined,
+        chat,
+      };
+      const mutable = {
+        ...call,
+        hidden: undefined,
+        cursor: 2,
+        chat: { ...chat, tool_id: 'two', tool: 'workflow_transition', tool_server: 'subfleet' },
+      };
+      const detached = {
+        ...taskState({ ...detail, timeline: [call, mutable], has_after: true } as TaskSnapshot),
+        dirty: true,
+      };
+      client.setQueryData(key, detached);
+      const read = vi.fn(async () => client.getQueryData<TaskState>(key));
+      renderHook(
+        () => {
+          useQuery({ queryKey: key, queryFn: read });
+          useWebStream({ taskId: detail.task.id, fleetCut: 'boot:1:1', outcomesCut: 'boot:1' });
+        },
+        {
+          wrapper: ({ children }) => (
+            <TestQueryWrapper queryClient={client}>{children}</TestQueryWrapper>
+          ),
+        },
+      );
+      const stream = FakeEventSource.instances[0];
+      const cursor = detail.cursor + 1;
+
+      // Act on ordinary output, including a tool call with a wire-level false failure flag.
+      await act(async () => {
+        for (const [offset, kind] of ['text', 'thinking', 'tool_call'].entries())
+          stream?.emitEvent('task_activity', {
+            ...call,
+            cursor: cursor + offset,
+            kind,
+            hidden: undefined,
+            session_id: kind === 'thinking' ? 'sf-1' : undefined,
+            chat:
+              kind === 'tool_call'
+                ? { ...chat, tool_id: 'unloaded' }
+                : { attempt_id: 1, item_id: kind, text: 'delta', delta: true },
+          });
+      });
+
+      // Assert no read and a current session hint, even though the window remains detached.
+      expect(read).not.toHaveBeenCalled();
+      expect(client.getQueryData<TaskState>(key)?.history.sessionCursors.get('sf-1')).toBe(
+        cursor + 1,
+      );
+      const row = { ...call, cursor: cursor + 3 };
+
+      // Act on a settlement or a correction that may affect the retained slice.
+      await act(async () =>
+        stream?.emitEvent(
+          'task_activity',
+          settlement === 'turn_finished'
+            ? { ...row, kind: settlement }
+            : settlement === 'tool_result'
+              ? { ...row, kind: settlement }
+              : settlement === 'failed tool'
+                ? { ...row, chat: { ...chat, tool_id: 'unloaded', tool_failed: true } }
+                : settlement === 'MCP tool'
+                  ? { ...row, chat: { ...chat, tool_id: 'unloaded', tool_server: 'subfleet' } }
+                  : { ...call, hidden: false },
+        ),
+      );
+
+      // Assert a keyed visibility correction needs no read and restores the original invocation.
+      if (settlement === 'released visibility') {
+        expect(read).not.toHaveBeenCalled();
+        expect(client.getQueryData<TaskState>(key)?.history.rows.first()?.cursor).toBe(call.cursor);
+        return;
+      }
+      // Assert reads target the matching invocation for a result, and otherwise the old mutable edge.
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(client.getQueryData<TaskState>(key)?.revalidateEnd).toBe(
+        settlement === 'tool_result' ? 1 : 2,
+      );
+    },
+  );
 
   // An open task stream relies on task_changed for active task refetches instead of unrelated fleet_changed events.
   it('separates fleet refresh, targeted task refresh, and registry-wide invalidation', async () => {

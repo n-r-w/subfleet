@@ -1,6 +1,6 @@
 import { ArrowRightOutlined, DatabaseOutlined, PlusOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Spin } from 'antd';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, memo, type ReactNode, useCallback, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
 import { useChatCheckout } from '../../state/useChatCheckout';
@@ -110,7 +110,7 @@ function Card({
 }
 
 /** Shares the same live checkout between the chat label and its contextual actions. */
-function ChatRow({
+const ChatRow = memo(function ChatRow({
   task,
   current,
   onSelect,
@@ -122,8 +122,8 @@ function ChatRow({
   task: TaskCard;
   /** Whether this is the current chat route. */
   current: boolean;
-  /** Activates the supplied task. */
-  onSelect: () => void;
+  /** Activates the supplied task by ID. */
+  onSelect: (id: string) => void;
   /** Unseen outcome, when the task has an unread change. */
   outcome?: string;
   /** Whether the sidebar is uncovered and the card may observe its checkout. */
@@ -140,14 +140,14 @@ function ChatRow({
         className="sf-card"
         data-unread={outcome ? 'true' : undefined}
         aria-current={current ? 'page' : undefined}
-        onClick={onSelect}
+        onClick={() => onSelect(task.id)}
       >
         <Card outcome={outcome} task={observed} />
       </button>
       <TaskLifecycleMenu {...menu} task={observed} />
     </ActionRow>
   );
-}
+});
 
 // Summarize hidden cards and, for collapsed projects, unread activity on later pages.
 function summarizeHiddenActivity(
@@ -250,28 +250,19 @@ function ParkedToggle({
   );
 }
 
-// Sidebar for the active workspace and Archive.
-export function Chats({
-  chatList,
-  lifecycle,
-  selected,
-  selectedProject,
-  exposed = true,
-  unseen,
-  onSelect,
-  onSelectProject,
-  onNewChat,
-  onOpenAddProject,
-  onOpenProjectSettings,
-  onSearchProject,
-  error,
-}: {
+// Inputs for the active workspace and Archive sidebar.
+interface ChatsProps {
+  /** Current paginated sidebar model. */
   chatList: ReturnType<typeof useChatList>;
+  /** Actions for chat lifecycle changes. */
   lifecycle: TaskLifecycle;
+  /** Selected chat ID. */
   selected?: string;
   /** Whether visible cards can request checkout observations. */
   exposed?: boolean;
+  /** Unread status indexed by chat ID. */
   unseen: Map<string, string>;
+  /** Notifies the shell after navigating to a chat. */
   onSelect: () => void;
   /** Project currently displayed in the center. */
   selectedProject?: string;
@@ -285,18 +276,60 @@ export function Chats({
   onOpenProjectSettings?: (project: TaskCard['project']) => void;
   /** Opens global history search scoped directly to the chosen project. */
   onSearchProject?: (project: TaskCard['project'], trigger: HTMLElement | null) => void;
+  /** Outcome refresh failure, shown inside the sidebar. */
   error: Error | null;
-}) {
+}
+
+// Sidebar for the active workspace and Archive.
+export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
+  chatList,
+  lifecycle,
+  selected,
+  selectedProject,
+  exposed = true,
+  unseen,
+  onSelect,
+  onSelectProject,
+  onNewChat,
+  onOpenAddProject,
+  onOpenProjectSettings,
+  onSearchProject,
+  error,
+}: ChatsProps) {
   const navigate = useNavigate();
   const { search: routeSearch } = useLocation();
   const { message } = AntApp.useApp();
   const { copy, manualDialog } = useCopyText();
-  async function copyPath(path: string) {
-    if (await copy(path)) void message.success(PATH_COPIED);
-  }
-  async function copyReference(reference: string) {
-    if (await copy(reference)) void message.success(REFERENCE_COPIED);
-  }
+  const copyRef = useRef(copy);
+  copyRef.current = copy;
+  const copyPath = useCallback(
+    async (path: string) => {
+      if (await copyRef.current(path)) void message.success(PATH_COPIED);
+    },
+    [message],
+  );
+  const copyReference = useCallback(
+    async (reference: string) => {
+      if (await copyRef.current(reference)) void message.success(REFERENCE_COPIED);
+    },
+    [message],
+  );
+  const menu = useMemo(
+    () => ({
+      onCopyPath: copyPath,
+      onCopyReference: copyReference,
+      lifecycle,
+      onNewInCheckout: onNewChat,
+    }),
+    [copyPath, copyReference, lifecycle, onNewChat],
+  );
+  const selectTask = useCallback(
+    (taskId: string) => {
+      void navigate(taskDestination(taskId, routeSearch));
+      onSelect?.();
+    },
+    [navigate, routeSearch, onSelect],
+  );
   const {
     list,
     filters,
@@ -318,16 +351,8 @@ export function Chats({
         current={selected === task.id}
         outcome={unseen.get(task.id)}
         exposed={exposed && !archived}
-        onSelect={() => {
-          void navigate(taskDestination(task.id, routeSearch));
-          onSelect?.();
-        }}
-        menu={{
-          onCopyPath: copyPath,
-          onCopyReference: copyReference,
-          lifecycle,
-          onNewInCheckout: onNewChat,
-        }}
+        onSelect={selectTask}
+        menu={menu}
       />
     );
   }
@@ -567,4 +592,4 @@ export function Chats({
       )}
     </>
   );
-}
+});
