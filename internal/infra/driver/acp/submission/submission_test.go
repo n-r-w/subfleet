@@ -87,14 +87,15 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 	require.Equal(t, 1, bytes.Count(buf.Bytes(), []byte{'\n'}))
 }
 
-// TestConcurrentSteeringLifecycle verifies SteeringQueued, SteeringDelivered, retired pre-steer RPC, and settlement.
+// TestConcurrentSteeringLifecycle verifies delegated steering promotes on Turn 1 end_turn, not usage_update.
 func TestConcurrentSteeringLifecycle(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a submission state with steering enabled.
+	// Arrange a submission state with steering enabled and a coalescer for chunk streaming.
 	var buf bytes.Buffer
 	var emitted []executionuc.DriverEvent
 	var nextID int64
+	coalescer := updates.NewCoalescer(nil, nil, nil)
 	st := submission.State{
 		Epoch:            2,
 		Managed:          false,
@@ -102,7 +103,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		Instructions:     "",
 		NativePrompt:     true,
 		FirstPromptSent:  false,
-		Coalescer:        updates.NewCoalescer(nil, nil, nil),
+		Coalescer:        coalescer,
 		Classify:         submission.StandardClassify,
 		PlanRetry:        nil,
 		BeforeTurn:       nil,
@@ -114,7 +115,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		},
 	}
 
-	// Act: submit turn 1 (id=1), queue steer (id=2), deliver on step boundary, retire id=1, settle id=2.
+	// Act: submit turn 1 (id=1), queue steer (id=2), receive an intervening usage_update, then settle id=1 and id=2.
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
 		Trailing:  nil,
 		Images:    nil,
@@ -130,19 +131,29 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		Context:   "",
 	}, false))
 	require.NoError(t, st.HandleStepBoundary(t.Context()))
+	// Assert usage_update alone did not prematurely promote steering while id=1 is still in flight.
+	require.NoError(t, st.AuthorizePermission(t.Context()))
+	require.Equal(t, int64(71), emitted[len(emitted)-1].AttemptID)
 
 	handled, retry, err := st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("1"),
 		Method:  "",
 		Params:  nil,
-		Result:  jsontext.Value(`{"stopReason":"` + submission.StopReasonCancelled + `"}`),
+		Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
 		Error:   nil,
 	})
 	require.NoError(t, err)
 	require.True(t, handled)
 	require.False(t, retry.Retry)
-	require.True(t, st.Active(), "superseded pre-steer RPC must not settle the steered turn")
+	require.True(t, st.Active(), "early Turn 1 end_turn must keep Turn 2 active")
+	require.NoError(t, st.AuthorizePermission(t.Context()))
+	require.Equal(t, int64(82), emitted[len(emitted)-1].AttemptID)
+
+	coalescer.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"steered ok"}}}`,
+	), st.InFlight())
+	require.NoError(t, st.HandleStepBoundary(t.Context()))
 
 	handled, retry, err = st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
@@ -157,7 +168,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 	require.False(t, retry.Retry)
 	require.False(t, st.Active())
 
-	// Assert exact event sequence.
+	// Assert exact event sequence and final steered answer.
 	kinds := make([]executionuc.DriverEventKind, 0, len(emitted))
 	for _, ev := range emitted {
 		kinds = append(kinds, ev.Kind)
@@ -167,13 +178,18 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		executionuc.TurnAccepted,
 		executionuc.InputSent,
 		executionuc.SteeringQueued,
+		executionuc.TurnEffect,
 		executionuc.SteeringDelivered,
+		executionuc.TurnEffect,
+		executionuc.Output,
 		executionuc.TurnSettled,
 	}, kinds)
-	require.Equal(t, []int64{71, 71, 82, 82, 82, 0}, []int64{
+	require.Equal(t, []int64{71, 71, 82, 82, 71, 82, 82, 0, 0}, []int64{
 		emitted[0].AttemptID, emitted[1].AttemptID, emitted[2].AttemptID,
 		emitted[3].AttemptID, emitted[4].AttemptID, emitted[5].AttemptID,
+		emitted[6].AttemptID, emitted[7].AttemptID, emitted[8].AttemptID,
 	})
+	require.Equal(t, "steered ok", emitted[len(emitted)-1].Result.MustGet().Response)
 	require.Equal(t, 2, bytes.Count(buf.Bytes(), []byte{'\n'}))
 }
 

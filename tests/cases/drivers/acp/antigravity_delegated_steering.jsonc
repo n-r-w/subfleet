@@ -1,0 +1,73 @@
+// Delegated Antigravity ACP concurrent steering across real agy 1.6.4 response orderings, cross-handoff tool continuity, post-end_turn permissions, reverse response order, and verified two-RPC cancel drain.
+{
+  "name": "ACP Antigravity delegated steering timings and cancel drain",
+  "steps": [
+    // Arrange an Antigravity ACP daemon and four deterministic steering scenario workspaces.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.4"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"wd-early","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"steer-early-end-turn"}},
+    {"id":"wd-after-usage","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"steer-after-usage"}},
+    {"id":"wd-reverse","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"steer-reverse-order"}},
+    {"id":"wd-cancel","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"steer-cancel-both"}},
+
+    // Act: Steer mid-stream where Turn 1 has an in-progress tool and returns end_turn without usage_update, then Turn 2 requests permission and the Turn 1 tool finishes.
+    {"id":"start-early","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-early.response.cwd}}","description":"early end_turn steer","prompt":"initial"}}},
+    {"id":"await-early-tool","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||json_extract(payload_json,'$.tool_id') FROM session_events WHERE session_id='sf-1' AND kind='output' AND json_extract(payload_json,'$.kind')='tool_call' ORDER BY seq","format":"column"},"expect":{"values":["1:call_t1_tool"]}},
+    {"id":"send-early","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-early.response.structured.session_id}}","message":"wrap up now"}}},
+    // Assert subagent_wait settles cleanly with post-handoff text and no steering_delivery_unconfirmed.
+    {"id":"wait-early","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-early.response.structured.session_id}}"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"late-chunk\nMARKER: wrap up now"}]}}},
+
+    // Assert persisted events keep Turn 1 text and the cross-handoff tool call/result under prompt 1 without steering_failed.
+    {"id":"sql-early","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||kind||':'||coalesce(json_extract(payload_json,'$.kind'),'')||':'||coalesce(json_extract(payload_json,'$.tool_id'),json_extract(payload_json,'$.text'),'') FROM session_events WHERE session_id='sf-1' AND kind IN ('turn_accepted','input_queued','turn_steered','output','turn_finished','steering_failed') ORDER BY seq","format":"column"},
+      "expect":{"values":["1:turn_accepted::","1:output:text:pre-chunk ","1:output:tool_call:call_t1_tool","2:input_queued::","2:turn_steered::","1:output:tool_result:call_t1_tool","2:output:text:late-chunk","2:output:text:MARKER: wrap up now","2:turn_finished::"]}},
+
+    // Act: Steer after Subfleet has already persisted Turn 1's post-usage output, with Turn 2 text arriving before the next usage_update.
+    {"id":"start-after-usage","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-after-usage.response.cwd}}","description":"after usage steer","prompt":"initial"}}},
+    {"id":"await-after-usage","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||json_extract(payload_json,'$.text') FROM session_events WHERE session_id='sf-2' AND kind='output' AND json_extract(payload_json,'$.kind')='text' ORDER BY seq","format":"column"},"expect":{"values":["1:turn1-done"]}},
+    {"id":"send-after-usage","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-after-usage.response.structured.session_id}}","message":"marker only"}}},
+    // Assert subagent_wait returns Turn 2's marker even though usage_update followed it.
+    {"id":"wait-after-usage","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-after-usage.response.structured.session_id}}"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"MARKER-CASE3: marker only"}]}}},
+
+    // Assert persisted events retain Turn 1's original output under prompt 1 and Turn 2's marker under prompt 2.
+    {"id":"sql-after-usage","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||kind||':'||coalesce(json_extract(payload_json,'$.text'),'') FROM session_events WHERE session_id='sf-2' AND kind IN ('turn_accepted','input_queued','turn_steered','output','turn_finished','steering_failed') ORDER BY seq","format":"column"},
+      "expect":{"values":["1:turn_accepted:","1:output:turn1-done","2:input_queued:","2:turn_steered:","2:output:MARKER-CASE3: marker only","2:turn_finished:"]}},
+
+    // Act: Steer where Turn 2 responds with end_turn before Turn 1 responds.
+    {"id":"start-reverse","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-reverse.response.cwd}}","description":"reverse response order","prompt":"initial"}}},
+    {"id":"await-reverse","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-reverse.response.cwd}}","await_method":"turn1_ready"}},
+    {"id":"send-reverse","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-reverse.response.structured.session_id}}","message":"reverse steer"}}},
+    // Assert subagent_wait settles cleanly with Turn 2's response in reverse response order.
+    {"id":"wait-reverse","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-reverse.response.structured.session_id}}"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"reverse: reverse steer"}]}}},
+
+    // Assert reverse response order persisted output after turn_steered under prompt 2 without steering_failed.
+    {"id":"sql-reverse","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||kind||':'||coalesce(json_extract(payload_json,'$.text'),'') FROM session_events WHERE session_id='sf-3' AND kind IN ('turn_accepted','input_queued','turn_steered','output','turn_finished','steering_failed') ORDER BY seq","format":"column"},
+      "expect":{"values":["1:turn_accepted:","2:input_queued:","2:turn_steered:","2:output:reverse: reverse steer","2:turn_finished:"]}},
+
+    // Act: Stop a session while both Turn 1 and Turn 2 RPCs are held in flight, with usage_update and a mid-drain permission probe between cancel replies.
+    {"id":"start-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-cancel.response.cwd}}","description":"cancel both rpcs","prompt":"hold"}}},
+    {"id":"await-cancel-1","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-cancel.response.cwd}}","await_method":"turn1_holding"}},
+    {"id":"send-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-cancel.response.structured.session_id}}","message":"steer before stop"}}},
+    {"id":"await-cancel-2","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-cancel.response.cwd}}","await_method":"steer_received"}},
+    // Assert subagent_stop completes cleanly as stopped.
+    {"id":"stop-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-cancel.response.structured.session_id}}"}},
+      "expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
+
+    // Assert stop drained both RPCs cleanly despite mid-drain usage_update, without false turn_steered or steering_failed.
+    {"id":"sql-cancel","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||kind||':'||coalesce(json_extract(payload_json,'$.outcome'),'') FROM session_events WHERE session_id='sf-4' AND kind IN ('turn_accepted','input_queued','turn_steered','turn_finished','steering_failed') ORDER BY seq","format":"column"},
+      "expect":{"values":["1:turn_accepted:","2:input_queued:","1:turn_finished:stopped","2:turn_finished:stopped"]}},
+
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+
+    // Assert peer protocol traces confirmed post-end_turn permission approval and mid-drain permission cancellation before Turn 2's reply.
+    {"id":"obs-early","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-early.response.cwd}}","await_release":true},
+      "expect_mode":"partial","expect":{"gone":true,"meta":{"$contains_items":["post_end_turn_perm_ok"]}}},
+    {"id":"obs-cancel","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-cancel.response.cwd}}","await_release":true},
+      "expect_mode":"partial","expect":{"gone":true,"meta":{"$contains_items":["cancel_both_drained"]}}}
+  ]
+}

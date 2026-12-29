@@ -639,7 +639,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 		},
 	}
 
-	// Act: submit Turn 1, stream a suppressed failure notice, queue a steer, cross usage_update, then settle Turn 2.
+	// Act: stream a Turn 1 failure notice, queue steer, send usage_update and Turn 1 end_turn, then settle Turn 2.
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
 		Trailing:  nil,
 		AttemptID: 71,
@@ -663,6 +663,16 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 	), st.Active())
 	require.True(t, evBoundary.StepBoundary)
 	require.NoError(t, st.HandleStepBoundary(t.Context()))
+	_, _, err = st.HandleResponse(t.Context(), framing.Envelope{
+		Version: framing.RPCVersion,
+		ID:      jsontext.Value("1"),
+		Method:  "",
+		Params:  nil,
+		Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+		Error:   nil,
+	})
+	require.NoError(t, err)
+	require.True(t, st.Active())
 
 	coalescer.Handle(jsontext.Value(
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
@@ -682,6 +692,412 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 	require.Len(t, settled, 1)
 	require.NoError(t, settled[0].Failure)
 	require.Equal(t, "clean steered answer", settled[0].Response)
+}
+
+// TestLaunchSessionDelegatedSteerPreservesPoisonEvidence verifies real Antigravity classification preserves
+// session-wide poison markers and validation URLs across delegated steering handoffs and reverse RPC errors.
+func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
+	t.Parallel()
+
+	newSessionState := func(t *testing.T, id string) (
+		*launchSession, *updates.Coalescer, submission.State, *[]execution.Settlement,
+	) {
+		t.Helper()
+		logsDir := filepath.Join(t.TempDir(), "acp-logs")
+		rawSess, err := Registration(logsDir).Profile.PrepareSession(acp.LaunchContext{
+			Snapshot:  acp.LaunchSnapshot{},
+			SessionID: id,
+			CWD:       t.TempDir(),
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = rawSess.Close() })
+		ls, ok := rawSess.(*launchSession)
+		require.True(t, ok)
+
+		coalescer := updates.NewCoalescer(nil, nil, ls.NewBlockFilter)
+		var nextID int64
+		var out bytes.Buffer
+		var settled []execution.Settlement
+		st := submission.State{
+			Epoch:            1,
+			Managed:          false,
+			SupportsSteering: true,
+			Instructions:     "",
+			NativePrompt:     true,
+			FirstPromptSent:  false,
+			Coalescer:        coalescer,
+			Classify:         ls.ClassifyTurn,
+			PlanRetry:        nil,
+			BeforeTurn:       ls.BeforeTurn,
+			NextID: func() int64 {
+				nextID++
+				return nextID
+			},
+			Write: &out,
+			Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
+				if ev.Kind == executionuc.TurnSettled {
+					if res, ok := ev.Result.Get(); ok {
+						settled = append(settled, res)
+					}
+				}
+				return nil
+			},
+		}
+		return ls, coalescer, st, &settled
+	}
+
+	t.Run("turn 1 poisoned notice is not erased on early end_turn handoff", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange Turn 1 emitting a suppressed INVALID_THINKING_SIGNATURE notice before steer arrives.
+		_, coalescer, st, settled := newSessionState(t, "poison-notice")
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 71,
+			Images:    nil,
+			Text:      "turn 1",
+			Context:   "",
+		}, false))
+		coalescer.Handle(jsontext.Value(
+			`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
+				`"content":{"type":"text","text":"⚠ agent executor error: INVALID_THINKING_SIGNATURE"}}}`,
+		), st.Active())
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 82,
+			Images:    nil,
+			Text:      "steer",
+			Context:   "",
+		}, false))
+
+		// Act: Turn 1 returns end_turn.
+		_, _, err := st.HandleResponse(t.Context(), framing.Envelope{
+			Version: framing.RPCVersion,
+			ID:      jsontext.Value("1"),
+			Method:  "",
+			Params:  nil,
+			Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+			Error:   nil,
+		})
+		require.NoError(t, err)
+
+		// Assert session settled immediately as NonResumable instead of promoting Turn 2.
+		require.False(t, st.Active())
+		require.Len(t, *settled, 1)
+		require.True(t, (*settled)[0].NonResumable)
+		require.ErrorContains(t, (*settled)[0].Failure, "INVALID_THINKING_SIGNATURE")
+	})
+
+	t.Run("log poison written between steer dispatch and Turn 1 end_turn fails silent Turn 2", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange Turn 1 + queued Turn 2, then append a poison marker to the private log before Turn 1 end_turn.
+		ls, _, st, settled := newSessionState(t, "poison-log")
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 71,
+			Images:    nil,
+			Text:      "turn 1",
+			Context:   "",
+		}, false))
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 82,
+			Images:    nil,
+			Text:      "steer",
+			Context:   "",
+		}, false))
+		require.NoError(
+			t,
+			os.WriteFile(ls.logPath, []byte("Failed to rebuild agent: INVALID_THINKING_SIGNATURE\n"), 0o600),
+		)
+
+		// Act: Turn 1 ends and, if promoted, Turn 2 completes with empty output.
+		_, _, err := st.HandleResponse(t.Context(), framing.Envelope{
+			Version: framing.RPCVersion,
+			ID:      jsontext.Value("1"),
+			Method:  "",
+			Params:  nil,
+			Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+			Error:   nil,
+		})
+		require.NoError(t, err)
+		if st.Active() {
+			_, _, err = st.HandleResponse(t.Context(), framing.Envelope{
+				Version: framing.RPCVersion,
+				ID:      jsontext.Value("2"),
+				Method:  "",
+				Params:  nil,
+				Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+				Error:   nil,
+			})
+			require.NoError(t, err)
+		}
+
+		// Assert session settled as NonResumable rather than returning an empty success.
+		require.False(t, st.Active())
+		require.Len(t, *settled, 1)
+		require.True(t, (*settled)[0].NonResumable)
+	})
+
+	t.Run("reverse steer RPC poison error marks subsequent Turn 1 completion NonResumable", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange Turn 1 + queued Turn 2 where Turn 2 fails with a poisoned RPC error before Turn 1 finishes.
+		_, coalescer, st, settled := newSessionState(t, "poison-reverse-rpc")
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 71,
+			Images:    nil,
+			Text:      "turn 1",
+			Context:   "",
+		}, false))
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 82,
+			Images:    nil,
+			Text:      "steer",
+			Context:   "",
+		}, false))
+
+		// Act: Turn 2 returns INVALID_THINKING_SIGNATURE RPC error, then Turn 1 emits text and returns end_turn.
+		_, _, err := st.HandleResponse(t.Context(), framing.Envelope{
+			Version: framing.RPCVersion,
+			ID:      jsontext.Value("2"),
+			Method:  "",
+			Params:  nil,
+			Result:  nil,
+			Error:   jsontext.Value(`{"code":-32000,"message":"INVALID_THINKING_SIGNATURE"}`),
+		})
+		require.NoError(t, err)
+		coalescer.Handle(jsontext.Value(
+			`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
+				`"content":{"type":"text","text":"turn1 text"}}}`,
+		), st.Active())
+		_, _, err = st.HandleResponse(t.Context(), framing.Envelope{
+			Version: framing.RPCVersion,
+			ID:      jsontext.Value("1"),
+			Method:  "",
+			Params:  nil,
+			Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+			Error:   nil,
+		})
+		require.NoError(t, err)
+
+		// Assert session settled as NonResumable so the poisoned conversation cannot be reused.
+		require.Len(t, *settled, 1)
+		require.True(t, (*settled)[0].NonResumable)
+	})
+
+	t.Run(
+		"validation URL written between steer dispatch and Turn 1 end_turn stays visible to Turn 2",
+		func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange Turn 1 + queued Turn 2, then log a validation_url before Turn 1 returns end_turn.
+			ls, coalescer, st, settled := newSessionState(t, "validation-url-window")
+			require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+				Trailing:  nil,
+				AttemptID: 71,
+				Images:    nil,
+				Text:      "turn 1",
+				Context:   "",
+			}, false))
+			coalescer.Handle(jsontext.Value(
+				`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
+					`"content":{"type":"text","text":"turn1 progress"}}}`,
+			), st.Active())
+			require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+				Trailing:  nil,
+				AttemptID: 82,
+				Images:    nil,
+				Text:      "steer",
+				Context:   "",
+			}, false))
+			require.NoError(t, os.WriteFile(
+				ls.logPath,
+				[]byte(
+					`{"error":"VALIDATION_REQUIRED","validation_url":"https://accounts.google.com/verify?c=1"}`+"\n",
+				),
+				0o600,
+			))
+
+			// Act: Turn 1 returns end_turn promoting Turn 2, then Turn 2 emits Verification Required.
+			_, _, err := st.HandleResponse(t.Context(), framing.Envelope{
+				Version: framing.RPCVersion,
+				ID:      jsontext.Value("1"),
+				Method:  "",
+				Params:  nil,
+				Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+				Error:   nil,
+			})
+			require.NoError(t, err)
+			require.True(t, st.Active())
+			coalescer.Handle(jsontext.Value(
+				`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
+					`"content":{"type":"text","text":"⚠ Verification Required"}}}`,
+			), st.Active())
+			_, _, err = st.HandleResponse(t.Context(), framing.Envelope{
+				Version: framing.RPCVersion,
+				ID:      jsontext.Value("2"),
+				Method:  "",
+				Params:  nil,
+				Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+				Error:   nil,
+			})
+			require.NoError(t, err)
+
+			// Assert Turn 2 preserved the validation URL from the diagnostic log.
+			require.Len(t, *settled, 1)
+			require.ErrorContains(t, (*settled)[0].Failure, "https://accounts.google.com/verify?c=1")
+		},
+	)
+
+	t.Run("stop cancel with poisoned Turn 2 RPC marks domain state non-resumable", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange two in-flight RPCs entering cancel drain where Turn 2 fails with a poisoned RPC error.
+		_, _, st, settled := newSessionState(t, "poison-cancel-domain")
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 71,
+			Images:    nil,
+			Text:      "turn 1",
+			Context:   "",
+		}, false))
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 82,
+			Images:    nil,
+			Text:      "steer",
+			Context:   "",
+		}, false))
+		st.BeginCancel()
+
+		// Act: Turn 1 returns canceled, then Turn 2 returns INVALID_THINKING_SIGNATURE.
+		_, _, err := st.HandleResponse(t.Context(), framing.Envelope{
+			Version: framing.RPCVersion,
+			ID:      jsontext.Value("1"),
+			Method:  "",
+			Params:  nil,
+			Result:  jsontext.Value(`{"stopReason":"` + submission.StopReasonCancelled + `"}`),
+			Error:   nil,
+		})
+		require.NoError(t, err)
+		_, _, err = st.HandleResponse(t.Context(), framing.Envelope{
+			Version: framing.RPCVersion,
+			ID:      jsontext.Value("2"),
+			Method:  "",
+			Params:  nil,
+			Result:  nil,
+			Error:   jsontext.Value(`{"code":-32000,"message":"INVALID_THINKING_SIGNATURE"}`),
+		})
+		require.NoError(t, err)
+
+		// Assert domain State.Settle transitions the session to Error and denies CanResume.
+		require.Len(t, *settled, 1)
+		require.False(t, (*settled)[0].Stopped)
+		require.True(t, (*settled)[0].NonResumable)
+		domainState := (execution.State{}).BeginTurn().Settle((*settled)[0])
+		require.Equal(t, execution.Error, domainState.Status)
+		require.False(t, domainState.CanResume(true, "agy-sess-1"))
+	})
+
+	t.Run("stop cancel isolates ordinary Turn 1 notice from completed Turn 2 answer", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange Turn 1 emitting an ordinary non-fatal notice before entering cancel drain.
+		_, coalescer, st, settled := newSessionState(t, "cancel-stale-notice")
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 71,
+			Images:    nil,
+			Text:      "turn 1",
+			Context:   "",
+		}, false))
+		coalescer.Handle(jsontext.Value(
+			`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
+				`"content":{"type":"text","text":"⚠ agent executor error: stale turn 1 notice"}}}`,
+		), st.Active())
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 82,
+			Images:    nil,
+			Text:      "steer",
+			Context:   "",
+		}, false))
+		st.BeginCancel()
+
+		// Act: Turn 1 returns canceled, then Turn 2 emits clean text and returns end_turn.
+		_, _, err := st.HandleResponse(t.Context(), framing.Envelope{
+			Version: framing.RPCVersion,
+			ID:      jsontext.Value("1"),
+			Method:  "",
+			Params:  nil,
+			Result:  jsontext.Value(`{"stopReason":"` + submission.StopReasonCancelled + `"}`),
+			Error:   nil,
+		})
+		require.NoError(t, err)
+		coalescer.Handle(jsontext.Value(
+			`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
+				`"content":{"type":"text","text":"clean-turn2"}}}`,
+		), st.Active())
+		_, _, err = st.HandleResponse(t.Context(), framing.Envelope{
+			Version: framing.RPCVersion,
+			ID:      jsontext.Value("2"),
+			Method:  "",
+			Params:  nil,
+			Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+			Error:   nil,
+		})
+		require.NoError(t, err)
+
+		// Assert Turn 2 settled cleanly with its own answer without failing on Turn 1's stale notice.
+		require.Len(t, *settled, 1)
+		require.NoError(t, (*settled)[0].Failure)
+		require.Equal(t, "clean-turn2", (*settled)[0].Response)
+	})
+
+	t.Run("non-stop Turn 1 canceled with poison notice fails NonResumable instead of promoting", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange Turn 1 emitting INVALID_THINKING_SIGNATURE before non-Stop cancel preemption.
+		_, coalescer, st, settled := newSessionState(t, "poison-nonstop-cancel")
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 71,
+			Images:    nil,
+			Text:      "turn 1",
+			Context:   "",
+		}, false))
+		coalescer.Handle(jsontext.Value(
+			`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
+				`"content":{"type":"text","text":"⚠ agent executor error: INVALID_THINKING_SIGNATURE"}}}`,
+		), st.Active())
+		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 82,
+			Images:    nil,
+			Text:      "steer",
+			Context:   "",
+		}, false))
+
+		// Act: Turn 1 returns canceled without Stop.
+		_, _, err := st.HandleResponse(t.Context(), framing.Envelope{
+			Version: framing.RPCVersion,
+			ID:      jsontext.Value("1"),
+			Method:  "",
+			Params:  nil,
+			Result:  jsontext.Value(`{"stopReason":"` + submission.StopReasonCancelled + `"}`),
+			Error:   nil,
+		})
+		require.NoError(t, err)
+
+		// Assert session settled immediately as NonResumable rather than promoting Turn 2.
+		require.False(t, st.Active())
+		require.Len(t, *settled, 1)
+		require.True(t, (*settled)[0].NonResumable)
+	})
 }
 
 // TestOptionFallbackThinkingIDOnOpenAndResume verifies thinking_level fallback applies when category is omitted.

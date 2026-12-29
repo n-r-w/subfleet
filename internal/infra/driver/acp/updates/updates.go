@@ -71,8 +71,18 @@ type AvailableCommand struct {
 type Event struct {
 	// Outputs lists progress events emitted by this notification in order.
 	Outputs []execution.Progress
+	// PriorTurns holds optional prior-turn offsets parallel to Outputs for delayed tool results.
+	PriorTurns []int64
 	// StepBoundary reports whether the notification signals a step boundary (usage_update).
 	StepBoundary bool
+}
+
+// PriorTurn returns the prior-turn offset for Outputs[i], or 0 when attributed to the current turn.
+func (e Event) PriorTurn(i int) int64 {
+	if i < 0 || i >= len(e.PriorTurns) {
+		return 0
+	}
+	return e.PriorTurns[i]
 }
 
 // Coalescer buffers contiguous streaming chunks and tracks active tool metadata for one turn.
@@ -129,18 +139,8 @@ func NewCoalescer(
 	}
 }
 
-// Reset clears turn-scoped buffers, filter state, and accumulated response text for a new turn.
-func (c *Coalescer) Reset() {
-	c.answers = nil
-	c.PrepareRetry()
-}
-
-// PrepareRetry resets active chunk buffers, tool tracking, and block filter while preserving accumulated turn text.
-func (c *Coalescer) PrepareRetry() {
-	c.bufKind = ""
-	c.buf.Reset()
-	c.streamed = 0
-	clear(c.tools)
+// ResetFilter replaces only the active block filter without touching buffers, answers, or tool state.
+func (c *Coalescer) ResetFilter() {
 	if c.newFilter != nil {
 		c.filter = c.newFilter()
 	} else {
@@ -148,9 +148,66 @@ func (c *Coalescer) PrepareRetry() {
 	}
 }
 
+// PrepareRetry resets active chunk buffers, current-turn tool tracking, and block filter while preserving
+// accumulated turn text and unfinished tool calls inherited from an earlier turn across a steer.
+func (c *Coalescer) PrepareRetry() {
+	c.bufKind = ""
+	c.buf.Reset()
+	c.streamed = 0
+	for id, st := range c.tools {
+		if st.settled || st.priorTurns == 0 {
+			delete(c.tools, id)
+		}
+	}
+	c.ResetFilter()
+}
+
+// Reset clears turn-scoped buffers, tool tracking, filter state, and accumulated response text for a new turn.
+func (c *Coalescer) Reset() {
+	c.answers = nil
+	c.bufKind = ""
+	c.buf.Reset()
+	c.streamed = 0
+	clear(c.tools)
+	c.ResetFilter()
+}
+
+// ResetForSteer resets text buffers, accumulated answers, and the block filter across a delegated steer
+// while keeping unfinished tool calls correlated to their originating prompt.
+func (c *Coalescer) ResetForSteer() {
+	c.answers = nil
+	c.bufKind = ""
+	c.buf.Reset()
+	c.streamed = 0
+	for id, st := range c.tools {
+		if st.settled {
+			delete(c.tools, id)
+			continue
+		}
+		st.priorTurns++
+	}
+	c.ResetFilter()
+}
+
+// AnswerCount reports how many completed assistant text blocks have accumulated in the active turn.
+func (c *Coalescer) AnswerCount() int {
+	return len(c.answers)
+}
+
 // AccumulatedText returns all emitted assistant text blocks joined by newlines.
 func (c *Coalescer) AccumulatedText() string {
 	return strings.Join(c.answers, "\n")
+}
+
+// AccumulatedTextFrom returns emitted assistant text blocks from index start onward, joined by newlines.
+func (c *Coalescer) AccumulatedTextFrom(start int) string {
+	if start <= 0 {
+		return c.AccumulatedText()
+	}
+	if start >= len(c.answers) {
+		return ""
+	}
+	return strings.Join(c.answers[start:], "\n")
 }
 
 // LastAnswer returns the most recently completed assistant text block.
@@ -282,6 +339,7 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 	if err := json.Unmarshal(raw, &params); err != nil || len(params.Update) == 0 {
 		return Event{
 			Outputs:      nil,
+			PriorTurns:   nil,
 			StepBoundary: false,
 		}
 	}
@@ -289,6 +347,7 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 	if err := json.Unmarshal(params.Update, &body); err != nil {
 		return Event{
 			Outputs:      nil,
+			PriorTurns:   nil,
 			StepBoundary: false,
 		}
 	}
@@ -307,26 +366,32 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 	case KindAgentMessageChunk:
 		return Event{
 			Outputs:      c.appendChunk(execution.Text, extractTextContent(body.Content)),
+			PriorTurns:   nil,
 			StepBoundary: false,
 		}
 	case KindAgentThoughtChunk:
 		return Event{
 			Outputs:      c.appendChunk(execution.Thinking, extractTextContent(body.Content)),
+			PriorTurns:   nil,
 			StepBoundary: false,
 		}
 	case KindToolCall, KindToolCallUpdate:
+		outputs, priorTurns := c.handleToolCall(body, params.Update)
 		return Event{
-			Outputs:      c.handleToolCall(body, params.Update),
+			Outputs:      outputs,
+			PriorTurns:   priorTurns,
 			StepBoundary: false,
 		}
 	case KindUsageUpdate:
 		return Event{
 			Outputs:      c.Flush(),
+			PriorTurns:   nil,
 			StepBoundary: true,
 		}
 	default:
 		return Event{
 			Outputs:      nil,
+			PriorTurns:   nil,
 			StepBoundary: false,
 		}
 	}
@@ -358,10 +423,12 @@ func (c *Coalescer) appendChunk(kind execution.OutputKind, text string) []execut
 }
 
 // handleToolCall publishes the initial call immediately and its merged result once at settlement.
-func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execution.Progress {
+func (c *Coalescer) handleToolCall(
+	body updateBody, raw jsontext.Value,
+) (outputs []execution.Progress, priorTurns []int64) {
 	// A patch can arrive after its turn settled. Only a call in this turn owns the result.
 	if body.SessionUpdate == KindToolCallUpdate && c.tools[body.ToolCallID] == nil {
-		return nil
+		return nil, nil
 	}
 	payload := c.toolPayload(body, raw)
 	st := c.mergeToolState(body, payload)
@@ -381,7 +448,7 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 		})
 	}
 	if !isTerminalStatus(body.Status) || st.settled {
-		return out
+		return out, nil
 	}
 	st.settled = true
 	if body.SessionUpdate == KindToolCallUpdate {
@@ -397,7 +464,7 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 	if output == text {
 		output = ""
 	}
-	return append(out, execution.Progress{
+	out = append(out, execution.Progress{
 		Background: false,
 		ToolServer: st.toolServer,
 		ToolOutput: output,
@@ -409,6 +476,12 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 		Args:       st.updatedArgs,
 		Failed:     body.Status == StatusFailed || result.Failed,
 	})
+	if st.priorTurns > 0 {
+		prior := make([]int64, len(out))
+		prior[len(out)-1] = st.priorTurns
+		return out, prior
+	}
+	return out, nil
 }
 
 // toolPayload applies the same profile rules to initial and refined arguments.
@@ -442,7 +515,7 @@ func (c *Coalescer) toolPayload(body updateBody, raw jsontext.Value) ToolCallPay
 // mergeToolState applies the supplied fields to the tracked state for one toolCallId.
 func (c *Coalescer) mergeToolState(body updateBody, payload ToolCallPayload) *toolState {
 	st := c.tools[payload.ToolID]
-	if st == nil {
+	if st == nil || (body.SessionUpdate == KindToolCall && st.priorTurns > 0) {
 		st = &toolState{}
 		if payload.ToolID != "" {
 			c.tools[payload.ToolID] = st

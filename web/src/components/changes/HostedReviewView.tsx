@@ -173,7 +173,9 @@ export default function HostedReviewView({
                 existing: undefined,
               })}
             </strong>
-            <span className="sf-pill">{source}</span>
+            <span className="sf-pill" title={source}>
+              {source}
+            </span>
           </>
         }
         onBack={() => {

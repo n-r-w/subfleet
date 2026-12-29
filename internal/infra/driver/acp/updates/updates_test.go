@@ -306,3 +306,110 @@ func TestCoalescerPrepareRetryPreservesAnswersAndResetsFilter(t *testing.T) {
 	require.Equal(t, "part 2", flushed2[0].Text)
 	require.Equal(t, "part 1\npart 2", c.AccumulatedText())
 }
+
+// TestCoalescerResetForSteerPreservesUnfinishedToolPriorTurns verifies unfinished tool calls survive delegated steers
+// with accurate prior-turn offsets while settled tools and orphan patches are ignored.
+func TestCoalescerResetForSteerPreservesUnfinishedToolPriorTurns(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a coalescer with one settled tool, one unfinished tool, and two accumulated answer blocks.
+	c := updates.NewCoalescer(nil, nil, nil)
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old1"}}}`,
+	), true)
+	c.Flush()
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old2"}}}`,
+	), true)
+	c.Flush()
+	require.Equal(t, 2, c.AnswerCount())
+	require.Equal(t, "old2", c.AccumulatedTextFrom(1))
+	require.Empty(t, c.AccumulatedTextFrom(2))
+
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call",`+
+			`"toolCallId":"done-1","title":"read","status":"completed","rawOutput":"ok"}}`,
+	), true)
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call",`+
+			`"toolCallId":"open-1","title":"bash","status":"in_progress"}}`,
+	), true)
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call",`+
+			`"toolCallId":"open-2","title":"grep","status":"in_progress"}}`,
+	), true)
+
+	// Act: cross first steer reset, emit current-turn text and settle open-1, then cross a second steer and settle open-2.
+	c.ResetForSteer()
+	require.Equal(t, 0, c.AnswerCount())
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"turn2-text"}}}`,
+	), true)
+	ev1 := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update",`+
+			`"toolCallId":"open-1","status":"completed","rawOutput":"out1"}}`,
+	), true)
+	dup1 := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update",`+
+			`"toolCallId":"open-1","status":"completed","rawOutput":"dup"}}`,
+	), true)
+	staleDone := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update",`+
+			`"toolCallId":"done-1","status":"completed","rawOutput":"stale"}}`,
+	), true)
+	orphan := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update",`+
+			`"toolCallId":"never-seen","status":"completed","rawOutput":"orphan"}}`,
+	), true)
+
+	c.ResetForSteer()
+	ev2 := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update",`+
+			`"toolCallId":"open-2","status":"failed","rawOutput":"err2"}}`,
+	), true)
+
+	// Assert turn-2 text keeps PriorTurn 0, open-1 gets 1, open-2 gets 2, and stale/orphan patches emit nothing.
+	require.Len(t, ev1.Outputs, 2)
+	require.Equal(t, execution.Text, ev1.Outputs[0].Kind)
+	require.Equal(t, int64(0), ev1.PriorTurn(0))
+	require.Equal(t, execution.ToolResult, ev1.Outputs[1].Kind)
+	require.Equal(t, "out1", ev1.Outputs[1].Text)
+	require.Equal(t, int64(1), ev1.PriorTurn(1))
+	require.Empty(t, dup1.Outputs)
+	require.Empty(t, staleDone.Outputs)
+	require.Empty(t, orphan.Outputs)
+
+	require.Len(t, ev2.Outputs, 1)
+	require.Equal(t, execution.ToolResult, ev2.Outputs[0].Kind)
+	require.True(t, ev2.Outputs[0].Failed)
+	require.Equal(t, "err2", ev2.Outputs[0].Text)
+	require.Equal(t, int64(2), ev2.PriorTurn(0))
+
+	// Act: PrepareRetry retains unfinished inherited calls without advancing their prior-turn offset,
+	// while dropping current-turn calls, and Reset clears all calls for a new independent turn.
+	c.Reset()
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call",`+
+			`"toolCallId":"inh-1","title":"bash","status":"in_progress"}}`,
+	), true)
+	c.ResetForSteer()
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call",`+
+			`"toolCallId":"cur-1","title":"read","status":"in_progress"}}`,
+	), true)
+	c.PrepareRetry()
+	evInh := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update",`+
+			`"toolCallId":"inh-1","status":"completed","rawOutput":"inherited-ok"}}`,
+	), true)
+	evCur := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update",`+
+			`"toolCallId":"cur-1","status":"completed","rawOutput":"dropped"}}`,
+	), true)
+
+	// Assert inh-1 stayed correlated at PriorTurn 1 across PrepareRetry while cur-1 was cleared.
+	require.Len(t, evInh.Outputs, 1)
+	require.Equal(t, "inherited-ok", evInh.Outputs[0].Text)
+	require.Equal(t, int64(1), evInh.PriorTurn(0))
+	require.Empty(t, evCur.Outputs)
+}

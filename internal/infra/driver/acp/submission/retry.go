@@ -57,7 +57,7 @@ func (s *State) CancelPendingRetry(ctx context.Context) error {
 
 // tryPlanRetry evaluates the optional retry planner for an eligible failed turn attempt.
 func (s *State) tryPlanRetry(ctx context.Context, outcome TurnOutcome) (TurnRetryDecision, bool, error) {
-	if s.PlanRetry == nil || s.activeAttemptID == 0 || s.pendingSteerID != 0 ||
+	if s.PlanRetry == nil || s.activeAttemptID == 0 || s.hasPendingSteer() ||
 		outcome.Failure == nil || outcome.Stopped || outcome.NonResumable {
 		return TurnRetryDecision{}, false, nil
 	}
@@ -92,17 +92,17 @@ func (s *State) tryPlanRetry(ctx context.Context, outcome TurnOutcome) (TurnRetr
 func (s *State) clearTurnState() {
 	s.activeID = 0
 	s.activeAttemptID = 0
-	s.pendingSteerID = 0
-	s.pendingSteerAttemptID = 0
-	s.pendingSteerItemID = ""
+	s.clearPendingSteer()
+	s.steerNonResumable = nil
 	s.supersededID = 0
+	s.canceling = false
+	s.priorEnded = false
+	s.priorOutcome = TurnOutcome{}
 	s.retryPending = false
 	s.retryAttempt = 0
 	s.hasProgress = false
 	s.activeIsCommand = false
 	s.activePromptBlocks = nil
-	s.pendingSteerIsCommand = false
-	s.pendingSteerBlocks = nil
 }
 
 // emitDiagnostic publishes one user-facing diagnostic progress event.

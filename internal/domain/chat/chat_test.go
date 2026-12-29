@@ -410,3 +410,100 @@ func TestContextUsageValidationAndClear(t *testing.T) {
 		LimitTokens: 0,
 	}).Valid())
 }
+
+// TestBindPromptIgnoresGuardRotation verifies explicit and queued prompt bindings survive
+// capability_revision or epoch rotation when the skill remains advertised, while removal or kind change fails.
+func TestBindPromptIgnoresGuardRotation(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a chat at epoch 2, capability revision 5 advertising two prompt-bound skills.
+	var s State
+	s.Epoch = 2
+	s.Controls.Capabilities.Revision = 5
+	s.Controls.Capabilities.Commands = []Command{
+		{
+			Kind:        PromptBound,
+			Description: "Deliver issue",
+			Name:        "/deliver",
+			Source:      "acp",
+		},
+		{
+			Kind:        PromptBound,
+			Description: "Review changes",
+			Name:        "/review",
+			Source:      "acp",
+		},
+	}
+	staleBinding := PromptBinding{
+		Token:              "/deliver",
+		Kind:               PromptBound,
+		Epoch:              1,
+		CapabilityRevision: 3,
+	}
+	refreshedBinding := PromptBinding{
+		Token:              "/deliver",
+		Kind:               PromptBound,
+		Epoch:              2,
+		CapabilityRevision: 5,
+	}
+	s.Queue = []Message{
+		{
+			Binding:  mo.Some(staleBinding),
+			Images:   nil,
+			ID:       1,
+			Revision: 1,
+			Text:     "/deliver old",
+		},
+	}
+
+	// Act and assert Send, Queue, and Steer admit stale guards when token and kind still match, refreshing the binding.
+	for _, kind := range []string{Send, Queue, Steer} {
+		var req Request
+		req.Text = "/deliver HREDF-6412"
+		req.Binding = mo.Some(staleBinding)
+		require.True(t, s.BindPrompt(kind, &req), kind)
+		require.Equal(t, mo.Some(refreshedBinding), req.Binding, kind)
+	}
+
+	// Act and assert Edit admits both explicit stale bindings and recovered queued bindings after guard rotation.
+	for _, explicit := range []bool{true, false} {
+		var req Request
+		req.ItemID = 1
+		req.Text = "/deliver updated"
+		if explicit {
+			req.Binding = mo.Some(staleBinding)
+		}
+		require.True(t, s.BindPrompt(Edit, &req))
+		require.Equal(t, mo.Some(refreshedBinding), req.Binding)
+	}
+
+	// Act and assert an explicit binding for one advertised skill rejects text targeting another advertised skill.
+	var mismatchReq Request
+	mismatchReq.Text = "/review HREDF-6412"
+	mismatchReq.Binding = mo.Some(refreshedBinding)
+	require.False(t, s.BindPrompt(Send, &mismatchReq))
+
+	// Act and assert changing the command kind or removing the skill rejects both Send and Edit.
+	for _, commands := range [][]Command{
+		{
+			{
+				Kind:        Standalone,
+				Description: "Deliver issue",
+				Name:        "/deliver",
+				Source:      "acp",
+			},
+		},
+		nil,
+	} {
+		s.Controls.Capabilities.Commands = commands
+		var sendReq Request
+		sendReq.Text = "/deliver HREDF-6412"
+		sendReq.Binding = mo.Some(refreshedBinding)
+		require.False(t, s.BindPrompt(Send, &sendReq))
+
+		var editReq Request
+		editReq.ItemID = 1
+		editReq.Text = "/deliver updated"
+		require.False(t, s.BindPrompt(Edit, &editReq))
+	}
+}

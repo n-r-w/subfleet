@@ -102,6 +102,11 @@ func (b PromptBinding) matches(text string) bool {
 	return strings.HasPrefix(text, "/") && strings.Fields(text)[0] == b.Token
 }
 
+// sameInvocation reports whether two bindings identify the same advertised skill token and kind.
+func (b PromptBinding) sameInvocation(other PromptBinding) bool {
+	return b.Token == other.Token && b.Kind == other.Kind
+}
+
 // ErrStalePrompt prevents a removed invocation from becoming plain text.
 var ErrStalePrompt = errors.New(
 	"could not verify the skill in this session. After reconnecting, wait for the skill list to load before retrying",
@@ -275,8 +280,12 @@ func (s State) BindPrompt(kind string, r *Request) bool {
 		}
 	}
 	current := s.Prompt(r.Text)
-	if r.Binding.IsSome() && r.Binding != current {
-		return false
+	// Settings changes or reopens can rotate guards without changing the advertised skill.
+	if old, ok := r.Binding.Get(); ok {
+		now, has := current.Get()
+		if !has || !old.sameInvocation(now) {
+			return false
+		}
 	}
 	r.Binding = current
 	return true
@@ -291,7 +300,7 @@ func (s State) CheckPrompts(messages []Message) error {
 		// Reopening or changing settings can rotate guards without changing the invocation.
 		old, had := m.Binding.Get()
 		now, has := s.Prompt(m.Text).Get()
-		if had != has || (had && (old.Token != now.Token || old.Kind != now.Kind)) {
+		if had != has || (had && !old.sameInvocation(now)) {
 			return ErrStalePrompt
 		}
 	}

@@ -4,7 +4,7 @@ import { set } from 'idb-keyval';
 import { describe, expect, it, vi } from 'vitest';
 import { changed, controls, image, working } from '../test/composer';
 import { browse, task } from '../test/shell';
-import { connect, managed, peer, ready, typeText } from '../test/workbench';
+import { chooseOption, connect, managed, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed composer', () => {
   it('filters commands at the caret and selects before executing, even for a colliding name', async () => {
@@ -526,5 +526,155 @@ describe('Managed composer', () => {
     expect(
       Array.from(edit.querySelectorAll('.sf-skill-token')).map((el) => el.textContent),
     ).toEqual(['/review']);
+  });
+
+  // Verifies changing thinking level on an idle chat does not invalidate an already-bound leading skill.
+  it('keeps a bound skill sendable after changing thinking level bumps capability_revision', async () => {
+    // Arrange a ready chat advertising /deliver as a prompt-bound skill and selectable thinking levels.
+    let current = {
+      ...controls,
+      can_queue: false,
+      queue: [],
+      capability_revision: 4,
+      settings_revision: 1,
+      effective: { model: 'gemini-4-neon', thinking: 'medium' },
+      desired: undefined as { model: string; thinking: string } | undefined,
+      pending: false,
+      models: [{ model: 'gemini-4-neon', thinking: ['low', 'medium', 'high'], images: true }],
+      commands: [
+        {
+          name: '/deliver',
+          kind: 'prompt_bound' as const,
+          description: 'Deliver issue',
+          source: 'acp',
+        },
+      ],
+    };
+    const sent: Array<[string, Record<string, unknown>]> = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') {
+        return Response.json({ ...managed, chat: { ...ready, controls: current } });
+      }
+      if (path === 'tasks/orch-alpha/settings' && body.operation_id) {
+        sent.push([path, body]);
+        current = {
+          ...current,
+          capability_revision: current.capability_revision + 1,
+          settings_revision: current.settings_revision + 1,
+          effective: { model: String(body.model), thinking: String(body.thinking) },
+          desired: { model: String(body.model), thinking: String(body.thinking) },
+          pending: false,
+        };
+        return Response.json({
+          task_id: task.id,
+          disposition: 'completed',
+          operation_id: body.operation_id,
+        });
+      }
+      if (path === 'tasks/orch-alpha/messages' && body.operation_id) {
+        sent.push([path, body]);
+        return Response.json({
+          task_id: task.id,
+          disposition: 'completed',
+          operation_id: body.operation_id,
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+
+    // Act: type a skill invocation, then change the thinking level so capability_revision increments.
+    typeText(field, '/deliver HREDF-6412');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled());
+    await chooseOption('Thinking', 'high');
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual([
+      'tasks/orch-alpha/settings',
+      expect.objectContaining({ model: 'gemini-4-neon', thinking: 'high' }),
+    ]);
+    changed();
+    await waitFor(() =>
+      expect(screen.getByText('high', { selector: '.ant-select-content' })).toBeVisible(),
+    );
+
+    // Assert: no stale-skill alert appears and sending the message succeeds with its skill binding.
+    expect(screen.queryByRole('alert')).toBeNull();
+    const sendButton = screen.getByRole('button', { name: 'Send ↵' });
+    expect(sendButton).toBeEnabled();
+    fireEvent.click(sendButton);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual([
+      'tasks/orch-alpha/messages',
+      expect.objectContaining({
+        text: '/deliver HREDF-6412',
+        binding: expect.objectContaining({
+          token: '/deliver',
+          kind: 'prompt_bound',
+        }),
+      }),
+    ]);
+  });
+
+  // Verifies editing a queued skill after capability_revision advances does not show a false stale-skill error.
+  it('allows editing a queued skill message after capability_revision advances', async () => {
+    // Arrange a working chat whose queued skill was bound at revision 4 while current capabilities are at revision 5.
+    const skill = {
+      name: '/deliver',
+      kind: 'prompt_bound' as const,
+      description: 'Deliver issue',
+      source: 'acp',
+    };
+    let paused = false;
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') {
+        return Response.json({
+          ...managed,
+          chat: {
+            ...working,
+            controls: {
+              ...controls,
+              capability_revision: 5,
+              paused,
+              editing: paused,
+              commands: [skill],
+              queue: [
+                {
+                  id: 1,
+                  revision: 1,
+                  text: '/deliver HREDF-6412',
+                  images: [],
+                  binding: {
+                    token: '/deliver',
+                    kind: 'prompt_bound',
+                    epoch: 1,
+                    capability_revision: 4,
+                  },
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (path.endsWith('/queue/pause')) {
+        paused = true;
+        return Response.json({
+          task_id: task.id,
+          disposition: 'completed',
+          kind: 'pause',
+          operation_id: body.operation_id,
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Act: open the queued skill message for editing.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByLabelText('Queued message');
+
+    // Assert: no stale-skill alert appears and Save remains enabled.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save ↵' })).toBeEnabled();
   });
 });

@@ -48,6 +48,13 @@ const (
 	agyHoldAndCancel     = "hold-and-cancel"
 	agyManagedStopResume = "managed-stop-resume"
 
+	// Delegated steering scenarios exercise real agy 1.6.4 timings, synthetic reverse order, and cancel drain.
+	agySteerLegacy       = "steer"
+	agySteerEarlyEndTurn = "steer-early-end-turn"
+	agySteerAfterUsage   = "steer-after-usage"
+	agySteerReverseOrder = "steer-reverse-order"
+	agySteerCancelBoth   = "steer-cancel-both"
+
 	// Fixture session IDs and ACP assistant update kind.
 	agySessionID           = "agy-sess-1"
 	agyAssistantChunk      = "agent_message_chunk"
@@ -200,7 +207,7 @@ func RunAntigravityPeer(t *testing.T) {
 			}
 			placeholderPending = false
 			activePromptMu.Lock()
-			if activePrompt && scenario == "steer" {
+			if activePrompt && isAgySteerScenario(scenario) {
 				activePromptMu.Unlock()
 				steerCh <- req
 				continue
@@ -381,8 +388,16 @@ func handleAgyPrompt(
 			sendEndTurn(send, req.id, submission.StopReasonCancelled)
 		case <-ctx.Done():
 		}
-	case "steer":
+	case agySteerLegacy:
 		handleAgySteerPrompt(ctx, send, req, steerCh)
+	case agySteerEarlyEndTurn:
+		handleAgySteerEarlyEndTurn(ctx, send, req, permReplyCh, steerCh)
+	case agySteerAfterUsage:
+		handleAgySteerAfterUsage(ctx, send, req, steerCh)
+	case agySteerReverseOrder:
+		handleAgySteerReverseOrder(ctx, send, req, steerCh)
+	case agySteerCancelBoth:
+		handleAgySteerCancelBoth(ctx, send, req, cancelCh, permReplyCh, steerCh)
 	case "permissions":
 		handleAgyPermissionsPrompt(ctx, send, req.id, permReplyCh)
 	case "retry-ok":

@@ -130,4 +130,66 @@ describe('command binding and skill validation', () => {
     expect(commandIntent(bound, ' /explain ', chat)).toBeUndefined();
     expect(commandIntent(bound, '\n/explain ', chat)).toBeUndefined();
   });
+
+  // Verifies rotating capability_revision or epoch without removing the skill keeps the draft sendable.
+  it('keeps skill binding valid across capability revision and epoch updates when skill remains available', () => {
+    // Arrange a draft bound to an earlier capability revision and epoch.
+    const draft: Draft = {
+      text: '/check-instructions HREDF-6412',
+      images: [],
+      command: {
+        command: '/check-instructions',
+        kind: 'prompt_bound',
+        epoch: 2,
+        capability_revision: 7,
+      },
+    };
+    const afterSettings = {
+      ...chat,
+      controls: { ...chat.controls, capability_revision: 8 },
+    } as unknown as Chat;
+    const afterReopen = {
+      ...chat,
+      epoch: 3,
+      controls: { ...chat.controls, capability_revision: 1 },
+    } as unknown as Chat;
+
+    // Act and assert unchanged prompt-bound skills remain valid across non-catalog updates.
+    expect(skillIssue(draft, afterSettings)).toBeUndefined();
+    expect(skillIssue(draft, afterReopen)).toBeUndefined();
+  });
+
+  // Verifies removing a bound skill or changing its kind still blocks submission.
+  it('reports an issue when a bound skill disappears or changes kind', () => {
+    // Arrange a draft with a bound prompt-bound skill.
+    const draft: Draft = {
+      text: '/check-instructions HREDF-6412',
+      images: [],
+      command: {
+        command: '/check-instructions',
+        kind: 'prompt_bound',
+        epoch: 2,
+        capability_revision: 7,
+      },
+    };
+    const removed = {
+      ...chat,
+      controls: { ...chat.controls, commands: [] },
+    } as unknown as Chat;
+    const standalone = {
+      ...chat,
+      controls: {
+        ...chat.controls,
+        commands: [
+          { name: '/check-instructions', kind: 'standalone', source: 'acp', description: '' },
+        ],
+      },
+    } as unknown as Chat;
+    const withoutControls = { epoch: 2 } as unknown as Chat;
+
+    // Act and assert missing or re-typed skills remain blocked.
+    expect(skillIssue(draft, removed)).toBeTruthy();
+    expect(skillIssue(draft, standalone)).toBeTruthy();
+    expect(skillIssue(draft, withoutControls)).toBeTruthy();
+  });
 });

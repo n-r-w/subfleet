@@ -123,7 +123,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Subject:    "",
 			Args:       nil,
 			Failed:     false,
-		}})
+		}}, nil)
 		buf.Reset()
 		handled, retry1, err := st.HandleResponse(t.Context(), transient("1"))
 		require.NoError(t, err)
@@ -157,7 +157,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Subject:    "a.go",
 			Args:       nil,
 			Failed:     false,
-		}})
+		}}, nil)
 		buf.Reset()
 		handled, retry2, err := st.HandleResponse(t.Context(), framing.Envelope{
 			Version: framing.RPCVersion,

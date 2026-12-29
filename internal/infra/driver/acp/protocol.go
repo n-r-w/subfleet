@@ -398,6 +398,7 @@ func (p *protocol) interrupt(cmdCtx context.Context) error {
 	if !p.sub.InFlight() || p.sessionID == "" {
 		return nil
 	}
+	p.sub.BeginCancel()
 	cancelCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Cancel)
 	defer cancel()
 	if err := handshake.CancelNotification(cancelCtx, p.handle.process.Input, p.sessionID); err != nil {
@@ -534,9 +535,11 @@ func (p *protocol) dispatchNotification(ctx context.Context, frame framing.Envel
 		return
 	}
 	ev := p.coalescer.Handle(frame.Params, !p.suppressReplay && p.sub.InFlight())
-	p.sub.NoteOutputs(ev.Outputs)
+	p.sub.NoteOutputs(ev.Outputs, ev.PriorTurns)
 	for i := range ev.Outputs {
-		if err := p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, ev.Outputs[i])); err != nil {
+		outEv := executionuc.NewOutputEvent(p.handle.request.Epoch, ev.Outputs[i])
+		outEv.PriorTurns = ev.PriorTurn(i)
+		if err := p.emit(ctx, outEv); err != nil {
 			return
 		}
 	}

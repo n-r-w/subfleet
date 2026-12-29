@@ -180,6 +180,18 @@ type State struct {
 	pendingSteerIsCommand bool
 	// pendingSteerBlocks retains the queued steering prompt blocks until promotion.
 	pendingSteerBlocks []promptBlock
+	// pendingSteerCompleted reports that a delegated steer returned end_turn before Turn 1 responded.
+	pendingSteerCompleted bool
+	// steerAnswerOffset marks the coalescer answer index predating the queued steer or Turn 1 drain end.
+	steerAnswerOffset int
+	// steerNonResumable preserves a classified session-loss failure from an early delegated steer RPC error.
+	steerNonResumable error
+	// canceling marks an active Stop drain so responses wait for both RPCs without promoting steers.
+	canceling bool
+	// priorEnded records that Turn 1 responded during cancel drain while a delegated steer is still in flight.
+	priorEnded bool
+	// priorOutcome retains Turn 1's classified outcome until the draining steer RPC responds.
+	priorOutcome TurnOutcome
 }
 
 // AttemptID correlates output and terminal evidence with the active input.
@@ -192,12 +204,17 @@ func (s *State) Active() bool {
 
 // InFlight reports whether a session/prompt JSON-RPC request is currently awaiting a response.
 func (s *State) InFlight() bool {
-	return s.activeID != 0 || s.pendingSteerID != 0
+	return s.activeID != 0 || s.pendingSteerID != 0 || s.supersededID != 0
 }
 
 // RetryPending reports whether the active turn is waiting on a scheduled retry timer.
 func (s *State) RetryPending() bool {
 	return s.retryPending
+}
+
+// BeginCancel marks an active cancellation drain so responses are collected without promoting steers.
+func (s *State) BeginCancel() {
+	s.canceling = true
 }
 
 // AuthorizePermission checks the accepted instruction before granting a live peer request.
@@ -208,9 +225,12 @@ func (s *State) AuthorizePermission(ctx context.Context) error {
 	return s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.TurnEffect, s.Epoch).ForAttempt(s.activeAttemptID))
 }
 
-// NoteOutputs records concrete turn progress when emitted outputs include text or tool activity.
-func (s *State) NoteOutputs(outputs []execution.Progress) {
+// NoteOutputs records concrete turn progress for current-turn outputs, ignoring prior-turn tool results.
+func (s *State) NoteOutputs(outputs []execution.Progress, priorTurns []int64) {
 	for i := range outputs {
+		if i < len(priorTurns) && priorTurns[i] > 0 {
+			continue
+		}
 		kind := outputs[i].Kind
 		if kind == execution.Text || kind == execution.ToolCall || kind == execution.ToolResult ||
 			s.Managed && kind == execution.Thinking {
@@ -276,7 +296,7 @@ func (s *State) submitSteer(
 		_ = s.emitRejected(ctx, input.AttemptID, refusal)
 		return refusal
 	}
-	if s.pendingSteerID != 0 {
+	if s.hasPendingSteer() {
 		refusal := executionuc.RefusalError{
 			Cause: errors.New("concurrent steering prompt is already queued"),
 		}
@@ -305,6 +325,16 @@ func (s *State) submitSteer(
 	s.pendingSteerAttemptID = input.AttemptID
 	s.pendingSteerIsCommand = command
 	s.pendingSteerBlocks = blocks
+	if s.activeID != 0 {
+		// Flush already-buffered Turn 1 text before snapshotting steerAnswerOffset so pre-steer text
+		// stays attributed to Turn 1 even if Turn 2 settles before Turn 1.
+		if err := s.flushOutputs(observeCtx); err != nil {
+			return err
+		}
+		s.steerAnswerOffset = s.Coalescer.AnswerCount()
+	} else {
+		s.steerAnswerOffset = 0
+	}
 	queued := executionuc.NewBarrierEvent(executionuc.SteeringQueued, s.Epoch).ForAttempt(input.AttemptID)
 	if s.activeID != 0 {
 		return s.Emit(ctx, queued)
@@ -314,36 +344,16 @@ func (s *State) submitSteer(
 	if err := s.Emit(observeCtx, queued); err != nil {
 		return err
 	}
-	return s.HandleStepBoundary(observeCtx)
+	return s.promotePendingSteer(observeCtx)
 }
 
-// HandleStepBoundary transitions a queued steer to active ownership after flushing prior output.
+// HandleStepBoundary promotes a queued managed steer on a usage step boundary.
+// Delegated ACP sessions track both session/prompt RPCs by ID and never promote on usage_update.
 func (s *State) HandleStepBoundary(ctx context.Context) error {
-	if s.pendingSteerID == 0 {
+	if !s.Managed {
 		return nil
 	}
-	delivered := executionuc.NewBarrierEvent(executionuc.SteeringDelivered, s.Epoch).ForAttempt(s.pendingSteerAttemptID)
-	delivered.ItemID = s.pendingSteerItemID
-	if err := s.Emit(ctx, delivered); err != nil {
-		return err
-	}
-	if s.activeID != 0 && s.BeforeTurn != nil {
-		s.BeforeTurn()
-	}
-	s.supersededID = s.activeID
-	s.activeID = s.pendingSteerID
-	s.activeAttemptID = s.pendingSteerAttemptID
-	s.pendingSteerID = 0
-	s.pendingSteerAttemptID = 0
-	s.pendingSteerItemID = ""
-	s.retryAttempt = 0
-	s.hasProgress = false
-	s.activeIsCommand = s.pendingSteerIsCommand
-	s.activePromptBlocks = s.pendingSteerBlocks
-	s.pendingSteerIsCommand = false
-	s.pendingSteerBlocks = nil
-	s.Coalescer.Reset()
-	return nil
+	return s.promotePendingSteer(ctx)
 }
 
 // HandleResponse matches an incoming JSON-RPC response against tracked prompt requests.
@@ -353,21 +363,18 @@ func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (boo
 		return true, TurnRetryDecision{}, nil
 	}
 	if s.pendingSteerID != 0 && framing.IDMatches(frame.ID, s.pendingSteerID) {
-		s.pendingSteerID = 0
-		s.pendingSteerAttemptID = 0
-		s.pendingSteerItemID = ""
-		s.pendingSteerIsCommand = false
-		s.pendingSteerBlocks = nil
-		if _, rpcErr := frame.Response(framing.MethodSessionPrompt); rpcErr != nil {
-			return true, TurnRetryDecision{}, s.emitDiagnostic(ctx, rpcErr.Error())
-		}
-		return true, TurnRetryDecision{}, nil
+		return true, TurnRetryDecision{}, s.handlePendingSteerResponse(ctx, frame)
 	}
 	if s.activeID == 0 || !framing.IDMatches(frame.ID, s.activeID) {
 		return false, TurnRetryDecision{}, nil
 	}
 	if s.Managed && s.pendingSteerID != 0 {
 		if promoted, err := s.promotePendingSteerOnEndTurn(ctx, frame); promoted || err != nil {
+			return true, TurnRetryDecision{}, err
+		}
+	}
+	if !s.Managed && s.hasPendingSteer() {
+		if handled, err := s.handleDelegatedActiveWithSteer(ctx, frame); handled || err != nil {
 			return true, TurnRetryDecision{}, err
 		}
 	}
@@ -379,14 +386,10 @@ func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (boo
 func (s *State) promotePendingSteerOnEndTurn(ctx context.Context, frame framing.Envelope) (bool, error) {
 	if raw, rpcErr := frame.Response(framing.MethodSessionPrompt); rpcErr == nil &&
 		decodeStopReason(raw) == StopReasonEndTurn {
-		flushed := s.Coalescer.Flush()
-		s.NoteOutputs(flushed)
-		for i := range flushed {
-			if err := s.Emit(ctx, executionuc.NewOutputEvent(s.Epoch, flushed[i])); err != nil {
-				return true, err
-			}
+		if err := s.flushOutputs(ctx); err != nil {
+			return true, err
 		}
-		if err := s.HandleStepBoundary(ctx); err != nil {
+		if err := s.promotePendingSteer(ctx); err != nil {
 			return true, err
 		}
 		s.supersededID = 0
@@ -397,12 +400,8 @@ func (s *State) promotePendingSteerOnEndTurn(ctx context.Context, frame framing.
 
 // settleActive flushes remaining output, classifies the turn, and either schedules a retry or publishes TurnSettled.
 func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnRetryDecision, error) {
-	flushed := s.Coalescer.Flush()
-	s.NoteOutputs(flushed)
-	for i := range flushed {
-		if err := s.Emit(ctx, executionuc.NewOutputEvent(s.Epoch, flushed[i])); err != nil {
-			return TurnRetryDecision{}, err
-		}
+	if err := s.flushOutputs(ctx); err != nil {
+		return TurnRetryDecision{}, err
 	}
 	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
 	stopReason := ""
@@ -412,15 +411,16 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnR
 			rpcErr = incompleteTurn(stopReason)
 		}
 	}
-	classify := s.Classify
-	if classify == nil {
-		classify = StandardClassify
-	}
-	outcome := classify(TurnInput{
+	outcome := s.classifyTurn(TurnInput{
 		StopReason:      stopReason,
 		RPCError:        rpcErr,
 		AccumulatedText: s.Coalescer.AccumulatedText(),
 	})
+	if !s.Managed && s.steerNonResumable != nil {
+		// Preserve session-wide poison established by an earlier delegated steer RPC error,
+		// overriding Stopped so domain settlement marks the session non-resumable.
+		applySessionLoss(&outcome, s.steerNonResumable)
+	}
 	if decision, scheduled, err := s.tryPlanRetry(ctx, outcome); scheduled || err != nil {
 		return decision, err
 	}

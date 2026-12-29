@@ -142,16 +142,12 @@ export function promptBinding({ text, command }: Draft) {
   };
 }
 
-// A leading skill invocation must still refer to the originally selected catalog.
+// A leading skill invocation remains valid while the current session advertises the same skill kind.
 export function skillIssue(draft: Draft, chat: Chat) {
   const binding = promptBinding(draft);
   if (!binding) return;
   if (draft.command?.restoring)
     return `This session hasn't confirmed ${binding.token} as a skill. Wait for it to appear or remove it.`;
-  if (
-    binding.epoch !== chat.epoch ||
-    binding.capability_revision !== chat.controls?.capability_revision ||
-    !chat.controls.commands.some((c) => c.name === binding.token && c.kind === binding.kind)
-  )
+  if (!chat.controls?.commands.some((c) => c.name === binding.token && c.kind === binding.kind))
     return 'Skill changed or unavailable. Select it again or remove it.';
 }

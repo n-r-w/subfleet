@@ -62,6 +62,8 @@ type toolState struct {
 	contentOutput string
 	// settled reports whether a terminal ToolResult has already been emitted.
 	settled bool
+	// priorTurns counts how many delegated steering promotions elapsed since this call started.
+	priorTurns int64
 }
 
 // mergeIdentity accepts stronger MCP evidence without letting a later label replace it.

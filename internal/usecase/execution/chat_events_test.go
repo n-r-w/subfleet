@@ -684,8 +684,25 @@ func TestPromptAdmission(t *testing.T) {
 	// Assert the rejection reaches the job without publishing a fault or stopping the pump.
 	require.ErrorIs(t, <-barrier.Ack, chat.ErrStalePrompt)
 	require.NoError(t, actor.fault)
-	// Act after the catalog changed and assert even a selected request is rejected.
+	// Act after a non-catalog capability bump (for example, changing settings)
+	// and assert the skill still admits with refreshed guards.
 	caps.Revision++
+	refreshed, err := runtime.admitControl(r, i, req, nil)
+	require.NoError(t, err)
+	require.Equal(t, mo.Some(chat.PromptBinding{
+		Token:              "/review",
+		Kind:               chat.PromptBound,
+		Epoch:              r.State.Epoch,
+		CapabilityRevision: caps.Revision,
+	}), refreshed.Record.Messages[0].Binding)
+
+	// Act after the skill changes kind or disappears and assert even a selected request is rejected.
+	caps.Commands = []chat.Command{
+		{Name: "/review", Source: "peer", Kind: chat.Standalone, Description: "Review"},
+	}
+	_, err = runtime.admitControl(r, i, req, nil)
+	require.ErrorIs(t, err, chat.ErrStalePrompt)
+	caps.Commands = nil
 	_, err = runtime.admitControl(r, i, req, nil)
 	require.ErrorIs(t, err, chat.ErrStalePrompt)
 }
