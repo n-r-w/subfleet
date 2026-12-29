@@ -237,10 +237,10 @@ type streamPruning struct {
 // skips reports whether all subscribers exclude the native descendant from their observation scope.
 func (p *streamPruning) skips(rel string) bool {
 	if p == nil || len(p.policies) == 0 {
-		return skipRelativeTree(rel, nil)
+		return skipRelativeTree(rel, nil, false)
 	}
 	for _, skip := range p.policies {
-		if !skipRelativeTree(rel, skip) {
+		if !skipRelativeTree(rel, skip, false) {
 			return false
 		}
 	}

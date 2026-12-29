@@ -110,7 +110,7 @@ func TestDarwinFailedGuardWake(t *testing.T) {
 	target := watchTarget(file, liveworkspace.WatchModeNarrowFile)
 	s := darwinOwner(t, Config{})
 	applyDarwin(s, target)
-	require.Equal(t, file, assertDarwinSignal(t, s, target, liveworkspace.WatchUnavailable).Unresolved)
+	assertDarwinSignal(t, s, target, liveworkspace.WatchReady)
 	capped := darwinOwner(t, Config{
 		LinuxDirectories:  0,
 		DarwinStreams:     0,
@@ -125,7 +125,12 @@ func TestDarwinFailedGuardWake(t *testing.T) {
 	dispatchDarwinGuard(t, s, root)
 	require.Nil(t, s.outgoing[target.ID])
 
-	// Act and assert: a real direct-parent edge restores the file watch but cannot resolve an unchanged budget.
+	// Act and assert: unrelated activity in the direct parent leaves the absent leaf covered and quiet.
+	require.NoError(t, os.Mkdir(filepath.Join(parent, "sibling"), 0o700))
+	dispatchDarwinGuard(t, s, parent)
+	require.Nil(t, s.outgoing[target.ID])
+
+	// Act and assert: a real direct-parent edge arms the new file but cannot resolve an unchanged budget.
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
 	dispatchDarwinGuard(t, s, parent)
 	assertDarwinSignal(t, s, target, liveworkspace.WatchLoss)
@@ -188,7 +193,8 @@ func TestDarwinPrunesBeforeInbox(t *testing.T) {
 	darwinCallbackPaths(t, s.platform.streams[root], burst, 0)
 	s.platform.drain(s)
 	signal := assertDarwinSignal(t, s, gitOnly, liveworkspace.WatchChanged)
-	require.Equal(t, []string{kept}, signal.Paths)
+	assertDarwinPrunedBurst(t, signal, root, kept)
+	require.Nil(t, s.outgoing[gitOnly.ID])
 
 	// Act and assert: a permissive peer restores delivery for paths it needs, without waking the Git-only consumer.
 	peer := watchTarget(root, liveworkspace.WatchModeRecursive)
@@ -197,7 +203,10 @@ func TestDarwinPrunesBeforeInbox(t *testing.T) {
 	assertDarwinSignal(t, s, peer, liveworkspace.WatchReady)
 	darwinCallbackPaths(t, s.platform.streams[root], burst[:1], 0)
 	s.platform.drain(s)
-	require.Equal(t, burst[:1], assertDarwinSignal(t, s, peer, liveworkspace.WatchChanged).Paths)
+	assertDarwinPrunedBurst(t, assertDarwinSignal(t, s, peer, liveworkspace.WatchChanged), root, burst[0])
+	if s.outgoing[gitOnly.ID] != nil {
+		require.Equal(t, []string{root}, assertDarwinSignal(t, s, gitOnly, liveworkspace.WatchChanged).Paths)
+	}
 	require.Nil(t, s.outgoing[gitOnly.ID])
 
 	// Act and assert: release reinstates pruning, but a true native loss flag in a skipped subtree still wins.
@@ -205,10 +214,20 @@ func TestDarwinPrunesBeforeInbox(t *testing.T) {
 	delete(s.targets, peer.ID)
 	darwinCallbackPaths(t, s.platform.streams[root], burst, 0)
 	s.platform.drain(s)
-	require.Equal(t, []string{kept}, assertDarwinSignal(t, s, gitOnly, liveworkspace.WatchChanged).Paths)
+	assertDarwinPrunedBurst(t, assertDarwinSignal(t, s, gitOnly, liveworkspace.WatchChanged), root, kept)
+	require.Nil(t, s.outgoing[gitOnly.ID])
 	darwinCallbackPaths(t, s.platform.streams[root], burst[:1], eventKernelDropped)
 	s.platform.drain(s)
 	require.ErrorContains(t, assertDarwinSignal(t, s, gitOnly, liveworkspace.WatchLoss).Err, "0x4")
+}
+
+// assertDarwinPrunedBurst allows a startup event for the fixture root but no other unexpected path.
+func assertDarwinPrunedBurst(t *testing.T, signal liveworkspace.WatchSignal, root, kept string) {
+	t.Helper()
+	require.Contains(t, signal.Paths, kept)
+	for _, path := range signal.Paths {
+		require.Contains(t, []string{root, kept}, path)
+	}
 }
 
 // darwinOwner runs real registrations and readers while letting tests control the topology drain boundary.

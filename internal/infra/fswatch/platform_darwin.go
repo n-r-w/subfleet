@@ -51,6 +51,10 @@ func newPlatform(config Config) *platform {
 
 // apply installs one requested binding and fences older stream generations.
 func (p *platform) apply(s *Service, target liveworkspace.WatchTarget) {
+	if target.Mode == liveworkspace.WatchModeNarrowFile {
+		target.Path = darwinFileWatchPath(target.Path)
+		s.targets[target.ID] = target
+	}
 	state := p.interests[target.ID]
 	if state == nil {
 		state = &darwinInterest{}
@@ -301,8 +305,14 @@ func (p *platform) bindingChanged(target liveworkspace.WatchTarget, state *darwi
 		if path == state.unresolved {
 			break
 		}
-		id, err := entry(path, target.Mode != liveworkspace.WatchModeNarrowFile || path != target.Path)
-		if node := p.nodes[path]; err != nil || node == nil || node.identity != id {
+		file := isNarrowLeaf(target, path)
+		id, err := entry(path, !file)
+		node := p.nodes[path]
+		// An absent leaf has no vnode to compare; the already validated guards cover it.
+		if file && node == nil && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || node == nil || node.identity != id {
 			return true
 		}
 	}
@@ -332,8 +342,8 @@ func (p *platform) armVnodes(s *Service, target liveworkspace.WatchTarget, paths
 
 // attachNode shares one descriptor for a path and re-arms it if the inode is replaced.
 func (p *platform) attachNode(target liveworkspace.WatchTarget, path string) error {
-	directory := target.Mode != liveworkspace.WatchModeNarrowFile || path != target.Path
-	actual, err := entry(path, directory)
+	file := isNarrowLeaf(target, path)
+	actual, err := entry(path, !file)
 	old := p.nodes[path]
 	users := make(map[string]struct{})
 	if old != nil {
@@ -347,13 +357,17 @@ func (p *platform) attachNode(target liveworkspace.WatchTarget, path string) err
 		users = old.users
 		p.closeNode(path, old)
 	}
+	// Guards are armed root-first. The parent vnode can detect creation of a missing leaf.
+	if file && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	if len(p.nodes) >= p.nodeLimit {
 		return errCapacity
 	}
-	node, err := p.vnode.watch(path, directory, actual)
+	node, err := p.vnode.watch(path, !file, actual)
 	if err != nil {
 		return err
 	}
@@ -399,6 +413,27 @@ type darwinInterest struct {
 // retryFrom limits ordinary failed-name wakeups to the parent of the failed component.
 func (i *darwinInterest) retryFrom(path string) bool {
 	return i.unresolved != "" && !i.capacityBlocked && filepath.Dir(i.unresolved) == path
+}
+
+// isNarrowLeaf distinguishes the viewed file from its required directory guards.
+func isNarrowLeaf(target liveworkspace.WatchTarget, path string) bool {
+	return target.Mode == liveworkspace.WatchModeNarrowFile && path == target.Path
+}
+
+// darwinFileWatchPath accepts the standard macOS aliases used by temporary files and transcript paths.
+func darwinFileWatchPath(path string) string {
+	const privateRoot = "/private"
+	for _, alias := range [...]string{"/tmp", "/var"} {
+		if rel, ok := relativeChild(alias, path); ok {
+			physical := privateRoot + alias
+			// Resolve only the OS alias; all remaining components must pass the no-follow guards.
+			if resolved, err := filepath.EvalSymlinks(alias); err == nil && resolved == physical {
+				return filepath.Join(physical, rel)
+			}
+			break
+		}
+	}
+	return path
 }
 
 // vnodePaths enumerates only guards and the narrow target; FSEvents owns the recursive root itself.

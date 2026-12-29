@@ -202,6 +202,67 @@ func TestDarwinPathlessLoss(t *testing.T) {
 	}
 }
 
+// TestDarwinAbsentGitControl observes an optional Git control before and after it exists.
+func TestDarwinAbsentGitControl(t *testing.T) {
+	t.Parallel()
+	// Arrange a repository without worktree-specific config.
+	root := physicalTemp(t)
+	runGit(t, root, "init", "-b", "main")
+	path := filepath.Join(root, ".git", "config.worktree")
+	require.NoFileExists(t, path)
+	s := startWatcher(t, Config{})
+	target := watchTarget(path, liveworkspace.WatchModeNarrowFile)
+
+	// Act and assert: the parent provides a clean registration barrier without the leaf.
+	require.NoError(t, s.Apply(target))
+	awaitSignal(t, s, target, func(signal liveworkspace.WatchSignal) bool {
+		require.Equal(t, liveworkspace.WatchReady, signal.Kind, "%+v", signal)
+		return true
+	})
+
+	// Act and assert: creation is visible and a subsequent in-place edit is independently delivered.
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	awaitPath(t, s, target, path)
+	require.NoError(t, os.WriteFile(path, []byte("[core]\n\tfilemode = true\n"), 0o600))
+	awaitPath(t, s, target, path)
+}
+
+// TestDarwinNarrowFileSystemAlias accepts /tmp but not a symlink introduced inside the watched tree.
+func TestDarwinNarrowFileSystemAlias(t *testing.T) {
+	t.Parallel()
+	// Arrange a real file reached through /tmp and two unsupported project-local aliases.
+	root, err := os.MkdirTemp("/tmp", "subfleet-watch-")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, os.RemoveAll(root)) })
+	path := filepath.Join(root, "file")
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	leaf, branch := filepath.Join(root, "leaf"), filepath.Join(root, "branch")
+	require.NoError(t, os.Symlink(path, leaf))
+	require.NoError(t, os.Symlink(root, branch))
+	s := startWatcher(t, Config{})
+	target := watchTarget(path, liveworkspace.WatchModeNarrowFile)
+
+	// Act and assert: the system alias reaches readiness and real writes produce a physical path hint.
+	require.NoError(t, s.Apply(target))
+	awaitSignal(t, s, target, func(signal liveworkspace.WatchSignal) bool {
+		require.Equal(t, liveworkspace.WatchReady, signal.Kind, "%+v", signal)
+		return true
+	})
+	physical, err := filepath.EvalSymlinks(path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte("edit"), 0o600))
+	awaitPath(t, s, target, physical)
+
+	// Act and assert: lexical leaf and branch symlinks are still rejected at the offending component.
+	for request, unresolved := range map[string]string{leaf: leaf, filepath.Join(branch, "file"): branch} {
+		alias := watchTarget(request, liveworkspace.WatchModeNarrowFile)
+		require.NoError(t, s.Apply(alias))
+		signal := awaitKind(t, s, alias, liveworkspace.WatchUnavailable)
+		require.ErrorIs(t, signal.Err, os.ErrInvalid)
+		require.Equal(t, filepath.Join(filepath.Dir(physical), filepath.Base(unresolved)), signal.Unresolved)
+	}
+}
+
 // darwinStreamKey inspects the active native registrations under their real callback lock.
 func darwinStreamKey(t *testing.T, path string) uintptr {
 	t.Helper()

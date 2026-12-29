@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -73,7 +74,7 @@ func TestGitWatchMetadataDistinguishesLinkedControls(t *testing.T) {
 	writeReviewFile(t, linked, ".gitignore", "dist/\nvendor/\n*.log\nbuild/\n")
 	writeReviewFile(t, linked, "sub/.gitignore", "!build/\n")
 	writeReviewFile(t, linked, "sub/build/file", "unignored\n")
-	writeReviewFile(t, linked, "vendor/quiet.txt", "ignored\n")
+	writeReviewFile(t, linked, "build/sub/out.o", "ignored\n")
 
 	// Act by discovering watch dependencies through Git, not by inspecting `.git` spelling in the adapter.
 	bindings, err := NewReview(hostfile.New(), parent).ResolveGitWatch(t.Context(), linked)
@@ -99,23 +100,41 @@ func TestGitWatchMetadataDistinguishesLinkedControls(t *testing.T) {
 	assertGitWatchWrites(t, bindings[0])
 }
 
+// TestGitWatchDirectoryRuleKeepsRegularFile observes a root file named by a directory-only ignore rule.
+func TestGitWatchDirectoryRuleKeepsRegularFile(t *testing.T) {
+	t.Parallel()
+	// Arrange a Git-only watcher with a directory-only ignore rule and no build entry yet.
+	root := reviewDir(t)
+	runGit(t, root, "init", "-b", "main")
+	writeReviewFile(t, root, ".gitignore", "build/\n")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	bindings, err := NewReview(hostfile.New(), root).ResolveGitWatch(ctx, root)
+	require.NoError(t, err)
+	require.NotEmpty(t, bindings)
+	signals := startGitWatch(t, ctx, bindings[0])
+	path := filepath.Join(root, "build")
+
+	// Act and assert: both creation and a later independent write produce Git hints.
+	for _, content := range []string{"", "edited\n"} {
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+		for {
+			signal := nextGitWatchSignal(t, ctx, signals)
+			if slices.Contains(signal.Paths, path) {
+				require.Equal(t, liveworkspace.DirtyHint, bindings[0].Hint(path))
+				break
+			}
+		}
+	}
+}
+
 // assertGitWatchWrites exercises the same predicate through the native watcher rather than polling Git status.
 func assertGitWatchWrites(t *testing.T, binding liveworkspace.WatchBinding) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	watcher := fswatch.New(fswatch.Config{})
-	t.Cleanup(func() { require.NoError(t, watcher.Close()) })
-	require.NoError(t, watcher.Apply(liveworkspace.WatchTarget{
-		ID:         "git",
-		Generation: 1,
-		Mode:       binding.Mode,
-		Path:       binding.Path,
-		SkipDir:    binding.SkipDir,
-	}))
-	for nextGitWatchSignal(t, ctx, watcher.Signals()).Kind != liveworkspace.WatchReady {
-	}
-	quiet := filepath.Join(binding.Path, "vendor", "quiet.txt")
+	signals := startGitWatch(t, ctx, binding)
+	quiet := filepath.Join(binding.Path, "build", "sub", "out.o")
 	require.NoError(t, os.WriteFile(quiet, []byte("still ignored\n"), 0o600))
 	waiting := map[string]bool{
 		filepath.Join(binding.Path, "tracked.log"):          true,
@@ -125,12 +144,32 @@ func assertGitWatchWrites(t *testing.T, binding liveworkspace.WatchBinding) {
 		require.NoError(t, os.WriteFile(path, []byte("changed\n"), 0o600))
 	}
 	for len(waiting) != 0 {
-		signal := nextGitWatchSignal(t, ctx, watcher.Signals())
+		signal := nextGitWatchSignal(t, ctx, signals)
 		require.NotContains(t, signal.Paths, quiet)
 		for _, path := range signal.Paths {
 			delete(waiting, path)
 		}
 	}
+}
+
+// startGitWatch installs the worktree binding and waits for its readiness barrier.
+func startGitWatch(
+	t *testing.T,
+	ctx context.Context,
+	binding liveworkspace.WatchBinding,
+) <-chan liveworkspace.WatchSignal {
+	t.Helper()
+	watcher := fswatch.New(fswatch.Config{})
+	t.Cleanup(func() { require.NoError(t, watcher.Close()) })
+	require.NoError(t, watcher.Apply(liveworkspace.WatchTarget{
+		ID:         "git",
+		Generation: 1,
+		Mode:       binding.Mode,
+		Path:       binding.Path,
+		SkipDir:    binding.SkipDir,
+	}))
+	require.Equal(t, liveworkspace.WatchReady, nextGitWatchSignal(t, ctx, watcher.Signals()).Kind)
+	return watcher.Signals()
 }
 
 // nextGitWatchSignal waits for native delivery within the test deadline.

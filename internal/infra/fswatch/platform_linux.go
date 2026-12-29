@@ -125,7 +125,7 @@ func (p *platform) prune(target liveworkspace.WatchTarget) {
 			continue
 		}
 		if under(path, root) || (target.Mode == liveworkspace.WatchModeRecursive &&
-			under(root, path) && !skipTree(target, path)) {
+			under(root, path) && !skipTree(target, path, true)) {
 			continue
 		}
 		p.dropClaim(target.ID, path, dir)
@@ -243,7 +243,7 @@ func (p *platform) retireBranch(s *Service, path string, reason error) {
 func (p *platform) repairBranch(s *Service, target liveworkspace.WatchTarget, interest *linuxInterest,
 	path string,
 ) (changed, guard bool) {
-	if skipTree(target, path) {
+	if skipTree(target, path, false) {
 		return false, false
 	}
 	if ancestor, stale := p.unboundParent(target.ID, path); ancestor != "" {

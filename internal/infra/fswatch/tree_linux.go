@@ -88,7 +88,7 @@ func (p *platform) walk(s *Service, target liveworkspace.WatchTarget, interest *
 		return
 	default:
 	}
-	if skipTree(target, path) {
+	if skipTree(target, path, true) {
 		return
 	}
 	if err := p.addDir(target.ID, path); err != nil {
@@ -143,7 +143,7 @@ func (p *platform) walkChildren(target liveworkspace.WatchTarget, path string,
 				continue
 			}
 			name := filepath.Join(path, child.Name())
-			if skipTree(target, name) {
+			if skipTree(target, name, true) {
 				continue
 			}
 			if err = p.addDir(target.ID, name); err != nil {

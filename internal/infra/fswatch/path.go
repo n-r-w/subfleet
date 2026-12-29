@@ -13,7 +13,7 @@ func targetHint(target liveworkspace.WatchTarget, path string) bool {
 	}
 	switch target.Mode {
 	case liveworkspace.WatchModeRecursive:
-		return under(target.Path, path) && !skipTree(target, path)
+		return under(target.Path, path) && !skipTree(target, path, false)
 	case liveworkspace.WatchModeNarrowDir:
 		return filepath.Dir(path) == target.Path
 	case liveworkspace.WatchModeNarrowFile:

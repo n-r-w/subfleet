@@ -203,7 +203,7 @@ func (s *Review) gitPruning(ctx context.Context, root, infoExcludes, globalExclu
 			return true
 		}
 		_, tracked := prefixes[rel]
-		// Below the root, a nearer ignore file may override the snapshot. Keep coverage there.
+		// The watcher supplies directory components only. Below the root a nearer ignore file may override the snapshot.
 		return matcher != nil && !tracked && rel != ignoreFile && filepath.Dir(rel) == "." &&
 			matcher.Match([]string{rel}, true)
 	}
