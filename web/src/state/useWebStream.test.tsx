@@ -6,7 +6,8 @@ import {
 } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import * as api from '../api/client';
 import { getProjectWorktrees } from '../api/client';
 import type {
   Activity,
@@ -23,6 +24,7 @@ import {
   visibleTranscriptEntries,
 } from './sessionCache';
 import { type TaskState, taskState } from './taskHistory';
+import { useTask } from './useTask';
 import { sessionDetailQueryKey, useWebStream } from './useWebStream';
 
 class FakeEventSource {
@@ -674,8 +676,104 @@ describe('useWebStream hook', () => {
     );
   });
 
-  // Detached prose does not revalidate even a dirty slice; real settlements still refresh it.
-  it.each(['turn_finished', 'tool_result', 'failed tool', 'MCP tool', 'released visibility'])(
+  // A native result updates the detached display without fetching or moving its invocation.
+  it('settles only the matching detached tool and retains the result across bounded reads', async () => {
+    vi.useRealTimers();
+    // Arrange two attempts that reuse a tool ID and an independent mutable workflow call.
+    const client = new QueryClient();
+    const key = ['task', detail.task.id];
+    const call: Activity = {
+      cursor: 1,
+      kind: 'tool_call',
+      created_at: detail.task.created_at,
+      chat: { attempt_id: 1, item_id: 'invocation', tool_id: 'shared', tool: 'exec' },
+    };
+    const mutable: Activity = {
+      ...call,
+      cursor: 2,
+      chat: {
+        attempt_id: 1,
+        item_id: 'mutation',
+        tool_id: 'workflow',
+        tool: 'workflow_transition',
+        tool_server: 'subfleet',
+      },
+    };
+    const otherAttempt = { ...call, cursor: 3, chat: { ...call.chat, attempt_id: 2 } };
+    const wire = {
+      ...detail,
+      timeline: [call, mutable, otherAttempt],
+      history_indices: [0, 1, 2],
+      count_within: 3,
+      has_after: true,
+    };
+    const detached = taskState(wire as TaskSnapshot);
+    client.setQueryData(key, detached);
+    const fetch = vi.spyOn(api, 'fetchTask').mockImplementation(async (_id, options) => {
+      // A bounded HTTP read returns only the facts before its exclusive right edge.
+      const timeline = wire.timeline.filter((row) => row.cursor < (options?.before ?? Infinity));
+      return {
+        ...wire,
+        cursor: detail.cursor + 1,
+        timeline,
+        history_indices: wire.history_indices.slice(0, timeline.length),
+        count_within: timeline.length,
+      } as TaskSnapshot;
+    });
+    onTestFinished(() => {
+      fetch.mockRestore();
+    });
+    renderHook(
+      () => {
+        useTask(detail.task.id);
+        useWebStream({ taskId: detail.task.id });
+      },
+      {
+        wrapper: ({ children }) => (
+          <TestQueryWrapper queryClient={client}>{children}</TestQueryWrapper>
+        ),
+      },
+    );
+    const current = () => client.getQueryData<TaskState>(key);
+    const completed = '2026-01-01T00:01:00Z';
+
+    // Act on the later failed result while the window is detached.
+    await act(async () =>
+      FakeEventSource.instances[0]?.emitEvent('task_activity', {
+        ...call,
+        kind: 'tool_result',
+        cursor: detail.cursor + 1,
+        created_at: completed,
+        chat: { ...call.chat, tool_failed: true, text: 'Command failed' },
+      }),
+    );
+
+    // Assert the result supplies failure, output and timing without shifting the window or other call.
+    const settlement = {
+      kind: 'tool_result',
+      firstDisplayCursor: call.cursor,
+      completed_at: completed,
+      chat: { tool_failed: true, text: 'Command failed' },
+    };
+    expect(current()?.history.rows.first()).toMatchObject(settlement);
+    expect(current()?.history.rows.last()).toMatchObject(otherAttempt);
+    expect(current()?.loadedBounds).toEqual(detached.loadedBounds);
+    expect(current()?.has_after).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+
+    // Act on independent reconciliation at the still-mutable workflow operation.
+    await act(async () => client.refetchQueries({ queryKey: key, exact: true }));
+    // Assert the invocation-only response does not undo the received result.
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      detail.task.id,
+      expect.objectContaining({ before: mutable.cursor + 1 }),
+      expect.anything(),
+    );
+    expect(current()?.history.rows.first()).toMatchObject(settlement);
+  });
+
+  // Detached prose does not revalidate even a dirty slice; independent settlement evidence still refreshes it.
+  it.each(['turn_finished', 'failed tool', 'MCP tool', 'released visibility'])(
     'gates detached refresh until %s',
     async (settlement) => {
       vi.useRealTimers();
@@ -745,13 +843,11 @@ describe('useWebStream hook', () => {
           'task_activity',
           settlement === 'turn_finished'
             ? { ...row, kind: settlement }
-            : settlement === 'tool_result'
-              ? { ...row, kind: settlement }
-              : settlement === 'failed tool'
-                ? { ...row, chat: { ...chat, tool_id: 'unloaded', tool_failed: true } }
-                : settlement === 'MCP tool'
-                  ? { ...row, chat: { ...chat, tool_id: 'unloaded', tool_server: 'subfleet' } }
-                  : { ...call, hidden: false },
+            : settlement === 'failed tool'
+              ? { ...row, chat: { ...chat, tool_id: 'unloaded', tool_failed: true } }
+              : settlement === 'MCP tool'
+                ? { ...row, chat: { ...chat, tool_id: 'unloaded', tool_server: 'subfleet' } }
+                : { ...call, hidden: false },
         ),
       );
 
@@ -761,11 +857,9 @@ describe('useWebStream hook', () => {
         expect(client.getQueryData<TaskState>(key)?.history.rows.first()?.cursor).toBe(call.cursor);
         return;
       }
-      // Assert reads target the matching invocation for a result, and otherwise the old mutable edge.
+      // Assert other settlement evidence still triggers the retained mutable-edge read.
       expect(read).toHaveBeenCalledTimes(1);
-      expect(client.getQueryData<TaskState>(key)?.revalidateEnd).toBe(
-        settlement === 'tool_result' ? 1 : 2,
-      );
+      expect(client.getQueryData<TaskState>(key)?.revalidateEnd).toBe(2);
     },
   );
 

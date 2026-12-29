@@ -10,6 +10,7 @@ import {
   isIntermediateSubagent,
   isSubagentQuery,
   type Step,
+  useStepGroupHeaders,
 } from '../../state/stepGroups';
 import {
   buildEntryPreview,
@@ -661,15 +662,16 @@ export function TranscriptView({
     (index: number) => rendered[index - origin]?.key ?? index,
     [rendered, origin],
   );
-  const toggleGroupRef = useRef(toggleGroup);
-  toggleGroupRef.current = toggleGroup;
+  const groupHeaders = useStepGroupHeaders(rendered, toggleGroup);
   const findQuery = jump?.findQuery;
   const itemContent = useCallback(
     (index: number) => {
       const virtual = rendered[index - origin];
       if (!virtual) return null;
       const cursor = (item: TranscriptPanel) => item.row?.cursor ?? item.entry?.index;
-      if (virtual.kind === 'group-header')
+      if (virtual.kind === 'group-header') {
+        const header = groupHeaders.get(virtual.key);
+        if (!header) return null;
         return (
           <div
             className="sf-step-group-header"
@@ -679,14 +681,10 @@ export function TranscriptView({
             data-cursor={cursor(virtual.item)}
             data-cursor-end={cursor(virtual.members.at(-1) ?? virtual.item)}
           >
-            <StepGroupRow
-              steps={virtual.steps}
-              expanded={virtual.expanded}
-              live={!covered}
-              onToggle={() => toggleGroupRef.current(virtual.members, !virtual.expanded)}
-            />
+            <StepGroupRow {...header} expanded={virtual.expanded} live={!covered} />
           </div>
         );
+      }
       const item = virtual.item;
       const expanded = active.has(item.key);
       const landed = item.key === matchKey;
@@ -709,7 +707,7 @@ export function TranscriptView({
         </article>
       );
     },
-    [active, covered, findQuery, matchKey, origin, panel, rendered],
+    [active, covered, findQuery, groupHeaders, matchKey, origin, panel, rendered],
   );
   return (
     <FloatingScrollNav

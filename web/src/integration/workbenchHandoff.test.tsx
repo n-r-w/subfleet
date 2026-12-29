@@ -337,13 +337,13 @@ it('reads fresh project metadata when revisiting an inactive chat', async () => 
 });
 
 // Both initial mixed reads and warm handoffs detect a silent boot change and retire grants.
-it.each(['cold', 'warm'])(
+it.each(['cold', 'warm', 'outcomes-only'])(
   'revalidates grants after a silent restart during a %s handoff',
   async (visit) => {
     // Arrange an older target digest and, on cold open, fleet cuts already from the new daemon.
     const reset = vi.spyOn(FileAvailabilityStore.prototype, 'setEpoch');
     let reads = 0;
-    let restarted = visit === 'cold';
+    let restarted = visit !== 'warm';
     let finish!: (response: Response) => void;
     const refreshed = new Promise<Response>((resolve) => {
       finish = resolve;
@@ -354,10 +354,17 @@ it.each(['cold', 'warm'])(
           return Response.json({ ...page, fleet_cut: 'next:1:1' });
         }
         if (path === 'tasks/outcomes' && restarted)
-          return Response.json({ outcomes_cut: 'next:1', outcomes: [] });
+          return Response.json({
+            outcomes_cut: visit === 'outcomes-only' && reads < 2 ? 'boot:1' : 'next:1',
+            outcomes: [],
+          });
         if (path === `tasks/${alpha.id}`) {
           reads++;
-          return reads > 1 && restarted ? refreshed : Response.json(managed);
+          return reads > 1 && restarted
+            ? refreshed
+            : Response.json(
+                visit === 'outcomes-only' ? { ...managed, metadata_digest: 'next:task' } : managed,
+              );
         }
       },
     });
@@ -372,15 +379,24 @@ it.each(['cold', 'warm'])(
       await select(alpha.title);
       stream = await subscription(alpha.id);
     }
-    // Act: the new daemon rejects the digest while confirming its own process identity.
-    act(() => {
+    // Act: the new daemon confirms its identity and accepts only its own task digest.
+    await act(async () => {
       stream.emitOpen({ synced: false });
-      stream.emitEvent('stream_synced', { boot_id: 'next', task_synced: false });
+      stream.emitEvent('stream_synced', {
+        boot_id: 'next',
+        task_synced: visit === 'outcomes-only',
+      });
       if (visit === 'warm') {
         stream.emitEvent('fleet_changed', {});
         stream.emitEvent('workspace_changed', { rev: 1 });
-      } else stream.emitEvent('task_changed', {});
+      } else if (visit === 'cold') stream.emitEvent('task_changed', {});
     });
+    if (visit === 'outcomes-only') {
+      await act(async () => stream.emitEvent('outcomes_changed', {}));
+      // Assert sync did not preempt the guaranteed workspace reconciliation.
+      expect(reads).toBe(1);
+      await act(async () => stream.emitEvent('workspace_changed', { rev: 1 }));
+    }
     // Assert one grant epoch reset and exactly one post-subscription read while controls are locked.
     await waitFor(() => expect(reads).toBe(2));
     expect(reset).toHaveBeenCalledExactlyOnceWith(1);

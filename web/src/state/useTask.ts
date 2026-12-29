@@ -156,17 +156,33 @@ export function useTask(
       void client.cancelQueries({ queryKey: ['taskPage', id] });
     };
   }, [client, id]);
+  // Retry only the current proof whose authoritative read the replacement fenced out.
+  const reconcileDiscardedProof = useCallback(
+    (discarded: TaskStreamProof | undefined) => {
+      const proof = proofRef.current;
+      if (!proof || proof !== discarded) return;
+      const queryKey = ['task', id];
+      const cached = client.getQueryData<TaskState>(queryKey);
+      if (
+        cached &&
+        !provesTaskSnapshot(proof, cached.metadataDigest, cached.metadataSeq, cached.grantEpoch)
+      )
+        void client.refetchQueries({ queryKey, exact: true });
+    },
+    [client, id],
+  );
   useLayoutEffect(() => {
     if (historyActive) return;
     setLanding(undefined);
     const request = activePage.current;
     if (!request?.replacement) return;
-    activePage.current = undefined;
-    setLoading(undefined);
     void client.cancelQueries({
       queryKey: ['taskPage', id, request.generation, request.replacement],
     });
-  }, [client, id, historyActive]);
+    reconcileDiscardedProof(request.discardedProof);
+    activePage.current = undefined;
+    setLoading(undefined);
+  }, [client, id, historyActive, reconcileDiscardedProof]);
   const onReconnect = useCallback(async () => {
     if (!id) return;
     const queryKey = ['task', id];
@@ -406,16 +422,7 @@ export function useTask(
       if (activePage.current === ticket) {
         activePage.current = undefined;
         setLoading(undefined);
-        const cached = current();
-        const proof = proofRef.current;
-        // If the replacement could not supply proof, reconcile only the displaced task read.
-        if (
-          proof &&
-          proof === ticket.discardedProof &&
-          cached &&
-          !provesTaskSnapshot(proof, cached.metadataDigest, cached.metadataSeq, cached.grantEpoch)
-        )
-          void client.refetchQueries({ queryKey: key, exact: true });
+        reconcileDiscardedProof(ticket.discardedProof);
       }
     }
   }

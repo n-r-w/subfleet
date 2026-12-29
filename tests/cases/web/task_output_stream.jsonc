@@ -105,6 +105,17 @@
     // Act by completing the native turn. Assert the stream announces metadata and durable settlement.
     {"id":"release-settlement","kind":"publish","handler":"WriteReloadFile","request":{"path":"managed-output-stream","content":"s"}},
     {"id":"settlement","kind":"action","handler":"ReadRawSSE","request":{"name":"completion","count":3},"expect_mode":"partial","expect":{"frames":{"$unordered":[{"event":"fleet_changed","id":{"$absent":true},"data":{}},{"event":"task_changed","id":{"$absent":true},"data":{}},{"event":"task_activity","data":{"kind":"turn_finished","outcome":"completed"}}]}}},
-    {"id":"stored-settlement","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE id=1"},"expect_mode":"partial","expect":{"rows":[{"outcome":"completed"}]}}
+    {"id":"stored-settlement","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE id=1"},"expect_mode":"partial","expect":{"rows":[{"outcome":"completed"}]}},
+    // Arrange a watched subscriber replaying the recorded output, with no opening workspace invalidation.
+    {"id":"open-replay","kind":"action","handler":"OpenSSE","request":{"name":"replay","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["{{steps.create.response.body.task_id}}"],"after_seq":["+{{steps.active.response.body.cursor}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    {"id":"read-replay","kind":"action","handler":"ReadSSE","request":{"name":"replay","event":"task_activity","count":1,"timeout_ms":20000},"expect_mode":"partial","expect":[{"event":"task_activity","data":{"chat":{"text":"piece-00"}}}]},
+    // Act by renaming the project. Assert the watched stream carries the registry revision and the change is readable.
+    {"id":"rename-project","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/projects/{project}/name","body":{"display_name":"Stream replay project"},"headers":{"Content-Type":"application/json"},"path_params":{"project":"{{steps.active.response.body.task.project.key}}"}},"expect_mode":"partial","expect":{"status":200}},
+    {"id":"replay-registry","kind":"action","handler":"ReadSSE","request":{"name":"replay","event":"workspace_changed","count":1,"timeout_ms":20000},"expect_mode":"partial","expect":[{"event":"workspace_changed","data":{"rev":{"$present":true}}}]},
+    {"id":"renamed-project","kind":"verify","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}","path_params":{"project":"{{steps.active.response.body.task.project.key}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"name":"Stream replay project"}}},
+    // Act by deleting a different chat. Assert the same watcher gets its explicit ID and the chat cannot be reloaded.
+    {"id":"delete-other","kind":"action","handler":"CallHTTP","request":{"method":"DELETE","path":"/api/v1/web/tasks/other"},"expect_mode":"partial","expect":{"status":200,"body":{"deleted_ids":["other"]}}},
+    {"id":"replay-deletion","kind":"action","handler":"ReadSSE","request":{"name":"replay","event":"tasks_deleted","count":1,"timeout_ms":20000},"expect_mode":"partial","expect":[{"event":"tasks_deleted","data":{"task_ids":["other"]}}]},
+    {"id":"other-deleted","kind":"verify","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/other"},"expect_mode":"partial","expect":{"status":404}}
   ]
 }

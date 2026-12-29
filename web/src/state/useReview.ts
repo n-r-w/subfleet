@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { DiffOptions } from '../api/client';
 import { workbenchDiffSelection } from './diffRoute';
@@ -81,6 +82,34 @@ export function taskDestination(id: string, search: string) {
 export function useReview(task?: string, session?: string, project?: ProjectRoute) {
   const location = useLocation();
   const navigate = useNavigate();
+  const projectKey = project?.projectKey;
+  const projectGit = project?.isGit;
+  return useMemo(
+    () =>
+      createReviewRoute(
+        location,
+        navigate,
+        task,
+        session,
+        projectKey === undefined
+          ? undefined
+          : {
+              projectKey,
+              isGit: projectGit === true,
+            },
+      ),
+    [location, navigate, task, session, projectKey, projectGit],
+  );
+}
+
+/** Derives inspection state and navigation actions from one router location. */
+function createReviewRoute(
+  location: ReturnType<typeof useLocation>,
+  navigate: ReturnType<typeof useNavigate>,
+  task?: string,
+  session?: string,
+  project?: ProjectRoute,
+) {
   const query = new URLSearchParams(location.search);
   const explicitPanel = compatiblePanel(query.get('panel'), project);
   const panel = explicitPanel ?? defaultPanel(project);

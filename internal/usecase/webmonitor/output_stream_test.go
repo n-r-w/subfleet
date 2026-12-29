@@ -148,6 +148,54 @@ func TestFleetWakeRemainsPromptDuringReadyActivity(t *testing.T) {
 	})
 }
 
+// TestIndependentWakesDuringReadyActivity checks registry and deletion delivery between output pages.
+func TestIndependentWakesDuringReadyActivity(t *testing.T) {
+	t.Parallel()
+	// Arrange consecutive nonempty reads, each leaving another activity wake buffered.
+	ctrl := gomock.NewController(t)
+	repo, source := NewMockSessionQueryRepository(ctrl), NewMockSessionSource(ctrl)
+	activity := make(chan struct{}, 1)
+	workspace, deleted := make(chan struct{}), make(chan struct{}, 1)
+	var stream transcriptStream
+	stream.service = New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil)
+	stream.task, stream.activityWake = "orch", activity
+	stream.workspaceWake, stream.deletionWake = workspace, deleted
+	stream.takeDeleted = func() []string { return []string{"other"} }
+	for cursor := range int64(4) {
+		repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch", cursor, historyPageSize).
+			DoAndReturn(func(context.Context, string, int64, int) (ActivityPage, bool, error) {
+				activity <- struct{}{}
+				return ActivityPage{
+					Rows:     []ActivityRow{fileActivity(cursor+1, "reply")},
+					Attempts: nil,
+					More:     false,
+				}, false, nil
+			}).MaxTimes(1)
+	}
+	source.EXPECT().WorkspaceState().Return(int64(1), nil).MaxTimes(1)
+	activity <- struct{}{}
+	event, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, web.StreamEventTaskActivity, event.Kind)
+
+	// Act by publishing both independent signals before the next ready page is drained.
+	close(workspace)
+	deleted <- struct{}{}
+	events := make([]web.StreamEvent, 3)
+	for i := range events {
+		events[i], err = stream.ReadNext(t.Context())
+		require.NoError(t, err)
+	}
+
+	// Assert the workspace revision and deleted IDs are delivered before another activity read.
+	require.Equal(t, web.StreamEventWorkspaceChanged, events[0].Kind)
+	require.Equal(t, int64(1), events[0].WorkspaceRev.MustGet())
+	require.Equal(t, web.StreamEventTasksDeleted, events[1].Kind)
+	require.Equal(t, []string{"other"}, events[1].DeletedTaskIDs)
+	require.Equal(t, web.StreamEventTaskActivity, events[2].Kind)
+	require.Equal(t, int64(2), events[2].Activity.MustGet().Cursor)
+}
+
 // TestOutcomesWakeSurvivesKeepaliveAndReadyActivity checks coalescing without starving attention.
 func TestOutcomesWakeSurvivesKeepaliveAndReadyActivity(t *testing.T) {
 	t.Parallel()

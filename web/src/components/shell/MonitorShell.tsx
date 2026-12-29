@@ -53,7 +53,7 @@ import {
 import { useRefreshSessionDetail, useSessionDetail } from '../../state/useSessionDetail';
 import { useTask } from '../../state/useTask';
 import { useWebStream } from '../../state/useWebStream';
-import type { Workbench } from '../../state/useWorkbench';
+import type { LaunchPreset, Workbench } from '../../state/useWorkbench';
 import { useWorkbench } from '../../state/useWorkbench';
 import { WorkbenchJournalProvider } from '../../state/workbenchJournalStore';
 import { useWorkspaceVisible } from '../../state/workspaceVisibility';
@@ -213,6 +213,7 @@ function WorkbenchShell({
     if (visible && leavingDeleted && leavingDeleted !== locationKey) setLeavingDeleted(undefined);
   }, [leavingDeleted, locationKey, visible]);
   const [projectDialog, setProjectDialog] = useState<OpenProjectDialog>();
+  const [launchPreset, setLaunchPreset] = useState<LaunchPreset>();
   const panels = usePanels();
   const [focusMode, setFocusMode] = useState<FocusMode>('none');
   const terminalExpanded = panels.desktop && focusMode === 'terminal';
@@ -367,7 +368,38 @@ function WorkbenchShell({
   const centerStageActive = inspectionKind !== undefined;
   const centerExposed = !boardOpen && !overlay && focusMode !== 'terminal';
   const timelineVisible = centerExposed && !centerStageActive;
-  const timelineCovered = !timelineVisible || !!projectDialog;
+  const lifecycle = useTaskLifecycle({
+    chatList,
+    selected: id,
+    project: snapshot?.task.project.key,
+    archived: confirmed ? snapshot?.task.archived : undefined,
+    dismiss,
+    reconcileDeleted,
+    reconcileProjectDeleted,
+    onWorkspaceChanged: () => refreshWorkspace(),
+  });
+  const managedTask = snapshot?.task.kind === 'managed';
+  const managedView =
+    !!managedTask &&
+    (!sessionId || (sessionDetail?.session.id === sessionId && owner === snapshot?.task.id));
+  const activeTranscriptCovered =
+    !timelineVisible || !!projectDialog || !!launchPreset || !!lifecycle.confirmation;
+  const memory = useWorkbenchMemory({
+    managed: managedView,
+    ready: managedView && (sessionId ? !!sessionDetail : mounted),
+    covered: activeTranscriptCovered,
+    contains: (jump) =>
+      sessionId
+        ? !!sessionDetail?.history.some(
+            (row) => row.cursor === jump.aroundCursor && row.slot === jump.anchorSlot,
+          )
+        : !!snapshot?.history.rows.some((row) => row.firstDisplayCursor === jump.aroundCursor),
+    around: sessionId ? detail.loadAround : loadAround,
+    latest: sessionId ? detail.jumpToLatest : jumpToLatest,
+  });
+  // Child review can expose its own Find while the root remains covered for attention and viewed writes.
+  const timelineCovered =
+    activeTranscriptCovered || viewingSession || memory.searchOpen || memory.settings[0] !== null;
   const {
     unseen,
     error,
@@ -418,19 +450,14 @@ function WorkbenchShell({
       onGrantInvalid,
     });
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
-  const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
+  const work = useWorkbench(
+    connectionState === 'live',
+    snapshot,
+    reconcileDeleted,
+    setLaunchPreset,
+  );
   const activeSubagents = snapshot?.task.active_count ?? 0;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
-  const lifecycle = useTaskLifecycle({
-    chatList,
-    selected: id,
-    project: snapshot?.task.project.key,
-    archived: confirmed ? snapshot?.task.archived : undefined,
-    dismiss,
-    reconcileDeleted,
-    reconcileProjectDeleted,
-    onWorkspaceChanged: refreshWorkspace,
-  });
   const removedPositions = useRef(new Set<string>());
   // The list and selected route can still expose stale IDs until a hidden tab refreshes.
   const unpairedStreamDeletes = useRef(new Map<string, 'fleet' | 'monitor'>());
@@ -688,23 +715,6 @@ function WorkbenchShell({
     if (previousLocation.current !== locationKey && navigationType === 'POP') clearTransient();
     previousLocation.current = locationKey;
   }, [locationKey, navigationType]);
-  const managedTask = snapshot?.task.kind === 'managed';
-  const managedView =
-    !!managedTask &&
-    (!sessionId || (sessionDetail?.session.id === sessionId && owner === snapshot?.task.id));
-  const memory = useWorkbenchMemory({
-    managed: managedView,
-    ready: managedView && (sessionId ? !!sessionDetail : mounted),
-    covered: timelineCovered,
-    contains: (jump) =>
-      sessionId
-        ? !!sessionDetail?.history.some(
-            (row) => row.cursor === jump.aroundCursor && row.slot === jump.anchorSlot,
-          )
-        : !!snapshot?.history.rows.some((row) => row.firstDisplayCursor === jump.aroundCursor),
-    around: sessionId ? detail.loadAround : loadAround,
-    latest: sessionId ? detail.jumpToLatest : jumpToLatest,
-  });
   const findField = useRef<HTMLInputElement>(null);
   const findControl = memory.openFind && (
     <IconButton
@@ -781,18 +791,6 @@ function WorkbenchShell({
     checkoutRevision,
   );
 
-  // Only deliberate sidebar navigation opens a closed desktop Inspector.
-  function selectProject(next: TaskCard['project']) {
-    if (next.key !== projectKey) {
-      clearLocalInspection();
-      void navigate(
-        projectDestination({ projectKey: next.key, isGit: next.is_git }, location.search),
-      );
-    }
-    if (activity.fixed) activity.open();
-    else dismiss();
-  }
-
   /** Opens a folder shortcut directly in the floating Inspector. */
   function openProjectInspector(tab: ProjectInspectorTab) {
     route.tab(tab);
@@ -847,11 +845,29 @@ function WorkbenchShell({
     />
   );
 
-  const closeFileBrowser = fileBrowser.close;
+  const closeFileBrowser = useRef(fileBrowser.close);
+  useLayoutEffect(() => {
+    closeFileBrowser.current = fileBrowser.close;
+  }, [fileBrowser.close]);
   const clearLocalInspection = useCallback(() => {
     setHostedReview(undefined);
-    closeFileBrowser();
-  }, [closeFileBrowser]);
+    closeFileBrowser.current();
+  }, []);
+
+  // Only deliberate sidebar navigation opens a closed desktop Inspector.
+  const selectProject = useCallback(
+    (next: TaskCard['project']) => {
+      if (next.key !== projectKey) {
+        clearLocalInspection();
+        void navigate(
+          projectDestination({ projectKey: next.key, isGit: next.is_git }, location.search),
+        );
+      }
+      if (activity.fixed) activity.open();
+      else dismiss();
+    },
+    [activity, clearLocalInspection, dismiss, location.search, navigate, projectKey],
+  );
 
   function openBrowserFile(scope: 'project' | 'host', path: string, name: string) {
     // The browser projects only the stack belonging to the current workspace target.
@@ -1210,6 +1226,7 @@ function WorkbenchShell({
           <Launch
             homePath={homePath}
             work={work}
+            preset={launchPreset}
             dismiss={dismiss}
             showNotice={!chatList.archived}
             projectSearch={projectKey ? location.search : undefined}

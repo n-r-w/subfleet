@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { board, boardTask, lane, otherProject, stages } from '../test/board';
-import { registerMonitorShellHooks } from '../test/monitorShell';
+import { registerMonitorShellHooks, SAMPLE_SESSIONS, snapshot } from '../test/monitorShell';
 import { browse, detail, page, StubEventSource, task } from '../test/shell';
 import { formatFullDateTime } from '../utils/time';
 
@@ -96,78 +96,122 @@ describe('Workspace board shell', () => {
   });
 
   // Each covering surface shows a first live reply without consulting REST outcomes.
-  it.each(['board', 'drawer'])('shows local unread attention behind the %s', async (surface) => {
-    // Arrange a watched chat with no outcome row and a clean, cut-validated subscription.
-    if (surface === 'drawer') vi.stubGlobal('innerWidth', 390);
-    const watched = { ...task, kind: 'managed', status: 'working' };
-    const fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(String(input), location.origin);
-      if (url.pathname.endsWith('/board'))
+  it.each(['board', 'drawer', 'settings', 'child review', 'settings with unseen failure'])(
+    'shows local unread attention behind the %s',
+    async (surface) => {
+      // Arrange a watched chat with no outcome row and a clean, cut-validated subscription.
+      if (surface === 'drawer') vi.stubGlobal('innerWidth', 390);
+      const failure = surface === 'settings with unseen failure';
+      const child = surface === 'child review' ? SAMPLE_SESSIONS[0] : undefined;
+      const settings = surface.startsWith('settings');
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      if (failure) visibility.mockReturnValue('hidden');
+      const watched = { ...task, kind: 'managed', status: 'working' };
+      const fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), location.origin);
+        if (url.pathname.endsWith('/board'))
+          return Response.json(
+            board([lane({ ...boardTask, id: task.id, title: task.title })], {
+              counts: { ...board().counts, unstaged: 1 },
+            }),
+          );
+        if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+        if (url.pathname.endsWith('/outcomes'))
+          return Response.json({
+            outcomes_cut: 'boot:1',
+            outcomes: failure
+              ? [{ id: task.id, cursor: detail.cursor, failure_cursor: detail.cursor }]
+              : [],
+          });
+        if (child && url.pathname.endsWith(child.id)) return Response.json(snapshot);
+        if (child && url.pathname.endsWith('/memory/status'))
+          return Response.json({ enabled: true });
         return Response.json(
-          board([lane({ ...boardTask, id: task.id, title: task.title })], {
-            counts: { ...board().counts, unstaged: 1 },
-          }),
+          url.pathname.endsWith(task.id)
+            ? { ...detail, task: watched, sessions: child ? [child] : [] }
+            : { ...page, tasks: [{ group_key: watched.project.key, task: watched }] },
         );
-      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
-      if (url.pathname.endsWith('/outcomes'))
-        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
-      return Response.json(
-        url.pathname.endsWith(task.id)
-          ? { ...detail, task: watched }
-          : { ...page, tasks: [{ group_key: watched.project.key, task: watched }] },
-      );
-    });
-    globalThis.fetch = fetch;
-    browse(`/tasks/${task.id}`);
-    await screen.findByTitle('Check dependencies');
-    await waitFor(() => expect(StubEventSource.instances).toHaveLength(1));
-    const stream = StubEventSource.instances[0];
-    await act(async () => stream?.emitOpen());
-    const trigger = screen.getByRole('button', {
-      name: surface === 'board' ? 'Workspace board' : 'Chats',
-    });
-    fireEvent.click(trigger);
-    if (surface === 'board') await screen.findByRole('link', { name: new RegExp(task.title) });
-    fetch.mockClear();
-    const cursor = detail.cursor + 1;
-
-    // Act on a qualifying root text frame while the selected chat is covered.
-    await act(async () => {
-      stream?.emitEvent('task_activity', {
-        cursor,
-        created_at: task.created_at,
-        kind: 'text',
-        attention_eligible: true,
-        chat: { attempt_id: 1, item_id: 'first-reply', text: 'First live reply' },
       });
-      window.dispatchEvent(new Event('pagehide'));
-    });
+      globalThis.fetch = fetch;
+      browse(`/tasks/${task.id}${child ? `/sessions/${child.id}` : ''}`);
+      if (child) {
+        const session = within(await screen.findByLabelText('Session detail'));
+        const find = await session.findByRole('button', { name: 'Find in conversation' });
+        // Act and assert: the child remains searchable even though it covers the parent.
+        fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
+        expect(await session.findByRole('search', { name: 'Find in conversation' })).toBeVisible();
+        fireEvent.click(find);
+      } else await screen.findByTitle('Check dependencies');
+      await waitFor(() => expect(StubEventSource.instances).toHaveLength(1));
+      const stream = StubEventSource.instances[0];
+      await act(async () => stream?.emitOpen());
+      if (!child) {
+        const trigger = screen.getByRole('button', {
+          name: surface === 'board' ? 'Workspace board' : settings ? 'Settings' : 'Chats',
+        });
+        fireEvent.click(trigger);
+      }
+      if (surface === 'board') await screen.findByRole('link', { name: new RegExp(task.title) });
+      if (settings) await screen.findByRole('dialog');
+      if (failure) {
+        visibility.mockReturnValue('visible');
+        fireEvent(document, new Event('visibilitychange'));
+      }
+      fetch.mockClear();
+      const cursor = detail.cursor + 1;
 
-    // Assert the badge is local, with no read or acknowledgement of the new cursor.
-    const card =
-      surface === 'board'
-        ? screen.getByRole('link', { name: new RegExp(task.title) })
-        : screen.getByRole('button', { name: new RegExp(`^(?!Actions for).*${task.title}`) });
-    expect(await within(card).findByRole('img', { name: 'Updated' })).toBeVisible();
-    expect(
-      fetch.mock.calls.map(([url]) => String(url)).filter((url) => url.endsWith('/outcomes')),
-    ).toEqual([]);
-    const key = `subfleet:viewed:${task.id}`;
-    expect(localStorage.getItem(key)).toBe(String(detail.cursor));
+      // Act on a qualifying root text frame while the selected chat is covered.
+      await act(async () => {
+        stream?.emitEvent('task_activity', {
+          cursor,
+          created_at: task.created_at,
+          kind: 'text',
+          attention_eligible: true,
+          chat: { attempt_id: 1, item_id: 'first-reply', text: 'First live reply' },
+        });
+      });
+      fireEvent(window, new Event('pagehide'));
 
-    // Act by uncovering the chat and flushing on pagehide.
-    fireEvent.click(
-      surface === 'board'
-        ? screen.getByRole('button', { name: 'Close workspace board' })
-        : screen.getByLabelText('Dismiss panel'),
-    );
-    await screen.findByText('First live reply');
-    fireEvent(window, new Event('pagehide'));
+      // Assert the badge is local, with no read or acknowledgement of the new cursor.
+      const card =
+        surface === 'board'
+          ? screen.getByRole('link', { name: new RegExp(task.title) })
+          : screen.getByRole('button', {
+              name: new RegExp(`^(?!Actions for).*${task.title}`),
+              hidden: settings,
+            });
+      expect(
+        await within(card).findByRole('img', {
+          name: failure ? 'Failed' : 'Updated',
+          hidden: settings,
+        }),
+      ).toBeInTheDocument();
+      expect(
+        fetch.mock.calls.map(([url]) => String(url)).filter((url) => url.endsWith('/outcomes')),
+      ).toEqual([]);
+      const key = `subfleet:viewed:${task.id}`;
+      expect(localStorage.getItem(key)).toBe(child || failure ? null : String(detail.cursor));
 
-    // Assert the selected reply is now acknowledged without replacing the subscription.
-    expect(localStorage.getItem(key)).toBe(String(cursor));
-    expect(StubEventSource.instances).toEqual([stream]);
-  });
+      // Act by uncovering the chat and flushing on pagehide.
+      if (settings) fireEvent.keyDown(window, { key: 'Escape' });
+      else
+        fireEvent.click(
+          surface === 'board'
+            ? screen.getByRole('button', { name: 'Close workspace board' })
+            : child
+              ? within(screen.getByLabelText('Session detail')).getByRole('button', {
+                  name: 'Back',
+                })
+              : screen.getByLabelText('Dismiss panel'),
+        );
+      await screen.findByText('First live reply');
+      fireEvent(window, new Event('pagehide'));
+
+      // Assert the selected reply is now acknowledged without replacing the subscription.
+      expect(localStorage.getItem(key)).toBe(String(cursor));
+      expect(StubEventSource.instances).toEqual([stream]);
+    },
+  );
 
   // Selecting another card never acknowledges the newly updated chat behind the board.
   it('only acknowledges the selected chat on a BrowserRouter card transition', async () => {

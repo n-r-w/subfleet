@@ -6,6 +6,7 @@ import {
   isActivityCorrection,
   itemKey,
   replaceTimeline,
+  settlesDetachedTool,
   type TaskState,
   taskState,
 } from './taskHistory';
@@ -56,12 +57,7 @@ export function detachedActivityRefresh(state: TaskState, row: Activity) {
   // Replayed facts can still correct loaded rows locally, but do not invalidate the slice.
   if (!state.has_after || row.cursor <= state.transportCursor) return;
   if (row.action && state.timeline.some((fact) => fact.action?.id === row.action?.id)) return;
-  if (row.kind === 'tool_result' && row.chat?.tool_id) {
-    const key = itemKey(row);
-    // Results have their own cursors; use the invocation's attempt-local tool identity.
-    const match = state.timeline.findLast((fact) => itemKey(fact) === key);
-    if (match) return { end: match.cursor };
-  }
+  if (settlesDetachedTool(state, row)) return;
   if (row.kind !== 'turn_finished' && !row.action && !isActivityCorrection(row)) return;
   const end = unsettledTaskEdge(state);
   if (end !== undefined || state.dirty) return { end };

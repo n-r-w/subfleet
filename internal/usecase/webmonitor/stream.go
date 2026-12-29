@@ -378,6 +378,21 @@ func workspaceChangedEvent(rev int64) webcontroller.StreamEvent {
 
 // nextReady prioritizes queued output and durable history over waiting for notifications.
 func (s *transcriptStream) nextReady(ctx context.Context) (webcontroller.StreamEvent, bool, error) {
+	// Let the opening frames and any page already queued finish before polling independent changes.
+	if len(s.pending) == 0 {
+		select {
+		case <-s.workspaceWake:
+			if err := s.queueWorkspaceChange(ctx); err != nil {
+				return webcontroller.StreamEvent{}, false, err
+			}
+		default:
+		}
+		select {
+		case <-s.deletionWake:
+			s.queueDeleted()
+		default:
+		}
+	}
 	if s.taskDirty {
 		if err := s.queueWatchedTask(ctx); err != nil {
 			return webcontroller.StreamEvent{}, false, err

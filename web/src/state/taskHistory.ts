@@ -316,12 +316,23 @@ export function replaceTimeline(
   timeline: List<Activity>,
   bounds = timelineBounds(timeline),
 ): TaskState {
-  return {
-    ...state,
-    loadedBounds: bounds,
-    timeline,
-    history: projectHistory(timeline.toArray(), state.history.sessionCursors),
-  };
+  let history = projectHistory(timeline.toArray(), state.history.sessionCursors);
+  if (state.has_after) {
+    // A bounded read cannot supersede a later live result unless its window now includes that fact.
+    for (const result of state.history.rows) {
+      if (
+        result.kind !== 'tool_result' ||
+        result.cursor <= bounds.lastCursor ||
+        !result.chat?.tool_id
+      )
+        continue;
+      const index = history.indices.get(itemKey(result));
+      const earlier = index === undefined ? undefined : history.rows.get(index);
+      if (!earlier || earlier.cursor >= result.cursor) continue;
+      history = project(history, { ...result, chat: { ...result.chat, delta: false } });
+    }
+  }
+  return { ...state, loadedBounds: bounds, timeline, history };
 }
 
 /** Identifies an activity that may revise an already-loaded fact. */
@@ -333,6 +344,13 @@ export function isActivityCorrection(row: Activity) {
     row.chat?.tool_failed === true ||
     !!row.chat?.tool_server
   );
+}
+
+/** Identifies results that settle a retained call rather than add a row to the detached window. */
+export function settlesDetachedTool(state: TaskState, row: Activity) {
+  if (!state.has_after || row.kind !== 'tool_result' || !row.chat?.tool_id) return false;
+  const key = itemKey(row);
+  return state.timeline.some((fact) => fact.kind === 'tool_call' && itemKey(fact) === key);
 }
 
 // Apply a raw wire fact without attaching a live tail to a historical window.
@@ -381,6 +399,12 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
       timeline,
       history: project(snapshot.history, row),
     };
+  }
+
+  // A later result changes the loaded display, but does not expand the historical slice.
+  if (isNew && settlesDetachedTool(snapshot, row)) {
+    const index = snapshot.history.indices.get(itemKey(row));
+    if (index !== undefined) return { ...snapshot, history: project(snapshot.history, row) };
   }
 
   // Apply a correction to its original fact, not a newer result with the same tool key.

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { fetchMemoryAvailability } from '../../api/client';
 import { type MemoryJump, staleMemoryEntry } from '../../state/memoryJump';
@@ -75,11 +75,11 @@ export function useWorkbenchMemory(view: MemoryView) {
     retry: false,
   });
   const enabled = availability.data?.enabled === true;
-  const openSearch = (source: HTMLElement | null, project?: SearchProjectTarget) => {
+  const openSearch = useCallback((source: HTMLElement | null, project?: SearchProjectTarget) => {
     searchInvoker.current = source;
     setSettings(null);
     setSearch({ project });
-  };
+  }, []);
   const openFind = (source: HTMLElement | null) => {
     findInvoker.current = source;
     if (routeRequest) setExpired(routeRequest.token);
@@ -104,7 +104,8 @@ export function useWorkbenchMemory(view: MemoryView) {
       !(event.ctrlKey || event.metaKey)
     )
       return;
-    const modal = search !== null || document.querySelector('[aria-modal="true"]');
+    const modal =
+      search !== null || settings !== null || document.querySelector('[aria-modal="true"]');
     const source = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (event.key.toLowerCase() === 'k' && enabled && !modal) {
       event.preventDefault();
@@ -129,13 +130,20 @@ export function useWorkbenchMemory(view: MemoryView) {
     if (!enabled) setSearch(null);
   }, [enabled]);
   // Both the toolbar and Search diagnostics open the same fresh status view.
-  const changeSettings = (tab: SettingsTab | null) => {
-    if (tab === 'memory')
-      void client.invalidateQueries({ queryKey: memoryStatusOptions().queryKey, exact: true });
-    setSettings(tab);
-  };
+  const changeSettings = useCallback(
+    (tab: SettingsTab | null) => {
+      if (tab === 'memory')
+        void client.invalidateQueries({ queryKey: memoryStatusOptions().queryKey, exact: true });
+      setSettings(tab);
+    },
+    [client],
+  );
+  const settingsControl = useMemo<[SettingsTab | null, typeof changeSettings]>(
+    () => [settings, changeSettings],
+    [settings, changeSettings],
+  );
   return {
-    settings: [settings, changeSettings] as [SettingsTab | null, (tab: SettingsTab | null) => void],
+    settings: settingsControl,
     openSearch: enabled ? openSearch : undefined,
     searchOpen: enabled && search !== null,
     searchProject: search?.project,

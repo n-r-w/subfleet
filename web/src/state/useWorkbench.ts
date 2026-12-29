@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, submit } from '../api/client';
 import { type Intent, isMessageIntent, type Receipt } from '../api/types';
 import { uploads } from '../components/composer/Attachments';
@@ -53,13 +53,21 @@ export function useWorkbench(
   live: boolean,
   snapshot: TaskState | undefined,
   onDeleted: (ids: string[]) => void,
+  setLaunchPreset: (preset?: LaunchPreset) => void,
 ) {
   const client = useQueryClient();
   const [store] = useState(() => new WorkbenchJournalStore());
   const { local, ready, storageError } = useWorkbenchCold(store);
   const [errors, setErrors] = useState<Record<string, Error | undefined>>({});
-  const [launchPreset, setLaunchPreset] = useState<LaunchPreset>();
-  const sendingMode = usePreference('subfleet:sending', 'queue', 'steer');
+  const [sendingMode, setSendingMode] = usePreference('subfleet:sending', 'queue', 'steer');
+  const sendingModeSetter = useRef(setSendingMode);
+  useLayoutEffect(() => {
+    sendingModeSetter.current = setSendingMode;
+  }, [setSendingMode]);
+  const sendingPreference = useMemo(
+    () => [sendingMode, (next: typeof sendingMode) => sendingModeSetter.current(next)] as const,
+    [sendingMode],
+  );
   const sending = useRef(new Set<Operation>());
   const save = store.save;
 
@@ -299,9 +307,8 @@ export function useWorkbench(
     errors,
     draft: store.draft,
     edit: store.edit,
-    launchPreset,
     setLaunchPreset,
-    sending: sendingMode,
+    sending: sendingPreference,
     run,
     acknowledgeCreation,
     purgeTasks,

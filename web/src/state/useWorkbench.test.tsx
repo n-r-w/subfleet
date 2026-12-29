@@ -51,7 +51,7 @@ function secureBrowser() {
 // Mounts the real journal and polling hook with a private query cache.
 function mount() {
   const client = new QueryClient();
-  return renderHook(({ live }) => useWorkbench(live, undefined, vi.fn()), {
+  return renderHook(({ live }) => useWorkbench(live, undefined, vi.fn(), vi.fn()), {
     initialProps: { live: true },
     wrapper: ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>

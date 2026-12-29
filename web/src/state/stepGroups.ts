@@ -1,3 +1,6 @@
+import { replaceEqualDeep } from '@tanstack/react-query';
+import { useLayoutEffect, useRef } from 'react';
+
 // An intermediate step eligible for grouping.
 export type Step = {
   /** Tool or query name, when the step is a call. */
@@ -23,6 +26,40 @@ export function isFoldableCall(state: string | undefined, pending: boolean): boo
 type StreamItem<T> =
   | { kind: 'item' | 'group-child'; key: string; item: T }
   | { kind: 'group-header'; key: string; item: T; members: T[]; steps: Step[]; expanded: boolean };
+
+/** Reuses unchanged header steps and resolves disclosure against live group membership. */
+export function useStepGroupHeaders<T>(
+  rows: readonly StreamItem<T>[],
+  toggle: (members: readonly T[], open: boolean) => void,
+) {
+  const latest = useRef({
+    groups: new Map<string, Extract<StreamItem<T>, { kind: 'group-header' }>>(),
+    buttons: new Map<string, { steps: readonly Step[]; onToggle: () => void }>(),
+    toggle,
+  });
+  const groups = new Map<string, Extract<StreamItem<T>, { kind: 'group-header' }>>();
+  const buttons = new Map<string, { steps: readonly Step[]; onToggle: () => void }>();
+  for (const row of rows) {
+    if (row.kind !== 'group-header') continue;
+    const { key } = row;
+    const previous = latest.current.buttons.get(key);
+    groups.set(key, row);
+    buttons.set(key, {
+      steps: replaceEqualDeep(previous?.steps, row.steps),
+      onToggle:
+        previous?.onToggle ??
+        (() => {
+          const { groups, toggle } = latest.current;
+          const current = groups.get(key);
+          if (current) toggle(current.members, !current.expanded);
+        }),
+    });
+  }
+  useLayoutEffect(() => {
+    latest.current = { groups, buttons, toggle };
+  }, [groups, buttons, toggle]);
+  return buttons;
+}
 
 // Flattens maximal contiguous runs of foldable items without modifying expansion state.
 export function groupStreamItems<T extends { key: string }>(

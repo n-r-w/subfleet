@@ -1,5 +1,5 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { replaceEqualDeep, useInfiniteQuery } from '@tanstack/react-query';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchTasks } from '../../api/client';
 import type { ProjectSort, TaskCard, TaskFilters, TaskSort } from '../../api/types';
 import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
@@ -9,6 +9,9 @@ import { isParkedStage, UNSTAGED_STAGE_TOKEN } from '../workstages/workStageMeta
 
 // Maximum initially visible rows per project when not searching.
 const projectLimit = 6;
+
+/** Stable selection when no stage filter is configured. */
+const noStages: string[] = [];
 
 // Shared preference and supported sort values for Chats and Archive.
 const projectSortPreference = 'subfleet:project-sort';
@@ -90,7 +93,7 @@ export function useChatList(selected?: string, routeTarget?: string) {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const selectedStages = filters.stage ?? [];
+  const selectedStages = filters.stage ?? noStages;
   const hasStageFilter = selectedStages.some((id) => id !== UNSTAGED_STAGE_TOKEN);
   const catalog = useWorkStages((!archived && filtersOpen) || hasStageFilter);
   useEffect(() => {
@@ -144,86 +147,103 @@ export function useChatList(selected?: string, routeTarget?: string) {
     selectedStages.length > 0,
   ].filter(Boolean).length;
 
-  const cards = new Map(
-    pages?.flatMap((page) => page.tasks.map((card) => [card.task.id, card] as const)),
-  );
-  const groupSummaries = new Map(
-    pages?.flatMap((page) => page.groups.map((group) => [group.key, group] as const)),
-  );
-  // Only the opening page supplies a group's tail; continuation summaries still update totals.
-  const remainingByGroup = new Map<string, string[]>();
-  for (const page of pages ?? []) {
-    for (const group of page.groups) {
-      if (group.remaining_task_ids) remainingByGroup.set(group.key, group.remaining_task_ids);
+  const { cards, totals, projectedSections } = useMemo(() => {
+    const cards = new Map(
+      pages?.flatMap((page) => page.tasks.map((card) => [card.task.id, card] as const)),
+    );
+    const groupSummaries = new Map(
+      pages?.flatMap((page) => page.groups.map((group) => [group.key, group] as const)),
+    );
+    // Only the opening page supplies a group's tail; continuation summaries still update totals.
+    const remainingByGroup = new Map<string, string[]>();
+    for (const page of pages ?? []) {
+      for (const group of page.groups) {
+        if (group.remaining_task_ids) remainingByGroup.set(group.key, group.remaining_task_ids);
+      }
     }
-  }
-  const totals = new Map(Array.from(groupSummaries, ([key, group]) => [key, group.count]));
-  const groups = new Map<string, TaskCard[]>();
-  for (const { group_key: key, task } of cards.values()) {
-    const group = groups.get(key) ?? [];
-    group.push(task);
-    groups.set(key, group);
-  }
-  const projects = new Map(first?.projects.map((project) => [project.key, project]));
-  // Only zero-count project sections may appear before any of their cards are paged in.
-  const keys = [...new Set([...totals.keys(), ...groups.keys()])].filter(
-    (key) => groups.has(key) || (totals.get(key) === 0 && projects.get(key)?.registered),
-  );
-  const projectedSections = keys.flatMap((key) => {
-    const items = groups.get(key) ?? [];
-    const project = projects.get(key) ?? items[0]?.project;
-    if (!project) return [];
-    const closed = (archived ? archiveCollapsed : collapsed).includes(key);
-    const parkedCards = folding
-      ? items.filter((task) => isParkedStage(task.work_stage?.category))
-      : [];
-    const primary = parkedCards.length
-      ? items.filter((task) => !isParkedStage(task.work_stage?.category))
-      : items;
-    const extra =
-      !filters.q && !selectedStages.length ? Math.max(0, primary.length - projectLimit) : 0;
-    const more = full.includes(key);
-    let visiblePrimary = primary;
-    if (closed) visiblePrimary = [];
-    else if (extra && !more) {
-      visiblePrimary = primary.slice(0, projectLimit);
-      const current = primary.find((task) => task.id === selected);
-      if (current && !visiblePrimary.includes(current)) visiblePrimary[projectLimit - 1] = current;
+    const totals = new Map(Array.from(groupSummaries, ([key, group]) => [key, group.count]));
+    const groups = new Map<string, TaskCard[]>();
+    for (const { group_key: key, task } of cards.values()) {
+      const group = groups.get(key) ?? [];
+      group.push(task);
+      groups.set(key, group);
     }
-    const { waiting_count: waiting = 0, on_hold_count: onHold = 0 } = groupSummaries.get(key) ?? {};
-    const parkedOpen = !closed && expandedParked.includes(key);
-    const parked =
-      folding && (parkedCards.length > 0 || waiting + onHold > 0)
-        ? {
-            open: parkedOpen,
-            cards: parkedCards,
-            waiting,
-            onHold,
-            remaining: Math.max(0, waiting + onHold - parkedCards.length),
-          }
-        : undefined;
-    const visible = parked?.open ? [...visiblePrimary, ...parked.cards] : visiblePrimary;
-    const hidden = closed ? items : primary.filter((task) => !visiblePrimary.includes(task));
-    return [
-      {
-        key,
-        project,
-        closed,
-        extra,
-        more,
-        visible,
-        hidden,
-        // Loaded cards already contribute their status and unread state through the hidden items.
-        unloadedIds:
-          closed && !archived
-            ? remainingByGroup.get(key)?.filter((id) => !cards.has(id))
-            : undefined,
-        parked,
-        primaryCount: visiblePrimary.length,
-        empty: !items.length,
-      },
-    ];
-  });
+    const projects = new Map(first?.projects.map((project) => [project.key, project]));
+    // Only zero-count project sections may appear before any of their cards are paged in.
+    const keys = [...new Set([...totals.keys(), ...groups.keys()])].filter(
+      (key) => groups.has(key) || (totals.get(key) === 0 && projects.get(key)?.registered),
+    );
+    const projectedSections = keys.flatMap((key) => {
+      const items = groups.get(key) ?? [];
+      const project = projects.get(key) ?? items[0]?.project;
+      if (!project) return [];
+      const closed = (archived ? archiveCollapsed : collapsed).includes(key);
+      const parkedCards = folding
+        ? items.filter((task) => isParkedStage(task.work_stage?.category))
+        : [];
+      const primary = parkedCards.length
+        ? items.filter((task) => !isParkedStage(task.work_stage?.category))
+        : items;
+      const extra =
+        !filters.q && !selectedStages.length ? Math.max(0, primary.length - projectLimit) : 0;
+      const more = full.includes(key);
+      let visiblePrimary = primary;
+      if (closed) visiblePrimary = [];
+      else if (extra && !more) {
+        visiblePrimary = primary.slice(0, projectLimit);
+        const current = primary.find((task) => task.id === selected);
+        if (current && !visiblePrimary.includes(current))
+          visiblePrimary[projectLimit - 1] = current;
+      }
+      const { waiting_count: waiting = 0, on_hold_count: onHold = 0 } =
+        groupSummaries.get(key) ?? {};
+      const parkedOpen = !closed && expandedParked.includes(key);
+      const parked =
+        folding && (parkedCards.length > 0 || waiting + onHold > 0)
+          ? {
+              open: parkedOpen,
+              cards: parkedCards,
+              waiting,
+              onHold,
+              remaining: Math.max(0, waiting + onHold - parkedCards.length),
+            }
+          : undefined;
+      const visible = parked?.open ? [...visiblePrimary, ...parked.cards] : visiblePrimary;
+      const hidden = closed ? items : primary.filter((task) => !visiblePrimary.includes(task));
+      return [
+        {
+          key,
+          project,
+          closed,
+          extra,
+          more,
+          visible,
+          hidden,
+          // Loaded cards already contribute their status and unread state through the hidden items.
+          unloadedIds:
+            closed && !archived
+              ? remainingByGroup.get(key)?.filter((id) => !cards.has(id))
+              : undefined,
+          parked,
+          primaryCount: visiblePrimary.length,
+          empty: !items.length,
+        },
+      ];
+    });
+    return { cards, totals, projectedSections };
+  }, [
+    pages,
+    first,
+    archived,
+    archiveCollapsed,
+    collapsed,
+    folding,
+    filters.q,
+    selectedStages.length,
+    full,
+    selected,
+    expandedParked,
+  ]);
   // Render and choose lifecycle neighbors from the same press-stable row order.
   const { value: sections, onPointerDown } = useFrozenWhilePressed(projectedSections, true);
 
@@ -290,7 +310,52 @@ export function useChatList(selected?: string, routeTarget?: string) {
     setFilters({ archived: filters.archived });
   }
 
-  return {
+  // Keep view actions stable while they read the last committed preferences and filters.
+  const handlers = {
+    setProjectSort,
+    setTaskSort,
+    setFoldParked,
+    openArchive,
+    activeWorkspace,
+    syncView,
+    revealProject,
+    clearSearch,
+    clearFilters,
+    toggleCollapsed: (key: string) => {
+      if (archived) setArchiveCollapsed((keys) => toggle(keys, key));
+      else setCollapsed(toggle(collapsed, key));
+    },
+    toggleParked: (key: string) => setExpandedParked(toggle(expandedParked, key)),
+  };
+  const latest = useRef(handlers);
+  useLayoutEffect(() => {
+    latest.current = handlers;
+  });
+  const actions = useMemo(
+    () => ({
+      setProjectSort: (sort: ProjectSort) => latest.current.setProjectSort(sort),
+      setTaskSort: (sort: TaskSort) => latest.current.setTaskSort(sort),
+      setFoldParked: (fold: boolean) => latest.current.setFoldParked(fold),
+      openArchive: (preserveSearch?: boolean) => latest.current.openArchive(preserveSearch),
+      activeWorkspace: (project?: string) => latest.current.activeWorkspace(project),
+      syncView: (archived: boolean, project?: string, forceReveal?: boolean) =>
+        latest.current.syncView(archived, project, forceReveal),
+      revealProject: (project: string) => latest.current.revealProject(project),
+      clearSearch: () => latest.current.clearSearch(),
+      clearFilters: () => latest.current.clearFilters(),
+      toggleCollapsed: (key: string) => latest.current.toggleCollapsed(key),
+      toggleParked: (key: string) => latest.current.toggleParked(key),
+      toggleFull: (key: string) => setFull((keys) => toggle(keys, key)),
+      setSelectedStages: (stage: string[]) =>
+        setFilters((prev) => ({
+          ...prev,
+          stage: stage.length ? [...new Set(stage)].sort() : undefined,
+        })),
+    }),
+    [],
+  );
+  const next = {
+    ...actions,
     list,
     fleetCut: first?.fleet_cut,
     awaitingFleetCut: list.isPending && list.isFetching,
@@ -306,36 +371,23 @@ export function useChatList(selected?: string, routeTarget?: string) {
     listScope: JSON.stringify(request),
     totals,
     projectSort,
-    setProjectSort,
     taskSort,
-    setTaskSort,
     catalog,
     selectedStages,
-    setSelectedStages: (stage: string[]) =>
-      setFilters((prev) => ({
-        ...prev,
-        stage: stage.length ? [...new Set(stage)].sort() : undefined,
-      })),
     filtersOpen,
     setFiltersOpen,
     foldParked,
-    setFoldParked,
-    toggleParked: (key: string) => setExpandedParked(toggle(expandedParked, key)),
     first,
     archivedCount,
     activeFilterCount,
     homePath: first?.home_path,
     hostUser: first?.host_user,
-    openArchive,
-    activeWorkspace,
-    syncView,
-    revealProject,
-    clearSearch,
-    clearFilters,
-    toggleCollapsed: (key: string) => {
-      if (archived) setArchiveCollapsed((keys) => toggle(keys, key));
-      else setCollapsed(toggle(collapsed, key));
-    },
-    toggleFull: (key: string) => setFull((keys) => toggle(keys, key)),
   };
+  // Query observers return fresh wrappers even when all of their fields are unchanged.
+  const previous = useRef(next);
+  const view = replaceEqualDeep(previous.current, next);
+  useLayoutEffect(() => {
+    previous.current = view;
+  }, [view]);
+  return view;
 }

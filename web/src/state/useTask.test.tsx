@@ -71,7 +71,7 @@ beforeEach(() => {
 });
 
 // Only winning post-proof history metadata can replace a discarded confirmation read.
-it.each(['success', 'failure', 'pre-proof'])(
+it.each(['success', 'failure', 'pre-proof', 'child review', 'changed proof'])(
   'reconciles proof across a %s history jump',
   async (outcome) => {
     // Arrange a warm window, an independently held refresh and a head read.
@@ -84,7 +84,7 @@ it.each(['success', 'failure', 'pre-proof'])(
       .mockImplementationOnce(() => refresh.promise)
       .mockImplementationOnce(() => jump.promise)
       .mockResolvedValue(updated);
-    const { result, client, key, current } = harness();
+    const { result, client, key, current, rerender } = harness();
     await waitFor(() => expect(current()?.metadataDigest).toBe('boot:old'));
     const accept = () =>
       result.current.acceptStream({ bootId: 'boot', grantEpoch: 0, afterRead: nextReadSequence() });
@@ -109,14 +109,30 @@ it.each(['success', 'failure', 'pre-proof'])(
     // Act by settling the replacement before any further stream activity.
     await act(async () => {
       if (outcome === 'failure') jump.reject(new Error('head unavailable'));
-      else jump.resolve({ ...updated, has_after: true });
-      await navigating;
+      else if (outcome === 'child review' || outcome === 'changed proof') {
+        if (outcome === 'changed proof') act(accept);
+        rerender({ active: false });
+      } else jump.resolve({ ...updated, has_after: true });
+      if (outcome !== 'child review' && outcome !== 'changed proof') await navigating;
     });
-    // Assert that a pre-proof jump cannot confirm, and a failed replacement retries the task read.
-    if (outcome === 'pre-proof') expect(result.current.confirmed).toBe(false);
-    else {
+    if (outcome === 'child review' || outcome === 'changed proof') {
+      await act(async () => {
+        await navigating;
+        jump.resolve({ ...updated, has_after: true, timeline: [fact(1)] });
+      });
+    }
+    // Assert the abandoned window never lands and only the current displaced proof can retry.
+    if (outcome === 'child review' || outcome === 'changed proof') {
+      rerender({ active: true });
+      expect(current()?.timeline.first()?.cursor).toBe(10);
+      expect(current()?.has_after).toBe(false);
+    }
+    if (outcome === 'pre-proof' || outcome === 'changed proof') {
+      expect(result.current.confirmed).toBe(false);
+      expect(fetchTask).toHaveBeenCalledTimes(3);
+    } else {
       await waitFor(() => expect(result.current.confirmed).toBe(true));
-      expect(fetchTask).toHaveBeenCalledTimes(outcome === 'failure' ? 4 : 3);
+      expect(fetchTask).toHaveBeenCalledTimes(outcome === 'success' ? 3 : 4);
     }
   },
 );

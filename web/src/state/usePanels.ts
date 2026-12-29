@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigationType } from 'react-router';
 import { usePreference, useStoredValue } from './usePreference';
 
@@ -21,6 +21,51 @@ function useWidth(side: Side) {
   });
 }
 
+/** Memoizes the panel by its visible state and geometry, not by stored-value setter identity. */
+function usePanel(
+  side: Side,
+  fixed: boolean,
+  visible: boolean,
+  width: number,
+  limit: number,
+  setPreference: (value: 'open' | 'closed') => void,
+  setWidth: (value: number) => void,
+  setFloating: (value: Side | undefined) => void,
+  sources: Set<string>,
+) {
+  const setters = useRef({ setPreference, setWidth });
+  useLayoutEffect(() => {
+    setters.current = { setPreference, setWidth };
+  }, [setPreference, setWidth]);
+  return useMemo(() => {
+    const { min, initial } = sizes[side];
+    const close = () => {
+      if (side === 'Activity') sources.clear();
+      setters.current.setPreference('closed');
+      setFloating(undefined);
+    };
+    const open = () => {
+      setters.current.setPreference('open');
+      if (!fixed) setFloating(side);
+    };
+    return {
+      side,
+      visible,
+      fixed,
+      open,
+      close,
+      toggle: visible ? close : open,
+      width,
+      min,
+      max: limit,
+      resize: (value: number) =>
+        setters.current.setWidth(Math.min(limit, Math.max(min, Math.round(value)))),
+      reset: () => setters.current.setWidth(initial),
+    };
+  }, [side, fixed, visible, width, limit, setFloating, sources]);
+}
+
+/** Owns docked geometry and route-local floating panel visibility. */
 export function usePanels() {
   const container = useRef<HTMLDivElement>(null);
   const [left, setLeft] = usePreference('subfleet:chats', 'open', 'closed');
@@ -41,7 +86,7 @@ export function usePanels() {
   const [floating, setFloating] = useState<Side>();
   const { key } = useLocation();
   const navigation = useNavigationType();
-  const sources = useRef(new Set<string>());
+  const [sources] = useState(() => new Set<string>());
   const previous = useRef(key);
 
   useLayoutEffect(() => {
@@ -56,57 +101,42 @@ export function usePanels() {
   useLayoutEffect(() => {
     if (desktop) {
       setFloating(undefined);
-      sources.current.clear();
+      sources.clear();
     } else if (previous.current !== key && navigation === 'POP') {
-      setFloating(sources.current.has(key) ? 'Activity' : undefined);
-    } else if (floating === 'Activity') sources.current.add(key);
+      setFloating(sources.has(key) ? 'Activity' : undefined);
+    } else if (floating === 'Activity') sources.add(key);
     previous.current = key;
-  }, [desktop, key, navigation, floating]);
+  }, [desktop, key, navigation, floating, sources]);
 
   const overlay = desktop ? undefined : floating;
-  function panel(side: Side) {
-    const [preference, setPreference] = side === 'Chats' ? [left, setLeft] : [right, setRight];
-    const visible = desktop ? preference === 'open' : overlay === side;
-    function close() {
-      if (side === 'Activity') sources.current.clear();
-      setPreference('closed');
-      setFloating(undefined);
-    }
-    function open() {
-      setPreference('open');
-      if (!desktop) setFloating(side);
-    }
-    function toggle() {
-      if (visible) close();
-      else open();
-    }
-    const chats = side === 'Chats';
-    const { min, initial } = sizes[side];
-    const limit = chats ? Math.min(sizes.Chats.max, budget - rightWidth) : rightLimit;
-    const setWidth = chats ? setChatsWidth : setActivityWidth;
-    return {
-      side,
-      visible,
-      fixed: desktop,
-      open,
-      toggle,
-      close,
-      width: chats ? leftWidth : rightWidth,
-      min,
-      max: limit,
-      resize: (value: number) => setWidth(Math.min(limit, Math.max(min, Math.round(value)))),
-      reset: () => setWidth(initial),
-    };
-  }
-  return {
-    container,
+  const chats = usePanel(
+    'Chats',
     desktop,
-    overlay,
-    dismiss: (forgetInspectorSource = false) => {
-      if (forgetInspectorSource) sources.current.delete(key);
+    desktop ? left === 'open' : overlay === 'Chats',
+    leftWidth,
+    Math.min(sizes.Chats.max, budget - rightWidth),
+    setLeft,
+    setChatsWidth,
+    setFloating,
+    sources,
+  );
+  const activity = usePanel(
+    'Activity',
+    desktop,
+    desktop ? right === 'open' : overlay === 'Activity',
+    rightWidth,
+    rightLimit,
+    setRight,
+    setActivityWidth,
+    setFloating,
+    sources,
+  );
+  const dismiss = useCallback(
+    (forgetInspectorSource = false) => {
+      if (forgetInspectorSource) sources.delete(key);
       setFloating(undefined);
     },
-    chats: panel('Chats'),
-    activity: panel('Activity'),
-  };
+    [key, sources],
+  );
+  return { container, desktop, overlay, dismiss, chats, activity };
 }

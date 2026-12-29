@@ -17,6 +17,7 @@ import {
   isIntermediateSubagent,
   isSubagentQuery,
   type Step,
+  useStepGroupHeaders,
 } from '../../state/stepGroups';
 import { type HistoryRow, itemKey, type TaskState } from '../../state/taskHistory';
 import type { Attachment } from '../../state/useWorkbench';
@@ -823,8 +824,7 @@ export function History({
     },
     [at, listChanged, setVisibleEnd],
   );
-  const toggleRef = useRef(toggle);
-  toggleRef.current = toggle;
+  const groupHeaders = useStepGroupHeaders(rendered, toggle);
   const matchKey = match?.key;
   const findQuery = jump?.findQuery;
   const openToken = jump && (jump.expandTool || jump.findQuery) ? jump.token : undefined;
@@ -832,7 +832,9 @@ export function History({
     (index: number) => {
       const item = at(index);
       if (!item) return null;
-      if (item.kind === 'group-header')
+      if (item.kind === 'group-header') {
+        const header = groupHeaders.get(item.key);
+        if (!header) return null;
         return (
           <div
             className="sf-step-group-header"
@@ -840,14 +842,10 @@ export function History({
             data-group-key={item.key}
             data-timing-target={item.key}
           >
-            <StepGroupRow
-              steps={item.steps}
-              expanded={item.expanded}
-              live={visible}
-              onToggle={() => toggleRef.current(item.members, !item.expanded)}
-            />
+            <StepGroupRow {...header} expanded={item.expanded} live={visible} />
           </div>
         );
+      }
       const { row } = item.item;
       const landed = item.key === matchKey;
       return (
@@ -883,6 +881,7 @@ export function History({
     },
     [
       at,
+      groupHeaders,
       matchKey,
       findQuery,
       openToken,

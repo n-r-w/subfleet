@@ -1,7 +1,7 @@
 import { lazy } from 'react';
 import { Link } from 'react-router';
 import { taskDestination } from '../../state/useReview';
-import type { Workbench } from '../../state/useWorkbench';
+import type { LaunchPreset, Workbench } from '../../state/useWorkbench';
 import { ProjectDialogBoundary } from '../projects/ProjectDialogs';
 
 /** Labels for the launch dialog and pending or recovered creation. */
@@ -16,6 +16,7 @@ const LaunchDialog = lazy(() => import('./LaunchDialog'));
 export function Launch({
   homePath,
   work,
+  preset,
   dismiss,
   showNotice,
   projectSearch,
@@ -23,6 +24,8 @@ export function Launch({
   /** Home directory used for display paths. */
   homePath?: string;
   work: Workbench;
+  /** Selected launch target; absence keeps the dialog closed. */
+  preset?: LaunchPreset;
   /** Dismisses any overlay after navigation. */
   dismiss: () => void;
   /** Keep the active sidebar informed of a pending or recovered creation. */
@@ -30,7 +33,6 @@ export function Launch({
   /** Query of the current Project View, if any. */
   projectSearch?: string;
 }) {
-  const preset = work.launchPreset;
   const destination = (id: string) => taskDestination(id, projectSearch ?? '');
   function close() {
     work.report('create');

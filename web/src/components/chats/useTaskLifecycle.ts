@@ -1,6 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { App as AntApp, Button } from 'antd';
-import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  createElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
   ApiError,
@@ -292,9 +300,10 @@ export function useTaskLifecycle({
     void navigate(taskPath(task), { state: { lifecycleRequest: token } });
   }
 
-  function clearRequest() {
+  // Completing an activation must not clear a different request that replaced it.
+  const clearRequest = useCallback(() => {
     setRequest((current) => (current === request ? undefined : current));
-  }
+  }, [request]);
 
   function refresh(ids: string[] = []) {
     void client.invalidateQueries({ queryKey: ['tasks'] });
@@ -587,24 +596,54 @@ export function useTaskLifecycle({
     else setConfirmation(action);
   }
 
-  return {
-    confirmation,
-    busy,
+  // Row menus retain their handlers across inventory-neutral updates without retaining old state.
+  const handlers = {
     item,
     projectAction,
     restore,
     redirectRemoved,
     refresh,
-    focus: requestMatches && request.kind === 'focus' ? clearRequest : undefined,
-    rename: requestMatches && request.kind === 'rename' ? clearRequest : undefined,
-    requestRename: (id: string) => requestActivation(id, 'rename'),
-    empty: (count: number) => setConfirmation({ kind: 'empty', count }),
-    cancel: () => {
-      if (!busyRef.current) setConfirmation(undefined);
-    },
-    confirm: (worktreeOptions?: WorktreeRemoveOptions) => {
-      if (confirmation) void run(confirmation, requiresStop(confirmation), worktreeOptions);
-    },
+    requestActivation,
+    run,
+    confirmation,
     retryWorktreeRemoval,
   };
+  const actionsRef = useRef(handlers);
+  useLayoutEffect(() => {
+    actionsRef.current = handlers;
+  });
+  const actions = useMemo(
+    () => ({
+      item: (...args: Parameters<typeof item>) => actionsRef.current.item(...args),
+      projectAction: (...args: Parameters<typeof projectAction>) =>
+        actionsRef.current.projectAction(...args),
+      restore: (...args: Parameters<typeof restore>) => actionsRef.current.restore(...args),
+      redirectRemoved: (...args: Parameters<typeof redirectRemoved>) =>
+        actionsRef.current.redirectRemoved(...args),
+      refresh: (ids?: string[]) => actionsRef.current.refresh(ids),
+      requestRename: (id: string) => actionsRef.current.requestActivation(id, 'rename'),
+      empty: (count: number) => setConfirmation({ kind: 'empty', count }),
+      cancel: () => {
+        if (!busyRef.current) setConfirmation(undefined);
+      },
+      confirm: (worktreeOptions?: WorktreeRemoveOptions) => {
+        const { confirmation, run } = actionsRef.current;
+        if (confirmation) void run(confirmation, requiresStop(confirmation), worktreeOptions);
+      },
+      retryWorktreeRemoval: (options: WorktreeRemoveOptions) =>
+        actionsRef.current.retryWorktreeRemoval(options),
+    }),
+    [],
+  );
+  const activate = requestMatches ? request.kind : undefined;
+  return useMemo(
+    () => ({
+      confirmation,
+      busy,
+      ...actions,
+      focus: activate === 'focus' ? clearRequest : undefined,
+      rename: activate === 'rename' ? clearRequest : undefined,
+    }),
+    [confirmation, busy, activate, clearRequest, actions],
+  );
 }

@@ -368,9 +368,11 @@ export function useWebStream({
         const matched = !restarted && taskSynced && cut?.grantEpoch === epoch && !registryChanged;
         const accepted = acceptTask(taskId, proof, matched ? cut : undefined);
         if (restarted) void queryClient.cancelQueries({ queryKey: taskKey, exact: true });
-        // A foreign fleet cut guarantees a workspace frame, including when the server matched the task.
-        const fleetBoot = openingBootIds[1];
-        const openingWorkspace = fleetBoot !== undefined && fleetBoot !== bootId;
+        // Either foreign family cut guarantees a workspace frame; a foreign task digest alone does not.
+        const [, fleetBoot, outcomesBoot] = openingBootIds;
+        const openingWorkspace = [fleetBoot, outcomesBoot].some(
+          (id) => id !== undefined && id !== bootId,
+        );
         if (taskSynced && !accepted && !openingWorkspace)
           fleetRefreshRef.current?.requestTask(taskId);
       };
