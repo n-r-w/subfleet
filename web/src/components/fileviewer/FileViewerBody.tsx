@@ -43,7 +43,7 @@ interface BodyProps {
   isBrowserOpen?: boolean;
   /** Interactive selection, separate from a file locator. */
   selectedRange?: LineRange;
-  /** Context actions for the current source selection. */
+  /** Shared key for replacing the viewer's copy feedback. */
   copyNotice?: string;
   /** Whether the incoming locator highlights rows before the user selects or clears lines. */
   highlightLocator?: boolean;

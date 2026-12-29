@@ -1,8 +1,9 @@
 import { RightOutlined } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import { useExternalEditor } from '../../state/useExternalEditor';
-import { type EditorLocation, editorLabels, isEditorPath } from '../../utils/externalEditor';
-import { CurrentEditorMark, EditorIcon } from './EditorIcons';
+import { type EditorLocation, isEditorPath } from '../../utils/externalEditor';
+import { EditorIcon } from './EditorIcons';
+import { buildEditorPresetItems, openInEditorLabel } from './editorPresetItems';
 import './OpenInEditorButton.css';
 
 /** Menu key namespace shared by the default command and its preset choices. */
@@ -19,16 +20,16 @@ export function useOpenInEditorMenuItem({
   onAction,
   ...location
 }: EditorLocation & {
-  /** Dismisses the surrounding dropdown after launch. */
+  /** Dismisses the surrounding dropdown after launching from the submenu title. */
   onAction?: () => void;
 }): NonNullable<MenuProps['items']>[number] {
   const prefs = useExternalEditor();
   if (!prefs || !isEditorPath(location.absPath)) return null;
-  const { editor, editors, openTarget, selectEditor } = prefs;
+  const { editor, openTarget } = prefs;
   return {
     key: openKey,
     className: 'sf-editor-submenu',
-    label: `Open in ${editorLabels[editor]}`,
+    label: openInEditorLabel(editor),
     icon: <EditorIcon editor={editor} />,
     expandIcon: (
       <span className="ant-dropdown-menu-submenu-expand-icon sf-editor-submenu-arrow" aria-hidden>
@@ -42,16 +43,6 @@ export function useOpenInEditorMenuItem({
       openTarget(location);
       onAction?.();
     },
-    children: editors.map((id) => ({
-      key: `${presetPrefix}${id}`,
-      label: editorLabels[id],
-      icon: <EditorIcon editor={id} />,
-      extra: id === editor ? <CurrentEditorMark /> : undefined,
-      onClick: () => {
-        openTarget(location, id);
-        selectEditor(id);
-        onAction?.();
-      },
-    })),
+    children: buildEditorPresetItems(prefs, location, presetPrefix),
   };
 }

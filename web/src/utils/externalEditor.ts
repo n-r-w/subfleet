@@ -25,7 +25,7 @@ export type EditorConnection = {
 /** The preference used in the absence of an override. */
 export const autoConnection: EditorConnection = { mode: 'auto' };
 /** The effective destination and how it was picked. */
-export type ConnectionTarget = (
+type ConnectionTarget = (
   | { /** Launch on the browser's machine. */ kind: 'local' }
   | { /** Connect to an SSH destination. */ kind: 'ssh' /** SSH destination. */; host: string }
 ) & {

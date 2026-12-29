@@ -83,11 +83,12 @@ it.each([
 it.each([
   { layer: 'committed', deleted: true },
   { layer: 'commit', commit: 'head', deleted: true },
-  { layer: 'commit', commit: 'older', deleted: false },
+  { layer: 'commit', commit: 'older', branchDeletion: false, deleted: false },
+  { layer: 'commit', commit: 'older', branchDeletion: true, deleted: true },
   { layer: 'staged', index: 'M', worktree: 'D', deleted: true },
   { layer: 'staged', index: 'D', worktree: '', deleted: true },
   { layer: 'staged', index: 'D', worktree: '?', deleted: false },
-])('uses live editor eligibility for $layer ($commit $index/$worktree)', async (scenario) => {
+])('editor eligibility: $layer $commit $index/$worktree $branchDeletion', async (scenario) => {
   // Arrange a deletion comparison or a local path with independent index and worktree entries.
   const path = 'example.png';
   const gitFile = { path, status: 'D', preview: 'binary' };
@@ -98,9 +99,10 @@ it.each([
     preview: 'binary',
   };
   const { layer, commit } = scenario;
+  const branchDeletion = layer === 'committed' || scenario.branchDeletion;
   const locator = new URLSearchParams({ root: '/repo', diff: path, layer });
   if (commit) locator.set('commit', commit);
-  if (layer === 'committed') locator.set('base', 'main');
+  if (branchDeletion) locator.set('base', 'main');
   window.history.replaceState({}, '', `/projects/one/diff?${locator}`);
   vi.stubGlobal(
     'fetch',
@@ -111,7 +113,7 @@ it.each([
           branch: 'topic',
           git_state: { head_oid: 'head' },
           files: layer === 'staged' ? [localFile] : [],
-          committed: layer === 'committed' ? { base_ref: 'main', files: [gitFile] } : undefined,
+          committed: branchDeletion ? { base_ref: 'main', files: [gitFile] } : undefined,
           selected_commit: commit ? { oid: commit, files: [gitFile] } : undefined,
         });
       return Response.json(

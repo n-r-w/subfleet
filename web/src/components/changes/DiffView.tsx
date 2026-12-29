@@ -296,9 +296,7 @@ function SelectedDiff({
       : undefined;
   const branch = reference && data ? data.branch || detachedCheckoutLabel : undefined;
   const editorPath =
-    live && !contentStale && !knownDeletedPaths(data, layer).has(path)
-      ? reference?.absPath
-      : undefined;
+    live && !contentStale && !knownDeletedPaths(data).has(path) ? reference?.absPath : undefined;
   const body = useRef<HTMLDivElement>(null);
   const focus = useRef<HTMLElement>(null);
   const [narrowPane, setNarrowPane] = useState(false);

@@ -67,6 +67,7 @@ export function ChangesTree({
     paths: string[];
   }>();
   const groups = fileGroups(data, uncommitted, commit);
+  const deletedPaths = knownDeletedPaths(data);
   const disabled = mutations?.disabled ?? true;
   const ask = (action: 'discard' | 'deleteUntracked', paths: string[]) =>
     setConfirm({ action, paths: [...paths] });
@@ -107,7 +108,7 @@ export function ChangesTree({
         >
           <TreeLevel
             files={files}
-            deletedPaths={knownDeletedPaths(data, scope.layer)}
+            deletedPaths={deletedPaths}
             scope={scope}
             prefix=""
             depth={0}

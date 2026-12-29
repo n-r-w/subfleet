@@ -9,9 +9,9 @@ This feature builds on implemented [Web Workbench Project Workspace](../web-work
 Implement external-editor launching purely as browser-side custom URI construction backed by one optional read-only daemon metadata field (`host_user`), with zero server-side GUI spawning, zero new database tables, and zero Settings modal bloat:
 
 1. **Expose daemon OS username (`host_user`) alongside `home_path`:** Add a small helper `projectdir.HostUser() mo.Option[string]` (resolved once at startup alongside `projectdir.HomePath()` via `os/user.Current()` with `USER` env fallback) and thread optional `host_user?: string` onto the existing Web bootstrap/detail responses (`WebTasksResponse`, `SessionDetailResponse`, `WebFileResponse`) and `WebChanges` (so standalone `/tasks/:id/diff` and `/projects/:key/diff` tabs introduced by `RM58` resolve auto-SSH too). No new endpoints or extra HTTP requests are added.
-2. **Single pure URI builder and browser-local preference hook (`web/src/utils/externalEditor.ts` + `web/src/state/useExternalEditor.ts`):**
+2. **Single pure URI builder and browser-local preference hook (`web/src/utils/externalEditor.ts` + `web/src/state/useExternalEditor.tsx`):**
    - Centralize the seven preset definitions (`vscode`, `vscode-insiders`, `cursor`, `windsurf`, `antigravity`, `vscodium`, `zed`), path-segment percent encoding, directory/file/line formatting, and auto/override SSH resolution in one pure TypeScript module.
-   - Store the remembered default editor ID (`vscode` fallback) and optional per-browser connection override (`auto` | `local` | `{ mode: 'ssh', host: string }`) in `localStorage` via `useStoredValue` (plus a lightweight window custom event or React context so all mounted controls update synchronously in the same tab when the operator switches editor or SSH override!).
+   - The outer provider owns the browser-local preferences described below. Each provider scope resolves its connection target and shares its launch callback through React context. Nested scopes inherit the daemon username unless they supply their own.
 3. **One reusable quiet-chrome split control and one shared menu-item helper (`web/src/components/editor/`):**
    - `OpenInEditorButton`: `26px` quiet-chrome split control (`[Editor icon + label | ▾]`, with `compact` icon-only prop and CSS `@container` collapse on narrow headers). Left click launches the deep link via a transient `<a href={uri}>` click (preserving SPA state and live SSE/WebSocket streams); caret click opens an AntD dropdown listing all presets (with checkmark on current default) plus a divider and a quiet connection footer row (`rvnikulenk@10.222.2.21 · auto` / `Local machine · auto`) that expands inline to switch `Auto | Local | Custom SSH` and `Reset to auto`.
    - `useOpenInEditorMenuItem`: builds the `Open in <Default Editor>` menu entry with a nested preset submenu for AntD `MenuProps['items']`, shared across `ProjectLifecycleMenu`, `TaskLifecycleMenu`, and `ReferenceActions` (`FileRowMenu`, `ChangesTree`, and `FileViewer` line right-click menu).
@@ -79,7 +79,8 @@ web/src/
       EditorIcons.tsx                           # New: crisp inline SVG glyphs for the 7 editor presets
       OpenInEditorButton.tsx                    # New: quiet-chrome split button + preset dropdown + inline SSH override footer
       OpenInEditorButton.css                    # New: 26px quiet-chrome split button and inline SSH override styles
-      OpenInEditorMenuItem.tsx                  # New: shared AntD menu item + nested preset submenu builder
+      OpenInEditorMenuItem.tsx                  # New: shared AntD menu item with a nested preset submenu
+      editorPresetItems.tsx                     # New: shared default-launch label and preset item builder
       OpenInEditorButton.test.tsx               # New: component tests for switching default editor, SSH override, disabled state, URI emission
     shell/MonitorShell.tsx                      # Modified: wrap workspace in ExternalEditorProvider fed by chatList.hostUser / sessionDetail.host_user
     task/TaskHeader.tsx                         # Modified: render OpenInEditorButton in tools group (disabled when worktree removed)
@@ -87,7 +88,7 @@ web/src/
     chats/TaskLifecycleMenu.tsx                 # Modified: add Open in <Editor> submenu to ProjectLifecycleMenu (alongside Copy path) and TaskLifecycleMenu
     files/ReferenceActions.tsx                  # Modified: prepend Open in <Editor> submenu in useReferenceActions before Copy relative/absolute path (covers Files, Changes, FileViewer lines; excluded from header copy-only PathCopyMenu)
     fileviewer/FileViewerHeader.tsx             # Modified: render compact OpenInEditorButton in tools group (passes selected lineStart)
-    fileviewer/FileViewerPage.tsx               # Modified: provide ExternalEditorProvider fed by file.host_user for standalone /files/:token tabs
+    fileviewer/FileViewer.tsx                   # Modified: provide ExternalEditorProvider fed by the inspected file's host_user in both presentations
     changes/DiffView.tsx                        # Modified (after RM58 splits DiffView out of Changes.tsx): render compact OpenInEditorButton in DiffView tools group
     changes/DiffViewerPage.tsx                  # Modified (after RM58): provide ExternalEditorProvider fed by changes.host_user for standalone /diff tabs
 tests/
@@ -99,8 +100,7 @@ tests/
 - **Browser-local preferences (`localStorage`):**
   - `subfleet.externalEditor.id`: `EditorId` (`"vscode" | "vscode-insiders" | "cursor" | "windsurf" | "antigravity" | "vscodium" | "zed"`), defaulting to `"vscode"`; unknown stored values fall back cleanly to `"vscode"`.
   - `subfleet.externalEditor.connection`: JSON object `{ mode: "auto" | "local" | "ssh"; sshHost?: string }`, defaulting to `{ mode: "auto" }`; malformed stored JSON falls back to `{ mode: "auto" }`.
-- **Editor preset descriptor (`web/src/utils/externalEditor.ts`):**
-  - `{ id: EditorId; label: string; scheme: string; family: "vscode" | "zed" }`.
+- **Editor presets (`web/src/utils/externalEditor.ts`):** An ordered map pairs each `EditorId` with its display label. The ID is the URI scheme, and Zed uses its own path format.
 - **Backend read-only metadata (`mo.Option[string]`):**
   - `HostUser mo.Option[string]` propagated alongside `HomePath mo.Option[string]` on `webmonitor` task/session view models, `webfile` file view model, and `workbench` / `web.Changes` review responses (for standalone `/diff` tabs).
 
@@ -109,11 +109,11 @@ tests/
   - Returns the trimmed current OS username from `os/user.Current()`, falling back to `os.Getenv("USER")` when `user.Current()` fails, or `mo.None[string]()` if empty.
 - **`web/src/utils/externalEditor.ts`:**
   - `isLoopbackHostname(hostname: string): boolean` — matches `localhost`, `127.0.0.1`, `::1`, `[::1]`, and `*.localhost` (case-insensitive).
-  - `resolveConnectionTarget({ hostname, hostUser, override }): { kind: 'local' } | { kind: 'ssh'; host: string; source: 'auto' | 'custom' }` — pure deterministic resolver.
+  - `resolveConnectionTarget({ hostname, hostUser, override })` — pure resolver returning a local or SSH destination, each with a `source` of `'auto'` or `'custom'`; SSH destinations also carry the effective `host`.
   - `buildEditorUri({ editor, absPath, isDir, line, target }): string` — pure URI formatter.
   - `openEditorUri(uri: string): void` — creates a detached `<a href={uri} rel="noopener noreferrer">` and invokes `.click()` without altering SPA navigation or interrupting live connections.
 - **`web/src/state/useExternalEditor.tsx`:**
-  - `<ExternalEditorProvider hostUser={hostUser}>` and `useExternalEditor()` returning `{ editor, editors, connection, effectiveTarget, selectEditor, setConnection, openTarget }`.
+  - `<ExternalEditorProvider hostUser={hostUser}>` shares preferences, the effective target, and the launcher with controls that read `useExternalEditor()`.
 
 ### Contracts
 Defined in `api/operator/main.tsp` and generated via `task generate`:
@@ -143,7 +143,8 @@ Backward-compatible additive fields only; existing clients ignoring unknown fiel
 - **Placement and menu ordering (aligned with `RM55` Project Workspace and `RM58` Unified Center Review):**
   - `TaskHeader`: `OpenInEditorButton` placed in `tools` (left of `|` divider, beside `Stop` when active). Disabled with explanatory tooltip when `task.worktree?.removed` is true; omitted when `task.physical_cwd || task.cwd` is empty.
   - `ProjectWorkspace` Project Header: `OpenInEditorButton` placed in `tools` (left of `|` divider before `+ New chat` and `Project settings`). Targets the currently selected checkout (`main` or selected linked/external worktree); disabled with explanatory tooltip when the selected checkout is missing on disk.
-  - `FileViewerHeader` & `DiffView` (`DiffView.tsx` after `RM58`, covering both center stage and standalone `/files/:token` / `/diff` tabs): compact `OpenInEditorButton` (`compact={true}`) in `tools` alongside header actions (`PathCopyMenu` stays copy-only after `RM58`, and the diff branch pill moves to the metadata bar, preserving headroom). Passes `absPath`, `isDir: false`, and `line: selectedRange?.start ?? lineStart`. `DiffViewerPage` wraps its content in `ExternalEditorProvider` fed by `changes.host_user`.
+  - `FileViewerHeader`: a compact `OpenInEditorButton` opens the file and can pass the start of the selected source range or a valid active source locator. The shared `FileViewer` supplies the inspected file's `host_user` in both center-stage and standalone views.
+  - `DiffView`: a compact `OpenInEditorButton` opens the checkout file without a source line. The diff branch pill stays in the metadata bar. For standalone tabs, `DiffViewerPage` supplies `changes.host_user`. Both viewer headers keep `PathCopyMenu` copy-only.
   - `ProjectLifecycleMenu`: inserts `Open in <Editor> ▸` alongside `Copy path` (only when `project.path` is present).
   - `TaskLifecycleMenu`: inserts `Open in <Editor> ▸` alongside `Copy path` when `path` is present and `!task.worktree?.removed`.
   - `ReferenceActions`: prepends `Open in <Editor> ▸` + divider inside `useReferenceActions` before `Copy relative path` / `Copy absolute path` when `absPath` is present, automatically covering `FileRowMenu` (Project tree including root folder + Host browser), `ChangesTree` (folders and files), and `FileViewer` highlighted-line context menus (passing `lineRange?.start`) while keeping `RM58`'s `useCopyReferenceItems` / `PathCopyMenu` copy-only.

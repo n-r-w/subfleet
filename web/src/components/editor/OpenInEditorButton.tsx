@@ -9,7 +9,8 @@ import {
   isEditorPath,
   validateCustomSshHost,
 } from '../../utils/externalEditor';
-import { CurrentEditorMark, EditorIcon } from './EditorIcons';
+import { EditorIcon } from './EditorIcons';
+import { buildEditorPresetItems, openInEditorLabel } from './editorPresetItems';
 import './OpenInEditorButton.css';
 
 /** Accessible names and commands for the launcher and its connection footer. */
@@ -150,8 +151,8 @@ export function OpenInEditorButton({
   const [open, setOpen] = useState(false);
   const picker = useRef<HTMLButtonElement>(null);
   if (!prefs || !isEditorPath(location.absPath)) return null;
-  const { editor, openTarget, selectEditor, editors } = prefs;
-  const label = `Open in ${editorLabels[editor]}`;
+  const { editor, openTarget } = prefs;
+  const label = openInEditorLabel(editor);
   return (
     <Tooltip title={disabled ? disabledTitle : undefined} trigger={['hover', 'focus']}>
       <span
@@ -186,18 +187,9 @@ export function OpenInEditorButton({
           open={open && !disabled}
           onOpenChange={setOpen}
           menu={{
-            items: editors.map((id) => ({
-              key: id,
-              icon: <EditorIcon editor={id} />,
-              label: editorLabels[id],
-              extra: id === editor ? <CurrentEditorMark /> : undefined,
-              onClick: () => {
-                openTarget(location, id);
-                selectEditor(id);
-                setOpen(false);
-                picker.current?.focus({ preventScroll: true });
-              },
-            })),
+            items: buildEditorPresetItems(prefs, location, '', () =>
+              picker.current?.focus({ preventScroll: true }),
+            ),
           }}
           popupRender={(menu) => (
             <fieldset

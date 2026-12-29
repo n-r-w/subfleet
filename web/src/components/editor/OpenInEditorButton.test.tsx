@@ -27,15 +27,21 @@ it('launches and remembers the chosen preset, including across nested providers'
       </ExternalEditorProvider>
     </ExternalEditorProvider>,
   );
-  // Act and assert: click the default, then select and launch Zed.
+  // Act by clicking the default launcher.
   const [first] = screen.getAllByRole('button', { name: 'Open in VS Code' });
   if (!first) throw Error('Missing first launcher');
   fireEvent.click(first);
+  // Assert the default launches the directory.
   expect(urls).toEqual(['vscode://file/one.repo/?windowId=_blank']);
+
+  // Act by selecting Zed from the nested picker.
   const [, second] = screen.getAllByRole('button', { name: 'Choose external editor' });
   if (!second) throw Error('Missing second launcher menu');
   fireEvent.click(second);
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Zed' }));
+  // Assert selection launches and persists the preset, dismisses the picker, and restores focus.
+  expect(second).toHaveAttribute('aria-expanded', 'false');
+  expect(second).toHaveFocus();
   expect(urls.at(-1)).toBe('zed://file/two:22');
   expect(screen.getAllByRole('button', { name: 'Open in Zed' })).toHaveLength(2);
   expect(localStorage.getItem('subfleet.externalEditor.id')).toBe('zed');

@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext } from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useMemo } from 'react';
 import {
   autoConnection,
   buildEditorUri,
@@ -58,48 +58,63 @@ function useEditorPreferences() {
   return { editor, selectEditor, connection, setConnection };
 }
 
-/** Shared browser preferences, independent of the current daemon metadata. */
-const Preferences = createContext<ReturnType<typeof useEditorPreferences> | undefined>(undefined);
-/** Innermost available daemon user for automatic SSH. */
-const HostUser = createContext<string | undefined>(undefined);
-
-/** Owns preferences for the top-level Workbench or standalone view. */
-function EditorPreferences({
-  children,
-}: {
-  /** Workbench surfaces sharing these choices. */ children: ReactNode;
-}) {
-  return <Preferences.Provider value={useEditorPreferences()}>{children}</Preferences.Provider>;
+/** Computes the connection and launch callback once for the current provider scope. */
+function useEditorScope(
+  { editor, selectEditor, connection, setConnection }: ReturnType<typeof useEditorPreferences>,
+  hostUser: string | undefined,
+) {
+  const hostname = window.location.hostname;
+  const effectiveTarget = useMemo(
+    () => resolveConnectionTarget({ hostname, hostUser, override: connection }),
+    [hostname, hostUser, connection],
+  );
+  const openTarget = useCallback(
+    (location: EditorLocation, preset = editor) => {
+      openEditorUri(buildEditorUri({ ...location, editor: preset, target: effectiveTarget }));
+    },
+    [editor, effectiveTarget],
+  );
+  return { editor, selectEditor, connection, setConnection, hostUser, effectiveTarget, openTarget };
 }
 
-/** Shares preferences across surfaces while allowing nested views to supply daemon metadata. */
-export function ExternalEditorProvider({
-  children,
-  hostUser,
-}: {
+/** Editor choices and launcher for the nearest daemon user. */
+const EditorScope = createContext<ReturnType<typeof useEditorScope> | undefined>(undefined);
+
+/** Inputs shared by the root and nested editor providers. */
+interface EditorProviderProps {
   /** Surfaces that can launch an external editor. */
   children: ReactNode;
   /** Confirmed daemon username, or undefined to inherit it. */
   hostUser?: string;
+}
+
+/** Owns browser preferences for the top-level Workbench or standalone view. */
+function RootEditorProvider({ children, hostUser }: EditorProviderProps) {
+  const scope = useEditorScope(useEditorPreferences(), hostUser);
+  return <EditorScope.Provider value={scope}>{children}</EditorScope.Provider>;
+}
+
+/** Rebinds the launcher to a nested view while reusing the root preferences. */
+function NestedEditorProvider({
+  children,
+  hostUser,
+  parent,
+}: EditorProviderProps & {
+  /** Inherited user and browser preferences. */
+  parent: ReturnType<typeof useEditorScope>;
 }) {
-  const parent = useContext(Preferences);
-  const parentUser = useContext(HostUser);
-  const content = <HostUser.Provider value={hostUser ?? parentUser}>{children}</HostUser.Provider>;
-  return parent ? content : <EditorPreferences>{content}</EditorPreferences>;
+  const scope = useEditorScope(parent, hostUser ?? parent.hostUser);
+  return <EditorScope.Provider value={scope}>{children}</EditorScope.Provider>;
+}
+
+/** Shares preferences across surfaces while allowing nested views to supply daemon metadata. */
+export function ExternalEditorProvider(props: EditorProviderProps) {
+  const parent = useContext(EditorScope);
+  if (!parent) return <RootEditorProvider {...props} />;
+  return <NestedEditorProvider {...props} parent={parent} />;
 }
 
 /** Provides current choices and synchronous launch for the nearest host. */
 export function useExternalEditor() {
-  const prefs = useContext(Preferences);
-  const hostUser = useContext(HostUser);
-  if (!prefs) return undefined;
-  const effectiveTarget = resolveConnectionTarget({
-    hostname: window.location.hostname,
-    hostUser,
-    override: prefs.connection,
-  });
-  function openTarget(location: EditorLocation, editor = prefs?.editor ?? defaultEditor) {
-    openEditorUri(buildEditorUri({ ...location, editor, target: effectiveTarget }));
-  }
-  return { ...prefs, editors, effectiveTarget, openTarget };
+  return useContext(EditorScope);
 }

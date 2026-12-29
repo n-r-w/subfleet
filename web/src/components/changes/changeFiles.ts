@@ -18,18 +18,20 @@ export interface Leaf {
   /** Alternate preview kind for non-text files. */ preview?: Changes['files'][number]['preview'];
 }
 
-/** Returns the paths known to be absent on disk while reviewing the given layer. */
-export function knownDeletedPaths(data: Changes, layer: Layer): ReadonlySet<string> {
+/** Returns the paths known to be absent from the current checkout. */
+export function knownDeletedPaths(data: Changes): ReadonlySet<string> {
+  const deleted = new Set<string>();
+  for (const { path, status } of data.committed?.files ?? []) {
+    if (status === 'D') deleted.add(path);
+  }
+
+  // An individual patch can establish a current deletion only when it describes HEAD.
   const selected = data.selected_commit;
-  const historical =
-    layer === 'committed'
-      ? data.committed?.files
-      : layer === 'commit' && selected && selected.oid === data.git_state?.head_oid
-        ? selected.files
-        : undefined;
-  const deleted = new Set(
-    historical?.filter(({ status }) => status === 'D').map(({ path }) => path),
-  );
+  if (selected && selected.oid === data.git_state?.head_oid) {
+    for (const { path, status } of selected.files) {
+      if (status === 'D') deleted.add(path);
+    }
+  }
 
   // A local entry takes precedence over history; a nonempty worktree status takes precedence over the index.
   for (const { path, index, worktree } of data.files) {

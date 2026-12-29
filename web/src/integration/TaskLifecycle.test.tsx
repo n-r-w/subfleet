@@ -107,12 +107,13 @@ it('launches a preset from the chat submenu while keeping directory scopes disti
   expect(click).not.toHaveBeenCalled();
   // Act by choosing another preset.
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Cursor' }));
-  // Assert the URI, persisted preset and lack of a confirmation or deletion request.
+  // Assert the menu closes and selection launches and persists the preset without deleting the chat.
   expect(click.mock.contexts.at(-1)).toHaveAttribute(
     'href',
     'cursor://file/work/linked%20checkout/?windowId=_blank',
   );
   expect(localStorage.getItem('subfleet.externalEditor.id')).toBe('cursor');
+  await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Cursor' })).toBeNull());
   expect(screen.queryByRole('menuitem', { name: 'Delete permanently' })).toBeNull();
   expect(screen.queryByText(/Permanently delete/)).toBeNull();
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
