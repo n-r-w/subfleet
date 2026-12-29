@@ -7,7 +7,7 @@
     {"id":"seed","kind":"prepare","handler":"ExecSQL","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,cwd,physical_cwd,git_common_dir,managed_epoch) VALUES('watched','tok-w',1000,'/alpha','/alpha','',1),('unrelated','tok-u',1000,'/alpha','/alpha','',1); INSERT INTO managed_chats(orchestrator_id,configuration,title) VALUES('watched','Review','Watched'),('unrelated','Review','Unrelated'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('watched','{}',1,0,'released'),('unrelated','{}',1,0,'released'); COMMIT;"}},
     // Act by reading the watched empty chat and both fleet families, then opening with their accepted cuts.
     {"id":"task","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/watched"},
-      "expect_mode":"partial","expect":{"status":200,"body":{"cursor":0,"metadata_digest":{"$matches":"^[0-9a-f]{64}$"}}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"cursor":0,"metadata_digest":{"$matches":"^[0-9a-f]+:[0-9a-f]{64}$"}}}},
     {"id":"fleet","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks"},
       "expect_mode":"partial","expect":{"status":200,"body":{"fleet_cut":{"$not_empty":true}}}},
     {"id":"outcomes","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/outcomes"},

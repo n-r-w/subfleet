@@ -318,8 +318,11 @@ func computeTaskMetadataDigest(
 	return sha256.Sum256(encoded), nil
 }
 
-// formatTaskDigest represents the digest on the public task snapshot and SSE request.
-func formatTaskDigest(digest [32]byte) string { return hex.EncodeToString(digest[:]) }
+// formatTaskDigest prefixes the digest with its producing daemon boot ID so the browser can
+// distinguish mixed-boot handoffs from same-boot metadata changes without a separate wire field.
+func formatTaskDigest(bootID string, digest [32]byte) string {
+	return bootID + ":" + hex.EncodeToString(digest[:])
+}
 
 // compareCheckoutOrigins orders project checkout origins deterministically for digest hashing.
 func compareCheckoutOrigins(a, b CheckoutOrigin) int {

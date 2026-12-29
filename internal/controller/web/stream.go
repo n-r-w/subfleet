@@ -338,23 +338,23 @@ func parseStreamRequest(r *http.Request) (StreamRequest, error) {
 	}, nil
 }
 
-// parseStreamTaskDigest accepts a task-only SHA-256 proof and normalizes its hexadecimal spelling.
+// parseStreamTaskDigest accepts a task-only boot-prefixed SHA-256 proof and normalizes its hex spelling.
 func parseStreamTaskDigest(values []string, taskMode bool) (mo.Option[string], error) {
 	digest, err := singleParam(values, streamTaskDigestParam)
 	if err != nil || digest.IsNone() {
 		return digest, err
 	}
-	value := digest.OrEmpty()
-	if !taskMode || len(value) != hex.EncodedLen(sha256.Size) {
+	bootID, hash, ok := strings.Cut(digest.OrEmpty(), ":")
+	if !taskMode || !ok || bootID == "" || len(hash) != hex.EncodedLen(sha256.Size) {
 		return mo.None[string](), fmt.Errorf(
-			"%s requires a task and a hexadecimal SHA-256 digest",
+			"%s requires a task and a boot-prefixed hexadecimal SHA-256 digest",
 			streamTaskDigestParam,
 		)
 	}
-	if _, decodeErr := hex.DecodeString(value); decodeErr != nil {
+	if _, decodeErr := hex.DecodeString(hash); decodeErr != nil {
 		return mo.None[string](), fmt.Errorf("invalid %s: %w", streamTaskDigestParam, decodeErr)
 	}
-	return mo.Some(strings.ToLower(value)), nil
+	return mo.Some(bootID + ":" + strings.ToLower(hash)), nil
 }
 
 // parseStreamCursor validates the explicit after value before applying a reconnect cursor override.

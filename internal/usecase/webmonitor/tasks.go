@@ -464,7 +464,7 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 		return web.TaskSnapshot{}, fmt.Errorf("hash task metadata: %w", err)
 	}
 	return web.TaskSnapshot{
-		MetadataDigest: formatTaskDigest(digest),
+		MetadataDigest: formatTaskDigest(cut.BootID, digest),
 		Chat:           record.Task.Chat,
 		Task:           card,
 		Cursor:         record.Task.Cursor,

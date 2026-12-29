@@ -176,7 +176,9 @@ func (s *transcriptStream) queueOpeningSync(ctx context.Context, req webcontroll
 		}
 		s.lastTaskDigest = digest
 		value, found := digest.Get()
-		taskSynced = mo.Some(found && req.TaskDigest.IsSome() && formatTaskDigest(value) == req.TaskDigest.OrEmpty())
+		taskSynced = mo.Some(
+			found && req.TaskDigest.IsSome() && formatTaskDigest(source.BootID(), value) == req.TaskDigest.OrEmpty(),
+		)
 	}
 	synced := taskSignal(webcontroller.StreamEventStreamSynced)
 	synced.Sync = mo.Some(webcontroller.StreamSync{
