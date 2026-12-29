@@ -165,12 +165,12 @@ func (s *Review) defaultGitExcludes() string {
 	return ""
 }
 
-// gitPruning precomputes root-level ignore rules and tracked ancestor exceptions, never running Git from a callback.
+// gitPruning snapshots root rules and tracked paths (including ancestor directories) before native callbacks run.
 func (s *Review) gitPruning(ctx context.Context, root, infoExcludes, globalExcludes string) func(string) bool {
 	prefixes := make(map[string]struct{})
 	err := readGit(ctx, root, nil, func(r io.Reader) error {
 		return scanPaths(r, func(path string) error {
-			for dir := filepath.Dir(path); dir != "."; dir = filepath.Dir(dir) {
+			for dir := filepath.FromSlash(path); dir != "."; dir = filepath.Dir(dir) {
 				prefixes[dir] = struct{}{}
 				if len(prefixes) > maxTrackedPrefixes {
 					return errOutputLimit
@@ -195,12 +195,17 @@ func (s *Review) gitPruning(ctx context.Context, root, infoExcludes, globalExclu
 			matcher = gitignore.NewMatcher(patterns)
 		}
 	}
+	if matcher == nil {
+		prefixes = nil
+	}
 	return func(rel string) bool {
 		if s.browser.files.IsDenied(filepath.Join(root, rel)) {
 			return true
 		}
 		_, tracked := prefixes[rel]
-		return matcher != nil && !tracked && matcher.Match(strings.Split(filepath.ToSlash(rel), "/"), true)
+		// Below the root, a nearer ignore file may override the snapshot. Keep coverage there.
+		return matcher != nil && !tracked && rel != ignoreFile && filepath.Dir(rel) == "." &&
+			matcher.Match([]string{rel}, true)
 	}
 }
 

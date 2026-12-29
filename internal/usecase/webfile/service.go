@@ -203,6 +203,9 @@ func (s *Service) open(ctx context.Context, token string) (grantKey, HostFile, e
 	if !ok {
 		return grantKey{}, HostFile{}, web.ErrFileGrantInvalid
 	}
+	if _, err := s.grantCheckout(ctx, key); err != nil {
+		return grantKey{}, HostFile{}, err
+	}
 	file, err := s.reader.Open(ctx, key.path)
 	if err != nil {
 		return grantKey{}, HostFile{}, key.hostError(err)

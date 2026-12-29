@@ -2,7 +2,7 @@ package liveworkspace
 
 import (
 	"context"
-	"errors"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -56,6 +56,9 @@ type interestState struct {
 	recheck bool
 	// recheckCancel ends obsolete metadata discovery.
 	recheckCancel context.CancelFunc
+	// resolveRetry and resolveDelay hold backoff for reauthorizing a failed target.
+	resolveRetry Timer
+	resolveDelay time.Duration
 	// warning prevents recovered loss from being silently overwritten before feed delivery.
 	warning mo.Option[web.MonitorItem]
 	// grantOwner identifies linked checkout revocation for token-only demand.
@@ -83,6 +86,8 @@ func newInterest(f *feed, v web.MonitorInterest) *interestState {
 		checkout:      "",
 		recheck:       false,
 		recheckCancel: nil,
+		resolveRetry:  nil,
+		resolveDelay:  0,
 		warning:       mo.None[web.MonitorItem](),
 		grantOwner:    mo.None[GrantOwner](),
 	}
@@ -115,13 +120,9 @@ func (s *Service) install(ctx context.Context, states []*interestState) {
 		bindings, err := s.resolve(ctx, state.interest)
 		s.mu.Lock()
 		if ctx.Err() == nil && state.feed.interests[state.interest.Key] == state && !state.feed.closed &&
-			state.item.Reason != reasonGrant {
+			state.feed.visible && state.item.Reason != reasonGrant {
 			if err != nil {
-				reason := reasonTarget
-				if errors.Is(err, web.ErrFileGrantInvalid) {
-					reason = reasonGrant
-				}
-				s.update(state, web.MonitorUnavailable, reason, err.Error())
+				s.resolutionFailed(state, err)
 			} else {
 				s.register(state, bindings)
 			}
@@ -132,6 +133,7 @@ func (s *Service) install(ctx context.Context, states []*interestState) {
 
 // register submits authorized bindings without making native I/O part of demand admission.
 func (s *Service) register(state *interestState, bindings []WatchBinding) {
+	state.resolveDelay = 0
 	old := state.native
 	state.native = make(map[string]*registration, len(bindings))
 	if len(bindings) != 0 && (state.interest.Kind == web.MonitorGit || state.interest.Kind == web.MonitorRow) {
@@ -161,6 +163,7 @@ func (s *Service) register(state *interestState, bindings []WatchBinding) {
 		}
 		state.native[target.ID], s.watches[target.ID] = r, state
 		if err := s.watcher.Apply(target); err != nil {
+			slog.DebugContext(context.Background(), "apply native workspace watch", "error", err)
 			r.status, r.cause = WatchUnavailable, err
 			s.scheduleRetry(r)
 		}
@@ -208,10 +211,7 @@ func (s *Service) watchTarget(binding WatchBinding, previous *registration) Watc
 
 // release immediately retires all pending work and native bindings for the interest.
 func (s *Service) release(state *interestState) {
-	if state.recheckCancel != nil {
-		state.recheckCancel()
-		state.recheckCancel = nil
-	}
+	state.pauseResolution()
 	if state.expires != nil {
 		state.expires.Stop()
 	}
@@ -252,12 +252,29 @@ func (s *Service) expireGrant(state *interestState) {
 	if state.feed.closed || state.feed.interests[state.interest.Key] != state || state.item.Reason == reasonGrant {
 		return
 	}
+	if !state.feed.visible {
+		s.rememberGrantLease(state)
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	state.recheckCancel = cancel
 	s.workers.Go(func() {
 		defer cancel()
 		s.refreshGrantDeadline(ctx, state)
 	})
+}
+
+// rememberGrantLease keeps only cache ownership and expiry for hidden token interests.
+func (s *Service) rememberGrantLease(state *interestState) {
+	if s.grants != nil {
+		if lease, ok := s.grants.LookupGrantLease(state.interest.Token); ok {
+			state.grantOwner = lease.Owner
+			state.expires = s.clock.AfterFunc(lease.Expires.Sub(s.clock.Now()), func() { s.expireGrant(state) })
+			return
+		}
+	}
+	s.release(state)
+	s.update(state, web.MonitorUnavailable, reasonGrant, expiredGrantMessage)
 }
 
 // refreshGrantDeadline retains renewed grants and signals true expiration without altering the underlying lease.
@@ -327,6 +344,10 @@ func (s *Service) handleSignal(signal WatchSignal) {
 	case WatchChanged:
 		s.applyHints(state, r, signal.Paths)
 	case WatchReady:
+		if r.status == WatchReady {
+			s.queueDirty(state)
+			return
+		}
 		r.status, r.cause, r.partial, r.delay = WatchReady, nil, false, 0
 		if r.retry != nil {
 			r.retry.Stop()
@@ -337,6 +358,7 @@ func (s *Service) handleSignal(signal WatchSignal) {
 			s.queueDirty(state)
 		}
 	case WatchLoss, WatchUnavailable:
+		slog.DebugContext(context.Background(), "native workspace coverage lost", "error", signal.Err)
 		r.status, r.cause = signal.Kind, signal.Err
 		r.partial = signal.Unresolved != "" && workspace.IsStrictlyInside(signal.Unresolved, r.target.Path)
 		s.refreshCoverage(state)
@@ -352,7 +374,7 @@ func (s *Service) handleSignal(signal WatchSignal) {
 
 // scheduleRetry retries the watcher's failed frontier rather than replacing its generation.
 func (s *Service) scheduleRetry(r *registration) {
-	r.delay = min(max(time.Second, r.delay*retryMultiplier), maxRetry)
+	r.delay = nextRetryDelay(r.delay)
 	r.retry = s.clock.AfterFunc(r.delay, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -362,6 +384,20 @@ func (s *Service) scheduleRetry(r *registration) {
 		}
 		s.retryRegistration(state, r)
 	})
+}
+
+// retryDemandCoverage wakes failed native registrations on an explicit visible replacement.
+func (s *Service) retryDemandCoverage(f *feed) {
+	if !f.visible {
+		return
+	}
+	for _, state := range f.interests {
+		for _, r := range state.native {
+			if r.retry != nil && r.retry.Stop() {
+				s.retryRegistration(state, r)
+			}
+		}
+	}
 }
 
 // retryFreedCapacity resubmits failed bindings, leaving each adapter's healthy claims and frontier intact.
@@ -380,6 +416,7 @@ func (s *Service) retryFreedCapacity() {
 func (s *Service) retryRegistration(state *interestState, r *registration) {
 	r.retry = nil
 	if err := s.watcher.Apply(r.target); err != nil {
+		slog.DebugContext(context.Background(), "retry native workspace watch", "error", err)
 		r.cause = err
 		s.refreshCoverage(state)
 		s.scheduleRetry(r)
@@ -405,9 +442,7 @@ func (s *Service) refreshCoverage(state *interestState) {
 				if r.status == WatchLoss {
 					reason = reasonLoss
 				}
-				if r.cause != nil {
-					message = r.cause.Error()
-				}
+				message = monitorCause(r.cause)
 			}
 		}
 	}
@@ -491,7 +526,7 @@ func (s *Service) recheckBindings(state *interestState) {
 		if err != nil {
 			s.releaseRegistrations(state)
 			s.detachGitBatch(state)
-			s.update(state, web.MonitorUnavailable, reasonTarget, err.Error())
+			s.resolutionFailed(state, err)
 			return
 		}
 		s.register(state, bindings)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -71,6 +72,93 @@ func TestGrantMonitorRevocation(t *testing.T) {
 	awaitMonitorEvent(t, ctx, feed, func(e web.StreamEvent) bool {
 		return hasMonitorItem(e, web.MonitorUnavailable, "grant_invalid")
 	})
+	require.FileExists(t, path)
+}
+
+// TestHiddenGrantEviction exercises real LRU eviction after grace and on an initially hidden connection.
+func TestHiddenGrantEviction(t *testing.T) {
+	t.Parallel()
+	// Arrange the real grant cache and a controllable grace deadline.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	path := filepath.Join(t.TempDir(), "notes.txt")
+	require.NoError(t, os.WriteFile(path, []byte("before"), 0o600))
+	grace := make(chan func(), 1)
+	clock := liveworkspace.Clock{
+		Now: time.Now,
+		AfterFunc: func(delay time.Duration, f func()) liveworkspace.Timer {
+			if delay == time.Minute {
+				grace <- f
+				return time.NewTimer(time.Hour)
+			}
+			return time.AfterFunc(delay, f)
+		},
+	}
+	publisher := live.New()
+	grants := webfile.New(hostfile.New(), time.Now, "", mo.None[string](), nil, publisher)
+	svc := liveworkspace.New(
+		fswatch.New(fswatch.Config{}),
+		clock,
+		nil,
+		grants,
+		nil,
+		nil,
+		nil,
+		publisher,
+		publisher,
+		publisher,
+	)
+	t.Cleanup(func() { require.NoError(t, svc.Close()) })
+	origin := web.FileOrigin{
+		Kind: web.FileOriginSession,
+		ID:   "session",
+	}
+	token := grants.IssueGrant(origin, path)
+	interest := web.MonitorInterest{
+		Key:        "file",
+		Kind:       web.MonitorFile,
+		ProjectKey: "",
+		WorktreeID: "",
+		TaskID:     "",
+		SessionID:  "",
+		Scope:      "",
+		Path:       "",
+		Token:      token,
+	}
+	open := func(visible bool) (webmonitor.MonitorFeed, web.MonitorDemand) {
+		feed, err := svc.OpenFeed(ctx)
+		require.NoError(t, err)
+		t.Cleanup(feed.Close)
+		ready, ok := feed.TryNext()
+		require.True(t, ok)
+		demand := web.MonitorDemand{
+			ConnectionID: ready.Monitor.OrEmpty().ConnectionID,
+			Revision:     1,
+			Visible:      visible,
+			Interests:    []web.MonitorInterest{interest},
+		}
+		require.NoError(t, svc.ReplaceMonitorDemand(ctx, demand))
+		return feed, demand
+	}
+	visible, demand := open(true)
+	awaitMonitorEvent(t, ctx, visible, func(e web.StreamEvent) bool { return hasMonitorItem(e, web.MonitorReady, "") })
+
+	// Act by expiring the grace period, opening a hidden feed, and exceeding the grant store's capacity.
+	demand.Visible, demand.Revision = false, 2
+	require.NoError(t, svc.ReplaceMonitorDemand(ctx, demand))
+	(<-grace)()
+	hidden, _ := open(false)
+	const grantCapacity = 10_000
+	for i := range grantCapacity {
+		grants.IssueGrant(origin, path+strconv.Itoa(i))
+	}
+
+	// Assert both hidden keys invalidate without a further demand replacement or workspace read.
+	for _, feed := range []webmonitor.MonitorFeed{visible, hidden} {
+		awaitMonitorEvent(t, ctx, feed, func(e web.StreamEvent) bool {
+			return hasMonitorItem(e, web.MonitorUnavailable, "grant_invalid")
+		})
+	}
 	require.FileExists(t, path)
 }
 

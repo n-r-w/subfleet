@@ -100,6 +100,83 @@ func TestHiddenDemandGrace(t *testing.T) {
 	})
 }
 
+// TestHiddenCheckoutRemoval delivers keyed grant invalidation after its native watch is released.
+func TestHiddenCheckoutRemoval(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a linked token with a native watch and cache-only metadata available after grace.
+		ctrl := gomock.NewController(t)
+		watcher, grants, removals := NewMockNativeWatcher(
+			ctrl,
+		), NewMockFileGrantResolver(
+			ctrl,
+		), NewMockRemovalSource(
+			ctrl,
+		)
+		watcher.EXPECT().Signals().Return(make(chan WatchSignal)).AnyTimes()
+		watcher.EXPECT().Apply(gomock.Any()).Return(nil)
+		watcher.EXPECT().Release(gomock.Any())
+		watcher.EXPECT().Close().Return(nil)
+		removals.EXPECT().RemovalWake().Return(nil)
+		owner := mo.Some(GrantOwner{
+			ProjectKey: "project",
+			WorktreeID: "checkout",
+		})
+		deadline := time.Now().Add(time.Hour)
+		grants.EXPECT().ResolveGrantWatch(gomock.Any(), "grant").Return(WatchBinding{
+			Path:       "/workspace/file",
+			Mode:       WatchModeNarrowFile,
+			SkipDir:    nil,
+			Hint:       nil,
+			Expires:    deadline,
+			GrantOwner: owner,
+		}, nil)
+		grants.EXPECT().LookupGrantLease("grant").Return(GrantLease{
+			Expires: deadline,
+			Owner:   owner,
+		}, true)
+		svc := New(watcher, WallClock(), nil, grants, nil, nil, nil, nil, removals, nil)
+		t.Cleanup(func() { require.NoError(t, svc.Close()) })
+		feed, err := svc.OpenFeed(t.Context())
+		require.NoError(t, err)
+		ready, ok := feed.TryNext()
+		require.True(t, ok)
+		demand := web.MonitorDemand{
+			ConnectionID: ready.Monitor.OrEmpty().ConnectionID,
+			Revision:     1,
+			Visible:      true,
+			Interests: []web.MonitorInterest{{
+				Key: "file", Kind: web.MonitorFile, ProjectKey: "", WorktreeID: "", TaskID: "", SessionID: "",
+				Scope: "", Path: "", Token: "grant",
+			}},
+		}
+		require.NoError(t, svc.ReplaceMonitorDemand(t.Context(), demand))
+		synctest.Wait()
+
+		// Act by waiting out hidden grace, then delivering a committed checkout removal.
+		demand.Visible, demand.Revision = false, 2
+		require.NoError(t, svc.ReplaceMonitorDemand(t.Context(), demand))
+		time.Sleep(hiddenGrace)
+		synctest.Wait()
+		removals.EXPECT().TakeRemovals().Return([]web.MonitorRemoved{{
+			Kind: web.MonitorRemovedCheckout, ProjectKey: "project", WorktreeID: "checkout", TaskID: "", SessionID: "",
+		}}, false)
+		svc.acceptRemovals()
+
+		// Assert the keyed invalidation remains deliverable independently of checkout removal notification.
+		removed, ok := feed.TryNext()
+		require.True(t, ok)
+		require.Equal(t, web.StreamEventMonitorRemoved, removed.Kind)
+		invalid, ok := feed.TryNext()
+		require.True(t, ok)
+		require.Equal(t, web.StreamEventMonitorUpdate, invalid.Kind)
+		items := invalid.Monitor.OrEmpty().Items
+		require.Len(t, items, 1)
+		require.Equal(t, "file", items[0].Key)
+		require.Equal(t, "grant_invalid", items[0].Reason)
+	})
+}
+
 // TestCloseJoinsGrantExpiryCheck ensures shutdown waits for grant resolution even after cancellation.
 func TestCloseJoinsGrantExpiryCheck(t *testing.T) {
 	t.Parallel()

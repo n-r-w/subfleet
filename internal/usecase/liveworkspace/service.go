@@ -133,6 +133,7 @@ func (s *Service) ReplaceMonitorDemand(ctx context.Context, demand web.MonitorDe
 	}
 	if demand.Revision <= f.revision {
 		if demand.Revision == f.revision && demand.Visible == f.visible && slices.Equal(demand.Interests, f.requested) {
+			s.retryDemandCoverage(f)
 			return nil
 		}
 		return web.ErrMonitorRevisionConflict
@@ -153,6 +154,7 @@ func (s *Service) ReplaceMonitorDemand(ctx context.Context, demand web.MonitorDe
 		f.hidden = s.clock.AfterFunc(hiddenGrace, func() { s.expireHidden(f, demand.Revision) })
 	}
 	setup := s.reconcileInterests(f, demand.Interests, previouslyVisible)
+	s.retryDemandCoverage(f)
 	if len(setup) != 0 {
 		// An accepted replacement outlives the HTTP request but not the owning stream or revision.
 		job, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -175,18 +177,19 @@ func (s *Service) reconcileInterests(
 		state := old[v.Key]
 		if state != nil && state.interest == v && (len(state.native) != 0 || !f.visible) {
 			delete(old, v.Key)
-			state.pending = true
-			state.item.Dirty = state.item.Dirty || (!previouslyVisible && f.visible)
 			current[v.Key] = state
-			if !previouslyVisible && f.visible && state.recheck {
-				s.queueDirty(state)
-			}
+			s.retainInterest(state, previouslyVisible)
 			continue
 		}
-		if f.visible {
+		if f.visible || v.Token != "" {
 			state = newInterest(f, v)
 			current[v.Key] = state
-			setup = append(setup, state)
+			if f.visible {
+				setup = append(setup, state)
+			} else {
+				state.pending = false
+				s.rememberGrantLease(state)
+			}
 		}
 	}
 	for _, state := range old {
@@ -197,6 +200,20 @@ func (s *Service) reconcileInterests(
 	return setup
 }
 
+// retainInterest republishes unchanged state and pauses owner discovery while hidden.
+func (s *Service) retainInterest(state *interestState, previouslyVisible bool) {
+	visible := state.feed.visible
+	state.pending = true
+	state.item.Dirty = state.item.Dirty || (!previouslyVisible && visible)
+	if !visible && state.interest.Token == "" {
+		state.recheck = state.recheck || (state.checkout != "" && state.recheckCancel != nil)
+		state.pauseResolution()
+	}
+	if !previouslyVisible && visible && state.recheck {
+		s.queueDirty(state)
+	}
+}
+
 // expireHidden releases coverage without allowing a hidden replacement to restart the grace period.
 func (s *Service) expireHidden(f *feed, hiddenAt int64) {
 	s.mu.Lock()
@@ -205,10 +222,15 @@ func (s *Service) expireHidden(f *feed, hiddenAt int64) {
 		return
 	}
 	f.hidden = nil
-	for _, state := range f.interests {
+	for key, state := range f.interests {
 		s.release(state)
+		if state.interest.Token == "" {
+			delete(f.interests, key)
+		} else if state.item.Reason != reasonGrant {
+			state.pending = false
+			s.rememberGrantLease(state)
+		}
 	}
-	clear(f.interests)
 }
 
 // Close stops monitor feeds, cancels resolution, and joins the native watcher before database shutdown.
@@ -237,9 +259,9 @@ func (s *Service) resolve(ctx context.Context, v web.MonitorInterest) ([]WatchBi
 	case v.Token != "" && s.grants != nil:
 		binding, err = s.grants.ResolveGrantWatch(ctx, v.Token)
 	case v.Kind == web.MonitorGit && s.review != nil:
-		root, err = s.review.ResolveReviewWatch(ctx, v)
+		root, err = s.authorizeWatch(ctx, v, s.review.ResolveReviewWatch)
 	case v.Kind == web.MonitorRow && s.rows != nil:
-		root, err = s.rows.ResolveCheckoutWatch(ctx, v)
+		root, err = s.authorizeWatch(ctx, v, s.rows.ResolveCheckoutWatch)
 	case v.Token == "" && v.Kind != web.MonitorGit && v.Kind != web.MonitorRow && s.browser != nil:
 		binding, err = s.browser.ResolveBrowserWatch(ctx, v)
 	default:
@@ -249,7 +271,7 @@ func (s *Service) resolve(ctx context.Context, v web.MonitorInterest) ([]WatchBi
 		return nil, err
 	}
 	if root != "" && s.git != nil {
-		return s.git.ResolveGitWatch(ctx, root)
+		return s.resolveGitMetadata(ctx, root)
 	}
 	if binding.Path == "" {
 		return nil, errors.New("no observable workspace path")

@@ -415,6 +415,21 @@ func (mr *MockCheckoutInspectorMockRecorder) InspectCheckouts(arg0, arg1 any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectCheckouts", reflect.TypeOf((*MockCheckoutInspector)(nil).InspectCheckouts), arg0, arg1)
 }
 
+// InspectLiveCheckout mocks base method.
+func (m *MockCheckoutInspector) InspectLiveCheckout(arg0 context.Context, arg1 string) (workspace.CheckoutInfo, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InspectLiveCheckout", arg0, arg1)
+	ret0, _ := ret[0].(workspace.CheckoutInfo)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InspectLiveCheckout indicates an expected call of InspectLiveCheckout.
+func (mr *MockCheckoutInspectorMockRecorder) InspectLiveCheckout(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectLiveCheckout", reflect.TypeOf((*MockCheckoutInspector)(nil).InspectLiveCheckout), arg0, arg1)
+}
+
 // MockBranchObservationStore is a mock of BranchObservationStore interface.
 type MockBranchObservationStore struct {
 	ctrl     *gomock.Controller

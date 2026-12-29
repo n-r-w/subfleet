@@ -24,6 +24,7 @@ func (s *Service) acceptGitHints() {
 // acceptRemovals stops obsolete coverage and broadcasts confirmed identities to every stream.
 func (s *Service) acceptRemovals() {
 	items, overflow := s.removals.TakeRemovals()
+	s.scheduler.cancelRemoved(items)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, f := range s.feeds {

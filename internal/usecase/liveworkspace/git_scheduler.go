@@ -4,16 +4,20 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 )
 
 // Automatic Git jobs have a daemon-wide budget and a bounded waiting room.
 const (
-	gitWorkers           = 2
-	gitQueueLimit        = 512
-	gitResolveProjection = "resolve-checkout"
+	gitWorkers            = 2
+	gitQueueLimit         = 512
+	gitResolveProjection  = "resolve-checkout"
+	gitMetadataProjection = "watch-metadata"
+	gitAuthorizePrefix    = "watch-authorize:"
 )
 
 var _ web.AutomaticGitUsecase = (*Service)(nil)
@@ -24,21 +28,42 @@ func (s *Service) ReadAutomaticGit(ctx context.Context, target web.MonitorIntere
 ) (any, error) {
 	root := s.knownCheckout(target)
 	if root == "" {
-		owner := "owner:" + target.ProjectKey + ":" + target.WorktreeID + ":" + target.TaskID + ":" + target.SessionID
-		resolved, err := s.scheduler.run(ctx, gitJobKey{
+		owner := gitOwnerKey(target)
+		resolved, err := s.scheduler.runOwned(ctx, gitJobKey{
 			root:       owner,
 			projection: gitResolveProjection,
-		},
-			func(job context.Context) (any, error) { return s.discoverAutomaticRoot(job, target, owner), job.Err() })
+		}, target, func(job context.Context) (any, error) { return s.discoverAutomaticRoot(job, target, owner), job.Err() })
 		if err != nil {
 			return nil, err
 		}
 		root, _ = resolved.(string)
 	}
-	return s.scheduler.run(ctx, gitJobKey{
+	return s.scheduler.runOwned(ctx, gitJobKey{
 		root:       root,
 		projection: projection,
-	}, read)
+	}, target, read)
+}
+
+// gitOwnerKey groups discovery for the same unverified checkout selector.
+func gitOwnerKey(target web.MonitorInterest) string {
+	return "owner:" + target.ProjectKey + ":" + target.WorktreeID + ":" + target.TaskID + ":" + target.SessionID
+}
+
+// authorizeWatch schedules each owner's authorization separately from shared physical metadata.
+func (s *Service) authorizeWatch(ctx context.Context, target web.MonitorInterest,
+	verify func(context.Context, web.MonitorInterest) (string, error),
+) (string, error) {
+	root := s.knownCheckout(target)
+	if root == "" {
+		root = gitOwnerKey(target)
+	}
+	key := gitJobKey{
+		root:       root,
+		projection: gitAuthorizePrefix + strconv.FormatUint(s.scheduler.sequence.Add(1), 10),
+	}
+	result, err := s.scheduler.run(ctx, key, func(job context.Context) (any, error) { return verify(job, target) })
+	path, _ := result.(string)
+	return path, err
 }
 
 // knownCheckout reuses demand's admitted physical binding as a scheduling key, never as read authorization.
@@ -86,6 +111,8 @@ type gitJobKey struct {
 type gitJob struct {
 	// key identifies the budget and sharing records for this job.
 	key gitJobKey
+	// owner identifies the logical HTTP selector, independent of the physical checkout slot.
+	owner web.MonitorInterest
 	// read runs the authoritative projection under the shared job context.
 	read func() (any, error)
 	// cancel ends obsolete work or work with no remaining listeners.
@@ -96,6 +123,8 @@ type gitJob struct {
 	listeners int
 	// active distinguishes queued from executing projections.
 	active bool
+	// abandoned prevents canceled work from publishing even if the operation completed concurrently.
+	abandoned bool
 	// result and err are immutable once done is closed.
 	result any
 	err    error
@@ -105,8 +134,10 @@ type gitJob struct {
 type gitScheduler struct {
 	// mu protects the queue and shared job state.
 	mu sync.Mutex
+	// sequence makes independently authorized requests non-joinable.
+	sequence atomic.Uint64
 	// active records occupied checkout slots and the global worker count.
-	active map[string]struct{}
+	active map[string]*gitJob
 	// jobs indexes joinable queued and active projections.
 	jobs map[gitJobKey]*gitJob
 	// queue is ordered by oldest waiting projection, skipping currently busy roots.
@@ -120,17 +151,25 @@ type gitScheduler struct {
 // newGitScheduler constructs an idle background read scheduler.
 func newGitScheduler() *gitScheduler {
 	return &gitScheduler{
-		mu:      sync.Mutex{},
-		active:  make(map[string]struct{}),
-		jobs:    make(map[gitJobKey]*gitJob),
-		queue:   nil,
-		workers: sync.WaitGroup{},
-		closed:  false,
+		mu:       sync.Mutex{},
+		sequence: atomic.Uint64{},
+		active:   make(map[string]*gitJob),
+		jobs:     make(map[gitJobKey]*gitJob),
+		queue:    nil,
+		workers:  sync.WaitGroup{},
+		closed:   false,
 	}
 }
 
-// run joins or queues the projection and leaves cancellation independent for each listener.
+// run schedules physical work that does not own an HTTP selector.
 func (s *gitScheduler) run(ctx context.Context, key gitJobKey, read func(context.Context) (any, error)) (any, error) {
+	return s.runOwned(ctx, key, web.MonitorInterest{}, read)
+}
+
+// runOwned joins or queues the projection and leaves cancellation independent for each listener.
+func (s *gitScheduler) runOwned(ctx context.Context, key gitJobKey, owner web.MonitorInterest,
+	read func(context.Context) (any, error),
+) (any, error) {
 	s.mu.Lock()
 	if s.closed || ctx.Err() != nil {
 		s.mu.Unlock()
@@ -145,10 +184,12 @@ func (s *gitScheduler) run(ctx context.Context, key gitJobKey, read func(context
 		jobCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		job = &gitJob{
 			key:       key,
+			owner:     owner,
 			cancel:    cancel,
 			done:      make(chan struct{}),
 			listeners: 0,
 			active:    false,
+			abandoned: false,
 			result:    nil,
 			err:       nil,
 			read: func() (any, error) {
@@ -169,7 +210,7 @@ func (s *gitScheduler) run(ctx context.Context, key gitJobKey, read func(context
 	case <-ctx.Done():
 		s.mu.Lock()
 		job.listeners--
-		if job.listeners == 0 && s.jobs[key] == job {
+		if job.listeners == 0 && (s.jobs[key] == job || s.active[key.root] == job) {
 			s.cancelLocked(job)
 		}
 		s.mu.Unlock()
@@ -192,7 +233,7 @@ func (s *gitScheduler) dispatchLocked() {
 		job := s.queue[i]
 		s.queue = slices.Delete(s.queue, i, i+1)
 		job.active = true
-		s.active[job.key.root] = struct{}{}
+		s.active[job.key.root] = job
 		s.workers.Go(func() { s.execute(job) })
 	}
 }
@@ -204,9 +245,11 @@ func (s *gitScheduler) execute(job *gitJob) {
 	defer s.mu.Unlock()
 	if s.jobs[job.key] == job {
 		delete(s.jobs, job.key)
-		job.result, job.err = result, err
-	} else {
+	}
+	if job.abandoned {
 		job.err = context.Canceled
+	} else {
+		job.result, job.err = result, err
 	}
 	job.cancel()
 	delete(s.active, job.key.root)
@@ -214,20 +257,42 @@ func (s *gitScheduler) execute(job *gitJob) {
 	s.dispatchLocked()
 }
 
-// invalidate cancels shares of a now-dirty projection without freeing a running slot prematurely.
-func (s *gitScheduler) invalidate(root string) {
+// dirty detaches the running snapshot from new callers; waiting work has not read yet and stays joinable.
+func (s *gitScheduler) dirty(root string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for key, job := range s.jobs {
-		if key.root == root {
-			s.cancelLocked(job)
+	if job := s.active[root]; job != nil && s.jobs[job.key] == job {
+		delete(s.jobs, job.key)
+	}
+}
+
+// cancelRemoved abandons obsolete HTTP ownership without disturbing other selectors sharing the same checkout.
+func (s *gitScheduler) cancelRemoved(items []web.MonitorRemoved) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, job := range s.active {
+		s.cancelIfRemoved(job, items)
+	}
+	for _, job := range s.jobs {
+		if !job.active {
+			s.cancelIfRemoved(job, items)
 		}
+	}
+}
+
+// cancelIfRemoved matches only the caller's logical ownership, not the shared physical slot.
+func (s *gitScheduler) cancelIfRemoved(job *gitJob, items []web.MonitorRemoved) {
+	if slices.ContainsFunc(items, func(item web.MonitorRemoved) bool { return coversInterest(item, job.owner) }) {
+		s.cancelLocked(job)
 	}
 }
 
 // cancelLocked detaches a generation and immediately retires jobs that have not started.
 func (s *gitScheduler) cancelLocked(job *gitJob) {
-	delete(s.jobs, job.key)
+	if s.jobs[job.key] == job {
+		delete(s.jobs, job.key)
+	}
+	job.abandoned = true
 	job.cancel()
 	if !job.active {
 		if i := slices.Index(s.queue, job); i >= 0 {
@@ -242,6 +307,9 @@ func (s *gitScheduler) cancelLocked(job *gitJob) {
 func (s *gitScheduler) close() {
 	s.mu.Lock()
 	s.closed = true
+	for _, job := range s.active {
+		s.cancelLocked(job)
+	}
 	for _, job := range s.jobs {
 		s.cancelLocked(job)
 	}

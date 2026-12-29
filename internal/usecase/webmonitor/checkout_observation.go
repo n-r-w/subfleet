@@ -68,11 +68,11 @@ func (s *Service) CheckoutObservation(
 	}
 	observed := workspace.UnavailableCheckout()
 	if origin.PhysicalCWD != "" {
-		info, inspectErr := s.checkouts.InspectCheckouts(ctx, []string{origin.PhysicalCWD})
+		info, inspectErr := s.checkouts.InspectLiveCheckout(ctx, origin.PhysicalCWD)
 		if inspectErr != nil {
 			return web.TaskWorktree{}, inspectErr
 		}
-		observed = info[0]
+		observed = info
 	}
 	projection.observed[origin.PhysicalCWD] = observed
 	project, _ := projection.project(&row)

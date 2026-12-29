@@ -285,6 +285,8 @@ type SessionQueryRepository interface {
 // CheckoutInspector observes original working directories and the branches of their checkouts.
 type CheckoutInspector interface {
 	InspectCheckouts(context.Context, []string) ([]workspace.CheckoutInfo, error)
+	// InspectLiveCheckout verifies Git's current top-level before returning scoped branch facts.
+	InspectLiveCheckout(context.Context, string) (workspace.CheckoutInfo, error)
 	BranchAvailability(context.Context, string, string) (workspace.BranchAvailability, error)
 }
 

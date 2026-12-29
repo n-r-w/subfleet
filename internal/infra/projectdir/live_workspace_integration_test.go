@@ -3,14 +3,18 @@
 package projectdir
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/infra/fswatch"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
+	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 )
 
 // TestDecorateProjectFiles checks index and worktree folding in a Files directory below the real Git root.
@@ -62,10 +66,14 @@ func TestGitWatchMetadataDistinguishesLinkedControls(t *testing.T) {
 	require.NoError(t, os.Mkdir(root, 0o700))
 	runGit(t, root, "init", "-b", "main")
 	writeReviewFile(t, root, "dist/kept.txt", "tracked\n")
+	writeReviewFile(t, root, "tracked.log", "tracked log\n")
 	runGit(t, root, "add", "--all")
 	runGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "initial")
 	runGit(t, root, "worktree", "add", "-b", "linked", linked)
-	writeReviewFile(t, linked, ".gitignore", "dist/\nvendor/\n")
+	writeReviewFile(t, linked, ".gitignore", "dist/\nvendor/\n*.log\nbuild/\n")
+	writeReviewFile(t, linked, "sub/.gitignore", "!build/\n")
+	writeReviewFile(t, linked, "sub/build/file", "unignored\n")
+	writeReviewFile(t, linked, "vendor/quiet.txt", "ignored\n")
 
 	// Act by discovering watch dependencies through Git, not by inspecting `.git` spelling in the adapter.
 	bindings, err := NewReview(hostfile.New(), parent).ResolveGitWatch(t.Context(), linked)
@@ -83,4 +91,62 @@ func TestGitWatchMetadataDistinguishesLinkedControls(t *testing.T) {
 	require.NotContains(t, paths, filepath.Join(root, ".git", "objects"))
 	require.False(t, bindings[0].SkipDir("dist"))
 	require.True(t, bindings[0].SkipDir("vendor"))
+	require.False(t, bindings[0].SkipDir("tracked.log"))
+	require.False(t, bindings[0].SkipDir("sub/build"))
+	require.False(t, bindings[0].SkipDir("sub/build/file"))
+
+	// Act on the real Git-only watcher and assert both relevant writes are seen without an ignored path hint.
+	assertGitWatchWrites(t, bindings[0])
+}
+
+// assertGitWatchWrites exercises the same predicate through the native watcher rather than polling Git status.
+func assertGitWatchWrites(t *testing.T, binding liveworkspace.WatchBinding) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	watcher := fswatch.New(fswatch.Config{})
+	t.Cleanup(func() { require.NoError(t, watcher.Close()) })
+	require.NoError(t, watcher.Apply(liveworkspace.WatchTarget{
+		ID:         "git",
+		Generation: 1,
+		Mode:       binding.Mode,
+		Path:       binding.Path,
+		SkipDir:    binding.SkipDir,
+	}))
+	for nextGitWatchSignal(t, ctx, watcher.Signals()).Kind != liveworkspace.WatchReady {
+	}
+	quiet := filepath.Join(binding.Path, "vendor", "quiet.txt")
+	require.NoError(t, os.WriteFile(quiet, []byte("still ignored\n"), 0o600))
+	waiting := map[string]bool{
+		filepath.Join(binding.Path, "tracked.log"):          true,
+		filepath.Join(binding.Path, "sub", "build", "file"): true,
+	}
+	for path := range waiting {
+		require.NoError(t, os.WriteFile(path, []byte("changed\n"), 0o600))
+	}
+	for len(waiting) != 0 {
+		signal := nextGitWatchSignal(t, ctx, watcher.Signals())
+		require.NotContains(t, signal.Paths, quiet)
+		for _, path := range signal.Paths {
+			delete(waiting, path)
+		}
+	}
+}
+
+// nextGitWatchSignal waits for native delivery within the test deadline.
+func nextGitWatchSignal(
+	t *testing.T,
+	ctx context.Context,
+	signals <-chan liveworkspace.WatchSignal,
+) liveworkspace.WatchSignal {
+	t.Helper()
+	select {
+	case signal, open := <-signals:
+		require.True(t, open)
+		require.NoError(t, signal.Err)
+		return signal
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+		return liveworkspace.WatchSignal{}
+	}
 }

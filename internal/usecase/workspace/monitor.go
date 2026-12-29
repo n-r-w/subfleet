@@ -54,15 +54,23 @@ func (s *Service) ResolveCheckoutWatch(ctx context.Context, interest web.Monitor
 		return "", err
 	}
 	if !p.IsGit() {
-		return "", errors.New("checkout does not use Git")
+		return "", workspace.ErrNotGitProject
 	}
 	if interest.WorktreeID == "" {
 		_, inspectErr := s.inspectProjectMain(ctx, p)
-		return p.RootPath, inspectErr
+		return p.RootPath, watchBindingError(inspectErr)
 	}
 	w, err := s.readyWorktree(ctx, p.Key, interest.WorktreeID)
 	if err != nil {
 		return "", err
 	}
-	return w.Path, s.verifyLinkedCheckout(ctx, p, w.Path)
+	return w.Path, watchBindingError(s.verifyLinkedCheckout(ctx, p, w.Path))
+}
+
+// watchBindingError marks a failed live verification as retryable after registry ownership was proven.
+func watchBindingError(err error) error {
+	if errors.Is(err, workspace.ErrProjectNotFound) || errors.Is(err, workspace.ErrWorktreeRemoved) {
+		return errors.Join(workspace.ErrStaleCheckout, err)
+	}
+	return err
 }

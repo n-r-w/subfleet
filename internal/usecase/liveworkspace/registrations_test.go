@@ -3,7 +3,8 @@
 package liveworkspace
 
 import (
-	"errors"
+	"fmt"
+	"io/fs"
 	"path/filepath"
 	"testing"
 	"testing/synctest"
@@ -29,7 +30,7 @@ func TestCoverageReconciliation(t *testing.T) {
 		watcher.EXPECT().Apply(gomock.Any()).DoAndReturn(func(target WatchTarget) error {
 			targets <- target
 			return nil
-		}).Times(2)
+		}).Times(4)
 		watcher.EXPECT().Release(gomock.Any())
 		watcher.EXPECT().Close().Return(nil)
 		svc := New(watcher, WallClock(), browser, nil, nil, nil, nil, nil, nil, nil)
@@ -57,14 +58,15 @@ func TestCoverageReconciliation(t *testing.T) {
 			Expires:    time.Time{},
 			GrantOwner: mo.None[GrantOwner](),
 		}, nil)
-		require.NoError(t, svc.ReplaceMonitorDemand(t.Context(), web.MonitorDemand{
+		demand := web.MonitorDemand{
 			ConnectionID: ready.Monitor.OrEmpty().ConnectionID,
 			Revision:     1,
 			Visible:      true,
 			Interests:    []web.MonitorInterest{interest},
-		}))
+		}
+		require.NoError(t, svc.ReplaceMonitorDemand(t.Context(), demand))
 		target := <-targets
-		failure := errors.New("test registration limit")
+		failure := fs.ErrPermission
 		hint := func(kind WatchSignalKind, generation uint64, paths []string, unresolved string, err error) {
 			signals <- WatchSignal{
 				ID:         target.ID,
@@ -101,7 +103,10 @@ func TestCoverageReconciliation(t *testing.T) {
 		time.Sleep(fileMaximum)
 		_, ok = f.TryNext()
 		require.False(t, ok)
+		hint(WatchReady, target.Generation, nil, "", nil)
 		hint(WatchChanged, target.Generation, []string{target.Path}, "", nil)
+		_, ok = f.TryNext()
+		require.False(t, ok, "healthy ready must not bypass batching")
 		time.Sleep(fileQuiet / 2)
 		hint(WatchChanged, target.Generation, []string{target.Path}, "", nil)
 		time.Sleep(fileQuiet - time.Millisecond)
@@ -111,6 +116,25 @@ func TestCoverageReconciliation(t *testing.T) {
 		time.Sleep(time.Millisecond)
 		synctest.Wait()
 		require.True(t, takeCoverageItem(t, f).Dirty)
+
+		// Act on a wrapped native error and assert no diagnostics expose the rejected path.
+		cause := &fs.PathError{
+			Op:   "lstat",
+			Path: "/external/excludes/ignore",
+			Err:  fs.ErrNotExist,
+		}
+		hint(WatchUnavailable, target.Generation, nil, "", fmt.Errorf("watch %s: %w", cause.Path, cause))
+		item := takeCoverageItem(t, f)
+		require.NotContains(t, item.Message, cause.Path)
+		require.Contains(t, item.Message, fs.ErrNotExist.Error())
+
+		// Act on both equal and newer visible demand; assert each wakes pending native retry immediately.
+		require.NoError(t, svc.ReplaceMonitorDemand(t.Context(), demand))
+		require.Equal(t, target, <-targets)
+		hint(WatchUnavailable, target.Generation, nil, "", failure)
+		demand.Revision++
+		require.NoError(t, svc.ReplaceMonitorDemand(t.Context(), demand))
+		require.Equal(t, target, <-targets)
 	})
 }
 

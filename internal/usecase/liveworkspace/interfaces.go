@@ -21,6 +21,16 @@ type BrowserOwnerResolver interface {
 type FileGrantResolver interface {
 	// ResolveGrantWatch looks up an existing grant without extending expiry.
 	ResolveGrantWatch(context.Context, string) (WatchBinding, error)
+	// LookupGrantLease reads only cache metadata, with no workspace I/O or renewal.
+	LookupGrantLease(string) (GrantLease, bool)
+}
+
+// GrantLease is authorization metadata retained independently of native coverage.
+type GrantLease struct {
+	// Expires is the current deadline recorded by the grant store.
+	Expires time.Time
+	// Owner identifies the linked checkout associated with the grant, if any.
+	Owner mo.Option[GrantOwner]
 }
 
 // ReviewOwnerResolver authorizes the selected review workspace.

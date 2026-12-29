@@ -2,6 +2,7 @@ package filebrowser
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/samber/mo"
@@ -53,6 +54,9 @@ func (s *Service) ResolveBrowserWatch(
 			path, skip, err = s.files.ResolveProjectDirectory(ctx, root, interest.Path)
 		}
 	}
+	if errors.Is(err, webfile.ErrDenied) {
+		err = errors.Join(web.ErrBrowserProtectedPath, err)
+	}
 	return liveworkspace.WatchBinding{
 		Path:       path,
 		Mode:       mode,
@@ -60,5 +64,5 @@ func (s *Service) ResolveBrowserWatch(
 		Hint:       nil,
 		Expires:    time.Time{},
 		GrantOwner: mo.None[liveworkspace.GrantOwner](),
-	}, err
+	}, listingError(err)
 }

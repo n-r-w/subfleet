@@ -135,6 +135,38 @@ func (s *Service) InspectCheckout(
 	return info, nil
 }
 
+// InspectLiveCheckout confirms that Git still uses the marker root discovered from cwd.
+func (s *Service) InspectLiveCheckout(ctx context.Context, cwd string) (workspace.CheckoutInfo, error) {
+	info, err := s.InspectCheckout(ctx, cwd)
+	if err == nil && info.GitCommonDir.IsSome() && !info.MissingOnDisk {
+		err = s.verifyCheckoutTopLevel(ctx, cwd, info.Root)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return workspace.CheckoutInfo{}, ctx.Err()
+		}
+		slog.DebugContext(ctx, "verify live checkout", "error", err, "cwd", cwd)
+		return workspace.UnavailableCheckout(), nil
+	}
+	return info, nil
+}
+
+// verifyCheckoutTopLevel checks Git's effective root without assuming cwd is the root.
+func (s *Service) verifyCheckoutTopLevel(ctx context.Context, cwd, root string) error {
+	out, err := gitAt(ctx, localTimeout, cwd, revParse, showTopLevel)
+	if err != nil {
+		return err
+	}
+	actual, err := s.checkoutDirectory(stripLineEnding(out))
+	if err != nil {
+		return err
+	}
+	if actual != root {
+		return workspace.ErrWorktreeNotFound
+	}
+	return nil
+}
+
 // protectedCheckoutError classifies policy refusals for workspace callers while preserving their cause.
 func protectedCheckoutError(err error) error {
 	if hostfile.IsProtected(err) {

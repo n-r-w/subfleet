@@ -82,6 +82,21 @@ func (m *MockFileGrantResolver) EXPECT() *MockFileGrantResolverMockRecorder {
 	return m.recorder
 }
 
+// LookupGrantLease mocks base method.
+func (m *MockFileGrantResolver) LookupGrantLease(arg0 string) (GrantLease, bool) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LookupGrantLease", arg0)
+	ret0, _ := ret[0].(GrantLease)
+	ret1, _ := ret[1].(bool)
+	return ret0, ret1
+}
+
+// LookupGrantLease indicates an expected call of LookupGrantLease.
+func (mr *MockFileGrantResolverMockRecorder) LookupGrantLease(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LookupGrantLease", reflect.TypeOf((*MockFileGrantResolver)(nil).LookupGrantLease), arg0)
+}
+
 // ResolveGrantWatch mocks base method.
 func (m *MockFileGrantResolver) ResolveGrantWatch(arg0 context.Context, arg1 string) (WatchBinding, error) {
 	m.ctrl.T.Helper()

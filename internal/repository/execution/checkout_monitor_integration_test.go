@@ -116,6 +116,21 @@ func TestCheckoutNavigation(t *testing.T) {
 		gitAdapter,
 		branches,
 	)
+	// Act on the nested task's scoped checkout observation before and after a private Git redirect.
+	before, err := svc.CheckoutObservation(ctx, "orch-1", mo.None[string]())
+	require.NoError(t, err)
+	require.False(t, before.Removed)
+	require.True(t, before.BranchExists)
+	require.Equal(t, "feature", before.Branch.OrEmpty())
+	git("config", "extensions.worktreeConfig", "true")
+	git("-C", linked, "config", "--worktree", "core.worktree", t.TempDir())
+	redirected, err := svc.CheckoutObservation(ctx, "orch-1", mo.None[string]())
+	// Assert the selected nested cwd still belongs to the task, but cannot supply live branch facts.
+	require.NoError(t, err)
+	require.True(t, redirected.Removed)
+	require.False(t, redirected.BranchExists)
+	git("-C", linked, "config", "--worktree", "--unset", "core.worktree")
+
 	query := web.TasksQuery{
 		Archived:       false,
 		ProjectSort:    web.ProjectSortName,

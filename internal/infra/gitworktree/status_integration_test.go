@@ -66,6 +66,12 @@ func TestWorktreeStatus(t *testing.T) {
 	_, err = restricted.InspectWorktreeStatus(ctx, params)
 	// Assert the result fails closed instead of claiming cleanliness.
 	require.ErrorIs(t, err, workspace.ErrWorktreeStatusRestricted)
+
+	// Act on a private configuration redirect and assert status refuses the alternate tree.
+	fixtureGit(t, root, "config", "extensions.worktreeConfig", "true")
+	fixtureGit(t, path, "config", "--worktree", "core.worktree", t.TempDir())
+	_, err = s.InspectWorktreeStatus(ctx, params)
+	require.ErrorIs(t, err, workspace.ErrWorktreeNotFound)
 }
 
 // TestHiddenTrackedStatus distinguishes sparse absence from local edits hidden by index flags.

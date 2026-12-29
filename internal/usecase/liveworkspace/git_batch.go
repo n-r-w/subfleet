@@ -13,6 +13,8 @@ type gitBatch struct {
 	last  time.Time
 	// serial fences callbacks that have already started when their timer is replaced.
 	serial uint64
+	// metadata shares verified discovery across independently authorized listeners for this cycle.
+	metadata *metadataCycle
 }
 
 // attachGitBatch keeps the shared cadence across metadata rebinding of the same checkout.
@@ -24,11 +26,12 @@ func (s *Service) attachGitBatch(state *interestState, root string) {
 	batch := s.gitBatches[root]
 	if batch == nil {
 		batch = &gitBatch{
-			members: make(map[*interestState]struct{}),
-			timer:   nil,
-			first:   time.Time{},
-			last:    time.Time{},
-			serial:  0,
+			members:  make(map[*interestState]struct{}),
+			timer:    nil,
+			first:    time.Time{},
+			last:     time.Time{},
+			serial:   0,
+			metadata: s.newMetadataCycle(),
 		}
 		s.gitBatches[root] = batch
 	}
@@ -50,7 +53,6 @@ func (s *Service) detachGitBatch(state *interestState) {
 			batch.timer.Stop()
 		}
 		delete(s.gitBatches, root)
-		s.scheduler.invalidate(root)
 	}
 }
 
@@ -83,7 +85,8 @@ func (s *Service) flushGitBatch(root string, batch *gitBatch, serial uint64) {
 		return
 	}
 	batch.timer, batch.last = nil, s.clock.Now()
-	s.scheduler.invalidate(root)
+	s.scheduler.dirty(root)
+	batch.metadata = s.newMetadataCycle()
 	for state := range batch.members {
 		if state.recheck && state.feed.visible {
 			s.recheckBindings(state)

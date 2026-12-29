@@ -7,7 +7,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 )
 
 // Grant cache capacity, expiration, and opaque token sizing constants.
@@ -25,6 +28,17 @@ type grantKey struct {
 	checkoutID string
 	// relativePath allows linked browser grants to be verified against current project membership.
 	relativePath string
+}
+
+// linkedGrantOwner returns the checkout identity without probing the working directory.
+func (k grantKey) linkedGrantOwner() mo.Option[liveworkspace.GrantOwner] {
+	if k.checkoutID == "" {
+		return mo.None[liveworkspace.GrantOwner]()
+	}
+	return mo.Some(liveworkspace.GrantOwner{
+		ProjectKey: k.origin.ID,
+		WorktreeID: k.checkoutID,
+	})
 }
 
 // grant binds an opaque token and expiration timestamp to one grantKey.

@@ -40,6 +40,15 @@ func (s *Service) ResolveGrantWatch(ctx context.Context, token string) (livework
 	}, nil
 }
 
+// LookupGrantLease supplies cache-only lifetime and owner data for a hidden monitor.
+func (s *Service) LookupGrantLease(token string) (liveworkspace.GrantLease, bool) {
+	g, ok := s.grants.snapshot(token)
+	return liveworkspace.GrantLease{
+		Expires: g.expiresAt,
+		Owner:   g.key.linkedGrantOwner(),
+	}, ok
+}
+
 // grantCheckout rejects a linked browser grant when its original checkout or physical binding is no longer admitted.
 func (s *Service) grantCheckout(ctx context.Context, key grantKey) (mo.Option[liveworkspace.GrantOwner], error) {
 	if key.checkoutID == "" {
@@ -50,10 +59,7 @@ func (s *Service) grantCheckout(ctx context.Context, key grantKey) (mo.Option[li
 		OwnerID:    key.origin.ID,
 		WorktreeID: mo.Some(key.checkoutID),
 	}, key.relativePath)
-	owner := mo.Some(liveworkspace.GrantOwner{
-		ProjectKey: key.origin.ID,
-		WorktreeID: key.checkoutID,
-	})
+	owner := key.linkedGrantOwner()
 	// Browser admission checks the registered checkout before inspecting the destination.
 	// A missing file in that checkout can still be observed for reappearance.
 	if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, workspace.ErrMissingWorkingDirectory) {
