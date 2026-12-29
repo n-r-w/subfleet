@@ -257,7 +257,8 @@ describe('HTML in the inspection stage', () => {
     fetcher.mockImplementation(async (url) => {
       if (url.startsWith('/api/v1/sessions/'))
         return sourceResponse({ raw_target: 'parent.md', token: 'parent' });
-      if (url.includes('/file-availability?')) return Response.json([htmlLink.token]);
+      if (url.includes('/file-availability?'))
+        return Response.json({ available: [htmlLink.token], expired: [] });
       return Response.json(url.endsWith('/parent') ? parent : html);
     });
     // Act by opening the Markdown file in the stage.

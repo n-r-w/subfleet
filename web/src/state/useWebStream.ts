@@ -247,9 +247,13 @@ export function useWebStream({
 
       const onFleetChanged = () => {
         if (disposed) return;
-        // Task streams also receive the paired task_changed signal for the same daemon sample.
-        const detached = queryClient.getQueryData<TaskState>(taskKey)?.has_after;
-        fleetRefreshRef.current?.request('fleet', detached ? 'task' : undefined);
+        // Task streams receive task_changed when the watched task changes; mark inactive cached
+        // tasks stale without refetching the active watched task on unrelated fleet updates.
+        if (taskId) {
+          fleetRefreshRef.current?.request('fleet', 'task');
+          return;
+        }
+        fleetRefreshRef.current?.request('fleet');
       };
 
       const onWorkspaceChanged = () => {

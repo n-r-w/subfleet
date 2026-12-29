@@ -63,7 +63,7 @@ export const SAMPLE_SESSIONS: WebSessionSummary[] = [
 // Reply with every requested file token except the missing fixture.
 export function availableResponse(url: string) {
   const tokens = new URL(url, location.origin).searchParams.getAll('token');
-  return Response.json(tokens.filter((token) => token !== 'missing'));
+  return Response.json({ available: tokens.filter((token) => token !== 'missing'), expired: [] });
 }
 
 // Mount a routed session with measured transcript rows and a test-local query cache.

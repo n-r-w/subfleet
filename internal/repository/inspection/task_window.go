@@ -46,7 +46,7 @@ func (s *readSnapshot) TaskItemSpan(
  FROM managed_events m JOIN session_activity a ON a.managed_event=m.id
  WHERE m.owner=? AND m.attempt_id=? AND `
 	const byItem = `m.item_id=? AND ` + taskByItemKind
-	const byTool = `m.tool_id=? AND ` + taskByToolKind
+	const byTool = `m.tool_id IS NOT NULL AND m.tool_id=? AND ` + taskByToolKind
 	filter := byItem
 	if tool {
 		filter = byTool

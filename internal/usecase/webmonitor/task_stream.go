@@ -3,6 +3,8 @@ package webmonitor
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/json/v2"
 	"slices"
 
 	"github.com/samber/mo"
@@ -10,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/client"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
@@ -196,4 +199,113 @@ func (s *transcriptStream) queueTaskActivity(row *web.TaskActivity) {
 	event := taskSignal(web.StreamEventTaskActivity)
 	event.Activity = mo.Some(*row)
 	s.pending = append(s.pending, event)
+}
+
+// watchedTaskDigestSnapshot holds durable task, session, workflow, checkout-origin, and active
+// live-overlay inputs used to detect changes without reading timeline history rows.
+type watchedTaskDigestSnapshot struct {
+	Task            TaskRow                            // Durable task row with UTC timestamps and live chat fault overlay.
+	Background      mo.Option[chat.BackgroundProgress] // Live active-turn background counters.
+	CheckoutOrigins []CheckoutOrigin                   // Sorted project origins driving checkout chat_count.
+	Sessions        []normalizedSessionBase            // Normalized child session summaries with live faults.
+	Workflows       []RunRow                           // All workflow runs associated with the task.
+}
+
+// queueWatchedTask emits task_changed and arms activity draining when watched task state changed
+// or a targeted task mutation signaled the watched root directly.
+func (s *transcriptStream) queueWatchedTask(ctx context.Context) error {
+	// Drain direct wakes before sampling so mutations observed during the read are captured.
+	select {
+	case <-s.taskWake:
+		s.taskForced = true
+	default:
+	}
+	digest, err := s.watchedTaskDigest(ctx)
+	if err != nil {
+		// Leave taskDirty and taskForced armed so a frame keepalive deadline retries on next ReadNext.
+		return err
+	}
+	s.taskDirty = false
+	forced := s.taskForced
+	s.taskForced = false
+	next, found := digest.Get()
+	if !found {
+		s.lastTaskDigest = mo.None[[32]byte]()
+		return nil
+	}
+	if !forced {
+		if prev, ok := s.lastTaskDigest.Get(); ok && prev == next {
+			return nil
+		}
+	}
+	s.lastTaskDigest = digest
+	s.pending = append(s.pending, taskSignal(web.StreamEventTaskChanged))
+	s.drainTask = true
+	return nil
+}
+
+// watchedTaskDigest computes a deterministic hash of the watched task's durable inputs and live overlays
+// without reading or projecting timeline history rows.
+func (s *transcriptStream) watchedTaskDigest(ctx context.Context) (mo.Option[[32]byte], error) {
+	faults := s.service.source.InspectLiveFaults()
+	var record TaskRecord
+	var origins []CheckoutOrigin
+	var found bool
+	err := s.service.repo.WithReadSnapshot(ctx, func(read SessionReadSnapshot) error {
+		var readErr error
+		record, found, readErr = read.ReadTask(ctx, TaskRead{
+			ID:     s.task,
+			Faults: buildFaultOverrides(faults),
+		})
+		if readErr != nil || !found || record.Task.PhysicalCWD == "" {
+			return readErr
+		}
+		origins, readErr = read.ReadCheckoutOrigins(ctx, record.Task.GitCommonDir, record.Task.PhysicalCWD)
+		return readErr
+	})
+	if err != nil || !found {
+		return mo.None[[32]byte](), err
+	}
+	applyChatFault(&record.Task, s.service.source.ChatFaults())
+	normalizeTaskTimes(&record.Task)
+	slices.SortFunc(origins, compareCheckoutOrigins)
+	snapshot := watchedTaskDigestSnapshot{
+		Task:            record.Task,
+		Background:      s.service.activeBackground(record.Task.ID, record.Task.Chat),
+		CheckoutOrigins: origins,
+		Sessions:        normalizeTaskSessions(record.Sessions, faults),
+		Workflows:       record.Workflows,
+	}
+	encoded, marshalErr := json.Marshal(snapshot, json.Deterministic(true))
+	if marshalErr != nil {
+		return mo.None[[32]byte](), marshalErr
+	}
+	return mo.Some(sha256.Sum256(encoded)), nil
+}
+
+// normalizeTaskTimes converts TaskRow timestamps to UTC so JSON digests are location-independent.
+func normalizeTaskTimes(task *TaskRow) {
+	task.CreatedAt = task.CreatedAt.UTC()
+	task.LatestActivityAt = task.LatestActivityAt.UTC()
+	if archived, ok := task.ArchivedAt.Get(); ok {
+		task.ArchivedAt = mo.Some(archived.UTC())
+	}
+}
+
+// compareCheckoutOrigins orders project checkout origins deterministically for digest hashing.
+func compareCheckoutOrigins(a, b CheckoutOrigin) int {
+	if diff := cmp.Compare(a.PhysicalCWD, b.PhysicalCWD); diff != 0 {
+		return diff
+	}
+	return cmp.Compare(a.WorktreeID.OrEmpty(), b.WorktreeID.OrEmpty())
+}
+
+// normalizeTaskSessions projects durable session summaries into shared deterministic digest values.
+func normalizeTaskSessions(records []SessionRecord, faults map[string]delegation.View) []normalizedSessionBase {
+	sessions := make([]normalizedSessionBase, len(records))
+	for i := range records {
+		summary := buildSessionSummary(&records[i], faults)
+		sessions[i] = normalizeSessionBase(&summary)
+	}
+	return sessions
 }

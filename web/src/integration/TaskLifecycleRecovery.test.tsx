@@ -206,7 +206,11 @@ it('moves to the original neighbor after a fleet refresh archives the selected c
 
   // Act by removing the row and then confirming the archive in the task read.
   items.set(alpha.id, { ...alpha, archived: true });
-  act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+  act(() => {
+    const stream = StubEventSource.instances.at(-1);
+    stream?.emitEvent('fleet_changed', {});
+    stream?.emitEvent('task_changed', {});
+  });
   await waitFor(() =>
     expect(
       screen.queryByRole('button', { name: /^(?!Actions for).*Plan migration/ }),
@@ -260,7 +264,11 @@ it.each([
   retired = true;
   items.set(alpha.id, { ...alpha, archived: true });
   items.set(beta.id, { ...beta, archived: true });
-  act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+  act(() => {
+    const stream = StubEventSource.instances.at(-1);
+    stream?.emitEvent('fleet_changed', {});
+    stream?.emitEvent('task_changed', {});
+  });
   await waitFor(() => {
     expect(calls.slice(reads).some(([path]) => path.startsWith('tasks?'))).toBe(true);
     expect(calls.slice(reads).some(([path]) => path === `tasks/${alpha.id}`)).toBe(true);

@@ -47,7 +47,8 @@ it.each(['inline', 'stage'] as const)(
   async (mode) => {
     // Arrange inspections for the selected file and its nested Markdown link.
     const fetch = vi.fn(async (...[url]: [string, RequestInit?]) => {
-      if (url.includes('/file-availability?')) return Response.json(['child']);
+      if (url.includes('/file-availability?'))
+        return Response.json({ available: ['child'], expired: [] });
       const parent = url.endsWith('/open');
       const name = parent ? 'parent.md' : 'child.md';
       return Response.json({

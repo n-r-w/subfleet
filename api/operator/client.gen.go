@@ -150,7 +150,7 @@ type ClientInterface interface {
 
 	// GetWebFileAvailability performs a GET /api/v1/web/file-availability (the `GetWebFileAvailability` operationId) request.
 	//
-	// Return the subset of granted tokens that currently resolve to regular files, without reading file contents.
+	// Classify requested file grant tokens into available regular files and unknown or expired grants.
 	GetWebFileAvailability(ctx context.Context, params *GetWebFileAvailabilityParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// OpenWebFileWithBody performs a POST /api/v1/web/files/open (the `OpenWebFile` operationId) request,
@@ -1061,7 +1061,7 @@ func (c *Client) ListDirectories(ctx context.Context, params *ListDirectoriesPar
 
 // GetWebFileAvailability performs a GET /api/v1/web/file-availability (the `GetWebFileAvailability` operationId) request.
 //
-// Return the subset of granted tokens that currently resolve to regular files, without reading file contents.
+// Classify requested file grant tokens into available regular files and unknown or expired grants.
 func (c *Client) GetWebFileAvailability(ctx context.Context, params *GetWebFileAvailabilityParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetWebFileAvailabilityRequest(c.Server, params)
 	if err != nil {
@@ -11658,7 +11658,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetWebFileAvailabilityWithResponse performs a GET /api/v1/web/file-availability (the `GetWebFileAvailability` operationId) request.
 	//
-	// Return the subset of granted tokens that currently resolve to regular files, without reading file contents.
+	// Classify requested file grant tokens into available regular files and unknown or expired grants.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetWebFileAvailabilityWithResponse(ctx context.Context, params *GetWebFileAvailabilityParams, reqEditors ...RequestEditorFn) (*GetWebFileAvailabilityResponse, error)
@@ -13223,13 +13223,13 @@ type GetWebFileAvailabilityResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *[]string
+	JSON200 *WebFileAvailability
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetWebFileAvailabilityResponse) GetJSON200() *[]string {
+func (r GetWebFileAvailabilityResponse) GetJSON200() *WebFileAvailability {
 	return r.JSON200
 }
 
@@ -22556,7 +22556,7 @@ func (c *ClientWithResponses) ListDirectoriesWithResponse(ctx context.Context, p
 
 // GetWebFileAvailabilityWithResponse performs a GET /api/v1/web/file-availability (the `GetWebFileAvailability` operationId) request.
 //
-// Return the subset of granted tokens that currently resolve to regular files, without reading file contents.
+// Classify requested file grant tokens into available regular files and unknown or expired grants.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetWebFileAvailabilityWithResponse(ctx context.Context, params *GetWebFileAvailabilityParams, reqEditors ...RequestEditorFn) (*GetWebFileAvailabilityResponse, error) {
@@ -25109,7 +25109,7 @@ func ParseGetWebFileAvailabilityResponse(rsp *http.Response) (*GetWebFileAvailab
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest []string
+		var dest WebFileAvailability
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

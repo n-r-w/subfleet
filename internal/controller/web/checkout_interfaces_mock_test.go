@@ -445,10 +445,10 @@ func (m *MockFileUsecase) EXPECT() *MockFileUsecaseMockRecorder {
 }
 
 // AvailableFiles mocks base method.
-func (m *MockFileUsecase) AvailableFiles(ctx context.Context, tokens []string) []string {
+func (m *MockFileUsecase) AvailableFiles(ctx context.Context, tokens []string) FileAvailability {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "AvailableFiles", ctx, tokens)
-	ret0, _ := ret[0].([]string)
+	ret0, _ := ret[0].(FileAvailability)
 	return ret0
 }
 

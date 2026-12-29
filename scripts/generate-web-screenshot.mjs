@@ -1832,7 +1832,7 @@ function startMockServer(fixtures, theme) {
     if (pathname === '/api/v1/web/file-availability') {
       const requested = url.searchParams.getAll('token');
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(requested));
+      res.end(JSON.stringify({ available: requested, expired: [] }));
       return;
     }
 

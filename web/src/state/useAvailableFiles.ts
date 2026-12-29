@@ -56,7 +56,7 @@ export function useAvailableFiles(
         active.set(token, { count: counts.get(token) ?? 0, request, epoch });
       batches.push(
         fetchAvailableFiles(batch, request.signal)
-          .then((found) => {
+          .then(({ available: found, expired }) => {
             const current = batch.filter((token) => active.get(token)?.request === request);
             if (!current.length) return [];
             const confirmed = new Set(found);
@@ -68,7 +68,8 @@ export function useAvailableFiles(
               }
               return next;
             });
-            return current.filter((token) => !confirmed.has(token));
+            const expiredSet = new Set(expired);
+            return current.filter((token) => expiredSet.has(token));
           })
           .catch(() => {
             for (const token of batch) {

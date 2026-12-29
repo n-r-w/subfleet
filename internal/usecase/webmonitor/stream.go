@@ -34,6 +34,11 @@ type transcriptStream struct {
 	verifiedActions       map[string]webcontroller.SessionAction // Last delivered action facts keyed by call ID.
 	initialSummaryPending bool                                   // Defers initial session_updated until catch-up finishes.
 	lastSummary           mo.Option[normalizedSessionSummary]    // Previous summary used to suppress duplicate updates.
+	taskWake              <-chan struct{}                        // Direct task wake signaled by targeted task mutations.
+	releaseTaskWake       func()                                 // Releases the direct task subscription.
+	taskDirty             bool                                   // Retries task digest after a keepalive timeout.
+	taskForced            bool                                   // Forces task_changed on direct task mutations.
+	lastTaskDigest        mo.Option[[32]byte]                    // Last observed watched task snapshot digest.
 
 	deletionWake     <-chan struct{} // Signals a pending batch of deleted roots for this tab.
 	takeDeleted      func() []string // Drains the subscription's deletion batch.
@@ -101,6 +106,11 @@ func (s *Service) OpenStream(
 		verifiedActions:       make(map[string]webcontroller.SessionAction),
 		initialSummaryPending: false,
 		lastSummary:           mo.None[normalizedSessionSummary](),
+		taskWake:              nil,
+		releaseTaskWake:       nil,
+		taskDirty:             false,
+		taskForced:            false,
+		lastTaskDigest:        mo.None[[32]byte](),
 		deletionWake:          deletionWake,
 		takeDeleted:           takeDeleted,
 		releaseDeleted:        releaseDeleted,
@@ -117,6 +127,14 @@ func (s *Service) OpenStream(
 	}
 
 	if stream.task != "" {
+		// Subscribe before initial sampling so targeted mutations during startup are not missed.
+		stream.taskWake, stream.releaseTaskWake = s.source.SubscribeHistory(stream.task)
+		digest, err := stream.watchedTaskDigest(ctx)
+		if err != nil {
+			stream.Close()
+			return nil, err
+		}
+		stream.lastTaskDigest = digest
 		stream.pending = append(
 			stream.pending,
 			taskSignal(webcontroller.StreamEventTaskChanged),
@@ -265,6 +283,11 @@ func (s *transcriptStream) queueWorkspaceChange(ctx context.Context) error {
 
 // nextReady prioritizes queued output and durable history over waiting for notifications.
 func (s *transcriptStream) nextReady(ctx context.Context) (webcontroller.StreamEvent, bool, error) {
+	if s.taskDirty {
+		if err := s.queueWatchedTask(ctx); err != nil {
+			return webcontroller.StreamEvent{}, false, err
+		}
+	}
 	if err := s.drainActivity(ctx); err != nil {
 		return webcontroller.StreamEvent{}, false, err
 	}
@@ -303,6 +326,11 @@ func (s *transcriptStream) Close() {
 	if s.releaseDeleted != nil {
 		s.releaseDeleted()
 		s.releaseDeleted = nil
+	}
+	s.taskWake = nil
+	if s.releaseTaskWake != nil {
+		s.releaseTaskWake()
+		s.releaseTaskWake = nil
 	}
 	if s.throttleTimer != nil {
 		s.throttleTimer.Stop()
@@ -441,8 +469,10 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 	})
 
 	if s.task != "" {
-		s.pending = append(s.pending, taskSignal(webcontroller.StreamEventTaskChanged))
-		s.drainTask = true
+		s.taskDirty = true
+		if err := s.queueWatchedTask(ctx); err != nil {
+			return err
+		}
 	}
 	return s.queueWatchedSession(ctx)
 }

@@ -68,7 +68,8 @@ function daemon(
       });
     if (url.pathname.endsWith(`/files/${nestedToken}`))
       return Response.json({ ...inspect(nested, 'text', `${cwd}/${nested}`, nestedToken), origin });
-    if (url.pathname.endsWith('/file-availability')) return Response.json([nestedToken]);
+    if (url.pathname.endsWith('/file-availability'))
+      return Response.json({ available: [nestedToken], expired: [] });
     if (url.pathname.endsWith('/changes'))
       return Response.json({
         root: cwd,

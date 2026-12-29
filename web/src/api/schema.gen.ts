@@ -183,7 +183,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Return the subset of granted tokens that currently resolve to regular files, without reading file contents. */
+        /** @description Classify requested file grant tokens into available regular files and unknown or expired grants. */
         get: operations["GetWebFileAvailability"];
         put?: never;
         post?: never;
@@ -2827,6 +2827,12 @@ export interface components {
         WebExternalWorktreeCandidates: {
             candidates: components["schemas"]["WebExternalWorktreeCandidate"][];
         };
+        WebFileAvailability: {
+            /** @description Granted tokens that currently resolve to regular files on disk. */
+            available: string[];
+            /** @description Requested tokens whose grant is unknown, expired, or evicted and may be renewed. */
+            expired: string[];
+        };
         /** @description File or directory returned by a browser listing or search. */
         WebFileBrowserEntry: {
             /** @description Entry name without parent directories. */
@@ -4930,7 +4936,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string[];
+                    "application/json": components["schemas"]["WebFileAvailability"];
                 };
             };
             /** @description The server could not understand the request due to invalid syntax. */

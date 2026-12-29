@@ -17,6 +17,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/klauspost/compress/zstd"
+
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
@@ -27,6 +29,7 @@ const (
 	wireVary            = "Vary"
 	wireCacheControl    = "Cache-Control"
 	wireGzip            = "gzip"
+	wireZstd            = "zstd"
 	wireEventStream     = "text/event-stream"
 	wireHTML            = "text/html"
 )
@@ -124,6 +127,17 @@ func ProbeWebWire(ctx context.Context, endpoint string, in Request) (_ map[strin
 		}
 		decoded, readErr := io.ReadAll(reader)
 		if readErr = errors.Join(readErr, reader.Close()); readErr != nil {
+			return nil, readErr
+		}
+		result["decoded_digest"] = webBodyDigest(decoded)
+	case wireZstd:
+		reader, openErr := zstd.NewReader(bytes.NewReader(body))
+		if openErr != nil {
+			return nil, openErr
+		}
+		decoded, readErr := io.ReadAll(reader)
+		reader.Close()
+		if readErr != nil {
 			return nil, readErr
 		}
 		result["decoded_digest"] = webBodyDigest(decoded)

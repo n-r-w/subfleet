@@ -4,6 +4,50 @@ import { browse, page, StubEventSource, task, wheelEarlier } from '../test/shell
 import { activity, connect, managed, peer } from '../test/workbench';
 
 describe('Managed workbench', () => {
+  // Valid grants for missing files must stay non-clickable without triggering a renewal fetch.
+  it('skips renewal for valid grants whose files do not exist on disk', async () => {
+    // Arrange a row referencing one existing file and one non-existent target with valid grants.
+    let renewals = 0;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          timeline: [
+            {
+              ...activity(7, 'turn_finished', ''),
+              chat: {
+                attempt_id: 1,
+                item_id: 'reply',
+                text: '[docs](doc.md) `too_many_pings`',
+                file_links: [
+                  { raw_target: 'doc.md', token: 'doc-token' },
+                  { raw_target: 'too_many_pings', token: 'missing-token' },
+                ],
+              },
+            },
+          ],
+        });
+      if (path.startsWith('tasks/orch-alpha?before=')) {
+        renewals++;
+        return Response.json(managed);
+      }
+      if (path.startsWith('file-availability?'))
+        return Response.json({ available: ['doc-token'], expired: [] });
+    });
+
+    // Act by rendering the task and waiting for availability to settle.
+    browse('/tasks/orch-alpha');
+    await connect();
+    expect(await screen.findByRole('link', { name: 'docs' })).toHaveAttribute(
+      'href',
+      '/files/doc-token',
+    );
+    expect(screen.getByText('too_many_pings')).not.toHaveAttribute('href');
+
+    // Assert no renewal page read was triggered for the non-existent valid grant.
+    expect(renewals).toBe(0);
+  });
+
   it('opens only available task grants, refreshing the original item on expiry', async () => {
     let expired = false;
     peer((path) => {
@@ -25,7 +69,8 @@ describe('Managed workbench', () => {
             },
           ],
         });
-      if (path.startsWith('file-availability?')) return Response.json(['old', 'new']);
+      if (path.startsWith('file-availability?'))
+        return Response.json({ available: ['old', 'new'], expired: [] });
       if (path === 'files/old') {
         expired = true;
         return Response.json({ code: 'grant_invalid', error: 'expired' }, { status: 404 });
@@ -73,7 +118,7 @@ describe('Managed workbench', () => {
       if (path.startsWith('file-availability?')) {
         const tokens = new URLSearchParams(path.split('?')[1]).getAll('token');
         batches.push(tokens);
-        return Response.json(tokens);
+        return Response.json({ available: tokens, expired: [] });
       }
       if (path.startsWith('tasks/orch-alpha?before=')) renewals++;
     });
@@ -110,7 +155,7 @@ describe('Managed workbench', () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     let release!: () => void;
     const first = new Promise<Response>((resolve) => {
-      release = () => resolve(Response.json([]));
+      release = () => resolve(Response.json({ available: [], expired: ['old'] }));
     });
     const row = activity(7, 'turn_finished', '[linked](file.md)');
     let checks = 0;
@@ -129,7 +174,13 @@ describe('Managed workbench', () => {
       }
       if (path.startsWith('file-availability?')) {
         checks++;
-        return checks === 1 ? first : Response.json(path.includes('token=fresh') ? ['fresh'] : []);
+        return checks === 1
+          ? first
+          : Response.json(
+              path.includes('token=fresh')
+                ? { available: ['fresh'], expired: [] }
+                : { available: [], expired: ['old'] },
+            );
       }
     });
     browse('/tasks/orch-alpha');
@@ -194,9 +245,11 @@ describe('Managed workbench', () => {
           const tokens = new URLSearchParams(path.split('?')[1]).getAll('token');
           if (tokens[0]?.startsWith('old-'))
             return new Promise<Response>((resolve) =>
-              availability.set(tokens.length, () => resolve(Response.json([]))),
+              availability.set(tokens.length, () =>
+                resolve(Response.json({ available: [], expired: tokens })),
+              ),
             );
-          return Response.json(tokens);
+          return Response.json({ available: tokens, expired: [] });
         }
       });
       browse('/tasks/orch-alpha');
@@ -253,8 +306,17 @@ describe('Managed workbench', () => {
         earlierReads++;
         return linkedPage(restarted ? 'fresh' : 'old', restarted ? 'removed' : 'present');
       }
-      if (path.startsWith('file-availability?'))
-        return Response.json(restarted ? ['fresh'] : ['old', 'present']);
+      if (path.startsWith('file-availability?')) {
+        const tokens = new URLSearchParams(path.split('?')[1]).getAll('token');
+        return Response.json(
+          restarted
+            ? {
+                available: tokens.filter((token) => token === 'fresh'),
+                expired: tokens.filter((token) => token === 'old' || token === 'present'),
+              }
+            : { available: ['old', 'present'], expired: [] },
+        );
+      }
     });
     browse('/tasks/orch-alpha');
     await screen.findByText('Recent');
@@ -317,7 +379,15 @@ describe('Managed workbench', () => {
       }
       if (path.startsWith('file-availability?')) {
         checks.push(path);
-        return Response.json(expired ? ['fresh'] : ['old', 'removed']);
+        const tokens = new URLSearchParams(path.split('?')[1]).getAll('token');
+        return Response.json(
+          expired
+            ? {
+                available: tokens.filter((token) => token === 'fresh'),
+                expired: tokens.filter((token) => token === 'old'),
+              }
+            : { available: ['old', 'removed'], expired: [] },
+        );
       }
     });
     const view = browse('/tasks/orch-alpha');

@@ -421,3 +421,104 @@ func nextManagedActivity(t *testing.T, ctx context.Context, stream web.Transcrip
 		}
 	}
 }
+
+// TestManagedToolIndexesAndServerInheritance verifies tool lookup indexes exist and server
+// inheritance keeps first-call precedence when querying native subfleet evidence.
+func TestManagedToolIndexesAndServerInheritance(t *testing.T) {
+	t.Parallel()
+	// Arrange a migrated repository with direct, inherited, and overridden-first-call tool events.
+	repo, writer := openOperatorRepo(t)
+	ctx := t.Context()
+	seedOrchestrator(t, writer, "indexed", mo.None[string]())
+	const seed = `INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('indexed','Review');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('indexed','{}',1,1,'ready');
+ INSERT INTO managed_attempts(owner,id,delivery) VALUES('indexed',1,'acknowledged');
+ INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool) VALUES
+ ('call-inh','indexed',0,1,'workflow_transition'),
+ ('call-oth','indexed',0,1,'workflow_transition');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool_server,tool,tool_args) VALUES
+ (1,'indexed',1,'tool_call','a','tool-inherited','subfleet','workflow_transition','{"to":"done"}'),
+ (2,'indexed',1,'tool_call','b','tool-other-first','other','workflow_transition','{"to":"other"}'),
+ (3,'indexed',1,'tool_call','b','tool-other-first','subfleet','workflow_transition','{"to":"late"}'),
+ (4,'indexed',1,'tool_call','c','tool-regular',NULL,'bash','{"command":"echo hi"}');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,body,tool_failed) VALUES
+ (5,'indexed',1,'tool_result','a','tool-inherited','inherited failure',1),
+ (6,'indexed',1,'tool_result','b','tool-other-first','other failure',1),
+ (7,'indexed',1,'tool_result','c','tool-regular','hi',0);
+ INSERT INTO session_activity(task_id,created_at_ms,call_id,phase) VALUES
+ ('indexed',1,'call-inh','tool_call'),
+ ('indexed',2,'call-oth','tool_call');
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES
+ ('indexed',3,1),('indexed',4,2),('indexed',5,3),('indexed',6,4);
+ INSERT INTO session_activity(task_id,created_at_ms,call_id,phase,diagnostic) VALUES
+ ('indexed',7,'call-inh','tool_result','journal inherited'),
+ ('indexed',8,'call-oth','tool_result','journal unmatched');
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES
+ ('indexed',9,5),('indexed',10,6),('indexed',11,7);`
+	_, err := writer.ExecContext(ctx, seed)
+	require.NoError(t, err)
+
+	// Act by inspecting SQLite indexes created for managed_events.
+	rows, err := writer.QueryContext(
+		ctx,
+		`SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='managed_events'`,
+	)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	var indexes []string
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		indexes = append(indexes, name)
+	}
+	require.NoError(t, rows.Err())
+
+	// Assert both tool lookup indexes exist.
+	require.Contains(t, indexes, "managed_tools")
+	require.Contains(t, indexes, "managed_tool_server")
+
+	// Act by reading raw attempt evidence directly to confirm readNativeAttempts excludes other-first results.
+	activity, gap, err := repo.ReadTaskActivity(ctx, "indexed", 0, 50)
+	require.NoError(t, err)
+	require.False(t, gap)
+
+	// Assert native attempt evidence includes inherited subfleet rows and direct subfleet rows only.
+	nativeTools := make([]string, 0, len(activity.Attempts[1].Native))
+	for _, fact := range activity.Attempts[1].Native {
+		nativeTools = append(nativeTools, string(fact.Kind)+":"+fact.Item.ToolID)
+	}
+	require.Equal(
+		t,
+		[]string{"tool_call:tool-inherited", "tool_call:tool-other-first", "tool_result:tool-inherited"},
+		nativeTools,
+	)
+
+	// Act by projecting the task page through the web monitor.
+	monitor := newCheckoutMonitor(repo, live.New(), nil, nil, "")
+	page, err := monitor.GetTask(ctx, web.TaskQuery{
+		ID: "indexed",
+		Page: web.TimelinePage{
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        50,
+		},
+	})
+	require.NoError(t, err)
+
+	// Assert only the inherited subfleet result pairs with the journal diagnostic while other-first does not.
+	byItem := make(map[string]web.TaskActivity, len(page.Timeline))
+	for i := range page.Timeline {
+		row := page.Timeline[i]
+		if row.Kind == execution.EventKind(execution.ToolResult) && row.Chat.OrEmpty().ToolID != "" {
+			byItem[row.Chat.OrEmpty().ToolID] = row
+		}
+	}
+	inherited := byItem["tool-inherited"]
+	require.Equal(t, "subfleet", inherited.Chat.MustGet().ToolServer)
+	require.Equal(t, "journal inherited", inherited.Chat.MustGet().Diagnostic)
+	otherFirst := byItem["tool-other-first"]
+	require.Equal(t, "other", otherFirst.Chat.MustGet().ToolServer)
+	require.Empty(t, otherFirst.Chat.MustGet().Diagnostic)
+}

@@ -75,7 +75,11 @@ func (s *Service) GetWebFileAvailability(
 	ctx context.Context,
 	req webapi.GetWebFileAvailabilityRequestObject,
 ) (webapi.GetWebFileAvailabilityResponseObject, error) {
-	return webapi.GetWebFileAvailability200JSONResponse(s.files.AvailableFiles(ctx, req.Params.Token)), nil
+	result := s.files.AvailableFiles(ctx, req.Params.Token)
+	return webapi.GetWebFileAvailability200JSONResponse{
+		Available: result.Available,
+		Expired:   result.Expired,
+	}, nil
 }
 
 // OpenWebFile inspects a file selected in the browser and issues a grant for its owner.

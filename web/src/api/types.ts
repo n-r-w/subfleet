@@ -276,6 +276,8 @@ export type HostEntriesResponse = components['schemas']['WebHostEntriesResponse'
 export type OpenFileRequest = components['schemas']['WebOpenFileRequest'];
 /** Machine-readable category of a listing or search failure. */
 export type FileBrowserErrorCode = components['schemas']['WebFileBrowserErrorCode'];
+/** Classification of requested file grant tokens into available files and expired grants. */
+export type WebFileAvailability = components['schemas']['WebFileAvailability'];
 /** Inspected file and its grant. */
 export type WebFileResponse = components['schemas']['WebFileResponse'];
 export type WebFilePreviewKind = components['schemas']['WebFilePreviewKind'];

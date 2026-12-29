@@ -45,9 +45,10 @@ func TestAvailableFiles(t *testing.T) {
 	// Act with both valid and unknown grants.
 	got := svc.AvailableFiles(t.Context(), []string{first, missing, "unknown", second, absent})
 
-	// Assert each usable grant survives without probing unknown paths.
+	// Assert each usable grant survives and only unknown or expired tokens are marked expired.
 	require.NotEqual(t, first, second)
-	require.ElementsMatch(t, []string{first, second}, got)
+	require.ElementsMatch(t, []string{first, second}, got.Available)
+	require.Equal(t, []string{"unknown"}, got.Expired)
 }
 
 // TestGrantLifetime checks deduplication, MRU eviction, origin isolation and expiration without sleeps.

@@ -3968,14 +3968,21 @@ model WebFileResponse {
   preview_limit_bytes?: int64;
 }
 
+model WebFileAvailability {
+  /** Granted tokens that currently resolve to regular files on disk. */
+  available: string[];
+  /** Requested tokens whose grant is unknown, expired, or evicted and may be renewed. */
+  expired: string[];
+}
+
 @get
 @route("/api/v1/web/file-availability")
 @operationId("GetWebFileAvailability")
 @tag("web")
-@doc("Return the subset of granted tokens that currently resolve to regular files, without reading file contents.")
+@doc("Classify requested file grant tokens into available regular files and unknown or expired grants.")
 op getWebFileAvailability(
   @query(#{explode: true}) token: string[],
-): string[] | { @statusCode status: 400; @body detail: ErrorDetail; };
+): WebFileAvailability | { @statusCode status: 400; @body detail: ErrorDetail; };
 
 @post
 @route("/api/v1/web/files/open")

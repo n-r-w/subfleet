@@ -490,7 +490,7 @@ paths:
   /api/v1/web/file-availability:
     get:
       operationId: GetWebFileAvailability
-      description: Return the subset of granted tokens that currently resolve to regular files, without reading file contents.
+      description: Classify requested file grant tokens into available regular files and unknown or expired grants.
       parameters:
         - name: token
           in: query
@@ -505,9 +505,7 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  type: string
+                $ref: '#/components/schemas/WebFileAvailability'
         '400':
           description: The server could not understand the request due to invalid syntax.
           content:
@@ -9436,6 +9434,22 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WebExternalWorktreeCandidate'
+    WebFileAvailability:
+      type: object
+      required:
+        - available
+        - expired
+      properties:
+        available:
+          type: array
+          items:
+            type: string
+          description: Granted tokens that currently resolve to regular files on disk.
+        expired:
+          type: array
+          items:
+            type: string
+          description: Requested tokens whose grant is unknown, expired, or evicted and may be renewed.
     WebFileBrowserEntry:
       type: object
       required:

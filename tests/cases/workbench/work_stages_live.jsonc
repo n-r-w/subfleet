@@ -8,10 +8,10 @@
     {"id":"open-fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream"}}},
     {"id":"open-watch","kind":"prepare","handler":"OpenSSE","request":{"name":"watch","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":"watched"}}}},
     {"id":"watch-initial","kind":"verify","handler":"ReadSSE","request":{"name":"watch","count":2,"timeout_ms":5000},"expect":{"$unordered":[{"event":"task_changed","data":{}},{"event":"fleet_changed","data":{"rev":0}}]}},
-    // Act by creating a stage with zero assignments. Assert both tabs invalidate the fleet and the watched tab also invalidates its task.
+    // Act by creating a stage with zero assignments. Assert both tabs invalidate the fleet without refiring task_changed on an unaffected watched task.
     {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/work-stages","body":{"name":"Building","category":"active"}},"expect_mode":"partial","expect":{"status":201,"body":{"id":{"$not_empty":true},"name":"Building","category":"active","sort_order":1,"active_task_count":0,"archived_task_count":0}}},
     {"id":"create-fleet","kind":"verify","handler":"ReadSSE","request":{"name":"fleet","count":1,"timeout_ms":5000},"expect":[{"event":"fleet_changed","data":{"rev":1}}]},
-    {"id":"create-watch","kind":"verify","handler":"ReadSSE","request":{"name":"watch","count":2,"timeout_ms":5000},"expect":{"$unordered":[{"event":"fleet_changed","data":{"rev":1}},{"event":"task_changed","data":{}}]}},
+    {"id":"create-watch","kind":"verify","handler":"ReadSSE","request":{"name":"watch","count":1,"timeout_ms":5000},"expect":[{"event":"fleet_changed","data":{"rev":1}}]},
     // Act by assigning the stage. Assert both tabs receive another update and the committed task snapshot shows the stage.
     {"id":"assign","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/tasks/{key}/work-stage","path_params":{"key":"watched"},"body":{"stage_id":"{{steps.create.response.body.id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"task_id":"watched","work_stage":{"id":"{{steps.create.response.body.id}}","name":"Building","category":"active","sort_order":1}}}},
     {"id":"assign-fleet","kind":"verify","handler":"ReadSSE","request":{"name":"fleet","count":1,"timeout_ms":5000},"expect":[{"event":"fleet_changed","data":{"rev":2}}]},

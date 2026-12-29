@@ -2916,6 +2916,15 @@ type WebExternalWorktreeCandidates struct {
 	Candidates []WebExternalWorktreeCandidate `json:"candidates"`
 }
 
+// WebFileAvailability defines model for WebFileAvailability.
+type WebFileAvailability struct {
+	// Available Granted tokens that currently resolve to regular files on disk.
+	Available []string `json:"available"`
+
+	// Expired Requested tokens whose grant is unknown, expired, or evicted and may be renewed.
+	Expired []string `json:"expired"`
+}
+
 // WebFileBrowserEntry File or directory returned by a browser listing or search.
 type WebFileBrowserEntry struct {
 	// AbsPath Absolute host path used to build file references.

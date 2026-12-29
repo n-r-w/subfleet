@@ -148,7 +148,11 @@ describe('Workspace board shell', () => {
     const scope = within(await screen.findByRole('region', { name: 'Workspace board' }));
     await scope.findByRole('link', { name: /Target chat/ });
     cursor = updatedCursor;
-    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    act(() => {
+      const stream = StubEventSource.instances.at(-1);
+      stream?.emitEvent('fleet_changed', {});
+      stream?.emitEvent('task_changed', {});
+    });
     expect(await screen.findByTitle('Outcome arrived while covered')).toBeInTheDocument();
     expect(await scope.findByRole('img', { name: 'Failed' })).toBeVisible();
     expect(viewed(task.id)).toBe(String(detail.cursor));

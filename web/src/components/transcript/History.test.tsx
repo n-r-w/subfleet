@@ -104,7 +104,7 @@ it('opens a tool argument grant from the timeline instead of inferring tool outp
   // Arrange an allowed path argument and an ungranted textual result.
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => Response.json(['available'])),
+    vi.fn(async () => Response.json({ available: ['available'], expired: [] })),
   );
   try {
     const view = history([
@@ -1032,7 +1032,7 @@ it('preserves native right-click guards on desktop and opens the same context me
   }));
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => Response.json(['tok-link'])),
+    vi.fn(async () => Response.json({ available: ['tok-link'], expired: [] })),
   );
   try {
     const rows: Activity[] = [

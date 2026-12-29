@@ -1,5 +1,5 @@
 {
-  "name": "Embedded Web assets negotiate wire encodings without compressing API or SSE responses",
+  "name": "Embedded Web assets and large JSON API responses negotiate wire encodings without compressing small JSON or SSE",
   "steps": [
     // Arrange a daemon with the production web build embedded.
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\n"}},
@@ -29,10 +29,21 @@
       // Assert sidecars are not public resources.
       "expect_mode":"partial","expect":{"status":404,"encoding":"","cache_control":""}},
     {"id":"sidecar-gzip","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.css_gzip}}","headers":{"Accept-Encoding":"gzip"}},"expect_mode":"partial","expect":{"status":404,"encoding":"","cache_control":""}},
-    // Act by advertising compression on the JSON API.
-    {"id":"api","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"/api/v1/web/tasks","headers":{"Accept-Encoding":"br, gzip"}},
-      // Assert the API retains its uncompressed, no-store response.
-      "expect_mode":"partial","expect":{"status":200,"media_type":"application/json","encoding":"","cache_control":"no-store"}},
+    // Act by advertising compression on a small JSON API response below the compression threshold.
+    {"id":"api-small","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"/api/v1/web/tasks","headers":{"Accept-Encoding":"br, gzip"}},
+      // Assert small JSON stays uncompressed while marking Vary and no-store.
+      "expect_mode":"partial","expect":{"status":200,"media_type":"application/json","encoding":"","vary":"Accept-Encoding","cache_control":"no-store"}},
+    // Arrange a task with a large JSON payload above the gzip threshold.
+    {"id":"seed-large","kind":"prepare","handler":"ExecSQL","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,last_local_seq) VALUES('wire-large','owner',1000,1); INSERT INTO managed_chats(orchestrator_id,configuration,title) VALUES('wire-large','Review','Wire compression check'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('wire-large','{}',1,1,'released'); INSERT INTO managed_attempts(owner,id,delivery) VALUES('wire-large',1,'acknowledged'); INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES(1,'wire-large',1,'text','reply',replace(hex(zeroblob(1500)),'00','ab')); INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(1,'wire-large',1000,1); COMMIT;"}},
+    // Act by requesting the large task JSON in identity and gzip representations.
+    {"id":"api-large-identity","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"/api/v1/web/tasks/wire-large","headers":{"Accept-Encoding":"identity"}},
+      "expect_mode":"partial","expect":{"status":200,"media_type":"application/json","encoding":"","cache_control":"no-store","decoded_digest":{"$not_empty":true}}},
+    {"id":"api-large-gzip","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"/api/v1/web/tasks/wire-large","headers":{"Accept-Encoding":"br, gzip"}},
+      // Assert large JSON negotiates gzip and decodes identically to the identity response.
+      "expect_mode":"partial","expect":{"status":200,"media_type":"application/json","encoding":"gzip","vary":"Accept-Encoding","cache_control":"no-store","decoded_digest":"{{steps.api-large-identity.response.decoded_digest}}"}},
+    {"id":"api-large-zstd","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"/api/v1/web/tasks/wire-large","headers":{"Accept-Encoding":"gzip, zstd"}},
+      // Assert large JSON negotiates zstd and decodes identically to the identity response.
+      "expect_mode":"partial","expect":{"status":200,"media_type":"application/json","encoding":"zstd","vary":"Accept-Encoding","cache_control":"no-store","decoded_digest":"{{steps.api-large-identity.response.decoded_digest}}"}},
     // Act by requesting live SSE with the same encoding preferences.
     {"id":"sse","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream","Accept-Encoding":"gzip, br"}}}
   ],

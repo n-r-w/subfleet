@@ -93,12 +93,20 @@ type FileBrowserUsecase interface {
 	) (HostEntriesResult, error)
 }
 
+// FileAvailability classifies candidate file grant tokens.
+type FileAvailability struct {
+	// Available holds valid grants currently resolving to regular files.
+	Available []string
+	// Expired holds unknown, expired, or evicted grant tokens eligible for renewal.
+	Expired []string
+}
+
 // FileUsecase issues browser grants and serves files authorized by transcript or browser grants.
 type FileUsecase interface {
 	// OpenBrowserFile admits a selected browser path and issues a grant.
 	OpenBrowserFile(ctx context.Context, req OpenBrowserFileRequest) (FileInspectView, error)
-	// AvailableFiles filters candidate tokens to those that currently resolve to files.
-	AvailableFiles(ctx context.Context, tokens []string) []string
+	// AvailableFiles classifies candidate tokens into available files and expired grants.
+	AvailableFiles(ctx context.Context, tokens []string) FileAvailability
 	// InspectFile reads metadata and a bounded preview for a grant.
 	InspectFile(ctx context.Context, token string) (FileInspectView, error)
 	// OpenFile opens the host file authorized by a grant.

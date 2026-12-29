@@ -20,7 +20,8 @@ const nativeStartJoin = `
  LEFT JOIN managed_events started ON started.id=(
  SELECT s.id FROM managed_events s WHERE m.kind='tool_result' AND m.tool_id IS NOT NULL
  AND s.id < m.id
- AND s.owner=m.owner AND s.attempt_id=m.attempt_id AND s.kind='tool_call' AND s.tool_id=m.tool_id
+ AND s.owner=m.owner AND s.attempt_id=m.attempt_id AND s.kind='tool_call'
+ AND s.tool_id IS NOT NULL AND s.tool_id=m.tool_id
  ORDER BY s.id ASC LIMIT 1)`
 
 // workflowEffectPosition relates a workflow event to its effect immediately before it in the writer transaction.
@@ -98,13 +99,34 @@ func taskAttemptEvidence(
 func readNativeAttempts(
 	ctx context.Context, tx dbtx, owner, ids string, attempts map[int64]webmonitor.AttemptEvidence,
 ) (err error) {
-	const query = `SELECT a.cursor,m.kind,m.attempt_id,coalesce(m.tool_id,''),
+	// Narrow candidates through tool_server before joining started calls so unrelated tools are never scanned.
+	const query = `WITH target_attempts(attempt_id) AS (SELECT value FROM json_each(?2)),
+ direct_rows(id) AS (
+  SELECT id FROM managed_events
+  WHERE owner=?1 AND attempt_id IN (SELECT attempt_id FROM target_attempts)
+  AND tool_server IS NOT NULL AND tool_server=?3 AND kind IN ('tool_call','tool_result')
+ ),
+ inherited_rows(id) AS (
+  SELECT r.id FROM managed_events c
+  JOIN managed_events r
+   ON r.owner=c.owner AND r.attempt_id=c.attempt_id AND r.tool_id IS NOT NULL AND r.tool_id=c.tool_id
+   AND r.kind='tool_result' AND r.id>c.id AND r.tool_server IS NULL
+  WHERE c.owner=?1 AND c.attempt_id IN (SELECT attempt_id FROM target_attempts)
+  AND c.tool_server IS NOT NULL AND c.tool_server=?3 AND c.kind='tool_call' AND c.tool_id IS NOT NULL
+ ),
+ matched_ids(id) AS (
+  SELECT id FROM direct_rows
+  UNION
+  SELECT id FROM inherited_rows
+ )
+ SELECT a.cursor,m.kind,m.attempt_id,coalesce(m.tool_id,''),
  coalesce(m.tool,started.tool,''),coalesce(m.tool_server,started.tool_server,''),
  coalesce(m.tool_failed,0),coalesce(m.tool_background,0),coalesce(m.tool_args,started.tool_args),coalesce(m.body,''),
  coalesce(m.tool_output,''),coalesce(m.diagnostic,'')
- FROM managed_events m JOIN session_activity a ON a.managed_event=m.id` + nativeStartJoin + `
- WHERE m.owner=? AND m.attempt_id IN (SELECT value FROM json_each(?))
- AND m.kind IN ('tool_call','tool_result') AND coalesce(m.tool_server,started.tool_server)=?
+ FROM matched_ids k
+ JOIN managed_events m ON m.id=k.id
+ JOIN session_activity a ON a.managed_event=m.id` + nativeStartJoin + `
+ WHERE coalesce(m.tool_server,started.tool_server)=?3
  ORDER BY a.cursor`
 	rows, err := tx.QueryContext(ctx, query, owner, ids, client.SubfleetServerKey)
 	if err != nil {

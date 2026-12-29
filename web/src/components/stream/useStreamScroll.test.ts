@@ -716,3 +716,162 @@ it('re-measures geometry when items grow on single-page or busy streams without 
   expect(result.current.showTop).toBe(true);
   expect(result.current.showLatest).toBe(true);
 });
+
+// Touch drags at the top or bottom edge trigger paging even when scrollTop cannot move further.
+it.each(['older', 'newer'] as const)(
+  'pages %s from touchMove at the loaded boundary and respects nested scrollers',
+  async (direction) => {
+    // Arrange a viewport already at the matching boundary with an inner scrollable payload.
+    const older = direction === 'older';
+    const load = vi.fn();
+    const viewport = document.createElement('div');
+    const payload = document.createElement('pre');
+    const content = document.createElement('span');
+    viewport.append(payload);
+    payload.append(content);
+    payload.style.overflowY = 'auto';
+    Object.defineProperties(viewport, {
+      clientHeight: { value: 300 },
+      scrollHeight: { value: 600 },
+    });
+    Object.defineProperties(payload, {
+      clientHeight: { value: 100 },
+      scrollHeight: { value: 400 },
+    });
+    viewport.scrollTop = older ? 0 : 300;
+    payload.scrollTop = 150;
+    const { result } = renderHook(() =>
+      useStreamScroll({ before: older, after: !older, busy: false, [direction]: load }, ['row']),
+    );
+    act(() => result.current.scrollerRef(viewport));
+    document.body.append(viewport);
+    try {
+      // Act by swiping inside the inner scroller while it still has room.
+      fireEvent.touchStart(content, { touches: [{ clientY: 200 }] });
+      fireEvent.touchMove(content, { touches: [{ clientY: older ? 260 : 140 }] });
+      expect(load).not.toHaveBeenCalled();
+
+      // Act by swiping at the outer boundary when the inner scroller is already at its edge.
+      payload.scrollTop = older ? 0 : 300;
+      await act(async () => {
+        fireEvent.touchStart(content, { touches: [{ clientY: 200 }] });
+        fireEvent.touchMove(content, { touches: [{ clientY: older ? 260 : 140 }] });
+      });
+      // Assert touch paging fires without requiring a native scroll event past the clamp.
+      expect(load).toHaveBeenCalledOnce();
+      if (older) expect(result.current.isFollowing()).toBe(false);
+    } finally {
+      viewport.remove();
+    }
+  },
+);
+
+// Momentum scrolling to the top edge still pages older history when virtual rows grow or shrink mid-fling.
+it.each([
+  ['grows', 1080],
+  ['shrinks', 720],
+] as const)(
+  'pages older history when virtual scrollHeight %s during an upward touch scroll to the top',
+  (_label, nextHeight) => {
+    // Arrange a viewport scrolling upward whose scrollHeight remeasures by >20px mid-fling.
+    const older = vi.fn();
+    const viewport = document.createElement('div');
+    let scrollHeight = 900;
+    Object.defineProperties(viewport, {
+      clientHeight: { value: 300 },
+      scrollHeight: { get: () => scrollHeight },
+    });
+    viewport.scrollTop = 120;
+    const { result } = renderHook(() =>
+      useStreamScroll({ before: true, after: false, busy: false, older }, ['row']),
+    );
+    act(() => result.current.scrollerRef(viewport));
+
+    // Act with an upward touch gesture followed by scroll hitting 0 while rows remeasure.
+    fireEvent.touchStart(viewport, { touches: [{ clientX: 50, clientY: 200 }] });
+    fireEvent.touchMove(viewport, { touches: [{ clientX: 50, clientY: 280 }] });
+    scrollHeight = nextHeight;
+    viewport.scrollTop = 0;
+    fireEvent.scroll(viewport);
+
+    // Assert older paging triggers and follow pauses without repinning.
+    expect(older).toHaveBeenCalledOnce();
+    expect(result.current.isFollowing()).toBe(false);
+  },
+);
+
+// Pure layout shrinkage clamping scrollTop to 0 without user travel does not trigger older paging.
+it('does not page older history when layout shrinks to underfill and clamps scrollTop to 0', () => {
+  // Arrange a viewport at scrollTop 120 with an armed touch gesture.
+  const older = vi.fn();
+  const viewport = document.createElement('div');
+  let scrollHeight = 900;
+  Object.defineProperties(viewport, {
+    clientHeight: { value: 300 },
+    scrollHeight: { get: () => scrollHeight },
+  });
+  viewport.scrollTop = 120;
+  const { result } = renderHook(() =>
+    useStreamScroll({ before: true, after: false, busy: false, older }, ['row']),
+  );
+  act(() => result.current.scrollerRef(viewport));
+
+  // Act by shrinking scrollHeight below clientHeight so scrollTop clamps from 120 to 0.
+  fireEvent.touchStart(viewport, { touches: [{ clientX: 50, clientY: 200 }] });
+  fireEvent.touchMove(viewport, { touches: [{ clientX: 50, clientY: 240 }] });
+  scrollHeight = 250;
+  viewport.scrollTop = 0;
+  fireEvent.scroll(viewport);
+
+  // Assert the clamp is ignored as non-user movement.
+  expect(older).not.toHaveBeenCalled();
+});
+
+// Horizontal panning across wide content at either loaded edge must not page or detach follow.
+it.each(['older', 'newer'] as const)(
+  'ignores horizontal touch panning with vertical drift at the %s edge before allowing vertical swipe',
+  async (direction) => {
+    // Arrange a viewport at the target edge containing a horizontally overflowing code block.
+    const older = direction === 'older';
+    const load = vi.fn();
+    const viewport = document.createElement('div');
+    const code = document.createElement('pre');
+    viewport.append(code);
+    code.style.overflowX = 'auto';
+    Object.defineProperties(viewport, {
+      clientHeight: { value: 300 },
+      scrollHeight: { value: 600 },
+    });
+    Object.defineProperties(code, {
+      clientHeight: { value: 80 },
+      scrollHeight: { value: 80 },
+      clientWidth: { value: 300 },
+      scrollWidth: { value: 900 },
+    });
+    viewport.scrollTop = older ? 0 : 300;
+    const { result } = renderHook(() =>
+      useStreamScroll({ before: older, after: !older, busy: false, [direction]: load }, ['row']),
+    );
+    act(() => result.current.scrollerRef(viewport));
+    document.body.append(viewport);
+    try {
+      const initialFollow = result.current.isFollowing();
+      // Act by panning horizontally across the code block with noticeable vertical finger drift.
+      fireEvent.touchStart(code, { touches: [{ clientX: 250, clientY: 200 }] });
+      fireEvent.touchMove(code, { touches: [{ clientX: 100, clientY: older ? 215 : 185 }] });
+      expect(load).not.toHaveBeenCalled();
+      expect(result.current.isFollowing()).toBe(initialFollow);
+
+      // Act with a genuine vertical swipe at the same location.
+      await act(async () => {
+        fireEvent.touchStart(code, { touches: [{ clientX: 100, clientY: 200 }] });
+        fireEvent.touchMove(code, { touches: [{ clientX: 104, clientY: older ? 260 : 140 }] });
+      });
+      // Assert only the vertical swipe triggers paging.
+      expect(load).toHaveBeenCalledOnce();
+      if (older) expect(result.current.isFollowing()).toBe(false);
+    } finally {
+      viewport.remove();
+    }
+  },
+);

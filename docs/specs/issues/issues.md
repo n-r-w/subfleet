@@ -22,3 +22,4 @@
 | ISS.54 | Open | Workflow guidance prepended ahead of leading slash skills in delegated tmux Antigravity sessions prevents skill invocation | [problem](tmux-antigravity-delegated-skill-prefix/problem.md) |
 | ISS.55 | Open | Reopening a suspended chat after new messages causes prolonged automatic scrolling through missed history | [problem](web-chat-reconnect-scroll/problem.md) |
 | ISS.56 | Open | Changes tree nests interactive action buttons inside `<summary>` disclosure elements | [problem](web-changes-tree-interactive-summary/problem.md) |
+| ISS.57 | Open | Dense tool history and overlapping tool spans inflate chat pages and stall history scrolling | [problem](web-history-span-and-payload-density/problem.md) |

@@ -685,4 +685,69 @@ describe('useWebStream hook', () => {
       expect.objectContaining({ queryKey: sessionDetailQueryKey('sf-1') }),
     );
   });
+
+  // An open task stream relies on task_changed for active task refetches instead of unrelated fleet_changed events.
+  it('skips active task refetch on fleet_changed while refreshing sidebar, stopScope, and inactive staleness', async () => {
+    vi.useRealTimers();
+    // Arrange active observers for the watched task, sidebar list, and stop scope, plus an inactive cached task.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    queryClient.setQueryData(['task', 'orch-2'], { transportCursor: 4, has_after: false });
+    const fetchTask = vi.fn(async () => ({ transportCursor: 10, has_after: false }));
+    const fetchTasks = vi.fn(async () => []);
+    const fetchStopScope = vi.fn(async () => ({ available: true }));
+
+    renderHook(
+      () => {
+        useQuery({ queryKey: ['task', 'orch-1'], queryFn: fetchTask });
+        useQuery({ queryKey: ['tasks'], queryFn: fetchTasks });
+        useQuery({ queryKey: ['stopScope', 'orch-1'], queryFn: fetchStopScope });
+        return useWebStream({ taskId: 'orch-1' });
+      },
+      {
+        wrapper: ({ children }) => (
+          <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+        ),
+      },
+    );
+    await waitFor(() => {
+      expect(fetchTask).toHaveBeenCalledTimes(1);
+      expect(fetchTasks).toHaveBeenCalledTimes(1);
+      expect(fetchStopScope).toHaveBeenCalledTimes(1);
+    });
+    act(() => FakeEventSource.instances[0]?.emitOpen());
+    await waitFor(() => {
+      expect(fetchTask).toHaveBeenCalledTimes(2);
+      expect(fetchTasks).toHaveBeenCalledTimes(2);
+      expect(fetchStopScope).toHaveBeenCalledTimes(2);
+    });
+    fetchTask.mockClear();
+    fetchTasks.mockClear();
+    fetchStopScope.mockClear();
+
+    // Act by emitting an unrelated fleet_changed event.
+    act(() => FakeEventSource.instances[0]?.emitEvent('fleet_changed', { rev: 2 }));
+
+    // Assert sidebar and stopScope refetch, inactive cached task turns stale, and active task does not refetch.
+    await waitFor(() => {
+      expect(fetchTasks).toHaveBeenCalledTimes(1);
+      expect(fetchStopScope).toHaveBeenCalledTimes(1);
+    });
+    expect(fetchTask).not.toHaveBeenCalled();
+    expect(queryClient.getQueryState(['task', 'orch-2'])?.isInvalidated).toBe(true);
+
+    // Act by emitting task_changed when the watched task actually changes.
+    act(() => FakeEventSource.instances[0]?.emitEvent('task_changed', {}));
+
+    // Assert task_changed triggers the active task refetch.
+    await waitFor(() => expect(fetchTask).toHaveBeenCalledTimes(1));
+
+    // Act by emitting workspace_changed once (server no longer pairs it with a duplicate task_changed).
+    fetchTask.mockClear();
+    act(() => FakeEventSource.instances[0]?.emitEvent('workspace_changed', { rev: 2 }));
+
+    // Assert workspace_changed refetches the active task exactly once.
+    await waitFor(() => expect(fetchTask).toHaveBeenCalledTimes(1));
+  });
 });

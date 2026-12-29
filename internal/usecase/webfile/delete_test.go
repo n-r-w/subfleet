@@ -31,6 +31,8 @@ func TestRevokeOrigins(t *testing.T) {
 	// Act by revoking the deleted origins.
 	svc.RevokeOrigins([]string{"orch-1"}, []string{"sf-1"})
 
-	// Assert only grants for deleted origins are removed from the cache.
-	require.Equal(t, []string{unaffected}, svc.AvailableFiles(t.Context(), []string{task, session, unaffected}))
+	// Assert only grants for deleted origins are removed and reported as expired.
+	got := svc.AvailableFiles(t.Context(), []string{task, session, unaffected})
+	require.Equal(t, []string{unaffected}, got.Available)
+	require.ElementsMatch(t, []string{task, session}, got.Expired)
 }

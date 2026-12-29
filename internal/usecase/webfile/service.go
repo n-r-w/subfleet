@@ -53,8 +53,9 @@ func New(
 }
 
 // AvailableFiles checks each authorized path once per batch, including negative results.
-func (s *Service) AvailableFiles(ctx context.Context, tokens []string) []string {
+func (s *Service) AvailableFiles(ctx context.Context, tokens []string) web.FileAvailability {
 	available := make([]string, 0, len(tokens))
+	expired := make([]string, 0)
 	checked := make(map[string]bool)
 	for _, token := range tokens {
 		if ctx.Err() != nil {
@@ -62,6 +63,7 @@ func (s *Service) AvailableFiles(ctx context.Context, tokens []string) []string 
 		}
 		key, ok := s.grants.lookup(token)
 		if !ok {
+			expired = append(expired, token)
 			continue
 		}
 		regular, known := checked[key.path]
@@ -73,7 +75,10 @@ func (s *Service) AvailableFiles(ctx context.Context, tokens []string) []string 
 			available = append(available, token)
 		}
 	}
-	return available
+	return web.FileAvailability{
+		Available: available,
+		Expired:   expired,
+	}
 }
 
 // RevokeOrigins invalidates file grants for committed deletions without changing host files.

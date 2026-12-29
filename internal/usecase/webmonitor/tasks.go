@@ -360,13 +360,18 @@ func taskCard(row *TaskRow) web.Task {
 	}
 }
 
-// overlayBackground uses only live telemetry from the committed active task scope.
-func (s *Service) overlayBackground(card *web.Task, state mo.Option[chat.State]) {
+// activeBackground reads live telemetry only for the committed active task scope.
+func (s *Service) activeBackground(taskID string, state mo.Option[chat.State]) mo.Option[chat.BackgroundProgress] {
 	chatState, ok := state.Get()
 	if !ok || !chatState.InFlight() || chatState.Stopping || chatState.Epoch <= 0 || chatState.Version.AttemptID <= 0 {
-		return
+		return mo.None[chat.BackgroundProgress]()
 	}
-	progress := s.source.BackgroundProgress(card.ID, chatState.Epoch, chatState.Version.AttemptID)
+	return s.source.BackgroundProgress(taskID, chatState.Epoch, chatState.Version.AttemptID)
+}
+
+// overlayBackground applies active-turn live telemetry onto a task card.
+func (s *Service) overlayBackground(card *web.Task, state mo.Option[chat.State]) {
+	progress := s.activeBackground(card.ID, state)
 	if snapshot, found := progress.Get(); found {
 		card.Background = progress
 		card.Waiting = snapshot.Waiting

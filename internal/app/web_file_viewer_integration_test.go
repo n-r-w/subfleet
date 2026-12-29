@@ -179,10 +179,15 @@ agents:
 					links["alias.txt"], links["absent.txt"], "unknown",
 				}, "&token=")
 				_, body := viewerRequest(t, endpoint, http.MethodGet, query, nil, http.StatusOK)
-				// Assert only regular files and allowed symlinks are clickable.
-				var available []string
-				require.NoError(t, json.Unmarshal(body, &available))
-				require.ElementsMatch(t, []string{old, links["linked.txt"], links["replaced.txt"]}, available)
+				// Assert only regular files and allowed symlinks are clickable, and only unknown grants are expired.
+				var availability operator.WebFileAvailability
+				require.NoError(t, json.Unmarshal(body, &availability))
+				require.ElementsMatch(
+					t,
+					[]string{old, links["linked.txt"], links["replaced.txt"]},
+					availability.Available,
+				)
+				require.Equal(t, []string{"unknown"}, availability.Expired)
 				// Assert the standalone tab resolves and the LAN listener still excludes privileged routes.
 				headers, _ := viewerRequest(t, endpoint, http.MethodGet, "/files/"+old, nil, http.StatusOK)
 				require.Contains(t, headers.Get("Content-Type"), "text/html")

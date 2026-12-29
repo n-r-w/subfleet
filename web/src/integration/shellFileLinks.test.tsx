@@ -23,8 +23,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/file-availability?')) {
-        batches.push(new URL(url, location.origin).searchParams.getAll('token'));
-        return batches.length === 1 ? pending : Response.json(batches.at(-1));
+        const tokens = new URL(url, location.origin).searchParams.getAll('token');
+        batches.push(tokens);
+        return batches.length === 1 ? pending : Response.json({ available: tokens, expired: [] });
       }
       return Response.json({
         ...snapshot,
@@ -64,7 +65,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(scroll.querySelector('a[href]')).toBeNull();
 
     // Act and assert both aliases activate together without activating the missing file.
-    resolveRefresh(Response.json(['src']));
+    resolveRefresh(Response.json({ available: ['src'], expired: [] }));
     await waitFor(() => expect(scroll.querySelectorAll('a[href]')).toHaveLength(2));
     expect(scroll).toHaveTextContent('missing.md');
     await taskStream();
@@ -99,7 +100,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = String(input);
       if (url.includes('/memory/status')) return Response.json({ enabled: false });
       if (url.includes('/file-availability?'))
-        return expired && url.includes('token=old') ? Response.json([]) : availableResponse(url);
+        return expired && url.includes('token=old')
+          ? Response.json({ available: [], expired: ['old'] })
+          : availableResponse(url);
       if (url.endsWith('/other'))
         return Response.json({
           ...snapshot,

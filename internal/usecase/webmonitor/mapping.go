@@ -190,8 +190,8 @@ type normalizedFailure struct {
 	MayHaveEffects bool   // Reports whether the failure may have caused side effects.
 }
 
-// normalizedSessionSummary holds all wire-visible SessionDetail fields in comparable value form.
-type normalizedSessionSummary struct {
+// normalizedSessionBase holds wire-visible SessionSummary fields in comparable value form.
+type normalizedSessionBase struct {
 	MemoryEligible     bool                         // Whether the session can expose a memory reference when enabled.
 	TranscriptCursor   int64                        // Highest cursor affecting session history.
 	Waiting            bool                         // Active wait flag on the session.
@@ -216,20 +216,24 @@ type normalizedSessionSummary struct {
 	LastTurnAt         mo.Option[string]            // Optional RFC3339Nano UTC last turn timestamp.
 	LastActivityAt     mo.Option[string]            // Optional RFC3339Nano UTC last activity timestamp.
 	LatestActivityAt   string                       // RFC3339Nano UTC combined latest activity timestamp.
-	Backend            string                       // Backend identifier.
-	Driver             string                       // Driver kind string.
-	Model              mo.Option[string]            // Optional selected model name.
-	Thinking           mo.Option[string]            // Optional selected thinking level.
-	LastEventSeq       int64                        // Last committed event sequence number.
-	HasRuntime         bool                         // Reports whether an active runtime handle exists.
-	Response           mo.Option[string]            // Optional latest turn response text.
-	TurnStartedAt      mo.Option[string]            // Optional RFC3339Nano UTC active turn start time.
 }
 
-// normalizeSessionSummary converts SessionDetail into a comparable value struct for safe change detection.
-func normalizeSessionSummary(detail *webcontroller.SessionDetail) normalizedSessionSummary {
-	s := &detail.Summary
-	return normalizedSessionSummary{
+// normalizedSessionSummary holds all wire-visible SessionDetail fields in comparable value form.
+type normalizedSessionSummary struct {
+	Summary       normalizedSessionBase // Normalized session summary fields shared with task digests.
+	Backend       string                // Backend identifier.
+	Driver        string                // Driver kind string.
+	Model         mo.Option[string]     // Optional selected model name.
+	Thinking      mo.Option[string]     // Optional selected thinking level.
+	LastEventSeq  int64                 // Last committed event sequence number.
+	HasRuntime    bool                  // Reports whether an active runtime handle exists.
+	Response      mo.Option[string]     // Optional latest turn response text.
+	TurnStartedAt mo.Option[string]     // Optional RFC3339Nano UTC active turn start time.
+}
+
+// normalizeSessionBase converts SessionSummary into a comparable value struct.
+func normalizeSessionBase(s *webcontroller.SessionSummary) normalizedSessionBase {
+	return normalizedSessionBase{
 		MemoryEligible:     s.MemoryEligible,
 		TranscriptCursor:   s.TranscriptCursor,
 		Waiting:            s.Waiting,
@@ -254,14 +258,21 @@ func normalizeSessionSummary(detail *webcontroller.SessionDetail) normalizedSess
 		LastTurnAt:         formatOptionalTime(s.LastTurnAt),
 		LastActivityAt:     formatOptionalTime(s.LastActivityAt),
 		LatestActivityAt:   s.LatestActivityAt.UTC().Format(time.RFC3339Nano),
-		Backend:            detail.Backend,
-		Driver:             detail.Driver,
-		Model:              detail.Model,
-		Thinking:           detail.Thinking,
-		LastEventSeq:       detail.LastEventSeq,
-		HasRuntime:         detail.HasRuntime,
-		Response:           detail.Response,
-		TurnStartedAt:      formatOptionalTime(detail.TurnStartedAt),
+	}
+}
+
+// normalizeSessionSummary converts SessionDetail into a comparable value struct for safe change detection.
+func normalizeSessionSummary(detail *webcontroller.SessionDetail) normalizedSessionSummary {
+	return normalizedSessionSummary{
+		Summary:       normalizeSessionBase(&detail.Summary),
+		Backend:       detail.Backend,
+		Driver:        detail.Driver,
+		Model:         detail.Model,
+		Thinking:      detail.Thinking,
+		LastEventSeq:  detail.LastEventSeq,
+		HasRuntime:    detail.HasRuntime,
+		Response:      detail.Response,
+		TurnStartedAt: formatOptionalTime(detail.TurnStartedAt),
 	}
 }
 

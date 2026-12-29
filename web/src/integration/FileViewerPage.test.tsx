@@ -36,7 +36,9 @@ function open(response: Response, hash = '', token = file.token) {
   const fetcher = vi
     .fn()
     .mockImplementation(async (input: string) =>
-      input.includes('/file-availability?') ? Response.json(['next', 'img']) : response.clone(),
+      input.includes('/file-availability?')
+        ? Response.json({ available: ['next', 'img'], expired: [] })
+        : response.clone(),
     );
   vi.stubGlobal('fetch', fetcher);
   // jsdom does not finish CSS animations, including the manual copy dialog's opening motion.

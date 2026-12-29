@@ -11,6 +11,8 @@ import { useHistorySeek } from './useHistorySeek';
 
 // Proximity to an edge in CSS pixels.
 const SCROLL_THRESHOLD_PX = 20;
+// Minimum touch displacement in CSS pixels to lock horizontal vs vertical paging intent.
+const TOUCH_AXIS_LOCK_PX = 8;
 // Residual distance allowed after scrollTop clamping on fractional-DPI displays.
 const TAIL_PIN_EPSILON_PX = 2;
 // Default virtualized row estimate shared across stream renderers.
@@ -363,7 +365,9 @@ export function useStreamScroll(
     let last = viewport.scrollTop;
     let height = viewport.scrollHeight;
     let clientHeight = viewport.clientHeight;
+    let touchOrigin: { x: number; y: number } | undefined;
     let touchY: number | undefined;
+    let touchAxis: 'horizontal' | 'vertical' | undefined;
     const nearTop = () => viewport.scrollTop <= SCROLL_THRESHOLD_PX;
     const nearBottom = () =>
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= SCROLL_THRESHOLD_PX;
@@ -395,9 +399,14 @@ export function useStreamScroll(
         (!gesture.direction || gesture.direction === next);
       const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight - top);
       const prevBottom = Math.max(0, height - clientHeight - last);
-      // An upward clamp is not travel into history. For gentle wheel input, count only the
-      // physical movement and any uninterrupted previous nudge, not a gap opened by layout.
-      if (userScroll && next === 'older' && bottom > prevBottom) {
+      const clampedLast = Math.min(
+        last,
+        Math.max(0, viewport.scrollHeight - viewport.clientHeight),
+      );
+      const movedUp = top < clampedLast;
+      // An upward clamp is not travel into history. Compare against the previous offset clamped
+      // to the new scrollable range so virtual row shrinkage during an upward fling still counts.
+      if (userScroll && next === 'older' && movedUp) {
         const nudge = wheelNudge.current;
         const priorTravel =
           nudge?.scrollTop === last ? nudge.scrollHeight - nudge.clientHeight - last : 0;
@@ -426,8 +435,13 @@ export function useStreamScroll(
         approachesTail(bottom, prevBottom)
       )
         following.current = true;
-      // Ignore layout jumps, but allow small estimate corrections during virtual scrolling.
-      if (userScroll && Math.abs(height - viewport.scrollHeight) <= SCROLL_THRESHOLD_PX) {
+      // Ignore layout jumps, but allow small estimate corrections during virtual scrolling
+      // and genuine user travel reaching an edge even when virtualized rows remeasure mid-fling.
+      const layoutSafe = Math.abs(height - viewport.scrollHeight) <= SCROLL_THRESHOLD_PX;
+      const genuineEdgeTravel =
+        (next === 'older' && nearTop() && movedUp) ||
+        (next === 'newer' && nearBottom() && bottom < prevBottom);
+      if (userScroll && (layoutSafe || genuineEdgeTravel)) {
         arm(gesture.direction, gesture.until === Infinity, gesture.gentleWheel);
         if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
       }
@@ -462,23 +476,54 @@ export function useStreamScroll(
       if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
     };
     const touchStart = (event: TouchEvent) => {
-      touchY = event.touches.length === 1 ? event.touches[0]?.clientY : undefined;
+      const touch = event.touches.length === 1 ? event.touches[0] : undefined;
+      touchOrigin = touch ? { x: touch.clientX ?? 0, y: touch.clientY } : undefined;
+      touchY = touch?.clientY;
+      touchAxis = undefined;
       input.current = undefined;
     };
     const touchMove = (event: TouchEvent) => {
+      const touch = event.touches.length === 1 ? event.touches[0] : undefined;
       const previousY = touchY;
-      touchY = event.touches.length === 1 ? event.touches[0]?.clientY : undefined;
-      if (touchY === undefined || event.defaultPrevented) {
+      touchY = touch?.clientY;
+      if (!touch || event.defaultPrevented || options.current.pages.covered) {
+        touchOrigin = undefined;
+        touchAxis = undefined;
         input.current = undefined;
-      } else if (previousY !== undefined && touchY !== previousY) {
-        const next = touchY > previousY ? 'older' : 'newer';
-        if (innerCanScroll(event.target, viewport, next)) input.current = undefined;
-        else arm(next);
+        return;
+      }
+      const x = touch.clientX ?? 0;
+      const y = touch.clientY;
+      if (!touchOrigin) touchOrigin = { x, y };
+      const totalDx = Math.abs(x - touchOrigin.x);
+      const totalDy = Math.abs(y - touchOrigin.y);
+      if (touchAxis === undefined) {
+        if (totalDx > totalDy && totalDx >= TOUCH_AXIS_LOCK_PX) touchAxis = 'horizontal';
+        else if (totalDy > totalDx && totalDy >= TOUCH_AXIS_LOCK_PX) touchAxis = 'vertical';
+      }
+      // Horizontal panning (e.g. wide code blocks or tables) must not arm or trigger edge paging.
+      if (touchAxis === 'horizontal' || totalDx >= totalDy) {
+        input.current = undefined;
+        return;
+      }
+      if (previousY !== undefined && y !== previousY) {
+        const next = y > previousY ? 'older' : 'newer';
+        if (innerCanScroll(event.target, viewport, next)) {
+          input.current = undefined;
+        } else {
+          arm(next);
+          if ((next === 'older' ? nearTop() : nearBottom()) && totalDy >= TOUCH_AXIS_LOCK_PX) {
+            if (next === 'older' && options.current.pages.before) pauseFollow();
+            continueAt(next, true);
+          }
+        }
       }
     };
     const touchCancel = () => {
       input.current = undefined;
+      touchOrigin = undefined;
       touchY = undefined;
+      touchAxis = undefined;
     };
     const pointer = (event: MouseEvent) => {
       if (event.button === 0 && event.target === viewport) arm(undefined, true);

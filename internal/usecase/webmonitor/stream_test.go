@@ -14,9 +14,11 @@ import (
 	"go.uber.org/mock/gomock"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
 // TestOpenStreamFleetOnlyEmitsThrottledFleetChanged checks fleet-only streams with no watched session.
@@ -602,4 +604,335 @@ func newTestSessionRecord(id, localID string, lastSeq int64, now time.Time) Sess
 		LatestActivityAt:   now,
 		Launch:             driver.SavedLaunch{},
 	}
+}
+
+// TestOpenStreamTaskDeduplicatesUnchangedFleetTicks verifies that a task stream suppresses
+// task_changed and activity draining on unrelated fleet ticks while reacting to background,
+// checkout-origin, and missing-task changes without duplicating task_changed on workspace updates.
+func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
+	t.Parallel()
+	// Arrange a watched task stream backed by controllable task metadata and checkout origins.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	snap := NewMockSessionReadSnapshot(ctrl)
+	source := NewMockSessionSource(ctrl)
+	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
+	taskWake := make(chan struct{}, 1)
+	released := false
+	source.EXPECT().SubscribeHistory("orch-1").Return((<-chan struct{})(taskWake), func() { released = true })
+	workspaceWake := make(chan struct{})
+	changes1 := make(chan struct{})
+	changes2 := make(chan struct{})
+	changes3 := make(chan struct{})
+	changes4 := make(chan struct{})
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+
+	chatState := chat.State{
+		ContextUsage: mo.None[chat.ContextUsage](),
+		Stopping:     false,
+		ID:           "orch-1",
+		Epoch:        1,
+		Version: execution.Version{
+			Revision:  1,
+			AttemptID: 2,
+		},
+		Status:     chat.Working,
+		Delivery:   "",
+		Outcome:    mo.None[execution.Outcome](),
+		Diagnostic: "",
+		Blocked:    false,
+		Controls:   chat.Controls{},
+		Queue:      nil,
+		Active:     mo.None[chat.Action](),
+		Compaction: mo.None[string](),
+	}
+	current := TaskRecord{
+		Task: TaskRow{
+			WorktreeID:       mo.None[string](),
+			ArchivedAt:       mo.None[time.Time](),
+			Waiting:          false,
+			Chat:             mo.Some(chatState),
+			ID:               "orch-1",
+			Configuration:    mo.Some("antigravity"),
+			Title:            mo.Some("Long chat"),
+			Registered:       true,
+			CWD:              "/repos/demo",
+			PhysicalCWD:      "/repos/demo",
+			GitCommonDir:     "",
+			Initiator:        "",
+			Description:      "",
+			ActiveCount:      1,
+			CreatedAt:        now,
+			LatestActivityAt: now,
+			Cursor:           10,
+			Workflow:         mo.None[RunRow](),
+			WorkStage:        mo.None[workstage.Stage](),
+		},
+		Sessions:  []SessionRecord{newTestSessionRecord("sf-child", "loc-1", 4, now)},
+		Workflows: nil,
+	}
+	found := true
+	bg := mo.None[chat.BackgroundProgress]()
+	origins := []CheckoutOrigin{
+		{
+			PhysicalCWD: "/repos/demo",
+			WorktreeID:  mo.None[string](),
+		},
+	}
+	source.EXPECT().WorkspaceState().Return(int64(1), workspaceWake)
+	source.EXPECT().SubscribeChanges().Return(changes1)
+	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
+	source.EXPECT().ChatFaults().Return(map[string]chat.State{}).AnyTimes()
+	source.EXPECT().BackgroundProgress("orch-1", int64(1), int64(2)).DoAndReturn(
+		func(_ string, _, _ int64) mo.Option[chat.BackgroundProgress] { return bg },
+	).AnyTimes()
+	repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, fn func(SessionReadSnapshot) error) error {
+			return fn(snap)
+		},
+	).AnyTimes()
+	snap.EXPECT().ReadTask(gomock.Any(), TaskRead{
+		ID:     "orch-1",
+		Faults: nil,
+	}).DoAndReturn(
+		func(_ context.Context, _ TaskRead) (TaskRecord, bool, error) {
+			return current, found, nil
+		},
+	).AnyTimes()
+	snap.EXPECT().ReadCheckoutOrigins(gomock.Any(), "", "/repos/demo").DoAndReturn(
+		func(_ context.Context, _, _ string) ([]CheckoutOrigin, error) {
+			return append([]CheckoutOrigin(nil), origins...), nil
+		},
+	).AnyTimes()
+	// Initial open, background update, and checkout-origin update drain activity; unchanged and missing ticks do not.
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-1", int64(10), historyPageSize).
+		Return(ActivityPage{
+			Rows:     nil,
+			Attempts: nil,
+			More:     false,
+		}, false, nil).Times(3)
+
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil)
+	svc.throttleInterval = 15 * time.Millisecond
+
+	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.Some("orch-1"),
+		SessionID:   mo.None[string](),
+		AfterSeq:    10,
+	})
+	require.NoError(t, err)
+	defer stream.Close()
+
+	// Consume bootstrap task_changed and fleet_changed.
+	ev1, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventTaskChanged, ev1.Kind)
+	ev2, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventFleetChanged, ev2.Kind)
+
+	// Act by firing an unrelated fleet change while orch-1 metadata and cursor stay unchanged.
+	source.EXPECT().SubscribeChanges().Return(changes2)
+	close(changes1)
+	fleet1, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventFleetChanged, fleet1.Kind)
+
+	// Assert no spurious task_changed follows the unchanged fleet tick.
+	noTaskCtx, cancelNoTask := context.WithTimeout(t.Context(), 35*time.Millisecond)
+	_, noTaskErr := stream.ReadNext(noTaskCtx)
+	cancelNoTask()
+	require.ErrorIs(t, noTaskErr, context.DeadlineExceeded)
+
+	// Act by changing live background progress and firing the next fleet change.
+	bg = mo.Some(chat.BackgroundProgress{
+		Waiting:   false,
+		Subagents: 1,
+		Commands:  0,
+	})
+	source.EXPECT().SubscribeChanges().Return(changes3)
+	close(changes2)
+	fleet2, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	taskEv, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+
+	// Assert background progress changes emit both fleet_changed and task_changed.
+	require.Equal(t, webcontroller.StreamEventFleetChanged, fleet2.Kind)
+	require.Equal(t, webcontroller.StreamEventTaskChanged, taskEv.Kind)
+
+	// Act by adding a peer task origin in the same project and firing a fleet change.
+	origins = append(origins, CheckoutOrigin{
+		PhysicalCWD: "/repos/demo/sub",
+		WorktreeID:  mo.None[string](),
+	})
+	source.EXPECT().SubscribeChanges().Return(changes4)
+	close(changes3)
+	fleet3, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	originTaskEv, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+
+	// Assert project checkout-origin changes emit task_changed so chat_count stays accurate.
+	require.Equal(t, webcontroller.StreamEventFleetChanged, fleet3.Kind)
+	require.Equal(t, webcontroller.StreamEventTaskChanged, originTaskEv.Kind)
+
+	// Act by removing the task from durable storage and firing another fleet tick.
+	found = false
+	source.EXPECT().SubscribeChanges().Return(make(chan struct{}))
+	close(changes4)
+	fleet4, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	noMissingCtx, cancelNoMissing := context.WithTimeout(t.Context(), 35*time.Millisecond)
+	_, noMissingErr := stream.ReadNext(noMissingCtx)
+	cancelNoMissing()
+
+	// Assert a missing task emits only fleet_changed and does not queue task_changed.
+	require.Equal(t, webcontroller.StreamEventFleetChanged, fleet4.Kind)
+	require.ErrorIs(t, noMissingErr, context.DeadlineExceeded)
+
+	// Act by triggering an unrelated workspace change without a direct task wake.
+	source.EXPECT().WorkspaceState().Return(int64(2), nil)
+	close(workspaceWake)
+	wsEv, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	noWsTaskCtx, cancelNoWsTask := context.WithTimeout(t.Context(), 35*time.Millisecond)
+	_, noWsTaskErr := stream.ReadNext(noWsTaskCtx)
+	cancelNoWsTask()
+
+	// Assert workspace_changed is not paired with a duplicate task_changed.
+	require.Equal(t, webcontroller.StreamEventWorkspaceChanged, wsEv.Kind)
+	require.ErrorIs(t, noWsTaskErr, context.DeadlineExceeded)
+
+	// Assert Close releases the direct task subscription.
+	stream.Close()
+	require.True(t, released)
+}
+
+// TestOpenStreamTaskRetriesKeepaliveAndDirectWake verifies that a keepalive deadline during digest
+// sampling retries on the next ReadNext without another broadcast, and a direct task wake forces
+// task_changed even when durable SQLite fields compare equal.
+func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
+	t.Parallel()
+	// Arrange a watched task stream whose first post-bootstrap digest hits a keepalive deadline.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	snap := NewMockSessionReadSnapshot(ctrl)
+	source := NewMockSessionSource(ctrl)
+	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
+	taskWake := make(chan struct{}, 1)
+	source.EXPECT().SubscribeHistory("orch-1").Return((<-chan struct{})(taskWake), func() {})
+	changes1 := make(chan struct{})
+	changes2 := make(chan struct{})
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+
+	current := TaskRecord{
+		Task: TaskRow{
+			WorktreeID:       mo.None[string](),
+			ArchivedAt:       mo.None[time.Time](),
+			Waiting:          false,
+			Chat:             mo.None[chat.State](),
+			ID:               "orch-1",
+			Configuration:    mo.None[string](),
+			Title:            mo.Some("Quiet chat"),
+			Registered:       true,
+			CWD:              "/repos/demo",
+			PhysicalCWD:      "/repos/demo",
+			GitCommonDir:     "",
+			Initiator:        "",
+			Description:      "",
+			ActiveCount:      0,
+			CreatedAt:        now,
+			LatestActivityAt: now,
+			Cursor:           10,
+			Workflow:         mo.None[RunRow](),
+			WorkStage:        mo.None[workstage.Stage](),
+		},
+		Sessions:  nil,
+		Workflows: nil,
+	}
+	failNext := false
+	source.EXPECT().WorkspaceState().Return(int64(1), nil)
+	source.EXPECT().SubscribeChanges().Return(changes1)
+	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
+	source.EXPECT().ChatFaults().Return(map[string]chat.State{}).AnyTimes()
+	repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, fn func(SessionReadSnapshot) error) error {
+			if failNext {
+				failNext = false
+				return context.DeadlineExceeded
+			}
+			return fn(snap)
+		},
+	).AnyTimes()
+	snap.EXPECT().ReadTask(gomock.Any(), TaskRead{
+		ID:     "orch-1",
+		Faults: nil,
+	}).DoAndReturn(
+		func(_ context.Context, _ TaskRead) (TaskRecord, bool, error) {
+			return current, true, nil
+		},
+	).AnyTimes()
+	snap.EXPECT().ReadCheckoutOrigins(gomock.Any(), "", "/repos/demo").Return(nil, nil).AnyTimes()
+	// Drain runs on bootstrap, on the retried cursor bump, and on the forced direct wake.
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-1", int64(10), historyPageSize).
+		Return(ActivityPage{
+			Rows:     nil,
+			Attempts: nil,
+			More:     false,
+		}, false, nil).Times(3)
+
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil)
+	svc.throttleInterval = 15 * time.Millisecond
+
+	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskID:      mo.Some("orch-1"),
+		SessionID:   mo.None[string](),
+		AfterSeq:    10,
+	})
+	require.NoError(t, err)
+	defer stream.Close()
+
+	// Consume bootstrap pair.
+	_, err = stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	_, err = stream.ReadNext(t.Context())
+	require.NoError(t, err)
+
+	// Act by advancing the task cursor while simulating a keepalive deadline during digest sampling.
+	current.Task.Cursor = 11
+	failNext = true
+	source.EXPECT().SubscribeChanges().Return(changes2)
+	close(changes1)
+	_, deadlineErr := stream.ReadNext(t.Context())
+
+	// Assert the first ReadNext returns DeadlineExceeded, and the next reads recover both events without another wake.
+	require.ErrorIs(t, deadlineErr, context.DeadlineExceeded)
+	fleet1, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	task1, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventFleetChanged, fleet1.Kind)
+	require.Equal(t, webcontroller.StreamEventTaskChanged, task1.Kind)
+
+	// Act by sending a targeted task wake (e.g. Git branch deletion or stop fence) without changing SQLite fields.
+	taskWake <- struct{}{}
+	source.EXPECT().SubscribeChanges().Return(make(chan struct{}))
+	close(changes2)
+	fleet2, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	task2, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+
+	// Assert the direct wake still emits task_changed despite an unchanged SQLite digest and arms activity drain.
+	require.Equal(t, webcontroller.StreamEventFleetChanged, fleet2.Kind)
+	require.Equal(t, webcontroller.StreamEventTaskChanged, task2.Kind)
+	drainCtx, cancelDrain := context.WithTimeout(t.Context(), 35*time.Millisecond)
+	_, drainErr := stream.ReadNext(drainCtx)
+	cancelDrain()
+	require.ErrorIs(t, drainErr, context.DeadlineExceeded)
 }
