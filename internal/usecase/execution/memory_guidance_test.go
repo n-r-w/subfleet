@@ -37,6 +37,7 @@ func testChatActor(svc *Service, id string) *chatActor {
 		jobs:              nil,
 		busy:              false,
 		pendingCaps:       mo.None[chat.Capabilities](),
+		skillDeadline:     nil,
 		backgroundAttempt: 0,
 		appliedSettings:   0,
 		stop:              nil,

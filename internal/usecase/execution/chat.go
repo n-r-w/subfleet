@@ -248,6 +248,7 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 		jobs:              make(chan chatJob, 1),
 		busy:              false,
 		pendingCaps:       mo.None[chat.Capabilities](),
+		skillDeadline:     nil,
 		backgroundAttempt: 0,
 		appliedSettings:   0,
 		stop:              make(chan stopRequest, 1),

@@ -623,6 +623,60 @@ func TestNativeEditRelease(t *testing.T) {
 	}
 }
 
+// TestSkillDiscovery distinguishes pending discovery from an authoritative removal.
+func TestSkillDiscovery(t *testing.T) {
+	t.Parallel()
+	// Arrange a resumed turn before the first catalog arrives.
+	a := &chatActor{}
+	r := &a.record
+	r.State.Status = chat.Working
+	r.State.Delivery = execution.Preparing
+	r.State.Controls.Capabilities.CommandsPending = true
+	r.Messages = []chat.Message{{}}
+	// Act and assert ordinary input needs no command inventory.
+	require.False(t, a.waitForSkills())
+
+	// Act by preparing a previously bound skill instead.
+	r.Messages[0].Text = "/review"
+	r.Messages[0].Binding = mo.Some(chat.PromptBinding{
+		Token:              "/review",
+		Kind:               chat.PromptBound,
+		Epoch:              1,
+		CapabilityRevision: 1,
+	})
+	// Assert discovery defers dispatch, but a confirmed empty inventory refuses it.
+	require.True(t, a.waitForSkills())
+	r.State.Controls.Capabilities.CommandsPending = false
+	require.False(t, a.waitForSkills())
+	require.ErrorIs(t, r.State.CheckPrompts(r.Messages), chat.ErrStalePrompt)
+}
+
+// TestSkillTimeout keeps a reopened chat usable after a missing inventory.
+func TestSkillTimeout(t *testing.T) {
+	t.Parallel()
+	// Arrange a frozen queue claim waiting for its catalog.
+	var r ManagedRecord
+	r.State.Status = chat.Ready
+	r.State.Controls.Capabilities.CommandsPending = true
+	msg := r.State.NewMessage("/review", nil)
+	msg.Binding = mo.Some(chat.PromptBinding{
+		Token:              "/review",
+		Kind:               chat.PromptBound,
+		Epoch:              1,
+		CapabilityRevision: 1,
+	})
+	r = begin(r, []chat.Message{msg}, true)
+	// Act when the discovery deadline expires.
+	c, err := skillTimeout(r)
+	// Assert no delivery occurred and the queue is recoverable.
+	require.NoError(t, err)
+	require.Equal(t, chat.Ready, c.Record.State.Status)
+	require.Equal(t, execution.Refused, c.Record.State.Delivery)
+	require.Len(t, c.Record.State.Queue, 1)
+	require.Equal(t, msg.Binding, c.Record.State.Queue[0].Binding)
+	require.True(t, c.Record.State.Controls.Paused)
+}
+
 // TestPromptAdmission keeps skills on prompt-only handles and fences a last-moment removal.
 func TestPromptAdmission(t *testing.T) {
 	t.Parallel()

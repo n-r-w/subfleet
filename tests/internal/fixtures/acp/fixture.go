@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
@@ -23,6 +24,7 @@ const (
 	ChildDispatchEnv = "ACP_FIXTURE_CHILD"
 
 	// Observation and scenario filenames stored inside each peer working directory.
+	commandGate   = "acp-commands.fifo"
 	requestsFile  = "acp-requests"
 	pidsFile      = "acp-pids"
 	childPidsFile = "acp-child-pids"
@@ -212,6 +214,19 @@ func (f *Fixture) CheckLogsDir(_ context.Context, _ struct{}) (any, error) {
 	}
 	slices.Sort(files)
 	return map[string]any{"files": files}, nil
+}
+
+// PublishCommands releases the resumed peer's first command inventory.
+func (*Fixture) PublishCommands(_ context.Context, in struct {
+	CWD string `json:"cwd"`
+},
+) (any, error) {
+	gate, err := os.OpenFile(filepath.Join(in.CWD, commandGate), os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	_, err = gate.Write([]byte{1})
+	return nil, errors.Join(err, gate.Close())
 }
 
 // ObserveAntigravity returns recorded requests, metadata, args, env, probe env, and process exit status.

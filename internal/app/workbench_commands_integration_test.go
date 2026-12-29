@@ -151,8 +151,9 @@ func publishModel(t *testing.T, ctx context.Context, open fixtureOpen, revision 
 			Model:    model,
 			Thinking: "",
 		}),
-		Models:   []chat.Model{{Name: model, Thinking: nil, ModelOnly: true}},
-		Commands: nil,
+		Models:          []chat.Model{{Name: model, Thinking: nil, ModelOnly: true}},
+		Commands:        nil,
+		CommandsPending: false,
 	}
 	require.NoError(t, changed.Publish(ctx, open.events))
 }
@@ -171,7 +172,8 @@ func advertiseCommands(t *testing.T, ctx context.Context, open fixtureOpen) uc.D
 			Model:    "unavailable",
 			Thinking: "",
 		}),
-		Models: []chat.Model{{Name: "unavailable", Thinking: nil, ModelOnly: true}},
+		Models:          []chat.Model{{Name: "unavailable", Thinking: nil, ModelOnly: true}},
+		CommandsPending: false,
 		Commands: []chat.Command{
 			{Name: "/new", Kind: chat.Standalone, Description: "", Source: "peer"},
 			{Name: "/ping", Kind: chat.Standalone, Description: "", Source: "peer"},

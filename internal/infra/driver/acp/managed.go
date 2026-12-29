@@ -114,7 +114,7 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 				return handshake.SessionResult{}, authErr
 			}
 			if retrying {
-				if retryErr := replaceBridgeProof(open, &server); retryErr != nil {
+				if retryErr := p.resetManagedHandshake(open, &server); retryErr != nil {
 					return handshake.SessionResult{}, retryErr
 				}
 			}
@@ -131,7 +131,7 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 			return handshake.SessionResult{}, authErr
 		}
 		if retrying {
-			if retryErr := replaceBridgeProof(open, &server); retryErr != nil {
+			if retryErr := p.resetManagedHandshake(open, &server); retryErr != nil {
 				return handshake.SessionResult{}, retryErr
 			}
 		}
@@ -153,8 +153,9 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 	return err
 }
 
-// A prior session's inventory cannot prove readiness for a replacement.
-func replaceBridgeProof(open executionuc.ManagedOpen, server *handshake.MCPServer) error {
+// resetManagedHandshake invalidates both inventories even when resume reuses the native ID.
+func (p *protocol) resetManagedHandshake(open executionuc.ManagedOpen, server *handshake.MCPServer) error {
+	p.coalescer.ResetCommands()
 	if open.RetryProof == nil {
 		return errors.New("ACP startup retry requires a fresh bridge proof")
 	}

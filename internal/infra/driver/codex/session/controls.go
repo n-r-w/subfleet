@@ -90,15 +90,16 @@ func (t *Transport) discover(
 	const reservedBytes = 2 << 20
 	const maxImageBytes = (framing.MaxRPCFrame - reservedBytes) / 4 * 3
 	caps := chat.Capabilities{
-		Compact:     true,
-		ImageCounts: imageCounts,
-		ImageBytes:  maxImageBytes,
-		SteerImages: true,
-		Revision:    1,
-		Models:      models,
-		Effective:   mo.None[chat.Selection](),
-		Steer:       true,
-		Commands:    nil,
+		Compact:         true,
+		ImageCounts:     imageCounts,
+		ImageBytes:      maxImageBytes,
+		SteerImages:     true,
+		Revision:        1,
+		Models:          models,
+		Effective:       mo.None[chat.Selection](),
+		Steer:           true,
+		Commands:        nil,
+		CommandsPending: false,
 	}
 	if initial.Model != "" {
 		caps.Effective = mo.Some(chat.Selection{

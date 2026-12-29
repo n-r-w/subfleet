@@ -74,15 +74,16 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64, wake str
 	const reservedBytes = 2 << 20
 	const maxImageBytes = (framing.MaxFrameBytes - reservedBytes) / 4 * 3
 	caps := chat.Capabilities{
-		Compact:     true,
-		ImageCounts: map[string]int{state.Model.name(): state.Model.imageCount()},
-		ImageBytes:  maxImageBytes,
-		Revision:    revision,
-		Steer:       false,
-		SteerImages: false,
-		Effective:   mo.Some(state.selection()),
-		Models:      nil,
-		Commands:    nil,
+		Compact:         true,
+		ImageCounts:     map[string]int{state.Model.name(): state.Model.imageCount()},
+		ImageBytes:      maxImageBytes,
+		Revision:        revision,
+		Steer:           false,
+		SteerImages:     false,
+		Effective:       mo.Some(state.selection()),
+		Models:          nil,
+		Commands:        nil,
+		CommandsPending: false,
 	}
 	for _, m := range r.Models {
 		if m.ID == "" || m.Provider == "" {

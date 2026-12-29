@@ -138,6 +138,8 @@ type Capabilities struct {
 	Models []Model
 	// Commands lists native slash commands advertised by the session.
 	Commands []Command
+	// CommandsPending distinguishes discovery in progress from an advertised empty inventory.
+	CommandsPending bool
 	// Steer reports whether the live handle supports mid-turn steering.
 	Steer bool
 	// Compact reports support for dedicated native context compaction.

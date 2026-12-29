@@ -45,6 +45,8 @@ type chatActor struct {
 	backgroundAttempt int64               // Attempt with a published snapshot, if any.
 	appliedSettings   int64               // Settings revision already applied or skipped for this handle generation.
 
+	// skillDeadline bounds the current submission's wait for command discovery.
+	skillDeadline <-chan time.Time
 	// pendingCaps holds the latest capability announcement awaiting handle readiness.
 	pendingCaps mo.Option[chat.Capabilities]
 }
@@ -207,6 +209,9 @@ func (a *chatActor) pumpStep(
 		flushed <- a.flush(ctx)
 	case <-a.deltas.deadline:
 		_ = a.flushReady(ctx)
+	case <-a.skillDeadline:
+		a.skillDeadline = nil
+		_ = a.apply(ctx, skillTimeout)
 	case <-a.deadline(timer):
 		return listing, !a.expire(ctx)
 	case <-listing:
@@ -260,6 +265,10 @@ func (a *chatActor) observeEvidence(ctx context.Context) {
 // respond processes one driver event and replies to its durability barrier when requested.
 func (a *chatActor) respond(ctx context.Context, event DriverEvent) {
 	err := a.observe(ctx, event)
+	if a.skillDeadline != nil && !a.waitForSkills() {
+		a.skillDeadline = nil
+		a.wake()
+	}
 	if event.Ack != nil {
 		event.Ack <- err
 	}
@@ -267,10 +276,27 @@ func (a *chatActor) respond(ctx context.Context, event DriverEvent) {
 
 // nextInput enables command dispatch only while no background job is in flight.
 func (a *chatActor) nextInput() <-chan struct{} {
-	if a.busy {
+	if a.busy || a.skillDeadline != nil {
 		return nil
 	}
 	return a.input
+}
+
+// waitForSkills defers only a frozen invocation while discovery is incomplete.
+func (a *chatActor) waitForSkills() bool {
+	r := &a.record
+	// A bound invocation always occupies a claim of its own.
+	return r.State.Delivery == execution.Preparing && r.State.Controls.Capabilities.CommandsPending &&
+		len(r.Messages) == 1 && r.Messages[0].Binding.IsSome()
+}
+
+// skillTimeout refuses undelivered input without discarding the live handle.
+func skillTimeout(r ManagedRecord) (ManagedChange, error) {
+	if r.State.Stopping || r.State.Delivery != execution.Preparing {
+		return ManagedChange{}, nil
+	}
+	err := errors.New("timed out waiting for the session's skill list")
+	return failChat(r, err).retainHandle(err), nil
 }
 
 // dispatch starts the highest-priority pending action, submission, or idle settings update.
@@ -282,6 +308,11 @@ func (a *chatActor) dispatch(ctx context.Context) {
 		return
 	}
 	if a.record.State.Stopping {
+		return
+	}
+	if a.waitForSkills() {
+		const discoveryTimeout = 60 * time.Second
+		a.skillDeadline = time.After(discoveryTimeout)
 		return
 	}
 	ctx, a.cancelWork = context.WithCancel(ctx)

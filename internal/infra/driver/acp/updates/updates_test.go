@@ -71,6 +71,16 @@ func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 		},
 	)
 
+	// Act and assert: an empty replacement completes discovery for its session only.
+	c.Handle(
+		jsontext.Value(
+			`{"sessionId":"s2","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}`,
+		),
+		false,
+	)
+	require.NotNil(t, c.Commands("s2"))
+	require.Nil(t, c.Commands("s1"))
+
 	// Act: receive native commands before the turn starts.
 	commands := c.Handle(jsontext.Value(
 		`{"sessionId":"s1","update":{"sessionUpdate":"available_commands_update",`+

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -46,7 +47,7 @@ const (
 	agyWorkbenchImage    = "image-and-steer"
 	agyWorkbenchSkill    = "/fixture check skill"
 	agyWorkbenchHold     = "hold"
-	agyWorkbenchQueued   = "keep this paused"
+	agyWorkbenchQueued   = "/fixture keep this paused"
 	agyCompactPrompt     = "/compact"
 	agyCompactSetup      = "begin workflow"
 	agyCompactFollow     = "after idle compaction"
@@ -126,12 +127,38 @@ func (w *agyWorkbench) open(t *testing.T, send func(any), req framing.Envelope, 
 	recordLine(metaFile, bridgeBound+req.Method)
 	if !empty {
 		w.resumed = req.Method == framing.MethodSessionResume
+	}
+	// The empty command list from a failed handshake must not survive its retry.
+	publish := func() {
+		commands := []map[string]string{}
+		if !empty {
+			commands = append(commands, map[string]string{"name": "fixture", "description": "Run fixture"})
+		}
 		agyManagedToolUpdate(send, map[string]any{
 			"sessionUpdate":     "available_commands_update",
-			"availableCommands": []map[string]string{{"name": "fixture", "description": "Run fixture"}},
+			"availableCommands": commands,
 		})
 	}
+	if w.resumed && !w.compaction {
+		deferCommands(t, publish)
+	} else {
+		publish()
+	}
 	sendAgySession(send, req.ID, agySessionID, w.options(empty))
+}
+
+// deferCommands allows the peer to serve setup requests until the case releases discovery.
+func deferCommands(t *testing.T, publish func()) {
+	t.Helper()
+	require.NoError(t, syscall.Mkfifo(commandGate, 0o600))
+	gate, err := os.OpenFile(commandGate, os.O_RDWR, 0)
+	require.NoError(t, err)
+	go func() {
+		if _, readErr := gate.Read(make([]byte, 1)); readErr == nil {
+			publish()
+		}
+		_ = gate.Close()
+	}()
 }
 
 // setting applies ACP config selections and echoes the full authoritative readback.

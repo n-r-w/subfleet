@@ -306,8 +306,16 @@ type textContent struct {
 	Text string `json:"text"`
 }
 
-// Commands returns a stable replacement inventory scoped to a native session.
+// ResetCommands discards inventories from an unsuccessful session handshake.
+func (c *Coalescer) ResetCommands() {
+	clear(c.commands)
+}
+
+// Commands returns nil until the session advertises its first inventory, which may be empty.
 func (c *Coalescer) Commands(id string) []AvailableCommand {
+	if c.commands[id] == nil {
+		return nil
+	}
 	names := slices.Sorted(maps.Keys(c.commands[id]))
 	out := make([]AvailableCommand, 0, len(names))
 	for _, name := range names {

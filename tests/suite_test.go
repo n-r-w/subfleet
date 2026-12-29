@@ -284,6 +284,7 @@ func TestRuntimeCases(t *testing.T) {
 		"PrepareAntigravityACP":      itestkit.BindComponent(acpFixture, (*acp.Fixture).InstallAntigravity),
 		"ACPWorkdir":                 itestkit.BindComponent(acpFixture, (*acp.Fixture).Workdir),
 		"ObserveACP":                 itestkit.BindComponent(acpFixture, (*acp.Fixture).Observe),
+		"PublishACPCommands":         itestkit.BindComponent(acpFixture, (*acp.Fixture).PublishCommands),
 		"ObserveAntigravityACP":      itestkit.BindComponent(acpFixture, (*acp.Fixture).ObserveAntigravity),
 		"SeedACPStaleLog":            itestkit.BindComponent(acpFixture, (*acp.Fixture).SeedStaleLog),
 		"CheckACPLogsDir":            itestkit.BindComponent(acpFixture, (*acp.Fixture).CheckLogsDir),

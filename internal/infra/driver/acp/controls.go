@@ -32,16 +32,18 @@ func (p *protocol) capabilities() chat.Capabilities {
 	}
 	steer := p.profile.SupportsSteering(p.caps)
 	_, compact := p.compactionCommand()
+	commands := p.coalescer.Commands(p.sessionID)
 	caps := chat.Capabilities{
-		Compact:     compact != "",
-		Revision:    p.revision,
-		Effective:   mo.TupleToOption(actual, model.CurrentValue != ""),
-		Models:      nil,
-		Commands:    nil,
-		Steer:       steer,
-		SteerImages: steer && p.caps.Images,
-		ImageCounts: nil,
-		ImageBytes:  chat.MaxTotalBytes,
+		CommandsPending: commands == nil,
+		Compact:         compact != "",
+		Revision:        p.revision,
+		Effective:       mo.TupleToOption(actual, model.CurrentValue != ""),
+		Models:          nil,
+		Commands:        nil,
+		Steer:           steer,
+		SteerImages:     steer && p.caps.Images,
+		ImageCounts:     nil,
+		ImageBytes:      chat.MaxTotalBytes,
 	}
 	if p.caps.Images {
 		caps.ImageCounts = map[string]int{actual.Model: chat.MaxImages}
@@ -72,7 +74,7 @@ func (p *protocol) capabilities() chat.Capabilities {
 	if pbc, ok := p.profile.(PromptBoundCommandsProfile); ok && pbc.PromptBoundCommands() {
 		commandKind = chat.PromptBound
 	}
-	for _, cmd := range p.coalescer.Commands(p.sessionID) {
+	for _, cmd := range commands {
 		if cmd.Name == "" || strings.ContainsAny(cmd.Name, "/ \t\r\n") {
 			continue
 		}
