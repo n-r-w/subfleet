@@ -9,6 +9,7 @@ import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { ProjectFilesState } from '../../state/useFileBrowser';
 import { monitorOwner, useMonitorInterest } from '../../state/useLiveWorkspace';
 import { treeDepthStyle } from '../ui/ActionRow';
+import { DecorationNotice } from './CoverageNotice';
 import {
   browserLabels,
   FileFilter,
@@ -19,7 +20,12 @@ import {
   useFileFilter,
   useFileNavigation,
 } from './FileRows';
-import { type Membership, useFileDecorations, useMembership } from './monitorFiles';
+import {
+  type Membership,
+  useDecorationIssues,
+  useFileDecorations,
+  useMembership,
+} from './monitorFiles';
 
 /** Project browser copy and checkout errors that require switching scope. */
 const labels = {
@@ -53,6 +59,8 @@ interface ProjectProps {
   target: WorkspaceTarget;
   /** Whether the verified Files owner has Git checkout controls. */
   git: boolean;
+  /** Whether the Inspector exposes the Project browser. */
+  exposed: boolean;
   /** Physical registered checkout path. */
   registeredBase?: string;
   /** Absolute path of the currently loaded preview. */
@@ -70,17 +78,21 @@ export function canBrowseProjectFiles(target: WorkspaceTarget, registeredBase?: 
 }
 
 /** Caches each explicitly expanded directory until the operator refreshes. */
-function useProjectFolder({ target, registeredBase }: ProjectProps, path: string, exposed = true) {
+function useProjectFolder(
+  { target, registeredBase, exposed }: ProjectProps,
+  path: string,
+  watch = true,
+) {
   const available = canBrowseProjectFiles(target, registeredBase);
   const coverage = useMonitorInterest(
-    exposed && available
+    exposed && watch && available
       ? { ...monitorOwner(target), kind: 'listing', scope: 'project', path }
       : undefined,
   );
   return useMembership(
     ['projectFiles', workspaceTargetKey(target), path],
-    available,
-    exposed ? coverage.tick : 0,
+    exposed && available,
+    coverage.tick,
     (signal) =>
       fetchWorkspaceFileTree(
         target,
@@ -135,7 +147,13 @@ function ProjectRows({
   membership: Membership<unknown> | undefined;
   gitTick: number;
 }) {
-  const decorations = useFileDecorations(project.target, project.git, entries, membership, gitTick);
+  const decorations = useFileDecorations(
+    project.target,
+    project.git && project.exposed,
+    entries,
+    membership,
+    gitTick,
+  );
   if (!entries.length)
     return (
       <div
@@ -196,9 +214,11 @@ export function ProjectTree(project: ProjectProps) {
   const root = useProjectFolder(project, '', !input);
   const available = canBrowseProjectFiles(target, registeredBase);
   const git = useMonitorInterest(
-    project.git && available ? { ...monitorOwner(target), kind: 'git' } : undefined,
+    project.exposed && project.git && available
+      ? { ...monitorOwner(target), kind: 'git' }
+      : undefined,
   );
-  const watchingSearch = !!input && !!query && !!root.data && !root.error;
+  const watchingSearch = project.exposed && !!input && !!query && !!root.data && !root.error;
   const searchCoverage = useMonitorInterest(
     watchingSearch ? { ...monitorOwner(target), kind: 'search' } : undefined,
   );
@@ -220,6 +240,7 @@ export function ProjectTree(project: ProjectProps) {
     search.snapshot,
     git.tick,
   );
+  const decorationIssues = useDecorationIssues(target);
   function activate(entry: FileBrowserEntry) {
     if (entry.kind === 'file') return onOpen(entry.path, entry.name);
     update((old) => {
@@ -269,6 +290,7 @@ export function ProjectTree(project: ProjectProps) {
           }
         />
       )}
+      <DecorationNotice {...decorationIssues} />
       <FileScroll
         id={navigation.listId}
         label={labels.region}

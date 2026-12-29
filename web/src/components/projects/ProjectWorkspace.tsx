@@ -13,6 +13,7 @@ import type { ProjectInspectorTab, Review } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { abbreviateHomePath, formatCount } from '../../utils/format';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
+import { CoverageNotice } from '../files/CoverageNotice';
 import { EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
@@ -246,6 +247,12 @@ export default function ProjectWorkspace({
                 loading={counts.isFetching || status.isFetching}
               />
             </div>
+            <CoverageNotice
+              matches={(interest) =>
+                interest.kind === 'row' && interest.project_key === project.key
+              }
+              refresh={refresh}
+            />
             <ul className="sf-project-checkout-list">
               {checkouts.map((tree) => (
                 <CheckoutRow

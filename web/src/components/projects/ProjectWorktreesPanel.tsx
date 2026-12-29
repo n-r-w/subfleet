@@ -16,6 +16,7 @@ import type { ExternalWorktrees, Worktree } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import { abbreviateHomePath } from '../../utils/format';
+import { CoverageNotice } from '../files/CoverageNotice';
 import { CopyButton } from '../ui/CopyButton';
 import { EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
@@ -268,6 +269,12 @@ export function ProjectWorktreesPanel({
             </>
           )}
         </div>
+        {active && !importing && (
+          <CoverageNotice
+            matches={(interest) => interest.kind === 'row' && interest.project_key === projectKey}
+            refresh={refresh}
+          />
+        )}
         <section
           className="sf-project-list"
           aria-label={importing ? 'External worktree candidates' : 'Project worktrees'}

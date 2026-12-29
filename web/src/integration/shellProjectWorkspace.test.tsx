@@ -126,6 +126,52 @@ describe('Project Workspace in the Workbench', () => {
   registerMonitorShellHooks();
   beforeEach(() => localStorage.clear());
 
+  // At capacity, the selected checkout stays live and overflow is disclosed in the same view.
+  it('admits a selected checkout at the end of an overflowing roster', async () => {
+    // Arrange a roster whose final checkout would be excluded at ordinary priority.
+    let demand: MonitorDemand | undefined;
+    const main = {
+      project_key: repo.key,
+      path: repo.root_path,
+      branch: 'main',
+      chat_count: 0,
+      running_count: 0,
+    };
+    const worktrees = Array.from({ length: 512 }, (_, index) => ({
+      ...main,
+      id: `row-${index}`,
+      path: `/work/row-${index}`,
+      branch: `branch-${index}`,
+    }));
+    const last = worktrees.at(-1);
+    daemon(repo, (url, init) => {
+      if (url.pathname.endsWith('/monitor/demand')) {
+        demand = JSON.parse(String(init?.body)) as MonitorDemand;
+        return Response.json({ revision: demand.revision }, { status: 202 });
+      }
+      if (url.pathname.endsWith('/worktrees'))
+        return Response.json({ main_checkout: main, worktrees });
+      return undefined;
+    });
+    browse(`${route}?checkout=${last?.id}`, { browser: true });
+    await center().findByRole('heading', { name: 'Checkouts' });
+    expect(await center().findByRole('button', { name: /branch-511/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+
+    // Act by connecting the page monitor.
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'overflow' }));
+
+    // Assert a last-selected row remains admitted and overflow is stated once.
+    await waitFor(() => expect(demand?.interests).toHaveLength(512));
+    expect(
+      demand?.interests.some(({ kind, worktree_id }) => kind === 'row' && worktree_id === last?.id),
+    ).toBe(true);
+    expect(center().getByText('Some live updates may be missed')).toBeVisible();
+  });
+
   // A scoped row refresh wins over an older full scan without refreshing roster counts.
   it('updates one visible checkout while a previous full scan is still pending', async () => {
     // Arrange the lightweight roster and hold its independent full status scan.
@@ -530,7 +576,7 @@ describe('Project Workspace in the Workbench', () => {
     // Act by reopening a registration at the same path.
     removed = false;
     fireEvent.click(await screen.findByRole('button', { name: repo.name }));
-    fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
+    fireEvent.click(await inspector().findByRole('button', { name: 'Files' }));
     // Assert Files reloads rather than retaining the deleted project's cache or preview.
     await waitFor(() =>
       expect(inspector().getByRole('button', { name: 'guide.md' })).toBeVisible(),

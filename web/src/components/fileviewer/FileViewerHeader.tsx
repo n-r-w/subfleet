@@ -5,6 +5,7 @@ import {
   DownloadOutlined,
   ExpandOutlined,
   ExportOutlined,
+  ReloadOutlined,
 } from '@ant-design/icons';
 import { App as AntApp, Button, Segmented } from 'antd';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
@@ -22,6 +23,8 @@ import { isPlainClick } from './linkText';
 // Labels shared by file utilities and lightweight viewer states.
 const downloadLabel = 'Download';
 const copyContentsLabel = 'Copy file contents';
+/** Authoritative source inspection, separate from reloading a stale frame. */
+const refreshLabel = 'Refresh';
 const copiedContents = 'Copied file contents';
 const openLabel = 'Open in new tab';
 const openRenderedLabel = 'Open rendered page in new tab';
@@ -64,6 +67,8 @@ interface HeaderProps {
   // Active presentation mode.
   mode: PreviewMode;
   onModeChange: (mode: PreviewMode) => void;
+  /** Refreshes source while leaving the running preview in place. */
+  onRefresh: () => void;
   onJump: () => void;
   onClearSelection?: () => void;
   onDownloadFailure: () => void;
@@ -140,6 +145,7 @@ export function FileViewerHeader({
   registeredBase,
   mode,
   onModeChange,
+  onRefresh,
   onJump,
   onClearSelection,
   onDownloadFailure,
@@ -236,6 +242,9 @@ export function FileViewerHeader({
                   ]}
                 />
               ) : null}
+              {frameMounted && (
+                <IconButton icon={<ReloadOutlined />} label={refreshLabel} onClick={onRefresh} />
+              )}
               {copyable ? (
                 <IconButton
                   icon={<CopyOutlined />}

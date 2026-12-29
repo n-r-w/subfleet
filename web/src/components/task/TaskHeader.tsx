@@ -177,6 +177,7 @@ export function TaskHeader({
 }) {
   const { task, chat } = snapshot;
   const checkout = useChatCheckout(task, exposed && confirmed && !task.archived);
+  const observedTask = checkout === task.worktree ? task : { ...task, worktree: checkout };
   const [workflowOpen, setWorkflowOpen] = useState(false);
   const [workflowOwner, setWorkflowOwner] = useState(task.id);
   if (workflowOwner !== task.id) {
@@ -209,7 +210,7 @@ export function TaskHeader({
   const workspace = task.physical_cwd || task.cwd;
   const linked = checkout?.is_linked ? checkout : undefined;
   const branchLabel = linked?.branch || detachedCheckoutLabel;
-  const preset = taskCheckoutLaunchPreset({ ...task, worktree: checkout });
+  const preset = taskCheckoutLaunchPreset(observedTask);
   const root = snapshot.workflows.find((run) => !run.session_id && run.status === 'active');
   const directory = root?.physical_cwd || root?.cwd;
   const facts = [
@@ -290,7 +291,11 @@ export function TaskHeader({
               />
             )}
             {confirmed && (
-              <HeaderLifecycle task={task} lifecycle={lifecycle} workflowButton={workflowButton} />
+              <HeaderLifecycle
+                task={observedTask}
+                lifecycle={lifecycle}
+                workflowButton={workflowButton}
+              />
             )}
           </>
         ) : undefined

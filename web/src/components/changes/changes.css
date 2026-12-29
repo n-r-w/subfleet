@@ -247,12 +247,29 @@
 .sf-git-disclosure[data-actions="true"] > details > summary {
   padding-inline-end: 78px;
 }
+.sf-diff .sf-diff-stale[role="alert"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--sf-hl-warning) 32%, var(--sf-border));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sf-hl-warning) 9%, transparent);
+  color: var(--sf-text);
+  font-size: 12px;
+}
+.sf-diff-stale .anticon {
+  color: var(--sf-hl-warning);
+}
 .sf-diff-meta-bar {
   display: flex;
   align-items: center;
   gap: 6px;
   min-height: 30px;
   white-space: nowrap;
+}
+.sf-diff-stale + .sf-diff-meta-bar {
+  opacity: 0.8;
 }
 .sf-diff-meta-bar > :is(h4, span:not(.sf-layer)) {
   min-width: 0;

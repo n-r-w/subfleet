@@ -38,7 +38,7 @@ interface FrameLoad {
 }
 
 /** Recovery labels for interactive HTML. */
-const labels = { refresh: 'Refresh', reload: 'Reload', changed: 'Preview may be out of date.' };
+const labels = { reload: 'Reload', changed: 'Preview may be out of date.' };
 
 /** Keeps the opaque frame independent of source inspections and grant renewals. */
 export function HtmlPreviewFrame({
@@ -53,7 +53,7 @@ export function HtmlPreviewFrame({
   generation: number;
   /** True while no current source inspection is available. */
   stale: boolean;
-  /** Reads the source for explicit refresh and after the iframe signals load. */
+  /** Rechecks the source after the iframe signals load. */
   inspect: () => Promise<WebFileResponse | undefined>;
 }) {
   const [load, setLoad] = useState<FrameLoad>(() => ({
@@ -81,11 +81,6 @@ export function HtmlPreviewFrame({
         : current,
     );
   }
-  async function refresh() {
-    const source = await inspect();
-    if (source?.preview_kind === 'html') navigate(source);
-    else settle('uncertain');
-  }
   async function verifyLoad() {
     if (load.state !== 'pending') return;
     // An opaque navigation can signal load even on failure. Pair observed source, not HTTP status.
@@ -98,9 +93,9 @@ export function HtmlPreviewFrame({
   }
   return (
     <>
-      <div className="sf-html-preview-actions">
-        {warning && <span role="status">{labels.changed}</span>}
-        {warning && (
+      {warning && (
+        <div className="sf-html-preview-actions">
+          <span role="status">{labels.changed}</span>
           <Button
             size="small"
             onClick={() => navigate(file)}
@@ -108,16 +103,8 @@ export function HtmlPreviewFrame({
           >
             {labels.reload}
           </Button>
-        )}
-        <Button
-          className="sf-html-preview-refresh"
-          size="small"
-          type="text"
-          onClick={() => void refresh()}
-        >
-          {labels.refresh}
-        </Button>
-      </div>
+        </div>
+      )}
       <iframe
         key={load.id}
         className="sf-html-preview"

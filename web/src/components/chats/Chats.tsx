@@ -1,5 +1,6 @@
 import { ArrowRightOutlined, DatabaseOutlined, PlusOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Spin } from 'antd';
+import type { ComponentProps } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
 import { useChatCheckout } from '../../state/useChatCheckout';
@@ -41,27 +42,20 @@ const ACTIVE_WORK = 'Active work';
 // Renders chat metadata and a fixed creation timestamp.
 function Card({
   task,
-  active,
   outcome,
-  exposed,
 }: {
-  /** Task summary shown in the sidebar. */
+  /** Task summary with its live checkout observation. */
   task: TaskCard;
-  /** Whether the sidebar should show this task as working. */
-  active: boolean;
   /** Unseen outcome, when the task has an unread change. */
   outcome?: string;
-  /** Whether this card's sidebar is uncovered. */
-  exposed: boolean;
 }) {
   const workflow = task.workflow?.status === 'active' ? task.workflow : undefined;
   const title = taskCardTitle(task);
   const managed = task.kind === 'managed';
-  const iconStatus = active ? 'working' : task.status;
+  const iconStatus = itemHasActiveWork(task) ? 'working' : task.status;
   const callState = chatCallState(iconStatus, task.outcome);
   const label = callState === 'stopped' ? stoppedLabel : iconStatus;
-  const worktree = useChatCheckout(task, exposed);
-  const checkout = worktree?.is_linked ? worktree : undefined;
+  const checkout = task.worktree?.is_linked ? task.worktree : undefined;
   const checkoutLabel = checkout?.branch ?? (checkout ? detachedCheckoutLabel : undefined);
   return (
     <>
@@ -112,6 +106,46 @@ function Card({
         )}
       </div>
     </>
+  );
+}
+
+/** Shares the same live checkout between the chat label and its contextual actions. */
+function ChatRow({
+  task,
+  current,
+  onSelect,
+  outcome,
+  exposed,
+  menu,
+}: {
+  /** Task summary shown in the sidebar. */
+  task: TaskCard;
+  /** Whether this is the current chat route. */
+  current: boolean;
+  /** Activates the supplied task. */
+  onSelect: () => void;
+  /** Unseen outcome, when the task has an unread change. */
+  outcome?: string;
+  /** Whether the sidebar is uncovered and the card may observe its checkout. */
+  exposed: boolean;
+  /** Neighboring contextual action handlers. */
+  menu: Omit<ComponentProps<typeof TaskLifecycleMenu>, 'task'>;
+}) {
+  const worktree = useChatCheckout(task, exposed);
+  const observed = worktree === task.worktree ? task : { ...task, worktree };
+  return (
+    <ActionRow className="sf-card-wrap">
+      <button
+        type="button"
+        className="sf-card"
+        data-unread={outcome ? 'true' : undefined}
+        aria-current={current ? 'page' : undefined}
+        onClick={onSelect}
+      >
+        <Card outcome={outcome} task={observed} />
+      </button>
+      <TaskLifecycleMenu {...menu} task={observed} />
+    </ActionRow>
   );
 }
 
@@ -277,34 +311,24 @@ export function Chats({
     activeFilterCount,
   } = chatList;
   function renderCard(task: TaskCard) {
-    const outcome = unseen.get(task.id);
     return (
-      <ActionRow className="sf-card-wrap" key={task.id}>
-        <button
-          type="button"
-          className="sf-card"
-          data-unread={outcome ? 'true' : undefined}
-          aria-current={selected === task.id ? 'page' : undefined}
-          onClick={() => {
-            void navigate(taskDestination(task.id, routeSearch));
-            onSelect?.();
-          }}
-        >
-          <Card
-            active={itemHasActiveWork(task)}
-            outcome={outcome}
-            task={task}
-            exposed={exposed && !archived}
-          />
-        </button>
-        <TaskLifecycleMenu
-          onCopyPath={copyPath}
-          onCopyReference={copyReference}
-          task={task}
-          lifecycle={lifecycle}
-          onNewInCheckout={onNewChat}
-        />
-      </ActionRow>
+      <ChatRow
+        key={task.id}
+        task={task}
+        current={selected === task.id}
+        outcome={unseen.get(task.id)}
+        exposed={exposed && !archived}
+        onSelect={() => {
+          void navigate(taskDestination(task.id, routeSearch));
+          onSelect?.();
+        }}
+        menu={{
+          onCopyPath: copyPath,
+          onCopyReference: copyReference,
+          lifecycle,
+          onNewInCheckout: onNewChat,
+        }}
+      />
     );
   }
   const showError =

@@ -133,6 +133,134 @@ describe('Live Workbench Files', () => {
     visibility.mockRestore();
   });
 
+  // A closed Inspector unregisters browsing without discarding local navigation or covering the viewer.
+  it('suspends a populated Files search until the Inspector reopens', async () => {
+    // Arrange a live search above an expanded tree and open the result in the center.
+    let demand: MonitorDemand | undefined;
+    const fetch = openWorkbench({
+      override: (url, init) => {
+        if (!url.pathname.endsWith('/monitor/demand')) return undefined;
+        demand = JSON.parse(String(init?.body)) as MonitorDemand;
+        return Response.json({ revision: demand.revision }, { status: 202 });
+      },
+    });
+    await openFile('main.go');
+    expect(await line(1)).toBeVisible();
+    fireEvent.click(await row('Search'));
+    const input = inspector().getByRole('textbox', { name: 'Search project files' });
+    fireEvent.change(input, { target: { value: 'main' } });
+    await row('main.go');
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'inspector' }));
+    await waitFor(() => expect(demand?.interests.some(({ kind }) => kind === 'search')).toBe(true));
+    const searchReads = () =>
+      fetch.mock.calls.filter(([url]) => url.includes('/files/search?')).length;
+    const before = searchReads();
+    const old = demand;
+    const emit = (current: MonitorDemand | undefined) =>
+      stream?.emitEvent('monitor_update', {
+        revision: current?.revision,
+        items: [
+          {
+            key: current?.interests.find(({ kind }) => kind === 'search')?.key,
+            state: 'ready',
+            dirty: true,
+          },
+        ],
+      });
+    const toggle = screen.getByRole('button', { name: /Activity, Changes/ });
+
+    // Act and assert: a closed Files Inspector has no browse demand, even on a delayed edit hint.
+    await act(async () => fireEvent.click(toggle));
+    expect(demand?.interests.some(({ kind }) => ['search', 'listing', 'git'].includes(kind))).toBe(
+      false,
+    );
+    await act(async () => emit(old));
+    expect(searchReads()).toBe(before);
+    expect(demand?.interests.some(({ kind }) => kind === 'file')).toBe(true);
+    expect(await line(1)).toBeVisible();
+
+    // Act and assert: re-admission reconciles once and leaves both search and tree state intact.
+    await act(async () => fireEvent.click(toggle));
+    expect(input).toHaveValue('main');
+    await waitFor(() => expect(demand?.interests.some(({ kind }) => kind === 'search')).toBe(true));
+    await act(async () => emit(demand));
+    await waitFor(() => expect(searchReads()).toBe(before + 1));
+    fireEvent.click(await row('Search'));
+    expect(await row('src')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  // Tree and search disclose decoration failures independently of membership and can retry.
+  it.each([false, true])(
+    'retains markers and retries decoration errors (search: %s)',
+    async (search) => {
+      // Arrange a decoration response with useful entries and a Git diagnostic.
+      let demand: MonitorDemand | undefined;
+      let response: Response;
+      const mark = (error?: string) =>
+        Response.json({
+          entries: { 'src/main.go': { status: 'M' }, src: { folder_status: 'modified' } },
+          error,
+        });
+      response = mark('Ignore check failed');
+      openWorkbench({
+        override: (url, init) => {
+          if (url.pathname.endsWith('/monitor/demand')) {
+            demand = JSON.parse(String(init?.body)) as MonitorDemand;
+            return Response.json({ revision: demand.revision }, { status: 202 });
+          }
+          if (url.pathname.endsWith('/file-decorations')) return response.clone();
+          return undefined;
+        },
+      });
+      if (search) {
+        fireEvent.click(await row('Search'));
+        fireEvent.change(inspector().getByRole('textbox', { name: 'Search project files' }), {
+          target: { value: 'main' },
+        });
+      }
+      const name = search ? 'main.go' : 'src';
+      const marker = search ? 'Modified' : 'Contains modifications';
+      const notice = () => inspector().getByText('Git file status may be out of date');
+      const retry = () => inspector().getByRole('button', { name: 'Retry' });
+
+      // Assert a partial result retains the returned markers and displays one scoped notice.
+      expect(await row(name)).toBeVisible();
+      expect(await inspector().findByRole('img', { name: marker })).toBeVisible();
+      expect(notice()).toBeVisible();
+      response = mark();
+      fireEvent.click(retry());
+      await waitFor(() =>
+        expect(inspector().queryByText('Git file status may be out of date')).toBeNull(),
+      );
+
+      // Act on a failed later POST; cached markers are visibly uncertain until a clean retry.
+      const stream = StubEventSource.instances.at(-1);
+      await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'decorations' }));
+      await waitFor(() => expect(demand?.interests.some(({ kind }) => kind === 'git')).toBe(true));
+      response = Response.json({ error: 'Git unavailable' }, { status: 500 });
+      await act(async () =>
+        stream?.emitEvent('monitor_update', {
+          revision: demand?.revision,
+          items: [
+            {
+              key: demand?.interests.find(({ kind }) => kind === 'git')?.key,
+              state: 'ready',
+              dirty: true,
+            },
+          ],
+        }),
+      );
+      await waitFor(() => expect(notice()).toBeVisible());
+      expect(inspector().getByRole('img', { name: marker })).toBeVisible();
+      response = mark();
+      fireEvent.click(retry());
+      await waitFor(() =>
+        expect(inspector().queryByText('Git file status may be out of date')).toBeNull(),
+      );
+    },
+  );
+
   // Host keeps its independent hidden-file preference and only observes the open directory.
   it('monitors one Host folder and preserves Show hidden files', async () => {
     // Arrange a tracking transport and a hidden child returned only on request.

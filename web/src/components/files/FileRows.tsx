@@ -252,6 +252,14 @@ export function FileRow({
   const statusLabel = status && gitLabels[status];
   const statusId = useId();
   const [head, tail] = fileNameParts(entry.name);
+  const name = (
+    <span title={entry.name} className="sf-files-name sf-file-name-parts">
+      <span className="sf-file-name-head">{head}</span>
+      <span className="sf-file-name-tail">
+        <bdi>{tail}</bdi>
+      </span>
+    </span>
+  );
   const content = (
     <>
       <span className="sf-tree-chevron" aria-hidden="true">
@@ -263,16 +271,15 @@ export function FileRow({
         open={directory ? (folderOpen ?? expanded ?? false) : undefined}
         size={16}
       />
-      <span title={entry.name} className="sf-files-name sf-file-name-parts">
-        <span className="sf-file-name-head">{head}</span>
-        <span className="sf-file-name-tail">
-          <bdi>{tail}</bdi>
+      {parent ? (
+        <span className="sf-files-search-label">
+          {name}
+          <span className="sf-files-parent" title={parent}>
+            {parent}
+          </span>
         </span>
-      </span>
-      {parent && (
-        <span className="sf-files-parent" title={parent}>
-          {parent}
-        </span>
+      ) : (
+        name
       )}
     </>
   );

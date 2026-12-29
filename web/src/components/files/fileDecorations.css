@@ -1,3 +1,20 @@
+/* Let the parent label give back its separator as well as its text when it collapses. */
+.sf-files-search-label {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.sf-files-search-label .sf-files-parent::before {
+  content: "\2002";
+}
+
+.sf-files-row .sf-files-row-menu .anticon {
+  color: var(--sf-text);
+  font-size: 14px;
+}
+
 .sf-files-row[data-ignored] .sf-files-name {
   color: var(--sf-text-muted);
 }

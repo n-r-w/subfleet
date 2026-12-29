@@ -41,6 +41,10 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
         /(^|\/)src\/components\/files\/(FilesPane|ProjectTree|HostBrowser|FileRows|CoverageNotice)\.tsx(\?|$)/,
     },
     {
+      label: 'New chat launch dialog',
+      pattern: /(^|\/)src\/components\/chats\/LaunchDialog\.tsx(\?|$)/,
+    },
+    {
       label: 'Sending preferences',
       pattern: /(^|\/)src\/components\/shell\/SendingPreferences\.tsx(\?|$)/,
     },

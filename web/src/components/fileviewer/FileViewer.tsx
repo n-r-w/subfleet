@@ -92,6 +92,16 @@ interface SourceSelection {
   dismissed?: boolean;
 }
 
+/** A missing file can retain its bytes, but a denied or revoked binding cannot. */
+function deniesSnapshot(error: unknown) {
+  return (
+    error instanceof WebFileApiError &&
+    (error.status === 403 ||
+      error.code === 'grant_invalid' ||
+      (error.status === 404 && error.code !== 'file_not_found'))
+  );
+}
+
 /** Converts an incoming locator to an initial range only for real source lines. */
 function initialSourceRange(
   file: WebFileResponse,
@@ -128,6 +138,7 @@ export function FileViewer({
   revokedToken,
 }: ViewerProps) {
   const [selection, setSelection] = useState<SourceSelection>();
+  const [deniedSnapshot, setDeniedSnapshot] = useState<WebFileResponse>();
   const [mode, setMode] = useState<PreviewMode>(lineStart ? 'raw' : 'preview');
   const [refreshingPreview, setRefreshingPreview] = useState(false);
   const [scrollNonce, setScrollNonce] = useState(0);
@@ -193,9 +204,14 @@ export function FileViewer({
           triedRecovery.current = true;
           // Cancellation must restore the attempt before a new inspection can start.
           signal.addEventListener('abort', resetRecovery, { once: true });
-          const refreshed = await recoverGrant(signal);
-          if (!refreshed || signal.aborted) throw error;
-          inspected = await fetchWebFile(refreshed, signal);
+          try {
+            const refreshed = await recoverGrant(signal);
+            if (!refreshed || signal.aborted) throw error;
+            inspected = await fetchWebFile(refreshed, signal);
+          } catch (recoveryError) {
+            setDeniedSnapshot(client.getQueryData<WebFileResponse>(queryKey));
+            throw recoveryError;
+          }
         }
         signal.throwIfAborted();
         resetRecovery();
@@ -212,9 +228,12 @@ export function FileViewer({
           error: 'The file link is no longer available.',
         })
       : inspectionError;
+  if (deniesSnapshot(error) && data !== deniedSnapshot) setDeniedSnapshot(data);
+  else if (!error && fetchStatus === 'idle' && deniedSnapshot) setDeniedSnapshot(undefined);
   const stale =
     !!error &&
     !!data &&
+    data !== deniedSnapshot &&
     !triedRecovery.current &&
     error instanceof WebFileApiError &&
     (error.code === 'file_not_found' ||
@@ -422,6 +441,7 @@ export function FileViewer({
           registeredBase={registeredBase}
           mode={mode}
           onModeChange={changeMode}
+          onRefresh={refresh}
           onJump={jump}
           onClearSelection={activeStart ? clearSelection : undefined}
           onClose={onClose}

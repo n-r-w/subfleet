@@ -57,6 +57,7 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
     options.exposed && project?.is_git === true,
     !project?.is_git || status.isError ? undefined : status.data,
     counts.data,
+    worktreeId,
   );
   const worktrees = inventory?.worktrees.filter(isSelectableWorktree) ?? [];
   const main = inventory?.main_checkout;

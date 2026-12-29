@@ -52,6 +52,110 @@ describe('Managed workbench', () => {
     );
   });
 
+  // Transcript traffic stays live while host availability and grant renewal wait for reveal.
+  it('defers reconnect grant checks and new links while hidden', async () => {
+    // Arrange a mounted task link and record targeted availability and renewal reads.
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const linked = (cursor: number, name: string) => {
+      const row = activity(cursor, 'turn_finished', `[${name}](${name}.md)`, false, cursor);
+      return {
+        ...row,
+        chat: { ...row.chat, file_links: [{ raw_target: `${name}.md`, token: name }] },
+      };
+    };
+    const first = linked(7, 'existing');
+    const next = linked(9, 'arrived');
+    const batches: string[][] = [];
+    let renewals = 0;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({ ...managed, cursor: first.cursor, timeline: [first] });
+      if (path.startsWith('file-availability?')) {
+        const tokens = new URLSearchParams(path.split('?')[1]).getAll('token');
+        batches.push(tokens);
+        return Response.json(tokens);
+      }
+      if (path.startsWith('tasks/orch-alpha?before=')) renewals++;
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    expect(await screen.findByRole('link', { name: 'existing' })).toBeVisible();
+    const stream = StubEventSource.instances.at(-1);
+    batches.length = 0;
+
+    // Act by hiding the document, reconnecting and delivering another linked transcript row.
+    visibility.mockReturnValue('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      stream?.emitError();
+      stream?.emitOpen();
+      stream?.emitEvent('task_activity', next);
+    });
+    expect(await screen.findByText('arrived')).toBeVisible();
+    expect(batches).toEqual([]);
+    expect(renewals).toBe(0);
+
+    // Act and assert: one pass per mounted row accounts for both links on reveal.
+    visibility.mockReturnValue('visible');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByRole('link', { name: 'arrived' })).toBeVisible();
+    expect(batches.flat().sort()).toEqual(['arrived', 'existing']);
+    expect(renewals).toBe(0);
+    visibility.mockRestore();
+  });
+
+  // A probe that finishes in a hidden tab must not start a targeted renewal until reveal.
+  it('defers renewal when a pending availability pass completes while hidden', async () => {
+    // Arrange a linked task row with an in-flight availability request.
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    let release!: () => void;
+    const first = new Promise<Response>((resolve) => {
+      release = () => resolve(Response.json([]));
+    });
+    const row = activity(7, 'turn_finished', '[linked](file.md)');
+    let checks = 0;
+    let renewals = 0;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha' || path.startsWith('tasks/orch-alpha?before=')) {
+        const renewing = path.includes('?before=');
+        if (renewing) renewals++;
+        const token = renewing ? 'fresh' : 'old';
+        return Response.json({
+          ...managed,
+          timeline: [
+            { ...row, chat: { ...row.chat, file_links: [{ raw_target: 'file.md', token }] } },
+          ],
+        });
+      }
+      if (path.startsWith('file-availability?')) {
+        checks++;
+        return checks === 1 ? first : Response.json(path.includes('token=fresh') ? ['fresh'] : []);
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await waitFor(() => expect(checks).toBe(1));
+
+    // Act and assert: a missing probe completed while hidden cannot renew its source.
+    visibility.mockReturnValue('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      release();
+    });
+    expect(checks).toBe(1);
+    expect(renewals).toBe(0);
+
+    // Act and assert: one targeted renewal repairs the existing row on reveal.
+    visibility.mockReturnValue('visible');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByRole('link', { name: 'linked' })).toHaveAttribute(
+      'href',
+      '/files/fresh',
+    );
+    expect(renewals).toBe(1);
+    expect(checks).toBe(3);
+    visibility.mockRestore();
+  });
+
   // A row consumes its bounded renewal only after all availability batches are accounted for.
   it.each([false, true])(
     'renews 129 expired grants together (second batch first: %s)',

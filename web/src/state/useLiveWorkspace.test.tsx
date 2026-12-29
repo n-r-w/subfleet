@@ -2,7 +2,11 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useLiveWorkspace } from './useLiveWorkspace';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 // A connected page replaces deduplicated demand and immediately reports when hidden.
 it('submits one interest and replaces visibility without dropping it', async () => {
@@ -50,6 +54,54 @@ it('submits one interest and replaces visibility without dropping it', async () 
     }),
   );
   visibility.mockRestore();
+});
+
+// A healthy stream can recover a lost hide request without sending stale demand after reveal.
+it.each([false, true])('retries a transient hide failure (superseded: %s)', async (superseded) => {
+  // Arrange an open stream and fail its first hidden replacement.
+  vi.useFakeTimers();
+  const fetch = vi.fn(async (_url: string, init?: RequestInit) =>
+    Response.json({ revision: JSON.parse(String(init?.body)).revision }, { status: 202 }),
+  );
+  const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.stubGlobal('fetch', fetch);
+  const { result } = renderHook(useLiveWorkspace);
+  await act(async () => result.current.ready({ connection_id: 'monitor' }));
+  fetch.mockRejectedValueOnce(new TypeError('connection reset'));
+  visible.mockReturnValue('hidden');
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+  const hidden = fetch.mock.lastCall?.[1]?.body;
+  expect(result.current.connected()).toBe(false);
+
+  // Act by waiting for recovery, optionally replacing the failed request first.
+  if (superseded) {
+    visible.mockReturnValue('visible');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+  }
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+
+  // Assert demand was retried unchanged or replaced, and monitoring is healthy again.
+  expect(fetch).toHaveBeenCalledTimes(3);
+  if (superseded) expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body)).visible).toBe(true);
+  else expect(fetch.mock.lastCall?.[1]?.body).toBe(hidden);
+  expect(result.current.connected()).toBe(true);
+});
+
+// A rejected shape or oversized body cannot be repaired by replaying it.
+it.each([400, 413])('does not retry a rejected demand body (%s)', async (status) => {
+  // Arrange a replacement rejected by the daemon's input checks.
+  vi.useFakeTimers();
+  const fetch = vi.fn(async () => Response.json({ error: 'invalid demand' }, { status }));
+  vi.stubGlobal('fetch', fetch);
+  const { result } = renderHook(useLiveWorkspace);
+
+  // Act by submitting the replacement and allowing every retry deadline to elapse.
+  await act(async () => result.current.ready({ connection_id: 'monitor' }));
+  await act(async () => vi.advanceTimersByTimeAsync(120_000));
+
+  // Assert only one request was submitted and coverage did not report a healthy connection.
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(result.current.connected()).toBe(false);
 });
 
 // An unrecognized demand connection must be replaced rather than retried on the same stream.
@@ -103,11 +155,57 @@ it('keeps visible file demand in a full page and resends after a revision confli
   expect(latest.interests.some(({ kind }: { kind: string }) => kind === 'search')).toBe(false);
   expect(result.current.snapshot().get('search')).toMatchObject({ state: 'partial' });
 
-  // Act and assert: obsolete updates cannot clear or advance the latest projection.
-  const key = latest.interests[0].key;
-  act(() => result.current.update({ revision: 2, items: [{ key, state: 'ready', dirty: true }] }));
-  act(() =>
-    result.current.update({ revision: 1, items: [{ key, state: 'partial', dirty: true }] }),
+  // Act and assert: omitted-only membership changes are published without extra wire demand.
+  const dispose = result.current.register({ key: 'extra', kind: 'search', task_id: 'extra' });
+  await act(async () => {});
+  expect(result.current.snapshot().get('extra')).toMatchObject({ state: 'partial' });
+  await act(async () => dispose());
+  expect(result.current.snapshot().has('extra')).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+// Older same-stream frames can invalidate retained keys but cannot bring back retired keys or coverage.
+it('accepts a delayed dirty hint only for a retained wire key', async () => {
+  // Arrange two selectors and remember the outgoing revision.
+  const fetch = vi.fn(async (_url: string, init?: RequestInit) =>
+    Response.json({ revision: JSON.parse(String(init?.body)).revision }, { status: 202 }),
   );
-  expect(result.current.snapshot().get('file')).toMatchObject({ state: 'ready', tick: 1 });
+  vi.stubGlobal('fetch', fetch);
+  const { result } = renderHook(useLiveWorkspace);
+  result.current.register({ key: 'A', kind: 'file', token: 'A' });
+  const retire = result.current.register({ key: 'C', kind: 'file', token: 'C' });
+  await act(async () => result.current.ready({ connection_id: 'monitor' }));
+  const first = JSON.parse(String(fetch.mock.lastCall?.[1]?.body));
+  const [a, retired] = first.interests;
+  act(() =>
+    result.current.update({
+      revision: first.revision,
+      items: [{ key: a.key, state: 'ready', dirty: false }],
+    }),
+  );
+
+  // Act by replacing one selector, adding another, and delivering the delayed frame.
+  await act(async () => {
+    retire();
+    result.current.register({ key: 'C', kind: 'file', token: 'C' });
+    result.current.register({ key: 'B', kind: 'file', token: 'B' });
+  });
+  const latest = JSON.parse(String(fetch.mock.lastCall?.[1]?.body));
+  act(() =>
+    result.current.update({
+      revision: first.revision,
+      items: [a, retired].map(({ key }) => ({ key, state: 'partial', dirty: true })),
+    }),
+  );
+
+  // Assert retained A advances immediately with unchanged coverage; C does not advance.
+  expect(result.current.snapshot().get('A')).toMatchObject({ state: 'ready', tick: 1 });
+  expect(result.current.snapshot().get('C')).toMatchObject({ tick: 0 });
+  act(() =>
+    result.current.update({
+      revision: latest.revision,
+      items: [{ key: a.key, state: 'ready', dirty: false }],
+    }),
+  );
+  expect(result.current.snapshot().get('A')).toMatchObject({ state: 'ready', tick: 1 });
 });

@@ -6,6 +6,7 @@ import {
   LeftOutlined,
   ReloadOutlined,
   RightOutlined,
+  WarningOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Segmented, Spin } from 'antd';
@@ -201,12 +202,22 @@ function SelectedDiff({
     (delta: 1 | -1) => setHydrating((count) => count + delta),
     [],
   );
-  const queryKey = ['diff', identity, dataUpdatedAt];
+  const [generation, setGeneration] = useState(dataUpdatedAt);
+  const queryKey = ['diff', identity, generation];
   const visible = useWorkspaceVisible();
   const bindingMismatch = !!data && !isPlaceholderData && data.root !== root;
+  const authorized =
+    exposed &&
+    visible &&
+    confirmed &&
+    present &&
+    !contentLoss &&
+    !contentStale &&
+    binding !== 'checking' &&
+    binding !== 'lost';
   useLayoutEffect(() => {
-    if (!exposed || !visible) void client.cancelQueries({ queryKey: ['diff', identity] });
-  }, [client, identity, exposed, visible]);
+    if (!authorized) void client.cancelQueries({ queryKey: ['diff', identity] });
+  }, [authorized, client, identity]);
   const patch = useQuery({
     queryKey,
     queryFn: async ({ signal }) => {
@@ -219,14 +230,7 @@ function SelectedDiff({
         ? first
         : fetchDiff(target, root, path, scope, signal);
     },
-    enabled:
-      exposed &&
-      visible &&
-      confirmed &&
-      present &&
-      !contentLoss &&
-      !contentStale &&
-      binding !== 'checking',
+    enabled: authorized && generation === dataUpdatedAt,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
@@ -237,7 +241,9 @@ function SelectedDiff({
     contentLoss ||
     (confirmed && data.restricted && !present ? Error(unavailable) : undefined);
   const needsBindingCheck =
-    !!retained && !directLoss && (bindingMismatch || contentStale || isStale(patch.error));
+    !!(patch.data ?? retained) &&
+    !directLoss &&
+    (bindingMismatch || contentStale || isStale(patch.error));
   const checking = binding === 'checking' || (needsBindingCheck && !binding);
   const lost = directLoss || (binding === 'lost' ? Error(unavailable) : undefined);
   useEffect(() => {
@@ -253,14 +259,13 @@ function SelectedDiff({
     setBinding('checking');
     // One recheck per ambiguous incident; a repeated stale response must not loop.
     void refetch().then((result) => {
-      setBinding(
+      const valid =
         result.isSuccess &&
-          !result.isPlaceholderData &&
-          result.data.root === root &&
-          (!result.data.restricted || listedFiles(result.data).some(selectedFile))
-          ? 'valid'
-          : 'lost',
-      );
+        !result.isPlaceholderData &&
+        result.data.root === root &&
+        (!result.data.restricted || listedFiles(result.data).some(selectedFile));
+      setBinding(valid ? 'valid' : 'lost');
+      if (valid) setContentStale(false);
     });
   }, [
     visible,
@@ -274,8 +279,15 @@ function SelectedDiff({
     checkout.isFetching,
   ]);
   useEffect(() => {
-    if (patch.isSuccess && !contentStale && !checking && binding === 'valid') setBinding(undefined);
-  }, [binding, checking, contentStale, patch.isSuccess]);
+    if (
+      patch.isSuccess &&
+      generation === dataUpdatedAt &&
+      !contentStale &&
+      !checking &&
+      binding === 'valid'
+    )
+      setBinding(undefined);
+  }, [binding, checking, contentStale, dataUpdatedAt, generation, patch.isSuccess]);
   const purged = !!lost;
   useEffect(() => {
     if (purged) {
@@ -287,6 +299,10 @@ function SelectedDiff({
       );
     }
   }, [checking, client, identity, patch.data, purged]);
+  useEffect(() => {
+    // Let the same selection finish transferring, then reconcile only the newest checkout.
+    if (patch.fetchStatus === 'idle' && generation !== dataUpdatedAt) setGeneration(dataUpdatedAt);
+  }, [dataUpdatedAt, generation, patch.fetchStatus]);
   useEffect(() => {
     // Contents denial invalidates even a successful query. Eviction must not refetch it.
     if (contentLoss) client.removeQueries({ queryKey: ['diff', identity] });
@@ -328,7 +344,9 @@ function SelectedDiff({
       !checkoutError &&
       !patch.error &&
       !bindingMismatch &&
-      (!data || isPlaceholderData || (present && patch.isFetching)));
+      (!data ||
+        isPlaceholderData ||
+        (present && (patch.isFetching || generation !== dataUpdatedAt))));
   const problem =
     lost ||
     checkoutError ||
@@ -409,7 +427,7 @@ function SelectedDiff({
             ? `${data.selected_commit.short_oid} ${data.selected_commit.subject}`
             : undefined;
   const read =
-    exposed && visible && live && !contentStale && version
+    exposed && visible && live && !contentStale && binding !== 'valid' && version
       ? (section: DiffContentSection, signal: AbortSignal) =>
           fetchDiffContents(target, root, path, { layer, section, base, commit }, version, signal)
       : undefined;
@@ -557,7 +575,12 @@ function SelectedDiff({
         {!pending && problem && <Problem error={problem} />}
         {!lost && result && (
           <div hidden={pending || !!problem}>
-            {vanished && <div role="alert">{outOfDate}</div>}
+            {vanished && (
+              <div className="sf-diff-stale" role="alert">
+                <WarningOutlined aria-hidden="true" />
+                {outOfDate}
+              </div>
+            )}
             <div className="sf-diff-meta-bar">
               {heading && <h4 title={resolvedBase}>{heading}</h4>}
               {result.diff.file.original && <span>From {result.diff.file.original}</span>}

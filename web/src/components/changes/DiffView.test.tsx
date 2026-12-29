@@ -214,8 +214,7 @@ function openDiff({
       await state.contentsRead;
       return state.contents.clone();
     }
-    await state.patchRead;
-    return (
+    const response =
       state.patchFailure?.clone() ??
       Response.json(
         {
@@ -225,8 +224,9 @@ function openDiff({
           committed: historical ? state.patch : undefined,
         },
         { headers: state.version ? { 'Subfleet-Patch-Version': state.version } : undefined },
-      )
-    );
+      );
+    await state.patchRead;
+    return response;
   });
   vi.stubGlobal('fetch', request);
   window.history.replaceState(
@@ -404,59 +404,130 @@ it('retries one unversioned patch before offering patch-only preview', async () 
   expect(contentsCount()).toBe(0);
 });
 
-// A stale content read verifies the original checkout before showing its old hunks again.
-it('preserves the patch and reports a stale expansion after successful checkout revalidation', async () => {
-  // Arrange a valid patch whose content version is no longer available.
+// A stale context read repairs the patch and leaves the expansion collapsed.
+it('replaces a stale patch after verifying the binding and continues live updates', async () => {
+  // Arrange a connected diff whose context request is stale.
+  StubEventSource.instances = [];
+  vi.stubGlobal('EventSource', StubEventSource);
+  const { state, contentsCount } = openDiff();
+  const expand = await screen.findByRole('button', { name: 'Expand all unmodified lines' });
+  const stream = StubEventSource.instances.at(-1);
+  await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'context' }));
+  await waitFor(() => expect(state.demand?.interests[0]?.kind).toBe('git'));
+  const fresh = holdRead();
+  state.checkoutRead = fresh.promise;
+  state.contents = Response.json({ code: 'stale', error: 'patch changed' }, { status: 409 });
+
+  // Act by expanding against the stale version and completing the same-root recheck.
+  fireEvent.click(expand);
+  await waitFor(() => expect(contentsCount()).toBe(1));
+  state.version = 'v2';
+  state.patch = patch.replace('+after', '+fresh');
+  await act(async () => fresh.release());
+
+  // Assert the replacement is visible and no stale context was replayed.
+  await waitFor(() =>
+    expect(screen.getByLabelText('split wrap patch')).toHaveTextContent('new fresh'),
+  );
+  expect(screen.getByRole('button', { name: 'Expand all unmodified lines' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  expect(contentsCount()).toBe(1);
+
+  // Act and assert: a later dirty hint still replaces the patch without an expansion read.
+  state.version = 'v3';
+  state.patch = patch.replace('+after', '+later');
+  await act(async () =>
+    stream?.emitEvent('monitor_update', {
+      revision: state.demand?.revision,
+      items: [{ key: state.demand?.interests[0]?.key, state: 'ready', dirty: true }],
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText('split wrap patch')).toHaveTextContent('new later'),
+  );
+  expect(contentsCount()).toBe(1);
+});
+
+// A slow patch can finish while faster Changes reads coalesce behind it.
+it('renders the in-flight patch then reads only the latest pending generation', async () => {
+  // Arrange a connected diff with a held patch read.
+  StubEventSource.instances = [];
+  vi.stubGlobal('EventSource', StubEventSource);
   const { state, request } = openDiff();
-  state.contents = Response.json(
-    { code: 'stale', error: 'patch changed during read' },
-    { status: 409 },
-  );
-  // Act by expanding against the stale version.
-  fireEvent.click(await screen.findByRole('button', { name: 'Expand all unmodified lines' }));
-  // Assert one binding recheck and an inline diagnostic without automatic patch replacement.
-  expect(await screen.findByRole('alert')).toHaveTextContent('patch changed during read');
-  expect(screen.getByLabelText('split wrap patch')).toBeVisible();
-  expect(
-    request.mock.calls.filter(([url]) =>
-      new URL(url, location.origin).pathname.endsWith('/changes'),
-    ),
-  ).toHaveLength(2);
-  expect(request.mock.calls.some(([url]) => url.includes('/changes?selected_only=true'))).toBe(
-    true,
-  );
-  expect(request.mock.calls.filter(([url]) => url.includes('/diff?'))).toHaveLength(1);
+  await screen.findByText(/after/);
+  const stream = StubEventSource.instances.at(-1);
+  await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'slow' }));
+  await waitFor(() => expect(state.demand?.interests[0]?.kind).toBe('git'));
+  const dirty = () =>
+    stream?.emitEvent('monitor_update', {
+      revision: state.demand?.revision,
+      items: [{ key: state.demand?.interests[0]?.key, state: 'ready', dirty: true }],
+    });
+  const patches = () => request.mock.calls.filter(([url]) => url.includes('/diff?'));
+  const changes = () => request.mock.calls.filter(([url]) => url.includes('/changes?'));
+  const slow = holdRead();
+  state.patchRead = slow.promise;
+  state.version = 'v2';
+  state.patch = patch.replace('+after', '+intermediate');
+  await act(async () => dirty());
+  await waitFor(() => expect(patches()).toHaveLength(2));
+
+  // Act by delivering successive Changes hints while the patch is still transferring.
+  state.version = 'v3';
+  state.patch = patch.replace('+after', '+latest');
+  for (let n = 0; n < 2; n++) {
+    const before = changes().length;
+    await act(async () => dirty());
+    await waitFor(() => expect(changes()).toHaveLength(before + 1));
+  }
+  // Assert the active transfer was not displaced.
+  expect(patches()[1]?.[1]?.signal?.aborted).toBe(false);
+  expect(patches()).toHaveLength(2);
+
+  // Act and assert: completion renders the intermediate patch and starts one trailing read.
+  const trailing = holdRead();
+  state.patchRead = trailing.promise;
+  await act(async () => slow.release());
+  expect(await screen.findByText(/intermediate/)).toBeVisible();
+  await waitFor(() => expect(patches()).toHaveLength(3));
+  await act(async () => trailing.release());
+  expect(await screen.findByText(/latest/)).toBeVisible();
+  expect(patches()).toHaveLength(3);
 });
 
 // A stale combined patch cannot trigger another contents read while its replacement is pending.
-it('does not re-expand a retained combined patch on refresh after stale contents', async () => {
+it('does not re-expand a retained combined patch while its replacement is pending', async () => {
   // Arrange two expandable sections and a stale contents response.
   const { state, request, contentsCount } = openDiff({ combined: true });
   state.contents = Response.json({ code: 'stale', error: 'patch changed' }, { status: 409 });
-  fireEvent.click(await screen.findByRole('button', { name: 'Expand all unmodified lines' }));
-  await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0));
-  expect(screen.getByRole('button', { name: 'Expand all unmodified lines' })).toBeDisabled();
-  const priorReads = contentsCount();
-  expect(priorReads).toBeGreaterThan(0);
+  const expand = await screen.findByRole('button', { name: 'Expand all unmodified lines' });
   const replacement = holdRead();
-  state.patchRead = replacement.promise;
+  const context = holdRead();
+  state.contentsRead = context.promise;
 
-  // Act by refreshing while the replacement patch is pending.
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+  // Act by expanding just before the version changes.
+  fireEvent.click(expand);
+  await waitFor(() => expect(contentsCount()).toBe(2));
+  state.version = 'v2';
+  state.patch = patch.replace('+new', '+fresh');
+  state.patchRead = replacement.promise;
+  await act(async () => context.release());
   await waitFor(() =>
     expect(request.mock.calls.filter(([url]) => url.includes('/diff?'))).toHaveLength(2),
   );
-  // Assert neither retained section reads contents again.
-  expect(contentsCount()).toBe(priorReads);
 
-  // Act by delivering a replacement version.
-  state.version = 'v2';
-  state.patch = patch.replace('+new', '+fresh');
+  // Assert neither retained section reads contents again while replacement is pending.
+  expect(expand).toBeDisabled();
+  expect(contentsCount()).toBe(2);
+
+  // Act by delivering the replacement version.
   await act(async () => replacement.release());
   // Assert the new patch starts collapsed and can be expanded explicitly.
   await waitFor(() => expect(screen.getAllByText('fresh after')).toHaveLength(2));
   expect(screen.getByRole('button', { name: 'Expand all unmodified lines' })).toBeEnabled();
-  expect(contentsCount()).toBe(priorReads);
+  expect(contentsCount()).toBe(2);
 });
 
 // A server failure in the only section disables expansion until the operator refreshes.

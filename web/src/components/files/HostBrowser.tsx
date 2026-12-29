@@ -48,6 +48,8 @@ interface HostProps {
   registeredBase?: string;
   /** Absolute path of the currently loaded preview. */
   activePath?: string;
+  /** Whether the Inspector exposes the Host browser. */
+  exposed: boolean;
   /** Persistent File system mode state. */
   state: HostFilesState;
   update: (change: (state: HostFilesState) => HostFilesState) => void;
@@ -83,6 +85,7 @@ export function HostBrowser({
   target,
   registeredBase,
   activePath,
+  exposed,
   state,
   update,
   recent,
@@ -99,7 +102,7 @@ export function HostBrowser({
   const visible = useWorkspaceVisible();
   const listing = useQuery({
     queryKey: folderKey(state, initialPath),
-    enabled: visible,
+    enabled: exposed && visible,
     queryFn: async ({ signal }) => {
       const read = (path?: string) =>
         fetchHostEntries({ path, showHidden: state.showHidden }, signal);
@@ -205,13 +208,14 @@ export function HostBrowser({
   });
   const previousRequest = useRef(workingDirectoryRequest);
   useLayoutEffect(() => {
+    if (!exposed) return;
     if (previousRequest.current !== workingDirectoryRequest) goToWorkingDirectory();
     previousRequest.current = workingDirectoryRequest;
-  }, [workingDirectoryRequest]);
+  }, [exposed, workingDirectoryRequest]);
 
   const directory = listing.data;
   const coverage = useMonitorInterest(
-    directory?.path
+    exposed && directory?.path
       ? {
           ...monitorOwner(target),
           worktree_id: undefined,
@@ -222,14 +226,20 @@ export function HostBrowser({
       : undefined,
   );
   const identity = directory?.path ?? '';
-  useMonitorRead(identity, coverage.tick, listing.fetchStatus, () => void listing.refetch());
+  useMonitorRead(
+    identity,
+    coverage.tick,
+    listing.fetchStatus,
+    () => void listing.refetch(),
+    exposed,
+  );
   const filter = state.searchOpen ? state.searchQuery.trim() : '';
   const prefix = useFileFilter(directory?.truncated ? filter : '');
   const filtered = useQuery({
     queryKey: folderKey(state, directory?.path, prefix),
     queryFn: ({ signal }) =>
       fetchHostEntries({ path: directory?.path, showHidden: state.showHidden, prefix }, signal),
-    enabled: visible && !!directory?.truncated && !!prefix,
+    enabled: exposed && visible && !!directory?.truncated && !!prefix,
     staleTime: Infinity,
     retry: false,
   });
@@ -238,6 +248,7 @@ export function HostBrowser({
     prefix ? coverage.tick : 0,
     filtered.fetchStatus,
     () => void filtered.refetch(),
+    exposed,
   );
   const waitingForFilter = !!directory?.truncated && !!filter && !filtered.data;
   const result = directory?.truncated && filter ? filtered.data : directory;

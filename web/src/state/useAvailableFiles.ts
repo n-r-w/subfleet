@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { fetchAvailableFiles } from '../api/client';
 import type { TranscriptFileLink } from '../api/types';
 import { FileGrantEpoch } from './fileGrantEpoch';
+import { useWorkspaceVisible, workspaceVisible } from './workspaceVisibility';
 
 // Keep repeated query parameters below common request-line limits.
 const BATCH_SIZE = 128;
@@ -13,6 +14,7 @@ export function useAvailableFiles(
 ) {
   const [available, setAvailable] = useState(new Set<string>());
   const epoch = useContext(FileGrantEpoch);
+  const visible = useWorkspaceVisible();
   const checks = useRef(
     new Map<string, { count: number; request: AbortController; epoch: number }>(),
   );
@@ -38,6 +40,8 @@ export function useAvailableFiles(
         return next;
       });
     }
+    // Keep removals immediate, but leave new counts and epochs unchecked until reveal.
+    if (!visible || !workspaceVisible()) return;
     // A later reference can report a file created since the original prompt.
     const fresh = [...counts.keys()].filter(
       (token) =>
@@ -80,6 +84,11 @@ export function useAvailableFiles(
         const current = new Set(
           missing.flat().filter((token) => active.get(token)?.request === request),
         );
+        if (!workspaceVisible()) {
+          // A check started in a visible tab can finish after it is hidden. Revisit missing grants on reveal.
+          for (const token of current) active.delete(token);
+          return;
+        }
         if (current.size && !request.signal.aborted) return onMissing?.(request.signal, current);
       })
       .catch(() => {
@@ -87,6 +96,6 @@ export function useAvailableFiles(
           if (active.get(token)?.request === request) active.delete(token);
         }
       });
-  }, [epoch, links, onMissing]);
+  }, [epoch, links, onMissing, visible]);
   return available;
 }

@@ -81,6 +81,7 @@ export function useWorktreeOverview(
   exposed: boolean,
   full?: Observation<ProjectWorktrees>,
   live?: ProjectWorktrees,
+  selectedId?: string,
 ) {
   const roster = live ?? full?.data;
   const rows = roster
@@ -90,6 +91,7 @@ export function useWorktreeOverview(
   const visible = useWorkspaceVisible();
   const ticks = useMonitorRows(
     exposed ? rows.map((row) => ({ project_key: projectKey, worktree_id: row.id })) : [],
+    selectedId,
   );
   const requests = rows.map(({ id, path }) =>
     queryOptions({

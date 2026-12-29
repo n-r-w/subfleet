@@ -1,7 +1,7 @@
 import { DownOutlined, MoreOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { Button, Dropdown, type MenuProps } from 'antd';
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type {
   FileBrowserMode,
@@ -9,12 +9,12 @@ import type {
   ProjectFilesState,
   WorkspaceFilesState,
 } from '../../state/useFileBrowser';
-import { monitorOwner } from '../../state/useLiveWorkspace';
+import { monitorOwner, useMonitorConnected } from '../../state/useLiveWorkspace';
+import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import { IconButton } from '../ui/ViewHeader';
 import { CoverageNotice } from './CoverageNotice';
 import { HostBrowser } from './HostBrowser';
 import { canBrowseProjectFiles, ProjectTree } from './ProjectTree';
-import './fileDecorations.css';
 
 /** Two file browsing modes and their inspector toolbar actions. */
 const labels = {
@@ -33,6 +33,8 @@ const labels = {
 interface FilesPaneProps {
   /** Checkout whose Files tab is selected. */
   target: WorkspaceTarget;
+  /** Whether the Inspector exposes the browser and its automatic reads. */
+  exposed: boolean;
   /** Whether file decoration applies to this workspace. */
   git: boolean;
   /** Physical registered checkout path, when present. */
@@ -52,6 +54,7 @@ interface FilesPaneProps {
 /** Right inspector showing the selected browser and refreshing active listings in place. */
 export function FilesPane({
   target,
+  exposed,
   git,
   registeredBase,
   activePath,
@@ -104,6 +107,29 @@ export function FilesPane({
       });
     }
   };
+  const connected = useMonitorConnected();
+  const workspaceShown = useWorkspaceVisible();
+  const active = exposed && workspaceShown;
+  const covered = useRef(false);
+  const readOnReveal = useEffectEvent(refreshVisible);
+  useEffect(() => {
+    if (!exposed) covered.current = true;
+    if (!active || !covered.current) return;
+    covered.current = false;
+    // Connected views receive a fresh admission hint; legacy streams need a local refresh.
+    if (!connected) readOnReveal();
+  }, [active, connected, exposed]);
+  useLayoutEffect(() => {
+    if (exposed) return;
+    // These are the Inspector's queries, never the independent center viewer.
+    for (const key of [
+      ['projectFiles', targetKey],
+      ['projectSearch', targetKey],
+      ['fileDecorations', targetKey],
+      ['hostFiles'],
+    ])
+      void queryClient.cancelQueries({ queryKey: key });
+  }, [exposed, queryClient, targetKey]);
   const options: MenuProps = project
     ? {
         items: [
@@ -188,6 +214,7 @@ export function FilesPane({
       {project ? (
         <ProjectTree
           target={target}
+          exposed={exposed}
           git={git}
           registeredBase={registeredBase}
           state={state.project}
@@ -199,6 +226,7 @@ export function FilesPane({
       ) : (
         <HostBrowser
           target={target}
+          exposed={exposed}
           registeredBase={registeredBase}
           state={state.host}
           activePath={activePath}

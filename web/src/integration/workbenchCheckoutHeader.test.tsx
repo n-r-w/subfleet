@@ -1,7 +1,7 @@
 // @vitest-environment-options {"url":"http://workbox.test:7777"}
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import type { TaskCard } from '../api/types';
+import type { MonitorDemand, TaskCard } from '../api/types';
 import { browse, page, StubEventSource, task } from '../test/shell';
 import { connect, managed, peer } from '../test/workbench';
 
@@ -87,6 +87,105 @@ async function openCheckout(checkout: typeof linked, archive = false) {
   await connect();
   return within(screen.getByRole('main'));
 }
+
+// A retained registration can recover a missing linked directory, but a committed removal cannot.
+it('recovers a missing checkout through scoped observation and fences committed removal', async () => {
+  // Arrange matching visible chat labels, a missing ready registration, and a live demand ledger.
+  const original = { ...linked, removed: true, branch_exists: false };
+  const card = {
+    ...managed.task,
+    project: { ...task.project, key: project.key },
+    worktree: original,
+    physical_cwd: original.path,
+  };
+  let demand: MonitorDemand | undefined;
+  let taskReads = 0;
+  let observations = 0;
+  peer((path, body) => {
+    if (path === 'monitor/demand') {
+      demand = body as unknown as MonitorDemand;
+      return Response.json({ revision: demand.revision }, { status: 202 });
+    }
+    if (path.startsWith('tasks?'))
+      return Response.json({
+        ...page,
+        projects: [card.project],
+        groups: [{ ...page.groups[0], key: project.key }],
+        tasks: [{ group_key: project.key, task: card }],
+      });
+    if (path === 'tasks/orch-alpha') {
+      taskReads++;
+      return Response.json({ ...managed, task: card });
+    }
+    if (path.startsWith('projects/demo/worktrees'))
+      return Response.json({
+        main_checkout: { branch: 'main', path: '/demo' },
+        worktrees: [{ ...linked, project_key: project.key, missing_on_disk: true }],
+      });
+    if (path.startsWith('tasks/orch-alpha/checkout-observation')) {
+      observations++;
+      return Response.json({ ...linked, branch: 'restored' });
+    }
+  });
+  browse('/tasks/orch-alpha');
+  await connect();
+  const main = within(screen.getByRole('main'));
+  expect(await main.findByTitle('feature · /linked')).toBeVisible();
+  const stream = StubEventSource.instances.at(-1);
+  await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'chat' }));
+  await waitFor(() =>
+    expect(
+      demand?.interests.some(({ kind, task_id }) => kind === 'git' && task_id === card.id),
+    ).toBe(true),
+  );
+  const priorTaskReads = taskReads;
+  const ready = demand;
+  const hint = () =>
+    stream?.emitEvent('monitor_update', {
+      revision: ready?.revision,
+      items: [
+        {
+          key: ready?.interests.find(({ kind }) => kind === 'git')?.key,
+          state: 'ready',
+          dirty: true,
+        },
+      ],
+    });
+
+  // Act by restoring the directory and delivering Git coverage for the existing binding.
+  await act(async () => hint());
+
+  // Assert branch and editor controls recover without refreshing the task.
+  expect(await main.findByTitle('restored · /linked')).toBeVisible();
+  expect(main.getByRole('button', { name: /Open in VS Code/ })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  const sidebar = within(screen.getByRole('complementary', { name: 'Chats' }));
+  expect(await sidebar.findByTitle('restored · /linked')).toBeVisible();
+  fireEvent.click(sidebar.getByRole('button', { name: `Actions for ${card.title}` }));
+  const launch = () => screen.queryByRole('menuitem', { name: 'New chat in this worktree' });
+  await waitFor(() => expect(launch()).toBeVisible());
+  expect(taskReads).toBe(priorTaskReads);
+  expect(observations).toBe(1);
+
+  // Act and assert: a committed removal fences an already in-flight old dirty hint.
+  await act(async () => {
+    stream?.emitEvent('monitor_removed', {
+      items: [{ kind: 'checkout', project_key: project.key, worktree_id: linked.id }],
+    });
+    hint();
+  });
+  expect(main.queryByTitle('restored · /linked')).toBeNull();
+  expect(sidebar.queryByTitle('restored · /linked')).toBeNull();
+  expect(launch()).toBeNull();
+  expect(main.getByRole('button', { name: /Open in VS Code/ })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  expect(observations).toBe(1);
+  await waitFor(() => expect(demand?.interests.some(({ kind }) => kind === 'git')).toBe(false));
+});
 
 // Linked checkout identity is plain metadata for both active and removed checkouts.
 it.each([false, true])('shows plain branch metadata with removed=%s', async (removed) => {

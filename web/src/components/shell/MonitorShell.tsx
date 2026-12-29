@@ -547,6 +547,8 @@ function WorkbenchShell({
     !!checkoutTarget,
   );
   const centerStageActive = inspectionKind !== undefined;
+  const inspectorCovered = boardOpen || overlay === 'Chats' || focusMode === 'center';
+  const filesExposed = activity.visible && !inspectorCovered;
   const centerExposed = !boardOpen && !overlay && focusMode !== 'terminal';
   const timelineVisible = centerExposed && !centerStageActive;
   const canFocusCenter =
@@ -1137,7 +1139,7 @@ function WorkbenchShell({
         </main>
         <Panel
           panel={activity}
-          inert={boardOpen || overlay === 'Chats' || focusMode === 'center'}
+          inert={inspectorCovered}
           expanded={terminalExpanded}
           title={
             (snapshot || project) && (
@@ -1213,6 +1215,7 @@ function WorkbenchShell({
                 <FilesPane
                   key={workspaceTargetKey(filesTarget)}
                   target={filesTarget}
+                  exposed={filesExposed}
                   git={project?.is_git ?? snapshot?.task.project.is_git ?? false}
                   registeredBase={registeredBase}
                   state={fileBrowser.state}

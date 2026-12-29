@@ -167,7 +167,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await screen.findByText('Live');
     fireEvent.click(screen.getByLabelText('New chat in alpha-repo'));
     expect(
-      await within(screen.getByRole('dialog')).findByText(task.project.path),
+      await within(await screen.findByRole('dialog')).findByText(task.project.path),
     ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Start chat').closest('button')).toBeEnabled());
   });

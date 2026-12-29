@@ -16,17 +16,20 @@ export type OpenProjectDialog =
   { kind: 'add' } | { kind: 'settings'; project: TaskCard['project'] };
 
 /** Keeps the normal close affordance during loading and chunk failure. */
-function ProjectDialogBoundary({
+export function ProjectDialogBoundary({
   title,
   onClose,
   children,
+  modalLoading = true,
 }: {
   /** Title shared by the fallback and loaded dialog. */
   title: string;
-  /** Closes this project dialog independently of its import. */
+  /** Closes the dialog independently of its import. */
   onClose: () => void;
-  /** Lazy project dialog. */
+  /** Lazy workspace dialog. */
   children: ReactNode;
+  /** Whether loading should take focus before the real dialog is mounted. */
+  modalLoading?: boolean;
 }) {
   const wrap = (content: ReactNode) => (
     <ProjectDialog title={title} fixed onClose={onClose}>
@@ -35,7 +38,9 @@ function ProjectDialogBoundary({
   );
   return (
     <ChunkErrorBoundary errorTitle={`${title} could not be loaded.`} wrapFallback={wrap}>
-      <Suspense fallback={wrap(<ChunkLoading />)}>{children}</Suspense>
+      <Suspense fallback={modalLoading ? wrap(<ChunkLoading />) : <ChunkLoading />}>
+        {children}
+      </Suspense>
     </ChunkErrorBoundary>
   );
 }

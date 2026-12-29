@@ -443,66 +443,84 @@ describe('standalone viewer', () => {
   });
 
   // The standalone stream pauses reads and can purge a retained snapshot while hidden.
-  it('revalidates media in place, retains missing files, and purges removed grants while hidden', async () => {
-    // Arrange a granted image and the monitor-only demand transport.
-    let demand: MonitorDemand | undefined;
-    const image = { ...file, preview_kind: 'image', file_links: undefined };
-    let reply = Response.json(image);
-    let reads = 1;
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
-    vi.stubGlobal('EventSource', StubEventSource);
-    const { fetcher } = open(reply);
-    const original = await screen.findByRole('img', { name: file.name });
-    fetcher.mockImplementation(async (input: string, init?: RequestInit) => {
-      if (input.endsWith('/monitor/demand')) {
-        demand = JSON.parse(String(init?.body)) as MonitorDemand;
-        return Response.json({ revision: demand.revision }, { status: 202 });
-      }
-      reads++;
-      return reply.clone();
-    });
-    const stream = StubEventSource.instances.at(-1);
-    await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'image' }));
-    await waitFor(() => expect(demand?.interests[0]?.token).toBe(file.token));
-    const dirty = () =>
-      stream?.emitEvent('monitor_update', {
-        revision: demand?.revision,
-        items: [{ key: demand?.interests[0]?.key, state: 'ready', dirty: true }],
+  it.each([false, true])(
+    'retains a missing snapshot only without prior denial (denied: %s)',
+    async (denied) => {
+      // Arrange a granted image and the monitor-only demand transport.
+      let demand: MonitorDemand | undefined;
+      const image = { ...file, preview_kind: 'image', file_links: undefined };
+      let reply = Response.json(image);
+      let reads = 1;
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      vi.stubGlobal('EventSource', StubEventSource);
+      const { fetcher } = open(reply);
+      const original = await screen.findByRole('img', { name: file.name });
+      fetcher.mockImplementation(async (input: string, init?: RequestInit) => {
+        if (input.endsWith('/monitor/demand')) {
+          demand = JSON.parse(String(init?.body)) as MonitorDemand;
+          return Response.json({ revision: demand.revision }, { status: 202 });
+        }
+        reads++;
+        return reply.clone();
       });
+      const stream = StubEventSource.instances.at(-1);
+      await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'image' }));
+      await waitFor(() => expect(demand?.interests[0]?.token).toBe(file.token));
+      const dirty = () =>
+        stream?.emitEvent('monitor_update', {
+          revision: demand?.revision,
+          items: [{ key: demand?.interests[0]?.key, state: 'ready', dirty: true }],
+        });
 
-    // Act and assert: one current inspection revalidates the image without downloading it.
-    reply = Response.json({ ...image, size: image.size + 1 });
-    await act(async () => dirty());
-    await waitFor(() =>
-      expect(screen.getByRole('img', { name: file.name }).getAttribute('src')).not.toBe(
-        original.getAttribute('src'),
-      ),
-    );
-    expect(click).not.toHaveBeenCalled();
+      // Act and assert: one current inspection revalidates the image without downloading it.
+      reply = Response.json({ ...image, size: image.size + 1 });
+      await act(async () => dirty());
+      await waitFor(() =>
+        expect(screen.getByRole('img', { name: file.name }).getAttribute('src')).not.toBe(
+          original.getAttribute('src'),
+        ),
+      );
+      expect(click).not.toHaveBeenCalled();
 
-    // Act and assert: hidden hints cause zero reads; return reconciles through the monitor once.
-    reply = Response.json({ code: 'file_not_found', error: 'gone' }, { status: 404 });
-    visibility.mockReturnValue('hidden');
-    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
-    await act(async () => dirty());
-    expect(reads).toBe(2);
-    visibility.mockReturnValue('visible');
-    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
-    await act(async () => dirty());
-    expect(await screen.findByRole('alert')).toHaveTextContent('File is out of date');
-    expect(screen.getByRole('img', { name: file.name })).toBeVisible();
-    expect(reads).toBe(3);
+      // Act and assert: access denial removes the last successful snapshot immediately.
+      if (denied) {
+        reply = Response.json({ error: 'Access denied' }, { status: 403 });
+        await act(async () => dirty());
+        expect(await screen.findByRole('alert')).toHaveTextContent('Access denied');
+        expect(screen.queryByRole('img', { name: file.name })).toBeNull();
+      }
 
-    // Act and assert: committed owner loss clears the snapshot without a hidden probe.
-    visibility.mockReturnValue('hidden');
-    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
-    await act(async () =>
-      stream?.emitEvent('monitor_removed', { items: [{ kind: 'member', session_id: 's1' }] }),
-    );
-    expect(screen.queryByRole('img', { name: file.name })).toBeNull();
-    expect(reads).toBe(3);
-  });
+      // Act and assert: hidden hints cause zero reads; return reconciles through the monitor once.
+      const beforeHidden = reads;
+      reply = Response.json({ code: 'file_not_found', error: 'gone' }, { status: 404 });
+      visibility.mockReturnValue('hidden');
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      await act(async () => dirty());
+      expect(reads).toBe(beforeHidden);
+      visibility.mockReturnValue('visible');
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      await act(async () => dirty());
+      if (denied) {
+        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('gone'));
+        expect(screen.queryByRole('img', { name: file.name })).toBeNull();
+      } else {
+        expect(await screen.findByRole('alert')).toHaveTextContent('File is out of date');
+        expect(screen.getByRole('img', { name: file.name })).toBeVisible();
+      }
+      if (!denied) expect(reads).toBe(beforeHidden + 1);
+      const beforeRemoval = reads;
+
+      // Act and assert: committed owner loss clears the snapshot without a hidden probe.
+      visibility.mockReturnValue('hidden');
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      await act(async () =>
+        stream?.emitEvent('monitor_removed', { items: [{ kind: 'member', session_id: 's1' }] }),
+      );
+      expect(screen.queryByRole('img', { name: file.name })).toBeNull();
+      expect(reads).toBe(beforeRemoval);
+    },
+  );
 
   // Empty HTML still renders and has no source to copy.
   it('disables Copy for empty HTML in both modes', async () => {

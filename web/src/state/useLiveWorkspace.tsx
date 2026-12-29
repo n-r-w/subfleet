@@ -25,6 +25,9 @@ const selectorBudget = 255 * 1024;
 const selectedRowPriority = 2;
 /** Delay before an open legacy stream is treated as not supporting monitoring. */
 const handshakeDelay = 3000;
+/** Initial and maximum delay for replaying a failed replacement. */
+const firstRetry = 1000;
+const maxRetry = 60_000;
 /** Most useful observation first when one page exceeds its budget. */
 const priority = { file: 0, listing: 1, git: 1, row: 3, search: 4 };
 /** Coverage recorded independently of the transport dirty bit. */
@@ -70,23 +73,33 @@ export function isMonitorOwnerRemoved(
   }
 }
 
+/** Associates a wire key with one uninterrupted admission. */
+interface Admission {
+  /** Logical selector used by the local consumers. */
+  logical: string;
+  /** First revision that could produce a hint for this admission. */
+  since: number;
+}
+
 /** Deduplicates demand and tracks current coverage for one page. */
 function createMonitor() {
   const registrations = new Map<
     string,
     { interest: MonitorInterest; count: number; selected: number }
   >();
-  const wireKeys = new Map<string, string>();
+  let wireKeys = new Map<string, Admission>();
   const listeners = new Set<() => void>();
   const removalListeners = new Set<(items: MonitorRemoval[]) => void>();
   let snapshot = empty;
+  let reported = snapshot;
+  let failure: Coverage | undefined;
   let connection = '';
   let revision = 0;
   let sequence = 0;
   let dirtyGeneration = 0;
   let queued = false;
-  let failed = false;
   let request: AbortController | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   let handshake: ReturnType<typeof setTimeout> | undefined;
   let reconnect: (() => void) | undefined;
   let signature = '';
@@ -94,6 +107,16 @@ function createMonitor() {
 
   function publish(next: Map<string, Coverage>) {
     snapshot = next;
+    // A failed PUT makes coverage uncertain without discarding hints already sent by the stream.
+    const problem = failure;
+    reported = problem
+      ? new Map(
+          [...next].map(([key, item]) => [
+            key,
+            connection && item.reason === overflow.reason ? item : { ...problem, tick: item.tick },
+          ]),
+        )
+      : next;
     for (const listener of listeners) listener();
   }
   function schedule() {
@@ -107,12 +130,7 @@ function createMonitor() {
   function submit(force = false) {
     if (!connection) {
       publish(
-        new Map(
-          [...registrations.keys()].map((key) => [
-            key,
-            snapshot.get(key) ?? (failed ? unavailable : starting),
-          ]),
-        ),
+        new Map([...registrations.keys()].map((key) => [key, snapshot.get(key) ?? starting])),
       );
       return;
     }
@@ -130,58 +148,81 @@ function createMonitor() {
     const included = new Set(selected);
     const visible = workspaceVisible();
     const next = JSON.stringify([visible, selected]);
-    if (!force && next === signature) return;
-    signature = next;
-    request?.abort();
-    const controller = new AbortController();
-    request = controller;
-    ++revision;
-    if (!Number.isSafeInteger(revision)) {
-      reconnect?.();
-      return;
-    }
-    wireKeys.clear();
+    const replace = force || next !== signature;
+    // Omitted membership can change without changing the replacement sent on the wire.
     const coverage = new Map<string, Coverage>();
-    for (const [logical, registration] of registrations) {
-      if (included.has(registration.interest)) {
-        wireKeys.set(registration.interest.key, logical);
-        const previous = snapshot.get(logical);
+    const admitted = new Map<string, Admission>();
+    for (const [logical, { interest }] of registrations) {
+      const previous = snapshot.get(logical);
+      if (included.has(interest)) {
+        admitted.set(interest.key, wireKeys.get(interest.key) ?? { logical, since: revision + 1 });
         coverage.set(
           logical,
           previous && previous.reason === overflow.reason
             ? { ...starting, tick: previous.tick }
             : (previous ?? starting),
         );
-      } else coverage.set(logical, { ...overflow, tick: snapshot.get(logical)?.tick ?? 0 });
+      } else
+        coverage.set(
+          logical,
+          previous && previous.reason === overflow.reason
+            ? previous
+            : { ...overflow, tick: previous?.tick ?? 0 },
+        );
     }
-    publish(coverage);
-    void replaceMonitorDemand(
-      { connection_id: connection, revision, visible, interests: selected },
-      controller.signal,
-    ).catch((error: unknown) => {
-      if (request !== controller || controller.signal.aborted) return;
-      if (error instanceof ApiError && error.status === 404) reconnect?.();
-      else if (error instanceof ApiError && error.status === 409) submit(true);
-      else fail(error instanceof Error ? error.message : undefined);
-    });
+    if (replace) wireKeys = admitted;
+    if (
+      coverage.size !== snapshot.size ||
+      [...coverage].some(([key, value]) => snapshot.get(key) !== value)
+    )
+      publish(coverage);
+    if (!replace) return;
+    signature = next;
+    cancelDemand();
+    const controller = new AbortController();
+    request = controller;
+    if (!Number.isSafeInteger(++revision)) {
+      reconnect?.();
+      return;
+    }
+    const body = { connection_id: connection, revision, visible, interests: selected };
+    const current = () => request === controller && !controller.signal.aborted;
+    const send = async (delay: number) => {
+      try {
+        await replaceMonitorDemand(body, controller.signal);
+        if (current() && failure) {
+          failure = undefined;
+          publish(snapshot);
+        }
+      } catch (error) {
+        if (!current()) return;
+        const status = error instanceof ApiError ? error.status : 0;
+        if (status === 404) reconnect?.();
+        else if (status === 409) submit(true);
+        else {
+          fail(error instanceof Error ? error.message : undefined);
+          // An equal-body replay is safe even if only the response was lost.
+          if (!status || status >= 500)
+            retry = setTimeout(() => void send(Math.min(delay * 2, maxRetry)), delay);
+        }
+      }
+    };
+    void send(firstRetry);
   }
   function fail(message?: string) {
-    failed = true;
-    publish(
-      new Map(
-        [...registrations.keys()].map((key) => [
-          key,
-          { ...unavailable, message, tick: snapshot.get(key)?.tick ?? 0 },
-        ]),
-      ),
-    );
+    failure = { ...unavailable, message };
+    publish(snapshot);
+  }
+  function cancelDemand() {
+    clearTimeout(retry);
+    request?.abort();
   }
   function close() {
     clearTimeout(handshake);
     connection = '';
     signature = '';
     wireKeys.clear();
-    request?.abort();
+    cancelDemand();
   }
   return {
     register(selector: MonitorInterest, selectedRow = false) {
@@ -208,8 +249,8 @@ function createMonitor() {
         listeners.delete(listener);
       };
     },
-    snapshot: () => snapshot,
-    connected: () => !!connection && !failed,
+    snapshot: () => reported,
+    connected: () => !!connection && !failure,
     opened(restart: () => void, revoke: (token: string) => void) {
       reconnect = restart;
       grants = revoke;
@@ -230,7 +271,7 @@ function createMonitor() {
     },
     ready({ connection_id }: MonitorReady) {
       close();
-      failed = false;
+      failure = undefined;
       connection = connection_id;
       revision = 0;
       publish(new Map([...snapshot].map(([key, { tick }]) => [key, { ...starting, tick }])));
@@ -240,16 +281,20 @@ function createMonitor() {
       if (!connection) return;
       const next = new Map(snapshot);
       for (const { key, dirty, ...coverage } of event.items) {
-        const logical = wireKeys.get(key);
-        const interest = logical === undefined ? undefined : registrations.get(logical)?.interest;
-        if (interest?.key === key && interest.token && coverage.reason === 'grant_invalid')
-          grants?.(interest.token);
-        if (logical === undefined || interest?.key !== key || event.revision !== revision) continue;
-        // Visible replacement already marks retained keys dirty; do not reconcile the hidden cut twice.
-        next.set(logical, {
-          ...coverage,
-          tick: dirty && workspaceVisible() ? ++dirtyGeneration : (next.get(logical)?.tick ?? 0),
-        });
+        const admission = wireKeys.get(key);
+        if (!admission || event.revision < admission.since || event.revision > revision) continue;
+        const { logical } = admission;
+        const interest = registrations.get(logical)?.interest;
+        if (interest?.key !== key) continue;
+        if (interest.token && coverage.reason === 'grant_invalid') grants?.(interest.token);
+        const previous = next.get(logical) ?? starting;
+        const reconcile = dirty && workspaceVisible();
+        // Carry only the invalidation across replacements; current coverage belongs to the new revision.
+        if (event.revision === revision || reconcile)
+          next.set(logical, {
+            ...(event.revision === revision ? coverage : previous),
+            tick: reconcile ? ++dirtyGeneration : previous.tick,
+          });
       }
       publish(next);
     },
@@ -309,10 +354,12 @@ export function useMonitorInterest(selector?: Omit<MonitorInterest, 'key'>, sele
 }
 
 /** Registers a roster of rows without recreating surviving subscriptions on membership changes. */
-export function useMonitorRows(owners: ReturnType<typeof monitorOwner>[]) {
+export function useMonitorRows(owners: ReturnType<typeof monitorOwner>[], selectedId?: string) {
   const monitor = useContext(LiveWorkspaceProvider);
   const [disposers] = useState(() => new Map<string, () => void>());
   const keys = JSON.stringify(owners.map((owner) => JSON.stringify({ ...owner, kind: 'row' })));
+  const selected = selectedId && owners.find((owner) => owner.worktree_id === selectedId);
+  const selectedKey = selected && JSON.stringify({ ...selected, kind: 'row' });
   useEffect(() => {
     if (!monitor) return;
     const next = new Set<string>(JSON.parse(keys));
@@ -325,6 +372,11 @@ export function useMonitorRows(owners: ReturnType<typeof monitorOwner>[]) {
       if (!disposers.has(key)) disposers.set(key, monitor.register({ ...JSON.parse(key), key }));
     }
   }, [monitor, keys, disposers]);
+  useEffect(() => {
+    // Change priority without dropping the surviving row's wire key.
+    if (selectedKey && monitor)
+      return monitor.register({ ...JSON.parse(selectedKey), key: selectedKey }, true);
+  }, [monitor, selectedKey]);
   useEffect(() => {
     if (!monitor) return;
     return () => {
