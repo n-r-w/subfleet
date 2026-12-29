@@ -168,18 +168,24 @@ export function CodeViewer({
   const lines = useMemo(() => highlightCodeLines(text, language), [text, language]);
   // Page zero is centered on the locator. Clip the outer pages, not their stride.
   const lineCount = lines.length;
-  const [position, setPosition] = useState({ scrollNonce, lineCount, page: 0 });
-  const page =
-    position.scrollNonce === scrollNonce && position.lineCount === lineCount ? position.page : 0;
+  const [position, setPosition] = useState({ scrollNonce, page: 0 });
   const goTo = (page: number) => {
     dismissMenu();
-    setPosition({ scrollNonce, lineCount, page });
+    setPosition({ scrollNonce, page });
   };
   const center = lineStart && lineStart <= lineCount ? lineStart - 1 : 0;
   const origin = Math.max(
     0,
     Math.min(center - MAX_VISIBLE_LINES / 2, lineCount - MAX_VISIBLE_LINES),
   );
+  const lastPage = Math.max(0, Math.ceil((lineCount - origin) / MAX_VISIBLE_LINES) - 1);
+  const firstPage = origin === 0 ? 0 : -Math.ceil(origin / MAX_VISIBLE_LINES);
+  const page =
+    position.scrollNonce === scrollNonce
+      ? Math.max(firstPage, Math.min(lastPage, position.page))
+      : 0;
+  if (position.scrollNonce === scrollNonce && position.page !== page)
+    setPosition({ scrollNonce, page });
   const offset = origin + page * MAX_VISIBLE_LINES;
   const start = Math.max(0, offset);
   const end = Math.min(lineCount, offset + MAX_VISIBLE_LINES);
@@ -188,10 +194,9 @@ export function CodeViewer({
   useLayoutEffect(() => {
     // Repeated clicks on the same locator should center it again.
     void scrollNonce;
-    if (page === 0 && lineStart && (lineEnd === undefined || lineEnd >= lineStart))
-      target.current?.scrollIntoView?.({ block: 'center' });
+    if (page === 0 && lineStart) target.current?.scrollIntoView?.({ block: 'center' });
     else if (controls.current?.parentElement) controls.current.parentElement.scrollTop = 0;
-  }, [page, scrollNonce, lineStart, lineEnd]);
+  }, [page, scrollNonce, lineStart]);
 
   // Capture before the browser collapses its selection on a toolbar click.
   const captureSelection = (event: React.SyntheticEvent<HTMLTableElement>) => {

@@ -22,10 +22,12 @@ import { ApiError, fetchDiff, fetchDiffContents } from '../../api/client';
 import type { Changes, DiffContentSection, DiffResult, WorkspaceTarget } from '../../api/types';
 import { type DiffHostNavigation, type DiffSelection, diffViewKey } from '../../state/diffRoute';
 import type { ThemeMode } from '../../state/theme';
+import { monitorOwner } from '../../state/useLiveWorkspace';
 import { usePreference } from '../../state/usePreference';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { detachedCheckoutLabel } from '../../utils/format';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
+import { CoverageNotice } from '../files/CoverageNotice';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
@@ -163,7 +165,15 @@ function SelectedDiff({
   const base = layer === 'committed' ? selection.base : undefined;
   const identity = diffViewKey(target, selection);
   const client = useQueryClient();
-  const { refetch, data, error: checkoutError, isPlaceholderData, dataUpdatedAt } = checkout;
+  const {
+    refetch,
+    data,
+    error: checkoutError,
+    isPlaceholderData,
+    dataUpdatedAt,
+    automatic,
+  } = checkout;
+  const owner = monitorOwner(target, true);
   const confirmed = !isPlaceholderData && data?.root === root && !checkoutError;
   const listedFiles = useCallback(
     (data: Changes) => diffFiles(data, uncommitted, layer, commit),
@@ -194,17 +204,30 @@ function SelectedDiff({
   const queryKey = ['diff', identity, dataUpdatedAt];
   const visible = useWorkspaceVisible();
   const bindingMismatch = !!data && !isPlaceholderData && data.root !== root;
+  useLayoutEffect(() => {
+    if (!exposed || !visible) void client.cancelQueries({ queryKey: ['diff', identity] });
+  }, [client, identity, exposed, visible]);
   const patch = useQuery({
     queryKey,
     queryFn: async ({ signal }) => {
-      const scope = layer === 'local' && !base && !commit ? undefined : { layer, base, commit };
+      const scope =
+        layer === 'local' && !base && !commit && !automatic
+          ? undefined
+          : { layer, base, commit, automatic };
       const first = await fetchDiff(target, root, path, scope, signal);
-      return first.version || !workspaceVisible()
+      return first.version || signal.aborted || !workspaceVisible()
         ? first
         : fetchDiff(target, root, path, scope, signal);
     },
     enabled:
-      visible && confirmed && present && !contentLoss && !contentStale && binding !== 'checking',
+      exposed &&
+      visible &&
+      confirmed &&
+      present &&
+      !contentLoss &&
+      !contentStale &&
+      binding !== 'checking',
+    staleTime: Infinity,
     gcTime: 0,
     retry: false,
   });
@@ -218,7 +241,15 @@ function SelectedDiff({
   const checking = binding === 'checking' || (needsBindingCheck && !binding);
   const lost = directLoss || (binding === 'lost' ? Error(unavailable) : undefined);
   useEffect(() => {
-    if (!visible || !workspaceVisible() || !needsBindingCheck || binding) return;
+    if (
+      !exposed ||
+      !visible ||
+      !workspaceVisible() ||
+      !needsBindingCheck ||
+      binding ||
+      checkout.isFetching
+    )
+      return;
     setBinding('checking');
     // One recheck per ambiguous incident; a repeated stale response must not loop.
     void refetch().then((result) => {
@@ -231,7 +262,17 @@ function SelectedDiff({
           : 'lost',
       );
     });
-  }, [visible, binding, needsBindingCheck, refetch, root, listedFiles, selectedFile]);
+  }, [
+    visible,
+    exposed,
+    binding,
+    needsBindingCheck,
+    refetch,
+    root,
+    listedFiles,
+    selectedFile,
+    checkout.isFetching,
+  ]);
   useEffect(() => {
     if (patch.isSuccess && !contentStale && !checking && binding === 'valid') setBinding(undefined);
   }, [binding, checking, contentStale, patch.isSuccess]);
@@ -368,7 +409,7 @@ function SelectedDiff({
             ? `${data.selected_commit.short_oid} ${data.selected_commit.subject}`
             : undefined;
   const read =
-    live && !contentStale && version
+    exposed && visible && live && !contentStale && version
       ? (section: DiffContentSection, signal: AbortSignal) =>
           fetchDiffContents(target, root, path, { layer, section, base, commit }, version, signal)
       : undefined;
@@ -474,6 +515,7 @@ function SelectedDiff({
               loading={checkout.isFetching || patch.isFetching}
               aria-busy={checkout.isFetching || patch.isFetching}
               label="Refresh diff"
+              disabled={checkout.removed}
               onClick={() => void refreshDiff()}
             />
             {canToggleFocus && onToggleFocus && (
@@ -483,7 +525,7 @@ function SelectedDiff({
                 onClick={onToggleFocus}
               />
             )}
-            {onOpenStandalone && (
+            {onOpenStandalone && !lost && (
               <IconButton
                 icon={<ExportOutlined />}
                 label="Open in new tab"
@@ -499,6 +541,16 @@ function SelectedDiff({
             )}
           </>
         }
+      />
+      <CoverageNotice
+        matches={(interest) =>
+          interest.kind === 'git' &&
+          interest.task_id === owner.task_id &&
+          interest.session_id === owner.session_id &&
+          interest.project_key === owner.project_key &&
+          interest.worktree_id === owner.worktree_id
+        }
+        refresh={() => void refreshDiff()}
       />
       <div className="sf-scroll sf-diff-body" ref={body}>
         {pending && <Spin />}

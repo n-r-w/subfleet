@@ -1,5 +1,5 @@
-import { CancelledError, type FetchStatus, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { CancelledError, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef } from 'react';
 import { fetchFileDecorations } from '../../api/client';
 import {
   type FileBrowserEntry,
@@ -7,23 +7,11 @@ import {
   type WorkspaceTarget,
   workspaceTargetKey,
 } from '../../api/types';
+import { useMonitorRead } from '../../state/useMonitorRead';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 
 /** Server maximum admitted paths in a decoration request. */
 const batchSize = 512;
-
-/** Coalesces hints to one trailing read when the current request settles. */
-export function useMonitorRead(key: string, tick: number, status: FetchStatus, read: () => void) {
-  const visible = useWorkspaceVisible();
-  const seen = useRef({ key, tick: 0 });
-  useEffect(() => {
-    if (seen.current.key !== key) seen.current = { key, tick: 0 };
-    if (!visible || !workspaceVisible() || status !== 'idle' || !tick || tick === seen.current.tick)
-      return;
-    seen.current.tick = tick;
-    read();
-  }, [key, tick, visible, status, read]);
-}
 
 /** Associates admitted membership with the trigger that produced it. */
 export interface Membership<T> {

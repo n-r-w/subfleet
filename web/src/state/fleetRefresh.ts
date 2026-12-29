@@ -24,7 +24,6 @@ const REFRESH_MATRIX = {
     'directories',
     'launch-options',
     'gitRefs',
-    'changes',
     'gitReview',
     'settings',
     'tasks',
@@ -141,9 +140,8 @@ export function createFleetRefreshCoalescer(queryClient: QueryClient): FleetRefr
 
   const unwatch = onWorkspaceVisibility(() => {
     if (!workspaceVisible()) {
-      // These views also reconcile on reveal when no fleet event arrived while hidden.
+      // Outcomes reconcile on reveal even without a fleet event. Checkout reads have their own gate.
       requestFamily('outcomes');
-      requestFamily('changes');
       return;
     }
     for (const family of pendingFamilies) requestFamily(family);

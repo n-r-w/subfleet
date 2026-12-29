@@ -14,13 +14,14 @@ import {
 } from '../../api/client';
 import type { ExternalWorktrees, Worktree } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
+import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import { abbreviateHomePath } from '../../utils/format';
 import { CopyButton } from '../ui/CopyButton';
 import { EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
 import { RemoveWorktreeDialog } from './RemoveWorktreeDialog';
 import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
-import { worktreeCountsQuery, worktreeOverview, worktreeStatusQuery } from './worktreeOverview';
+import { useWorktreeOverview, worktreeCountsQuery, worktreeStatusQuery } from './worktreeOverview';
 
 /** Keeps checkout actions aligned even when the main checkout cannot be removed. */
 function CheckoutRow({
@@ -137,28 +138,29 @@ export function ProjectWorktreesPanel({
   onClose: () => void;
 }) {
   const client = useQueryClient();
+  const visible = useWorkspaceVisible();
   const [search, setSearch] = useState('');
   const [target, setTarget] = useState<RegisteredWorktree>();
   const discoveryKey = ['worktrees', projectKey, 'discovery'];
   const preview = useQuery({
     ...worktreeStatusQuery(projectKey),
-    enabled: active,
+    enabled: visible && active,
   });
   const refs = useQuery({
     queryKey: ['gitRefs', projectKey],
     queryFn: ({ signal }) => getProjectGitRefs(projectKey, signal),
-    enabled: active,
+    enabled: visible && active,
     retry: false,
     refetchOnWindowFocus: false,
   });
   const counts = useQuery({
     ...worktreeCountsQuery(projectKey),
-    enabled: active,
+    enabled: visible && active,
   });
   const discovery = useQuery({
     queryKey: discoveryKey,
     queryFn: ({ signal }) => discoverExternalWorktrees(projectKey, signal),
-    enabled: active && importing,
+    enabled: visible && active && importing,
     retry: false,
   });
   const add = useMutation({
@@ -179,7 +181,12 @@ export function ProjectWorktreesPanel({
     importing && discovery.isFetching ? 'Looking for external worktrees…' : undefined,
   );
   // On status failure, retain registry rows without presenting stale Git safety information.
-  const listing = worktreeOverview(preview.isError ? undefined : preview.data, counts.data);
+  const listing = useWorktreeOverview(
+    projectKey,
+    active && !importing,
+    preview.isError ? undefined : preview.data,
+    counts.data,
+  );
   const trees = listing?.worktrees ?? [];
   const main = listing?.main_checkout;
   // Prefer the familiar checkout name when local and remote refs point at the same commit.

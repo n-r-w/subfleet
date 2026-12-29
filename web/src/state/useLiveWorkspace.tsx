@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { ApiError, replaceMonitorDemand } from '../api/client';
 import type {
   MonitorInterest,
@@ -47,7 +54,10 @@ export function monitorOwner(target: WorkspaceTarget, selected = false) {
 }
 
 /** Compares a monitor selector with a committed removal. */
-function isRemoved(interest: MonitorInterest, item: MonitorRemoval) {
+export function isMonitorOwnerRemoved(
+  interest: Pick<MonitorInterest, 'project_key' | 'worktree_id' | 'task_id' | 'session_id'>,
+  item: MonitorRemoval,
+) {
   switch (item.kind) {
     case 'project':
       return interest.project_key === item.project_key;
@@ -68,10 +78,12 @@ function createMonitor() {
   >();
   const wireKeys = new Map<string, string>();
   const listeners = new Set<() => void>();
+  const removalListeners = new Set<(items: MonitorRemoval[]) => void>();
   let snapshot = empty;
   let connection = '';
   let revision = 0;
   let sequence = 0;
+  let dirtyGeneration = 0;
   let queued = false;
   let failed = false;
   let request: AbortController | undefined;
@@ -197,6 +209,7 @@ function createMonitor() {
       };
     },
     snapshot: () => snapshot,
+    connected: () => !!connection && !failed,
     opened(restart: () => void, revoke: (token: string) => void) {
       reconnect = restart;
       grants = revoke;
@@ -235,15 +248,22 @@ function createMonitor() {
         // Visible replacement already marks retained keys dirty; do not reconcile the hidden cut twice.
         next.set(logical, {
           ...coverage,
-          tick: (next.get(logical)?.tick ?? 0) + Number(dirty && workspaceVisible()),
+          tick: dirty && workspaceVisible() ? ++dirtyGeneration : (next.get(logical)?.tick ?? 0),
         });
       }
       publish(next);
     },
+    onRemoved(listener: (items: MonitorRemoval[]) => void) {
+      removalListeners.add(listener);
+      return () => {
+        removalListeners.delete(listener);
+      };
+    },
     removed(items: MonitorRemoval[]) {
+      for (const listener of removalListeners) listener(items);
       const next = new Map(snapshot);
       for (const [key, { interest }] of registrations) {
-        if (!items.some((item) => isRemoved(interest, item))) continue;
+        if (!items.some((item) => isMonitorOwnerRemoved(interest, item))) continue;
         registrations.delete(key);
         next.delete(key);
       }
@@ -287,6 +307,56 @@ export function useMonitorInterest(selector?: Omit<MonitorInterest, 'key'>, sele
     () => (key && monitor?.snapshot().get(key)) || starting,
   );
 }
+
+/** Registers a roster of rows without recreating surviving subscriptions on membership changes. */
+export function useMonitorRows(owners: ReturnType<typeof monitorOwner>[]) {
+  const monitor = useContext(LiveWorkspaceProvider);
+  const [disposers] = useState(() => new Map<string, () => void>());
+  const keys = JSON.stringify(owners.map((owner) => JSON.stringify({ ...owner, kind: 'row' })));
+  useEffect(() => {
+    if (!monitor) return;
+    const next = new Set<string>(JSON.parse(keys));
+    for (const [key, dispose] of disposers) {
+      if (next.has(key)) continue;
+      dispose();
+      disposers.delete(key);
+    }
+    for (const key of next) {
+      if (!disposers.has(key)) disposers.set(key, monitor.register({ ...JSON.parse(key), key }));
+    }
+  }, [monitor, keys, disposers]);
+  useEffect(() => {
+    if (!monitor) return;
+    return () => {
+      for (const dispose of disposers.values()) dispose();
+      disposers.clear();
+    };
+  }, [monitor, disposers]);
+  return useSyncExternalStore(monitor?.subscribe ?? noSubscribe, () =>
+    (JSON.parse(keys) as string[]).map((key) => monitor?.snapshot().get(key)?.tick ?? 0).join(','),
+  )
+    .split(',')
+    .map(Number);
+}
+
+/** Delivers committed removals even when the consumer is suspended. */
+export function useMonitorRemoval(remove: (items: MonitorRemoval[]) => void) {
+  const monitor = useContext(LiveWorkspaceProvider);
+  const handle = useEffectEvent(remove);
+  useEffect(() => monitor?.onRemoved((items) => handle(items)), [monitor]);
+}
+
+/** Whether a current stream can supply the post-admission/reveal dirty hint. */
+export function useMonitorConnected() {
+  const monitor = useContext(LiveWorkspaceProvider);
+  return useSyncExternalStore(
+    monitor?.subscribe ?? noSubscribe,
+    monitor?.connected ?? notConnected,
+  );
+}
+
+/** Standalone consumers without EventSource use local reconciliation. */
+const notConnected = () => false;
 
 /** Subscription fallback for independent views and tests. */
 const noSubscribe = () => () => {};

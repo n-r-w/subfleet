@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { expect, it, vi } from 'vitest';
 import { fetchChanges, fetchOutcomes } from '../../api/client';
@@ -8,7 +8,61 @@ import type { TaskState } from '../../state/taskHistory';
 import { useOutcomes } from '../../state/useOutcomes';
 import { useCheckout } from './useCheckout';
 
-vi.mock('../../api/client', () => ({ fetchChanges: vi.fn(), fetchOutcomes: vi.fn() }));
+vi.mock('../../api/client', async (actual) => ({
+  ...(await actual<typeof import('../../api/client')>()),
+  fetchChanges: vi.fn(),
+  fetchOutcomes: vi.fn(),
+}));
+
+// Focus and outcome updates share a trailing selected-checkout refresh.
+it('coalesces background checkout reads and suspends the covered checkout', async () => {
+  // Arrange an observed checkout with one paused response.
+  const client = new QueryClient();
+  const target = { kind: 'task', taskId: 'live-review' } as const;
+  const changes = { root: '/repo', unborn: false, restricted: false, files: [], workspaces: [] };
+  let settle!: (data: Changes) => void;
+  const pending = new Promise<Changes>((resolve) => {
+    settle = resolve;
+  });
+  vi.mocked(fetchChanges)
+    .mockReset()
+    .mockResolvedValueOnce(changes)
+    .mockReturnValueOnce(pending)
+    .mockResolvedValue(changes);
+  const { rerender, result } = renderHook(
+    ({ exposed, cursor }) => useCheckout(target, undefined, exposed, cursor),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+      initialProps: { exposed: true, cursor: 0 },
+    },
+  );
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+  // Act: focus starts a background read, then two settlements arrive during it.
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  await waitFor(() => expect(fetchChanges).toHaveBeenCalledTimes(2));
+  rerender({ exposed: true, cursor: 1 });
+  rerender({ exposed: true, cursor: 2 });
+  expect(fetchChanges).toHaveBeenCalledTimes(2);
+  settle(changes);
+
+  // Assert one trailing selected-only read, with no overlapping or full scans.
+  await waitFor(() => expect(fetchChanges).toHaveBeenCalledTimes(3));
+  expect(fetchChanges).toHaveBeenLastCalledWith(
+    target,
+    expect.objectContaining({ selectedOnly: true, automatic: true }),
+    expect.any(AbortSignal),
+  );
+
+  // Act and assert: cover the checkout during focus and outcomes; reveal once.
+  rerender({ exposed: false, cursor: 3 });
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  expect(fetchChanges).toHaveBeenCalledTimes(3);
+  rerender({ exposed: true, cursor: 3 });
+  await waitFor(() => expect(fetchChanges).toHaveBeenCalledTimes(4));
+});
 
 // Only a settlement refreshes Changes, even if a reply becomes unread in a detached timeline.
 it.each(['ready', 'pending success', 'pending failure', 'pending across tabs'] as const)(

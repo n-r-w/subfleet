@@ -2,6 +2,7 @@ import { ArrowRightOutlined, DatabaseOutlined, PlusOutlined } from '@ant-design/
 import { App as AntApp, Button, Spin } from 'antd';
 import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
+import { useChatCheckout } from '../../state/useChatCheckout';
 import { taskDestination } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { detachedCheckoutLabel, stoppedLabel, taskCardTitle } from '../../utils/format';
@@ -42,6 +43,7 @@ function Card({
   task,
   active,
   outcome,
+  exposed,
 }: {
   /** Task summary shown in the sidebar. */
   task: TaskCard;
@@ -49,6 +51,8 @@ function Card({
   active: boolean;
   /** Unseen outcome, when the task has an unread change. */
   outcome?: string;
+  /** Whether this card's sidebar is uncovered. */
+  exposed: boolean;
 }) {
   const workflow = task.workflow?.status === 'active' ? task.workflow : undefined;
   const title = taskCardTitle(task);
@@ -56,7 +60,8 @@ function Card({
   const iconStatus = active ? 'working' : task.status;
   const callState = chatCallState(iconStatus, task.outcome);
   const label = callState === 'stopped' ? stoppedLabel : iconStatus;
-  const checkout = task.worktree?.is_linked ? task.worktree : undefined;
+  const worktree = useChatCheckout(task, exposed);
+  const checkout = worktree?.is_linked ? worktree : undefined;
   const checkoutLabel = checkout?.branch ?? (checkout ? detachedCheckoutLabel : undefined);
   return (
     <>
@@ -217,6 +222,7 @@ export function Chats({
   lifecycle,
   selected,
   selectedProject,
+  exposed = true,
   unseen,
   onSelect,
   onSelectProject,
@@ -229,6 +235,8 @@ export function Chats({
   chatList: ReturnType<typeof useChatList>;
   lifecycle: TaskLifecycle;
   selected?: string;
+  /** Whether visible cards can request checkout observations. */
+  exposed?: boolean;
   unseen: Map<string, string>;
   onSelect: () => void;
   /** Project currently displayed in the center. */
@@ -282,7 +290,12 @@ export function Chats({
             onSelect?.();
           }}
         >
-          <Card active={itemHasActiveWork(task)} outcome={outcome} task={task} />
+          <Card
+            active={itemHasActiveWork(task)}
+            outcome={outcome}
+            task={task}
+            exposed={exposed && !archived}
+          />
         </button>
         <TaskLifecycleMenu
           onCopyPath={copyPath}

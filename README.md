@@ -62,6 +62,8 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
   <img src="docs/assets/workbench-files.png" alt="Subfleet Web Workbench right-side file viewer drawer displaying retry.go with lines 26-32 selected and relative/absolute path copy controls" />
 </p>
 
+**Follow workspace edits live** in Project Files, checkout labels, and open files and diffs. Project Files includes ignored entries in muted styling and marks Git changes on files and folders. Interactive HTML keeps running until you choose **Reload**.
+
 **Review Git changes across worktrees** directly inside Web Workbench with staged, unstaged, committed, and single-commit file lists, split or unified syntax-highlighted diffs, on-demand unmodified context expansion, line-wrap toggling, and standalone diff tabs:
 
 <p align="center">

@@ -380,7 +380,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse('/tasks/orch-alpha?panel=changes');
     await screen.findByRole('button', { name: /changed\.md/ });
     const reads = () =>
-      fetch.mock.calls.filter(([url]) => /\/(changes|outcomes)$/.test(String(url))).length;
+      fetch.mock.calls.filter(([url]) =>
+        /\/(changes|outcomes)$/.test(new URL(String(url), location.origin).pathname),
+      ).length;
     const before = reads();
     expect(before).toBe(2);
 
@@ -433,7 +435,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
       if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
-      if (url.endsWith('/changes'))
+      if (new URL(url, location.origin).pathname.endsWith('/changes'))
         return Response.json({ root: '/main', files: [], workspaces: [] });
       return Response.json(url.endsWith('/orch-alpha') ? detail : page);
     });
@@ -636,6 +638,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const resize = observeWidth();
     localStorage.setItem('subfleet:activity', 'closed');
     const terminalReads = vi.fn();
+    let checkoutReads = 0;
     const entry = '/tasks/orch-alpha/sessions/sf-cached-1';
     const other = { ...task, id: 'other-chat', title: 'Another chat' };
     const changes = ['a.ts', 'b.ts'].map((path) => ({
@@ -657,8 +660,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.pathname.endsWith('/sf-cached-1')) return Response.json(snapshot);
       if (url.pathname.endsWith('/orch-alpha')) return Response.json(detail);
       if (url.pathname.endsWith('/other-chat')) return Response.json({ ...detail, task: other });
-      if (url.pathname.endsWith('/changes'))
+      if (url.pathname.endsWith('/changes')) {
+        checkoutReads++;
         return Response.json({ root: '/main', workspaces: [], files: changes });
+      }
       if (url.pathname.endsWith('/diff'))
         return Response.json(
           {
@@ -753,6 +758,15 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(location.pathname).toBe(entry);
     expect(screen.getByRole('textbox', { name: 'Shell input' })).toBe(activeShell);
 
+    // Act and assert: covering the existing diff suspends workspace reads and reveal reconciles once.
+    const beforeCover = checkoutReads;
+    fireEvent.click(within(pane).getByRole('button', { name: 'Expand to full width' }));
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    expect(checkoutReads).toBe(beforeCover);
+    fireEvent.click(within(pane).getByRole('button', { name: 'Restore width' }));
+    await waitFor(() => expect(checkoutReads).toBe(beforeCover + 1));
+    expect(screen.getByRole('textbox', { name: 'Shell input' })).toBe(activeShell);
+
     // Act by switching chats, then collapsing the Inspector.
     fireEvent.click(await screen.findByText('Another chat'));
     await waitFor(() => expect(terminalReads).toHaveBeenLastCalledWith(null));
@@ -778,7 +792,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
       if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
-      if (url.endsWith('/tasks/orch-alpha/changes'))
+      if (new URL(url, location.origin).pathname.endsWith('/tasks/orch-alpha/changes'))
         return Response.json({
           root: '/main',
           branch: 'main',

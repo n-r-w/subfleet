@@ -117,6 +117,12 @@ In Diff View, group `Split | Unified`, `Word wrap`, file steppers with a `<curre
 
 On desktop, place `Expand to full width` / `Restore width` in the Diff and File Viewer header tools and next to `+` in the Terminal. Omit the viewer toggle in standalone tabs and when neither sidebar is open, except while already expanded. Omit the Terminal toggle when no terminal session is open, except while already expanded. Full-width focus is temporary and does not change saved sidebar preferences. `Escape` dismisses a menu or dialog first, then the Board or floating sidebar, then center focus, then one inspection level. It does not navigate away from expanded Terminal, and keystrokes inside the terminal viewport remain with the shell.
 
+### Project Files and live inspection
+
+Show Git file markers in a fixed trailing slot: green `U` or `A`, yellow `M` or `R`, and red `!` for conflicts. Use a matching small dot on folders with descendant changes, with conflicts taking priority over edits and edits over additions. Include ignored entries in the tree and path search and use muted styling; ignored content alone does not mark its parent as changed.
+
+Show a single compact coverage notice per affected view. Keep the content usable, disclose the reason in Details, and offer Retry without adding a global status bar. Mark retained missing files or comparisons as out of date. When interactive HTML source changes, keep the current document running and offer Reload alongside the preview; Raw continues to show the current source.
+
 ### Project Workspace header and previews
 
 Keep project identity and checkout metadata visible above the overview and inline previews, except in center focus. Use one quiet **New chat** action and a **Project settings** icon; put the checkout switcher in the header during any inline preview when multiple checkouts are available. Keep the Hosted Review form centered in a readable, width-bounded column in both Project and Chat views, with the Inspector still usable.

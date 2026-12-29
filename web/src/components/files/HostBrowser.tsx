@@ -12,6 +12,7 @@ import { FileBrowserApiError, fetchHostEntries } from '../../api/client';
 import type { FileBrowserEntry, HostEntriesResponse, WorkspaceTarget } from '../../api/types';
 import type { HostFilesState } from '../../state/useFileBrowser';
 import { monitorOwner, useMonitorInterest } from '../../state/useLiveWorkspace';
+import { useMonitorRead } from '../../state/useMonitorRead';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { IconButton } from '../ui/ViewHeader';
 import {
@@ -24,7 +25,6 @@ import {
   useFileFilter,
   useFileNavigation,
 } from './FileRows';
-import { useMonitorRead } from './monitorFiles';
 import { PathBar, splitHostPath } from './PathBar';
 
 /** Host navigation and filter labels. */

@@ -13,7 +13,7 @@ describe('Managed workbench', () => {
     // Arrange a text file with a hunk so opening it loads the rejected module.
     const file = { path: 'src/Header.tsx', worktree: { status: 'M' }, index: {}, preview: 'text' };
     peer((path) => {
-      if (path === 'tasks/orch-alpha/changes')
+      if (path.split('?')[0] === 'tasks/orch-alpha/changes')
         return Response.json({ root: '/actual', branch: 'main', files: [file], workspaces: [] });
       if (path.startsWith('tasks/orch-alpha/diff?'))
         return Response.json({

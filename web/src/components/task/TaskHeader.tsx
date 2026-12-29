@@ -3,6 +3,7 @@ import { Button, Popover } from 'antd';
 import { type ReactNode, type RefObject, useState } from 'react';
 import type { Chat } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
+import { useChatCheckout } from '../../state/useChatCheckout';
 import type { Workbench } from '../../state/useWorkbench';
 import { isEditorPath } from '../../utils/externalEditor';
 import {
@@ -159,6 +160,7 @@ export function TaskHeader({
   lifecycle,
   recovery,
   findControl,
+  exposed = true,
 }: {
   homePath?: string;
   snapshot: TaskState;
@@ -168,10 +170,13 @@ export function TaskHeader({
   stop: ReactNode;
   lifecycle: TaskLifecycle;
   recovery: RefObject<HTMLButtonElement | null>;
+  /** Whether this header's checkout label is visible. */
+  exposed?: boolean;
   /** Optional full-history find trigger in the context group. */
   findControl?: ReactNode;
 }) {
   const { task, chat } = snapshot;
+  const checkout = useChatCheckout(task, exposed && confirmed && !task.archived);
   const [workflowOpen, setWorkflowOpen] = useState(false);
   const [workflowOwner, setWorkflowOwner] = useState(task.id);
   if (workflowOwner !== task.id) {
@@ -183,7 +188,7 @@ export function TaskHeader({
   const canRecover =
     confirmed &&
     !task.archived &&
-    !task.worktree?.removed &&
+    !checkout?.removed &&
     chat?.status === 'failed' &&
     chat.can_open &&
     !chat.can_send;
@@ -202,9 +207,9 @@ export function TaskHeader({
   const name = title(snapshot);
   const untitled = task.kind === 'managed' && task.title === task.configuration;
   const workspace = task.physical_cwd || task.cwd;
-  const linked = task.worktree?.is_linked ? task.worktree : undefined;
+  const linked = checkout?.is_linked ? checkout : undefined;
   const branchLabel = linked?.branch || detachedCheckoutLabel;
-  const preset = taskCheckoutLaunchPreset(task);
+  const preset = taskCheckoutLaunchPreset({ ...task, worktree: checkout });
   const root = snapshot.workflows.find((run) => !run.session_id && run.status === 'active');
   const directory = root?.physical_cwd || root?.cwd;
   const facts = [
@@ -265,7 +270,7 @@ export function TaskHeader({
             <OpenInEditorButton
               absPath={workspace}
               isDir
-              disabled={Boolean(task.worktree?.removed)}
+              disabled={Boolean(checkout?.removed)}
               disabledTitle={removedWorktreeTitle}
             />
           </>

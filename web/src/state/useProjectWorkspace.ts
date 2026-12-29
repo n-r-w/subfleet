@@ -7,8 +7,8 @@ import { checkoutLaunchPreset } from '../components/chats/checkoutLaunchPreset';
 import { projectSummaryQuery } from '../components/chats/useTaskLifecycle';
 import {
   isSelectableWorktree,
+  useWorktreeOverview,
   worktreeCountsQuery,
-  worktreeOverview,
   worktreeStatusQuery,
 } from '../components/projects/worktreeOverview';
 import { isWorkspaceFileQuery } from './useFileBrowser';
@@ -20,6 +20,8 @@ interface ProjectWorkspaceOptions {
   projectKey?: string;
   /** Registered linked checkout selected in the route. */
   worktreeId?: string;
+  /** Whether project checkout labels are visible. */
+  exposed: boolean;
   /** Removes affected browser state and closes any affected preview. */
   purgeScopes: (matches: (key: string) => boolean) => void;
   /** Replaces the checkout selection with main. */
@@ -50,7 +52,9 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
     ...worktreeStatusQuery(key),
     enabled: visible && !!projectKey && project?.is_git === true,
   });
-  const inventory = worktreeOverview(
+  const inventory = useWorktreeOverview(
+    key,
+    options.exposed && project?.is_git === true,
     !project?.is_git || status.isError ? undefined : status.data,
     counts.data,
   );
@@ -122,7 +126,7 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   const previousMissing = useRef<{ projectKey: string; ids: Set<string | undefined> }>(undefined);
   useEffect(() => {
     if (previousMissing.current?.projectKey !== projectKey) previousMissing.current = undefined;
-    const data = counts.data;
+    const data = inventory;
     if (!projectKey || !data) return;
     const before = previousMissing.current?.ids;
     const ids = new Set<string | undefined>();
@@ -147,7 +151,7 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
         refetchType: workspaceVisible() ? 'active' : 'none',
       }),
     );
-  }, [client, counts.data, projectKey]);
+  }, [client, inventory, projectKey]);
 
   return {
     summary,

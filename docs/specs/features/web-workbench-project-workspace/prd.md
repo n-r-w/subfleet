@@ -30,7 +30,7 @@ Enable operators to inspect files, review and execute Git operations, and run sh
 - Changing existing zero-chat sidebar visibility rules for implicit ad-hoc folders (explicitly registered projects, projects with setup scripts, and projects with ready worktrees remain visible when empty; direct `/projects/:projectKey` navigation works for any registered project).
 - Moving the hosted PR/MR submission form (`GitReviewDrawer`) out of its existing overlay drawer into the center pane.
 - Destructive worktree management (import, remove, forget) directly inside the Project Overview `Checkouts` list (remains in `Project settings -> Worktrees`).
-- Filesystem watchers or new SSE event types for arbitrary shell/filesystem edits (continues using existing `workspace_changed` SSE invalidation, focus refresh, and explicit refresh controls).
+- Filesystem monitoring was outside this feature's original scope. [RM60 Live Workspace Monitoring](../web-workbench-live-workspace-monitoring/prd.md) supersedes the manual-only refresh baseline for Project Files, checkout status, and inline previews.
 - Changing composer `@` mention endpoints or MCP agent tool behavior.
 
 ## Requirements

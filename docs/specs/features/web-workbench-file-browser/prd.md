@@ -23,6 +23,8 @@ Enable Web Workbench operators to discover files in the active chat's project/wo
 
 ## Scope and Non-Scope
 
+[RM60 Live Workspace Monitoring](../web-workbench-live-workspace-monitoring/prd.md) supersedes manual-only Project Files refresh and the Git-ignored toggle described in the original RM14 baseline. Project Files and path search now include ignored entries unconditionally; manual refresh remains available. Composer `@` completion defaults are unchanged.
+
 ### In Scope
 - Base **RM14**: Read-only `Files` tab alongside `Activity` and `Changes`; lazy project/worktree tree with search, refresh, Git-ignored toggle, and row action menus; single reusable center preview tab beside `Chat` reusing the `RM10` viewer; interactive line/range selection (`#L12`, `#L31-L45`); relative/absolute Copy and Insert into chat actions preserving draft caret and undo history.
 - **RM14.1**: `Project` ↔ `File system` mode switcher in `Files`; single-folder host browser on the Subfleet daemon host with clickable breadcrumbs, editable path bar with completion, `Back`/`Forward`/`Up`/`Home`, recent folders, current-folder filename filter, show-hidden toggle, and independent state preservation per mode.

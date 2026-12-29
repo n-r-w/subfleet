@@ -51,6 +51,8 @@ export interface UseWebStreamResult {
   grantEpoch: number;
   /** Refreshes workspace families after a successful local mutation. */
   refreshWorkspace: () => void;
+  /** Sends registry/reconnect changes through the checkout's scoped read gate. */
+  checkoutRevision: number;
 }
 
 export function useWebStream({
@@ -69,6 +71,7 @@ export function useWebStream({
   const [connectionState, setConnectionState] = useState<StreamConnectionState>('connecting');
   const [reconnectNonce, setReconnectNonce] = useState(0);
   const [grantEpoch, setGrantEpoch] = useState(0);
+  const [checkoutRevision, setCheckoutRevision] = useState(0);
 
   const wasDisconnectedRef = useRef<boolean>(false);
   const fleetRefreshRef = useRef<FleetRefreshCoalescer | null>(null);
@@ -85,6 +88,7 @@ export function useWebStream({
   });
 
   useEffect(() => {
+    if (monitorOnly) return;
     const coalescer = createFleetRefreshCoalescer(queryClient);
     fleetRefreshRef.current = coalescer;
     return () => {
@@ -93,7 +97,7 @@ export function useWebStream({
         fleetRefreshRef.current = null;
       }
     };
-  }, [queryClient]);
+  }, [queryClient, monitorOnly]);
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -111,6 +115,8 @@ export function useWebStream({
   }, [clearReconnectTimer]);
 
   useEffect(() => {
+    // The standalone readers still support manual inspection without EventSource.
+    if (typeof EventSource === 'undefined') return;
     // Reference reconnectNonce so manual/backoff increments recreate the EventSource.
     void reconnectNonce;
     void resumeVersion;
@@ -194,6 +200,7 @@ export function useWebStream({
         if (monitorOnly) return;
 
         if (wasDisconnectedRef.current) {
+          setCheckoutRevision((current) => current + 1);
           wasDisconnectedRef.current = false;
           setGrantEpoch((epoch) => epoch + 1);
           if (!queryClient.getQueryData<TaskState>(taskKey)?.has_after) void recover();
@@ -241,7 +248,9 @@ export function useWebStream({
       };
 
       const onWorkspaceChanged = () => {
-        if (!disposed) fleetRefreshRef.current?.request('workspace');
+        if (disposed) return;
+        setCheckoutRevision((current) => current + 1);
+        fleetRefreshRef.current?.request('workspace');
       };
 
       const onTaskChanged = () => {
@@ -379,11 +388,15 @@ export function useWebStream({
   ]);
 
   // Local mutations use the same matrix and coalescing as the server's workspace event.
-  const refreshWorkspace = useCallback(() => fleetRefreshRef.current?.request('workspace'), []);
+  const refreshWorkspace = useCallback(() => {
+    setCheckoutRevision((current) => current + 1);
+    fleetRefreshRef.current?.request('workspace');
+  }, []);
   return {
     connectionState,
     reconnectNow,
     grantEpoch,
     refreshWorkspace,
+    checkoutRevision,
   };
 }

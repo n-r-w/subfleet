@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react';
 import type { DiffOptions } from '../../api/client';
 import { GitApiError, type GitSchemas, git } from '../../api/git';
 import { type Changes, workspaceTargetKey } from '../../api/types';
-import { invalidateQueryFamily } from '../../state/fleetRefresh';
+import { monitorOwner } from '../../state/useLiveWorkspace';
+import { workspaceVisible } from '../../state/workspaceVisibility';
+import { CoverageNotice } from '../files/CoverageNotice';
 import {
   BranchPicker,
   ChangesToolbar,
@@ -90,7 +92,7 @@ export default function ChangesPanel(props: PanelProps) {
   if (!data)
     return (
       <CheckoutIdentity {...props}>
-        {!props.checkout.isPending && (
+        {!props.checkout.isPending && !props.checkout.removed && (
           <Button
             size="small"
             type="primary"
@@ -102,12 +104,25 @@ export default function ChangesPanel(props: PanelProps) {
         )}
       </CheckoutIdentity>
     );
+  const owner = monitorOwner(props.target, true);
   return (
-    <CheckoutChanges
-      key={JSON.stringify([workspaceTargetKey(props.target), data.root])}
-      {...props}
-      data={data}
-    />
+    <>
+      <CoverageNotice
+        matches={(interest) =>
+          interest.kind === 'git' &&
+          interest.task_id === owner.task_id &&
+          interest.session_id === owner.session_id &&
+          interest.project_key === owner.project_key &&
+          interest.worktree_id === owner.worktree_id
+        }
+        refresh={() => void props.checkout.refetch()}
+      />
+      <CheckoutChanges
+        key={JSON.stringify([workspaceTargetKey(props.target), data.root])}
+        {...props}
+        data={data}
+      />
+    </>
   );
 }
 
@@ -226,7 +241,10 @@ function CheckoutChanges({
       });
     } finally {
       await refresh();
-      void invalidateQueryFamily(client, 'gitReview');
+      void client.invalidateQueries({
+        queryKey: ['gitReview', workspaceTargetKey(target)],
+        refetchType: workspaceVisible() ? 'active' : 'none',
+      });
       void client.invalidateQueries({ queryKey: ['fileDecorations', workspaceTargetKey(target)] });
       update({ running: undefined });
     }

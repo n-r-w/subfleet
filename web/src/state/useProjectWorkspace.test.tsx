@@ -27,6 +27,7 @@ function workspace(summary: Response, inventory: () => Response, worktreeId?: st
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const options = {
     projectKey: 'p',
+    exposed: true,
     worktreeId,
     resetCheckout: vi.fn(),
     clearHostedReview: vi.fn(),

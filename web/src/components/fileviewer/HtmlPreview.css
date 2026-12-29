@@ -5,6 +5,19 @@
   flex-direction: column;
 }
 
+.sf-html-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  color: var(--sf-text-muted);
+}
+
+.sf-html-preview-refresh {
+  margin-inline-start: auto;
+}
+
 /* Keep the host frame transparent so dark themes do not flash white while the
    isolated renderer prepares its first frame; inheriting the host color-scheme
    still causes unstyled light documents to paint their own opaque light canvas. */

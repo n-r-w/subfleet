@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MonitorDemand } from '../api/types';
 import { checkoutState, reviewStatus } from '../components/changes/fixtures.testdata';
 import { inspect } from '../test/fileBrowser';
 import { emptyProjectPage } from '../test/fixtures';
@@ -124,6 +125,70 @@ const gitInspector = () => screen.getByRole('button', { name: 'Changes, Files, a
 describe('Project Workspace in the Workbench', () => {
   registerMonitorShellHooks();
   beforeEach(() => localStorage.clear());
+
+  // A scoped row refresh wins over an older full scan without refreshing roster counts.
+  it('updates one visible checkout while a previous full scan is still pending', async () => {
+    // Arrange the lightweight roster and hold its independent full status scan.
+    let demand: MonitorDemand | undefined;
+    let finish!: (response: Response) => void;
+    const full = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const main = {
+      project_key: repo.key,
+      path: repo.root_path,
+      branch: 'main',
+      chat_count: 0,
+      running_count: 0,
+    };
+    const original = { ...linked, project_key: repo.key, chat_count: 2, running_count: 1 };
+    const fetch = daemon(repo, (url, init) => {
+      if (url.pathname.endsWith('/monitor/demand')) {
+        demand = JSON.parse(String(init?.body)) as MonitorDemand;
+        return Response.json({ revision: demand.revision }, { status: 202 });
+      }
+      if (url.pathname.endsWith('/checkout-status'))
+        return Response.json({ ...original, branch: 'after-switch', chat_count: 0 });
+      if (url.pathname.endsWith('/worktrees'))
+        return url.searchParams.get('include_status') === 'true'
+          ? full
+          : Response.json({ main_checkout: main, worktrees: [original] });
+      return undefined;
+    });
+    browse(route, { browser: true });
+    expect(await center().findByRole('button', { name: /topic.*2 chats/ })).toBeVisible();
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'checkout-rows' }));
+    const row = () =>
+      demand?.interests.find(
+        ({ kind, worktree_id }) => kind === 'row' && worktree_id === linked.id,
+      );
+    await waitFor(() => expect(row()).toBeDefined());
+
+    // Act on one dirty row and then finish the older status scan.
+    const rosterReads = () =>
+      fetch.mock.calls.filter(([input]) =>
+        /\/worktrees(?:\?include_status=false)?$/.test(String(input)),
+      ).length;
+    const before = rosterReads();
+    await act(async () =>
+      stream?.emitEvent('monitor_update', {
+        revision: demand?.revision,
+        items: [{ key: row()?.key, state: 'ready', dirty: true }],
+      }),
+    );
+    expect(await center().findByRole('button', { name: /after-switch.*2 chats/ })).toBeVisible();
+    await act(async () => finish(Response.json({ main_checkout: main, worktrees: [original] })));
+
+    // Assert the late full scan does not replace the scoped branch or roster counts.
+    expect(center().getByRole('button', { name: /after-switch.*2 chats/ })).toBeVisible();
+    expect(rosterReads()).toBe(before);
+    expect(
+      fetch.mock.calls.filter(([url]) =>
+        String(url).includes(`/checkout-status?worktree_id=${linked.id}&automatic=true`),
+      ),
+    ).toHaveLength(1);
+  });
 
   // Desktop project selection opens Changes but manual close survives checkout switches and reloads.
   it('opens a zero-chat Git project without toggling its disclosure', async () => {

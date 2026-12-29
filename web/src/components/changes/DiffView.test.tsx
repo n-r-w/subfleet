@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { type ComponentProps, useEffect, useReducer, useRef, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import type { MonitorDemand } from '../../api/types';
+import { StubEventSource } from '../../test/shell';
 
 // Stand in for the renderer's DOM while keeping the actual parser and mutable hydration behavior.
 vi.mock('@pierre/diffs/react', () => ({
@@ -60,6 +62,89 @@ vi.mock('@pierre/diffs/react', () => ({
   },
 }));
 
+// Standalone monitoring refreshes the same comparison and purges it on committed deletion.
+it('refreshes an unchanged M comparison on git hints and purges removed standalone owners', async () => {
+  // Arrange a cursor-free standalone stream and an already modified file.
+  StubEventSource.instances = [];
+  vi.stubGlobal('EventSource', StubEventSource);
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const { state, request } = openDiff();
+  expect(await screen.findByText(/inter-hunk|after/)).toBeVisible();
+  const stream = StubEventSource.instances.at(-1);
+  expect(stream?.url).toMatch(/\?monitor_only=true$/);
+  await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'diff' }));
+  await waitFor(() => expect(state.demand?.interests[0]?.kind).toBe('git'));
+
+  // Act: edit the already modified file without changing its status.
+  state.version = 'v2';
+  state.patch = patch.replace('+after', '+later');
+  await act(async () =>
+    stream?.emitEvent('monitor_update', {
+      revision: state.demand?.revision,
+      items: [{ key: state.demand?.interests[0]?.key, state: 'ready', dirty: true }],
+    }),
+  );
+
+  // Assert the selected projection and the patch are both scheduled automatically.
+  expect(await screen.findByText(/later/)).toBeVisible();
+  expect(
+    request.mock.calls.some(([url]) => url.includes('/changes?selected_only=true&automatic=true')),
+  ).toBe(true);
+  expect(
+    request.mock.calls.some(([url]) => url.includes('/diff?') && url.includes('automatic=true')),
+  ).toBe(true);
+
+  // Act and assert: hidden hints and focus cannot read, and a peer removal does not purge this view.
+  visibility.mockReturnValue('hidden');
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+  const reads = () => request.mock.calls.filter(([url]) => !url.endsWith('/monitor/demand')).length;
+  const before = reads();
+  await act(async () => {
+    stream?.emitEvent('monitor_update', {
+      revision: state.demand?.revision,
+      items: [{ key: state.demand?.interests[0]?.key, state: 'ready', dirty: true }],
+    });
+    window.dispatchEvent(new Event('focus'));
+    stream?.emitEvent('monitor_removed', { items: [{ kind: 'checkout', worktree_id: 'peer' }] });
+  });
+  expect(reads()).toBe(before);
+  expect(screen.getByText(/later/)).toBeVisible();
+
+  // Act and assert: removal of the bound linked checkout purges without a hidden probe.
+  await act(async () =>
+    stream?.emitEvent('monitor_removed', {
+      items: [{ kind: 'checkout', worktree_id: 'selected' }],
+    }),
+  );
+  expect(screen.queryByText(/later/)).toBeNull();
+  expect(reads()).toBe(before);
+});
+
+// A pinned commit is not a working-tree comparison.
+it('does not request new patch or Changes reads for an ordinary save at a fixed commit', async () => {
+  // Arrange a historical comparison and connect its standalone stream.
+  StubEventSource.instances = [];
+  vi.stubGlobal('EventSource', StubEventSource);
+  const { state, request } = openDiff({ historical: true });
+  await screen.findByText(/abc1234/);
+  const stream = StubEventSource.instances.at(-1);
+  await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'pinned' }));
+  await waitFor(() => expect(state.demand?.interests).toEqual([]));
+  const projection = () =>
+    request.mock.calls.filter(([url]) => url.includes('/changes?') || url.includes('/diff?'))
+      .length;
+  const before = projection();
+
+  // Act and assert: an unrelated Git hint does not trigger a historical read.
+  await act(async () =>
+    stream?.emitEvent('monitor_update', {
+      revision: state.demand?.revision,
+      items: [{ key: 'other-checkout', state: 'ready', dirty: true }],
+    }),
+  );
+  expect(projection()).toBe(before);
+});
+
 /** Two CRLF hunks with unchanged lines before, between and after them. */
 const patch =
   'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2 +2 @@\n-old\r\n+new\r\n@@ -4 +4 @@\n-before\r\n+after\r\n';
@@ -93,9 +178,23 @@ function openDiff({
     patchRead: undefined as Promise<void> | undefined,
     contentsRead: undefined as Promise<void> | undefined,
     patch,
+    demand: undefined as MonitorDemand | undefined,
   };
   const request = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, 'http://localhost');
+    if (url.pathname.endsWith('/monitor/demand')) {
+      state.demand = JSON.parse(String(init?.body)) as MonitorDemand;
+      return Response.json({ revision: state.demand.revision }, { status: 202 });
+    }
+    if (url.pathname.endsWith('/checkout-observation')) {
+      return Response.json({
+        id: 'selected',
+        path: '/repo',
+        branch: 'main',
+        is_linked: true,
+        removed: false,
+      });
+    }
     if (url.pathname.endsWith('/changes')) {
       await state.checkoutRead;
       return Response.json({
@@ -318,7 +417,14 @@ it('preserves the patch and reports a stale expansion after successful checkout 
   // Assert one binding recheck and an inline diagnostic without automatic patch replacement.
   expect(await screen.findByRole('alert')).toHaveTextContent('patch changed during read');
   expect(screen.getByLabelText('split wrap patch')).toBeVisible();
-  expect(request.mock.calls.filter(([url]) => url.endsWith('/changes'))).toHaveLength(2);
+  expect(
+    request.mock.calls.filter(([url]) =>
+      new URL(url, location.origin).pathname.endsWith('/changes'),
+    ),
+  ).toHaveLength(2);
+  expect(request.mock.calls.some(([url]) => url.includes('/changes?selected_only=true'))).toBe(
+    true,
+  );
   expect(request.mock.calls.filter(([url]) => url.includes('/diff?'))).toHaveLength(1);
 });
 
@@ -389,7 +495,11 @@ it('waits for fresh checkout and patch reads after a denied contents read', asyn
   // Act by refreshing while both reads are delayed.
   fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
   await waitFor(() =>
-    expect(request.mock.calls.filter(([url]) => url.endsWith('/changes'))).toHaveLength(2),
+    expect(
+      request.mock.calls.filter(([url]) =>
+        new URL(url, location.origin).pathname.endsWith('/changes'),
+      ),
+    ).toHaveLength(2),
   );
   // Assert no old hunk reappears before membership is reverified or before the fresh patch settles.
   expect(screen.queryByLabelText('split wrap patch')).toBeNull();
@@ -488,6 +598,7 @@ function holdRead() {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
   window.history.replaceState({}, '', '/');

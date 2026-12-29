@@ -26,6 +26,8 @@ export interface BrowserPreviewProps {
   onBack: () => void;
   /** Closes the whole preview stack. */
   onClose: () => void;
+  /** Whether the preview is uncovered and eligible for automatic reads. */
+  exposed?: boolean;
   /** Whether the center stage occupies the full workspace. */
   focusExpanded?: boolean;
   /** Whether the host offers full-width inspection. */
@@ -77,6 +79,7 @@ export function BrowserFilePreview(props: BrowserPreviewProps) {
           onLoadedPath={props.onLoadedPath}
           onBack={onBack}
           onClose={onClose}
+          exposed={props.exposed}
           focusExpanded={props.focusExpanded}
           canToggleFocus={props.canToggleFocus}
           onToggleFocus={props.onToggleFocus}

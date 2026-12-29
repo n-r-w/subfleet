@@ -43,6 +43,40 @@ it('merges current membership and counts with the checkout status', () => {
 });
 
 // A slower Git scan cannot revive a row that was removed from the live inventory.
+// A newer scoped observation updates one checkout without restoring stale roster membership.
+it('accepts a newer scoped branch, availability and status as one observation', () => {
+  // Arrange a roster and a delayed full observation for the prior branch.
+  const main: Worktree = {
+    project_key: 'project',
+    path: '/repo',
+    branch: 'main',
+    missing_on_disk: false,
+    chat_count: 7,
+    running_count: 2,
+  };
+  const live = { main_checkout: main, worktrees: [] };
+  const scoped = {
+    ...main,
+    branch: 'next',
+    missing_on_disk: true,
+    chat_count: 1,
+    status: undefined,
+  };
+  const delayed = { main_checkout: { ...main, branch: 'stale' }, worktrees: [] };
+
+  // Act and assert: only the observation's fields replace the roster presentation fields.
+  expect(
+    worktreeOverview(delayed, live, [{ started: 2, data: scoped }], 1)?.main_checkout,
+  ).toMatchObject({ branch: 'next', missing_on_disk: true, chat_count: 7 });
+  expect(
+    worktreeOverview(delayed, live, [{ started: 1, data: scoped }], 2)?.main_checkout.branch,
+  ).toBe('main');
+  expect(
+    worktreeOverview(delayed, live, [{ started: 3, data: { ...scoped, path: '/elsewhere' } }], 2)
+      ?.main_checkout.branch,
+  ).toBe('main');
+});
+
 it('keeps removed worktrees out of the overview when a status scan settles later', () => {
   // Arrange two observations spanning the removal.
   const main_checkout = { ...ready, id: undefined, path: '/repo' };

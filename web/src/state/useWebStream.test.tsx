@@ -350,7 +350,7 @@ describe('useWebStream hook', () => {
     // Arrange an open stream and record family invalidations.
     const queryClient = new QueryClient();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-    renderHook(() => useWebStream({}), {
+    const { result } = renderHook(() => useWebStream({}), {
       wrapper: ({ children }) => (
         <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
       ),
@@ -376,7 +376,6 @@ describe('useWebStream hook', () => {
       'directories',
       'launch-options',
       'gitRefs',
-      'changes',
       'gitReview',
       'settings',
       'tasks',
@@ -393,15 +392,18 @@ describe('useWebStream hook', () => {
     // Act and assert separately so opening the stream cannot mask a fleet invalidation.
     act(() => stream.emitEvent('fleet_changed', { rev: 1 }));
     expect(families()).toEqual(new Set(fleet));
+    expect(result.current.checkoutRevision).toBe(0);
     invalidate.mockClear();
     act(() => stream.emitEvent('workspace_changed', { rev: 2 }));
     expect(families()).toEqual(new Set(workspace));
+    expect(result.current.checkoutRevision).toBe(1);
     invalidate.mockClear();
     act(() => {
       stream.emitError(FakeEventSource.CONNECTING);
       stream.emitOpen();
     });
     expect(families()).toEqual(new Set([...fleet, ...workspace, 'sessionDetail']));
+    expect(result.current.checkoutRevision).toBe(2);
   });
 
   // Live query observers turn the matrix into real count updates without more Git probes.

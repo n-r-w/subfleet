@@ -41,6 +41,10 @@ export type ViewerPresentation = 'standalone' | 'embedded';
 interface HeaderProps {
   // Successfully inspected file metadata and source.
   file?: WebFileResponse;
+  /** Whether external actions would target a missing file. */
+  stale?: boolean;
+  /** Keeps the Raw control available when the loaded HTML outlives its source. */
+  frameMounted?: boolean;
   // Failed inspection details used to retain the file's context.
   error?: WebFileApiError;
   // Active line selection or incoming locator shown in the header chip.
@@ -124,6 +128,8 @@ export function Download({ token, compact = false, onFailure }: DownloadProps) {
 // Renders file actions, the reference menu, the line chip, and navigation.
 export function FileViewerHeader({
   file,
+  stale,
+  frameMounted,
   error,
   lineStart,
   lineEnd,
@@ -215,8 +221,10 @@ export function FileViewerHeader({
         tools={
           file && (
             <>
-              <OpenInEditorButton absPath={file.path} isDir={false} line={editorLine} compact />
-              {switchable ? (
+              {!stale && (
+                <OpenInEditorButton absPath={file.path} isDir={false} line={editorLine} compact />
+              )}
+              {switchable || frameMounted ? (
                 <Segmented<PreviewMode>
                   className="sf-viewer-mode"
                   size="small"
@@ -243,8 +251,8 @@ export function FileViewerHeader({
                   onClick={onToggleFocus}
                 />
               )}
-              <Download compact token={file.token} onFailure={onDownloadFailure} />
-              {showOpenInNewTab ? (
+              {!stale && <Download compact token={file.token} onFailure={onDownloadFailure} />}
+              {!stale && showOpenInNewTab ? (
                 <IconButton
                   icon={<ExportOutlined />}
                   label={html && presentation === 'standalone' ? openRenderedLabel : openLabel}

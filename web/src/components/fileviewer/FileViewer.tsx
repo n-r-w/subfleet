@@ -10,8 +10,14 @@ import {
 import { type WebFileResponse, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { FileTarget } from '../../state/sourceFiles';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
-import { useMonitorInterest } from '../../state/useLiveWorkspace';
-import { useWorkspaceVisible } from '../../state/workspaceVisibility';
+import {
+  monitorOwner,
+  useMonitorConnected,
+  useMonitorInterest,
+} from '../../state/useLiveWorkspace';
+import { useMonitorRead } from '../../state/useMonitorRead';
+import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
+import { CoverageNotice } from '../files/CoverageNotice';
 import type { LineRange } from './CodeViewer';
 import { FileViewerBody, showsSource } from './FileViewerBody';
 import {
@@ -66,8 +72,14 @@ type ViewerProps = ViewerSource & {
   canToggleFocus?: boolean;
   /** Changes the center-stage width. */
   onToggleFocus?: () => void;
+  /** Opens a nested document link. */
   onNavigateFile: (target: FileTarget) => void;
+  /** Recovers a dead conversation grant using its original access path. */
   recoverGrant?: (signal: AbortSignal) => Promise<string | undefined>;
+  /** Covered viewers do not issue background reads. */
+  exposed?: boolean;
+  /** Grant retired by the standalone monitor. */
+  revokedToken?: string;
 };
 
 /** Selection and locator dismissal state bound to the currently inspected document. */
@@ -112,6 +124,8 @@ export function FileViewer({
   onToggleFocus,
   onNavigateFile,
   recoverGrant,
+  exposed = true,
+  revokedToken,
 }: ViewerProps) {
   const [selection, setSelection] = useState<SourceSelection>();
   const [mode, setMode] = useState<PreviewMode>(lineStart ? 'raw' : 'preview');
@@ -129,15 +143,25 @@ export function FileViewer({
   // A transient failure of the replacement grant must not restart the entire recovery.
   const triedRecovery = useRef(false);
   const visible = useWorkspaceVisible();
-  const { data, error, refetch } = useQuery({
+  const {
+    data,
+    error: inspectionError,
+    refetch,
+    fetchStatus,
+    dataUpdatedAt,
+  } = useQuery({
     queryKey,
-    enabled: visible,
+    enabled: exposed && visible && (!revokedToken || revokedToken !== token),
     gcTime: 0,
-    refetchOnWindowFocus: isBrowserOpen ? false : undefined,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     networkMode: 'always',
     retry: (count, error) =>
       count < 1 &&
       !triedRecovery.current &&
+      exposed &&
+      workspaceVisible() &&
       !(error instanceof WebFileApiError && [400, 403, 404, 422].includes(error.status)),
     queryFn: async ({ signal, client, queryKey }) => {
       // Reinspect browser opens through the same POST, including after a failed download probe.
@@ -181,11 +205,69 @@ export function FileViewer({
       }
     },
   });
-  // Keep the loaded grant eligible for explicit invalidation without subscribing to live file reads yet.
-  useMonitorInterest(data?.token ? { kind: 'file', token: data.token } : undefined);
+  const error =
+    revokedToken && (revokedToken === token || revokedToken === data?.token)
+      ? new WebFileApiError(404, {
+          code: 'grant_invalid',
+          error: 'The file link is no longer available.',
+        })
+      : inspectionError;
+  const stale =
+    !!error &&
+    !!data &&
+    !triedRecovery.current &&
+    error instanceof WebFileApiError &&
+    (error.code === 'file_not_found' ||
+      (data.preview_kind === 'html' && (error.status === 0 || error.status >= 500)));
+  const [firstRead, setFirstRead] = useState(0);
+  if (!firstRead && dataUpdatedAt) setFirstRead(dataUpdatedAt);
+  const inspected = error && !stale ? undefined : data;
+  // Keep grant retirement subscribed separately from a browser selector's file changes.
+  const grant = useMonitorInterest(
+    exposed && (inspected?.token || token)
+      ? { kind: 'file', token: inspected?.token ?? token }
+      : undefined,
+  );
+  const selector = browserRequest && {
+    ...monitorOwner(browserRequest.target),
+    kind: 'file' as const,
+    ...(browserRequest.scope === 'host' ? { worktree_id: undefined } : {}),
+    scope: browserRequest.scope,
+    path: browserRequest.path,
+  };
+  const browserCoverage = useMonitorInterest(exposed ? selector : undefined);
+  const { tick, reason } = browserRequest ? browserCoverage : grant;
+  const active = exposed && visible;
+  const connected = useMonitorConnected() && reason !== 'interest_limit';
+  const [observed, setObserved] = useState({ tick, active, reconcile: false, generation: 0 });
+  const dirty = tick > 0 && tick !== observed.tick;
+  const reveal = active && !observed.active && !!data;
+  const localRead = active && (reveal || observed.reconcile) && !connected && !!data;
+  const reconcile = !dirty && !localRead && (reveal || observed.reconcile);
+  if (tick !== observed.tick || active !== observed.active || reconcile !== observed.reconcile) {
+    // Connected views use the post-admission hint rather than preempting it with an extra read.
+    setObserved({
+      tick,
+      active,
+      reconcile,
+      generation: observed.generation + Number(dirty || localRead),
+    });
+  }
+  const identity = JSON.stringify(queryKey);
+  useLayoutEffect(() => {
+    if (!active) void queryClient.cancelQueries({ queryKey: JSON.parse(identity), exact: true });
+  }, [active, identity, queryClient]);
+  useMonitorRead(
+    identity,
+    observed.generation,
+    fetchStatus,
+    () => {
+      if (inspected || !revokedToken) void refetch({ cancelRefetch: false });
+    },
+    active,
+  );
   const location = useLocation();
   const key = scrollKey ?? location.key;
-  const inspected = error ? undefined : data;
   let selectedRange = selection?.range;
   let locatorDismissed = selection?.dismissed ?? false;
   if (inspected !== selection?.file || (error && !selection)) {
@@ -197,11 +279,13 @@ export function FileViewer({
     } else if (
       !inspected ||
       previous?.path !== inspected.path ||
-      previous.preview_kind !== inspected.preview_kind ||
-      previous.text !== inspected.text
+      previous.preview_kind !== inspected.preview_kind
     ) {
       selectedRange = undefined;
       if (!inspected || previous?.path !== inspected.path) locatorDismissed = false;
+    } else if (selectedRange) {
+      selectedRange = initialSourceRange(inspected, mode, selectedRange.start, selectedRange.end);
+      if (!selectedRange) locatorDismissed = true;
     }
     setSelection({ file: inspected, range: selectedRange, dismissed: locatorDismissed });
   }
@@ -218,8 +302,21 @@ export function FileViewer({
   }, [loadedPath, onLoadedPath]);
   const body = useRef<HTMLDivElement>(null);
   const preview = !error && data?.preview_kind === 'markdown' && mode === 'preview';
+  const [frameMounted, setFrameMounted] = useState(false);
   const showFrame =
-    !error && !refreshingPreview && data?.preview_kind === 'html' && mode === 'preview';
+    !refreshingPreview &&
+    !!inspected &&
+    mode === 'preview' &&
+    (frameMounted || inspected.preview_kind === 'html');
+  if (frameMounted !== showFrame) setFrameMounted(showFrame);
+  const refresh = () => {
+    void refetch({ cancelRefetch: false });
+  };
+  async function inspectFrame() {
+    if (!active || !workspaceVisible()) return undefined;
+    const result = await refetch();
+    return result.isSuccess ? result.data : undefined;
+  }
   useLayoutEffect(() => {
     const element = body.current;
     if (!element || !preview) return;
@@ -268,7 +365,14 @@ export function FileViewer({
     const refreshId = ++previewRefresh.current;
     setRefreshingPreview(true);
     try {
-      await refetch({ cancelRefetch: false });
+      const result = await refetch({ cancelRefetch: false });
+      if (
+        previewRefresh.current === refreshId &&
+        result.isError &&
+        result.error instanceof WebFileApiError &&
+        result.error.code !== 'grant_invalid'
+      )
+        setMode('raw');
     } finally {
       if (previewRefresh.current === refreshId) setRefreshingPreview(false);
     }
@@ -306,6 +410,8 @@ export function FileViewer({
         <FileViewerHeader
           copyNotice={copyNotice}
           file={inspected}
+          stale={stale}
+          frameMounted={showFrame}
           onDownloadFailure={recoverDownload}
           error={error instanceof WebFileApiError ? error : undefined}
           lineStart={activeStart}
@@ -324,17 +430,35 @@ export function FileViewer({
           canToggleFocus={canToggleFocus}
           onToggleFocus={onToggleFocus}
         />
+        <CoverageNotice
+          matches={(interest) =>
+            interest.kind === 'file' &&
+            (selector
+              ? interest.scope === selector.scope &&
+                interest.path === selector.path &&
+                interest.project_key === selector.project_key &&
+                interest.worktree_id === selector.worktree_id &&
+                interest.task_id === selector.task_id
+              : interest.token === (inspected?.token ?? token))
+          }
+          refresh={refresh}
+        />
         <div
           ref={body}
           className={showFrame ? 'sf-viewer-body sf-viewer-body-frame' : 'sf-viewer-body'}
         >
           <FileViewerBody
-            file={data}
+            file={inspected}
+            frameMounted={showFrame}
+            stale={stale}
+            generation={observed.generation}
+            mediaRevision={dataUpdatedAt === firstRead ? undefined : dataUpdatedAt}
+            inspectFrame={inspectFrame}
             registeredBase={registeredBase}
             onDownloadFailure={recoverDownload}
             error={error}
             isBrowserOpen={isBrowserOpen}
-            onRetry={() => void refetch()}
+            onRetry={refresh}
             selectedRange={lineRange}
             copyNotice={copyNotice}
             highlightLocator={!locatorDismissed && !lineRange}

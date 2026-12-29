@@ -1,9 +1,10 @@
 // @vitest-environment-options {"url":"http://workbox.test:7777"}
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import type { WebFileErrorCode, WebFileResponse } from '../api/types';
+import type { MonitorDemand, WebFileErrorCode, WebFileResponse } from '../api/types';
+import { StubEventSource } from '../test/shell';
 
 const file: WebFileResponse = {
   token: 'grant',
@@ -373,6 +374,134 @@ describe('standalone viewer', () => {
     // Assert a fresh frame loads even when the file has the same grant.
     expect(await screen.findByTitle(htmlFrame)).not.toBe(frame);
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  // Explicit HTML reload pairs its requested source with a fresh inspection and the dirty generation.
+  it('updates live HTML without navigating the mounted document and verifies explicit reloads', async () => {
+    // Arrange a standalone grant with monitor demand and mutable source.
+    let demand: MonitorDemand | undefined;
+    let source = html;
+    vi.stubGlobal('EventSource', StubEventSource);
+    const { fetcher } = open(Response.json(html));
+    const frame = await screen.findByTitle(htmlFrame);
+    fetcher.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (input.endsWith('/monitor/demand')) {
+        demand = JSON.parse(String(init?.body)) as MonitorDemand;
+        return Response.json({ revision: demand.revision }, { status: 202 });
+      }
+      return Response.json(source);
+    });
+    const stream = StubEventSource.instances.at(-1);
+    expect(stream?.url).toMatch(/\?monitor_only=true$/);
+    const dirty = () =>
+      stream?.emitEvent('monitor_update', {
+        revision: demand?.revision,
+        items: [{ key: demand?.interests[0]?.key, state: 'ready', dirty: true }],
+      });
+    await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'html' }));
+    await waitFor(() => expect(demand?.interests[0]?.token).toBe(html.token));
+
+    // Act and assert: a new grant and source do not navigate the running frame.
+    source = { ...html, token: 'renewed', text: '<h1>Updated</h1>' };
+    await act(async () => dirty());
+    const reload = () => screen.getByRole('button', { name: 'Reload' });
+    await waitFor(() => expect(reload()).toBeVisible());
+    expect(screen.getByTitle(htmlFrame)).toBe(frame);
+    expect(frame).toHaveAttribute('src', '/api/v1/web/files/grant/preview');
+
+    // Act and assert: another edit during explicit load prevents acknowledgement.
+    fireEvent.click(reload());
+    const candidate = screen.getByTitle(htmlFrame);
+    expect(candidate).not.toBe(frame);
+    source = { ...source, text: '<h1>Second update</h1>' };
+    await act(async () => dirty());
+    fireEvent.load(candidate);
+    await waitFor(() => expect(reload()).toBeVisible());
+
+    // Act and assert: a load paired with the current source clears the warning.
+    fireEvent.click(reload());
+    fireEvent.load(screen.getByTitle(htmlFrame));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull());
+    fireEvent.click(screen.getByText('Raw'));
+    expect(screen.getByRole('row')).toHaveTextContent('Second update');
+  });
+
+  // A hidden cold tab has no retained data to reconcile after its first read.
+  it('opens a cold file once when a hidden tab becomes visible without monitoring', async () => {
+    // Arrange a hidden browser with no EventSource and a single authorized image.
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    vi.stubGlobal('EventSource', undefined);
+    const { fetcher } = open(Response.json({ ...file, preview_kind: 'image' }));
+    await screen.findByTitle('File viewer');
+    expect(fetcher).not.toHaveBeenCalled();
+
+    // Act and assert: one cold read is sufficient even after the initial response settles.
+    visibility.mockReturnValue('visible');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(screen.getByRole('img', { name: file.name })).toBeVisible());
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  // The standalone stream pauses reads and can purge a retained snapshot while hidden.
+  it('revalidates media in place, retains missing files, and purges removed grants while hidden', async () => {
+    // Arrange a granted image and the monitor-only demand transport.
+    let demand: MonitorDemand | undefined;
+    const image = { ...file, preview_kind: 'image', file_links: undefined };
+    let reply = Response.json(image);
+    let reads = 1;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    vi.stubGlobal('EventSource', StubEventSource);
+    const { fetcher } = open(reply);
+    const original = await screen.findByRole('img', { name: file.name });
+    fetcher.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (input.endsWith('/monitor/demand')) {
+        demand = JSON.parse(String(init?.body)) as MonitorDemand;
+        return Response.json({ revision: demand.revision }, { status: 202 });
+      }
+      reads++;
+      return reply.clone();
+    });
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'image' }));
+    await waitFor(() => expect(demand?.interests[0]?.token).toBe(file.token));
+    const dirty = () =>
+      stream?.emitEvent('monitor_update', {
+        revision: demand?.revision,
+        items: [{ key: demand?.interests[0]?.key, state: 'ready', dirty: true }],
+      });
+
+    // Act and assert: one current inspection revalidates the image without downloading it.
+    reply = Response.json({ ...image, size: image.size + 1 });
+    await act(async () => dirty());
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: file.name }).getAttribute('src')).not.toBe(
+        original.getAttribute('src'),
+      ),
+    );
+    expect(click).not.toHaveBeenCalled();
+
+    // Act and assert: hidden hints cause zero reads; return reconciles through the monitor once.
+    reply = Response.json({ code: 'file_not_found', error: 'gone' }, { status: 404 });
+    visibility.mockReturnValue('hidden');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await act(async () => dirty());
+    expect(reads).toBe(2);
+    visibility.mockReturnValue('visible');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await act(async () => dirty());
+    expect(await screen.findByRole('alert')).toHaveTextContent('File is out of date');
+    expect(screen.getByRole('img', { name: file.name })).toBeVisible();
+    expect(reads).toBe(3);
+
+    // Act and assert: committed owner loss clears the snapshot without a hidden probe.
+    visibility.mockReturnValue('hidden');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await act(async () =>
+      stream?.emitEvent('monitor_removed', { items: [{ kind: 'member', session_id: 's1' }] }),
+    );
+    expect(screen.queryByRole('img', { name: file.name })).toBeNull();
+    expect(reads).toBe(3);
   });
 
   // Empty HTML still renders and has no source to copy.

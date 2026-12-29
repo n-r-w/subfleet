@@ -1,9 +1,9 @@
 import { CloseOutlined, MenuOutlined } from '@ant-design/icons';
 import { Input } from 'antd';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DiffOptions } from '../../api/client';
-import type { WorkspaceTarget } from '../../api/types';
+import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import {
   buildDiffRoute,
   type DiffSelection,
@@ -12,6 +12,8 @@ import {
 } from '../../state/diffRoute';
 import { ThemeModeContext } from '../../state/theme';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
+import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
+import { useWebStream } from '../../state/useWebStream';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { IconButton } from '../ui/ViewHeader';
 import { ChangesTree } from './ChangesTree';
@@ -45,7 +47,18 @@ export function DiffViewerPage() {
         <Problem error={Error('Invalid diff link. Open the comparison again from Changes.')} />
       </main>
     );
-  return <StandaloneDiff selection={selection} target={target} />;
+  return <MonitoredDiff key={workspaceTargetKey(target)} selection={selection} target={target} />;
+}
+
+/** Subscribes only to monitoring for this standalone comparison. */
+function MonitoredDiff(props: ComponentProps<typeof StandaloneDiff>) {
+  const monitor = useLiveWorkspace();
+  useWebStream({ monitor, monitorOnly: true });
+  return (
+    <LiveWorkspaceProvider.Provider value={monitor}>
+      <StandaloneDiff {...props} />
+    </LiveWorkspaceProvider.Provider>
+  );
 }
 
 /** Hosts the patch alongside a read-only list of changes for the same checkout. */
@@ -89,7 +102,7 @@ function StandaloneDiff({
     toggle.current?.focus();
   };
   const changes =
-    checkout.isSuccess && !checkout.isPlaceholderData && checkout.data.root === root
+    checkout.isSuccess && !checkout.isPlaceholderData && checkout.data?.root === root
       ? checkout.data
       : undefined;
   const open = (nextRoot: string, path: string, scope?: DiffOptions) => {

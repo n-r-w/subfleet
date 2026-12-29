@@ -1,21 +1,31 @@
-import { hashKey, useQuery } from '@tanstack/react-query';
-import { createElement, Fragment, useEffect, useRef } from 'react';
+import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createElement, Fragment, useEffect, useRef, useState } from 'react';
 import { ApiError, type ChangesOptions, type DiffOptions, fetchChanges } from '../../api/client';
 import { type Diff, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { DiffSelection } from '../../state/diffRoute';
 import type { TaskState } from '../../state/taskHistory';
+import {
+  monitorOwner,
+  useMonitorConnected,
+  useMonitorInterest,
+} from '../../state/useLiveWorkspace';
 import type { Review } from '../../state/useReview';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { isInsideDirectory, normalizePosixPath } from '../../utils/fileReferences';
 import { DisclosureSummary } from '../ui/Disclosure';
+import { useCheckoutRemoval } from './useCheckoutRemoval';
 
-// Loads checkout status and refreshes it when the task subtree records a new outcome.
+/** A committed removal must be handled like a denied review read. */
+const removedCheckout = new ApiError(404, 'Checkout is no longer available.');
+
+/** Reads the selected review and coalesces monitor, outcome and focus reconciliation. */
 export function useCheckout(
   target: WorkspaceTarget | undefined,
   snapshot: TaskState | undefined,
   enabled: boolean,
   outcomeCursor: number | undefined,
   scope?: ChangesOptions,
+  workspaceRevision = 0,
 ) {
   const targetKey = target && workspaceTargetKey(target);
   const queryKey = [
@@ -26,41 +36,124 @@ export function useCheckout(
     scope?.commit,
   ];
   const key = hashKey(queryKey);
-  const activeKey = enabled && target ? key : undefined;
   const visible = useWorkspaceVisible();
+  const removed = useCheckoutRemoval(target, enabled && visible);
+  const active = enabled && !!target && visible && !removed;
+  const client = useQueryClient();
+  const flags = useRef<{ key: string; automatic: boolean }>(undefined);
+  const automaticResult = useRef<{ key: string; automatic: boolean }>(undefined);
+  const selector = target && { ...monitorOwner(target, true), kind: 'git' as const };
+  const { tick, reason } = useMonitorInterest(
+    enabled && !removed && !scope?.commit ? selector : undefined,
+  );
+  const awaitsAdmission = useMonitorConnected() && !scope?.commit && reason !== 'interest_limit';
+  const [focus, setFocus] = useState(0);
   const query = useQuery({
     queryKey,
-    enabled: visible && activeKey !== undefined,
-    queryFn: ({ signal }) => {
+    enabled: active,
+    staleTime: Infinity,
+    queryFn: async ({ signal }) => {
       if (!target) throw Error('Checkout is unavailable.');
-      return fetchChanges(target, scope, signal);
+      const flagsForRead = flags.current?.key === key ? flags.current : undefined;
+      flags.current = undefined;
+      const previous = client.getQueryData<Awaited<ReturnType<typeof fetchChanges>>>(queryKey);
+      const selectedOnly = target.kind === 'task' && (flagsForRead !== undefined || !!previous);
+      const fresh = await fetchChanges(
+        target,
+        { ...scope, selectedOnly, automatic: flagsForRead?.automatic },
+        signal,
+      );
+      signal.throwIfAborted();
+      automaticResult.current = { key, automatic: !!flagsForRead?.automatic };
+      if (!selectedOnly || !previous) return fresh;
+      // A selected projection never replaces the independently read navigation roster.
+      return {
+        ...fresh,
+        host_user: fresh.host_user ?? previous.host_user,
+        root_branch: target.sessionId ? previous.root_branch : fresh.root_branch,
+        root_path: target.sessionId ? previous.root_path : fresh.root_path,
+        workspaces: (previous.workspaces ?? []).map((row) => {
+          const selected = fresh.workspaces?.find(
+            (current) => current.session_id === row.session_id,
+          );
+          return selected
+            ? { ...selected, session_count: row.session_count, shared: row.shared }
+            : row;
+        }),
+      };
     },
     placeholderData: (previous, query) => (query?.queryKey[1] === targetKey ? previous : undefined),
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const { refetch } = query;
+  const { refetch, fetchStatus } = query;
   useEffect(() => {
     if (!enabled || !targetKey) return;
     const refresh = () => {
-      if (workspaceVisible()) void refetch({ cancelRefetch: false });
+      if (workspaceVisible()) setFocus((count) => count + 1);
     };
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [enabled, targetKey, refetch]);
-  const waitingForInitialRead = query.data === undefined && query.fetchStatus !== 'idle';
-  const last = useRef({ key: activeKey, cursor: outcomeCursor });
+  }, [enabled, targetKey]);
+  const last = useRef({
+    key,
+    tick,
+    focus,
+    active,
+    cursor: outcomeCursor,
+    workspaceRevision,
+    pending: false,
+    waiting: false,
+  });
   useEffect(() => {
-    // TanStack reuses a cold read across tab changes. Keep its cursor until that read ends.
-    const sameCheckout = last.current.key === key;
-    if (!workspaceVisible() || (sameCheckout && waitingForInitialRead)) return;
-    const needsRefresh =
-      activeKey !== undefined && sameCheckout && last.current.cursor !== outcomeCursor;
-    last.current = { key: activeKey, cursor: outcomeCursor };
-    if (needsRefresh) void refetch({ cancelRefetch: false });
-  }, [activeKey, key, outcomeCursor, refetch, waitingForInitialRead]);
-  return query;
+    const prior = last.current;
+    const same = prior.key === key;
+    const dirty = tick !== 0 && tick !== prior.tick;
+    const revealed = active && !prior.active && query.isFetched;
+    const waiting = same && !dirty && awaitsAdmission && (revealed || prior.waiting);
+    const pending =
+      same &&
+      (prior.pending ||
+        revealed ||
+        dirty ||
+        focus !== prior.focus ||
+        outcomeCursor !== prior.cursor ||
+        workspaceRevision !== prior.workspaceRevision);
+    const refresh = pending && !waiting && active && fetchStatus === 'idle' && workspaceVisible();
+    last.current = {
+      key,
+      tick,
+      focus,
+      active,
+      cursor: outcomeCursor,
+      workspaceRevision,
+      waiting,
+      pending: pending && !refresh,
+    };
+    if (!refresh) return;
+    flags.current = { key, automatic: true };
+    void refetch({ cancelRefetch: false });
+  }, [
+    key,
+    active,
+    tick,
+    focus,
+    outcomeCursor,
+    fetchStatus,
+    query.isFetched,
+    workspaceRevision,
+    refetch,
+    awaitsAdmission,
+  ]);
+  return {
+    ...query,
+    ...(removed
+      ? { data: undefined, error: removedCheckout, isError: true, isSuccess: false }
+      : {}),
+    removed,
+    automatic: automaticResult.current?.key === key && automaticResult.current.automatic,
+  };
 }
 
 /** Local status displayed in Changes and returned with a patch. */

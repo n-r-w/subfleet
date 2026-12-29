@@ -275,6 +275,7 @@ export function Timeline({
   return (
     <>
       <TaskHeader
+        exposed={visible}
         homePath={homePath}
         snapshot={snapshot}
         work={work}

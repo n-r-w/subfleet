@@ -13,6 +13,10 @@ import { isPlainClick, parseFileViewerRoute } from './linkText';
 // Shared viewer failure and recovery labels.
 const openFailureTitle = 'Unable to open file';
 const retryLabel = 'Retry';
+/** Labels retained file content separately from a cold open failure. */
+const staleLabel = 'File is out of date';
+/** Explicit stale inspection recovery. */
+const refreshLabel = 'Refresh';
 
 // Titles for the inspection and browser-open failure categories.
 const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
@@ -37,6 +41,16 @@ const previewSpinnerDelay = 150;
 interface BodyProps {
   // Previously or currently inspected file.
   file?: WebFileResponse;
+  /** Whether the last successful file is no longer available. */
+  stale?: boolean;
+  /** An interactive document survives source changes even when the new source is no longer HTML. */
+  frameMounted: boolean;
+  /** Last dirty generation for preview reload pairing. */
+  generation: number;
+  /** Successful inspection revision for uncached media loads. */
+  mediaRevision?: number;
+  /** Reads the current source for HTML pairing. */
+  inspectFrame: () => Promise<WebFileResponse | undefined>;
   // Current inspection failure, which takes precedence over stale data.
   error: Error | null;
   /** Whether the document was opened directly from the Files browser rather than a transcript grant. */
@@ -120,7 +134,11 @@ const imageUnavailable = {
 };
 
 /** Displays the inline image and a recoverable fallback if its content request fails. */
-function ImagePreview({ file, isBrowserOpen }: { file: WebFileResponse; isBrowserOpen?: boolean }) {
+function ImagePreview({
+  file,
+  isBrowserOpen,
+  mediaRevision,
+}: Pick<BodyProps, 'isBrowserOpen' | 'mediaRevision'> & { file: WebFileResponse }) {
   const [failed, setFailed] = useState(false);
   return (
     <div className="sf-image-canvas">
@@ -128,7 +146,7 @@ function ImagePreview({ file, isBrowserOpen }: { file: WebFileResponse; isBrowse
         <div role="alert">{isBrowserOpen ? imageUnavailable.browser : imageUnavailable.link}</div>
       ) : (
         <img
-          src={buildFileContentUrl(file.token, false)}
+          src={`${buildFileContentUrl(file.token, false)}${mediaRevision === undefined ? '' : `?v=${mediaRevision}`}`}
           alt={file.name}
           onError={() => setFailed(true)}
         />
@@ -143,15 +161,64 @@ export function showsSource(kind: WebFileResponse['preview_kind'], mode: Preview
 }
 
 // Displays the applicable preview, raw source, or inspection fallback.
-export function FileViewerBody({
+export function FileViewerBody(props: BodyProps) {
+  const { file, error, stale, isBrowserOpen, onRetry } = props;
+  if (!error || (stale && file))
+    return (
+      <>
+        {stale && (
+          <div
+            className="sf-html-preview-actions"
+            role="alert"
+            data-code={error instanceof WebFileApiError ? error.code : undefined}
+          >
+            <span>
+              {staleLabel}: {error?.message}
+            </span>
+            {!props.frameMounted ? (
+              <Button size="small" onClick={onRetry}>
+                {refreshLabel}
+              </Button>
+            ) : null}
+          </div>
+        )}
+        <FileContent {...props} />
+      </>
+    );
+  const code =
+    error instanceof WebFileApiError
+      ? error.status === 0
+        ? 'unreachable'
+        : (error.code ?? 'internal_error')
+      : 'internal_error';
+  return (
+    <section className="sf-file-card" role="alert" data-code={code}>
+      <h3>{isBrowserOpen && code === 'grant_invalid' ? openFailureTitle : errorTitles[code]}</h3>
+      <p>{error.message}</p>
+      {isBrowserOpen ? (
+        <Button size="small" onClick={onRetry}>
+          {retryLabel}
+        </Button>
+      ) : code === 'grant_invalid' ? (
+        <p>Return to the original conversation and reopen the file link.</p>
+      ) : null}
+    </section>
+  );
+}
+
+/** Renders the last authorized file snapshot. */
+function FileContent({
   file,
-  error,
+  generation,
+  mediaRevision,
+  inspectFrame,
+  frameMounted,
+  stale,
   isBrowserOpen,
   selectedRange,
   copyNotice,
   highlightLocator,
   onSelectRange,
-  onRetry,
   mode,
   refreshingPreview,
   lineStart,
@@ -161,27 +228,6 @@ export function FileViewerBody({
   onNavigateFile,
   registeredBase,
 }: BodyProps) {
-  if (error) {
-    const code =
-      error instanceof WebFileApiError
-        ? error.status === 0
-          ? 'unreachable'
-          : (error.code ?? 'internal_error')
-        : 'internal_error';
-    return (
-      <section className="sf-file-card" role="alert" data-code={code}>
-        <h3>{isBrowserOpen && code === 'grant_invalid' ? openFailureTitle : errorTitles[code]}</h3>
-        <p>{error.message}</p>
-        {isBrowserOpen ? (
-          <Button size="small" onClick={onRetry}>
-            {retryLabel}
-          </Button>
-        ) : code === 'grant_invalid' ? (
-          <p>Return to the original conversation and reopen the file link.</p>
-        ) : null}
-      </section>
-    );
-  }
   if (!file)
     return (
       <div className="sf-empty-pad">
@@ -189,6 +235,21 @@ export function FileViewerBody({
       </div>
     );
   const kind = file.preview_kind;
+  if ((frameMounted || kind === 'html') && mode === 'preview') {
+    // Do not fetch a frame using the old grant while inspection is pending.
+    return refreshingPreview ? (
+      <div className="sf-empty-pad">
+        <Spin delay={previewSpinnerDelay} />
+      </div>
+    ) : (
+      <HtmlPreviewFrame
+        file={file}
+        generation={generation}
+        stale={!!stale}
+        inspect={inspectFrame}
+      />
+    );
+  }
   if (kind === 'markdown' && mode === 'preview') {
     return (
       <MarkdownPreview
@@ -196,16 +257,6 @@ export function FileViewerBody({
         onNavigateFile={onNavigateFile}
         registeredBase={registeredBase}
       />
-    );
-  }
-  if (kind === 'html' && mode === 'preview') {
-    // Do not fetch a frame using the old grant while inspection is pending.
-    return refreshingPreview ? (
-      <div className="sf-empty-pad">
-        <Spin delay={previewSpinnerDelay} />
-      </div>
-    ) : (
-      <HtmlPreviewFrame token={file.token} name={file.name} />
     );
   }
   if (showsSource(kind, mode)) {
@@ -225,7 +276,14 @@ export function FileViewerBody({
     );
   }
   if (kind === 'image')
-    return <ImagePreview key={file.token} file={file} isBrowserOpen={isBrowserOpen} />;
+    return (
+      <ImagePreview
+        key={`${file.token}:${mediaRevision}`}
+        file={file}
+        isBrowserOpen={isBrowserOpen}
+        mediaRevision={mediaRevision}
+      />
+    );
   return (
     <section className="sf-file-card">
       <h3>{file.name}</h3>
@@ -243,7 +301,7 @@ export function FileViewerBody({
           <p>No preview is available for this format.</p>
         </>
       ) : null}
-      {kind === 'pdf' ? (
+      {kind === 'pdf' && !stale ? (
         <Button
           href={buildFileContentUrl(file.token, false)}
           target="_blank"
@@ -252,7 +310,7 @@ export function FileViewerBody({
           Open PDF in new tab
         </Button>
       ) : null}
-      <Download token={file.token} onFailure={onDownloadFailure} />
+      {!stale && <Download token={file.token} onFailure={onDownloadFailure} />}
     </section>
   );
 }

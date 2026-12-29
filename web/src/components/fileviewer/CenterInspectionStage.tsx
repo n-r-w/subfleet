@@ -150,7 +150,7 @@ export function CenterInspectionStage({
   const visible = useWorkspaceVisible();
   const { data, error } = useQuery({
     queryKey: ['fileLocation', key],
-    enabled: visible && files.length > 0,
+    enabled: visible && exposed !== false && files.length > 0,
     queryFn: ({ signal }) => resolve(signal),
     staleTime: Infinity,
     gcTime: 0,
@@ -197,6 +197,7 @@ export function CenterInspectionStage({
             <Suspense fallback={<ChunkLoading navigation={linkFallbackNavigation} />}>
               <LazyFileViewer
                 presentation="embedded"
+                exposed={exposed}
                 positions={positions}
                 scrollKey={key}
                 {...focus}
@@ -224,6 +225,7 @@ export function CenterInspectionStage({
         <BrowserFilePreview
           {...browser}
           {...focus}
+          exposed={exposed}
           registeredBase={registeredBase}
           onLoadedPath={onLoadedPath}
         />

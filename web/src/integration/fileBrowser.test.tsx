@@ -523,8 +523,8 @@ describe('Workbench Files', () => {
     ).toHaveLength(0);
   });
 
-  // A failed download reinspection must not resurrect selected lines after Retry.
-  it('clears the selection when a failed preflight is followed by a shorter file on Retry', async () => {
+  // A failed reinspection retains the snapshot; a shorter replacement drops the out-of-bounds selection.
+  it('clears the selection when a failed preflight is followed by a shorter file on Refresh', async () => {
     // Arrange one browser open, a rejected download preflight and reinspection, and a shorter retry.
     let opens = 0;
     openWorkbench({
@@ -540,11 +540,12 @@ describe('Workbench Files', () => {
     });
     await openFile('main.go');
     fireEvent.click(await line(3));
-    // Act and assert: failed reinspection shows error until Retry succeeds.
+    // Act and assert: failed reinspection labels the snapshot until Refresh succeeds.
     fireEvent.click(stage().getByRole('link', { name: 'Download' }));
     const failure = await screen.findByRole('alert');
     expect(failure).toHaveAttribute('data-code', 'file_not_found');
-    fireEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
+    expect(failure).toHaveTextContent('File is out of date');
+    fireEvent.click(within(failure).getByRole('button', { name: 'Refresh' }));
     // Assert the replacement opens at whole-file scope, without a stale URL fragment.
     expect(await stage().findByRole('button', { name: 'Copy file path' })).toBeVisible();
     expect(await line(1)).toHaveAttribute('aria-pressed', 'false');

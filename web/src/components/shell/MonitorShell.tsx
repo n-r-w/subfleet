@@ -174,7 +174,25 @@ export interface MonitorShellProps {
   onToggleTheme: () => void;
 }
 
-export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
+/** Hosts the combined stream and all Workbench demand consumers in one scope. */
+export function MonitorShell(props: MonitorShellProps) {
+  const monitor = useLiveWorkspace();
+  return (
+    <LiveWorkspaceProvider.Provider value={monitor}>
+      <WorkbenchShell {...props} monitor={monitor} />
+    </LiveWorkspaceProvider.Provider>
+  );
+}
+
+/** Workbench layout and combined stream handlers. */
+function WorkbenchShell({
+  themeMode,
+  onToggleTheme,
+  monitor,
+}: MonitorShellProps & {
+  /** Page-local workspace monitor. */
+  monitor: ReturnType<typeof useLiveWorkspace>;
+}) {
   const { taskId, sessionId, projectKey } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -208,6 +226,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const projectWorkspace = useProjectWorkspace({
     projectKey,
     worktreeId,
+    exposed: !boardOpen && !terminalExpanded && !panels.overlay,
     purgeScopes: (matches) => fileBrowser.purgeScopes(matches),
     resetCheckout: () => route.selectCheckout(undefined, true),
     clearHostedReview: () => setHostedReview(undefined),
@@ -304,18 +323,18 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   useLayoutEffect(() => {
     if (groupSessionId && sessionGroup) sessionGroups.set(groupSessionId, sessionGroup);
   }, [groupSessionId, sessionGroup, sessionGroups]);
-  const monitor = useLiveWorkspace();
-  const { connectionState, reconnectNow, grantEpoch, refreshWorkspace } = useWebStream({
-    sessionId,
-    onReconnect,
-    taskId: snapshot?.task.id,
-    reset,
-    resumeVersion,
-    onTasksDeleted,
-    monitor,
-    onMonitorRemoved,
-    onGrantInvalid,
-  });
+  const { connectionState, reconnectNow, grantEpoch, refreshWorkspace, checkoutRevision } =
+    useWebStream({
+      sessionId,
+      onReconnect,
+      taskId: snapshot?.task.id,
+      reset,
+      resumeVersion,
+      onTasksDeleted,
+      monitor,
+      onMonitorRemoved,
+      onGrantInvalid,
+    });
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
   const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
   const { unseen, error, outcomeCursor } = useOutcomes(snapshot, {
@@ -626,9 +645,13 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const checkout = useCheckout(
     project || snapshot ? checkoutTarget : undefined,
     snapshot,
-    (activity.visible && route.panel === 'changes') || !!route.path,
+    !boardOpen &&
+      focusMode !== 'terminal' &&
+      ((activity.visible && route.panel === 'changes' && overlay !== 'Chats') ||
+        (!!route.path && centerExposed)),
     outcomeCursor,
     { base: listBase, commit: route.diffCommit ?? scope.commit },
+    checkoutRevision,
   );
 
   // Only deliberate sidebar navigation opens a closed desktop Inspector.
@@ -978,6 +1001,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         )}
         <Panel panel={chats} inert={boardOpen || overlay === 'Activity' || focusMode !== 'none'}>
           <Chats
+            exposed={chats.visible && !boardOpen && overlay !== 'Activity' && focusMode === 'none'}
             chatList={chatList}
             lifecycle={lifecycle}
             selected={id}
@@ -1307,7 +1331,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       <ExternalEditorProvider
         hostUser={chatList.hostUser ?? sessionDetail?.host_user ?? checkout.data?.host_user}
       >
-        <LiveWorkspaceProvider.Provider value={monitor}>{shell}</LiveWorkspaceProvider.Provider>
+        {shell}
       </ExternalEditorProvider>
     </FileGrantEpoch.Provider>
   );

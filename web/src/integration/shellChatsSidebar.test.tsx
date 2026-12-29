@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { MonitorDemand } from '../api/types';
 import { registerMonitorShellHooks } from '../test/monitorShell';
 import { browse, detail, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
 import { formatDateTime, formatFullDateTime } from '../utils/time';
@@ -564,6 +565,72 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Assert the alert clears without changing the filter.
     expect(screen.queryByRole('button', { name: /failed outside filter/i })).toBeNull();
     expect(screen.getByLabelText('Hide external')).toBeChecked();
+  });
+
+  // A scoped observation updates the same linked label in the header and sidebar.
+  it('updates chat branch labels without refreshing the task list', async () => {
+    // Arrange a linked task, its visible card, and scoped monitoring replies.
+    const worktree = {
+      id: 'w',
+      path: '/trees/ui',
+      branch: 'old-branch',
+      is_linked: true,
+      removed: false,
+      chat_count: 1,
+    };
+    const linked = { ...task, worktree };
+    let demand: MonitorDemand | undefined;
+    let lists = 0;
+    const fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/monitor/demand')) {
+        demand = JSON.parse(String(init?.body)) as MonitorDemand;
+        return Response.json({ revision: demand.revision }, { status: 202 });
+      }
+      if (url.pathname.endsWith('/checkout-observation'))
+        return Response.json({ ...worktree, branch: 'new-branch' });
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/tasks/orch-alpha'))
+        return Response.json({ ...detail, task: linked });
+      lists++;
+      return Response.json({ ...page, tasks: [{ group_key: linked.project.key, task: linked }] });
+    });
+    globalThis.fetch = fetch;
+    browse('/tasks/orch-alpha');
+    await waitFor(() => expect(screen.getAllByText('old-branch')).toHaveLength(2));
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'chat-labels' }));
+    await waitFor(() =>
+      expect(
+        demand?.interests.some(({ kind, task_id }) => kind === 'git' && task_id === 'orch-alpha'),
+      ).toBe(true),
+    );
+
+    // Act on one dirty row without a fleet event.
+    const before = lists;
+    await act(async () =>
+      stream?.emitEvent('monitor_update', {
+        revision: demand?.revision,
+        items: [
+          {
+            key: demand?.interests.find(
+              ({ kind, task_id }) => kind === 'git' && task_id === 'orch-alpha',
+            )?.key,
+            state: 'ready',
+            dirty: true,
+          },
+        ],
+      }),
+    );
+
+    // Assert one scoped read supplied both surfaces and did not invalidate the list.
+    await waitFor(() => expect(screen.getAllByText('new-branch')).toHaveLength(2));
+    expect(
+      fetch.mock.calls.filter(([url]) =>
+        String(url).includes('/checkout-observation?automatic=true'),
+      ),
+    ).toHaveLength(1);
+    expect(lists).toBe(before);
   });
 
   // The linked checkout is distinct from title and metadata, and the filter reaches the server.

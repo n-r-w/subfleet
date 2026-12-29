@@ -16,6 +16,7 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-changes-toolbar',
     '.sf-files-git-marker',
     '.sf-files-coverage',
+    '.sf-html-preview-actions',
     '.sf-hosted-review',
     '.sf-git-settings',
     '.sf-settings-dialog',
@@ -61,7 +62,10 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     { label: 'highlight.js', pattern: /(^|\/)node_modules\/highlight\.js\// },
     { label: '@pierre/diffs', pattern: /(^|\/)node_modules\/@pierre\/diffs\// },
     { label: 'shiki', pattern: /(^|\/)node_modules\/(@shikijs|shiki)\// },
-    { label: 'FileViewer', pattern: /(^|\/)src\/components\/fileviewer\/FileViewer\.tsx(\?|$)/ },
+    {
+      label: 'File viewer and interactive preview',
+      pattern: /(^|\/)src\/components\/fileviewer\/(FileViewer|HtmlPreview)\.tsx(\?|$)/,
+    },
     {
       label: '@react-symbols/icons',
       pattern: /(^|\/)node_modules\/@react-symbols\/icons\//,
@@ -69,7 +73,7 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     {
       label: 'Project Workspace and dialogs',
       pattern:
-        /(^|\/)src\/components\/projects\/(ProjectWorkspace|AddProjectModal|ProjectSettingsModal)\.tsx(\?|$)/,
+        /(^|\/)src\/components\/projects\/(ProjectWorkspace|ProjectWorktreesPanel|AddProjectModal|ProjectSettingsModal)\.tsx(\?|$)/,
     },
     {
       label: 'FileViewerPage',

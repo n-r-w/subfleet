@@ -203,7 +203,7 @@ describe('Live Workbench Files', () => {
       stream?.emitOpen();
       stream?.emitEvent('monitor_ready', { connection_id: 'files' });
     });
-    const file = () => demand?.interests.find(({ kind }) => kind === 'file');
+    const file = () => demand?.interests.find(({ kind, token }) => kind === 'file' && !!token);
     await waitFor(() => expect(file()).toBeDefined());
 
     // Act on a grant-invalid frame while the same preview is still open in a hidden page.
