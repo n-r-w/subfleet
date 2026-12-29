@@ -269,6 +269,7 @@ func RunManagedPeer(t *testing.T) {
 			}
 			if compactGate != nil {
 				if settleMemoryTurns && prompt == compactionHoldInput {
+					managedMemoryToolArguments(t, thread, turn)
 					managedMemoryStream(t, thread, turn)
 				}
 				managedCompactionAnswer(t, compactGate, thread, turn, prompt)
@@ -419,6 +420,21 @@ func managedSelection(p map[string]any) string {
 		}
 	}
 	return fmt.Sprintf(readback, p["model"], p["effort"], images)
+}
+
+// managedMemoryToolArguments provides a native call whose arguments differ from its result text.
+func managedMemoryToolArguments(t *testing.T, thread, turn string) {
+	t.Helper()
+	item := map[string]any{
+		"type": "mcpToolCall", "id": "memory-tool-args", "server": "catalog", "tool": "lookup",
+		"arguments": map[string]any{
+			"arg": "", "selector": "catalogneedle", "query": "first line\r\nsecond line", "secret": "sfo_test_canary",
+		},
+	}
+	codexItem(t, framing.ItemStarted, thread, turn, item)
+	item["status"] = "completed"
+	item["result"] = map[string]any{"content": []map[string]string{{"type": "text", "text": "matched catalog entry"}}}
+	codexItem(t, framing.ItemCompleted, thread, turn, item)
 }
 
 // managedMemoryStream emits a blank-start answer with two deltas before settlement is released.

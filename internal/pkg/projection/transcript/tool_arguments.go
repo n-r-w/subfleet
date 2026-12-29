@@ -6,13 +6,14 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // emptyToolString makes an explicitly empty argument visible.
 const emptyToolString = `""`
 
-// readToolArgs formats displayable arguments in stable key order.
-func readToolArgs(args map[string]any) []ToolArgument {
+// FormatToolArguments formats displayable arguments in stable key order.
+func FormatToolArguments(args map[string]any) []ToolArgument {
 	if len(args) == 0 {
 		return nil
 	}
@@ -45,6 +46,31 @@ func FormatToolArgument(raw any) string {
 		return emptyToolString
 	}
 	return value
+}
+
+// BuildToolPreview returns a bounded single-line excerpt using canonical arguments in display order.
+func BuildToolPreview(subject string, args []ToolArgument, result string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	preview := collapseWhitespace(subject)
+	if preview == "" {
+		preview = strings.TrimSpace(summarizeToolArgs(args))
+	}
+	if preview == "" {
+		preview = collapseWhitespace(result)
+	}
+	if utf8.RuneCountInString(preview) <= maxRunes {
+		return preview
+	}
+	const ellipsis = "…"
+	for offset := range preview {
+		if maxRunes == 1 {
+			return preview[:offset] + ellipsis
+		}
+		maxRunes--
+	}
+	return preview
 }
 
 // summarizeToolArgs provides a compact preview when the adapter did not identify a subject.

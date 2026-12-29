@@ -186,7 +186,9 @@ func TestStructuredBinaryImageHygiene(t *testing.T) {
 	prose := `Discussion note: {"type":"image","data":"` + pngPayload + `"} should be ignored in prose.`
 	args := map[string]any{
 		"attachment": map[string]any{"type": "image", "data": pngPayload, "mimeType": "image/png"},
-		"note":       "keep me",
+		"note":       "keep me\r\non another line",
+		"empty":      "",
+		"secret":     "sfo_test_canary",
 	}
 
 	// Act by sanitizing each structured payload, tool argument map, and prose string.
@@ -211,7 +213,8 @@ func TestStructuredBinaryImageHygiene(t *testing.T) {
 	require.Contains(t, cleanMultiline, "\nDone")
 	require.NotContains(t, cleanMultiline, pngPayload)
 	require.NotContains(t, marker, pngPayload)
-	require.Contains(t, marker, "keep me")
+	require.Contains(t, marker, "\nempty: \"\"\nnote: keep me\non another line\nsecret: "+protocolOmitted)
+	require.NotContains(t, marker, "sfo_test_canary")
 	require.Equal(t, prose, cleanProse)
 
 	// Act and assert bare base64, Unicode escapes, reversed key order, and exact 64-bit integer/format preservation.

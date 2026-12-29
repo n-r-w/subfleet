@@ -3,7 +3,6 @@ package memory
 import (
 	"cmp"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"io"
 	"regexp"
@@ -237,9 +236,13 @@ func toolContent(
 	cleanArgs := subfleetmcp.DisplayToolArgs(server, name, args)
 	if len(cleanArgs) != 0 {
 		sanitizeArguments(cleanArgs)
-		if encoded, err := json.Marshal(cleanArgs, json.Deterministic(true)); err == nil {
-			marker = joinText(marker, string(encoded))
+		formatted := transcript.FormatToolArguments(cleanArgs)
+		lines := make([]string, 0, len(formatted)+1)
+		lines = append(lines, marker)
+		for _, arg := range formatted {
+			lines = append(lines, arg.Key+": "+arg.Value)
 		}
+		marker = joinText(lines...)
 	} else {
 		marker = joinText(marker, subject)
 	}

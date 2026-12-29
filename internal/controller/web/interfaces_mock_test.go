@@ -1143,6 +1143,21 @@ func (mr *MockMonitorUsecaseMockRecorder) GetSessionDetail(ctx, query any) *gomo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSessionDetail", reflect.TypeOf((*MockMonitorUsecase)(nil).GetSessionDetail), ctx, query)
 }
 
+// GetSessionEntryDetail mocks base method.
+func (m *MockMonitorUsecase) GetSessionEntryDetail(ctx context.Context, sessionID string, cursor int64, slot int) (SessionEntryDetail, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetSessionEntryDetail", ctx, sessionID, cursor, slot)
+	ret0, _ := ret[0].(SessionEntryDetail)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetSessionEntryDetail indicates an expected call of GetSessionEntryDetail.
+func (mr *MockMonitorUsecaseMockRecorder) GetSessionEntryDetail(ctx, sessionID, cursor, slot any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSessionEntryDetail", reflect.TypeOf((*MockMonitorUsecase)(nil).GetSessionEntryDetail), ctx, sessionID, cursor, slot)
+}
+
 // GetTask mocks base method.
 func (m *MockMonitorUsecase) GetTask(arg0 context.Context, arg1 TaskQuery) (TaskSnapshot, error) {
 	m.ctrl.T.Helper()
@@ -1156,6 +1171,21 @@ func (m *MockMonitorUsecase) GetTask(arg0 context.Context, arg1 TaskQuery) (Task
 func (mr *MockMonitorUsecaseMockRecorder) GetTask(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTask", reflect.TypeOf((*MockMonitorUsecase)(nil).GetTask), arg0, arg1)
+}
+
+// GetTaskActivityDetail mocks base method.
+func (m *MockMonitorUsecase) GetTaskActivityDetail(ctx context.Context, taskID string, cursor int64) (TaskActivityDetail, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTaskActivityDetail", ctx, taskID, cursor)
+	ret0, _ := ret[0].(TaskActivityDetail)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTaskActivityDetail indicates an expected call of GetTaskActivityDetail.
+func (mr *MockMonitorUsecaseMockRecorder) GetTaskActivityDetail(ctx, taskID, cursor any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTaskActivityDetail", reflect.TypeOf((*MockMonitorUsecase)(nil).GetTaskActivityDetail), ctx, taskID, cursor)
 }
 
 // ListTaskOutcomes mocks base method.

@@ -1783,6 +1783,12 @@ model WebChat {
 model WebChatItem {
   file_links?: TranscriptFileLink[];
   tool_arg_links?: Record<TranscriptFileLink[]>;
+  /** Single-line collapsed preview, bounded by the server. */
+  tool_preview?: string;
+  /** Whether opening this tool requires its logical detail. */
+  tool_payload_deferred?: boolean;
+  /** First fact of a keyed tool when its invocation is outside the page. */
+  tool_anchor_cursor?: int64;
   tool_id?: string;
   tool_subject?: string;
   @extension("x-go-type-skip-optional-pointer", true)
@@ -2053,6 +2059,8 @@ model WebTaskActivity {
   stopped_by?: string;
   chat?: WebChatItem;
   cursor: int64;
+  /** Last source fact of a folded multi-delta history item. */
+  end_cursor?: int64;
   /** When the activity occurred, or when the call began for a paired tool result. */
   created_at: utcDateTime;
   /** When a tool result arrived, if its call start is known. */
@@ -2084,6 +2092,8 @@ model WebTaskResponse {
   ...HistoryWindowPosition;
   /** Metadata digest to pass with the committed cursor when opening a task stream. */
   metadata_digest: string;
+  /** First fact of the folded item containing the requested around_cursor. */
+  resolved_anchor_cursor?: int64;
   chat?: WebChat;
   task: WebTask;
   /** Committed high-water mark, independent of the requested timeline page. */
@@ -2422,6 +2432,35 @@ op getTask(
   @query @minValue(1) around_cursor?: int64,
   @query @minValue(1) @maxValue(200) limit?: integer,
 ): WebTaskResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+/** Complete display payload of a managed tool. */
+model WebTaskActivityDetail {
+  resolved_cursor: int64;
+  kind: string;
+  completed_at?: utcDateTime;
+  tool_subject?: string;
+  @extension("x-go-type-skip-optional-pointer", true)
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  tool_args?: Record<unknown>;
+  tool_arg_links?: Record<TranscriptFileLink[]>;
+  text?: string;
+  error?: string;
+  tool_failed?: boolean;
+  tool_background?: boolean;
+}
+
+@get
+@route("/api/v1/web/tasks/{id}/activity/{cursor}")
+@operationId("GetTaskActivityDetail")
+@tag("web")
+op getTaskActivityDetail(
+  @path id: string,
+  @path @minValue(1) cursor: int64,
+): WebTaskActivityDetail
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 404; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
@@ -3403,6 +3442,10 @@ model SessionTranscriptEntry {
   tool_state?: TranscriptToolState;
   /** The tool invocation moved to the background. */
   tool_background?: boolean;
+  /** Single-line collapsed preview, bounded by the server. */
+  tool_preview?: string;
+  /** Whether opening this tool requires its logical detail. */
+  tool_payload_deferred?: boolean;
   text?: string;
   detail?: string;
   subject?: string;
@@ -3515,6 +3558,30 @@ op getSessionDetail(
   @query @minValue(1) around_cursor?: int64,
   @query @minValue(1) @maxValue(200) limit?: integer,
 ): SessionDetailResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+/** Complete display payload of a tool entry in session history. */
+model WebSessionEntryDetail {
+  tool_state?: TranscriptToolState;
+  completed_at?: utcDateTime;
+  subject?: string;
+  tool_args?: TranscriptToolArgument[];
+  result?: string;
+  detail?: string;
+  tool_background?: boolean;
+}
+
+@get
+@route("/api/v1/sessions/{id}/entries/{cursor}")
+@operationId("GetSessionEntryDetail")
+@tag("web")
+op getSessionEntryDetail(
+  @path id: string,
+  @path @minValue(1) cursor: int64,
+  @query @minValue(0) slot: integer,
+): WebSessionEntryDetail
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 404; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };

@@ -265,6 +265,14 @@ type TaskActivity struct {
 	Chat mo.Option[chat.Item]
 	// Cursor is the global monotonic timeline cursor.
 	Cursor int64
+	// EndCursor is the last source cursor of a folded multi-fact item.
+	EndCursor mo.Option[int64]
+	// ToolPreview is the bounded collapsed label for a tool.
+	ToolPreview string
+	// ToolPayloadDeferred marks a tool whose logical payload requires another read.
+	ToolPayloadDeferred bool
+	// ToolAnchorCursor identifies the invocation of an isolated keyed tool observation.
+	ToolAnchorCursor mo.Option[int64]
 	// CreatedAt is when the activity occurred, or when a paired tool call started.
 	CreatedAt time.Time
 	// CompletedAt is the result time when the tool call start is known.
@@ -291,10 +299,36 @@ type TaskActivity struct {
 	Update bool
 }
 
+// TaskActivityDetail holds the complete payload of one logical managed tool.
+type TaskActivityDetail struct {
+	// ResolvedCursor is the canonical tool anchor.
+	ResolvedCursor int64
+	// Kind classifies the current observation.
+	Kind execution.EventKind
+	// CompletedAt records the terminal observation time when known.
+	CompletedAt mo.Option[time.Time]
+	// ToolSubject identifies the invocation's subject.
+	ToolSubject string
+	// ToolArgs contains the input; nil is absent and an empty map is explicit.
+	ToolArgs map[string]any
+	// ToolArgLinks groups file grants by original argument key.
+	ToolArgLinks map[string][]TranscriptFileLink
+	// Text is the display output.
+	Text string
+	// Error is the original tool diagnostic.
+	Error string
+	// ToolFailed reports a terminal failure.
+	ToolFailed bool
+	// ToolBackground reports whether the invocation moved to the background.
+	ToolBackground bool
+}
+
 // TaskSnapshot combines the current tree with a page from the same committed history.
 type TaskSnapshot struct {
 	// MetadataDigest identifies the task metadata independently of timeline position.
 	MetadataDigest string
+	// ResolvedAnchorCursor maps an interior requested cursor to its folded item's anchor.
+	ResolvedAnchorCursor mo.Option[int64]
 	// Chat carries the managed chat state when the task is managed.
 	Chat mo.Option[chat.State]
 	// Task holds the shared task header metadata.

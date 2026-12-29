@@ -2287,7 +2287,13 @@ type SessionTranscriptEntry struct {
 	// ToolBackground The tool invocation moved to the background.
 	ToolBackground *bool   `json:"tool_background,omitempty"`
 	ToolName       *string `json:"tool_name,omitempty"`
-	ToolServer     *string `json:"tool_server,omitempty"`
+
+	// ToolPayloadDeferred Whether opening this tool requires its logical detail.
+	ToolPayloadDeferred *bool `json:"tool_payload_deferred,omitempty"`
+
+	// ToolPreview Single-line collapsed preview, bounded by the server.
+	ToolPreview *string `json:"tool_preview,omitempty"`
+	ToolServer  *string `json:"tool_server,omitempty"`
 
 	// ToolState Execution lifecycle state of a projected generic tool entry.
 	ToolState  *TranscriptToolState `json:"tool_state,omitempty"`
@@ -2338,7 +2344,13 @@ type TranscriptEntry struct {
 	// ToolBackground The tool invocation moved to the background.
 	ToolBackground *bool   `json:"tool_background,omitempty"`
 	ToolName       *string `json:"tool_name,omitempty"`
-	ToolServer     *string `json:"tool_server,omitempty"`
+
+	// ToolPayloadDeferred Whether opening this tool requires its logical detail.
+	ToolPayloadDeferred *bool `json:"tool_payload_deferred,omitempty"`
+
+	// ToolPreview Single-line collapsed preview, bounded by the server.
+	ToolPreview *string `json:"tool_preview,omitempty"`
+	ToolServer  *string `json:"tool_server,omitempty"`
 
 	// ToolState Execution lifecycle state of a projected generic tool entry.
 	ToolState  *TranscriptToolState `json:"tool_state,omitempty"`
@@ -2679,19 +2691,28 @@ type WebChatItem struct {
 	ItemId              string  `json:"item_id"`
 
 	// MessageId Stable identity of the original direct or queued instruction.
-	MessageId    *int64                           `json:"message_id,omitempty"`
-	TargetId     *string                          `json:"target_id,omitempty"`
-	Text         *string                          `json:"text,omitempty"`
-	Tool         *string                          `json:"tool,omitempty"`
-	ToolArgLinks *map[string][]TranscriptFileLink `json:"tool_arg_links,omitempty"`
-	ToolArgs     map[string]any                   `json:"tool_args,omitzero"`
+	MessageId *int64  `json:"message_id,omitempty"`
+	TargetId  *string `json:"target_id,omitempty"`
+	Text      *string `json:"text,omitempty"`
+	Tool      *string `json:"tool,omitempty"`
+
+	// ToolAnchorCursor First fact of a keyed tool when its invocation is outside the page.
+	ToolAnchorCursor *int64                           `json:"tool_anchor_cursor,omitempty"`
+	ToolArgLinks     *map[string][]TranscriptFileLink `json:"tool_arg_links,omitempty"`
+	ToolArgs         map[string]any                   `json:"tool_args,omitzero"`
 
 	// ToolBackground This observation marks a tool invocation as running in the background.
 	ToolBackground *bool   `json:"tool_background,omitempty"`
 	ToolFailed     *bool   `json:"tool_failed,omitempty"`
 	ToolId         *string `json:"tool_id,omitempty"`
-	ToolServer     *string `json:"tool_server,omitempty"`
-	ToolSubject    *string `json:"tool_subject,omitempty"`
+
+	// ToolPayloadDeferred Whether opening this tool requires its logical detail.
+	ToolPayloadDeferred *bool `json:"tool_payload_deferred,omitempty"`
+
+	// ToolPreview Single-line collapsed preview, bounded by the server.
+	ToolPreview *string `json:"tool_preview,omitempty"`
+	ToolServer  *string `json:"tool_server,omitempty"`
+	ToolSubject *string `json:"tool_subject,omitempty"`
 }
 
 // WebChildSettlement Terminal execution facts for an immediate child of the timeline owner.
@@ -4096,6 +4117,19 @@ type WebSessionDetail struct {
 	WriteFault *Failure `json:"write_fault,omitempty"`
 }
 
+// WebSessionEntryDetail Complete display payload of a tool entry in session history.
+type WebSessionEntryDetail struct {
+	CompletedAt    *time.Time                `json:"completed_at,omitempty"`
+	Detail         *string                   `json:"detail,omitempty"`
+	Result         *string                   `json:"result,omitempty"`
+	Subject        *string                   `json:"subject,omitempty"`
+	ToolArgs       *[]TranscriptToolArgument `json:"tool_args,omitempty"`
+	ToolBackground *bool                     `json:"tool_background,omitempty"`
+
+	// ToolState Execution lifecycle state of a projected generic tool entry.
+	ToolState *TranscriptToolState `json:"tool_state,omitempty"`
+}
+
 // WebSessionOutcome Terminal turn outcome exposed by the Web Monitoring API.
 type WebSessionOutcome string
 
@@ -4364,6 +4398,9 @@ type WebTaskActivity struct {
 	CreatedAt time.Time `json:"created_at"`
 	Cursor    int64     `json:"cursor"`
 
+	// EndCursor Last source fact of a folded multi-delta history item.
+	EndCursor *int64 `json:"end_cursor,omitempty"`
+
 	// Hidden Server-side visibility decision; hidden items retain their cursor for pagination.
 	Hidden *bool  `json:"hidden,omitempty"`
 	Kind   string `json:"kind"`
@@ -4383,6 +4420,20 @@ type WebTaskActivity struct {
 
 	// WorkflowCall Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
 	WorkflowCall *WorkflowCall `json:"workflow_call,omitempty"`
+}
+
+// WebTaskActivityDetail Complete display payload of a managed tool.
+type WebTaskActivityDetail struct {
+	CompletedAt    *time.Time                       `json:"completed_at,omitempty"`
+	Error          *string                          `json:"error,omitempty"`
+	Kind           string                           `json:"kind"`
+	ResolvedCursor int64                            `json:"resolved_cursor"`
+	Text           *string                          `json:"text,omitempty"`
+	ToolArgLinks   *map[string][]TranscriptFileLink `json:"tool_arg_links,omitempty"`
+	ToolArgs       map[string]any                   `json:"tool_args,omitzero"`
+	ToolBackground *bool                            `json:"tool_background,omitempty"`
+	ToolFailed     *bool                            `json:"tool_failed,omitempty"`
+	ToolSubject    *string                          `json:"tool_subject,omitempty"`
 }
 
 // WebTaskBackground Pending direct work for a managed Pi task.
@@ -4488,8 +4539,11 @@ type WebTaskResponse struct {
 	HistoryIndices []int64 `json:"history_indices"`
 
 	// MetadataDigest Metadata digest to pass with the committed cursor when opening a task stream.
-	MetadataDigest string              `json:"metadata_digest"`
-	Sessions       []WebSessionSummary `json:"sessions"`
+	MetadataDigest string `json:"metadata_digest"`
+
+	// ResolvedAnchorCursor First fact of the folded item containing the requested around_cursor.
+	ResolvedAnchorCursor *int64              `json:"resolved_anchor_cursor,omitempty"`
+	Sessions             []WebSessionSummary `json:"sessions"`
 
 	// Task External means observation only, never a claim about the external client's availability or completion.
 	Task WebTask `json:"task"`
@@ -4967,6 +5021,11 @@ type GetSessionDetailParams struct {
 	// AroundCursor Center on a committed cursor; exclusive with before, after, and seek.
 	AroundCursor *int64 `form:"around_cursor,omitempty" json:"around_cursor,omitempty"`
 	Limit        *int   `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetSessionEntryDetailParams defines parameters for GetSessionEntryDetail.
+type GetSessionEntryDetailParams struct {
+	Slot int `form:"slot" json:"slot"`
 }
 
 // GetSessionEventsParams defines parameters for GetSessionEvents.

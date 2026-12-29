@@ -105,6 +105,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{id}/entries/{cursor}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetSessionEntryDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{id}/events": {
         parameters: {
             query?: never;
@@ -1194,6 +1210,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["RenameTask"];
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/activity/{cursor}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetTaskActivityDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/web/tasks/{id}/archive": {
@@ -2297,6 +2329,10 @@ export interface components {
             tool_state?: components["schemas"]["TranscriptToolState"];
             /** @description The tool invocation moved to the background. */
             tool_background?: boolean;
+            /** @description Single-line collapsed preview, bounded by the server. */
+            tool_preview?: string;
+            /** @description Whether opening this tool requires its logical detail. */
+            tool_payload_deferred?: boolean;
             text?: string;
             detail?: string;
             subject?: string;
@@ -2335,6 +2371,10 @@ export interface components {
             tool_state?: components["schemas"]["TranscriptToolState"];
             /** @description The tool invocation moved to the background. */
             tool_background?: boolean;
+            /** @description Single-line collapsed preview, bounded by the server. */
+            tool_preview?: string;
+            /** @description Whether opening this tool requires its logical detail. */
+            tool_payload_deferred?: boolean;
             text?: string;
             detail?: string;
             subject?: string;
@@ -2624,6 +2664,15 @@ export interface components {
             tool_arg_links?: {
                 [key: string]: components["schemas"]["TranscriptFileLink"][];
             };
+            /** @description Single-line collapsed preview, bounded by the server. */
+            tool_preview?: string;
+            /** @description Whether opening this tool requires its logical detail. */
+            tool_payload_deferred?: boolean;
+            /**
+             * Format: int64
+             * @description First fact of a keyed tool when its invocation is outside the page.
+             */
+            tool_anchor_cursor?: number;
             tool_id?: string;
             tool_subject?: string;
             tool_args?: {
@@ -3725,6 +3774,17 @@ export interface components {
             /** Format: date-time */
             turn_started_at?: string;
         };
+        /** @description Complete display payload of a tool entry in session history. */
+        WebSessionEntryDetail: {
+            tool_state?: components["schemas"]["TranscriptToolState"];
+            /** Format: date-time */
+            completed_at?: string;
+            subject?: string;
+            tool_args?: components["schemas"]["TranscriptToolArgument"][];
+            result?: string;
+            detail?: string;
+            tool_background?: boolean;
+        };
         /**
          * @description Terminal turn outcome exposed by the Web Monitoring API.
          * @enum {string}
@@ -3946,6 +4006,11 @@ export interface components {
             /** Format: int64 */
             cursor: number;
             /**
+             * Format: int64
+             * @description Last source fact of a folded multi-delta history item.
+             */
+            end_cursor?: number;
+            /**
              * Format: date-time
              * @description When the activity occurred, or when the call began for a paired tool result.
              */
@@ -3965,6 +4030,25 @@ export interface components {
             subagent?: components["schemas"]["TranscriptSubagentCall"];
             /** @description Server-side visibility decision; hidden items retain their cursor for pagination. */
             hidden?: boolean;
+        };
+        /** @description Complete display payload of a managed tool. */
+        WebTaskActivityDetail: {
+            /** Format: int64 */
+            resolved_cursor: number;
+            kind: string;
+            /** Format: date-time */
+            completed_at?: string;
+            tool_subject?: string;
+            tool_args?: {
+                [key: string]: unknown;
+            };
+            tool_arg_links?: {
+                [key: string]: components["schemas"]["TranscriptFileLink"][];
+            };
+            text?: string;
+            error?: string;
+            tool_failed?: boolean;
+            tool_background?: boolean;
         };
         /** @description Pending direct work for a managed Pi task. */
         WebTaskBackground: {
@@ -4058,6 +4142,11 @@ export interface components {
             history_indices: number[];
             /** @description Metadata digest to pass with the committed cursor when opening a task stream. */
             metadata_digest: string;
+            /**
+             * Format: int64
+             * @description First fact of the folded item containing the requested around_cursor.
+             */
+            resolved_anchor_cursor?: number;
             chat?: components["schemas"]["WebChat"];
             task: components["schemas"]["WebTask"];
             /**
@@ -4704,6 +4793,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionDetailResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    GetSessionEntryDetail: {
+        parameters: {
+            query: {
+                slot: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+                cursor: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSessionEntryDetail"];
                 };
             };
             /** @description The server could not understand the request due to invalid syntax. */
@@ -9671,6 +9812,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    GetTaskActivityDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                cursor: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskActivityDetail"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };

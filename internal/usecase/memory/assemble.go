@@ -14,6 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
@@ -178,14 +179,13 @@ func foldManaged(items []ManagedItem) []managedRow {
 		item := items[i]
 		key := managedKey(&item)
 		row, ok := rows[key]
-		if ok {
-			combineManaged(&item, &row.item)
-		} else {
-			row = managedRow{
-				item:   ManagedItem{},
-				cursor: item.Cursor,
-				stamp:  item.CreatedAt,
-			}
+		switch {
+		case nativeTool(item.Kind):
+			foldManagedTool(&row, &item)
+		case ok:
+			combineManagedText(&item, &row.item)
+		default:
+			row.cursor, row.stamp = item.Cursor, item.CreatedAt
 		}
 		if blankThinking(&item) {
 			delete(rows, key)
@@ -202,36 +202,33 @@ func foldManaged(items []ManagedItem) []managedRow {
 	return out
 }
 
-// combineManaged applies the same text replacement and tool input semantics as a Workbench row.
-func combineManaged(item, prev *ManagedItem) {
-	resultStartsText := item.Kind == execution.EventKind(execution.ToolResult) &&
-		prev.Kind == execution.EventKind(execution.ToolCall)
+// foldManagedTool adapts the memory row to the shared tool projection while retaining the latest journal metadata.
+func foldManagedTool(row *managedRow, item *ManagedItem) {
+	previous := transcript.ManagedTool{
+		Cursor:      row.cursor,
+		CreatedAt:   row.stamp,
+		CompletedAt: mo.None[time.Time](),
+		Kind:        row.item.Kind,
+		Item:        row.item.Item,
+	}
+	folded := previous.Merge(&transcript.ManagedTool{
+		Cursor:      item.Cursor,
+		CreatedAt:   item.CreatedAt,
+		CompletedAt: mo.None[time.Time](),
+		Kind:        item.Kind,
+		Item:        item.Item,
+	})
+	item.Item = folded.Item
+	row.cursor, row.stamp = folded.Cursor, folded.CreatedAt
+}
+
+// combineManagedText keeps the displayed prompt on admission and appends prose deltas.
+func combineManagedText(item, prev *ManagedItem) {
 	switch {
 	case item.Kind == execution.TurnAccepted:
 		item.Item.Text = prev.Item.Text
-	case item.Item.Delta && !resultStartsText:
-		if item.Kind == execution.EventKind(execution.ToolResult) &&
-			(item.Item.ToolOutput != "" || prev.Item.ToolOutput != "") {
-			item.Item.ToolOutput = cmp.Or(
-				prev.Item.ToolOutput,
-				prev.Item.Text,
-			) + cmp.Or(
-				item.Item.ToolOutput,
-				item.Item.Text,
-			)
-		}
+	case item.Item.Delta:
 		item.Item.Text = prev.Item.Text + item.Item.Text
-	}
-	if !nativeTool(item.Kind) {
-		return
-	}
-	item.Item.Tool = cmp.Or(item.Item.Tool, prev.Item.Tool)
-	item.Item.ToolServer = cmp.Or(item.Item.ToolServer, prev.Item.ToolServer)
-	if item.Item.ToolArgs == nil || prev.Item.ToolBackground || item.Item.ToolBackground {
-		item.Item.ToolSubject = cmp.Or(item.Item.ToolSubject, prev.Item.ToolSubject)
-		if prev.Item.ToolArgs != nil {
-			item.Item.ToolArgs = prev.Item.ToolArgs
-		}
 	}
 }
 

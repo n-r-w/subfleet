@@ -27,6 +27,7 @@ type webSchema struct {
 	Properties           map[string]webSchema `yaml:"properties"`
 	Items                *webSchema           `yaml:"items"`
 	AdditionalProperties *webSchema           `yaml:"additionalProperties"`
+	XSkipOptionalPointer *bool                `yaml:"x-go-type-skip-optional-pointer"`
 	XOmitEmpty           *bool                `yaml:"x-omitempty"`
 	XOmitZero            *bool                `yaml:"x-omitzero"`
 }
@@ -74,6 +75,30 @@ func TestWorkflowCallCollectionPresence(t *testing.T) {
 		// Assert the optional pointer preserves presence even when the collection is empty.
 		require.NoError(t, err)
 		require.JSONEq(t, source, string(encoded))
+	}
+}
+
+// TestToolArgumentMapPresence verifies the generated client models keep empty maps distinct from absent maps.
+func TestToolArgumentMapPresence(t *testing.T) {
+	t.Parallel()
+	// Arrange wire payloads with and without a tool_args object.
+	for _, suffix := range []string{"", `,"tool_args":{}`} {
+		chatJSON := `{"attempt_id":1,"item_id":"tool"` + suffix + `}`
+		detailJSON := `{"resolved_cursor":3,"kind":"tool_result"` + suffix + `}`
+		var chat WebChatItem
+		var detail WebTaskActivityDetail
+
+		// Act by round-tripping both client models with JSON v2.
+		require.NoError(t, json.Unmarshal([]byte(chatJSON), &chat))
+		require.NoError(t, json.Unmarshal([]byte(detailJSON), &detail))
+		chatWire, err := json.Marshal(chat)
+		require.NoError(t, err)
+		detailWire, err := json.Marshal(detail)
+		require.NoError(t, err)
+
+		// Assert an explicit empty object survives without manufacturing one for absent input.
+		require.JSONEq(t, chatJSON, string(chatWire))
+		require.JSONEq(t, detailJSON, string(detailWire))
 	}
 }
 
@@ -607,6 +632,10 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	}, contract.Components.Schemas)
 
 	schemas := contract.Components.Schemas
+	assertLogicalToolDetail(t, schemas,
+		contract.Paths["/api/v1/web/tasks/{id}/activity/{cursor}"].Get,
+		contract.Paths["/api/v1/sessions/{id}/entries/{cursor}"].Get,
+	)
 	// Assert one action contract covers both task updates and ordered session history.
 	for _, name := range []string{"WebTaskActivity", "WebSessionActivity"} {
 		require.Equal(t, "#/components/schemas/WebAction", schemas[name].Properties["action"].Ref)
@@ -973,4 +1002,90 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 		require.Equal(t, enum.values, schemas[enum.model].Enum)
 		require.Equal(t, enum.names, schemas[enum.model].EnumNames)
 	}
+}
+
+// assertLogicalToolDetail checks compact history fields and each detail route's address and payload.
+func assertLogicalToolDetail(t *testing.T, schemas map[string]webSchema, task, session *webOperation) {
+	t.Helper()
+	for name, fields := range map[string]map[string]string{
+		"WebTaskResponse": {"resolved_anchor_cursor": "integer"},
+		"WebTaskActivity": {"end_cursor": "integer"},
+		"WebChatItem": {
+			"tool_anchor_cursor": "integer", "tool_preview": "string", "tool_payload_deferred": "boolean",
+		},
+		"SessionTranscriptEntry": {"tool_preview": "string", "tool_payload_deferred": "boolean"},
+		"TranscriptEntry":        {"tool_preview": "string", "tool_payload_deferred": "boolean"},
+	} {
+		for field, fieldType := range fields {
+			schema := schemas[name]
+			require.Equal(t, fieldType, schema.Properties[field].Type, "%s.%s", name, field)
+			require.NotContains(t, schema.Required, field)
+			if fieldType == "integer" {
+				require.Equal(t, "int64", schema.Properties[field].Format)
+			}
+		}
+	}
+
+	assertToolDetailRoute(t, task, "GetTaskActivityDetail", "WebTaskActivityDetail", false)
+	assertToolDetailRoute(t, session, "GetSessionEntryDetail", "WebSessionEntryDetail", true)
+	taskModel := schemas["WebTaskActivityDetail"]
+	require.ElementsMatch(t, []string{"resolved_cursor", "kind"}, taskModel.Required)
+	require.ElementsMatch(t, []string{
+		"resolved_cursor", "kind", "completed_at", "tool_subject", "tool_args",
+		"tool_arg_links", "text", "error", "tool_failed", "tool_background",
+	}, slices.Collect(maps.Keys(taskModel.Properties)))
+	require.Equal(t, "int64", taskModel.Properties["resolved_cursor"].Format)
+	require.Equal(t, schemas["WebTaskActivity"].Properties["kind"].Type, taskModel.Properties["kind"].Type)
+	for _, model := range []webSchema{schemas["WebChatItem"], taskModel} {
+		args := model.Properties["tool_args"]
+		require.Equal(t, "object", args.Type)
+		require.NotContains(t, model.Required, "tool_args")
+		require.Equal(t, new(true), args.XSkipOptionalPointer)
+		require.Equal(t, new(false), args.XOmitEmpty)
+		require.Equal(t, new(true), args.XOmitZero)
+	}
+	sessionModel := schemas["WebSessionEntryDetail"]
+	require.Empty(t, sessionModel.Required)
+	require.ElementsMatch(t, []string{
+		"tool_state", "completed_at", "subject", "tool_args", "result", "detail",
+		"tool_background",
+	}, slices.Collect(maps.Keys(sessionModel.Properties)))
+	require.Equal(t, "#/components/schemas/TranscriptToolState", sessionModel.Properties["tool_state"].Ref)
+	require.NotNil(t, sessionModel.Properties["tool_args"].Items)
+	require.Equal(t, "#/components/schemas/TranscriptToolArgument", sessionModel.Properties["tool_args"].Items.Ref)
+}
+
+// assertToolDetailRoute verifies the generated operation's required address parameters and response statuses.
+func assertToolDetailRoute(t *testing.T, op *webOperation, operation, model string, hasSlot bool) {
+	t.Helper()
+	require.NotNil(t, op)
+	require.Equal(t, operation, op.OperationID)
+	require.Contains(t, op.Tags, "web")
+	require.Equal(t, "#/components/schemas/"+model, op.Responses["200"].Content["application/json"].Schema.Ref)
+	for _, code := range []string{"400", "404", "500"} {
+		require.Equal(t, "#/components/schemas/ErrorDetail", op.Responses[code].Content["application/json"].Schema.Ref)
+	}
+	seen := make([]string, 0, len(op.Parameters))
+	for _, p := range op.Parameters {
+		seen = append(seen, p.Name)
+		require.True(t, p.Required)
+		switch p.Name {
+		case "id":
+			require.Equal(t, "path", p.In)
+			require.Equal(t, "string", p.Schema.Type)
+		case "cursor":
+			require.Equal(t, "path", p.In)
+			require.Equal(t, "int64", p.Schema.Format)
+			require.Equal(t, new(1), p.Schema.Minimum)
+		case "slot":
+			require.Equal(t, "query", p.In)
+			require.Equal(t, "integer", p.Schema.Type)
+			require.Equal(t, new(0), p.Schema.Minimum)
+		}
+	}
+	want := []string{"id", "cursor"}
+	if hasSlot {
+		want = append(want, "slot")
+	}
+	require.ElementsMatch(t, want, seen)
 }

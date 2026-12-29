@@ -130,6 +130,9 @@ type ClientInterface interface {
 	// Return session metadata and a projected chronological transcript page.
 	GetSessionDetail(ctx context.Context, id string, params *GetSessionDetailParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetSessionEntryDetail performs a GET /api/v1/sessions/{id}/entries/{cursor} (the `GetSessionEntryDetail` operationId) request.
+	GetSessionEntryDetail(ctx context.Context, id string, cursor int64, params *GetSessionEntryDetailParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetSessionEvents performs a GET /api/v1/sessions/{id}/events (the `GetSessionEvents` operationId) request.
 	//
 	// Omit Accept or request application/x-ndjson for a finite snapshot bounded at admission. Its raw body contains zero or more newline-delimited HistoryEvent JSON records.
@@ -556,6 +559,9 @@ type ClientInterface interface {
 	// RenameTask performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request.
 	// Takes a body of the `application/json` content type.
 	RenameTask(ctx context.Context, id string, body RenameTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetTaskActivityDetail performs a GET /api/v1/web/tasks/{id}/activity/{cursor} (the `GetTaskActivityDetail` operationId) request.
+	GetTaskActivityDetail(ctx context.Context, id string, cursor int64, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ArchiveTaskWithBody performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request,
 	// with any type of body and a specified content type.
@@ -991,6 +997,19 @@ func (c *Client) GetSessions(ctx context.Context, params *GetSessionsParams, req
 // Return session metadata and a projected chronological transcript page.
 func (c *Client) GetSessionDetail(ctx context.Context, id string, params *GetSessionDetailParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetSessionDetailRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetSessionEntryDetail performs a GET /api/v1/sessions/{id}/entries/{cursor} (the `GetSessionEntryDetail` operationId) request.
+func (c *Client) GetSessionEntryDetail(ctx context.Context, id string, cursor int64, params *GetSessionEntryDetailParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetSessionEntryDetailRequest(c.Server, id, cursor, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2518,6 +2537,19 @@ func (c *Client) RenameTask(ctx context.Context, id string, body RenameTaskJSONR
 	return c.Client.Do(req)
 }
 
+// GetTaskActivityDetail performs a GET /api/v1/web/tasks/{id}/activity/{cursor} (the `GetTaskActivityDetail` operationId) request.
+func (c *Client) GetTaskActivityDetail(ctx context.Context, id string, cursor int64, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTaskActivityDetailRequest(c.Server, id, cursor)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ArchiveTaskWithBody performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request,
 // with any type of body and a specified content type.
 func (c *Client) ArchiveTaskWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3974,6 +4006,70 @@ func NewGetSessionDetailRequest(server string, id string, params *GetSessionDeta
 				}
 			}
 
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetSessionEntryDetailRequest constructs an http.Request for the GetSessionEntryDetail method
+func NewGetSessionEntryDetailRequest(server string, id string, cursor int64, params *GetSessionEntryDetailParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "cursor", cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/sessions/" + pathParam0 + "/entries/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "slot", params.Slot, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
 		}
 
 		if encoded := queryValues.Encode(); encoded != "" {
@@ -8604,6 +8700,47 @@ func NewRenameTaskRequestWithBody(server string, id string, contentType string, 
 	return req, nil
 }
 
+// NewGetTaskActivityDetailRequest constructs an http.Request for the GetTaskActivityDetail method
+func NewGetTaskActivityDetailRequest(server string, id string, cursor int64) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "cursor", cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/activity/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewArchiveTaskRequest calls the generic ArchiveTask builder with application/json body
 func NewArchiveTaskRequest(server string, id string, body ArchiveTaskJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -11666,6 +11803,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetSessionDetailWithResponse(ctx context.Context, id string, params *GetSessionDetailParams, reqEditors ...RequestEditorFn) (*GetSessionDetailResponse, error)
 
+	// GetSessionEntryDetailWithResponse performs a GET /api/v1/sessions/{id}/entries/{cursor} (the `GetSessionEntryDetail` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetSessionEntryDetailWithResponse(ctx context.Context, id string, cursor int64, params *GetSessionEntryDetailParams, reqEditors ...RequestEditorFn) (*GetSessionEntryDetailResponse, error)
+
 	// GetSessionEventsWithResponse performs a GET /api/v1/sessions/{id}/events (the `GetSessionEvents` operationId) request.
 	//
 	// Omit Accept or request application/x-ndjson for a finite snapshot bounded at admission. Its raw body contains zero or more newline-delimited HistoryEvent JSON records.
@@ -12244,6 +12386,11 @@ type ClientWithResponsesInterface interface {
 	// RenameTaskWithResponse performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	RenameTaskWithResponse(ctx context.Context, id string, body RenameTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*RenameTaskResponse, error)
+
+	// GetTaskActivityDetailWithResponse performs a GET /api/v1/web/tasks/{id}/activity/{cursor} (the `GetTaskActivityDetail` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetTaskActivityDetailWithResponse(ctx context.Context, id string, cursor int64, reqEditors ...RequestEditorFn) (*GetTaskActivityDetailResponse, error)
 
 	// ArchiveTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request,
 	// with any type of body and a specified content type.
@@ -13022,6 +13169,68 @@ func (r GetSessionDetailResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetSessionDetailResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetSessionEntryDetailResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebSessionEntryDetail
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetSessionEntryDetailResponse) GetJSON200() *WebSessionEntryDetail {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetSessionEntryDetailResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetSessionEntryDetailResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetSessionEntryDetailResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetSessionEntryDetailResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetSessionEntryDetailResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetSessionEntryDetailResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetSessionEntryDetailResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -18454,6 +18663,68 @@ func (r RenameTaskResponse) ContentType() string {
 	return ""
 }
 
+type GetTaskActivityDetailResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTaskActivityDetail
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTaskActivityDetailResponse) GetJSON200() *WebTaskActivityDetail {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetTaskActivityDetailResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetTaskActivityDetailResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetTaskActivityDetailResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTaskActivityDetailResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTaskActivityDetailResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTaskActivityDetailResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTaskActivityDetailResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ArchiveTaskResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -22540,6 +22811,17 @@ func (c *ClientWithResponses) GetSessionDetailWithResponse(ctx context.Context, 
 	return ParseGetSessionDetailResponse(rsp)
 }
 
+// GetSessionEntryDetailWithResponse performs a GET /api/v1/sessions/{id}/entries/{cursor} (the `GetSessionEntryDetail` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetSessionEntryDetailWithResponse(ctx context.Context, id string, cursor int64, params *GetSessionEntryDetailParams, reqEditors ...RequestEditorFn) (*GetSessionEntryDetailResponse, error) {
+	rsp, err := c.GetSessionEntryDetail(ctx, id, cursor, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetSessionEntryDetailResponse(rsp)
+}
+
 // GetSessionEventsWithResponse performs a GET /api/v1/sessions/{id}/events (the `GetSessionEvents` operationId) request.
 //
 // Omit Accept or request application/x-ndjson for a finite snapshot bounded at admission. Its raw body contains zero or more newline-delimited HistoryEvent JSON records.
@@ -23773,6 +24055,17 @@ func (c *ClientWithResponses) RenameTaskWithResponse(ctx context.Context, id str
 	return ParseRenameTaskResponse(rsp)
 }
 
+// GetTaskActivityDetailWithResponse performs a GET /api/v1/web/tasks/{id}/activity/{cursor} (the `GetTaskActivityDetail` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetTaskActivityDetailWithResponse(ctx context.Context, id string, cursor int64, reqEditors ...RequestEditorFn) (*GetTaskActivityDetailResponse, error) {
+	rsp, err := c.GetTaskActivityDetail(ctx, id, cursor, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTaskActivityDetailResponse(rsp)
+}
+
 // ArchiveTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -24932,6 +25225,53 @@ func ParseGetSessionDetailResponse(rsp *http.Response) (*GetSessionDetailRespons
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest SessionDetailResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetSessionEntryDetailResponse parses an HTTP response from a GetSessionEntryDetailWithResponse call
+func ParseGetSessionEntryDetailResponse(rsp *http.Response) (*GetSessionEntryDetailResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetSessionEntryDetailResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebSessionEntryDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -29248,6 +29588,53 @@ func ParseRenameTaskResponse(rsp *http.Response) (*RenameTaskResponse, error) {
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetTaskActivityDetailResponse parses an HTTP response from a GetTaskActivityDetailWithResponse call
+func ParseGetTaskActivityDetailResponse(rsp *http.Response) (*GetTaskActivityDetailResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTaskActivityDetailResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTaskActivityDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

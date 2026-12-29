@@ -419,6 +419,85 @@ func TestMemoryFindAndProjectPolicy(t *testing.T) {
 	}
 }
 
+// TestMemoryFindReadableToolArguments verifies durable Find and settled indexing use the same readable marker.
+func TestMemoryFindReadableToolArguments(t *testing.T) {
+	t.Parallel()
+	// Arrange a real daemon with a peer that emits a tool and holds the turn open.
+	h := newMemoryDaemon(t, memoryOn)
+	require.NoError(t, os.WriteFile(filepath.Join(h.dir, "manual-compact"), nil, 0o600))
+	startMemoryDaemon(t, h)
+	task := launchMemoryChat(t, h, h.dir, "launch-readable")
+	beginHeldMemoryTurn(t, h, task)
+	const selector = "selector: catalogneedle"
+	find := func(query string) webapi.WebConversationFindResponse {
+		params := url.Values{"task_id": {task}, "q": {query}}
+		return scriptedHTTP[webapi.WebConversationFindResponse](t, h, http.MethodGet,
+			memoryFindPath+"?"+params.Encode(), http.StatusOK, nil)
+	}
+
+	// Act by searching the durable transcript before settlement.
+	found := find(selector)
+
+	// Assert argument labels, newlines and empty values are searchable and the secret is not.
+	require.Equal(t, 1, found.TotalEntries)
+	require.Len(t, found.Matches, 1)
+	entry := found.Matches[0]
+	require.Equal(t, webapi.WebMemoryBlockKind(memory.BlockToolCall), entry.BlockKind)
+	require.Contains(
+		t,
+		entry.Snippet,
+		"arg: \"\"\nquery: first line\nsecond line\nsecret: [protocol field omitted]\n"+selector,
+	)
+	require.Empty(t, find("sfo_test_canary").Matches)
+	for _, query := range []string{`arg: ""`, "query: first line\nsecond line"} {
+		match := find(query)
+		require.Len(t, match.Matches, 1)
+		require.Equal(t, entry.AnchorCursor, match.Matches[0].AnchorCursor)
+		require.NotEmpty(t, match.Matches[0].MatchRanges)
+	}
+
+	// Act by settling the turn and waiting for the global index to publish its tool hit.
+	finishHeldMemoryTurn(t, h, task)
+	filters := url.Values{"block_kind": {"tool_call"}}
+	var indexed []webapi.WebMemorySearchHit
+	pollMemory(t, func() bool {
+		indexed = searchMemory(t, h, selector, filters).Hits
+		return len(indexed) > 0
+	})
+
+	// Assert indexed text and navigation coordinates agree with direct Find.
+	require.Len(t, indexed, 1)
+	require.Equal(t, entry.AnchorCursor, indexed[0].AnchorCursor)
+	require.Equal(t, entry.Snippet, indexed[0].Snippet)
+	require.Equal(t, entry.MatchRanges, indexed[0].MatchRanges)
+
+	// Act by excluding the project and assert Find still reads the original durable history.
+	view := scriptedHTTP[operator.WebTaskResponse](t, h, http.MethodGet, memoryTasks+"/"+task, http.StatusOK, nil)
+	project := memoryProjects + "/" + url.PathEscape(view.Task.Project.Key) + "/memory"
+	scriptedHTTP[webapi.WebProjectMemoryReceipt](
+		t,
+		h,
+		http.MethodPut,
+		project,
+		http.StatusOK,
+		map[string]bool{"excluded": true},
+	)
+	require.Equal(t, found, find(selector))
+
+	// Act by disabling memory while making the project eligible again. Assert Find is still independent.
+	replaceMemoryConfig(t, h, memoryOn, memoryOff)
+	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
+	scriptedHTTP[webapi.WebProjectMemoryReceipt](
+		t,
+		h,
+		http.MethodPut,
+		project,
+		http.StatusOK,
+		map[string]bool{"excluded": false},
+	)
+	require.Equal(t, found, find(selector))
+}
+
 // TestMemoryArchiveDeletion verifies an exact unloaded archived cursor and the three permanent delete routes.
 //
 //nolint:paralleltest,tparallel // Emptying the shared daemon's archive must not race the other deletion routes.

@@ -158,7 +158,7 @@ func setGenericTool(
 	entry.SoleResult = false
 	subject := facts.ToolSubject.OrEmpty()
 	preview := collapseWhitespace(subject)
-	entry.ToolArgs = readToolArgs(args)
+	entry.ToolArgs = FormatToolArguments(args)
 	summary := summarizeToolArgs(entry.ToolArgs)
 	if facts.ToolArgs != nil || facts.ToolSubject.IsSome() {
 		entry.Subject = normalizeNewlines(subject)

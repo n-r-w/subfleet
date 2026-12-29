@@ -140,29 +140,31 @@ func mapToolArgLinks(links map[string][]TranscriptFileLink) map[string][]webapi.
 func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 	entry := mapSessionTranscriptEntry(e)
 	return webapi.TranscriptEntry{
-		Index:          e.Index,
-		CompletedAt:    entry.CompletedAt,
-		CreatedAt:      entry.CreatedAt,
-		Detail:         entry.Detail,
-		EventKind:      entry.EventKind,
-		FileLinks:      entry.FileLinks,
-		Hidden:         entry.Hidden,
-		Kind:           entry.Kind,
-		Outcome:        entry.Outcome,
-		Result:         entry.Result,
-		Settlement:     entry.Settlement,
-		Status:         entry.Status,
-		Subagent:       entry.Subagent,
-		Subject:        entry.Subject,
-		Text:           entry.Text,
-		ToolArgs:       entry.ToolArgs,
-		ToolName:       entry.ToolName,
-		ToolServer:     entry.ToolServer,
-		ToolState:      entry.ToolState,
-		ToolBackground: entry.ToolBackground,
-		TurnNumber:     entry.TurnNumber,
-		Workflow:       entry.Workflow,
-		WorkflowCall:   entry.WorkflowCall,
+		Index:               e.Index,
+		CompletedAt:         entry.CompletedAt,
+		CreatedAt:           entry.CreatedAt,
+		Detail:              entry.Detail,
+		EventKind:           entry.EventKind,
+		FileLinks:           entry.FileLinks,
+		Hidden:              entry.Hidden,
+		Kind:                entry.Kind,
+		Outcome:             entry.Outcome,
+		Result:              entry.Result,
+		Settlement:          entry.Settlement,
+		Status:              entry.Status,
+		Subagent:            entry.Subagent,
+		Subject:             entry.Subject,
+		Text:                entry.Text,
+		ToolArgs:            entry.ToolArgs,
+		ToolName:            entry.ToolName,
+		ToolServer:          entry.ToolServer,
+		ToolState:           entry.ToolState,
+		ToolBackground:      entry.ToolBackground,
+		ToolPreview:         entry.ToolPreview,
+		ToolPayloadDeferred: entry.ToolPayloadDeferred,
+		TurnNumber:          entry.TurnNumber,
+		Workflow:            entry.Workflow,
+		WorkflowCall:        entry.WorkflowCall,
 	}
 }
 
@@ -176,18 +178,6 @@ func mapSessionTranscriptEntry(e *TranscriptEntry) webapi.SessionTranscriptEntry
 	if e.ToolState != "" {
 		toolState = new(webapi.TranscriptToolState(e.ToolState))
 	}
-	var toolArgs *[]webapi.TranscriptToolArgument
-	if len(e.ToolArgs) > 0 {
-		items := make([]webapi.TranscriptToolArgument, 0, len(e.ToolArgs))
-		for _, arg := range e.ToolArgs {
-			items = append(items, webapi.TranscriptToolArgument{
-				FileLinks: mapFileLinks(arg.FileLinks),
-				Key:       arg.Key,
-				Value:     arg.Value,
-			})
-		}
-		toolArgs = &items
-	}
 	var wf *webapi.WorkflowEvent
 	if event, ok := e.Workflow.Get(); ok {
 		encoded := mapWorkflowEvent(&event)
@@ -199,29 +189,47 @@ func mapSessionTranscriptEntry(e *TranscriptEntry) webapi.SessionTranscriptEntry
 		sub = &encoded
 	}
 	return webapi.SessionTranscriptEntry{
-		Kind:           webapi.TranscriptEntryKind(e.Kind),
-		Hidden:         e.Hidden,
-		TurnNumber:     e.TurnNumber,
-		CreatedAt:      e.CreatedAt,
-		CompletedAt:    e.CompletedAt.ToPointer(),
-		Status:         webapi.TranscriptEntryStatus(e.Status),
-		Settlement:     settlement,
-		EventKind:      optionalStringPtr(e.EventKind),
-		Outcome:        optionalStringPtr(e.Outcome),
-		ToolName:       optionalStringPtr(e.ToolName),
-		ToolServer:     optionalStringPtr(e.ToolServer),
-		ToolState:      toolState,
-		ToolBackground: mo.EmptyableToOption(e.ToolBackground).ToPointer(),
-		Text:           optionalStringPtr(e.Text),
-		Detail:         optionalStringPtr(e.Detail),
-		Subject:        optionalStringPtr(e.Subject),
-		Result:         optionalStringPtr(e.Result),
-		ToolArgs:       toolArgs,
-		FileLinks:      mapFileLinks(e.FileLinks),
-		Workflow:       wf,
-		WorkflowCall:   mapWorkflowCall(e.WorkflowCall),
-		Subagent:       sub,
+		Kind:                webapi.TranscriptEntryKind(e.Kind),
+		Hidden:              e.Hidden,
+		TurnNumber:          e.TurnNumber,
+		CreatedAt:           e.CreatedAt,
+		CompletedAt:         e.CompletedAt.ToPointer(),
+		Status:              webapi.TranscriptEntryStatus(e.Status),
+		Settlement:          settlement,
+		EventKind:           optionalStringPtr(e.EventKind),
+		Outcome:             optionalStringPtr(e.Outcome),
+		ToolName:            optionalStringPtr(e.ToolName),
+		ToolServer:          optionalStringPtr(e.ToolServer),
+		ToolState:           toolState,
+		ToolBackground:      mo.EmptyableToOption(e.ToolBackground).ToPointer(),
+		ToolPreview:         optionalStringPtr(e.ToolPreview),
+		ToolPayloadDeferred: mo.EmptyableToOption(e.ToolPayloadDeferred).ToPointer(),
+		Text:                optionalStringPtr(e.Text),
+		Detail:              optionalStringPtr(e.Detail),
+		Subject:             optionalStringPtr(e.Subject),
+		Result:              optionalStringPtr(e.Result),
+		ToolArgs:            mapTranscriptToolArguments(e.ToolArgs),
+		FileLinks:           mapFileLinks(e.FileLinks),
+		Workflow:            wf,
+		WorkflowCall:        mapWorkflowCall(e.WorkflowCall),
+		Subagent:            sub,
 	}
+}
+
+// mapTranscriptToolArguments preserves argument order and nested file grants.
+func mapTranscriptToolArguments(args []TranscriptToolArgument) *[]webapi.TranscriptToolArgument {
+	if len(args) == 0 {
+		return nil
+	}
+	items := make([]webapi.TranscriptToolArgument, 0, len(args))
+	for _, arg := range args {
+		items = append(items, webapi.TranscriptToolArgument{
+			FileLinks: mapFileLinks(arg.FileLinks),
+			Key:       arg.Key,
+			Value:     arg.Value,
+		})
+	}
+	return &items
 }
 
 // mapSubagentCall converts a structured subagent_* or init call into its Web API model.

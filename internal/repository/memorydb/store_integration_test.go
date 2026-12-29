@@ -700,11 +700,16 @@ VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001);`,
 	require.NoError(t, err)
 	require.NoError(t, raw.Close())
 
-	// Act by opening the v2 database through Service (running migration 003).
+	// Act by opening the v2 database through Service, applying migrations through 004.
 	s := openTestStore(t, dir)
 
-	// Assert assistant embedding survived and thinking embedding was purged with zero pending embeddings.
+	// Assert the new schema version and that the prior migration still purges only thinking embeddings.
 	require.NoError(t, s.StorageError())
+	current, err := goose.NewProvider(goose.DialectSQLite3, s.writer, migrations, goose.WithDisableGlobalRegistry(true))
+	require.NoError(t, err)
+	version, err := current.GetDBVersion(t.Context())
+	require.NoError(t, err)
+	require.EqualValues(t, 4, version)
 	vecs, err := s.LoadConversationVectors(t.Context(), "orch-think", testFingerprint)
 	require.NoError(t, err)
 	require.Len(t, vecs, 1)

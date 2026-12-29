@@ -464,16 +464,20 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 		return web.TaskSnapshot{}, fmt.Errorf("hash task metadata: %w", err)
 	}
 	return web.TaskSnapshot{
-		MetadataDigest: formatTaskDigest(cut.BootID, digest),
-		Chat:           record.Task.Chat,
-		Task:           card,
-		Cursor:         record.Task.Cursor,
-		Sessions:       sessions,
-		Workflows:      lo.Map(record.Workflows, func(r RunRow, _ int) web.TaskWorkflow { return taskWorkflow(&r) }),
-		Timeline:       timeline,
-		Position:       page.position,
-		HasBefore:      page.hasBefore,
-		HasAfter:       page.hasAfter,
+		MetadataDigest:       formatTaskDigest(cut.BootID, digest),
+		ResolvedAnchorCursor: mo.None[int64](),
+		Chat:                 record.Task.Chat,
+		Task:                 card,
+		Cursor:               record.Task.Cursor,
+		Sessions:             sessions,
+		Workflows: lo.Map(
+			record.Workflows,
+			func(r RunRow, _ int) web.TaskWorkflow { return taskWorkflow(&r) },
+		),
+		Timeline:  timeline,
+		Position:  page.position,
+		HasBefore: page.hasBefore,
+		HasAfter:  page.hasAfter,
 	}, nil
 }
 

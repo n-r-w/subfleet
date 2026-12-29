@@ -317,6 +317,24 @@ type TranscriptSubagentCall struct {
 	AvailableWorkflows []TranscriptSubagentWorkflowItem
 }
 
+// SessionEntryDetail holds the complete payload of one delegated tool entry.
+type SessionEntryDetail struct {
+	// ToolState is the current lifecycle state of the tool.
+	ToolState string
+	// CompletedAt records the terminal observation time when known.
+	CompletedAt mo.Option[time.Time]
+	// Subject identifies the invocation's subject.
+	Subject string
+	// ToolArgs contains formatted arguments and their nested file grants.
+	ToolArgs []TranscriptToolArgument
+	// Result is the canonical tool output.
+	Result string
+	// Detail carries distinct pending text or diagnostics, not a copy of Result or Subject.
+	Detail string
+	// ToolBackground reports whether the invocation moved to the background.
+	ToolBackground bool
+}
+
 // TranscriptEntry holds one projected semantic transcript entry for the Web API.
 type TranscriptEntry struct {
 	// FileLinks holds file references extracted from this entry.
@@ -347,6 +365,10 @@ type TranscriptEntry struct {
 	ToolState string
 	// ToolBackground marks an invocation that moved to the background.
 	ToolBackground bool
+	// ToolPreview is the bounded collapsed label for a tool.
+	ToolPreview string
+	// ToolPayloadDeferred marks a tool whose logical payload requires another read.
+	ToolPayloadDeferred bool
 	// Text is the primary display text.
 	Text string
 	// Detail carries secondary detail text.

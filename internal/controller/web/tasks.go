@@ -148,16 +148,17 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 	}
 	memoryEnabled := s.memoryEnabled()
 	return webapi.GetTask200JSONResponse{
-		MetadataDigest: view.MetadataDigest,
-		Task:           mapTask(&view.Task, memoryEnabled),
-		Chat:           mapChat(view.Chat, view.Task.Worktree.OrEmpty().Removed),
-		Cursor:         view.Cursor,
-		CountBefore:    view.Position.Before,
-		CountWithin:    view.Position.Within,
-		CountAfter:     view.Position.After,
-		HistoryIndices: view.Position.Indices,
-		HasBefore:      view.HasBefore,
-		HasAfter:       view.HasAfter,
+		MetadataDigest:       view.MetadataDigest,
+		ResolvedAnchorCursor: view.ResolvedAnchorCursor.ToPointer(),
+		Task:                 mapTask(&view.Task, memoryEnabled),
+		Chat:                 mapChat(view.Chat, view.Task.Worktree.OrEmpty().Removed),
+		Cursor:               view.Cursor,
+		CountBefore:          view.Position.Before,
+		CountWithin:          view.Position.Within,
+		CountAfter:           view.Position.After,
+		HistoryIndices:       view.Position.Indices,
+		HasBefore:            view.HasBefore,
+		HasAfter:             view.HasAfter,
 		Sessions: lo.Map(
 			view.Sessions,
 			func(session SessionSummary, _ int) webapi.WebSessionSummary {
@@ -265,6 +266,9 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 		entry = &webapi.WebChatItem{
 			FileLinks:           mapFileLinks(item.FileLinks),
 			ToolArgLinks:        lo.EmptyableToPtr(mapToolArgLinks(item.ToolArgLinks)),
+			ToolPreview:         optionalStringPtr(item.ToolPreview),
+			ToolPayloadDeferred: mo.EmptyableToOption(item.ToolPayloadDeferred).ToPointer(),
+			ToolAnchorCursor:    item.ToolAnchorCursor.ToPointer(),
 			ToolId:              optionalStringPtr(c.ToolID),
 			ToolSubject:         optionalStringPtr(c.ToolSubject),
 			ToolArgs:            c.ToolArgs,
@@ -292,6 +296,7 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 		Seq:               item.Seq.ToPointer(),
 		Chat:              entry,
 		Cursor:            item.Cursor,
+		EndCursor:         item.EndCursor.ToPointer(),
 		Kind:              string(item.Kind),
 		CreatedAt:         item.CreatedAt,
 		CompletedAt:       item.CompletedAt.ToPointer(),

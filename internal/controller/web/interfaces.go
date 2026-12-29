@@ -444,7 +444,11 @@ type MonitorUsecase interface {
 	// ListTaskOutcomes reads the settlement and attention marks with their continuity cut.
 	ListTaskOutcomes(context.Context) (TaskOutcomes, error)
 	GetTask(context.Context, TaskQuery) (TaskSnapshot, error)
+	// GetTaskActivityDetail reads the logical tool associated with a managed activity cursor.
+	GetTaskActivityDetail(ctx context.Context, taskID string, cursor int64) (TaskActivityDetail, error)
 	GetSessionDetail(ctx context.Context, query SessionQuery) (SessionDetailView, error)
+	// GetSessionEntryDetail reads a tool at the exact cursor and slot within a session.
+	GetSessionEntryDetail(ctx context.Context, sessionID string, cursor int64, slot int) (SessionEntryDetail, error)
 	OpenStream(ctx context.Context, req StreamRequest) (TranscriptStream, error)
 }
 

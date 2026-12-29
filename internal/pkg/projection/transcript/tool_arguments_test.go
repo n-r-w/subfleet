@@ -3,7 +3,9 @@
 package transcript
 
 import (
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -83,4 +85,43 @@ func TestUnconditionalOrchestratorTokenOmission(t *testing.T) {
 	))
 	// Assert empty string argument formats as quoted empty string.
 	require.Equal(t, []ToolArgument{{Key: "empty_val", Value: `""`}}, emptyRes.Patches[0].Entry.ToolArgs)
+}
+
+// TestFormatToolArguments verifies canonical ordering and display spelling.
+func TestFormatToolArguments(t *testing.T) {
+	t.Parallel()
+	// Arrange arguments with original key and newline spelling and an explicit empty string.
+	args := map[string]any{"z": 12, "b  key": "one\r\ntwo", "a": ""}
+
+	// Act by formatting the arguments.
+	got := FormatToolArguments(args)
+
+	// Assert canonical pairs and no display pairs for empty or absent maps.
+	require.Equal(
+		t,
+		[]ToolArgument{{Key: "a", Value: `""`}, {Key: "b key", Value: "one\ntwo"}, {Key: "z", Value: "12"}},
+		got,
+	)
+	require.Empty(t, FormatToolArguments(nil))
+	require.Empty(t, FormatToolArguments(map[string]any{}))
+}
+
+// TestBuildToolPreview checks display precedence, whitespace, and the Unicode rune budget.
+func TestBuildToolPreview(t *testing.T) {
+	t.Parallel()
+	// Arrange canonical sorted arguments and an oversized non-ASCII result.
+	args := FormatToolArguments(map[string]any{"z": "one\r\ntwo", "a": ""})
+	result := strings.Repeat("界", 201)
+
+	// Act and assert each fallback and the exact boundary, including the ellipsis.
+	require.Equal(t, "subject first", BuildToolPreview(" subject\tfirst ", args, result, 200))
+	require.Equal(t, `a: "", z: one two`, BuildToolPreview(" \r\n", args, result, 200))
+	require.Equal(t, "space:", BuildToolPreview("", FormatToolArguments(map[string]any{"space": " \n"}), result, 200))
+	require.Equal(t, "output only", BuildToolPreview("", nil, " output\n only  ", 200))
+	preview := BuildToolPreview("", nil, result, 200)
+	require.Equal(t, 200, utf8.RuneCountInString(preview))
+	require.Equal(t, strings.Repeat("界", 199)+"…", preview)
+	require.Equal(t, result, BuildToolPreview("", nil, result, 201))
+	require.Equal(t, "…", BuildToolPreview("", nil, result, 1))
+	require.Empty(t, BuildToolPreview("", nil, result, 0))
 }

@@ -2296,7 +2296,13 @@ type SessionTranscriptEntry struct {
 	// ToolBackground The tool invocation moved to the background.
 	ToolBackground *bool   `json:"tool_background,omitempty"`
 	ToolName       *string `json:"tool_name,omitempty"`
-	ToolServer     *string `json:"tool_server,omitempty"`
+
+	// ToolPayloadDeferred Whether opening this tool requires its logical detail.
+	ToolPayloadDeferred *bool `json:"tool_payload_deferred,omitempty"`
+
+	// ToolPreview Single-line collapsed preview, bounded by the server.
+	ToolPreview *string `json:"tool_preview,omitempty"`
+	ToolServer  *string `json:"tool_server,omitempty"`
 
 	// ToolState Execution lifecycle state of a projected generic tool entry.
 	ToolState  *TranscriptToolState `json:"tool_state,omitempty"`
@@ -2347,7 +2353,13 @@ type TranscriptEntry struct {
 	// ToolBackground The tool invocation moved to the background.
 	ToolBackground *bool   `json:"tool_background,omitempty"`
 	ToolName       *string `json:"tool_name,omitempty"`
-	ToolServer     *string `json:"tool_server,omitempty"`
+
+	// ToolPayloadDeferred Whether opening this tool requires its logical detail.
+	ToolPayloadDeferred *bool `json:"tool_payload_deferred,omitempty"`
+
+	// ToolPreview Single-line collapsed preview, bounded by the server.
+	ToolPreview *string `json:"tool_preview,omitempty"`
+	ToolServer  *string `json:"tool_server,omitempty"`
 
 	// ToolState Execution lifecycle state of a projected generic tool entry.
 	ToolState  *TranscriptToolState `json:"tool_state,omitempty"`
@@ -2688,19 +2700,28 @@ type WebChatItem struct {
 	ItemId              string  `json:"item_id"`
 
 	// MessageId Stable identity of the original direct or queued instruction.
-	MessageId    *int64                           `json:"message_id,omitempty"`
-	TargetId     *string                          `json:"target_id,omitempty"`
-	Text         *string                          `json:"text,omitempty"`
-	Tool         *string                          `json:"tool,omitempty"`
-	ToolArgLinks *map[string][]TranscriptFileLink `json:"tool_arg_links,omitempty"`
-	ToolArgs     map[string]any                   `json:"tool_args,omitzero"`
+	MessageId *int64  `json:"message_id,omitempty"`
+	TargetId  *string `json:"target_id,omitempty"`
+	Text      *string `json:"text,omitempty"`
+	Tool      *string `json:"tool,omitempty"`
+
+	// ToolAnchorCursor First fact of a keyed tool when its invocation is outside the page.
+	ToolAnchorCursor *int64                           `json:"tool_anchor_cursor,omitempty"`
+	ToolArgLinks     *map[string][]TranscriptFileLink `json:"tool_arg_links,omitempty"`
+	ToolArgs         map[string]any                   `json:"tool_args,omitzero"`
 
 	// ToolBackground This observation marks a tool invocation as running in the background.
 	ToolBackground *bool   `json:"tool_background,omitempty"`
 	ToolFailed     *bool   `json:"tool_failed,omitempty"`
 	ToolId         *string `json:"tool_id,omitempty"`
-	ToolServer     *string `json:"tool_server,omitempty"`
-	ToolSubject    *string `json:"tool_subject,omitempty"`
+
+	// ToolPayloadDeferred Whether opening this tool requires its logical detail.
+	ToolPayloadDeferred *bool `json:"tool_payload_deferred,omitempty"`
+
+	// ToolPreview Single-line collapsed preview, bounded by the server.
+	ToolPreview *string `json:"tool_preview,omitempty"`
+	ToolServer  *string `json:"tool_server,omitempty"`
+	ToolSubject *string `json:"tool_subject,omitempty"`
 }
 
 // WebChildSettlement Terminal execution facts for an immediate child of the timeline owner.
@@ -4105,6 +4126,19 @@ type WebSessionDetail struct {
 	WriteFault *Failure `json:"write_fault,omitempty"`
 }
 
+// WebSessionEntryDetail Complete display payload of a tool entry in session history.
+type WebSessionEntryDetail struct {
+	CompletedAt    *time.Time                `json:"completed_at,omitempty"`
+	Detail         *string                   `json:"detail,omitempty"`
+	Result         *string                   `json:"result,omitempty"`
+	Subject        *string                   `json:"subject,omitempty"`
+	ToolArgs       *[]TranscriptToolArgument `json:"tool_args,omitempty"`
+	ToolBackground *bool                     `json:"tool_background,omitempty"`
+
+	// ToolState Execution lifecycle state of a projected generic tool entry.
+	ToolState *TranscriptToolState `json:"tool_state,omitempty"`
+}
+
 // WebSessionOutcome Terminal turn outcome exposed by the Web Monitoring API.
 type WebSessionOutcome string
 
@@ -4373,6 +4407,9 @@ type WebTaskActivity struct {
 	CreatedAt time.Time `json:"created_at"`
 	Cursor    int64     `json:"cursor"`
 
+	// EndCursor Last source fact of a folded multi-delta history item.
+	EndCursor *int64 `json:"end_cursor,omitempty"`
+
 	// Hidden Server-side visibility decision; hidden items retain their cursor for pagination.
 	Hidden *bool  `json:"hidden,omitempty"`
 	Kind   string `json:"kind"`
@@ -4392,6 +4429,20 @@ type WebTaskActivity struct {
 
 	// WorkflowCall Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
 	WorkflowCall *WorkflowCall `json:"workflow_call,omitempty"`
+}
+
+// WebTaskActivityDetail Complete display payload of a managed tool.
+type WebTaskActivityDetail struct {
+	CompletedAt    *time.Time                       `json:"completed_at,omitempty"`
+	Error          *string                          `json:"error,omitempty"`
+	Kind           string                           `json:"kind"`
+	ResolvedCursor int64                            `json:"resolved_cursor"`
+	Text           *string                          `json:"text,omitempty"`
+	ToolArgLinks   *map[string][]TranscriptFileLink `json:"tool_arg_links,omitempty"`
+	ToolArgs       map[string]any                   `json:"tool_args,omitzero"`
+	ToolBackground *bool                            `json:"tool_background,omitempty"`
+	ToolFailed     *bool                            `json:"tool_failed,omitempty"`
+	ToolSubject    *string                          `json:"tool_subject,omitempty"`
 }
 
 // WebTaskBackground Pending direct work for a managed Pi task.
@@ -4497,8 +4548,11 @@ type WebTaskResponse struct {
 	HistoryIndices []int64 `json:"history_indices"`
 
 	// MetadataDigest Metadata digest to pass with the committed cursor when opening a task stream.
-	MetadataDigest string              `json:"metadata_digest"`
-	Sessions       []WebSessionSummary `json:"sessions"`
+	MetadataDigest string `json:"metadata_digest"`
+
+	// ResolvedAnchorCursor First fact of the folded item containing the requested around_cursor.
+	ResolvedAnchorCursor *int64              `json:"resolved_anchor_cursor,omitempty"`
+	Sessions             []WebSessionSummary `json:"sessions"`
 
 	// Task External means observation only, never a claim about the external client's availability or completion.
 	Task WebTask `json:"task"`
@@ -4966,6 +5020,11 @@ type GetSessionDetailParams struct {
 	// AroundCursor Center on a committed cursor; exclusive with before, after, and seek.
 	AroundCursor *int64 `form:"around_cursor,omitempty" json:"around_cursor,omitempty"`
 	Limit        *int   `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetSessionEntryDetailParams defines parameters for GetSessionEntryDetail.
+type GetSessionEntryDetailParams struct {
+	Slot int `form:"slot" json:"slot"`
 }
 
 // GetBoardParams defines parameters for GetBoard.
@@ -6327,6 +6386,9 @@ type ServerInterface interface {
 	// (GET /api/v1/sessions/{id})
 	GetSessionDetail(w http.ResponseWriter, r *http.Request, id string, params GetSessionDetailParams)
 
+	// (GET /api/v1/sessions/{id}/entries/{cursor})
+	GetSessionEntryDetail(w http.ResponseWriter, r *http.Request, id string, cursor int64, params GetSessionEntryDetailParams)
+
 	// (DELETE /api/v1/web/archive)
 	EmptyArchive(w http.ResponseWriter, r *http.Request)
 
@@ -6542,6 +6604,9 @@ type ServerInterface interface {
 
 	// (PATCH /api/v1/web/tasks/{id})
 	RenameTask(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/web/tasks/{id}/activity/{cursor})
+	GetTaskActivityDetail(w http.ResponseWriter, r *http.Request, id string, cursor int64)
 
 	// (POST /api/v1/web/tasks/{id}/archive)
 	ArchiveTask(w http.ResponseWriter, r *http.Request, id string)
@@ -6802,6 +6867,57 @@ func (siw *ServerInterfaceWrapper) GetSessionDetail(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSessionDetail(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSessionEntryDetail operation middleware
+func (siw *ServerInterfaceWrapper) GetSessionEntryDetail(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "cursor" -------------
+	var cursor int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cursor", r.PathValue("cursor"), &cursor, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSessionEntryDetailParams
+
+	// ------------- Required query parameter "slot" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "slot", r.URL.Query(), &params.Slot, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "slot"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slot", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSessionEntryDetail(w, r, id, cursor, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9836,6 +9952,41 @@ func (siw *ServerInterfaceWrapper) RenameTask(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetTaskActivityDetail operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskActivityDetail(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "cursor" -------------
+	var cursor int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cursor", r.PathValue("cursor"), &cursor, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskActivityDetail(w, r, id, cursor)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ArchiveTask operation middleware
 func (siw *ServerInterfaceWrapper) ArchiveTask(w http.ResponseWriter, r *http.Request) {
 
@@ -11781,6 +11932,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/reload", wrapper.PostReload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions/{id}", wrapper.GetSessionDetail)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions/{id}/entries/{cursor}", wrapper.GetSessionEntryDetail)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/archive", wrapper.EmptyArchive)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/board", wrapper.GetBoard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/directories", wrapper.ListDirectories)
@@ -11853,6 +12005,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.DeleteTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.RenameTask)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/activity/{cursor}", wrapper.GetTaskActivityDetail)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/archive", wrapper.ArchiveTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/changes", wrapper.GetChanges)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/checkout-observation", wrapper.GetCheckoutObservation)
@@ -12010,6 +12163,72 @@ func (response GetSessionDetail404JSONResponse) VisitGetSessionDetailResponse(w 
 type GetSessionDetail500JSONResponse ErrorDetail
 
 func (response GetSessionDetail500JSONResponse) VisitGetSessionDetailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionEntryDetailRequestObject struct {
+	Id     string `json:"id"`
+	Cursor int64  `json:"cursor"`
+	Params GetSessionEntryDetailParams
+}
+
+type GetSessionEntryDetailResponseObject interface {
+	VisitGetSessionEntryDetailResponse(w http.ResponseWriter) error
+}
+
+type GetSessionEntryDetail200JSONResponse WebSessionEntryDetail
+
+func (response GetSessionEntryDetail200JSONResponse) VisitGetSessionEntryDetailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionEntryDetail400JSONResponse ErrorDetail
+
+func (response GetSessionEntryDetail400JSONResponse) VisitGetSessionEntryDetailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionEntryDetail404JSONResponse ErrorDetail
+
+func (response GetSessionEntryDetail404JSONResponse) VisitGetSessionEntryDetailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionEntryDetail500JSONResponse ErrorDetail
+
+func (response GetSessionEntryDetail500JSONResponse) VisitGetSessionEntryDetailResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -18060,6 +18279,71 @@ func (response RenameTask500JSONResponse) VisitRenameTaskResponse(w http.Respons
 	return err
 }
 
+type GetTaskActivityDetailRequestObject struct {
+	Id     string `json:"id"`
+	Cursor int64  `json:"cursor"`
+}
+
+type GetTaskActivityDetailResponseObject interface {
+	VisitGetTaskActivityDetailResponse(w http.ResponseWriter) error
+}
+
+type GetTaskActivityDetail200JSONResponse WebTaskActivityDetail
+
+func (response GetTaskActivityDetail200JSONResponse) VisitGetTaskActivityDetailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskActivityDetail400JSONResponse ErrorDetail
+
+func (response GetTaskActivityDetail400JSONResponse) VisitGetTaskActivityDetailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskActivityDetail404JSONResponse ErrorDetail
+
+func (response GetTaskActivityDetail404JSONResponse) VisitGetTaskActivityDetailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskActivityDetail500JSONResponse ErrorDetail
+
+func (response GetTaskActivityDetail500JSONResponse) VisitGetTaskActivityDetailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ArchiveTaskRequestObject struct {
 	Id   string `json:"id"`
 	Body *ArchiveTaskJSONRequestBody
@@ -22617,6 +22901,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/sessions/{id})
 	GetSessionDetail(ctx context.Context, request GetSessionDetailRequestObject) (GetSessionDetailResponseObject, error)
 
+	// (GET /api/v1/sessions/{id}/entries/{cursor})
+	GetSessionEntryDetail(ctx context.Context, request GetSessionEntryDetailRequestObject) (GetSessionEntryDetailResponseObject, error)
+
 	// (DELETE /api/v1/web/archive)
 	EmptyArchive(ctx context.Context, request EmptyArchiveRequestObject) (EmptyArchiveResponseObject, error)
 
@@ -22832,6 +23119,9 @@ type StrictServerInterface interface {
 
 	// (PATCH /api/v1/web/tasks/{id})
 	RenameTask(ctx context.Context, request RenameTaskRequestObject) (RenameTaskResponseObject, error)
+
+	// (GET /api/v1/web/tasks/{id}/activity/{cursor})
+	GetTaskActivityDetail(ctx context.Context, request GetTaskActivityDetailRequestObject) (GetTaskActivityDetailResponseObject, error)
 
 	// (POST /api/v1/web/tasks/{id}/archive)
 	ArchiveTask(ctx context.Context, request ArchiveTaskRequestObject) (ArchiveTaskResponseObject, error)
@@ -23070,6 +23360,34 @@ func (sh *strictHandler) GetSessionDetail(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSessionDetailResponseObject); ok {
 		if err := validResponse.VisitGetSessionDetailResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSessionEntryDetail operation middleware
+func (sh *strictHandler) GetSessionEntryDetail(w http.ResponseWriter, r *http.Request, id string, cursor int64, params GetSessionEntryDetailParams) {
+	var request GetSessionEntryDetailRequestObject
+
+	request.Id = id
+	request.Cursor = cursor
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSessionEntryDetail(ctx, request.(GetSessionEntryDetailRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSessionEntryDetail")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSessionEntryDetailResponseObject); ok {
+		if err := validResponse.VisitGetSessionEntryDetailResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -25162,6 +25480,33 @@ func (sh *strictHandler) RenameTask(w http.ResponseWriter, r *http.Request, id s
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RenameTaskResponseObject); ok {
 		if err := validResponse.VisitRenameTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskActivityDetail operation middleware
+func (sh *strictHandler) GetTaskActivityDetail(w http.ResponseWriter, r *http.Request, id string, cursor int64) {
+	var request GetTaskActivityDetailRequestObject
+
+	request.Id = id
+	request.Cursor = cursor
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskActivityDetail(ctx, request.(GetTaskActivityDetailRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskActivityDetail")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskActivityDetailResponseObject); ok {
+		if err := validResponse.VisitGetTaskActivityDetailResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
