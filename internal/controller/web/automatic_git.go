@@ -62,15 +62,11 @@ func readGitProjection[T any](ctx context.Context, s *Service, automatic bool, t
 		return read(ctx)
 	}
 	var zero T
-	scheduler, ok := s.monitorDemand.(AutomaticGitUsecase)
-	if !ok {
-		return zero, errors.New("automatic Git reads are unavailable")
-	}
 	encoded, err := json.Marshal(request)
 	if err != nil {
 		return zero, err
 	}
-	result, err := scheduler.ReadAutomaticGit(
+	result, err := s.monitorDemand.ReadAutomaticGit(
 		ctx,
 		target,
 		operation+":"+string(encoded),

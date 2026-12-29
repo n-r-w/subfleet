@@ -43,9 +43,9 @@ func (s *Review) ResolveGitWatch(ctx context.Context, root string) ([]liveworksp
 	if err != nil {
 		return nil, err
 	}
-	skip := s.gitPruning(ctx, root, controls["info/exclude"], controls[gitExcludesVariable])
+	skip, worktreeHint := s.gitWatchPolicy(ctx, root, controls[gitExcludesVariable], controls["info/exclude"])
 	bindings := []liveworkspace.WatchBinding{
-		gitWatchBinding(root, liveworkspace.WatchModeRecursive, skip, gitWorktreeHint),
+		gitWatchBinding(root, liveworkspace.WatchModeRecursive, skip, worktreeHint),
 	}
 	for name, path := range controls {
 		mode := liveworkspace.WatchModeNarrowFile
@@ -75,17 +75,9 @@ func gitWatchBinding(path string, mode liveworkspace.WatchMode, skip func(string
 		Mode:       mode,
 		SkipDir:    skip,
 		Hint:       hint,
-		Expires:    time.Time{},
+		Expires:    mo.None[time.Time](),
 		GrantOwner: mo.None[liveworkspace.GrantOwner](),
 	}
-}
-
-// gitWorktreeHint refreshes the ignore snapshot after a changed rule.
-func gitWorktreeHint(path string) liveworkspace.BindingHint {
-	if filepath.Base(path) == ignoreFile {
-		return liveworkspace.RecheckHint
-	}
-	return liveworkspace.DirtyHint
 }
 
 // gitControlHint re-resolves metadata and tracked prefixes after a control file changes.
@@ -165,48 +157,63 @@ func (s *Review) defaultGitExcludes() string {
 	return ""
 }
 
-// gitPruning snapshots root rules and tracked paths (including ancestor directories) before native callbacks run.
-func (s *Review) gitPruning(ctx context.Context, root, infoExcludes, globalExcludes string) func(string) bool {
+// gitWatchPolicy snapshots root rules and tracked exceptions for directory pruning and path hints.
+func (s *Review) gitWatchPolicy(ctx context.Context, root, globalExcludes, infoExcludes string) (
+	skipDir func(string) bool, classify func(string) liveworkspace.BindingHint,
+) {
+	prefixes, matcher := s.gitWatchSnapshot(ctx, root, globalExcludes, infoExcludes)
+	ignoredAtRoot := func(rel string, directory bool) bool {
+		_, tracked := prefixes[rel]
+		// Below the root a nearer ignore file may override the snapshot.
+		return matcher != nil && !tracked && rel != "." && rel != ignoreFile && filepath.Dir(rel) == "." &&
+			matcher.Match([]string{rel}, directory)
+	}
+	skip := func(rel string) bool {
+		return s.browser.files.IsDenied(filepath.Join(root, rel)) || ignoredAtRoot(rel, true)
+	}
+	hint := func(path string) liveworkspace.BindingHint {
+		if filepath.Base(path) == ignoreFile {
+			return liveworkspace.RecheckHint
+		}
+		if matcher != nil {
+			if rel, err := filepath.Rel(root, path); err == nil && ignoredAtRoot(rel, false) {
+				return liveworkspace.IgnoreHint
+			}
+		}
+		return liveworkspace.DirtyHint
+	}
+	return skip, hint
+}
+
+// gitWatchSnapshot returns a complete root ignore policy or leaves Git filtering disabled.
+func (s *Review) gitWatchSnapshot(ctx context.Context, root, globalExcludes, infoExcludes string) (
+	map[string]struct{}, gitignore.Matcher,
+) {
 	prefixes := make(map[string]struct{})
 	err := readGit(ctx, root, nil, func(r io.Reader) error {
 		return scanPaths(r, func(path string) error {
-			for dir := filepath.FromSlash(path); dir != "."; dir = filepath.Dir(dir) {
-				prefixes[dir] = struct{}{}
-				if len(prefixes) > maxTrackedPrefixes {
-					return errOutputLimit
-				}
+			first, _, _ := strings.Cut(path, "/")
+			prefixes[first] = struct{}{}
+			if len(prefixes) > maxTrackedPrefixes {
+				return errOutputLimit
 			}
 			return nil
 		})
 	}, listFiles, zeroTerminated, cached)
-	var matcher gitignore.Matcher
-	if err == nil {
-		var patterns []gitignore.Pattern
-		for _, file := range []string{globalExcludes, infoExcludes, filepath.Join(root, ignoreFile)} {
-			if file == "" {
-				continue
-			}
-			patterns, err = s.readWatchPatterns(ctx, file, patterns)
-			if err != nil {
-				break
-			}
+	if err != nil {
+		return nil, nil
+	}
+	var patterns []gitignore.Pattern
+	for _, file := range []string{globalExcludes, infoExcludes, filepath.Join(root, ignoreFile)} {
+		if file == "" {
+			continue
 		}
-		if err == nil {
-			matcher = gitignore.NewMatcher(patterns)
+		patterns, err = s.readWatchPatterns(ctx, file, patterns)
+		if err != nil {
+			return nil, nil
 		}
 	}
-	if matcher == nil {
-		prefixes = nil
-	}
-	return func(rel string) bool {
-		if s.browser.files.IsDenied(filepath.Join(root, rel)) {
-			return true
-		}
-		_, tracked := prefixes[rel]
-		// The watcher supplies directory components only. Below the root a nearer ignore file may override the snapshot.
-		return matcher != nil && !tracked && rel != ignoreFile && filepath.Dir(rel) == "." &&
-			matcher.Match([]string{rel}, true)
-	}
+	return prefixes, gitignore.NewMatcher(patterns)
 }
 
 // readWatchPatterns appends a permitted ignore file in increasing precedence order.

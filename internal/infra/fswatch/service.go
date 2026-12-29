@@ -111,11 +111,6 @@ func (s *Service) Release(id string) {
 // Signals returns the stream of watch signals.
 func (s *Service) Signals() <-chan liveworkspace.WatchSignal { return s.signals }
 
-// PhysicalID returns the current entry identity.
-func (s *Service) PhysicalID(path string) (liveworkspace.PhysicalID, error) {
-	return physicalID(path)
-}
-
 // Close stops the registration owner and joins native readers.
 func (s *Service) Close() error {
 	s.mu.Lock()

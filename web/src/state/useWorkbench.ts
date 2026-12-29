@@ -16,6 +16,7 @@ import {
   type Local,
   matchesTaskKey,
   type Operation,
+  operationOwner,
   orphanedJournal,
   queueEdit,
   type Typing,
@@ -211,6 +212,19 @@ export function useWorkbench(
     },
     [unavailable],
   );
+
+  // Detect recovery state even when its task is not in the current inventory.
+  function tracksTask(id: string) {
+    const { created, drafts, edits, failed, pending, stops } = current.current;
+    if (created === id || typing.current?.id === id || drafts[id] || edits[id]) return true;
+    const ids = new Set([id]);
+    return (
+      Object.values(pending).some((op) => operationOwner(op) === id) ||
+      [failed, stops].some((entries) =>
+        Object.keys(entries ?? {}).some((key) => matchesTaskKey(key, ids)),
+      )
+    );
+  }
 
   // Clear a confirmed deletion synchronously so late receipts cannot settle it.
   function purgeTasks(taskIds: string[]) {
@@ -471,6 +485,7 @@ export function useWorkbench(
     run,
     acknowledgeCreation,
     purgeTasks,
+    tracksTask,
     report,
   };
 }

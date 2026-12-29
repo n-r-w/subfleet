@@ -91,7 +91,7 @@ async function openCheckout(checkout: typeof linked, archive = false) {
 // A retained registration can recover a missing linked directory, but a committed removal cannot.
 it('recovers a missing checkout through scoped observation and fences committed removal', async () => {
   // Arrange matching visible chat labels, a missing ready registration, and a live demand ledger.
-  const original = { ...linked, removed: true, branch_exists: false };
+  const original = { ...linked, removed: true, branch_exists: true };
   const card = {
     ...managed.task,
     project: { ...task.project, key: project.key },
@@ -101,6 +101,7 @@ it('recovers a missing checkout through scoped observation and fences committed 
   let demand: MonitorDemand | undefined;
   let taskReads = 0;
   let observations = 0;
+  let restored = false;
   peer((path, body) => {
     if (path === 'monitor/demand') {
       demand = body as unknown as MonitorDemand;
@@ -124,7 +125,9 @@ it('recovers a missing checkout through scoped observation and fences committed 
       });
     if (path.startsWith('tasks/orch-alpha/checkout-observation')) {
       observations++;
-      return Response.json({ ...linked, branch: 'restored' });
+      return Response.json(
+        restored ? { ...linked, branch: 'restored' } : { ...original, branch_exists: false },
+      );
     }
   });
   browse('/tasks/orch-alpha');
@@ -140,6 +143,8 @@ it('recovers a missing checkout through scoped observation and fences committed 
   );
   const priorTaskReads = taskReads;
   const ready = demand;
+  const removalNotice = () => main.queryByText(/worktree removed from disk.*read-only/i);
+  const composer = () => main.queryByRole('textbox', { name: 'Instruction' });
   const hint = () =>
     stream?.emitEvent('monitor_update', {
       revision: ready?.revision,
@@ -152,7 +157,17 @@ it('recovers a missing checkout through scoped observation and fences committed 
       ],
     });
 
+  // Act on a scoped observation while the directory is still missing.
+  await act(async () => hint());
+
+  // Assert the chat is read-only and the snapshot's branch-recovery action survives.
+  await waitFor(() => expect(observations).toBe(1));
+  expect(removalNotice()).toBeVisible();
+  expect(composer()).toBeNull();
+  expect(main.getByRole('button', { name: 'New chat on feature' })).toBeVisible();
+
   // Act by restoring the directory and delivering Git coverage for the existing binding.
+  restored = true;
   await act(async () => hint());
 
   // Assert branch and editor controls recover without refreshing the task.
@@ -161,13 +176,15 @@ it('recovers a missing checkout through scoped observation and fences committed 
     'aria-disabled',
     'true',
   );
+  expect(composer()).toHaveAttribute('contenteditable', 'true');
+  expect(removalNotice()).toBeNull();
   const sidebar = within(screen.getByRole('complementary', { name: 'Chats' }));
   expect(await sidebar.findByTitle('restored · /linked')).toBeVisible();
   fireEvent.click(sidebar.getByRole('button', { name: `Actions for ${card.title}` }));
   const launch = () => screen.queryByRole('menuitem', { name: 'New chat in this worktree' });
   await waitFor(() => expect(launch()).toBeVisible());
   expect(taskReads).toBe(priorTaskReads);
-  expect(observations).toBe(1);
+  expect(observations).toBe(2);
 
   // Act and assert: a committed removal fences an already in-flight old dirty hint.
   await act(async () => {
@@ -183,7 +200,9 @@ it('recovers a missing checkout through scoped observation and fences committed 
     'aria-disabled',
     'true',
   );
-  expect(observations).toBe(1);
+  expect(observations).toBe(2);
+  expect(composer()).toBeNull();
+  expect(removalNotice()).toBeVisible();
   await waitFor(() => expect(demand?.interests.some(({ kind }) => kind === 'git')).toBe(false));
 });
 

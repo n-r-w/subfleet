@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/samber/lo"
-
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 )
 
@@ -89,7 +87,7 @@ func New(
 	settings SettingsUsecase,
 	gitOps GitOpsUsecase,
 	terminals TerminalUsecase,
-	monitorDemand ...MonitorDemandUsecase,
+	monitorDemand MonitorDemandUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
@@ -111,7 +109,7 @@ func New(
 		gitOps,
 		sub,
 		terminals,
-		monitorDemand...,
+		monitorDemand,
 	)
 }
 
@@ -131,7 +129,7 @@ func newWithAssets(
 	gitOps GitOpsUsecase,
 	assets fs.FS,
 	terminals TerminalUsecase,
-	monitorDemand ...MonitorDemandUsecase,
+	monitorDemand MonitorDemandUsecase,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
 	if err != nil {
@@ -144,7 +142,7 @@ func newWithAssets(
 	s := &Service{
 		apiMux:            apiMux,
 		monitor:           monitor,
-		monitorDemand:     lo.FirstOrEmpty(monitorDemand),
+		monitorDemand:     monitorDemand,
 		memory:            memory,
 		settings:          settings,
 		gitOps:            gitOps,

@@ -26,6 +26,7 @@ type WorkStageUsecase interface {
 
 // ProjectUsecase exposes the workspace registry, Git refs, and managed checkout operations.
 type ProjectUsecase interface {
+	CheckoutStatusUsecase
 	UpdateProjectMemory(context.Context, string, bool) (ProjectMemoryReceipt, error)
 	ListProjects(context.Context) ([]ProjectSummary, error)
 	InspectPath(context.Context, string) (ProjectSummary, error)
@@ -406,6 +407,13 @@ type SettingsUsecase interface {
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=web -build_constraint=!integration
 
+// MonitorDemandUsecase owns live stream interests and admits automatic Git reads.
+type MonitorDemandUsecase interface {
+	AutomaticGitUsecase
+	// ReplaceMonitorDemand accepts a revision before target resolution begins.
+	ReplaceMonitorDemand(ctx context.Context, demand MonitorDemand) error
+}
+
 // File and session failures recognized by the Web Monitor API.
 var (
 	ErrFileGrantInvalid     = errors.New("invalid or expired file link")
@@ -430,6 +438,7 @@ var (
 
 // MonitorUsecase serves read-only fleet monitoring views and unified live streams.
 type MonitorUsecase interface {
+	CheckoutObservationUsecase
 	ListTasks(context.Context, TasksQuery) (TasksPage, error)
 	GetBoard(context.Context, BoardQuery) (BoardView, error)
 	ListTaskOutcomes(context.Context) ([]TaskOutcome, error)

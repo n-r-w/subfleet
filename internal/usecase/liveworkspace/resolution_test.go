@@ -47,7 +47,7 @@ func TestResolutionRetries(t *testing.T) {
 			Mode:       WatchModeRecursive,
 			SkipDir:    nil,
 			Hint:       func(string) BindingHint { return RecheckHint },
-			Expires:    time.Time{},
+			Expires:    mo.None[time.Time](),
 			GrantOwner: mo.None[GrantOwner](),
 		}
 		gomock.InOrder(
@@ -152,19 +152,23 @@ func TestGitResolutionSharesMetadata(t *testing.T) {
 			finished <- err
 		}()
 		<-busy
+		// Act by resolving both owners while the peer checkout occupies the second slot.
 		results := make(chan error, 2)
 		for _, v := range []web.MonitorInterest{first, second} {
 			go func() { _, err := s.resolve(t.Context(), v); results <- err }()
 		}
 		synctest.Wait()
 
-		// Assert two occupied slots prevent more Git work, then release the peer slot for the other authorization.
+		// Assert only the first metadata read starts while both slots are occupied.
 		require.Len(t, entered, 1)
+
+		// Act by releasing the peer slot and letting both owners finish.
 		close(unblock)
 		require.NoError(t, <-finished)
 		synctest.Wait()
-		// The second acquisition joins the same metadata read rather than starting a duplicate.
 		close(release)
+
+		// Assert both resolutions share the same metadata read.
 		require.NoError(t, <-results)
 		require.NoError(t, <-results)
 		require.Len(t, entered, 1)

@@ -57,7 +57,12 @@ jobs:
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
               go build -trimpath -ldflags="-s -w -X main.version=${version}" -o "$stage/subfleet" ./cmd/subfleet
 
-            tar -czf "dist/subfleet_${version}_${os}_${arch}.tar.gz" -C "$stage" subfleet
+            members=(subfleet)
+            if [[ "$os" == "darwin" ]]; then
+              cp internal/infra/fswatch/THIRD_PARTY_NOTICES.md "$stage/"
+              members+=(THIRD_PARTY_NOTICES.md)
+            fi
+            tar -czf "dist/subfleet_${version}_${os}_${arch}.tar.gz" -C "$stage" "${members[@]}"
             rm -rf "$stage"
           done
 

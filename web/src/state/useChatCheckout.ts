@@ -62,13 +62,15 @@ export function useChatCheckout(task: TaskCard, exposed: boolean) {
   useMonitorRead(key, tick, fetchStatus, () => void refetch({ cancelRefetch: false }), enabled);
   if (!tree) return undefined;
   if (retired) return { ...tree, removed: true };
-  return (!tree.removed || registered) && data?.path === tree.path && data.id === id
-    ? {
-        ...tree,
-        branch: data.branch,
-        removed: data.removed,
-        branch_exists: data.branch_exists,
-        branch_occupied: data.branch_occupied,
-      }
-    : tree;
+  if ((tree.removed && !registered) || !data || data.path !== tree.path || data.id !== id)
+    return tree;
+  // Scoped observations do not inspect branch recovery when the directory is absent.
+  if (data.removed && tree.removed) return tree;
+  return {
+    ...tree,
+    branch: data.branch,
+    removed: data.removed,
+    branch_exists: data.branch_exists,
+    branch_occupied: data.branch_occupied,
+  };
 }

@@ -1,21 +1,11 @@
 package web
 
-import (
-	"context"
-	"errors"
-)
-
-// MonitorDemandUsecase replaces the interests owned by a live stream.
-type MonitorDemandUsecase interface {
-	// ReplaceMonitorDemand accepts a revision before target resolution begins.
-	ReplaceMonitorDemand(ctx context.Context, demand MonitorDemand) error
-}
+import "errors"
 
 // Demand rejection categories identify the response without including selectors in diagnostics.
 var (
 	ErrUnknownMonitorConnection = errors.New("unknown monitor connection")
 	ErrMonitorRevisionConflict  = errors.New("monitor revision is stale or already used")
-	ErrInvalidMonitorDemand     = errors.New("invalid monitor demand")
 )
 
 // MonitorDemand replaces every interest for its connection at a single revision.

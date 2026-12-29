@@ -92,6 +92,9 @@ interface SourceSelection {
   dismissed?: boolean;
 }
 
+/** Message shown once a file grant is revoked. */
+const revokedLinkMessage = 'The file link is no longer available.';
+
 /** A missing file can retain its bytes, but a denied or revoked binding cannot. */
 function deniesSnapshot(error: unknown) {
   return (
@@ -225,7 +228,7 @@ export function FileViewer({
     revokedToken && (revokedToken === token || revokedToken === data?.token)
       ? new WebFileApiError(404, {
           code: 'grant_invalid',
-          error: 'The file link is no longer available.',
+          error: revokedLinkMessage,
         })
       : inspectionError;
   if (deniesSnapshot(error) && data !== deniedSnapshot) setDeniedSnapshot(data);

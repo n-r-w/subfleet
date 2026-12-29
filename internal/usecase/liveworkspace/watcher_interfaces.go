@@ -12,8 +12,6 @@ type NativeWatcher interface {
 	Release(id string)
 	// Signals delivers coalesced hints and registration outcomes without backpressuring native readers.
 	Signals() <-chan WatchSignal
-	// PhysicalID identifies the current physical entry without following a final symlink.
-	PhysicalID(path string) (PhysicalID, error)
 	// Close stops observation and closes Signals.
 	Close() error
 }
@@ -72,14 +70,4 @@ type WatchSignal struct {
 	Unresolved string
 	// Err preserves the original cause of loss or failed coverage.
 	Err error
-}
-
-// PhysicalID describes a filesystem entry independently of its pathname.
-type PhysicalID struct {
-	// Dev is the device identity.
-	Dev uint64
-	// Ino is the inode identity within Dev.
-	Ino uint64
-	// Valid indicates that the platform supplied both components.
-	Valid bool
 }

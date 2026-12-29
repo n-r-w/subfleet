@@ -97,6 +97,7 @@
     // Arrange a private redirect of the already-observed linked checkout.
     {"id":"enable-private-config","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.root.response.cwd}}","args":["config","extensions.worktreeConfig","true"]}},
     {"id":"redirect-child-checkout","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.linked.response.cwd}}","args":["config","--worktree","core.worktree","{{steps.plain.response.cwd}}"]}},
+    // Act by reading the redirected checkout; assert the member reports removal without a branch.
     {"id":"linked-redirected","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/checkout-observation","query":{"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]},"path_params":{"task":"orch-1"}},"expect_mode":"partial","expect":{"status":200,"body":{"removed":true,"branch":{"$absent":true}}}},
     {"id":"restore-child-checkout","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.linked.response.cwd}}","args":["config","--worktree","--unset","core.worktree"]}},
     // Act by reloading backend configuration to protect the child reports directory without touching the file.

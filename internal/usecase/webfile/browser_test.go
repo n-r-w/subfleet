@@ -21,7 +21,7 @@ func TestOpenBrowserFile(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	reader := NewMockHostFileReader(ctrl)
 	resolver := NewMockBrowserPathResolver(ctrl)
-	svc := New(reader, time.Now, "", mo.None[string](), resolver)
+	svc := New(reader, time.Now, "", mo.None[string](), resolver, nil)
 	ctx := t.Context()
 	owner := BrowserOpenOwner{
 		Kind:       BrowserOwnerTask,

@@ -6,7 +6,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 )
 
-// encodeMonitorEvent always emits an empty SSE ID, independent of replay or transcript state.
+// encodeMonitorEvent omits the SSE id line so monitor frames do not change the replay cursor.
 func encodeMonitorEvent(kind StreamEventKind, event MonitorEvent) ([]byte, error) {
 	if kind == StreamEventMonitorReady {
 		return formatSSEFrame("", string(kind), webapi.WebStreamMonitorReady{ConnectionId: event.ConnectionID})

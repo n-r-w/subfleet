@@ -31,7 +31,7 @@ func TestBoardProjection(t *testing.T) {
 	), NewMockCheckoutInspector(
 		ctrl,
 	)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "/home/operator", mo.None[string](), probes, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "/home/operator", mo.None[string](), probes, nil, nil)
 	rows := []TaskRow{
 		stagedNavigationRow("a", "/alpha", 10, workstage.CategoryWaiting, 1),
 		stagedNavigationRow("c", "/alpha", 8, workstage.CategoryWaiting, 0),
@@ -150,7 +150,7 @@ func TestBoardProjectionErrors(t *testing.T) {
 	), NewMockCheckoutInspector(
 		ctrl,
 	)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil)
 	failure := errors.New("unavailable")
 	source.EXPECT().InspectLiveFaults().Return(nil).Times(2)
 	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{}, failure)

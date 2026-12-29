@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useLayoutEffect, useRef } from 'react';
 import type { FileRequest } from '../../state/sourceFiles';
 import type { TaskState } from '../../state/taskHistory';
+import { useChatCheckout } from '../../state/useChatCheckout';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import type { Workbench } from '../../state/useWorkbench';
 import { formatCount, stoppedChat } from '../../utils/format';
@@ -211,7 +212,12 @@ export function Timeline({
     findControl?: ReactNode;
   }) {
   const chat = task.kind === 'managed' ? snapshot?.chat : undefined;
-  const removed = task.worktree?.removed;
+  const checkout = useChatCheckout(
+    snapshot?.task ?? task,
+    visible !== false && mounted && !task.archived,
+  );
+  const observedTask = checkout === task.worktree ? task : { ...task, worktree: checkout };
+  const removed = observedTask.worktree?.removed;
   const activeChat = mounted && !task.archived && !removed ? chat : undefined;
   const stop = useStop(work, task.id, onSelect, current ? activeChat : undefined);
   const writable = current && !task.archived && !stop.stopping;
@@ -275,7 +281,7 @@ export function Timeline({
   return (
     <>
       <TaskHeader
-        exposed={visible}
+        checkout={checkout}
         homePath={homePath}
         snapshot={snapshot}
         work={work}
@@ -330,7 +336,7 @@ export function Timeline({
         : removed
           ? mounted && (
               <RemovedWorktreeBar
-                task={task}
+                task={observedTask}
                 onLaunch={work.live ? work.setLaunchPreset : undefined}
               />
             )

@@ -5,8 +5,6 @@ import (
 	"io/fs"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 )
 
 // Native vnode events and private kqueue wake token.
@@ -76,7 +74,7 @@ func (s *vnodeSource) read() {
 }
 
 // watch opens one vnode without following symlinks or opening any descendants.
-func (s *vnodeSource) watch(path string, directory bool, expected liveworkspace.PhysicalID) (*darwinNode, error) {
+func (s *vnodeSource) watch(path string, directory bool, expected physicalIdentity) (*darwinNode, error) {
 	flags := unix.O_EVTONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW
 	if directory {
 		flags |= unix.O_DIRECTORY
@@ -101,7 +99,7 @@ func (s *vnodeSource) register(
 	fd int,
 	path string,
 	directory bool,
-	expected liveworkspace.PhysicalID,
+	expected physicalIdentity,
 ) (*darwinNode, error) {
 	var stat unix.Stat_t
 	if err := unix.Fstat(fd, &stat); err != nil {
@@ -157,7 +155,7 @@ type darwinNode struct {
 	// fd is the O_EVTONLY file descriptor.
 	fd int
 	// identity fences replacements at the same path.
-	identity liveworkspace.PhysicalID
+	identity physicalIdentity
 	// users is the reference set (its size is the reference count).
 	users map[string]struct{}
 }

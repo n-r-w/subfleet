@@ -27,7 +27,7 @@ type platform struct {
 	// dirs indexes current registrations by pathname.
 	dirs map[string]*linuxDir
 	// identities prevents ambiguous names for a single inotify watch descriptor.
-	identities map[liveworkspace.PhysicalID]string
+	identities map[physicalIdentity]string
 	// interests tracks unresolved portions by interest, independently of shared registrations.
 	interests map[string]*linuxInterest
 	// uncertain carries a binding or kernel removal error requiring source recreation.
@@ -42,7 +42,7 @@ func newPlatform(config Config) *platform {
 	}
 	return &platform{
 		limit: limit, source: nil, dirs: make(map[string]*linuxDir),
-		identities: make(map[liveworkspace.PhysicalID]string), interests: make(map[string]*linuxInterest),
+		identities: make(map[physicalIdentity]string), interests: make(map[string]*linuxInterest),
 		uncertain: nil,
 	}
 }
@@ -401,7 +401,7 @@ func (p *platform) report(s *Service, target liveworkspace.WatchTarget, interest
 // linuxDir is a registered directory with reference ownership by logical interest.
 type linuxDir struct {
 	// identity fences replacements at the same path.
-	identity liveworkspace.PhysicalID
+	identity physicalIdentity
 	// users is the reference set (its size is the reference count).
 	users map[string]struct{}
 }

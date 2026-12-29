@@ -192,6 +192,21 @@ func (mr *MockProjectUsecaseMockRecorder) CancelOperation(arg0, arg1 any) *gomoc
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CancelOperation", reflect.TypeOf((*MockProjectUsecase)(nil).CancelOperation), arg0, arg1)
 }
 
+// CheckoutStatus mocks base method.
+func (m *MockProjectUsecase) CheckoutStatus(arg0 context.Context, arg1 string, arg2 mo.Option[string]) (WorktreeView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CheckoutStatus", arg0, arg1, arg2)
+	ret0, _ := ret[0].(WorktreeView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CheckoutStatus indicates an expected call of CheckoutStatus.
+func (mr *MockProjectUsecaseMockRecorder) CheckoutStatus(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckoutStatus", reflect.TypeOf((*MockProjectUsecase)(nil).CheckoutStatus), arg0, arg1, arg2)
+}
+
 // DiscoverExternalWorktrees mocks base method.
 func (m *MockProjectUsecase) DiscoverExternalWorktrees(arg0 context.Context, arg1 string) ([]workspace.LinkedWorktreeEntry, error) {
 	m.ctrl.T.Helper()
@@ -1006,6 +1021,59 @@ func (mr *MockSettingsUsecaseMockRecorder) UpdateProject(ctx, projectKey, namesp
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProject", reflect.TypeOf((*MockSettingsUsecase)(nil).UpdateProject), ctx, projectKey, namespace, patch)
 }
 
+// MockMonitorDemandUsecase is a mock of MonitorDemandUsecase interface.
+type MockMonitorDemandUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockMonitorDemandUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockMonitorDemandUsecaseMockRecorder is the mock recorder for MockMonitorDemandUsecase.
+type MockMonitorDemandUsecaseMockRecorder struct {
+	mock *MockMonitorDemandUsecase
+}
+
+// NewMockMonitorDemandUsecase creates a new mock instance.
+func NewMockMonitorDemandUsecase(ctrl *gomock.Controller) *MockMonitorDemandUsecase {
+	mock := &MockMonitorDemandUsecase{ctrl: ctrl}
+	mock.recorder = &MockMonitorDemandUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockMonitorDemandUsecase) EXPECT() *MockMonitorDemandUsecaseMockRecorder {
+	return m.recorder
+}
+
+// ReadAutomaticGit mocks base method.
+func (m *MockMonitorDemandUsecase) ReadAutomaticGit(arg0 context.Context, arg1 MonitorInterest, arg2 string, arg3 func(context.Context) (any, error)) (any, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadAutomaticGit", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(any)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadAutomaticGit indicates an expected call of ReadAutomaticGit.
+func (mr *MockMonitorDemandUsecaseMockRecorder) ReadAutomaticGit(arg0, arg1, arg2, arg3 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadAutomaticGit", reflect.TypeOf((*MockMonitorDemandUsecase)(nil).ReadAutomaticGit), arg0, arg1, arg2, arg3)
+}
+
+// ReplaceMonitorDemand mocks base method.
+func (m *MockMonitorDemandUsecase) ReplaceMonitorDemand(ctx context.Context, demand MonitorDemand) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReplaceMonitorDemand", ctx, demand)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReplaceMonitorDemand indicates an expected call of ReplaceMonitorDemand.
+func (mr *MockMonitorDemandUsecaseMockRecorder) ReplaceMonitorDemand(ctx, demand any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReplaceMonitorDemand", reflect.TypeOf((*MockMonitorDemandUsecase)(nil).ReplaceMonitorDemand), ctx, demand)
+}
+
 // MockMonitorUsecase is a mock of MonitorUsecase interface.
 type MockMonitorUsecase struct {
 	ctrl     *gomock.Controller
@@ -1028,6 +1096,21 @@ func NewMockMonitorUsecase(ctrl *gomock.Controller) *MockMonitorUsecase {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockMonitorUsecase) EXPECT() *MockMonitorUsecaseMockRecorder {
 	return m.recorder
+}
+
+// CheckoutObservation mocks base method.
+func (m *MockMonitorUsecase) CheckoutObservation(arg0 context.Context, arg1 string, arg2 mo.Option[string]) (TaskWorktree, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CheckoutObservation", arg0, arg1, arg2)
+	ret0, _ := ret[0].(TaskWorktree)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CheckoutObservation indicates an expected call of CheckoutObservation.
+func (mr *MockMonitorUsecaseMockRecorder) CheckoutObservation(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckoutObservation", reflect.TypeOf((*MockMonitorUsecase)(nil).CheckoutObservation), arg0, arg1, arg2)
 }
 
 // GetBoard mocks base method.

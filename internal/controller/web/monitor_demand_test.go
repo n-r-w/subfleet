@@ -45,7 +45,7 @@ func TestMonitorDemandLimits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			// Arrange the HTTP boundary without a registered monitoring connection.
-			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 			req := httptest.NewRequestWithContext(
 				t.Context(),
 				http.MethodPut,

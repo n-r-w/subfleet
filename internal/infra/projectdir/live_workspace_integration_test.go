@@ -4,9 +4,12 @@ package projectdir
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +78,8 @@ func TestGitWatchMetadataDistinguishesLinkedControls(t *testing.T) {
 	writeReviewFile(t, linked, "sub/.gitignore", "!build/\n")
 	writeReviewFile(t, linked, "sub/build/file", "unignored\n")
 	writeReviewFile(t, linked, "build/sub/out.o", "ignored\n")
+	writeReviewFile(t, linked, "build.log", "ignored\n")
+	writeReviewFile(t, linked, "sub/build.log", "keep nested hints conservative\n")
 
 	// Act by discovering watch dependencies through Git, not by inspecting `.git` spelling in the adapter.
 	bindings, err := NewReview(hostfile.New(), parent).ResolveGitWatch(t.Context(), linked)
@@ -96,8 +101,49 @@ func TestGitWatchMetadataDistinguishesLinkedControls(t *testing.T) {
 	require.False(t, bindings[0].SkipDir("sub/build"))
 	require.False(t, bindings[0].SkipDir("sub/build/file"))
 
+	// Act and assert: only untracked root files are classified using the root ignore snapshot.
+	hint := bindings[0].Hint
+	require.Equal(t, liveworkspace.DirtyHint, hint(filepath.Join(linked, "tracked.log")))
+	require.Equal(t, liveworkspace.RecheckHint, hint(filepath.Join(linked, ".gitignore")))
+	require.Equal(t, liveworkspace.RecheckHint, hint(filepath.Join(linked, "sub/.gitignore")))
+	require.Equal(t, liveworkspace.DirtyHint, hint(filepath.Join(linked, "sub/build.log")))
+	require.Equal(t, liveworkspace.IgnoreHint, hint(filepath.Join(linked, "build.log")))
+
 	// Act on the real Git-only watcher and assert both relevant writes are seen without an ignored path hint.
 	assertGitWatchWrites(t, bindings[0])
+}
+
+// TestGitWatchPruningWithLargeTrackedDirectory verifies many tracked descendants share a root exception.
+func TestGitWatchPruningWithLargeTrackedDirectory(t *testing.T) {
+	t.Parallel()
+	// Arrange a large index without populating the worktree with identical files.
+	root := reviewDir(t)
+	runGit(t, root, "init", "-b", "main")
+	writeReviewFile(t, root, ".gitignore", "src/\nvendor/\n")
+	blob := exec.CommandContext(t.Context(), gitBinary, "hash-object", "-w", ".gitignore")
+	blob.Dir = root
+	out, err := blob.Output()
+	require.NoError(t, err)
+	oid := strings.TrimSpace(string(out))
+	var input strings.Builder
+	for i := range maxTrackedPrefixes {
+		_, err := fmt.Fprintf(&input, "100644 %s\tsrc/nested/file-%05d\n", oid, i)
+		require.NoError(t, err)
+	}
+	index := exec.CommandContext(t.Context(), gitBinary, "update-index", "--index-info")
+	index.Dir = root
+	index.Stdin = strings.NewReader(input.String())
+	out, err = index.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+
+	// Act by resolving the worktree binding against the real Git index.
+	bindings, err := NewReview(hostfile.New(), root).ResolveGitWatch(t.Context(), root)
+
+	// Assert the tracked root is retained and unrelated ignored siblings are still pruned.
+	require.NoError(t, err)
+	require.NotEmpty(t, bindings)
+	require.False(t, bindings[0].SkipDir("src"))
+	require.True(t, bindings[0].SkipDir("vendor"))
 }
 
 // TestGitWatchDirectoryRuleKeepsRegularFile observes a root file named by a directory-only ignore rule.

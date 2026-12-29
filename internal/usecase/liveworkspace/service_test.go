@@ -42,7 +42,7 @@ func TestHiddenDemandGrace(t *testing.T) {
 			Mode:       WatchModeNarrowDir,
 			SkipDir:    nil,
 			Hint:       nil,
-			Expires:    time.Time{},
+			Expires:    mo.None[time.Time](),
 			GrantOwner: mo.None[GrantOwner](),
 		}, nil)
 		applied, released := make(chan WatchTarget, 1), make(chan string, 1)
@@ -128,7 +128,7 @@ func TestHiddenCheckoutRemoval(t *testing.T) {
 			Mode:       WatchModeNarrowFile,
 			SkipDir:    nil,
 			Hint:       nil,
-			Expires:    deadline,
+			Expires:    mo.Some(deadline),
 			GrantOwner: owner,
 		}, nil)
 		grants.EXPECT().LookupGrantLease("grant").Return(GrantLease{
@@ -193,7 +193,7 @@ func TestCloseJoinsGrantExpiryCheck(t *testing.T) {
 			Mode:       WatchModeNarrowFile,
 			SkipDir:    nil,
 			Hint:       nil,
-			Expires:    time.Now().Add(time.Second),
+			Expires:    mo.Some(time.Now().Add(time.Second)),
 			GrantOwner: mo.None[GrantOwner](),
 		}, nil)
 		inExpiry, allowReturn := make(chan struct{}), make(chan struct{})

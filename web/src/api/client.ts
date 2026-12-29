@@ -734,15 +734,27 @@ export function fetchOutcomes(signal: AbortSignal) {
   return requestJson<TaskOutcomes>(`${tasksUrl}/outcomes`, { signal });
 }
 
+/** Query flags for combined and standalone monitoring on the SSE transport. */
+const monitorParam = 'monitor';
+const monitorOnlyParam = 'monitor_only';
+
 /** Builds a combined or monitor-only SSE URL without leaking replay selectors into monitor-only mode. */
 export function buildWebStreamUrl(
   sessionId?: string | null,
   afterSeq?: number,
   taskId?: string,
-  { monitor, monitorOnly }: { monitor?: boolean; monitorOnly?: boolean } = {},
+  {
+    monitor,
+    monitorOnly,
+  }: {
+    /** Adds monitor frames to the normal Workbench stream. */
+    monitor?: boolean;
+    /** Opens the monitor stream without fleet events or replay. */
+    monitorOnly?: boolean;
+  } = {},
 ): string {
   const base = '/api/v1/web/stream';
-  if (monitorOnly) return `${base}?monitor_only=true`;
+  if (monitorOnly) return `${base}?${monitorOnlyParam}=true`;
   const search = new URLSearchParams();
   if (sessionId) search.set('session', sessionId);
   else if (taskId) search.set('task', taskId);
@@ -754,7 +766,7 @@ export function buildWebStreamUrl(
   ) {
     search.set('after_seq', String(Math.floor(afterSeq)));
   }
-  if (monitor) search.set('monitor', 'true');
+  if (monitor) search.set(monitorParam, 'true');
   return search.size ? `${base}?${search}` : base;
 }
 

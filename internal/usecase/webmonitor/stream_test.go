@@ -38,7 +38,7 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	source.EXPECT().SubscribeChanges().Return(changes1)
 	source.EXPECT().SubscribeChanges().Return(changes2)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
 
 	// Act by opening a fleet-only stream and firing changes1.
@@ -90,7 +90,7 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-gone").Return(SessionHistory{}, false, nil)
 	source.EXPECT().SubscribeChanges().Return(changes2)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
 
 	// Act by opening the stream, reading session_missing, then closing changes1 to trigger fleet_changed.
@@ -288,7 +288,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 
 	grants := NewMockFileGrantIssuer(ctrl)
 	grants.EXPECT().IssueGrant(sessionOrigin("sf-live"), wantPath).Return("live").Times(2)
-	svc := New(repo, source, nil, grants, "/injected", mo.None[string](), nil, nil)
+	svc := New(repo, source, nil, grants, "/injected", mo.None[string](), nil, nil, nil)
 	svc.throttleInterval = 40 * time.Millisecond
 
 	// Act: open stream, verify catch-up precedes initial session_updated, test throttle survival across timeout + wake.
@@ -439,7 +439,7 @@ func TestOpenStreamWorkspaceChangeForcesSummaryRefresh(t *testing.T) {
 	}).Return(nil, nil).AnyTimes()
 	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
 
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
@@ -527,7 +527,7 @@ func TestOpenStreamWorkspaceChangeRetriesAfterDeadline(t *testing.T) {
 	}).Return(nil, nil).AnyTimes()
 	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil)
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,

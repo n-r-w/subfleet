@@ -55,7 +55,7 @@ func TestCoverageReconciliation(t *testing.T) {
 			Mode:       WatchModeRecursive,
 			SkipDir:    nil,
 			Hint:       nil,
-			Expires:    time.Time{},
+			Expires:    mo.None[time.Time](),
 			GrantOwner: mo.None[GrantOwner](),
 		}, nil)
 		demand := web.MonitorDemand{

@@ -25,6 +25,7 @@ describe('Live Workbench Files', () => {
     // Arrange transport-backed listings, a search, and a live demand ledger.
     let demand: MonitorDemand | undefined;
     let treeReads = 0;
+    let created = false;
     let searchReads = 0;
     const decorationReads: { automatic: boolean; paths: string[] }[] = [];
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
@@ -34,28 +35,34 @@ describe('Live Workbench Files', () => {
           demand = JSON.parse(String(init?.body)) as MonitorDemand;
           return Response.json({ revision: demand.revision }, { status: 202 });
         }
-        if (url.pathname.endsWith('/files/tree') && ++treeReads > 1)
+        if (url.pathname.endsWith('/files/tree')) {
+          treeReads++;
           return Response.json({
             root_path: base,
             path: '',
             truncated: false,
             entries: [
               { kind: 'dir', name: 'src', path: 'src', abs_path: `${base}/src` },
-              {
-                kind: 'file',
-                name: 'created.txt',
-                path: 'created.txt',
-                abs_path: `${base}/created.txt`,
-              },
+              ...(created
+                ? [
+                    {
+                      kind: 'file',
+                      name: 'created.txt',
+                      path: 'created.txt',
+                      abs_path: `${base}/created.txt`,
+                    },
+                  ]
+                : []),
             ],
           });
+        }
         if (url.pathname.endsWith('/files/search')) searchReads++;
         if (url.pathname.endsWith('/file-decorations')) {
           decorationReads.push({
             automatic: url.searchParams.has('automatic'),
             paths: JSON.parse(String(init?.body)).paths,
           });
-          return Response.json({ entries: {} });
+          return Response.json({ entries: { 'created.txt': { ignored: true } } });
         }
         return undefined;
       },
@@ -70,7 +77,7 @@ describe('Live Workbench Files', () => {
     await waitFor(() =>
       expect(demand?.interests.some(({ kind }) => kind === 'listing')).toBe(true),
     );
-    const emit = (kind: 'listing' | 'search', state = 'ready', message?: string) =>
+    const emit = (kind: 'listing' | 'search' | 'git', state = 'ready', message?: string) =>
       stream?.emitEvent('monitor_update', {
         revision: demand?.revision,
         items: [
@@ -83,13 +90,33 @@ describe('Live Workbench Files', () => {
         ],
       });
 
-    // Act on the visible root and then expose only the search results.
+    // Act on a Files tick with identical admitted paths.
+    await waitFor(() => expect(decorationReads).toHaveLength(1));
     const treeBefore = treeReads;
     await act(async () => emit('listing'));
     await waitFor(() => expect(treeReads).toBe(treeBefore + 1));
+
+    // Assert no scan was scheduled by the listing refresh.
+    expect(decorationReads).toHaveLength(1);
+
+    // Act on the later Git tick.
+    await act(async () => emit('git'));
+
+    // Assert it schedules the next scan.
+    await waitFor(() => expect(decorationReads).toHaveLength(2));
+    expect(decorationReads[1]).toEqual({ automatic: true, paths: ['src'] });
+
+    // Act on a listing update that admits a new ignored path.
+    created = true;
+    await act(async () => emit('listing'));
+
+    // Assert the new path appears and is classified automatically without another Git tick.
     expect(await row('created.txt')).toBeVisible();
     await waitFor(() =>
       expect(decorationReads).toContainEqual({ automatic: true, paths: ['created.txt', 'src'] }),
+    );
+    await waitFor(async () =>
+      expect((await row('created.txt')).parentElement).toHaveAttribute('data-ignored', 'true'),
     );
     fireEvent.click(await row('Search'));
     const filter = inspector().getByRole('textbox', { name: 'Search project files' });

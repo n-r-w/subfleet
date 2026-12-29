@@ -24,6 +24,11 @@ export function sessionDetailQueryKey(sessionId: string): readonly ['sessionDeta
 const BACKOFF_BASE_MS = 1000;
 const BACKOFF_MAX_MS = 15000;
 
+/** SSE events for monitor admission, coverage updates and committed removals. */
+const monitorReadyEvent = 'monitor_ready';
+const monitorUpdateEvent = 'monitor_update';
+const monitorRemovedEvent = 'monitor_removed';
+
 export interface UseWebStreamOptions {
   sessionId?: string;
   taskId?: string;
@@ -341,13 +346,13 @@ export function useWebStream({
         return () => eventSource.removeEventListener(name, handler);
       }
       const detachMonitor = monitor && [
-        listen<MonitorReady>('monitor_ready', (event) => {
+        listen<MonitorReady>(monitorReadyEvent, (event) => {
           if (event?.connection_id) monitor.ready(event);
         }),
-        listen<MonitorUpdate>('monitor_update', (event) => {
+        listen<MonitorUpdate>(monitorUpdateEvent, (event) => {
           if (Array.isArray(event?.items)) monitor.update(event);
         }),
-        listen<{ items: MonitorRemoval[] }>('monitor_removed', (event) => {
+        listen<{ items: MonitorRemoval[] }>(monitorRemovedEvent, (event) => {
           if (!Array.isArray(event?.items)) return;
           const { items } = event;
           monitor.removed(items);

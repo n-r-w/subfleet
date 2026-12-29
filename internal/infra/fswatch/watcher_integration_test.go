@@ -52,14 +52,13 @@ func TestAtomicSave(t *testing.T) {
 	awaitKind(t, s, target, liveworkspace.WatchReady)
 
 	// Act and assert: an atomic save changes identity and sends a hint for the viewed path.
-	before, err := s.PhysicalID(path)
+	before, err := os.Lstat(path)
 	require.NoError(t, err)
-	require.True(t, before.Valid)
 	require.NoError(t, os.Rename(replacement, path))
 	awaitPath(t, s, target, path)
-	after, err := s.PhysicalID(path)
+	after, err := os.Lstat(path)
 	require.NoError(t, err)
-	require.NotEqual(t, before, after)
+	require.False(t, os.SameFile(before, after))
 
 	// Act and assert: a later direct write still sends a hint.
 	require.NoError(t, os.WriteFile(path, []byte("after"), 0o600))

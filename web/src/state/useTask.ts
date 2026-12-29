@@ -26,8 +26,8 @@ const PAGE_SIZE = 50;
 // Adjacent reads extend the current cut; explicit navigation replaces it.
 type TaskPageMode = 'older' | 'newer' | 'top' | 'latest' | 'seek' | 'around';
 
-// Keep task reads active even when the stream is hidden by a selected session.
-export function useTask(id?: string, historyActive = true) {
+// Keep the root loaded for a selected session; callers can defer reads without changing its identity.
+export function useTask(id?: string, historyActive = true, readEnabled = true) {
   const client = useQueryClient();
   const key = ['task', id];
   const [reset] = useState(() => new Set<string>());
@@ -115,7 +115,7 @@ export function useTask(id?: string, historyActive = true) {
   const current = () => client.getQueryData<TaskState>(key);
   const query = useQuery({
     queryKey: key,
-    enabled: !!id,
+    enabled: readEnabled && !!id,
     queryFn: async ({ signal }) => {
       if (!id) throw new Error('No task selected');
       const seq = nextReadSequence();

@@ -35,7 +35,7 @@ func (s *Service) ResolveGrantWatch(ctx context.Context, token string) (livework
 		Mode:       liveworkspace.WatchModeNarrowFile,
 		SkipDir:    nil,
 		Hint:       nil,
-		Expires:    g.expiresAt,
+		Expires:    mo.Some(g.expiresAt),
 		GrantOwner: owner,
 	}, nil
 }

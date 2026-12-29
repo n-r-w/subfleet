@@ -6,40 +6,32 @@ import (
 	"io/fs"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 )
-
-// physicalID returns the identity of the entry, not a symlink destination.
-func physicalID(path string) (liveworkspace.PhysicalID, error) {
-	var stat unix.Stat_t
-	if err := unix.Lstat(path, &stat); err != nil {
-		return liveworkspace.PhysicalID{}, &fs.PathError{
-			Op:   lstatOp,
-			Path: path,
-			Err:  err,
-		}
-	}
-	return statIdentity(stat), nil
-}
 
 // lstatOp labels native metadata errors.
 const lstatOp = "lstat"
 
+// physicalIdentity distinguishes entries even when they occupy the same pathname.
+type physicalIdentity struct {
+	// dev identifies the filesystem device.
+	dev uint64
+	// ino identifies the entry on that device.
+	ino uint64
+}
+
 // statIdentity translates native identifiers while preserving the device bit pattern.
-func statIdentity(stat unix.Stat_t) liveworkspace.PhysicalID {
-	return liveworkspace.PhysicalID{
-		Dev:   deviceID(stat.Dev),
-		Ino:   stat.Ino,
-		Valid: true,
+func statIdentity(stat unix.Stat_t) physicalIdentity {
+	return physicalIdentity{
+		dev: deviceID(stat.Dev),
+		ino: stat.Ino,
 	}
 }
 
 // entry checks the expected type without following a final symlink. A type mismatch retains the observed identity.
-func entry(path string, directory bool) (liveworkspace.PhysicalID, error) {
+func entry(path string, directory bool) (physicalIdentity, error) {
 	var stat unix.Stat_t
 	if err := unix.Lstat(path, &stat); err != nil {
-		return liveworkspace.PhysicalID{}, &fs.PathError{
+		return physicalIdentity{}, &fs.PathError{
 			Op:   lstatOp,
 			Path: path,
 			Err:  err,

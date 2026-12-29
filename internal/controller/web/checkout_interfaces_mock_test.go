@@ -360,6 +360,21 @@ func (m *MockFileBrowserUsecase) EXPECT() *MockFileBrowserUsecaseMockRecorder {
 	return m.recorder
 }
 
+// FileDecorations mocks base method.
+func (m *MockFileBrowserUsecase) FileDecorations(arg0 context.Context, arg1 FileBrowserTarget, arg2 []string) (FileDecorations, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FileDecorations", arg0, arg1, arg2)
+	ret0, _ := ret[0].(FileDecorations)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FileDecorations indicates an expected call of FileDecorations.
+func (mr *MockFileBrowserUsecaseMockRecorder) FileDecorations(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FileDecorations", reflect.TypeOf((*MockFileBrowserUsecase)(nil).FileDecorations), arg0, arg1, arg2)
+}
+
 // FileTree mocks base method.
 func (m *MockFileBrowserUsecase) FileTree(ctx context.Context, target FileBrowserTarget, path string, includeIgnored, membershipOnly bool) (ProjectTreeResult, error) {
 	m.ctrl.T.Helper()

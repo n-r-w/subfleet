@@ -21,7 +21,7 @@ func TestMemoryHTTPFailures(t *testing.T) {
 	// Arrange a controller with typed memory and workspace ports.
 	ctrl := gomock.NewController(t)
 	mem, projects := NewMockMemoryUsecase(ctrl), NewMockProjectUsecase(ctrl)
-	svc := New(nil, nil, nil, nil, nil, nil, projects, nil, nil, mem, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, projects, nil, nil, mem, nil, nil, nil, nil)
 	ctx := gomock.Any()
 	cause := errors.New("original diagnostic")
 	mem.EXPECT().SearchHistory(ctx, SearchRequest{
@@ -122,7 +122,7 @@ func TestMemoryStatusETA(t *testing.T) {
 	// Arrange a status response during rebuild and a follow-up response during embedding catch-up.
 	ctrl := gomock.NewController(t)
 	mem := NewMockMemoryUsecase(ctrl)
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, mem, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, mem, nil, nil, nil, nil)
 	ctx := gomock.Any()
 	snapshot := func(index IndexStatus) StatusSnapshot {
 		return StatusSnapshot{

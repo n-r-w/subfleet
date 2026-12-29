@@ -69,21 +69,6 @@ func (mr *MockNativeWatcherMockRecorder) Close() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Close", reflect.TypeOf((*MockNativeWatcher)(nil).Close))
 }
 
-// PhysicalID mocks base method.
-func (m *MockNativeWatcher) PhysicalID(path string) (PhysicalID, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "PhysicalID", path)
-	ret0, _ := ret[0].(PhysicalID)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// PhysicalID indicates an expected call of PhysicalID.
-func (mr *MockNativeWatcherMockRecorder) PhysicalID(path any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PhysicalID", reflect.TypeOf((*MockNativeWatcher)(nil).PhysicalID), path)
-}
-
 // Release mocks base method.
 func (m *MockNativeWatcher) Release(id string) {
 	m.ctrl.T.Helper()

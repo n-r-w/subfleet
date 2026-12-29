@@ -51,6 +51,7 @@ import { useTask } from '../../state/useTask';
 import { useWebStream } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
 import { useWorkbench } from '../../state/useWorkbench';
+import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import type { CheckoutWork } from '../changes/ChangesPanel';
 import type { TreeScope } from '../changes/ChangesToolbar';
 import type { ReviewContext, ReviewDraft } from '../changes/reviewPair';
@@ -199,6 +200,11 @@ function WorkbenchShell({
   const locationKey = location.key;
   const navigationType = useNavigationType();
   const [leavingDeleted, setLeavingDeleted] = useState<string>();
+  const visible = useWorkspaceVisible();
+  // Reconcile the fallback route immediately, but wait to read it until the page is visible.
+  useEffect(() => {
+    if (visible && leavingDeleted && leavingDeleted !== locationKey) setLeavingDeleted(undefined);
+  }, [leavingDeleted, locationKey, visible]);
   const [projectDialog, setProjectDialog] = useState<OpenProjectDialog>();
   const panels = usePanels();
   const [focusMode, setFocusMode] = useState<FocusMode>('none');
@@ -260,7 +266,11 @@ function WorkbenchShell({
     mounted,
     readError,
     onReconnect,
-  } = useTask(leavingDeleted === locationKey ? undefined : id, !sessionId);
+  } = useTask(
+    leavingDeleted === locationKey ? undefined : id,
+    !sessionId,
+    !leavingDeleted || visible,
+  );
   const snapshot = task.data;
   // Prefer the selected list entry over stale detail when reopening an archived chat.
   const selectedTask = mounted ? snapshot?.task : (chatList.selectedCard ?? snapshot?.task);
@@ -354,9 +364,20 @@ function WorkbenchShell({
     onWorkspaceChanged: refreshWorkspace,
   });
   const removedPositions = useRef(new Set<string>());
+  // The list and selected route can still expose stale IDs until a hidden tab refreshes.
+  const unpairedStreamDeletes = useRef(new Map<string, 'fleet' | 'monitor'>());
 
   // A confirmed deletion has the same effects regardless of its source.
-  function reconcileDeleted(ids: string[], previous?: SidebarView, refresh = true) {
+  function reconcileDeleted(
+    ids: string[],
+    previous?: SidebarView,
+    {
+      refresh = true,
+    }: {
+      /** Refreshes inventory after local deletion. */
+      refresh?: boolean;
+    } = {},
+  ) {
     if (!ids.length) return;
     const deleted = new Set(ids);
     if (id && deleted.has(id)) {
@@ -364,12 +385,9 @@ function WorkbenchShell({
       lifecycle.redirectRemoved(ids, previous);
     }
     work.purgeTasks(ids);
-    const deletedFileScopes = new Set(
-      ids.map((taskId) => workspaceTargetKey({ kind: 'task', taskId })),
-    );
-    fileBrowser.purgeScopes((key) =>
-      [...deletedFileScopes].some((scope) => key === scope || key.startsWith(`${scope}:`)),
-    );
+    const matchesFiles = (key: string) =>
+      ids.some((task_id) => matchesRemovedWorkspace(key, { kind: 'task', task_id }));
+    fileBrowser.purgeScopes(matchesFiles);
     const sessions = new Set<string>(ids);
     if (sessionId && id && deleted.has(id)) sessions.add(sessionId);
     for (const task of ids) {
@@ -397,11 +415,7 @@ function WorkbenchShell({
           ? sessions.has(key)
           : family === 'task' || family === 'taskPage' || family === 'stopScope'
             ? deleted.has(key)
-            : isWorkspaceFileQuery(queryKey, (key) =>
-                [...deletedFileScopes].some(
-                  (scope) => key === scope || key.startsWith(`${scope}:`),
-                ),
-              ))
+            : isWorkspaceFileQuery(queryKey, matchesFiles))
       );
     };
     void queryClient.cancelQueries({ predicate });
@@ -419,8 +433,52 @@ function WorkbenchShell({
     projectWorkspace.purgeProject(key);
     refreshWorkspace();
   }
+  // Pair the two stream deliveries without repeating journal, navigation, or cache cleanup.
+  function reconcileStreamDeleted(ids: string[], source: 'fleet' | 'monitor') {
+    const pending = unpairedStreamDeletes.current;
+    const fresh = [...new Set(ids)].filter((taskId) => {
+      const earlier = pending.get(taskId);
+      if (earlier && earlier !== source) pending.delete(taskId);
+      return !earlier;
+    });
+    if (!fresh.length) return;
+    if (source === 'monitor' && !hasTrackedTask(fresh)) return;
+    for (const taskId of fresh) pending.set(taskId, source);
+    reconcileDeleted(fresh, undefined, { refresh: false });
+  }
+
+  // Monitor frames may describe owners the full Workbench has never opened or listed.
+  function hasTrackedTask(ids: string[]) {
+    const deleted = new Set(ids);
+    if ((id && deleted.has(id)) || (snapshot && deleted.has(snapshot.task.id))) return true;
+    if (ids.some((taskId) => work.tracksTask(taskId))) return true;
+    return queryClient
+      .getQueryCache()
+      .findAll()
+      .some(({ queryKey, state }) => {
+        const [family, key] = queryKey;
+        if (family === 'tasks') {
+          const list = state.data as typeof chatList.list.data;
+          return list?.pages.some((page) => page.tasks.some(({ task }) => deleted.has(task.id)));
+        }
+        if (family === 'sessionDetail') {
+          const cached = state.data as SessionDetailCache | undefined;
+          return !!cached && deleted.has(cached.session.root_orchestrator_id);
+        }
+        return (
+          ((family === 'task' || family === 'taskPage' || family === 'stopScope') &&
+            typeof key === 'string' &&
+            deleted.has(key)) ||
+          isWorkspaceFileQuery(queryKey, (key) =>
+            ids.some((task_id) => matchesRemovedWorkspace(key, { kind: 'task', task_id })),
+          )
+        );
+      });
+  }
+
+  // Fleet deletion also clears recovery state that has not finished loading locally.
   function onTasksDeleted(event: TasksDeleted) {
-    reconcileDeleted(event.task_ids, undefined, false);
+    reconcileStreamDeleted(event.task_ids, 'fleet');
   }
   // Revoked content is discarded even when no automatic read is allowed.
   function onGrantInvalid(token: string) {
@@ -450,23 +508,36 @@ function WorkbenchShell({
     void queryClient.cancelQueries(filters);
     queryClient.removeQueries(filters);
   }
+  // Cancel in-flight reads before dropping their owner-scoped cache entries.
+  function purgeScopedQueries(matches: (key: string) => boolean) {
+    const filters = {
+      predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+        isWorkspaceFileQuery(queryKey, matches),
+    };
+    void queryClient.cancelQueries(filters);
+    queryClient.removeQueries(filters);
+  }
+
   // Apply committed ownership changes to mounted state and to inactive cache entries.
   function onMonitorRemoved(items: MonitorRemoval[]) {
+    const revoked = new Set<string>();
+    for (const [queryKey, file] of queryClient.getQueriesData<WebFileResponse>({
+      queryKey: ['webFile'],
+    })) {
+      if (
+        file &&
+        isWorkspaceFileQuery(
+          queryKey,
+          (key) => items.some((item) => matchesRemovedWorkspace(key, item)),
+          file.origin,
+        )
+      )
+        revoked.add(file.token);
+    }
+    for (const token of revoked) onGrantInvalid(token);
+    const deletedTaskIds: string[] = [];
     for (const item of items) {
       const { project_key, worktree_id, task_id, session_id } = item;
-      for (const [queryKey, file] of queryClient.getQueriesData<WebFileResponse>({
-        queryKey: ['webFile'],
-      })) {
-        if (
-          file &&
-          isWorkspaceFileQuery(queryKey, (key) => matchesRemovedWorkspace(key, item), file.origin)
-        ) {
-          const filters = { queryKey, exact: true };
-          void queryClient.cancelQueries(filters);
-          queryClient.removeQueries(filters);
-          onGrantInvalid(file.token);
-        }
-      }
       if (item.kind === 'project' && project_key) projectWorkspace.purgeProject(project_key);
       else if (item.kind === 'checkout' && project_key && worktree_id) {
         projectWorkspace.purgeCheckout(project_key, worktree_id);
@@ -480,13 +551,9 @@ function WorkbenchShell({
                 : [],
             ),
         );
-        const filters = {
-          predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
-            isWorkspaceFileQuery(queryKey, (key) => aliases.has(key)),
-        };
-        fileBrowser.purgeScopes((key) => aliases.has(key));
-        void queryClient.cancelQueries(filters);
-        queryClient.removeQueries(filters);
+        const matches = (key: string) => aliases.has(key);
+        fileBrowser.purgeScopes(matches);
+        purgeScopedQueries(matches);
         if (hostedReview && aliases.has(workspaceTargetKey(hostedReview.target)))
           setHostedReview(undefined);
         if (
@@ -498,21 +565,17 @@ function WorkbenchShell({
       } else if (item.kind === 'task' && task_id) {
         if (hostedReview?.target.kind === 'task' && hostedReview.target.taskId === task_id)
           setHostedReview(undefined);
-        reconcileDeleted([task_id], undefined, false);
+        deletedTaskIds.push(task_id);
       } else if (item.kind === 'member' && session_id) {
         const matches = (key: string) => matchesRemovedWorkspace(key, item);
-        const filters = {
-          predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
-            isWorkspaceFileQuery(queryKey, matches),
-        };
-        void queryClient.cancelQueries(filters);
-        queryClient.removeQueries(filters);
+        purgeScopedQueries(matches);
         if (hostedReview && matches(workspaceTargetKey(hostedReview.target)))
           setHostedReview(undefined);
         if (checkoutTarget && matches(workspaceTargetKey(checkoutTarget)))
           route.selectWorktree(undefined);
       }
     }
+    reconcileStreamDeleted(deletedTaskIds, 'monitor');
   }
   // Transcript cleanup saves its last position on unmount; that final write is also discarded.
   useLayoutEffect(() => {

@@ -85,8 +85,8 @@ type WatchBinding struct {
 	SkipDir func(string) bool
 	// Hint optionally classifies observed paths without filesystem or Git calls.
 	Hint func(string) BindingHint
-	// Expires is the current grant deadline when the binding is grant-backed.
-	Expires time.Time
+	// Expires is the optional deadline for a grant-backed binding.
+	Expires mo.Option[time.Time]
 	// GrantOwner supplies a linked checkout identity when a token alone was the demand selector.
 	GrantOwner mo.Option[GrantOwner]
 }

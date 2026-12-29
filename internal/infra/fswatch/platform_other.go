@@ -32,6 +32,3 @@ func (platform *platform) drain(*Service) {}
 func (platform *platform) close() error { return nil }
 
 // physicalID reports that native identity is not supported.
-func physicalID(string) (liveworkspace.PhysicalID, error) {
-	return liveworkspace.PhysicalID{}, errUnsupported
-}

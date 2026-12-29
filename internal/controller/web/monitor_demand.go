@@ -23,6 +23,7 @@ const (
 	maxMonitorInterests  = 512
 	maxMonitorKey        = 256
 	maxSafeRevision      = 1<<53 - 1
+	invalidMonitorDemand = "invalid monitor demand"
 )
 
 // limitMonitorDemand reads at most the allowed body and validates the strict JSON envelope.
@@ -38,7 +39,7 @@ func limitMonitorDemand(next http.Handler) http.Handler {
 		case errors.As(err, &limit):
 			writeMonitorProblem(w, r, http.StatusRequestEntityTooLarge, "monitor demand exceeds body limit")
 		case err != nil || !validMonitorBody(data):
-			writeMonitorProblem(w, r, http.StatusBadRequest, ErrInvalidMonitorDemand.Error())
+			writeMonitorProblem(w, r, http.StatusBadRequest, invalidMonitorDemand)
 		default:
 			r.Body = io.NopCloser(bytes.NewReader(data))
 			next.ServeHTTP(w, r)
@@ -72,7 +73,7 @@ func (s *Service) ReplaceMonitorDemand(ctx context.Context, req webapi.ReplaceMo
 ) {
 	body := req.Body
 	if body == nil || body.ConnectionId == "" || body.Revision < 1 || body.Revision > maxSafeRevision {
-		return webapi.ReplaceMonitorDemand400JSONResponse{Error: ErrInvalidMonitorDemand.Error()}, nil
+		return webapi.ReplaceMonitorDemand400JSONResponse{Error: invalidMonitorDemand}, nil
 	}
 	if len(body.Interests) > maxMonitorInterests {
 		return webapi.ReplaceMonitorDemand413JSONResponse{Error: "too many monitor interests"}, nil
@@ -92,7 +93,7 @@ func (s *Service) ReplaceMonitorDemand(ctx context.Context, req webapi.ReplaceMo
 			Token:      lo.FromPtr(v.Token),
 		}
 		if _, duplicate := keys[interest.Key]; duplicate || !validMonitorInterest(interest) {
-			return webapi.ReplaceMonitorDemand400JSONResponse{Error: ErrInvalidMonitorDemand.Error()}, nil
+			return webapi.ReplaceMonitorDemand400JSONResponse{Error: invalidMonitorDemand}, nil
 		}
 		keys[interest.Key] = struct{}{}
 		interests = append(interests, interest)
@@ -113,8 +114,6 @@ func (s *Service) ReplaceMonitorDemand(ctx context.Context, req webapi.ReplaceMo
 		return webapi.ReplaceMonitorDemand409JSONResponse{Error: err.Error()}, nil
 	case errors.Is(err, ErrUnknownMonitorConnection):
 		return webapi.ReplaceMonitorDemand404JSONResponse{Error: err.Error()}, nil
-	case errors.Is(err, ErrInvalidMonitorDemand):
-		return webapi.ReplaceMonitorDemand400JSONResponse{Error: err.Error()}, nil
 	default:
 		return nil, err
 	}

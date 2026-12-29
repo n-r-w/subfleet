@@ -112,6 +112,7 @@ function ProjectFolder({
   project: ProjectProps;
   path: string;
   depth: number;
+  /** Git refresh generation inherited from the project tree. */
   gitTick: number;
 }) {
   const { data, error, refetch, snapshot } = useProjectFolder(project, path);
@@ -144,7 +145,9 @@ function ProjectRows({
   entries: FileBrowserEntry[];
   depth: number;
   truncated: boolean;
+  /** Listing snapshot that admitted these paths and its refresh source. */
   membership: Membership<unknown> | undefined;
+  /** Git refresh generation, independent of listing refreshes. */
   gitTick: number;
 }) {
   const decorations = useFileDecorations(

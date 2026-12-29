@@ -36,6 +36,13 @@ const (
 	webStreamFailedMsg = "Web Monitor SSE stream ended"
 )
 
+// Query selectors for cursor-free monitor delivery on the SSE endpoint.
+const (
+	streamMonitorParam        = "monitor"
+	streamMonitorOnlyParam    = "monitor_only"
+	monitorOnlySelectionError = "monitor_only does not accept a task, session, or replay cursor"
+)
+
 // serveStream negotiates and streams unified SSE updates until the client disconnects or errors.
 func (s *Service) serveStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(varyHeader, acceptHeader)
@@ -333,16 +340,16 @@ func parseStreamCursor(after, lastID []string) (int64, error) {
 
 // parseStreamMode validates standalone mode against the presence of replay and selection controls.
 func parseStreamMode(query url.Values, lastID bool) (monitor, monitorOnly bool, err error) {
-	monitor, err = streamBool(query, "monitor")
+	monitor, err = streamBool(query, streamMonitorParam)
 	if err != nil {
 		return false, false, err
 	}
-	monitorOnly, err = streamBool(query, "monitor_only")
+	monitorOnly, err = streamBool(query, streamMonitorOnlyParam)
 	if err != nil {
 		return false, false, err
 	}
 	if monitorOnly && (query.Has("task") || query.Has("session") || query.Has("after_seq") || lastID) {
-		return false, false, errors.New("monitor_only does not accept a task, session, or replay cursor")
+		return false, false, errors.New(monitorOnlySelectionError)
 	}
 	return monitor, monitorOnly, nil
 }

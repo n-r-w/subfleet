@@ -85,7 +85,7 @@ export function browse(path = '/', { browser = false } = {}) {
   const Router = browser ? BrowserRouter : MemoryRouter;
   if (browser) window.history.replaceState(null, '', path);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
         <FeedbackProvider>
@@ -111,4 +111,5 @@ export function browse(path = '/', { browser = false } = {}) {
       </ConfigProvider>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }

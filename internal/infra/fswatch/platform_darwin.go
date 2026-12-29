@@ -192,7 +192,7 @@ func (p *platform) armStream(s *Service, target liveworkspace.WatchTarget, state
 }
 
 // validateStream verifies that the name still binds to the same entry after starting the stream.
-func validateStream(path string, id liveworkspace.PhysicalID) error {
+func validateStream(path string, id physicalIdentity) error {
 	if after, err := entry(path, true); err != nil || after != id {
 		return errors.Join(errBinding, err)
 	}
@@ -446,7 +446,7 @@ func vnodePaths(target liveworkspace.WatchTarget) []string {
 }
 
 // broadDarwinRoot checks root and home by identity so an alias cannot enable recursive Host watching.
-func broadDarwinRoot(path string, identity liveworkspace.PhysicalID) bool {
+func broadDarwinRoot(path string, identity physicalIdentity) bool {
 	if path == filepath.Dir(path) {
 		return true
 	}

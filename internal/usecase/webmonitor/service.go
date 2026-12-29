@@ -8,7 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/samber/lo"
 	"github.com/samber/mo"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
@@ -53,12 +52,12 @@ func New(
 	hostUser mo.Option[string],
 	checkouts CheckoutInspector,
 	branches BranchObservationStore,
-	monitorFeed ...MonitorFeedFactory,
+	monitorFeed MonitorFeedFactory,
 ) *Service {
 	return &Service{
 		repo:             repo,
 		source:           source,
-		monitorFeed:      lo.FirstOrEmpty(monitorFeed),
+		monitorFeed:      monitorFeed,
 		checkouts:        checkouts,
 		branches:         branches,
 		launches:         launches,

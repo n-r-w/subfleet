@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/samber/lo"
 	"github.com/samber/mo"
 
 	web "github.com/n-r-w/subfleet/internal/controller/web"
@@ -42,12 +41,12 @@ func New(
 	homeDir string,
 	hostUser mo.Option[string],
 	resolver BrowserPathResolver,
-	invalidations ...GrantInvalidationPublisher,
+	invalidations GrantInvalidationPublisher,
 ) *Service {
 	return &Service{
 		reader:   reader,
 		resolver: resolver,
-		grants:   newGrantStore(now, lo.FirstOrEmpty(invalidations)),
+		grants:   newGrantStore(now, invalidations),
 		homeDir:  homeDir,
 		hostUser: hostUser,
 	}

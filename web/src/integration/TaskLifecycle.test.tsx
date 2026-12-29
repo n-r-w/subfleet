@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { get, set } from 'idb-keyval';
 import { expect, it, vi } from 'vitest';
 import { type Local, stopKey } from '../state/workbenchJournal';
+import { inspect } from '../test/fileBrowser';
 import { action, alpha, beta, fleet, project } from '../test/lifecycle';
 import { ALPHA_PROJECT, browse, StubEventSource } from '../test/shell';
 import { connect, typeText } from '../test/workbench';
@@ -706,6 +707,114 @@ it('falls back to the next visible project after a deletion batch hides all same
     ).toHaveAttribute('aria-current', 'page'),
   );
 });
+
+// Both deletion signals can arrive first; either order must preserve one journal purge and file revocation.
+it.each(['monitor_removed', 'tasks_deleted'] as const)(
+  'reconciles one mixed hidden deletion batch when %s arrives first',
+  async (first) => {
+    // Arrange two deleted tasks, a selected task and its cached file grants, and one surviving peer.
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const survivor = { ...beta, id: 'survivor', title: 'Surviving chat' };
+    const { items, calls } = fleet([alpha, beta, survivor]);
+    const tab = `stream-delete-${first}`;
+    const key = `workbench:${tab}`;
+    const draft = { text: 'Keep until deletion', images: [] };
+    sessionStorage.setItem('subfleet:tab', tab);
+    await set(key, {
+      drafts: { [alpha.id]: draft, [beta.id]: draft, [survivor.id]: draft },
+      edits: {},
+      pending: {},
+    });
+    const { client } = browse(`/tasks/${alpha.id}`);
+    const member = 'gone-member';
+    const file = (id: string, kind: 'task' | 'session' = 'task') => {
+      const token = `grant-${id}`;
+      client.setQueryData(['webFile', token], {
+        ...inspect('main.go', 'text', undefined, token),
+        origin: { kind, id },
+      });
+      return token;
+    };
+    const removedFile = file(alpha.id);
+    const memberFile = file(member, 'session');
+    const survivorFile = file(survivor.id);
+    client.setQueryData(['stopScope', beta.id], { available: false });
+    await connect();
+    expect(await screen.findByRole('textbox', { name: 'Instruction' })).toHaveTextContent(
+      draft.text,
+    );
+    const writes = vi.spyOn(IDBObjectStore.prototype, 'put');
+    const stream = StubEventSource.instances.at(-1);
+    visible.mockReturnValue('hidden');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    const readsBefore = calls.length;
+    const deleted = [alpha.id, beta.id];
+    for (const id of deleted) items.delete(id);
+    const emit = (event: typeof first, source = stream) =>
+      source?.emitEvent(
+        event,
+        event === 'tasks_deleted'
+          ? { task_ids: deleted }
+          : {
+              items: [
+                ...deleted.map((task_id) => ({ kind: 'task', task_id })),
+                { kind: 'member', session_id: member },
+              ],
+            },
+      );
+
+    try {
+      // Act on the first frame; it must suffice for navigation and batch cleanup.
+      await act(async () => emit(first));
+
+      // Assert both deleted tasks were purged and navigation skipped the deleted neighbor.
+      await waitFor(async () =>
+        expect((await get<Local>(key))?.drafts).toEqual({ [survivor.id]: draft }),
+      );
+      expect(client.getQueryData(['stopScope', beta.id])).toBeUndefined();
+      expect(
+        screen.getByRole('button', { name: /^(?!Actions for).*Surviving chat/ }),
+      ).toHaveAttribute('aria-current', 'page');
+      expect(writes.mock.calls.filter(([, storeKey]) => storeKey === key)).toHaveLength(1);
+      if (first === 'monitor_removed') {
+        expect(client.getQueryData(['webFile', removedFile])).toBeUndefined();
+        expect(client.getQueryData(['webFile', memberFile])).toBeUndefined();
+      } else {
+        expect(client.getQueryData(['webFile', memberFile])).toBeDefined();
+      }
+
+      // Act on the counterpart, now on the current stream if navigation reopened it.
+      await act(async () => {
+        const second = first === 'tasks_deleted' ? 'monitor_removed' : 'tasks_deleted';
+        const activeStream = StubEventSource.instances.at(-1);
+        if (activeStream !== stream && activeStream?.readyState === StubEventSource.CONNECTING)
+          activeStream.emitOpen();
+        emit(second, activeStream);
+        await get(key);
+      });
+
+      // Assert revocation preserves the peer's grant and no duplicate journal write or hidden read occurs.
+      expect(client.getQueryData(['webFile', removedFile])).toBeUndefined();
+      expect(client.getQueryData(['webFile', memberFile])).toBeUndefined();
+      expect(client.getQueryData(['webFile', survivorFile])).toBeDefined();
+      expect(writes.mock.calls.filter(([, storeKey]) => storeKey === key)).toHaveLength(1);
+      expect(calls.slice(readsBefore).filter(([path]) => path !== 'monitor/demand')).toEqual([]);
+
+      // Act by revealing the page after the committed deletion redirected it.
+      visible.mockReturnValue('visible');
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+
+      // Assert the surviving chat becomes usable and recovers its untouched draft.
+      expect(await screen.findByRole('textbox', { name: 'Instruction' })).toHaveTextContent(
+        draft.text,
+      );
+      expect(calls.filter(([path]) => path === `tasks/${survivor.id}`)).toHaveLength(1);
+    } finally {
+      visible.mockRestore();
+      writes.mockRestore();
+    }
+  },
+);
 
 // A task cursor reset must not throw away a fleet deletion event already arriving on the same connection.
 it('accepts a deletion batch while the watched snapshot resets', async () => {

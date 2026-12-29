@@ -15,8 +15,6 @@ import (
 
 	"github.com/ebitengine/purego"
 	"golang.org/x/sys/unix"
-
-	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 )
 
 // Native stream options, event flags, and callback latency.
@@ -260,7 +258,7 @@ type fseStream struct {
 	// real is the canonical spelling reported by the filesystem.
 	real string
 	// identity fences replacements at the requested pathname.
-	identity liveworkspace.PhysicalID
+	identity physicalIdentity
 	// users holds the active policies and is accessed only by the topology owner.
 	users streamUsers
 	// pruning publishes an immutable policy snapshot to the native callback.
@@ -271,7 +269,7 @@ type fseStream struct {
 func startFSE(
 	wake chan<- struct{},
 	path string,
-	identity liveworkspace.PhysicalID,
+	identity physicalIdentity,
 	users streamUsers,
 ) (*fseStream, error) {
 	api, err := loadFSE()

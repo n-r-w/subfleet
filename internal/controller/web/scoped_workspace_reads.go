@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/samber/lo"
@@ -49,6 +48,24 @@ type FileDecoration struct {
 	Ignored bool
 }
 
+// mapFileDecorations converts admitted display facts to their HTTP representation.
+func mapFileDecorations(v FileDecorations) webapi.WebFileDecorations {
+	entries := make(map[string]webapi.WebFileDecoration, len(v.Entries))
+	for path, item := range v.Entries {
+		entries[path] = webapi.WebFileDecoration{
+			Status: mo.TupleToOption(webapi.WebFileDecorationStatus(item.Status), item.Status != "").ToPointer(),
+			FolderStatus: mo.TupleToOption(webapi.WebFolderDecorationStatus(item.FolderStatus), item.FolderStatus != "").
+				ToPointer(),
+			Ignored: lo.EmptyableToPtr(item.Ignored),
+		}
+	}
+	return webapi.WebFileDecorations{
+		Entries:    entries,
+		Restricted: lo.EmptyableToPtr(v.Restricted),
+		Error:      optionalStringPtr(v.Error),
+	}
+}
+
 // maxDecorationPaths is the maximum visible-path batch accepted by a decoration read.
 const maxDecorationPaths = 512
 
@@ -56,11 +73,6 @@ const maxDecorationPaths = 512
 func (s *Service) GetCheckoutStatus(ctx context.Context, req webapi.GetCheckoutStatusRequestObject) (
 	webapi.GetCheckoutStatusResponseObject, error,
 ) {
-	reader, ok := s.projects.(CheckoutStatusUsecase)
-	if !ok {
-		detail, _ := workspaceProblem(errors.New("checkout status is unavailable"))
-		return webapi.GetCheckoutStatus500JSONResponse(detail), nil
-	}
 	target := automaticTarget(ReviewTarget{
 		Kind:       TargetKindProject,
 		TaskID:     "",
@@ -70,7 +82,7 @@ func (s *Service) GetCheckoutStatus(ctx context.Context, req webapi.GetCheckoutS
 	}, MonitorRow)
 	v, err := readGitProjection(ctx, s, lo.FromPtr(req.Params.Automatic), target,
 		automaticCheckoutStatus, req, func(job context.Context) (WorktreeView, error) {
-			return reader.CheckoutStatus(job, req.ProjectKey, mo.PointerToOption(req.Params.WorktreeId))
+			return s.projects.CheckoutStatus(job, req.ProjectKey, mo.PointerToOption(req.Params.WorktreeId))
 		})
 	if err == nil {
 		return webapi.GetCheckoutStatus200JSONResponse(mapWorktree(v)), nil
@@ -92,15 +104,10 @@ func (s *Service) GetCheckoutStatus(ctx context.Context, req webapi.GetCheckoutS
 func (s *Service) GetCheckoutObservation(ctx context.Context, req webapi.GetCheckoutObservationRequestObject) (
 	webapi.GetCheckoutObservationResponseObject, error,
 ) {
-	reader, ok := s.monitor.(CheckoutObservationUsecase)
-	if !ok {
-		detail, _ := reviewError(errors.New("checkout observation is unavailable"))
-		return webapi.GetCheckoutObservation500JSONResponse(detail), nil
-	}
 	target := automaticTarget(reviewTarget(req.Id, req.Params.SessionId), MonitorGit)
 	v, err := readGitProjection(ctx, s, lo.FromPtr(req.Params.Automatic), target,
 		automaticCheckoutObservation, req, func(job context.Context) (TaskWorktree, error) {
-			return reader.CheckoutObservation(job, req.Id, mo.PointerToOption(req.Params.SessionId))
+			return s.monitor.CheckoutObservation(job, req.Id, mo.PointerToOption(req.Params.SessionId))
 		})
 	if err == nil {
 		return webapi.GetCheckoutObservation200JSONResponse(*mapTaskWorktree(mo.Some(v))), nil
@@ -126,13 +133,16 @@ func (s *Service) GetCheckoutObservation(ctx context.Context, req webapi.GetChec
 func (s *Service) GetTaskFileDecorations(ctx context.Context, req webapi.GetTaskFileDecorationsRequestObject) (
 	webapi.GetTaskFileDecorationsResponseObject, error,
 ) {
+	if !validDecorationBatch(req.Body) {
+		return webapi.GetTaskFileDecorations400JSONResponse{Error: browserPathDiagnostic(ErrBrowserInvalidInput)}, nil
+	}
 	target := taskFileBrowserTarget(req.Id)
 	v, err := readGitProjection(ctx, s, lo.FromPtr(req.Params.Automatic), fileDecorationTarget(target),
-		automaticTaskDecorations, req, func(job context.Context) (webapi.WebFileDecorations, error) {
-			return s.readFileDecorations(job, target, req.Body)
+		automaticTaskDecorations, req, func(job context.Context) (FileDecorations, error) {
+			return s.fileBrowser.FileDecorations(job, target, req.Body.Paths)
 		})
 	if err == nil {
-		return webapi.GetTaskFileDecorations200JSONResponse(v), nil
+		return webapi.GetTaskFileDecorations200JSONResponse(mapFileDecorations(v)), nil
 	}
 	detailStatus, detail := browserError(err)
 	switch detailStatus {
@@ -160,12 +170,17 @@ func (s *Service) GetProjectFileDecorations(ctx context.Context, req webapi.GetP
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.GetProjectFileDecorations400JSONResponse{Error: err.Error()}, nil
 	}
+	if !validDecorationBatch(req.Body) {
+		return webapi.GetProjectFileDecorations400JSONResponse{
+			Error: browserPathDiagnostic(ErrBrowserInvalidInput),
+		}, nil
+	}
 	v, err := readGitProjection(ctx, s, lo.FromPtr(req.Params.Automatic), fileDecorationTarget(target),
-		automaticProjectDecorations, req, func(job context.Context) (webapi.WebFileDecorations, error) {
-			return s.readFileDecorations(job, target, req.Body)
+		automaticProjectDecorations, req, func(job context.Context) (FileDecorations, error) {
+			return s.fileBrowser.FileDecorations(job, target, req.Body.Paths)
 		})
 	if err == nil {
-		return webapi.GetProjectFileDecorations200JSONResponse(v), nil
+		return webapi.GetProjectFileDecorations200JSONResponse(mapFileDecorations(v)), nil
 	}
 	status, detail := browserError(err)
 	switch status {
@@ -184,37 +199,7 @@ func (s *Service) GetProjectFileDecorations(ctx context.Context, req webapi.GetP
 	}
 }
 
-// readFileDecorations validates the batch limit and maps admitted display facts.
-func (s *Service) readFileDecorations(
-	ctx context.Context,
-	target FileBrowserTarget,
-	body *webapi.WebFileDecorationRequest,
-) (
-	webapi.WebFileDecorations, error,
-) {
-	if body == nil || body.Paths == nil || len(body.Paths) > maxDecorationPaths {
-		return webapi.WebFileDecorations{}, ErrBrowserInvalidInput
-	}
-	reader, ok := s.fileBrowser.(FileDecorationsUsecase)
-	if !ok {
-		return webapi.WebFileDecorations{}, ErrBrowserNotDirectory
-	}
-	v, err := reader.FileDecorations(ctx, target, body.Paths)
-	if err != nil {
-		return webapi.WebFileDecorations{}, err
-	}
-	entries := make(map[string]webapi.WebFileDecoration, len(v.Entries))
-	for path, item := range v.Entries {
-		entries[path] = webapi.WebFileDecoration{
-			Status: mo.TupleToOption(webapi.WebFileDecorationStatus(item.Status), item.Status != "").ToPointer(),
-			FolderStatus: mo.TupleToOption(webapi.WebFolderDecorationStatus(item.FolderStatus), item.FolderStatus != "").
-				ToPointer(),
-			Ignored: lo.EmptyableToPtr(item.Ignored),
-		}
-	}
-	return webapi.WebFileDecorations{
-		Entries:    entries,
-		Restricted: lo.EmptyableToPtr(v.Restricted),
-		Error:      optionalStringPtr(v.Error),
-	}, nil
+// validDecorationBatch rejects missing paths and oversized batches before Git scheduling.
+func validDecorationBatch(body *webapi.WebFileDecorationRequest) bool {
+	return body != nil && body.Paths != nil && len(body.Paths) <= maxDecorationPaths
 }

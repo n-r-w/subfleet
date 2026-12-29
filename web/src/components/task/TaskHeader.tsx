@@ -3,7 +3,6 @@ import { Button, Popover } from 'antd';
 import { type ReactNode, type RefObject, useState } from 'react';
 import type { Chat } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
-import { useChatCheckout } from '../../state/useChatCheckout';
 import type { Workbench } from '../../state/useWorkbench';
 import { isEditorPath } from '../../utils/externalEditor';
 import {
@@ -160,7 +159,7 @@ export function TaskHeader({
   lifecycle,
   recovery,
   findControl,
-  exposed = true,
+  checkout,
 }: {
   homePath?: string;
   snapshot: TaskState;
@@ -170,13 +169,12 @@ export function TaskHeader({
   stop: ReactNode;
   lifecycle: TaskLifecycle;
   recovery: RefObject<HTMLButtonElement | null>;
-  /** Whether this header's checkout label is visible. */
-  exposed?: boolean;
+  /** Checkout availability and Git facts shared with the timeline. */
+  checkout: TaskState['task']['worktree'];
   /** Optional full-history find trigger in the context group. */
   findControl?: ReactNode;
 }) {
   const { task, chat } = snapshot;
-  const checkout = useChatCheckout(task, exposed && confirmed && !task.archived);
   const observedTask = checkout === task.worktree ? task : { ...task, worktree: checkout };
   const [workflowOpen, setWorkflowOpen] = useState(false);
   const [workflowOwner, setWorkflowOwner] = useState(task.id);

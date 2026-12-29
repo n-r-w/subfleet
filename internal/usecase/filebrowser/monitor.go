@@ -62,7 +62,7 @@ func (s *Service) ResolveBrowserWatch(
 		Mode:       mode,
 		SkipDir:    skip,
 		Hint:       nil,
-		Expires:    time.Time{},
+		Expires:    mo.None[time.Time](),
 		GrantOwner: mo.None[liveworkspace.GrantOwner](),
 	}, listingError(err)
 }

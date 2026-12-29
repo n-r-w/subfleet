@@ -69,7 +69,17 @@ func TestSessionWindowReadsBoundedAtomicGroups(t *testing.T) {
 		decoded: 0,
 	}
 	source := live.New()
-	monitor := webmonitor.New(repo, source, nil, nil, "", mo.None[string](), gitworktree.New(hostfile.New(), 0), nil)
+	monitor := webmonitor.New(
+		repo,
+		source,
+		nil,
+		nil,
+		"",
+		mo.None[string](),
+		gitworktree.New(hostfile.New(), 0),
+		nil,
+		nil,
+	)
 	query := web.SessionQuery{
 		ID: "parent",
 		Page: web.TimelinePage{

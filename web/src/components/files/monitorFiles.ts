@@ -19,8 +19,6 @@ export interface Membership<T> {
   data: T;
   /** Whether this snapshot arrived in response to a monitoring hint. */
   automatic: boolean;
-  /** Last reconciled membership hint for this query. */
-  tick: number;
 }
 
 /** Refreshes the visible membership in place, preserving the trigger for newly admitted paths. */
@@ -31,22 +29,16 @@ export function useMembership<T>(
   read: (signal: AbortSignal) => Promise<T>,
 ) {
   const visible = useWorkspaceVisible();
-  const client = useQueryClient();
-  const pending = useRef<number>(undefined);
+  const pending = useRef(false);
   const query = useQuery({
     queryKey: key,
     enabled: visible && enabled,
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }): Promise<Membership<T>> => {
-      const current = pending.current;
-      pending.current = undefined;
-      const previous = client.getQueryData<Membership<T>>(key);
-      return {
-        data: await read(signal),
-        automatic: current !== undefined,
-        tick: current ?? previous?.tick ?? 0,
-      };
+      const automatic = pending.current;
+      pending.current = false;
+      return { data: await read(signal), automatic };
     },
   });
   useMonitorRead(
@@ -54,7 +46,7 @@ export function useMembership<T>(
     tick,
     query.fetchStatus,
     () => {
-      pending.current = tick;
+      pending.current = true;
       void query.refetch({ cancelRefetch: false });
     },
     enabled,
@@ -84,7 +76,7 @@ export function useFileDecorations(
   const client = useQueryClient();
   const key = ['fileDecorations', owner, paths] as const;
   const automatic = useRef(false);
-  const dirty = (membership?.tick ?? 0) + gitTick;
+  const dirty = gitTick;
   const readDirty = useRef<{ owner: string; tick: number }>(undefined);
   const { data, fetchStatus, refetch } = useQuery({
     queryKey: key,

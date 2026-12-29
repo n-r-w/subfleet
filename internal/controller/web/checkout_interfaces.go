@@ -69,6 +69,7 @@ type GitOpsUsecase interface {
 
 // FileBrowserUsecase lists host and project paths for the Workbench.
 type FileBrowserUsecase interface {
+	FileDecorationsUsecase
 	// FileTree lists one directory in the verified checkout.
 	FileTree(
 		ctx context.Context,
