@@ -292,17 +292,23 @@ func ancestors(path string) []string {
 
 // skipTree applies the built-in .git exclusion and the consumer's subtree policy.
 func skipTree(target liveworkspace.WatchTarget, path string) bool {
-	for path != target.Path && under(target.Path, path) {
-		if filepath.Base(path) == gitDirectory {
+	rel, ok := relativeChild(target.Path, path)
+	return ok && skipRelativeTree(rel, target.SkipDir)
+}
+
+// relativeChild strips the root only for a strict descendant, without changing filesystem spelling.
+func relativeChild(root, path string) (string, bool) {
+	rel, ok := strings.CutPrefix(path, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator))
+	return rel, ok && rel != "" && rel[0] != filepath.Separator
+}
+
+// skipRelativeTree consults the policy for the entry and every containing directory below the root.
+func skipRelativeTree(rel string, skip func(string) bool) bool {
+	for rel != "." {
+		if filepath.Base(rel) == gitDirectory || (skip != nil && skip(rel)) {
 			return true
 		}
-		if target.SkipDir != nil {
-			rel, err := filepath.Rel(target.Path, path)
-			if err == nil && target.SkipDir(rel) {
-				return true
-			}
-		}
-		path = filepath.Dir(path)
+		rel = filepath.Dir(rel)
 	}
 	return false
 }

@@ -65,21 +65,29 @@ func (p *platform) apply(s *Service, target liveworkspace.WatchTarget) {
 func (p *platform) install(s *Service, target liveworkspace.WatchTarget, state *darwinInterest, force bool) {
 	paths := vnodePaths(target)
 	p.pruneNodes(target.ID, paths)
-	path, err := p.armVnodes(s, target, paths)
-	if err == nil && target.Mode == liveworkspace.WatchModeRecursive {
-		path = target.Path
+	armed, err := p.armVnodes(s, target, paths)
+	unresolved := target.Path
+	switch {
+	case err != nil:
+		unresolved = paths[armed]
+		// A failed prefix leaves its former suffix unreachable, even if those fds still work.
+		p.pruneNodes(target.ID, paths[:armed])
+	case target.Mode == liveworkspace.WatchModeRecursive:
 		err = p.armStream(s, target, state, force)
-	} else if target.Mode != liveworkspace.WatchModeRecursive {
+	default:
 		p.dropStream(target.ID, state)
 	}
 	if err != nil {
-		state.failed = true
+		state.unresolved = unresolved
+		state.capacityBlocked = errors.Is(err, errCapacity) || errors.Is(err, unix.EMFILE) ||
+			errors.Is(err, unix.ENFILE) || errors.Is(err, unix.ENOSPC)
 		// A stream for an obsolete request or an invalid root cannot advertise healthy coverage.
 		p.dropStream(target.ID, state)
-		s.note(target, liveworkspace.WatchUnavailable, path, err)
+		s.note(target, liveworkspace.WatchUnavailable, unresolved, err)
 		return
 	}
-	state.failed = false
+	state.unresolved = ""
+	state.capacityBlocked = false
 	s.note(target, liveworkspace.WatchReady, "", nil)
 }
 
@@ -153,7 +161,8 @@ func (p *platform) armStream(s *Service, target liveworkspace.WatchTarget, state
 		if state.stream != current {
 			p.dropStream(target.ID, state)
 			state.stream = current
-			current.users[target.ID] = struct{}{}
+			current.users[target.ID] = target.SkipDir
+			current.publishPruning()
 		}
 		return nil
 	}
@@ -161,7 +170,12 @@ func (p *platform) armStream(s *Service, target liveworkspace.WatchTarget, state
 	if current == nil && len(p.streams) >= p.streamLimit && (state.stream == nil || len(state.stream.users) != 1) {
 		return errCapacity
 	}
-	next, err := startFSE(s.wake, target.Path, id)
+	users := make(streamUsers)
+	if current != nil {
+		maps.Copy(users, current.users)
+	}
+	users[target.ID] = target.SkipDir
+	next, err := startFSE(s.wake, target.Path, id, users)
 	if err != nil {
 		return err
 	}
@@ -169,7 +183,7 @@ func (p *platform) armStream(s *Service, target liveworkspace.WatchTarget, state
 		next.stop(true)
 		return checkErr
 	}
-	p.cutoverStream(target, state, current, next)
+	p.cutoverStream(s, target, state, current, next)
 	return nil
 }
 
@@ -182,20 +196,31 @@ func validateStream(path string, id liveworkspace.PhysicalID) error {
 }
 
 // cutoverStream moves current references to the started source and detaches the old one.
-func (p *platform) cutoverStream(target liveworkspace.WatchTarget, state *darwinInterest, current, next *fseStream) {
+func (p *platform) cutoverStream(s *Service, target liveworkspace.WatchTarget,
+	state *darwinInterest, current, next *fseStream,
+) {
 	if state.stream != current {
 		p.dropStream(target.ID, state)
 	}
-	if current != nil {
-		for user := range current.users {
-			next.users[user] = struct{}{}
-			p.interests[user].stream = next
-		}
-		current.stop(true)
-	}
 	p.streams[target.Path] = next
-	next.users[target.ID] = struct{}{}
 	state.stream = next
+	if current == nil {
+		return
+	}
+	current.stop(true)
+	// The old stream cannot reliably replay its paths at the new generation. Preserve loss and
+	// schedule an authoritative read for every migrated consumer, including unchanged peers.
+	_, loss := current.inbox.take()
+	for user := range current.users {
+		p.interests[user].stream = next
+		peer := s.targets[user]
+		if loss != nil {
+			s.note(peer, liveworkspace.WatchLoss, "", loss)
+		}
+		if user != target.ID {
+			s.note(peer, liveworkspace.WatchReady, "", nil)
+		}
+	}
 }
 
 // dropStream retires a recursive source once no remaining interest references it.
@@ -206,7 +231,9 @@ func (p *platform) dropStream(id string, state *darwinInterest) {
 	}
 	state.stream = nil
 	delete(stream.users, id)
-	if len(stream.users) == 0 {
+	if len(stream.users) != 0 {
+		stream.publishPruning()
+	} else {
 		for path, active := range p.streams {
 			if active == stream {
 				delete(p.streams, path)
@@ -237,9 +264,9 @@ func (p *platform) drainVnodes(s *Service) {
 		}
 		for id := range node.users {
 			target, state := s.targets[id], p.interests[id]
-			if state.failed || p.bindingChanged(target, state) || flags&unix.NOTE_REVOKE != 0 {
+			if flags&unix.NOTE_REVOKE != 0 || p.bindingChanged(target, state) || state.retryFrom(path) {
 				repair[id] = struct{}{}
-			} else if target.Path == path && target.Mode != liveworkspace.WatchModeRecursive {
+			} else if state.unresolved == "" && target.Path == path && target.Mode != liveworkspace.WatchModeRecursive {
 				s.change(target, path)
 			}
 		}
@@ -271,6 +298,9 @@ func (p *platform) rebuildVnodes(s *Service, reason error) {
 // bindingChanged checks only paths bound to the target, not names of siblings or descendants.
 func (p *platform) bindingChanged(target liveworkspace.WatchTarget, state *darwinInterest) bool {
 	for _, path := range vnodePaths(target) {
+		if path == state.unresolved {
+			break
+		}
 		id, err := entry(path, target.Mode != liveworkspace.WatchModeNarrowFile || path != target.Path)
 		if node := p.nodes[path]; err != nil || node == nil || node.identity != id {
 			return true
@@ -284,20 +314,20 @@ func (p *platform) bindingChanged(target liveworkspace.WatchTarget, state *darwi
 }
 
 // armVnodes installs only the selected entry and its directory guards.
-func (p *platform) armVnodes(s *Service, target liveworkspace.WatchTarget, paths []string) (string, error) {
+func (p *platform) armVnodes(s *Service, target liveworkspace.WatchTarget, paths []string) (int, error) {
 	if p.vnode == nil && len(paths) != 0 {
 		source, err := openVnodeSource(s.wake)
 		if err != nil {
-			return target.Path, err
+			return 0, err
 		}
 		p.vnode = source
 	}
-	for _, path := range paths {
+	for i, path := range paths {
 		if err := p.attachNode(target, path); err != nil {
-			return path, err
+			return i, err
 		}
 	}
-	return "", nil
+	return len(paths), nil
 }
 
 // attachNode shares one descriptor for a path and re-arms it if the inode is replaced.
@@ -307,9 +337,12 @@ func (p *platform) attachNode(target liveworkspace.WatchTarget, path string) err
 	old := p.nodes[path]
 	users := make(map[string]struct{})
 	if old != nil {
-		if err == nil && old.identity == actual {
-			old.users[target.ID] = struct{}{}
-			return nil
+		if old.identity == actual {
+			// A type mismatch belongs only to the requesting interest, not the existing binding.
+			if err == nil {
+				old.users[target.ID] = struct{}{}
+			}
+			return err
 		}
 		users = old.users
 		p.closeNode(path, old)
@@ -357,8 +390,15 @@ type darwinInterest struct {
 	stream *fseStream
 	// generation fences stream replacement on demand changes.
 	generation uint64
-	// failed tracks incomplete registration so parent events can wake repair.
-	failed bool
+	// unresolved is the first component that could not be armed; its suffix is not bound.
+	unresolved string
+	// capacityBlocked leaves unchanged admission failures to capacity release and explicit retry.
+	capacityBlocked bool
+}
+
+// retryFrom limits ordinary failed-name wakeups to the parent of the failed component.
+func (i *darwinInterest) retryFrom(path string) bool {
+	return i.unresolved != "" && !i.capacityBlocked && filepath.Dir(i.unresolved) == path
 }
 
 // vnodePaths enumerates only guards and the narrow target; FSEvents owns the recursive root itself.

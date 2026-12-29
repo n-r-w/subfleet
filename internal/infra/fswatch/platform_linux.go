@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/fsnotify/fsnotify"
@@ -108,8 +109,9 @@ func (p *platform) retry(s *Service, target liveworkspace.WatchTarget, interest 
 		}
 		if target.Mode == liveworkspace.WatchModeNarrowFile {
 			interest.checkFile(target.Path)
-		} else {
-			p.repairBranch(s, target, interest, path)
+		} else if _, full := p.repairBranch(s, target, interest, path); full {
+			p.install(s, target)
+			return
 		}
 	}
 	p.report(s, target, interest)
@@ -191,10 +193,10 @@ func (p *platform) reconcile(s *Service, target liveworkspace.WatchTarget, inter
 				full = true
 			}
 		case target.Mode == liveworkspace.WatchModeRecursive:
-			if p.repairBranch(s, target, interest, path) {
-				repaired = true
-			}
-		case target.Mode == liveworkspace.WatchModeNarrowFile && path == target.Path:
+			branch, guard := p.repairBranch(s, target, interest, path)
+			repaired, full = repaired || branch, full || guard
+		case target.Mode == liveworkspace.WatchModeNarrowFile:
+			// The guard case above already handled ancestors; the only remaining match is the file itself.
 			if interest.checkFile(path) {
 				repaired = true
 			}
@@ -219,27 +221,67 @@ func (p *platform) retireMoved(s *Service, paths map[string]fsnotify.Op) {
 		if err == nil && id == p.dirs[path].identity && flags&(fsnotify.Remove|fsnotify.Rename) == 0 {
 			continue
 		}
-		for name, dir := range p.dirs {
-			if !under(path, name) {
-				continue
-			}
-			for id := range dir.users {
-				reason := errors.Join(errBinding, err)
-				s.note(s.targets[id], liveworkspace.WatchLoss, "", reason)
-				p.interests[id].fail(path, reason)
-			}
-			p.removeDir(name, dir)
-		}
+		p.retireBranch(s, path, errors.Join(errBinding, err))
 	}
 }
 
-// repairBranch updates coverage for one changed child or drops a now absent branch.
+// retireBranch invalidates the prefix and all claims bound through it.
+func (p *platform) retireBranch(s *Service, path string, reason error) {
+	for name, dir := range p.dirs {
+		if !under(path, name) {
+			continue
+		}
+		for id := range dir.users {
+			s.note(s.targets[id], liveworkspace.WatchLoss, "", reason)
+			p.interests[id].fail(path, reason)
+		}
+		p.removeDir(name, dir)
+	}
+}
+
+// repairBranch updates one branch or requests guard repair when its bound prefix is gone.
 func (p *platform) repairBranch(s *Service, target liveworkspace.WatchTarget, interest *linuxInterest,
 	path string,
-) bool {
+) (changed, guard bool) {
 	if skipTree(target, path) {
-		return false
+		return false, false
 	}
+	if ancestor, stale := p.unboundParent(target.ID, path); ancestor != "" {
+		// A queued hint names the old tree. Repair from the first unbound component,
+		// never through it. An independent nested interest still validates its own chain.
+		if stale != nil {
+			p.retireBranch(s, ancestor, stale)
+		}
+		if under(ancestor, target.Path) {
+			return false, true
+		}
+		path = ancestor
+	}
+	return p.repairDirectory(s, target, interest, path), false
+}
+
+// unboundParent identifies the first unclaimed or unbound parent, with a cause only for a stale registration.
+func (p *platform) unboundParent(id, path string) (string, error) {
+	for _, parent := range ancestors(filepath.Dir(path)) {
+		dir := p.dirs[parent]
+		if dir == nil {
+			return parent, nil
+		}
+		actual, err := entry(parent, true)
+		if err != nil || actual != dir.identity {
+			return parent, errors.Join(errBinding, err)
+		}
+		if _, claimed := dir.users[id]; !claimed {
+			return parent, nil
+		}
+	}
+	return "", nil
+}
+
+// repairDirectory walks a child only after its parents are validated.
+func (p *platform) repairDirectory(s *Service, target liveworkspace.WatchTarget, interest *linuxInterest,
+	path string,
+) bool {
 	_, wasMissing := interest.failures[path]
 	interest.clear(path)
 	info, err := os.Lstat(path)
@@ -398,7 +440,7 @@ func (s *linuxSource) read() {
 				events = nil
 				continue
 			}
-			s.inbox.push(event.Name, event.Op, nil)
+			s.enqueue(event)
 		case err, ok := <-errs:
 			if !ok {
 				errs = nil
@@ -407,6 +449,12 @@ func (s *linuxSource) read() {
 			s.inbox.push("", 0, err)
 		}
 	}
+}
+
+// enqueue transfers a native path edge to the reader inbox.
+func (s *linuxSource) enqueue(event fsnotify.Event) {
+	// fsnotify concatenates the root watch name and "/", producing a double slash.
+	s.inbox.push(filepath.Clean(event.Name), event.Op, nil)
 }
 
 // close stops and joins the source before its mapping is discarded.

@@ -35,7 +35,7 @@ func statIdentity(stat unix.Stat_t) liveworkspace.PhysicalID {
 	}
 }
 
-// entry verifies the expected type without following a final symlink.
+// entry checks the expected type without following a final symlink. A type mismatch retains the observed identity.
 func entry(path string, directory bool) (liveworkspace.PhysicalID, error) {
 	var stat unix.Stat_t
 	if err := unix.Lstat(path, &stat); err != nil {
@@ -47,7 +47,7 @@ func entry(path string, directory bool) (liveworkspace.PhysicalID, error) {
 	}
 	kind := stat.Mode & unix.S_IFMT
 	if (directory && kind != unix.S_IFDIR) || (!directory && kind != unix.S_IFREG) {
-		return liveworkspace.PhysicalID{}, &fs.PathError{
+		return statIdentity(stat), &fs.PathError{
 			Op:   lstatOp,
 			Path: path,
 			Err:  fs.ErrInvalid,

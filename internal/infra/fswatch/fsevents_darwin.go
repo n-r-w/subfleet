@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -224,6 +225,28 @@ func (api *fseAPI) detach(key uintptr) {
 	api.mu.Unlock()
 }
 
+// streamUsers maps logical consumers to their installed subtree policies; nil accepts all non-.git entries.
+type streamUsers map[string]func(string) bool
+
+// streamPruning is a callback-safe intersection of the active exclusion policies.
+type streamPruning struct {
+	// policies contains only non-nil predicates; an empty set permits all non-.git entries.
+	policies []func(string) bool
+}
+
+// skips reports whether all subscribers exclude the native descendant from their observation scope.
+func (p *streamPruning) skips(rel string) bool {
+	if p == nil || len(p.policies) == 0 {
+		return skipRelativeTree(rel, nil)
+	}
+	for _, skip := range p.policies {
+		if !skipRelativeTree(rel, skip) {
+			return false
+		}
+	}
+	return true
+}
+
 // fseStream represents one start/stop lifetime and its own native buffer.
 type fseStream struct {
 	api   *fseAPI
@@ -238,12 +261,19 @@ type fseStream struct {
 	real string
 	// identity fences replacements at the requested pathname.
 	identity liveworkspace.PhysicalID
-	// users is the reference set for this physical stream.
-	users map[string]struct{}
+	// users holds the active policies and is accessed only by the topology owner.
+	users streamUsers
+	// pruning publishes an immutable policy snapshot to the native callback.
+	pruning atomic.Pointer[streamPruning]
 }
 
 // startFSE allocates, attaches and starts a stream before it can replace an old stream.
-func startFSE(wake chan<- struct{}, path string, identity liveworkspace.PhysicalID) (*fseStream, error) {
+func startFSE(
+	wake chan<- struct{},
+	path string,
+	identity liveworkspace.PhysicalID,
+	users streamUsers,
+) (*fseStream, error) {
 	api, err := loadFSE()
 	if err != nil {
 		return nil, fmt.Errorf("load FSEvents: %w", err)
@@ -260,8 +290,10 @@ func startFSE(wake chan<- struct{}, path string, identity liveworkspace.Physical
 		native:   0,
 		real:     canonical,
 		identity: identity,
-		users:    make(map[string]struct{}),
+		users:    users,
+		pruning:  atomic.Pointer[streamPruning]{},
 	}
+	stream.publishPruning()
 	if startErr := stream.start(); startErr != nil {
 		return nil, startErr
 	}
@@ -315,6 +347,19 @@ func (s *fseStream) start() error {
 	return nil
 }
 
+// publishPruning copies active predicates before exposing them to a callback.
+func (s *fseStream) publishPruning() {
+	policies := make([]func(string) bool, 0, len(s.users))
+	for _, skip := range s.users {
+		if skip == nil {
+			s.pruning.Store(nil)
+			return
+		}
+		policies = append(policies, skip)
+	}
+	s.pruning.Store(&streamPruning{policies: policies})
+}
+
 // copyEvents checks pathless flags before reading the native path array and copies strings before returning.
 func (s *fseStream) copyEvents(count uintptr, paths, flags unsafe.Pointer) {
 	if count == 0 {
@@ -336,13 +381,18 @@ func (s *fseStream) copyEvents(count uintptr, paths, flags unsafe.Pointer) {
 		s.inbox.push("", 0, errFSEPayload)
 		return
 	}
+	pruning := s.pruning.Load()
 	//nolint:gosec // Paths are count native C strings when UseCFTypes is not requested.
 	for i, path := range unsafe.Slice((**byte)(paths), count) {
 		if path == nil {
 			s.inbox.push("", 0, errFSEPayload)
 			return
 		}
-		s.inbox.push(unix.BytePtrToString(path), events[i], nil)
+		name := unix.BytePtrToString(path)
+		if rel, ok := relativeChild(s.real, name); ok && pruning.skips(rel) {
+			continue
+		}
+		s.inbox.push(name, events[i], nil)
 	}
 }
 
