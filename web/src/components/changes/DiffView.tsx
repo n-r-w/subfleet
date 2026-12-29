@@ -25,6 +25,7 @@ import { type DiffHostNavigation, type DiffSelection, diffViewKey } from '../../
 import type { ThemeMode } from '../../state/theme';
 import { monitorOwner } from '../../state/useLiveWorkspace';
 import { usePreference } from '../../state/usePreference';
+import { useRetainedQueryError } from '../../state/useRetainedQueryError';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { detachedCheckoutLabel } from '../../utils/format';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
@@ -337,12 +338,13 @@ function SelectedDiff({
   const historyError =
     !present && (layer === 'committed' || layer === 'commit') && data?.git_state?.history_error;
   const vanished = !!retained && confirmed && !present && !historyError;
-  const live = confirmed && present && !patch.error && !lost && !checking;
+  const patchError = useRetainedQueryError(identity, patch);
+  const live = confirmed && present && !patchError && !lost && !checking;
   const pending =
     checking ||
     (!result &&
       !checkoutError &&
-      !patch.error &&
+      !patchError &&
       !bindingMismatch &&
       (!data ||
         isPlaceholderData ||
@@ -352,7 +354,7 @@ function SelectedDiff({
     checkoutError ||
     (vanished || pending
       ? undefined
-      : (patch.error ??
+      : (patchError ??
         (historyError ? Error(historyError) : !live ? Error(unavailable) : undefined)));
   const reference =
     confirmed && (present || !!result) && !lost && !checking

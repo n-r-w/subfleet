@@ -54,8 +54,8 @@ it.each([
     expect(
       launch.mock.contexts.map((link) => (link as HTMLAnchorElement).getAttribute('href')),
     ).toEqual([
-      'vscode://vscode-remote/ssh-remote+dev@workbox.test/repo/first.png',
-      'vscode://vscode-remote/ssh-remote+dev@workbox.test/repo/first.png',
+      'vscode://vscode-remote/ssh-remote+dev@workbox.test/repo/first.png:1',
+      'vscode://vscode-remote/ssh-remote+dev@workbox.test/repo/first.png:1',
     ]);
     launch.mockRestore();
     // Act through the standalone filter and the remaining row.

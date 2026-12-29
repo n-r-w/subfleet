@@ -8,7 +8,7 @@ import { DisclosureSummary } from '../ui/Disclosure';
 import { WorktreeLabel } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
 import { restrictedPathsNotice } from './changeFiles';
-import { type CheckoutProps, Problem } from './useCheckout';
+import { type CheckoutProps, isNotRepository, notRepositoryLabel, Problem } from './useCheckout';
 
 // Review navigation labels for the root and delegated checkouts.
 const changesLabel = 'Changes';
@@ -94,7 +94,12 @@ export function CheckoutIdentity({
           onClick={() => select(id)}
         >
           {identity}
-          {space.problem && <small data-state="failed">{space.problem.error}</small>}
+          {space.problem &&
+            (space.problem.code === 'not_repository' ? (
+              <small>{notRepositoryLabel}</small>
+            ) : (
+              <small data-state="failed">{space.problem.error}</small>
+            ))}
         </button>,
       );
     }
@@ -148,7 +153,12 @@ export function CheckoutIdentity({
           />
         </div>
         {activePath && <code title={activePath}>{abbreviateHomePath(activePath, homePath)}</code>}
-        {error && <Problem error={error} />}
+        {error &&
+          (isNotRepository(error) ? (
+            <div className="sf-changes-empty">{notRepositoryLabel}</div>
+          ) : (
+            <Problem error={error} />
+          ))}
         {initial && <div role="alert">{initial}</div>}
         {data && (
           <>

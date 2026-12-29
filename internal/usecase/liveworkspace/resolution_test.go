@@ -14,6 +14,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
 // TestResolutionRetries authorizes again after an absent checkout and a failed metadata reload.
@@ -98,6 +99,55 @@ func TestResolutionRetries(t *testing.T) {
 		time.Sleep(time.Millisecond)
 		synctest.Wait()
 		require.Len(t, targets, 1, "failed metadata refresh must be retried")
+	})
+}
+
+// TestNotRepositoryDoesNotRetry treats non-Git directories as terminal instead of looping retries.
+func TestNotRepositoryDoesNotRetry(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a task review interest whose working directory is not a Git repository.
+		ctrl := gomock.NewController(t)
+		watcher, reviews := NewMockNativeWatcher(ctrl), NewMockReviewOwnerResolver(ctrl)
+		signals := make(chan WatchSignal)
+		watcher.EXPECT().Signals().Return(signals).AnyTimes()
+		watcher.EXPECT().Close().Return(nil)
+		selector := web.MonitorInterest{
+			Key:        "task-git",
+			Kind:       web.MonitorGit,
+			ProjectKey: "",
+			WorktreeID: "",
+			TaskID:     "task-1",
+			SessionID:  "",
+			Scope:      "",
+			Path:       "",
+			Token:      "",
+		}
+		reviews.EXPECT().ResolveReviewWatch(gomock.Any(), selector).Return("", review.ErrNotRepository).Times(1)
+		s := New(watcher, WallClock(), nil, nil, reviews, nil, nil, nil, nil, nil)
+		t.Cleanup(func() { require.NoError(t, s.Close()) })
+		f, err := s.OpenFeed(t.Context())
+		require.NoError(t, err)
+		ready, ok := f.TryNext()
+		require.True(t, ok)
+
+		// Act by registering the interest and advancing well past several retry intervals.
+		require.NoError(t, s.ReplaceMonitorDemand(t.Context(), web.MonitorDemand{
+			ConnectionID: ready.Monitor.OrEmpty().ConnectionID,
+			Revision:     1,
+			Visible:      true,
+			Interests:    []web.MonitorInterest{selector},
+		}))
+		synctest.Wait()
+		first, ok := f.TryNext()
+		require.True(t, ok)
+		require.Equal(t, web.MonitorUnavailable, first.Monitor.OrEmpty().Items[0].State)
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+
+		// Assert no retry timer fired and no further dirty update was emitted.
+		_, extra := f.TryNext()
+		require.False(t, extra)
 	})
 }
 

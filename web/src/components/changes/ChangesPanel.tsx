@@ -21,7 +21,7 @@ import { CommitComposer, type CommitDraft } from './CommitComposer';
 import { formatRefLabel } from './changeFiles';
 import { type GitAction, gitDecision } from './gitDecision';
 import { type ReviewContext, useReviewStatus } from './reviewPair';
-import type { CheckoutProps } from './useCheckout';
+import { type CheckoutProps, isNotRepository } from './useCheckout';
 import { useDraftRequest } from './useDraftRequest';
 import './changes.css';
 
@@ -92,16 +92,18 @@ export default function ChangesPanel(props: PanelProps) {
   if (!data)
     return (
       <CheckoutIdentity {...props}>
-        {!props.checkout.isPending && !props.checkout.removed && (
-          <Button
-            size="small"
-            type="primary"
-            loading={props.checkout.isFetching}
-            onClick={() => props.checkout.refetch()}
-          >
-            Refresh
-          </Button>
-        )}
+        {(!props.checkout.isPending || !!props.checkout.error) &&
+          !props.checkout.removed &&
+          !isNotRepository(props.checkout.error) && (
+            <Button
+              size="small"
+              type="primary"
+              loading={props.checkout.isFetching}
+              onClick={() => props.checkout.refetch()}
+            >
+              Refresh
+            </Button>
+          )}
       </CheckoutIdentity>
     );
   const owner = monitorOwner(props.target, true);

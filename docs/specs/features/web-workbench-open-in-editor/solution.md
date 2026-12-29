@@ -128,7 +128,7 @@ Backward-compatible additive fields only; existing clients ignoring unknown fiel
 - **URI construction rules (`buildEditorUri`):**
   - Normalize `absPath` by stripping trailing slashes (preserving root `/`), splitting on `/`, and applying `encodeURIComponent` to each non-empty segment so spaces, `#`, `?`, and `%` are safely encoded while `/` remains literal.
   - Directory target (`isDir === true`): append a trailing `/` (e.g., `/home/rvnikulenk/my.repo/`).
-  - File target (`isDir === false`): omit trailing `/`; when `line` is a positive integer (e.g., `selectedRange?.start ?? lineStart`), append `:${line}` (e.g., `/home/rvnikulenk/repo/service.go:22`).
+  - File target (`isDir === false`): omit trailing `/`; when `line` is a positive integer (e.g., `selectedRange?.start ?? lineStart`), append `:${line}` (e.g., `/home/rvnikulenk/repo/service.go:22`). For remote SSH VS Code-family URIs without an explicit line, default to `:1` because VS Code's `vscode-remote` protocol handler classifies remote paths without a trailing `:<line>` suffix as folder workspaces rather than files.
   - **VS Code family (`vscode`, `vscode-insiders`, `cursor`, `windsurf`, `antigravity`, `vscodium`):**
     - Local: `${scheme}://file${pathPart}${isDir ? '?windowId=_blank' : ''}`
     - Remote SSH: `${scheme}://vscode-remote/ssh-remote+${sshHost}${pathPart}${isDir ? '?windowId=_blank' : ''}`

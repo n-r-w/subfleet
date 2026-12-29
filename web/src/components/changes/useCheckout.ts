@@ -9,6 +9,7 @@ import {
   useMonitorConnected,
   useMonitorInterest,
 } from '../../state/useLiveWorkspace';
+import { useRetainedQueryError } from '../../state/useRetainedQueryError';
 import type { Review } from '../../state/useReview';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { isInsideDirectory, normalizePosixPath } from '../../utils/fileReferences';
@@ -146,11 +147,12 @@ export function useCheckout(
     refetch,
     awaitsAdmission,
   ]);
+  const retainedError = useRetainedQueryError(key, query);
   return {
     ...query,
-    ...(removed
-      ? { data: undefined, error: removedCheckout, isError: true, isSuccess: false }
-      : {}),
+    error: removed ? removedCheckout : retainedError,
+    isError: removed || !!retainedError,
+    ...(removed ? { data: undefined, isSuccess: false } : {}),
     removed,
     automatic: automaticResult.current?.key === key && automaticResult.current.automatic,
   };
@@ -223,12 +225,20 @@ export function Layers({
   );
 }
 
+/** Neutral status shown when the selected working directory is not inside a Git repository. */
+export const notRepositoryLabel = 'Not a Git repository';
+
+/** Distinguishes a plain non-Git directory from an unexpected Git or I/O failure. */
+export function isNotRepository(error: unknown): boolean {
+  return error instanceof ApiError && error.review?.code === 'not_repository';
+}
+
 /** Maps daemon review codes to actionable summary labels. */
 function reviewMessage(code: string) {
   const labels: Record<string, string> = {
     missing_directory: 'Directory not found',
     unknown_directory: 'Unknown directory',
-    not_repository: 'Not a Git repository',
+    not_repository: notRepositoryLabel,
     git_unavailable: 'Git unavailable',
     protected: 'Checkout unavailable',
     stale: 'Checkout changed. Refresh changes.',

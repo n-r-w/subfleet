@@ -84,6 +84,16 @@ it('formats absolute POSIX paths and line locators for all seven editors', () =>
         ? 'zed://ssh/dev@host/work/dot.repo%20/a%23%3F%25/'
         : `${editor}://vscode-remote/ssh-remote+dev@host/work/dot.repo%20/a%23%3F%25/?windowId=_blank`,
     );
+    expect(buildEditorUri({ editor, absPath, isDir: false, target })).toBe(
+      editor === 'zed'
+        ? 'zed://ssh/dev@host/work/dot.repo%20/a%23%3F%25'
+        : `${editor}://vscode-remote/ssh-remote+dev@host/work/dot.repo%20/a%23%3F%25:1`,
+    );
+    expect(buildEditorUri({ editor, absPath, isDir: false, line: 22, target })).toBe(
+      editor === 'zed'
+        ? 'zed://ssh/dev@host/work/dot.repo%20/a%23%3F%25:22'
+        : `${editor}://vscode-remote/ssh-remote+dev@host/work/dot.repo%20/a%23%3F%25:22`,
+    );
   }
   expect(buildEditorUri({ editor: 'zed', absPath, isDir: false, line: 22, target: local })).toBe(
     'zed://file/work/dot.repo%20/a%23%3F%25:22',

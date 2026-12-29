@@ -8,6 +8,7 @@ import {
   workspaceTargetKey,
 } from '../../api/types';
 import { useMonitorRead } from '../../state/useMonitorRead';
+import { useRetainedQueryError } from '../../state/useRetainedQueryError';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 
 /** Server maximum admitted paths in a decoration request. */
@@ -41,8 +42,9 @@ export function useMembership<T>(
       return { data: await read(signal), automatic };
     },
   });
+  const queryId = JSON.stringify(key);
   useMonitorRead(
-    JSON.stringify(key),
+    queryId,
     tick,
     query.fetchStatus,
     () => {
@@ -51,7 +53,8 @@ export function useMembership<T>(
     },
     enabled,
   );
-  return { ...query, data: query.data?.data, snapshot: query.data };
+  const error = useRetainedQueryError(queryId, query);
+  return { ...query, error, data: query.data?.data, snapshot: query.data };
 }
 
 /** Git facts returned together with any incomplete classification diagnostics. */

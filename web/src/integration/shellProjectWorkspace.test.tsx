@@ -571,7 +571,10 @@ describe('Project Workspace in the Workbench', () => {
     fireEvent.click(await dialog.findByRole('button', { name: 'Remove project' }));
     // Assert the workspace is dismissed without a successful summary refresh.
     await waitFor(() => expect(failedSummary).toHaveBeenCalled());
-    await waitFor(() => expect(location.pathname).toBe('/'));
+    await waitFor(() => {
+      expect(location.pathname).toBe('/');
+      expect(inspector().queryByRole('button', { name: 'Files' })).toBeNull();
+    });
     expect(center().queryByRole('link', { name: 'Details' })).not.toBeInTheDocument();
     // Act by reopening a registration at the same path.
     removed = false;

@@ -94,13 +94,10 @@ export function buildEditorUri({
 }): string {
   if (!isEditorPath(absPath)) return '';
   const path = `/${absPath.split('/').filter(Boolean).map(encodeURIComponent).join('/')}`;
-  const suffix = isDir
-    ? path === '/'
-      ? ''
-      : '/'
-    : line && line > 0 && Number.isInteger(line)
-      ? `:${line}`
-      : '';
+  const explicitLine = line && line > 0 && Number.isInteger(line) ? line : undefined;
+  // VS Code's vscode-remote handler treats remote paths without :line as folder workspaces.
+  const fileLine = explicitLine ?? (target.kind === 'ssh' && editor !== 'zed' ? 1 : undefined);
+  const suffix = isDir ? (path === '/' ? '' : '/') : fileLine ? `:${fileLine}` : '';
   const pathPart = `${path}${suffix}`;
   if (editor === 'zed')
     return target.kind === 'ssh' ? `zed://ssh/${target.host}${pathPart}` : `zed://file${pathPart}`;

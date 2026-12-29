@@ -8,6 +8,10 @@
 .sf-changes-header:has(.sf-git-actions-zone) {
   border-bottom: 1px solid var(--sf-border);
 }
+.sf-changes-empty {
+  padding: 8px;
+  color: var(--sf-text-muted);
+}
 .sf-changes-toolbar {
   display: flex;
   flex-direction: column;

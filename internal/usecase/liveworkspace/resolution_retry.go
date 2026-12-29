@@ -45,7 +45,7 @@ func retryableResolution(err error) bool {
 		context.Canceled, fs.ErrPermission, web.ErrBrowserProtectedPath, web.ErrBrowserInvalidInput,
 		web.ErrBrowserPermissionDenied,
 		web.ErrUnknownTask, web.ErrUnknownSession, web.ErrUnknownProject, web.ErrUnknownWorktree,
-		review.ErrProtected, review.ErrUnknownDirectory, workspace.ErrWorkingDirectoryProtected,
+		review.ErrNotRepository, review.ErrProtected, review.ErrUnknownDirectory, workspace.ErrWorkingDirectoryProtected,
 		workspace.ErrProjectNotFound, workspace.ErrWorktreeNotFound, workspace.ErrWorktreeRemoved, workspace.ErrNotGitProject,
 	} {
 		if errors.Is(err, terminal) {

@@ -36,9 +36,9 @@ it('inherits and overrides daemon usernames across nested remote views', () => {
   expect(
     launch.mock.contexts.map((link) => (link as HTMLAnchorElement).getAttribute('href')),
   ).toEqual([
-    'vscode://vscode-remote/ssh-remote+outer@workbox.test/inherited',
-    'vscode://vscode-remote/ssh-remote+inner@workbox.test/overridden',
-    'vscode://vscode-remote/ssh-remote+inner@workbox.test/inner-inherited',
-    'vscode://vscode-remote/ssh-remote+outer@workbox.test/outer',
+    'vscode://vscode-remote/ssh-remote+outer@workbox.test/inherited:1',
+    'vscode://vscode-remote/ssh-remote+inner@workbox.test/overridden:1',
+    'vscode://vscode-remote/ssh-remote+inner@workbox.test/inner-inherited:1',
+    'vscode://vscode-remote/ssh-remote+outer@workbox.test/outer:1',
   ]);
 });

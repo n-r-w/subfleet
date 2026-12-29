@@ -629,3 +629,79 @@ it('shows Checking review on cached refetch and cancels stale in-flight lookups 
     expect(screen.getByRole('link', { name: 'Open MR !7' })).toHaveAttribute('href', created.url),
   );
 });
+
+// Plain directories without Git are a normal state, not an alert with technical error details.
+it('shows non-Git directories as a neutral state without alert chrome or duplicate refresh', async () => {
+  // Arrange a task checkout response reporting not_repository for a plain folder.
+  globalThis.fetch = vi.fn(async (input) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/orch-alpha')) return Response.json({ ...detail, task });
+    if (url.pathname.endsWith('/changes'))
+      return Response.json(
+        {
+          code: 'not_repository',
+          error: 'git rev-parse: not a Git repository exit status 128',
+          root_path: '/work/plain',
+        },
+        { status: 422 },
+      );
+    return Response.json(page);
+  });
+
+  // Act by opening the Changes panel for the non-Git task.
+  browse('/tasks/orch-alpha?panel=changes');
+
+  // Assert neutral messaging without role=alert, technical details, or a second Refresh button.
+  expect(await screen.findByText('Not a Git repository')).toBeVisible();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText('Technical details')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Refresh changes' })).toBeVisible();
+});
+
+// Expanding Technical details on a review error survives an in-flight refresh that fails again.
+it('keeps expanded error details open while Changes refreshes in place', async () => {
+  // Arrange a repeatable review error whose second read pauses in flight.
+  let calls = 0;
+  let releaseRetry!: () => void;
+  const retryHold = new Promise<void>((resolve) => {
+    releaseRetry = resolve;
+  });
+  globalThis.fetch = vi.fn(async (input) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/orch-alpha')) return Response.json({ ...detail, task });
+    if (url.pathname.endsWith('/changes')) {
+      calls += 1;
+      if (calls === 2) await retryHold;
+      return Response.json(
+        {
+          code: 'git_unavailable',
+          error: 'exec: "git": executable file not found in $PATH',
+          root_path: '/work/repo',
+        },
+        { status: 503 },
+      );
+    }
+    return Response.json(page);
+  });
+  browse('/tasks/orch-alpha?panel=changes');
+  const summary = await screen.findByText('Technical details');
+  const details = summary.closest('details') as HTMLDetailsElement;
+  details.open = true;
+
+  // Act by triggering a refresh while the user is reading the expanded details.
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+  await waitFor(() => expect(calls).toBe(2));
+
+  // Assert the disclosure stays mounted and open during and after the failed refetch.
+  expect(screen.getByText('Technical details').closest('details')).toBe(details);
+  expect(details.open).toBe(true);
+  await act(async () => releaseRetry());
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Refresh' })).not.toHaveClass('ant-btn-loading'),
+  );
+  expect(screen.getByText('Technical details').closest('details')).toBe(details);
+  expect(details.open).toBe(true);
+});

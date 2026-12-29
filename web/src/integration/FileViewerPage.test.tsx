@@ -76,12 +76,12 @@ describe('standalone viewer', () => {
       'href',
       'vscode://vscode-remote/ssh-remote+dev@workbox.test/tmp/test.md:2',
     );
-    // Act and assert: clearing the selected line removes the suffix on the next launch.
+    // Act and assert: clearing the selected line resets a remote VS Code file launch to line 1.
     fireEvent.click(screen.getByRole('button', { name: 'Clear line selection' }));
     fireEvent.click(launch);
     expect(clicked.mock.contexts.at(-1)).toHaveAttribute(
       'href',
-      'vscode://vscode-remote/ssh-remote+dev@workbox.test/tmp/test.md',
+      'vscode://vscode-remote/ssh-remote+dev@workbox.test/tmp/test.md:1',
     );
   });
 

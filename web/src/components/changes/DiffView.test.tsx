@@ -161,6 +161,7 @@ function openDiff({
   historical = false,
   present = true,
   restricted = false,
+  patchFailure = undefined as Response | undefined,
 } = {}) {
   const files = ['a.ts', 'b.ts'].map((path) => ({
     path,
@@ -172,7 +173,7 @@ function openDiff({
     files,
     version: 'v1',
     contents: Response.json(textContents),
-    patchFailure: undefined as Response | undefined,
+    patchFailure,
     restricted,
     checkoutRead: undefined as Promise<void> | undefined,
     patchRead: undefined as Promise<void> | undefined,
@@ -657,6 +658,33 @@ it('disables the file-wide toggle until an incremental hydration settles', async
   // Assert the separator expansion was reset without fetching again.
   expect(screen.getByLabelText('split wrap patch')).not.toHaveTextContent('hidden');
   expect(contentsCount()).toBe(1);
+});
+
+// Expanding Technical details on a failed diff stays open across an in-flight retry.
+it('keeps expanded diff error details open while refreshing a failed patch', async () => {
+  // Arrange a diff whose patch read fails with structured review diagnostics.
+  const { state } = openDiff({
+    patchFailure: Response.json(
+      { code: 'git_unavailable', error: 'git diff failed' },
+      { status: 503 },
+    ),
+  });
+  const summary = await screen.findByText('Technical details');
+  const details = summary.closest('details') as HTMLDetailsElement;
+  details.open = true;
+  const pendingRetry = holdRead();
+  state.patchRead = pendingRetry.promise;
+
+  // Act by refreshing the failed diff while holding the second patch response.
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+
+  // Assert the disclosure stays mounted and open during and after the retry.
+  expect(screen.getByText('Technical details').closest('details')).toBe(details);
+  expect(details.open).toBe(true);
+  await act(async () => pendingRetry.release());
+  expect(await screen.findByText('Technical details')).toBeVisible();
+  expect(screen.getByText('Technical details').closest('details')).toBe(details);
+  expect(details.open).toBe(true);
 });
 
 /** Suspends a mock response until the test has inspected the pending UI. */
