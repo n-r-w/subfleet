@@ -11,7 +11,8 @@ import { renderDiagram, renderMath } from './engines';
 import { RendererImportError } from './engines/importRenderer';
 import './markdownEmbeds.css';
 
-// Labels for the compact diagram utilities and expanded view.
+// Labels for Markdown code block and diagram utilities.
+const copyCode = 'Copy code';
 const copySource = 'Copy diagram source';
 const expand = 'Expand diagram';
 const showSource = 'Show diagram source';
@@ -175,7 +176,24 @@ function MathView({ source, display }: Extract<MarkdownEmbed, { display: boolean
   );
 }
 
+// Renders a Markdown code block with a sticky header bar and stationary copy control.
+function CodeBlock({ code, fenceLang }: Extract<MarkdownEmbed, { code: string }>) {
+  const copyLabel = fenceLang ? `Copy ${fenceLang} code` : copyCode;
+  return (
+    <div className="sf-md-code">
+      <div className="sf-md-code-head">
+        {fenceLang && <span className="sf-md-code-lang">{fenceLang}</span>}
+        <CopyButton text={code} actionLabel={copyLabel} payload />
+      </div>
+      <pre>
+        <code className={fenceLang ? `language-${fenceLang}` : undefined}>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
 // Dispatches a validated Markdown slot to its renderer.
 export function EmbedView({ embed }: { embed: MarkdownEmbed }) {
+  if ('code' in embed) return <CodeBlock {...embed} />;
   return 'language' in embed ? <Diagram {...embed} /> : <MathView {...embed} />;
 }

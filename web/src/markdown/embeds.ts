@@ -19,6 +19,11 @@ const dotLanguage = 'dot';
 // Matches an opening fence and captures its marker, not its info string.
 const fenceOpen = /^ {0,3}(`{3,}|~{3,})[^\n]*\n/;
 
+// Extracts the first non-whitespace token from a fenced code block's info string.
+function codeLanguage(token: Tokens.Code) {
+  return token.lang?.trim().split(/\s/, 1)[0] || undefined;
+}
+
 // Marked also emits code tokens for unclosed fences. Require a real closing line.
 function diagramLanguage(token: Tokens.Code) {
   const info = token.lang?.toLowerCase().split(/\s/, 1)[0] ?? '';
@@ -74,6 +79,12 @@ export type MarkdownEmbed =
       display: boolean;
       /** LaTeX body, without its delimiters. */
       source: string;
+    }
+  | {
+      /** Raw code body without Markdown fences or indentation. */
+      code: string;
+      /** Optional first info-string token from a fenced code block. */
+      fenceLang?: string;
     };
 
 // Builds a parser and a render-local map of slots that only its token renderers can mint.
@@ -85,7 +96,7 @@ export function markdownEmbeds() {
     const index = embeds.push(embed) - 1;
     const marker = `${nonce}-${index}`;
     markers.set(marker, index);
-    const tag = 'language' in embed || embed.display ? 'div' : 'span';
+    const tag = 'display' in embed && !embed.display ? 'span' : 'div';
     return `<${tag} ${embedAttribute}="${marker}"></${tag}>`;
   }
 
@@ -127,7 +138,9 @@ export function markdownEmbeds() {
       renderer(token) {
         const code = token as Tokens.Code;
         const language = diagramLanguage(code);
-        return language ? slot({ language, source: code.text }) : false;
+        if (language) return slot({ language, source: code.text });
+        const fenceLang = codeLanguage(code);
+        return slot(fenceLang ? { code: code.text, fenceLang } : { code: code.text });
       },
     },
   ];

@@ -1,7 +1,7 @@
 import { type RefObject, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EmbedView } from './EmbedView';
-import { embedAttribute } from './embeds';
+import { embedAttribute, type MarkdownEmbed } from './embeds';
 import { type MarkdownOptions, renderMarkdownDocument } from './render';
 
 // Inputs shared by Markdown preview surfaces, excluding their file navigation policy.
@@ -53,6 +53,11 @@ interface Slot {
   node: Element;
 }
 
+// Keeps streaming code blocks mounted in place while resetting async embeds on source changes.
+function embedKey(embed: MarkdownEmbed) {
+  return 'code' in embed ? 'code' : JSON.stringify(embed);
+}
+
 // Renders sanitized prose and mounts engine output only in authenticated slots.
 export function Markdown({
   text,
@@ -95,11 +100,7 @@ export function Markdown({
       {slots.map(({ index, node }) => {
         const embed = embeds[index];
         return embed
-          ? createPortal(
-              <EmbedView key={JSON.stringify(embed)} embed={embed} />,
-              node,
-              String(index),
-            )
+          ? createPortal(<EmbedView key={embedKey(embed)} embed={embed} />, node, String(index))
           : null;
       })}
     </div>

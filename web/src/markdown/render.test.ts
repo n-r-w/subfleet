@@ -57,7 +57,8 @@ describe('renderMarkdownDocument', () => {
 
     // Act through the sanitized transcript renderer.
     const box = document.createElement('div');
-    box.innerHTML = renderMarkdownDocument(source, { fileLinks }).html;
+    const rendered = renderMarkdownDocument(source, { fileLinks });
+    box.innerHTML = rendered.html;
 
     // Assert each original label has one anchor and only exact path tokens are rewritten.
     expect(
@@ -80,7 +81,8 @@ describe('renderMarkdownDocument', () => {
       'cat service.go',
     );
     expect(box.querySelectorAll('a[href^="/files/"] > code')).toHaveLength(3);
-    expect(box.querySelectorAll('pre code')).toHaveLength(2);
+    expect(rendered.embeds).toEqual([{ code: 'README.md' }, { code: 'service.go' }]);
+    expect(box.querySelectorAll('[data-sf-markdown-embed]')).toHaveLength(2);
     expect(box.querySelector('pre a, a a, script, [onerror]')).toBeNull();
     expect(box.textContent).toContain('<script>');
   });
@@ -244,7 +246,7 @@ describe('renderMarkdownDocument', () => {
     ].join('\n');
 
     // Act render sanitized HTML and parse into a detached DOM container.
-    const { html } = renderMarkdownDocument(input);
+    const { html, embeds } = renderMarkdownDocument(input);
     const container = document.createElement('div');
     container.innerHTML = html;
 
@@ -283,9 +285,8 @@ describe('renderMarkdownDocument', () => {
     expect(linksByText.get('safe path')).toBe('/tasks/t_1');
     expect(linksByText.get('safe anchor')).toBe('#section-1');
 
-    // Assert fenced code block is preserved cleanly.
-    const code = container.querySelector('pre code');
-    expect(code).not.toBeNull();
-    expect(code?.textContent).toContain('const value = 42;');
+    // Assert fenced code block is preserved cleanly as an authenticated embed slot.
+    expect(embeds).toEqual([{ code: 'const value = 42;', fenceLang: 'ts' }]);
+    expect(container.querySelectorAll('[data-sf-markdown-embed]')).toHaveLength(1);
   });
 });

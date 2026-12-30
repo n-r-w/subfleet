@@ -70,6 +70,62 @@
   cursor: grabbing;
 }
 
+.sf-md-code {
+  margin-block: 0.6em;
+  min-width: 0;
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+  background: var(--sf-code-bg);
+  /* overflow: clip preserves rounded corners without creating a scroll container that blocks sticky headers. */
+  overflow: clip;
+}
+
+.sf-markdown > :first-child > .sf-md-code {
+  margin-top: 0;
+}
+
+.sf-markdown > :last-child > .sf-md-code {
+  margin-bottom: 0;
+}
+
+.sf-md-code-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 28px;
+  padding: 1px 4px 1px 10px;
+  background: color-mix(in srgb, var(--sf-surface) 78%, var(--sf-code-bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 75%, transparent);
+}
+
+:root[data-theme="light"] .sf-md-code-head {
+  background: color-mix(in srgb, var(--sf-border) 28%, var(--sf-code-bg));
+}
+
+.sf-md-code-lang {
+  margin-inline-end: auto;
+  min-width: 0;
+  font-family: var(--sf-font-mono);
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--sf-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.sf-markdown .sf-md-code > pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 .sf-md-math-block {
   display: block;
   max-width: 100%;
