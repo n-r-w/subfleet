@@ -151,6 +151,8 @@ type State struct {
 	PlanRetry TurnRetryPlanner
 	// BeforeTurn runs profile-owned per-turn setup immediately before prompt dispatch.
 	BeforeTurn func()
+	// CloseOpenBlock optionally closes any open streamed managed prose block before steer handover.
+	CloseOpenBlock func(context.Context) error
 	// NextID allocates monotonically increasing JSON-RPC request IDs.
 	NextID func() int64
 	// Write sends framed JSON-RPC requests to the subprocess stdin pipe.

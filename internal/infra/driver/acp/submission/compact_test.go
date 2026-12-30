@@ -93,6 +93,7 @@ func TestCompactPrompt(t *testing.T) {
 				Classify:         submission.StandardClassify,
 				PlanRetry:        nil,
 				BeforeTurn:       func() {},
+				CloseOpenBlock:   nil,
 				NextID:           nil,
 				Write:            nil,
 				Emit:             nil,

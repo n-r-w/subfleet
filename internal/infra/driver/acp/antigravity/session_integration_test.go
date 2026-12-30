@@ -630,6 +630,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 		Classify:         sess.ClassifyTurn,
 		PlanRetry:        nil,
 		BeforeTurn:       sess.BeforeTurn,
+		CloseOpenBlock:   nil,
 		NextID: func() int64 {
 			nextID++
 			return nextID
@@ -734,6 +735,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			Classify:         ls.ClassifyTurn,
 			PlanRetry:        nil,
 			BeforeTurn:       ls.BeforeTurn,
+			CloseOpenBlock:   nil,
 			NextID: func() int64 {
 				nextID++
 				return nextID

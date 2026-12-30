@@ -35,6 +35,7 @@ func newDelegatedSteerTestState(
 		Classify:         submission.StandardClassify,
 		PlanRetry:        nil,
 		BeforeTurn:       nil,
+		CloseOpenBlock:   nil,
 		NextID:           func() int64 { nextID++; return nextID },
 		Write:            out,
 		Emit: func(_ context.Context, ev executionuc.DriverEvent) error {

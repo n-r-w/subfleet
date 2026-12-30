@@ -216,6 +216,7 @@ func newAntigravityManagedSteerState(t *testing.T, logPath string, events *[]uc.
 		Classify:         sess.ClassifyTurn,
 		PlanRetry:        nil,
 		BeforeTurn:       sess.BeforeTurn,
+		CloseOpenBlock:   nil,
 		NextID: func() int64 {
 			nextID++
 			return nextID

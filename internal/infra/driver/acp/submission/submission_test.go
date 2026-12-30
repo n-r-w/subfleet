@@ -39,6 +39,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 		Classify:         submission.StandardClassify,
 		PlanRetry:        nil,
 		BeforeTurn:       nil,
+		CloseOpenBlock:   nil,
 		NextID:           func() int64 { nextID++; return nextID },
 		Write:            &buf,
 		Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
@@ -107,6 +108,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		Classify:         submission.StandardClassify,
 		PlanRetry:        nil,
 		BeforeTurn:       nil,
+		CloseOpenBlock:   nil,
 		NextID:           func() int64 { nextID++; return nextID },
 		Write:            &buf,
 		Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
@@ -213,10 +215,11 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 			out.Diagnostics = []string{"turn1-diag"}
 			return out
 		},
-		PlanRetry:  nil,
-		BeforeTurn: nil,
-		NextID:     func() int64 { nextID++; return nextID },
-		Write:      &buf,
+		PlanRetry:      nil,
+		BeforeTurn:     nil,
+		CloseOpenBlock: nil,
+		NextID:         func() int64 { nextID++; return nextID },
+		Write:          &buf,
 		Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
 			emitted = append(emitted, ev)
 			return nil
@@ -295,6 +298,7 @@ func newManagedSteerTestState(supports bool, out *bytes.Buffer, emitted *[]execu
 		Classify:         nil,
 		PlanRetry:        nil,
 		BeforeTurn:       func() {},
+		CloseOpenBlock:   nil,
 		NextID: func() int64 {
 			nextID++
 			return nextID

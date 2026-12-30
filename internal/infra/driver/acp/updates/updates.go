@@ -261,8 +261,8 @@ func (c *Coalescer) finishBlock() (kind execution.OutputKind, text string) {
 	return kind, text
 }
 
-// closeStreamedBlock closes managed prose, replacing the whole block only when the streamed text differs.
-func (c *Coalescer) closeStreamedBlock() mo.Option[execution.Progress] {
+// CloseStreamedBlock closes managed prose, replacing the whole block only when the streamed text differs.
+func (c *Coalescer) CloseStreamedBlock() mo.Option[execution.Progress] {
 	if !c.StreamChunks || c.bufKind == "" {
 		return mo.None[execution.Progress]()
 	}
@@ -397,7 +397,7 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 	case KindToolCall, KindToolCallUpdate:
 		closed := mo.None[execution.Progress]()
 		if body.SessionUpdate == KindToolCall {
-			closed = c.closeStreamedBlock()
+			closed = c.CloseStreamedBlock()
 		}
 		outputs, priorTurns := c.handleToolCall(body, params.Update)
 		return Event{
@@ -425,7 +425,7 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 func (c *Coalescer) handleChunk(kind execution.OutputKind, text string) Event {
 	closed := mo.None[execution.Progress]()
 	if text != "" && kind != c.bufKind {
-		closed = c.closeStreamedBlock()
+		closed = c.CloseStreamedBlock()
 	}
 	return Event{
 		Outputs:      c.appendChunk(kind, text),

@@ -237,6 +237,16 @@ func (p *protocol) finishManagedAnswer(ctx context.Context, event *executionuc.D
 	return nil
 }
 
+// closeOpenManagedBlock closes any still-open streamed prose block before a managed steering handover
+// so the confirmed correction posts between pre-handover and post-handover assistant blocks.
+func (p *protocol) closeOpenManagedBlock(ctx context.Context) error {
+	closed, ok := p.coalescer.CloseStreamedBlock().Get()
+	if !ok {
+		return nil
+	}
+	return p.closeManagedBlock(ctx, closed)
+}
+
 // closeManagedBlock emits the completed block, with a replacement only when supplied by the coalescer.
 func (p *protocol) closeManagedBlock(ctx context.Context, progress execution.Progress) error {
 	if progress.Text != "" {

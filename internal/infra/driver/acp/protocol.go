@@ -204,6 +204,7 @@ func newProtocol(
 		Classify:         sess.ClassifyTurn,
 		PlanRetry:        planRetry,
 		BeforeTurn:       sess.BeforeTurn,
+		CloseOpenBlock:   p.closeOpenManagedBlock,
 		NextID:           p.allocID,
 		Write:            h.process.Input,
 		Emit:             p.emit,

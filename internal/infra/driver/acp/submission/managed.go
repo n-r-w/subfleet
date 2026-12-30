@@ -132,6 +132,14 @@ func (s *State) handleOriginalWithSteer(ctx context.Context, frame framing.Envel
 		s.originalFailure = mo.Some(outcome)
 		return false, nil
 	}
+	if s.CloseOpenBlock != nil {
+		if err := s.CloseOpenBlock(ctx); err != nil {
+			// Original already ended on the wire; retain its response so steerReqID still drains.
+			s.originalReqID = 0
+			s.originalResponse = mo.Some(frame)
+			return false, err
+		}
+	}
 	delivered := executionuc.NewBarrierEvent(executionuc.SteeringDelivered, s.Epoch).ForAttempt(s.activeAttemptID)
 	delivered.ItemID = s.steerOperation
 	if err := s.Emit(ctx, delivered); err != nil {

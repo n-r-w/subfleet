@@ -4,6 +4,7 @@ package submission_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -55,15 +57,21 @@ func TestManagedCorrectionRespondsFirst(t *testing.T) {
 			var out bytes.Buffer
 			var events []uc.DriverEvent
 			st := newManagedSteerTestState(true, &out, &events)
+			closedBlocks := 0
+			st.CloseOpenBlock = func(context.Context) error {
+				closedBlocks++
+				return nil
+			}
 			action := sendManagedCorrection(t, &st)
 
 			// Act on the correction before the original reply.
 			handled, _, err := st.HandleResponse(t.Context(), managedPromptResponse("2", tc.result, tc.failure))
 			require.NoError(t, err)
 
-			// Assert one correlated outcome is observable immediately, while the original still runs.
+			// Assert one correlated outcome is observable immediately without closing the live original block.
 			require.True(t, handled)
 			require.True(t, st.InFlight())
+			require.Zero(t, closedBlocks)
 			require.Len(t, events, 3)
 			event := events[2]
 			require.Equal(t, tc.want, event.Kind)
@@ -110,6 +118,15 @@ func TestManagedSteerHandoverAndConsecutiveSteer(t *testing.T) {
 	var out bytes.Buffer
 	var events []uc.DriverEvent
 	st := newManagedSteerTestState(true, &out, &events)
+	var closedBlocks int
+	st.CloseOpenBlock = func(_ context.Context) error {
+		closedBlocks++
+		events = append(
+			events,
+			uc.NewBlockClosedEvent(st.Epoch, st.AttemptID(), "text:1", mo.None[execution.Progress]()),
+		)
+		return nil
+	}
 	action := sendManagedCorrection(t, &st)
 	st.Coalescer.Handle(jsontext.Value(
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"before"}}}`,
@@ -119,14 +136,16 @@ func TestManagedSteerHandoverAndConsecutiveSteer(t *testing.T) {
 	handled, _, err := st.HandleResponse(t.Context(), managedPromptResponse("1", jsontext.Value(endTurn), nil))
 	require.NoError(t, err)
 
-	// Assert SteeringDelivered fires without splitting the open text block, and a 2nd steer succeeds.
+	// Assert open prose closes before SteeringDelivered and a 2nd steer succeeds.
 	require.True(t, handled)
 	require.True(t, st.InFlight())
-	require.Len(t, events, 3)
-	require.Equal(t, uc.SteeringDelivered, events[2].Kind)
-	require.Equal(t, action.ID, events[2].ItemID)
-	require.Equal(t, action.AttemptID, events[2].AttemptID)
-	require.NoError(t, events[2].Cause)
+	require.Equal(t, 1, closedBlocks)
+	require.Len(t, events, 4)
+	require.Equal(t, uc.BlockClosed, events[2].Kind)
+	require.Equal(t, uc.SteeringDelivered, events[3].Kind)
+	require.Equal(t, action.ID, events[3].ItemID)
+	require.Equal(t, action.AttemptID, events[3].AttemptID)
+	require.NoError(t, events[3].Cause)
 
 	// Act: stream continuation, send a second correction against the promoted request, hand over again, and finish.
 	st.Coalescer.Handle(jsontext.Value(
@@ -140,6 +159,8 @@ func TestManagedSteerHandoverAndConsecutiveSteer(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, handled)
 	require.True(t, st.InFlight())
+	require.Equal(t, 2, closedBlocks)
+	require.Equal(t, uc.BlockClosed, events[len(events)-2].Kind)
 	require.Equal(t, uc.SteeringDelivered, events[len(events)-1].Kind)
 	require.Equal(t, second.ID, events[len(events)-1].ItemID)
 

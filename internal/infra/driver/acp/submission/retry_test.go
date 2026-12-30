@@ -54,9 +54,10 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 					Diagnostic: "retry",
 				}
 			},
-			BeforeTurn: nil,
-			NextID:     func() int64 { nextID++; return nextID },
-			Write:      buf,
+			BeforeTurn:     nil,
+			CloseOpenBlock: nil,
+			NextID:         func() int64 { nextID++; return nextID },
+			Write:          buf,
 			Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
 				*emitted = append(*emitted, ev)
 				return nil
@@ -95,9 +96,10 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 					Diagnostic: "retry scheduled",
 				}
 			},
-			BeforeTurn: func() { beforeTurns++ },
-			NextID:     func() int64 { nextID++; return nextID },
-			Write:      &buf,
+			BeforeTurn:     func() { beforeTurns++ },
+			CloseOpenBlock: nil,
+			NextID:         func() int64 { nextID++; return nextID },
+			Write:          &buf,
 			Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
 				emitted = append(emitted, ev)
 				return nil
@@ -406,10 +408,11 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 					Diagnostic: "retry diag",
 				}
 			},
-			BeforeTurn: nil,
-			NextID:     func() int64 { nextID++; return nextID },
-			Write:      &buf,
-			Emit:       func(context.Context, executionuc.DriverEvent) error { return nil },
+			BeforeTurn:     nil,
+			CloseOpenBlock: nil,
+			NextID:         func() int64 { nextID++; return nextID },
+			Write:          &buf,
+			Emit:           func(context.Context, executionuc.DriverEvent) error { return nil },
 		}
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
 			Trailing:  nil,

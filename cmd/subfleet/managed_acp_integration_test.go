@@ -226,21 +226,19 @@ func checkACPSteer(
 	require.NotNil(t, op.JSON200)
 	require.Equal(t, "completed", op.JSON200.Disposition)
 	requireACPOutcome(t, v, "completed")
-	var sawSteered, sawFinished bool
+	var order []string
 	for _, item := range v.Timeline {
 		if item.Kind == "steer_posted" {
 			require.Equal(t, "steer now", item.Outgoing.Text)
 			require.Len(t, item.Outgoing.Images, 1)
 			require.Nil(t, item.Outgoing.Exception)
-			sawSteered = true
+			order = append(order, "steer:"+item.Outgoing.Text)
 		}
-		if item.Kind == "text" && item.Chat != nil {
-			require.Equal(t, "workingsteered answer", *item.Chat.Text)
-			sawFinished = true
+		if item.Kind == "text" && item.Chat != nil && item.Chat.Text != nil {
+			order = append(order, "text:"+*item.Chat.Text)
 		}
 	}
-	require.True(t, sawSteered, "expected a placed confirmed correction")
-	require.True(t, sawFinished, "expected one contiguous answer")
+	require.Equal(t, []string{"text:working", "steer:steer now", "text:steered answer"}, order)
 }
 
 // checkACPHistory checks canonical block positions and the terminal answer replacement.
