@@ -96,6 +96,7 @@ func RunAntigravityPeer(t *testing.T) {
 		model:       agyDefaultModel,
 		thinking:    agyLowThinking,
 		active:      nil,
+		drain:       nil,
 		resumed:     false,
 	}
 

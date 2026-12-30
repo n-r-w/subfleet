@@ -54,7 +54,8 @@ func checkWorkingPause(
 	require.Equal(t, held.JSON202, replay.JSON202)
 	require.Equal(t, "completed", held.JSON202.Disposition)
 	controls := snapshot().Chat.Controls
-	require.True(t, controls.Paused)
+	require.False(t, controls.Paused)
+	require.Equal(t, new(item.Id), controls.EditItemId)
 	require.False(t, controls.CanResume)
 	require.Equal(t, before.Controls.QueueRevision+1, controls.QueueRevision)
 	require.Equal(t, before.Controls.Queue, controls.Queue)
@@ -123,7 +124,10 @@ func checkQueue(
 		require.NotNil(t, r.JSON202, string(r.Body))
 		replay, e := upload.QueueMessage(ctx, t, c, id, b)
 		require.NoError(t, e)
-		require.Equal(t, r.JSON202, replay.JSON202)
+		require.NotNil(t, r.JSON202.QueueRevision)
+		want := *r.JSON202
+		want.QueueRevision = nil
+		require.Equal(t, &want, replay.JSON202)
 		return *r.JSON202.ItemId
 	}
 	// Act with a queue command immediately after the driver publishes progress.
@@ -229,10 +233,10 @@ func checkQueue(
 				}
 				require.Equal(t, want, next.Trailing)
 			} else if text == "H" {
-				require.Len(t, next.Trailing, 1)
-				require.Equal(t, "I2", next.Trailing[0].Text)
-				require.Len(t, next.Trailing[0].Images, 1)
-				require.NotEmpty(t, next.Trailing[0].Images[0].Data)
+				require.Empty(t, next.Trailing)
+			} else if text == "I2" {
+				require.Len(t, next.Images, 1)
+				require.NotEmpty(t, next.Images[0].Data)
 			}
 			require.NoError(
 				t,
@@ -346,17 +350,20 @@ func checkQueue(
 		finish(last, nil)
 		// Assert automatic dispatch lost the race and the edit target is unchanged.
 		held := snapshot().Chat.Controls
-		require.True(t, held.CanResume)
+		require.False(t, held.CanResume)
+		require.Equal(t, new(item.Id), held.EditItemId)
 		require.Equal(t, []operator.WebPendingMessage{item}, held.Queue)
-		// Act by explicitly releasing the hold.
-		resume, err := c.ResumeQueueWithResponse(ctx, id, operator.WebResumeQueue{
-			OperationId: "resume-last",
-			Revision:    held.QueueRevision,
+		// Act by explicitly releasing the owning edit.
+		released, err := c.CancelEditWithResponse(ctx, id, operator.WebPauseQueue{
+			EditOwner:   "tab",
+			OperationId: "release-last",
+			ItemId:      item.Id,
+			Revision:    item.Revision,
 		})
 		// Assert only the pending message is claimed.
 		require.NoError(t, err)
-		require.NotNil(t, resume.JSON202)
-		require.Equal(t, new(item.Id), resume.JSON202.ItemId)
+		require.NotNil(t, released.JSON202)
+		require.Equal(t, new(item.Id), released.JSON202.ItemId)
 		activeG := receive("G")
 		// Arrange another edit, then start a standalone command while the queue is held.
 		guard := operator.WebPauseQueue{
@@ -380,7 +387,7 @@ func checkQueue(
 		// Assert the committed command completion wakes the next submission without Resume.
 		finish(receive("K"), nil)
 	} else {
-		// Arrange an idle Save that changes the second member, not the receipt's attempt.
+		// Arrange a Save after the prefix is claimed, preserving the held member and its independent receipt.
 		publishModel(t, ctx, open, 3, "vision", 1)
 		appendItem("H")
 		i := appendItem("I")
@@ -394,6 +401,8 @@ func checkQueue(
 		require.NoError(t, e)
 		require.NotNil(t, pausedI.JSON202)
 		finish(last, nil)
+		next := receive("H")
+		require.Equal(t, new(i), snapshot().Chat.Controls.EditItemId)
 		var data bytes.Buffer
 		require.NoError(t, png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 		edit := operator.WebEditMessage{
@@ -415,8 +424,9 @@ func checkQueue(
 			require.Nil(t, saved.JSON202.AttemptId)
 			require.Equal(t, "completed", saved.JSON202.Disposition)
 		}
-		next := receive("H")
-		require.Empty(t, snapshot().Chat.Controls.Queue)
+		require.Len(t, snapshot().Chat.Controls.Queue, 1)
+		finish(next, nil)
+		next = receive("I2")
 		// Arrange a second idle release with no content mutation.
 		hold.ItemId, hold.OperationId, hold.EditOwner = appendItem("J"), "hold-J", "cancel-owner"
 		p, e := c.PauseQueueWithResponse(ctx, id, hold)
@@ -441,8 +451,8 @@ func checkQueue(
 	// Assert a claimed item is traceable by its original stable message identity.
 	byID := map[int64]string{}
 	for _, ev := range view.Timeline {
-		if ev.Kind == "input_sent" {
-			byID[*ev.Chat.MessageId] = *ev.Chat.Text
+		if ev.Kind == "ordinary_posted" {
+			byID[*ev.Outgoing.MessageId] = ev.Outgoing.Text
 		}
 	}
 	require.Equal(t, "B2", byID[b])

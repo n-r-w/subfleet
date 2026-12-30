@@ -1,0 +1,37 @@
+{
+  "name": "Pi private wait stays steerable until settlement without promoting corrections",
+  "steps": [
+    // Arrange a Pi peer that emits intermediate agent_end and private-wait progress.
+    {"id":"peer","kind":"prepare","handler":"PrepareQueuePeer","request":{}},
+    {"id":"start","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream"}}},
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"}},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","controls":{"steer":true}}}},"timeout_ms":5000}},
+
+    // Act by parking the ordinary reply, then steering it while occupied readiness drains.
+    {"id":"ordinary","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","path_params":{"task":"{{steps.create.response.body.task_id}}"},"body":{"operation_id":"ordinary","text":"park steering reply"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"parked","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"task":{"waiting":true,"background":{"commands":1}},"chat":{"status":"working","attempt_id":1,"delivery":"acknowledged","controls":{"can_steer":true}}}},"timeout_ms":5000}},
+    {"id":"watch","kind":"prepare","handler":"OpenSSE","request":{"name":"task","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["{{steps.create.response.body.task_id}}"],"after_seq":["+{{steps.parked.response.body.cursor}}"]}}}},
+    {"id":"first","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","path_params":{"task":"{{steps.create.response.body.task_id}}"},"body":{"operation_id":"first","text":"first correction","steer_attempt":"{{steps.parked.response.body.chat.attempt_id}}","epoch":"{{steps.parked.response.body.chat.epoch}}","capability_revision":"{{steps.parked.response.body.chat.controls.capability_revision}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"authorized","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"working","attempt_id":1,"controls":{"steering":{"$contains_items":[{"operation_id":"first","sending":true}]}}}}},"timeout_ms":5000}},
+    {"id":"follower","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","path_params":{"task":"{{steps.create.response.body.task_id}}"},"body":{"operation_id":"follower","text":"unsent correction","steer_attempt":"{{steps.parked.response.body.chat.attempt_id}}","epoch":"{{steps.parked.response.body.chat.epoch}}","capability_revision":"{{steps.parked.response.body.chat.controls.capability_revision}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
+
+    // Assert the first native write is distinct from readiness reads; ACK and continuation output have not confirmed it.
+    {"id":"ack-progress","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"task","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"task_activity","expect":{"status":200,"body":{"timeline":{"$contains_items":[{"kind":"text","chat":{"text":"background continuation"}}]}}},"timeout_ms":5000}},
+    {"id":"native-first","kind":"verify","handler":"QueueWrites","request":{},"expect":[{"text":"park steering reply","images":0},{"command":"steer","text":"first correction","readiness_reads":2}]},
+    {"id":"not-confirmed","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/operations/first"},"expect_mode":"partial","expect":{"status":200,"body":{"disposition":"admitted","placement_cursor":{"$absent":true}}}},
+    {"id":"not-written","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/operations/follower"},"expect_mode":"partial","expect":{"status":200,"body":{"disposition":"admitted"}}},
+
+    // Act by releasing the continuation to agent_settled, then making a separate ordinary submission.
+    {"id":"continue","kind":"publish","handler":"WriteReloadFile","request":{"path":"continue-steering","content":"go"}},
+    {"id":"settled","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","attempt_id":1,"controls":{"can_steer":false,"steering":[]}},"timeline":{"$contains_items":[{"kind":"text","chat":{"text":"background continuation"}}]}}},"timeout_ms":5000}},
+    {"id":"unproven","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/operations/first"},"expect_mode":"partial","expect":{"status":200,"body":{"disposition":"uncertain","placement_cursor":{"$present":true}}}},
+    {"id":"expired","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/operations/follower"},"expect_mode":"partial","expect":{"status":200,"body":{"disposition":"failed","placement_cursor":{"$present":true}}}},
+    {"id":"successor","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","path_params":{"task":"{{steps.create.response.body.task_id}}"},"body":{"operation_id":"successor","text":"ordinary successor"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"successor-settled","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","attempt_id":2,"outcome":"completed"}}},"timeout_ms":5000}},
+
+    // Assert neither correction was promoted to the successor; only the explicit ordinary prompt was written.
+    {"id":"native-final","kind":"verify","handler":"QueueWrites","request":{},"expect":[{"text":"park steering reply","images":0},{"command":"steer","text":"first correction","readiness_reads":2},{"text":"ordinary successor","images":0}]}
+  ]
+}

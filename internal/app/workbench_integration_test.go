@@ -499,7 +499,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.Equal(t, retry.JSON202.Epoch, shared.JSON202.Epoch)
 		require.Equal(t, before.Workflows, snapshot().Workflows)
 	}
-	cancelOpen := func() {
+	cancelOpen := func(reserve bool) {
 		// Act before a bound tool listing is available.
 		select {
 		case <-opened:
@@ -508,6 +508,14 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		}
 		preview, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
 		require.NoError(t, e)
+		if reserve {
+			require.False(t, preview.JSON200.Available)
+			accepted, sendErr := upload.SendMessage(ctx, t, client, id, message)
+			require.NoError(t, sendErr)
+			require.NotNil(t, accepted.JSON202, string(accepted.Body))
+			preview, e = client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
+			require.NoError(t, e)
+		}
 		require.True(t, preview.JSON200.Available)
 		confirmStop(t, ctx, client, operator.WebStop{
 			OperationId: "cancel-open",
@@ -515,8 +523,10 @@ func checkManagedTurn(t *testing.T, scenario string) {
 			SessionId:   nil,
 			ScopeToken:  preview.JSON200.ScopeToken,
 		}, false)
-		// Assert a canceled open never requires input and can be reopened.
-		require.True(t, snapshot().Chat.CanOpen)
+		// Assert the canceled input remains visible and the chat can be reopened.
+		canceled := snapshot()
+		require.True(t, canceled.Chat.CanOpen)
+		require.Equal(t, new("canceled"), canceled.Chat.Delivery)
 		progress, e := client.GetOperationWithResponse(ctx, "cancel-open")
 		require.NoError(t, e)
 		require.NotNil(t, progress.JSON200)
@@ -524,20 +534,14 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.Equal(t, "stopped", member.Disposition)
 		require.Equal(t, new("user"), member.StoppedBy)
 	}
-	cancelResume := func() {
-		// Act by stopping a content-free Resume after a settled turn.
-		prior := snapshot().Chat
-		reopened, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "canceled-resume"})
+	assertIdleReopen := func() {
+		// Assert a content-free reopen does not expose a Stop for the prior turn.
+		preview, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
 		require.NoError(t, e)
-		require.NotNil(t, reopened.JSON202)
-		cancelOpen()
-		// Assert cancellation belongs to the launch, not the prior instruction.
-		after := snapshot().Chat
-		require.Equal(t, prior.Outcome, after.Outcome)
-		require.Nil(t, after.StoppedBy)
+		require.False(t, preview.JSON200.Available)
 	}
 	if scenario == "stop-starting" {
-		cancelOpen()
+		cancelOpen(true)
 		return
 	}
 	open := connect()
@@ -663,7 +667,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 			_, _, e := daemon.executor.Fence(ctx, intent, review)
 			require.ErrorIs(t, e, branch.ErrChanged)
 			require.Greater(t, snapshot().Chat.Epoch, review.Members[0].Epoch)
-			cancelOpen()
+			cancelOpen(false)
 		}
 		require.Equal(t, new(operator.WebSessionOutcomeStopped), snapshot().Chat.Outcome)
 		return
@@ -869,7 +873,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.Equal(t, receipt.JSON200.Delivery, current.Delivery)
 		require.True(t, current.CanOpen)
 		if !proven {
-			require.Equal(t, "canceled", *current.Delivery)
+			require.Equal(t, "uncertain", *current.Delivery)
 			require.True(t, current.CanSend)
 			resumed, reopenErr := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
 			require.NoError(t, reopenErr)
@@ -955,7 +959,12 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.NoError(t, barrier(uc.TurnAccepted))
 		checkStop(t, ctx, client, id, dir, scenario, open, snapshot)
 		if scenario == "drain" {
-			cancelResume()
+			reopened, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
+			require.NoError(t, e)
+			require.NotNil(t, reopened.JSON202)
+			assertIdleReopen()
+			connect()
+			watch(0, "ready")
 		}
 		return
 	}
@@ -1287,15 +1296,12 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.Equal(t, "failed", string(*view.Chat.Outcome))
 		var instruction, call int64
 		for _, ev := range view.Timeline {
-			if ev.Chat == nil {
-				continue
-			}
-			if ev.Kind == "input_sent" {
+			if ev.Kind == "ordinary_posted" {
 				require.Zero(t, instruction)
 				instruction = ev.Cursor
-				require.Equal(t, input.Text, *ev.Chat.Text)
+				require.Equal(t, input.Text, ev.Outgoing.Text)
 			}
-			if ev.Chat.TargetId != nil {
+			if ev.Chat != nil && ev.Chat.TargetId != nil {
 				call = ev.Cursor
 				require.NotEmpty(t, *ev.Chat.CallId)
 				require.Equal(t, view.Sessions[0].Id, *ev.Chat.TargetId)
@@ -1325,11 +1331,11 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.True(t, view.Chat.CanSend)
 	}
 	if scenario == "restart" {
-		cancelResume()
 		// Act by reopening the recovered chat without submitting input.
 		resumed, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
 		require.NoError(t, e)
 		require.NotNil(t, resumed.JSON202)
+		assertIdleReopen()
 		// Assert the idle composer does not offer Queue before an attempt is pending.
 		assertStartingControls(t, snapshot().Chat, false)
 		next := connect()

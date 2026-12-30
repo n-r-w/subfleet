@@ -123,6 +123,7 @@ func managedPeer(
 	}
 	commandStarted := make(chan struct{})
 	steerStarted := make(chan struct{})
+	steerEvents := make(chan chan<- uc.DriverEvent, 1)
 	if strings.HasPrefix(scenario, "compact-") {
 		compactor := NewMockManagedCompactor(ctrl)
 		live = struct {
@@ -135,7 +136,12 @@ func managedPeer(
 		if scenario == "compact-steer" {
 			steerer := NewMockManagedSteerer(ctrl)
 			steerer.EXPECT().Steer(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-				func(context.Context, chat.Action, []chat.ImageInput) error {
+				func(ctx context.Context, action chat.Action, _ []chat.ImageInput) error {
+					effect := uc.NewBarrierEvent(uc.TurnEffect, 1).ForAttempt(action.AttemptID)
+					effect.ItemID = action.ID
+					if err := effect.Publish(ctx, <-steerEvents); err != nil {
+						return err
+					}
 					close(steerStarted)
 					return nil
 				},
@@ -227,6 +233,9 @@ func managedPeer(
 			if scenario == "auto-resume" && r.Request.AttemptID == 3 {
 				return nil, errors.New("resume failed")
 			}
+			if scenario == "compact-steer" {
+				steerEvents <- events
+			}
 			select {
 			case opened <- fixtureOpen{
 				request:        r,
@@ -298,7 +307,7 @@ func managedPeer(
 		submissions = 2
 	}
 	if scenario == "fifo" {
-		submissions = 5
+		submissions = 6
 	}
 	if scenario == "pause" {
 		submissions = 6
@@ -344,13 +353,9 @@ func managedPeer(
 		scenario == "resume-before-stop" ||
 		scenario == "stop-tool" || scenario == "stop-tool-observed" ||
 		scenario == "provisional-ok" || scenario == "non-resumable" {
-		resumes := 1
-		if scenario == "restart" {
-			resumes++
-		}
-		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(resumes)
-		peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(resumes)
-		handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any()).Return(nil).Times(resumes)
+		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(1)
+		peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(1)
+		handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any()).Return(nil).Times(1)
 	}
 	if scenario == "stop-unproven" {
 		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(2)

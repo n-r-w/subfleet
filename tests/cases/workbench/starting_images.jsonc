@@ -1,5 +1,5 @@
 {
-  "name": "Workbench starting chat blocks idle sends, admits cold-send images, and replaces capabilities on reopen",
+  "name": "Workbench starting chat admits idle sends, admits cold-send images, and replaces capabilities on reopen",
   "steps": [
     // Arrange a managed peer whose model catalog is blocked until explicitly released.
     {"id":"peer","kind":"prepare","handler":"PrepareManagedCodex","request":{"gate_catalog":true}},
@@ -8,19 +8,24 @@
     {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
     // Act by creating a chat before the first catalog is available.
     {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},
-      // Assert idle startup disables Send and workflow selection while exposing provisional image support for drafting.
+      // Assert idle startup permits Send but disables workflow selection while exposing provisional image support for drafting.
       "expect_mode":"partial","expect":{"status":202,"body":{"task_id":{"$not_empty":true}}}},
     {"id":"initial","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},
-      "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"starting","can_send":false,"controls":{"can_queue":false,"can_select_workflow":false,"can_steer":false,"steer":false,"models":[],"commands":[],"images":{"max_per_message":{"$absent":true},"max_per_request":{"$absent":true}},"steer_images":{"$absent":true}}}}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"starting","can_send":true,"controls":{"can_queue":false,"can_select_workflow":false,"can_steer":false,"steer":false,"models":[],"commands":[],"images":{"max_per_message":{"$absent":true},"max_per_request":{"$absent":true}},"steer_images":{"$absent":true}}}}}},
 
     // Act by attempting to send before models initialize.
-    {"id":"blocked-send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"blocked-initial","text":"Too early"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":["first.png"],"image_width":1},
-      // Assert idle starting rejects direct sends with 409 Conflict.
-      "expect_mode":"partial","expect":{"status":409}},
+    {"id":"initial-send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"initial-image","text":"complete"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":["first.png"],"image_width":1},
+      // Assert the first attempt is stored without dispatching it.
+      "expect_mode":"partial","expect":{"status":202,"body":{"delivery":"preparing","attempt_id":{"$present":true}}}},
+    {"id":"early-reload","kind":"verify","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"starting","can_send":false,"attempt_id":"{{steps.initial-send.response.body.attempt_id}}"},"timeline":[{"kind":"ordinary_posted","outgoing":{"operation_id":"initial-image","text":"complete","pending_delivery":true}}]}}},
+    {"id":"competing-send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"competing","text":"do not dispatch"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":409}},
+    {"id":"before-dispatch","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT kind FROM managed_events WHERE kind IN ('input_sent','turn_accepted')","format":"column"},"expect":{"values":[]}},
 
     // Arrange a released chat with retained vision capabilities by finishing startup and restarting.
     {"id":"publish-initial-vision","kind":"publish","handler":"ReleaseManagedCodexCatalog","request":{"vision":true}},
-    {"id":"initial-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","can_send":true,"controls":{"steer":true,"models":[{"model":"fixture","thinking":["high"],"images":true}]}}}},"timeout_ms":20000}},
+    {"id":"initial-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","can_send":true,"delivery":"acknowledged","attempt_id":"{{steps.initial-send.response.body.attempt_id}}","controls":{"steer":true,"models":[{"model":"fixture","thinking":["high"],"images":true}]}}}},"timeout_ms":20000}},
+    {"id":"early-settled","kind":"verify","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"timeline":{"$contains_items":[{"kind":"ordinary_posted","cursor":"{{steps.early-reload.response.body.timeline.0.cursor}}","outgoing":{"operation_id":"initial-image","text":"complete","pending_delivery":{"$absent":true}}}]}}}},
+    {"id":"early-native","kind":"verify","handler":"ObserveManagedCodexWire","request":{},"expect_mode":"partial","expect":{"requests":[{"method":"process/start"},{"method":"thread/start"},{"method":"catalog/released"},{"method":"turn/start","text":"complete"}]}},
     {"id":"disconnect-initial","kind":"prepare","handler":"CloseSSE","request":{"name":"fleet"}},
     {"id":"stop-initial","kind":"action","handler":"Stop","request":{}},
     {"id":"restart-initial","kind":"prepare","handler":"Start","request":{}},
@@ -60,13 +65,21 @@
       "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"released","controls":{"steer":true,"models":"{{steps.refused.response.body.chat.controls.models}}","queue":"{{steps.queue-state.response.body.chat.controls.queue}}"}}}}},
     // Act by reopening while the next catalog is still gated.
     {"id":"open","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/open","body":{"operation_id":"reopen"},"headers":{"Content-Type":"application/json"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},
-      // Assert the reopened idle startup exposes no stale effective selection, catalog, steering, or Send permission.
+      // Assert the reopened idle startup exposes no stale effective selection, catalog or steering, but still permits Send.
       "expect_mode":"partial","expect":{"status":202,"body":{"operation_id":"reopen","epoch":{"$present":true}}}},
     {"id":"reopening","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},
-      "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"starting","epoch":"{{steps.open.response.body.epoch}}","can_send":false,"controls":{"can_queue":false,"can_select_workflow":false,"can_steer":false,"steer":false,"models":[],"commands":[],"capability_revision":0,"effective":{"$absent":true},"images":"{{steps.initial.response.body.chat.controls.images}}"}}}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"starting","epoch":"{{steps.open.response.body.epoch}}","can_send":true,"controls":{"can_queue":false,"can_select_workflow":false,"can_steer":false,"steer":false,"models":[],"commands":[],"capability_revision":0,"effective":{"$absent":true},"images":"{{steps.initial.response.body.chat.controls.images}}"}}}}},
     // Act by releasing a vision-capable catalog; the next readiness snapshot must show the new capabilities.
     {"id":"publish-vision-catalog","kind":"publish","handler":"ReleaseManagedCodexCatalog","request":{"vision":true}},
-    {"id":"ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"new-fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","epoch":"{{steps.open.response.body.epoch}}"}}},"timeout_ms":20000}}
+    {"id":"ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"new-fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","epoch":"{{steps.open.response.body.epoch}}"}}},"timeout_ms":20000}},
+    // Arrange another idle launch held at discovery, then reserve its first message.
+    {"id":"failure-options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"failure-create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch-failure","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.failure-options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"failure-send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"failed-first","text":"recover this input"},"path_params":{"task":"{{steps.failure-create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202,"body":{"delivery":"preparing"}}},
+    // Act by ending discovery without authorizing the ordinary write.
+    {"id":"fail-catalog","kind":"publish","handler":"ReleaseManagedCodexCatalog","request":{"fail":true}},
+    // Assert a fresh read finds the original input and its own terminal exception.
+    {"id":"failed-launch","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"new-fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.failure-create.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"failed","attempt_id":"{{steps.failure-send.response.body.attempt_id}}"},"timeline":{"$contains_items":[{"kind":"ordinary_posted","outgoing":{"operation_id":"failed-first","text":"recover this input","exception":{"status":"not_delivered","diagnostic":{"$not_empty":true}}}}]}}},"timeout_ms":20000}}
   ],
   "assert":{"code":"OK","response_from_step":"ready","response_mode":"partial","response":{"status":200,"body":{"chat":{"can_send":true,"controls":{"steer":true,"can_steer":false,"models":[{"model":"fixture","thinking":["high"],"images":true}],"images":{"max_per_message":{"$absent":true},"max_per_request":{"$absent":true}}}}}}}
 }

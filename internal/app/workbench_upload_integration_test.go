@@ -193,7 +193,15 @@ func checkReleasedEdit(
 	require.NoError(t, err)
 	require.NotNil(t, replaced.JSON409)
 
-	// Act by trying to deliver the edited message.
+	// Act by releasing the hold before trying to deliver the edited message.
+	canceled, err := c.CancelEditWithResponse(ctx, id, operator.WebPauseQueue{
+		EditOwner:   "tab",
+		OperationId: "release-append",
+		ItemId:      item.Id,
+		Revision:    snapshot().Chat.Controls.Queue[0].Revision,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, canceled.JSON202)
 	resumed, err := c.ResumeQueueWithResponse(ctx, id, operator.WebResumeQueue{
 		OperationId: "resume",
 		Revision:    snapshot().Chat.Controls.QueueRevision,
@@ -308,7 +316,7 @@ func receiveStarting[T any](t *testing.T, ctx context.Context, ch <-chan T) T {
 func assertStartingControls(t *testing.T, current *operator.WebChat, pending bool) {
 	t.Helper()
 	require.Equal(t, "starting", current.Status)
-	require.False(t, current.CanSend)
+	require.Equal(t, !pending, current.CanSend)
 	require.False(t, current.Controls.CanSelectWorkflow)
 	require.Equal(t, pending, current.Controls.CanQueue)
 	require.False(t, current.Controls.CanResume)
@@ -321,7 +329,7 @@ func assertStartingControls(t *testing.T, current *operator.WebChat, pending boo
 	require.Equal(t, &operator.WebImageLimits{}, current.Controls.Images)
 }
 
-// checkStartingUpload exercises idle-starting send blocking and cold-send starting durability.
+// checkStartingUpload exercises startup controls and cold-send starting durability.
 func checkStartingUpload(
 	t *testing.T, ctx context.Context, scenario, id string, message operator.WebMessage,
 	client func() *operator.ClientWithResponses, snapshot func() *operator.WebTaskResponse,
@@ -357,13 +365,7 @@ func checkStartingUpload(
 	if scenario != "starting-text" {
 		images = [][]byte{data.Bytes()}
 	}
-	// Act by attempting Send and Queue while initial startup is still idle.
-	blocked := message
-	blocked.OperationId = "blocked-starting-send"
-	blockedSend, err := upload.SendMessage(ctx, t, client(), id, blocked, images...)
-	// Assert idle startup rejects both Send and Queue with 409 Conflict.
-	require.NoError(t, err)
-	require.NotNil(t, blockedSend.JSON409, string(blockedSend.Body))
+	// Act by attempting Queue while initial startup is still idle.
 	blockedQueue, err := upload.QueueMessage(ctx, t, client(), id, operator.WebQueuedMessage{
 		Binding:     nil,
 		OperationId: "blocked-starting-queue",
@@ -446,13 +448,48 @@ func checkStartingUpload(
 	}
 	if scenario == "starting-images" {
 		current := snapshot().Chat.Controls
-		require.True(t, current.Paused)
+		require.False(t, current.Paused)
 		require.Equal(t, new(true), current.Editing)
-		require.NotNil(t, current.Overflow)
+		require.Equal(t, new(current.Queue[0].Id), current.EditItemId)
+		require.Nil(t, current.Overflow)
 		require.Len(t, current.Queue, 1)
 		require.Len(t, current.Queue[0].Images, 5)
-		// Act with the editor that held the item before readiness.
-		item := current.Queue[0]
+	}
+	// Act by acknowledging and settling the original active input.
+	for _, kind := range []uc.DriverEventKind{uc.GuidedInputSent, uc.TurnAccepted} {
+		require.NoError(
+			t,
+			uc.NewBarrierEvent(kind, peer.request.Request.Epoch).ForAttempt(in.AttemptID).Publish(ctx, peer.events),
+		)
+	}
+	release <- nil
+	require.NoError(
+		t,
+		uc.NewSettlementEvent(peer.request.Request.Epoch, execution.Settlement{}).ForAttempt(in.AttemptID).
+			Publish(ctx, peer.events),
+	)
+	watch(0, "ready")
+	if scenario == "starting-images" {
+		// Act by releasing the hold; the newly eligible oversized group now imposes a recovery pause.
+		item := snapshot().Chat.Controls.Queue[0]
+		guard := operator.WebPauseQueue{
+			EditOwner:   "tab",
+			OperationId: "release-starting",
+			ItemId:      item.Id,
+			Revision:    item.Revision,
+		}
+		canceled, e := client().CancelEditWithResponse(ctx, id, guard)
+		require.NoError(t, e)
+		require.NotNil(t, canceled.JSON202)
+		overflow := snapshot().Chat.Controls
+		require.True(t, overflow.Paused)
+		require.NotNil(t, overflow.Overflow)
+		item = overflow.Queue[0]
+		guard.OperationId, guard.Revision = "rehold-starting", item.Revision
+		held, e := client().PauseQueueWithResponse(ctx, id, guard)
+		require.NoError(t, e)
+		require.NotNil(t, held.JSON202)
+		item = snapshot().Chat.Controls.Queue[0]
 		corrected, e := upload.EditQueuedMessage(ctx, t, client(), id, item.Id, operator.WebEditMessage{
 			Binding:     nil,
 			EditOwner:   "tab",
@@ -471,20 +508,6 @@ func checkStartingUpload(
 		require.Equal(t, item.Id, fixed.Queue[0].Id)
 		require.Equal(t, item.Images[:1], fixed.Queue[0].Images)
 	}
-	// Act by acknowledging and settling the original active input.
-	for _, kind := range []uc.DriverEventKind{uc.GuidedInputSent, uc.TurnAccepted} {
-		require.NoError(
-			t,
-			uc.NewBarrierEvent(kind, peer.request.Request.Epoch).ForAttempt(in.AttemptID).Publish(ctx, peer.events),
-		)
-	}
-	release <- nil
-	require.NoError(
-		t,
-		uc.NewSettlementEvent(peer.request.Request.Epoch, execution.Settlement{}).ForAttempt(in.AttemptID).
-			Publish(ctx, peer.events),
-	)
-	watch(0, "ready")
 	// Assert the original receipt completed after readiness, including after daemon restart.
 	receipt, err := client().GetOperationWithResponse(ctx, message.OperationId)
 	require.NoError(t, err)

@@ -33,7 +33,8 @@ func TestWorkbenchCodex(t *testing.T) {
 	t.Parallel()
 	// Act and assert each scenario against its own daemon and native peer.
 	for _, scenario := range []string{
-		"tool-disconnect", "confirmation", "controls", "clamp", "resume", "wrong-thread", "inventory", "policy",
+		"tool-disconnect", "confirmation", "controls", "controls-malformed", "clamp", "resume",
+		"wrong-thread", "inventory", "policy",
 		"policy-reload", "approval", "steer-disconnect", "text-only", "refusal", "wrong-client", "interrupted",
 		"active", "lost-reply", "catalog-hidden",
 		"failed", "aborted", "switch", "initial-clamp", "internal", "malformed", "contradiction", "catalog-malformed",
@@ -86,7 +87,7 @@ func checkWorkbenchCodex(t *testing.T, scenario string) {
 	switch scenario {
 	case "clamp":
 		version = "0.172.0"
-	case "controls":
+	case "controls", "controls-malformed":
 		version = "0.179.0"
 	}
 	bin := filepath.Join(dir, "codex")
@@ -156,6 +157,7 @@ orchestrator:
 	require.NotNil(t, created.JSON202, string(created.Body))
 	id := created.JSON202.TaskId
 	waitFor := func(ready func(*operator.WebTaskResponse) bool) *operator.WebTaskResponse {
+		t.Helper()
 		stream, e := client.GetWebStream(ctx, &operator.GetWebStreamParams{
 			Monitor:     nil,
 			MonitorOnly: nil,
@@ -181,10 +183,14 @@ orchestrator:
 				return current.JSON200
 			}
 		}
-		t.Fatalf("missing workbench update: %v", scanner.Err())
+		latest, readErr := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
+		require.NoError(t, readErr)
+		require.NotNil(t, latest.JSON200)
+		t.Fatalf("missing workbench update: %v; latest task: %s", scanner.Err(), latest.Body)
 		return nil
 	}
 	snapshot := func() *operator.WebTaskResponse {
+		t.Helper()
 		return waitFor(func(v *operator.WebTaskResponse) bool {
 			return v.Chat.Status != "working" && v.Chat.Status != "starting"
 		})
@@ -271,9 +277,10 @@ orchestrator:
 	sent, err := upload.SendMessage(ctx, t, client, id, message, images...)
 	require.NoError(t, err)
 	require.NotNil(t, sent.JSON202, string(sent.Body))
-	if scenario == "controls" || scenario == "clamp" || scenario == "text-only" || scenario == "steer-disconnect" {
+	if strings.HasPrefix(scenario, "controls") || scenario == "clamp" || scenario == "text-only" ||
+		scenario == "steer-disconnect" {
 		checkCodexControls(t, ctx, client, id, waitFor, scenario)
-		if scenario != "controls" {
+		if !strings.HasPrefix(scenario, "controls") {
 			return
 		}
 		// Act after the selected model has been used, then reopen with launch defaults.
@@ -306,13 +313,19 @@ orchestrator:
 	}
 	view = snapshot()
 	if scenario == "policy-reload" {
-		// Assert the interactive exception blocks the newly available tool before sending input.
+		// Assert the policy rejection preserves the submission without delivering it.
 		require.NotNil(t, view.Chat.Error)
 		require.Contains(t, *view.Chat.Error, "subagent_start")
 		require.Contains(t, *view.Chat.Error, "prompt")
+		var submissions int
 		for _, event := range view.Timeline {
-			require.NotEqual(t, "input_sent", event.Kind)
+			if event.Kind == "ordinary_posted" {
+				submissions++
+				require.Equal(t, message.Text, event.Outgoing.Text)
+				require.Equal(t, operator.WebOutgoingExceptionStatusNotDelivered, event.Outgoing.Exception.Status)
+			}
 		}
+		require.Equal(t, 1, submissions)
 		return
 	}
 	if scenario == "confirmation" {
@@ -357,19 +370,19 @@ orchestrator:
 	var messages []string
 	var instructions int
 	for _, ev := range view.Timeline {
-		if ev.Kind == "input_sent" && scenario == "resume" {
+		if ev.Kind == "ordinary_posted" && scenario == "resume" {
 			instructions++
-			require.NotNil(t, ev.Chat.Images)
-			require.Nil(t, ev.Chat.Text)
+			require.NotEmpty(t, ev.Outgoing.Images)
+			require.Empty(t, ev.Outgoing.Text)
 			require.NotEmpty(t, view.Task.Title)
 			continue
 		}
+		if ev.Kind == "ordinary_posted" {
+			instructions++
+			require.Equal(t, message.Text, ev.Outgoing.Text)
+		}
 		if ev.Chat == nil || ev.Chat.Text == nil {
 			continue
-		}
-		if ev.Kind == "input_sent" {
-			instructions++
-			require.Equal(t, message.Text, *ev.Chat.Text)
 		}
 		if ev.Chat.ItemId == "answer" {
 			require.Equal(t, int64(1), ev.Chat.AttemptId)
@@ -429,9 +442,9 @@ orchestrator:
 	require.Equal(t, view.Workflows, after.Workflows)
 	require.Len(t, after.Sessions, len(view.Sessions))
 	for _, ev := range after.Timeline {
-		if scenario == "resume" && ev.Kind == "input_sent" {
-			require.NotNil(t, ev.Chat.Images)
-			verifyPart(t, ctx, client, id, (*ev.Chat.Images)[0].Id, screenshot(t, "png"))
+		if scenario == "resume" && ev.Kind == "ordinary_posted" {
+			require.NotEmpty(t, ev.Outgoing.Images)
+			verifyPart(t, ctx, client, id, ev.Outgoing.Images[0].Id, screenshot(t, "png"))
 		}
 		if ev.Chat != nil && ev.Chat.Text != nil {
 			require.NotEqual(t, "replayed", *ev.Chat.Text)
@@ -688,7 +701,7 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 				os.Exit(1)
 			}
 			ack()
-			if scenario == "controls" || scenario == "clamp" || scenario == "text-only" ||
+			if strings.HasPrefix(scenario, "controls") || scenario == "clamp" || scenario == "text-only" ||
 				scenario == "steer-disconnect" {
 				continue
 			}

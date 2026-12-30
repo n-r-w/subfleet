@@ -224,22 +224,23 @@ func checkACPSteer(
 	op, err := client.GetOperationWithResponse(ctx, "steer")
 	require.NoError(t, err)
 	require.NotNil(t, op.JSON200)
-	require.Equal(t, "completed", op.JSON200.Disposition)
+	require.Equal(t, "uncertain", op.JSON200.Disposition)
 	requireACPOutcome(t, v, "completed")
 	var sawSteered, sawFinished bool
 	for _, item := range v.Timeline {
-		if item.Kind == "turn_steered" && item.Chat != nil {
-			require.Equal(t, "steer now", *item.Chat.Text)
-			require.Len(t, lo.FromPtr(item.Chat.Images), 1)
+		if item.Kind == "steer_posted" {
+			require.Equal(t, "steer now", item.Outgoing.Text)
+			require.Len(t, item.Outgoing.Images, 1)
+			require.Equal(t, operator.WebOutgoingExceptionStatusUncertain, item.Outgoing.Exception.Status)
 			sawSteered = true
 		}
-		if item.Kind == "turn_finished" && item.Chat != nil {
-			require.Equal(t, "steered answer", *item.Chat.Text)
+		if item.Kind == "text" && item.Chat != nil {
+			require.Equal(t, "workingsteered answer", *item.Chat.Text)
 			sawFinished = true
 		}
 	}
-	require.True(t, sawSteered, "expected turn_steered event in timeline")
-	require.True(t, sawFinished, "expected turn_finished with steered answer")
+	require.True(t, sawSteered, "expected a placed correction with uncertainty")
+	require.True(t, sawFinished, "expected one contiguous answer")
 }
 
 // checkACPHistory checks canonical block positions and the terminal answer replacement.
@@ -282,7 +283,7 @@ func checkACPHistory(t *testing.T, timeline []operator.WebTaskActivity) {
 		{"thinking", "planning"},
 		{"text", "more"},
 		{"thinking", "check"},
-		{"turn_finished", "done"},
+		{"text", "done"},
 	}, blocks)
 }
 
@@ -403,6 +404,17 @@ orchestrator:
 		require.NoError(t, signal.SetReadDeadline(time.Now().Add(20*time.Second)))
 		_, err = signal.Read(make([]byte, 1))
 		require.NoError(t, err)
+		reserved, e := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
+			OperationId:        "before-startup-stop",
+			Text:               "message",
+			Binding:            nil,
+			Command:            nil,
+			Epoch:              nil,
+			CapabilityRevision: nil,
+			SteerAttempt:       nil,
+		})
+		require.NoError(t, e)
+		require.NotNil(t, reserved.JSON202, string(reserved.Body))
 		scope, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
 		require.NoError(t, e)
 		require.NotNil(t, scope.JSON200)
@@ -428,7 +440,7 @@ orchestrator:
 		require.Equal(t, "starting", pending.Chat.Status)
 		require.Empty(t, pending.Chat.Controls.Commands)
 		require.Empty(t, pending.Chat.Controls.Models)
-		require.False(t, pending.Chat.CanSend)
+		require.True(t, pending.Chat.CanSend)
 		require.False(t, pending.Chat.Controls.CanQueue)
 		// Act by releasing the peer to discover through its replacement bridge or disconnect.
 		_, err = signal.WriteString("x")
@@ -444,14 +456,15 @@ orchestrator:
 		// Assert startup retries rotate the bridge proof cleanly without an implicit prompt or abandoned session ID.
 		calls, e := os.ReadFile(filepath.Join(dir, "startup-calls"))
 		require.NoError(t, e)
-		require.Nil(t, v.Chat.Delivery)
 		if scenario == "startup-cancel" {
+			require.Equal(t, new("canceled"), v.Chat.Delivery)
 			require.Equal(t, "session/new\n", string(calls))
 			require.Equal(t, "released", v.Chat.Status)
 			require.True(t, v.Chat.CanSend)
 			require.True(t, v.Chat.Controls.CanSelectWorkflow)
 			return
 		}
+		require.Nil(t, v.Chat.Delivery)
 		require.Equal(t, "session/new\nsession/new\n", string(calls))
 	}
 	// Assert a permission dialog prevents readiness even with a successful bridge handshake.
@@ -641,8 +654,8 @@ orchestrator:
 	require.Equal(t, "acknowledged", *v.Chat.Delivery)
 	var inputs []string
 	for _, item := range v.Timeline {
-		if item.Kind == "input_sent" {
-			inputs = append(inputs, *item.Chat.Text)
+		if item.Kind == "ordinary_posted" {
+			inputs = append(inputs, item.Outgoing.Text)
 		}
 	}
 	if !generic && (scenario == "controls" || scenario == "clamp" || scenario == "fixed") {
@@ -667,26 +680,21 @@ orchestrator:
 		var instructions []operator.WebTaskActivity
 		for _, item := range v.Timeline {
 			switch item.Kind {
-			case "input_sent", "turn_accepted":
+			case "ordinary_posted":
 				instructions = append(instructions, item)
 			case "tool_call", "tool_result":
 				require.Equal(t, int64(1), item.Chat.AttemptId)
 			}
 		}
-		// Assert only A's reserved instruction received an acceptance update.
-		require.Len(t, instructions, 3)
-		first, accepted, refused := instructions[0], instructions[1], instructions[2]
-		require.Equal(t, "input_sent", first.Kind)
-		require.Equal(t, int64(1), first.Chat.AttemptId)
-		require.Equal(t, new("dispatching"), first.Chat.Delivery)
-		require.Equal(t, "turn_accepted", accepted.Kind)
-		require.Equal(t, first.Chat.AttemptId, accepted.Chat.AttemptId)
-		require.NotEmpty(t, first.Chat.ItemId)
-		require.Equal(t, first.Chat.ItemId, accepted.Chat.ItemId)
-		require.Equal(t, new("acknowledged"), accepted.Chat.Delivery)
-		require.Equal(t, "input_sent", refused.Kind)
-		require.Equal(t, int64(2), refused.Chat.AttemptId)
-		require.Equal(t, new("refused"), refused.Chat.Delivery)
+		// Assert A and B have one placement each, with the refusal owned only by B.
+		require.Len(t, instructions, 2)
+		first, refused := instructions[0].Outgoing, instructions[1].Outgoing
+		require.EqualValues(t, 1, first.AttemptId)
+		require.NotEmpty(t, first.ItemId)
+		require.Nil(t, first.PendingDelivery)
+		require.Nil(t, first.Exception)
+		require.EqualValues(t, 2, refused.AttemptId)
+		require.Equal(t, operator.WebOutgoingExceptionStatusNotDelivered, refused.Exception.Status)
 		return
 	}
 	if scenario == "controls" {
@@ -803,8 +811,8 @@ orchestrator:
 		require.Len(t, after.Chat.Controls.Queue, 1)
 		require.Equal(t, "later", after.Chat.Controls.Queue[0].Text)
 		for _, item := range after.Timeline {
-			if item.Kind == "input_sent" {
-				require.NotEqual(t, *after.Chat.AttemptId, item.Chat.AttemptId)
+			if item.Kind == "ordinary_posted" && item.Outgoing.AttemptId == *after.Chat.AttemptId {
+				require.Equal(t, operator.WebOutgoingExceptionStatusNotDelivered, item.Outgoing.Exception.Status)
 			}
 		}
 	}

@@ -78,7 +78,7 @@ func (f *Fixture) Workdir(_ context.Context, in struct {
 	if err = os.WriteFile(filepath.Join(cwd, scenarioFile), []byte(in.Scenario), 0o600); err != nil {
 		return nil, err
 	}
-	return map[string]string{"cwd": cwd}, nil
+	return map[string]string{"cwd": cwd, "directory": filepath.Base(cwd)}, nil
 }
 
 // Observe returns recorded JSON-RPC methods, metadata markers, and whether peer/child PIDs exited.

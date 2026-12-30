@@ -122,6 +122,10 @@ func commitPendingSend(
 		require.NoError(t, journal.AdmitAttempt(ctx, views[0].Admit(), 2, mo.Some(call)))
 		return
 	}
+	url := fmt.Sprintf("http://%s/api/v1/web/stream?task=%s&after_seq=%d", daemon.Addr(), id, view.Cursor)
+	resp, reader := openSSEStream(t, ctx, url, "", nil)
+	defer func() { _ = resp.Body.Close() }()
+	requireSSEConnected(t, reader)
 	// Act through the live mailbox with the child held before its acknowledgement.
 	pending, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -132,15 +136,18 @@ func commitPendingSend(
 			ID:    mo.Some(call),
 		}, "sf-1", "hold-before-ack")
 	}()
-	url := fmt.Sprintf("http://%s/api/v1/web/stream?task=%s&after_seq=%d", daemon.Addr(), id, view.Cursor)
-	resp, reader := openSSEStream(t, ctx, url, "", nil)
-	defer func() { _ = resp.Body.Close() }()
-	requireSSEConnected(t, reader)
 	// Assert the verified effect wakes the parent without waiting for the tool result.
+	client, err := operator.NewClientWithResponses("http://" + daemon.Addr())
+	require.NoError(t, err)
 	for {
-		row := nextTaskActivity(t, reader)
-		if row.Kind == "turn_accepted" {
-			require.EqualValues(t, 2, row.Chat.AttemptId)
+		if readSSEFrame(t, reader).event != "task_changed" {
+			continue
+		}
+		current, readErr := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
+		require.NoError(t, readErr)
+		require.NotNil(t, current.JSON200)
+		if current.JSON200.Chat.Delivery != nil && *current.JSON200.Chat.Delivery == "acknowledged" {
+			require.EqualValues(t, 2, *current.JSON200.Chat.AttemptId)
 			require.Empty(t, reply)
 			return
 		}
@@ -151,43 +158,31 @@ func commitPendingSend(
 func checkInstructionHistory(t *testing.T, ctx context.Context, addr string, view *operator.WebTaskResponse) {
 	t.Helper()
 	// Arrange a reconnect before the reserved instruction, after acceptance has committed.
-	var instruction, accepted operator.WebTaskActivity
+	var instruction operator.WebTaskActivity
 	for _, row := range view.Timeline {
-		if row.Chat == nil || row.Chat.AttemptId != *view.Chat.AttemptId {
-			continue
-		}
-		switch row.Kind {
-		case "input_sent":
+		if row.Kind == "ordinary_posted" && row.Outgoing.AttemptId == *view.Chat.AttemptId {
 			require.Zero(t, instruction.Cursor)
 			instruction = row
-		case "turn_accepted":
-			require.Zero(t, accepted.Cursor)
-			accepted = row
-		case "text", "turn_finished":
-			require.Positive(t, accepted.Cursor)
+		}
+		if row.Chat != nil && row.Chat.AttemptId == *view.Chat.AttemptId &&
+			(row.Kind == "text" || row.Kind == "turn_finished") {
+			require.Positive(t, instruction.Cursor)
 		}
 	}
 	require.Positive(t, instruction.Cursor)
-	require.Greater(t, accepted.Cursor, instruction.Cursor)
-	require.Equal(t, instruction.Chat.ItemId, accepted.Chat.ItemId)
-	require.Equal(t, new("dispatching"), instruction.Chat.Delivery)
-	require.Equal(t, new("acknowledged"), accepted.Chat.Delivery)
+	require.NotEmpty(t, instruction.Outgoing.ItemId)
+	require.Nil(t, instruction.Outgoing.PendingDelivery)
+	require.Nil(t, instruction.Outgoing.Exception)
 	// Act by replaying from the beginning, including any intervening tool actions.
 	url := fmt.Sprintf("http://%s/api/v1/web/stream?task=%s&after_seq=0", addr, view.Task.Id)
 	resp, reader := openSSEStream(t, ctx, url, "", nil)
 	defer func() { _ = resp.Body.Close() }()
 	requireSSEConnected(t, reader)
-	var replayed bool
 	for {
 		row := nextTaskActivity(t, reader)
-		// Assert both representations agree at each instruction cursor.
-		if row.Cursor == instruction.Cursor {
+		// Assert both representations agree at the authoritative instruction cursor.
+		if row.Cursor >= instruction.Cursor {
 			require.Equal(t, instruction, row)
-			replayed = true
-		}
-		if row.Cursor >= accepted.Cursor {
-			require.True(t, replayed)
-			require.Equal(t, accepted, row)
 			return
 		}
 	}

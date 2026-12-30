@@ -69,6 +69,8 @@ type agyWorkbench struct {
 	model, thinking string
 	// active is the prompt awaiting concurrent steer or cancellation.
 	active jsontext.Value
+	// drain controls the order of native responses on the held dual-ID reply.
+	drain *os.File
 	// resumed identifies a peer that completed the native resume handshake.
 	resumed bool
 	// compaction enables the managed native compaction scenario.
@@ -223,6 +225,9 @@ func (w *agyWorkbench) prompt(t *testing.T, send func(any), req framing.Envelope
 			require.NotEmpty(t, block.Data)
 			images = append(images, harness.DigestImage(block.MIME, block.Data))
 		}
+	}
+	if w.drainPrompt(t, send, req.ID, text) {
+		return
 	}
 	if w.compaction && w.compactionPrompt(t, send, req.ID, text, textBlocks, len(params.Prompt)) {
 		return

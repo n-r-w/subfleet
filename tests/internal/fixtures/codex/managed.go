@@ -169,11 +169,16 @@ func RunManagedPeer(t *testing.T) {
 	thread := managedNativeThread
 	home := os.Getenv("CODEX_HOME")
 	_, traceErr := os.Stat(filepath.Join(home, managedLifecycleFile))
-	trace := traceErr == nil
+	gatedCatalog := compactionFileExists(t, home, catalogFIFO)
+	trace := traceErr == nil || gatedCatalog
+	if gatedCatalog {
+		recordManagedWire(t, home, map[string]string{"method": "process/start"})
+	}
 	compactGate := openCompactionGate(t, home)
 	settleMemoryTurns := compactionFileExists(t, home, managedMemoryRepliesFile)
 	require.True(t, trace || errors.Is(traceErr, os.ErrNotExist), "inspect lifecycle marker: %v", traceErr)
 	var turn, prompt, answer string
+	var steerGate *os.File
 	turns := 0
 	// Act on each ordered request using the actual bound tool inventory.
 	for scanner.Scan() {
@@ -236,7 +241,14 @@ func RunManagedPeer(t *testing.T) {
 				"reasoningEffort": "high",
 			})
 		case "model/list":
-			reply(managedCatalog(t))
+			catalog := managedCatalog(t)
+			if catalog == nil {
+				return
+			}
+			if gatedCatalog {
+				recordManagedWire(t, home, map[string]string{"method": "catalog/released"})
+			}
+			reply(catalog)
 		case "mcpServerStatus/list":
 			tools := map[string]any{}
 			for tool, err := range client.Tools(t.Context(), nil) {
@@ -261,7 +273,10 @@ func RunManagedPeer(t *testing.T) {
 			prompt = p["input"].([]any)[0].(map[string]any)["text"].(string)
 			var outputGate *os.File
 			if prompt == managedOutputStream {
-				outputGate = openManagedOutputGate(t, home)
+				outputGate = openManagedOutputGate(t, home, managedOutputFIFO)
+			}
+			if prompt == managedHoldSteering {
+				steerGate = openManagedOutputGate(t, home, managedSteeringFIFO)
 			}
 			reply(map[string]any{"turn": map[string]string{"id": turn}})
 			managedUserItem(t, thread, turn, p)
@@ -287,7 +302,7 @@ func RunManagedPeer(t *testing.T) {
 			switch prompt {
 			case managedFailInterrupt:
 				// Hold without producing events that could race the settlement write fault.
-			case managedComplete, managedHoldImages:
+			case managedComplete, managedHoldImages, managedHoldSteering:
 				answer = managedSelection(p)
 				if prompt == managedComplete {
 					managedCompleteTurn(t, thread, turn, answer)
@@ -305,7 +320,20 @@ func RunManagedPeer(t *testing.T) {
 				recordManagedWire(t, home, managedInput(t, req.Method, p))
 			}
 			require.Equal(t, turn, p["expectedTurnId"])
+			if prompt == managedHoldSteering && managedInput(t, req.Method, p)["text"] == managedDeclineSteer {
+				codexFrame(
+					t,
+					map[string]any{
+						"id":    req.ID,
+						"error": map[string]any{"code": -32602, "message": "correction refused"},
+					},
+				)
+				continue
+			}
 			reply(map[string]string{"turnId": turn})
+			if prompt == managedHoldSteering {
+				managedSteeringEchoGate(t, steerGate, thread, turn)
+			}
 			managedUserItem(t, thread, turn, p)
 			managedCompleteTurn(t, thread, turn, answer)
 		case managedUpdateSettings:
@@ -331,12 +359,27 @@ func RunManagedPeer(t *testing.T) {
 	require.NoError(t, scanner.Err())
 }
 
+// managedSteeringEchoGate publishes progress after the ACK but defers the matching user echo.
+func managedSteeringEchoGate(t *testing.T, gate *os.File, thread, turn string) {
+	t.Helper()
+	const item = "in-flight"
+	codexItem(t, "item/started", thread, turn, codexMessage(item, "", "commentary"))
+	awaitOutputPhase(t, gate, 'p')
+	codexFrame(t, map[string]any{"method": framing.AgentDelta, "params": map[string]string{
+		framing.NativeThreadKey: thread, "turnId": turn, "itemId": item, "delta": "answer while awaiting echo",
+	}})
+	awaitOutputPhase(t, gate, 'e')
+}
+
 // Managed fixture commands and settings methods drive the lifecycle without external models.
 const (
 	managedMemoryRepliesFile = "memory-replies"
 	managedMemoryNoise       = "emit memory noise corpus"
 	managedComplete          = "complete"
 	managedHoldImages        = "hold-images"
+	managedHoldSteering      = "hold steering evidence"
+	managedDeclineSteer      = "decline correction"
+	managedSteeringFIFO      = "managed-steering-echo"
 	managedUpdateSettings    = "thread/settings/update"
 	managedSettingsUpdated   = "thread/settings/updated"
 	managedFailInterrupt     = "fail-interrupt"

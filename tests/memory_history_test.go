@@ -514,6 +514,11 @@ func TestMemoryArchiveDeletion(t *testing.T) {
 	for _, route := range []string{"task", "project", "archive"} {
 		t.Run(route, func(t *testing.T) {
 			// Arrange a settled managed chat whose first match is absent from the latest one-entry window.
+			t.Cleanup(func() {
+				if err := os.Remove(filepath.Join(h.dir, "finish")); !os.IsNotExist(err) {
+					require.NoError(t, err)
+				}
+			})
 			cwd := filepath.Join(h.dir, route)
 			require.NoError(t, os.Mkdir(cwd, 0o700))
 			task := launchMemoryChat(t, h, cwd, "launch-"+route)
@@ -569,8 +574,8 @@ func TestMemoryArchiveDeletion(t *testing.T) {
 			landed := scriptedHTTP[operator.WebTaskResponse](t, h, http.MethodGet,
 				path+"?limit=1&around_cursor="+strconv.FormatInt(cursor, 10), http.StatusOK, nil)
 			require.True(t, slices.ContainsFunc(landed.Timeline, func(row operator.WebTaskActivity) bool {
-				return row.Cursor == cursor && row.Chat != nil && row.Chat.Text != nil &&
-					*row.Chat.Text == memoryDecision
+				return row.Cursor == cursor && row.Kind == "ordinary_posted" && row.Outgoing != nil &&
+					row.Outgoing.Text == memoryDecision
 			}))
 			scriptedHTTP[jsontext.Value](t, h, http.MethodGet,
 				path+"?around_cursor="+strconv.FormatInt(view.Cursor+1000, 10), http.StatusNotFound, nil)
@@ -613,8 +618,6 @@ func TestMemoryArchiveDeletion(t *testing.T) {
 				nil,
 			)
 			scriptedHTTP[jsontext.Value](t, h, http.MethodGet, path, http.StatusNotFound, nil)
-			// The archived peer has closed its FIFO; the next chat creates its own gate at this path.
-			require.NoError(t, os.Remove(filepath.Join(h.dir, "finish")))
 		})
 	}
 }

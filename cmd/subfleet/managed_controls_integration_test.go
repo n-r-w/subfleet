@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -85,9 +86,9 @@ func checkCodexControls(
 		require.Equal(t, "completed", read("guide").Disposition)
 		var delivered []string
 		for _, event := range ended.Timeline {
-			if event.Kind == "turn_steered" {
-				require.Equal(t, *a.AttemptId, event.Chat.AttemptId)
-				delivered = append(delivered, *event.Chat.Text)
+			if event.Kind == "steer_posted" {
+				require.Equal(t, *a.AttemptId, event.Outgoing.AttemptId)
+				delivered = append(delivered, event.Outgoing.Text)
 			}
 		}
 		require.Equal(t, []string{"guide"}, delivered)
@@ -114,23 +115,27 @@ func checkCodexControls(
 	}
 	// Act on an explicit refusal. The user input stays recoverable and A remains steerable.
 	require.NotNil(t, steer("decline").JSON202)
-	wait(func(v *operator.WebTaskResponse) bool {
+	declined := wait(func(v *operator.WebTaskResponse) bool {
 		return v.Chat.Controls.CanSteer && read("decline").Disposition == "failed"
 	})
-	require.Equal(t, "decline", *read("decline").Text)
-	if scenario == "controls" {
-		for _, text := range []string{"internal", "malformed"} {
-			// Act on an ambiguous native failure before any matching user item.
-			require.NotNil(t, steer(text).JSON202)
-			// Assert neither a refusal nor delivery is inferred from this reply.
-			wait(func(v *operator.WebTaskResponse) bool {
-				return v.Chat.Controls.CanSteer && read(text).Disposition == "uncertain"
-			})
+	var refused []string
+	for _, correction := range declined.Chat.Controls.Steering {
+		if correction.OperationId == "decline" {
+			refused = append(refused, correction.Text)
+			require.Equal(t, operator.WebOutgoingExceptionStatusNotDelivered, correction.Exception.Status)
 		}
 	}
-	// Act with a steer acknowledged before the turn ends but never delivered.
-	require.NotNil(t, steer("late").JSON202)
-	if scenario == "controls" {
+	require.Equal(t, []string{"decline"}, refused)
+	// Act with a native reply that does not prove delivery before target closure.
+	unproven := "late"
+	switch scenario {
+	case "controls":
+		unproven = "internal"
+	case "controls-malformed":
+		unproven = "malformed"
+	}
+	require.NotNil(t, steer(unproven).JSON202)
+	if strings.HasPrefix(scenario, "controls") {
 		// Act during B against the same handle and current settings, but still targeting A.
 		second := wait(
 			func(v *operator.WebTaskResponse) bool { return v.Chat.Controls.CanSteer && *v.Chat.AttemptId == 2 },
@@ -147,8 +152,8 @@ func checkCodexControls(
 	after := wait(func(v *operator.WebTaskResponse) bool { return v.Chat.CanSend && *v.Chat.AttemptId == firstEnd })
 	// Assert no fallback, no write to B and native readback only on B.
 	require.NotNil(t, steer("obsolete").JSON409)
-	require.Equal(t, "failed", read("late").Disposition)
-	require.Equal(t, "late", *read("late").Text)
+	require.Equal(t, "uncertain", read(unproven).Disposition)
+	assertCorrectionPlacement(t, after, read(unproven), unproven)
 	switch scenario {
 	case "clamp", "text-only":
 		require.True(t, after.Chat.Controls.Pending)
@@ -181,9 +186,21 @@ func checkCodexControls(
 			// Act by correcting the model and resuming the held claim without uploading again.
 			choice.Model, choice.Thinking, choice.OperationId = "fixture", "high", "correct"
 			choice.Revision = after.Chat.Controls.SettingsRevision
+			choice.CapabilityRevision = after.Chat.Controls.CapabilityRevision
 			correction, changeErr := c.ChangeSettingsWithResponse(ctx, id, choice)
 			require.NoError(t, changeErr)
-			require.NotNil(t, correction.JSON202)
+			if correction.JSON409 != nil {
+				// The pending native readback can refresh the capability guard after the previous snapshot.
+				conflict, conflictErr := correction.JSON409.AsWebCommandError()
+				require.NoError(t, conflictErr)
+				require.NotNil(t, conflict.Current)
+				require.Equal(t, choice.Revision, conflict.Current.Controls.SettingsRevision)
+				require.Greater(t, conflict.Current.Controls.CapabilityRevision, choice.CapabilityRevision)
+				choice.CapabilityRevision = conflict.Current.Controls.CapabilityRevision
+				correction, changeErr = c.ChangeSettingsWithResponse(ctx, id, choice)
+				require.NoError(t, changeErr)
+			}
+			require.NotNil(t, correction.JSON202, string(correction.Body))
 			resumed, resumeErr := c.ResumeQueueWithResponse(ctx, id, operator.WebResumeQueue{
 				OperationId: "resume-images",
 				Revision:    after.Chat.Controls.QueueRevision,
@@ -196,9 +213,9 @@ func checkCodexControls(
 			require.Empty(t, complete.Chat.Controls.Queue)
 			var seen int
 			for _, event := range complete.Timeline {
-				if event.Kind == "input_sent" && event.Chat.AttemptId == 2 {
+				if event.Kind == "ordinary_posted" && event.Outgoing.AttemptId == 2 {
 					seen++
-					require.Equal(t, after.Chat.Controls.Queue[0].Images, *event.Chat.Images)
+					require.Equal(t, after.Chat.Controls.Queue[0].Images, event.Outgoing.Images)
 				}
 			}
 			require.Equal(t, 1, seen)
@@ -208,17 +225,38 @@ func checkCodexControls(
 	require.Equal(t, "completed", read("finish").Disposition)
 	var delivered []string
 	for _, event := range after.Timeline {
-		if event.Kind == "turn_steered" {
-			delivered = append(delivered, *event.Chat.Text)
-			if *event.Chat.Text == "guide" {
-				require.NotNil(t, event.Chat.Images)
-				require.Len(t, *event.Chat.Images, 1)
+		if event.Kind == "steer_posted" && event.Outgoing.Exception == nil {
+			delivered = append(delivered, event.Outgoing.Text)
+			if event.Outgoing.Text == "guide" {
+				require.NotNil(t, event.Outgoing.Images)
+				require.Len(t, event.Outgoing.Images, 1)
 			}
 		}
 	}
 	require.Equal(t, []string{"guide", "finish"}, delivered)
 	require.Equal(t, "next", after.Chat.Controls.Effective.Model)
 	require.False(t, after.Chat.Controls.Pending)
+}
+
+// assertCorrectionPlacement verifies an uncertain correction retains recoverable content at its durable cursor.
+func assertCorrectionPlacement(
+	t *testing.T,
+	view *operator.WebTaskResponse,
+	receipt *operator.WebReceipt,
+	text string,
+) {
+	t.Helper()
+	require.NotNil(t, receipt.PlacementCursor)
+	for _, row := range view.Timeline {
+		if row.Cursor == *receipt.PlacementCursor {
+			require.Equal(t, "steer_posted", row.Kind)
+			require.Equal(t, receipt.OperationId, row.Outgoing.OperationId)
+			require.Equal(t, text, row.Outgoing.Text)
+			require.Equal(t, operator.WebOutgoingExceptionStatusUncertain, row.Outgoing.Exception.Status)
+			return
+		}
+	}
+	t.Fatalf("missing correction placement at cursor %d", *receipt.PlacementCursor)
 }
 
 // replyInputFailure returns the same native error variants for correlated starts and steers.
@@ -297,22 +335,26 @@ func replyControl(
 		}
 		reply(map[string]any{"data": []any{current, alternative}})
 	case "thread/settings/update":
-		require.NotEqual(t, "text-only", scenario)
 		require.Equal(t, "next", p["model"])
 		require.Equal(t, "low", p["effort"])
-		actual := "next"
-		if scenario == "clamp" {
-			actual = "fixture"
+		model, effort := "next", "low"
+		switch scenario {
+		case "clamp":
+			model = "fixture"
+		case "text-only":
+			// An eager idle update may read back the unchanged effective pair after Queue is blocked.
+			model, effort = "fixture", "high"
 		}
-		line(`{"method":"thread/settings/updated","params":{"threadId":"native",` +
-			`"threadSettings":{"model":"` + actual + `","effort":"low"}}}`)
+		write(map[string]any{"method": "thread/settings/updated", "params": map[string]any{
+			"threadId": "native", "threadSettings": map[string]string{"model": model, "effort": effort},
+		}})
 		reply(struct{}{})
 	case "turn/steer":
 		text := p["input"].([]any)[0].(map[string]any)["text"].(string)
 		if text == "guide" {
 			assertNativeImage(t, p["input"].([]any)[1], "png")
 		}
-		if text == "decline" || text == "internal" || text == "malformed" {
+		if text == "decline" {
 			replyInputFailure(id, text, write)
 			return
 		}
@@ -336,8 +378,12 @@ func replyControl(
 			return
 		}
 		require.Equal(t, "turn", p["expectedTurnId"])
-		if text == "late" {
-			reply(map[string]string{"turnId": "turn"})
+		if text == "late" || text == "internal" || text == "malformed" {
+			if text == "late" {
+				reply(map[string]string{"turnId": "turn"})
+			} else {
+				replyInputFailure(id, text, write)
+			}
 			line(
 				`{"method":"turn/completed","params":{"threadId":"native","turn":{"id":"turn","status":"completed"}}}`,
 			)

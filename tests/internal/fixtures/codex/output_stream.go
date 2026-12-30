@@ -23,10 +23,10 @@ const managedOutputStream = "stream output burst"
 // managedOutputFIFO receives explicit releases from the scenario while the turn stays active.
 const managedOutputFIFO = "managed-output-stream"
 
-// openManagedOutputGate opens the release FIFO before the turn acknowledges delivery.
-func openManagedOutputGate(t *testing.T, home string) *os.File {
+// openManagedOutputGate opens a release FIFO before the turn acknowledges delivery.
+func openManagedOutputGate(t *testing.T, home, name string) *os.File {
 	t.Helper()
-	path := filepath.Join(home, managedOutputFIFO)
+	path := filepath.Join(home, name)
 	require.NoError(t, unix.Mkfifo(path, 0o600))
 	gate, err := os.OpenFile(path, os.O_RDWR, 0)
 	require.NoError(t, err)

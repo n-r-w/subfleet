@@ -2,6 +2,8 @@
 // A managed RPC peer with published image counts, a provider byte budget and a gated first reply.
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {EventEmitter} from 'node:events';
+import {pathToFileURL} from 'node:url';
 import {existsSync, readFileSync, writeFileSync, watch} from 'node:fs';
 import {createInterface} from 'node:readline';
 import {join, dirname} from 'node:path';
@@ -37,7 +39,7 @@ line({type:'extension_ui_request',method:'notify',id:'ready',notifyType:'info',
   message:JSON.stringify({nonce:config.nonce,type:'readiness',tools,deferred,private_wait:privateWait,wake_command:config.wakeCommand})});
 const sessionId = process.argv[process.argv.indexOf('--session-id')+1];
 const attachments = existsSync('workbench-attachments');
-const model = {contextWindow:32000,provider:'local',id:'fixture',input:['text','image'],
+let model = {contextWindow:32000,provider:'local',id:'fixture',input:['text','image'],
   inputLimits:{images:attachments ? {maxPerMessage:2} : {maxPerRequest:1},maxRequestBytes:attachments ? 4096 : 350}};
 const resumed = existsSync('history');
 const writes = [];
@@ -45,6 +47,8 @@ const manualCompaction = existsSync('manual-compact');
 let statsTokens = 12;
 let active = false;
 let thinkingLevel = 'high';
+let steeringEvidence = false;
+let steerReads = 0;
 function settle(compaction) {
   active = false;
   if (manualCompaction) statsTokens = 456;
@@ -145,6 +149,37 @@ function backgroundCommands() {
   for (const id of ['one','two','three']) launch(id);
   progress(false, 3);
 }
+// Run the installed coordinator against the peer's lifecycle events and a gated background result.
+async function parkSteeringReply() {
+  const installed = pathToFileURL(join(dirname(extension),'rpc_coordinator.js'));
+  const {getOrCreateRpcBackgroundCoordinator} = await import(installed);
+  const hooks = new EventEmitter();
+  const on = (kind, callback) => {
+    hooks.on(kind, callback);
+    return () => hooks.off(kind, callback);
+  };
+  const coordinator = getOrCreateRpcBackgroundCoordinator({on,events:{on,emit:hooks.emit.bind(hooks)}});
+  coordinator.selectManagedPolicy();
+  const unsub = coordinator.subscribe(snapshot => line({type:'extension_ui_request',method:'notify',id:'steer-wait',notifyType:'info',
+    message:JSON.stringify({nonce:config.nonce,type:'progress',...snapshot})}));
+  const abort = new AbortController();
+  const ctx = {mode:'rpc',signal:abort.signal,abort:() => abort.abort(),hasPendingMessages:() => false};
+  hooks.emit('agent_start', {}, ctx);
+  const job = coordinator.attach('command').open('steer-background', {});
+  const release = correlationGate('continue-steering');
+  const message = {role:'assistant',content:[{type:'text',text:'background continuation'}],stopReason:'stop'};
+  const ended = {type:'agent_end',messages:[message]};
+  hooks.emit('agent_end', ended);
+  line(ended);
+  const continuation = hooks.listeners('agent_before_settle')[0]({outcome:'completed',continue:false,entries:[]}, ctx);
+  release.then(async () => {
+    job.publish({customType:'background-task-result',content:'background completed'});
+    if (!(await continuation)?.continue) throw Error('coordinator did not continue the original reply');
+    hooks.emit('agent_settled');
+    unsub();
+    settle();
+  });
+}
 const gate = watch('.',(_,name)=>{
   if (name!=='finish') return;
   gate.close();
@@ -165,11 +200,17 @@ for await (const input of createInterface({input:process.stdin})) {
         break;
       }
       statsTokens = null;
+      // A provider can drop vision before the next submission refreshes the active model.
+      if (existsSync('tighten-after-compact')) model = {...model,input:['text']};
       line({type:'compaction_end',reason:'manual',aborted:false,willRetry:false,result:{summary:'short'}});
       reply();
       break;
     }
-    case 'get_state': reply({model,thinkingLevel,isStreaming:active,messageCount:resumed ? 2 : 0,sessionId,sessionFile:process.cwd()+'/history'}); break;
+    case 'get_state': {
+      const pendingMessageCount = steeringEvidence && ++steerReads === 1 ? 1 : 0;
+      reply({model,thinkingLevel,isStreaming:active,pendingMessageCount,messageCount:resumed ? 2 : 0,sessionId,sessionFile:process.cwd()+'/history'});
+      break;
+    }
     case 'get_available_models': reply({models:[model]}); break;
     case 'get_available_thinking_levels': reply({levels:['high','low']}); break;
     case 'set_thinking_level': thinkingLevel = req.level; reply(); break;
@@ -180,6 +221,14 @@ for await (const input of createInterface({input:process.stdin})) {
       ...(writes.at(-1)?.text!=='C'?[{source:'skill',name:'skill:review',description:'Review changes'}]:[])
     ]}); break;
     case 'steer': {
+      if (steeringEvidence) {
+        writes.push({command:req.type,text:req.message,readiness_reads:steerReads});
+        writeFileSync('writes.json',JSON.stringify(writes));
+        line({type:'queue_update',steering:[req.message],followUp:[]});
+        reply({disposition:'queued'});
+        line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'background continuation'}],stopReason:'stop'}});
+        break;
+      }
       const text = '<skill name="review" location="/review/SKILL.md">\nReview instructions\n</skill>\n\nguide';
       line({type:'queue_update',steering:[text],followUp:[]});
       reply({disposition:'queued'});
@@ -231,6 +280,11 @@ for await (const input of createInterface({input:process.stdin})) {
         mcpStart('subagent_status',{orchestrator_token:'fixture-display-secret'})({sessions:[]}, false);
         mcpStart('subagent_stop',{session_id:'sf-1'})({outcome:'stopped'}, false);
         mcpStart('subagent_start',{subagent:'worker',description:'failed invocation'})({error:'Cannot start worker.'}, true);
+        settle();
+      } else if (req.message === 'park steering reply') {
+        steeringEvidence = true;
+        await parkSteeringReply();
+      } else if (steeringEvidence) {
         settle();
       } else if (req.message === 'launch background commands') {
         backgroundCommands();

@@ -84,7 +84,13 @@ func checkImageEdit(t *testing.T, ctx context.Context, c *operator.ClientWithRes
 	require.NotNil(t, q.JSON202, string(q.Body))
 	retry, err := upload.QueueMessage(ctx, t, c, id, b, pngFile, jpegFile)
 	require.NoError(t, err)
-	require.Equal(t, q.JSON202, retry.JSON202)
+	require.NotNil(t, retry.JSON202, string(retry.Body))
+	require.NotEmpty(t, q.JSON202.Images)
+	require.NotNil(t, q.JSON202.QueueRevision)
+	want := *q.JSON202
+	want.Images = nil
+	want.QueueRevision = nil
+	require.Equal(t, &want, retry.JSON202)
 	conflict, err := upload.QueueMessage(ctx, t, c, id, b, jpegFile, pngFile)
 	require.NoError(t, err)
 	require.NotNil(t, conflict.JSON409)

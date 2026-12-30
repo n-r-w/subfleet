@@ -140,7 +140,7 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	recent := sendMemoryTurn(t, h, prior, "recent-main", recentPrompt)
 	var since time.Time
 	for _, row := range recent.Timeline {
-		if row.Chat != nil && row.Chat.Text != nil && *row.Chat.Text == recentPrompt {
+		if row.Kind == "ordinary_posted" && row.Outgoing != nil && row.Outgoing.Text == recentPrompt {
 			since = row.CreatedAt
 			break
 		}

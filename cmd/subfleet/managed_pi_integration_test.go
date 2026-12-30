@@ -154,13 +154,12 @@ func TestManagedPiInterrupt(t *testing.T) {
 		AttemptID:          42,
 		CapabilityRevision: caps.Capabilities.Revision,
 	}
-	// Assert stale bindings and already occupied native queues are refused before the write barrier.
+	// Assert a stale binding is refused before the write barrier.
 	stale := action
 	stale.CapabilityRevision++
 	require.ErrorIs(t, steerer.Steer(ctx, stale, nil), uc.ErrStaleHandle)
-	require.ErrorAs(t, steerer.Steer(ctx, action, nil), new(uc.RefusalError))
 	require.Empty(t, barriers)
-	// Act after the peer drains the pre-existing queue, then stop without a correlated ACK.
+	// Act while the peer reports an occupied queue on the first read, then drains it.
 	work, stop := context.WithCancel(ctx)
 	defer stop()
 	result := make(chan error, 1)
@@ -188,7 +187,9 @@ func TestManagedPiInterrupt(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorIs(t, <-result, context.Canceled)
 	require.Empty(t, barriers)
-	require.Len(t, drained, 1)
+	require.Len(t, drained, 2)
+	require.Equal(t, uc.TargetClosed, drained[1].Kind)
+	require.EqualValues(t, 42, drained[1].AttemptID)
 	require.EqualValues(t, 42, drained[0].AttemptID)
 	require.Equal(t, "partial", drained[0].Progress.OrEmpty().Text)
 }
@@ -239,7 +240,7 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 		{"wrong", "same", "uncertain", small},
 		{"both", "same", "completed", small},
 		{"image", "", "completed", small},
-		{"late", "late", "failed", nil},
+		{"late", "late", "uncertain", nil},
 	} {
 		// Act with a distinct operation against the original attempt.
 		sent, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
@@ -304,23 +305,19 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 	require.Equal(t, view.Chat.Epoch, final.Chat.Epoch)
 	var counts []int
 	var omissions []int64
-	var firstImages *[]operator.WebImage
+	var firstImages []operator.WebImage
 	for _, item := range final.Timeline {
-		if item.Chat != nil && item.Kind == "input_sent" && item.Chat.AttemptId == *view.Chat.AttemptId {
-			firstImages = item.Chat.Images
+		if item.Kind == "ordinary_posted" && item.Outgoing.AttemptId == *view.Chat.AttemptId {
+			firstImages = item.Outgoing.Images
 		}
 		if item.Kind == "diagnostic" && item.Chat != nil && item.Chat.Text != nil &&
 			*item.Chat.Text == piImageOmission {
 			omissions = append(omissions, item.Chat.AttemptId)
 		}
-		if item.Kind == "turn_steered" {
-			require.NotNil(t, item.Chat)
-			require.Equal(t, *view.Chat.AttemptId, item.Chat.AttemptId)
-			n := 0
-			if item.Chat.Images != nil {
-				n = len(*item.Chat.Images)
-			}
-			counts = append(counts, n)
+		if item.Kind == "steer_posted" && item.Outgoing.Exception == nil {
+			require.NotNil(t, item.Outgoing)
+			require.Equal(t, *view.Chat.AttemptId, item.Outgoing.AttemptId)
+			counts = append(counts, len(item.Outgoing.Images))
 		}
 	}
 	require.Equal(t, []int{0, 1, 1, 1, 1}, counts)
@@ -330,8 +327,8 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 	require.NotNil(t, first.JSON200)
 	require.Equal(t, "completed", first.JSON200.Disposition)
 	require.NotNil(t, firstImages)
-	require.Len(t, *firstImages, 5)
-	verifyPart(t, ctx, client, id, (*firstImages)[4].Id, []byte(fixtureSVG))
+	require.Len(t, firstImages, 5)
+	verifyPart(t, ctx, client, id, firstImages[4].Id, []byte(fixtureSVG))
 }
 
 // checkWorkbenchPi runs a Pi scenario against an isolated daemon and peer.
@@ -697,6 +694,14 @@ orchestrator:
 	var toolCall, toolResult bool
 	var count int
 	for _, event := range view.Timeline {
+		if event.Kind == "ordinary_posted" {
+			count++
+			if imageTurn {
+				require.NotEmpty(t, event.Outgoing.Images)
+			} else {
+				require.Equal(t, message.Text, event.Outgoing.Text)
+			}
+		}
 		if event.Chat == nil {
 			continue
 		}
@@ -707,14 +712,7 @@ orchestrator:
 			*event.Chat.Text == "result" {
 			toolResult = true
 		}
-		if event.Kind == "input_sent" {
-			count++
-			if imageTurn {
-				require.NotNil(t, event.Chat.Images)
-			} else {
-				require.Equal(t, &message.Text, event.Chat.Text)
-			}
-		}
+
 		if event.Chat.Text == nil {
 			continue
 		}

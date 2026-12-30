@@ -22,6 +22,7 @@ const (
 	catalogFIFO   = "managed-codex-catalog"
 	catalogText   = "t"
 	catalogVision = "v"
+	catalogFail   = "f"
 )
 
 // managedLifecycleFile opts a case into the managed lifecycle peer and its full catalog.
@@ -52,13 +53,17 @@ func (h *Fixture) openCatalogGate() error {
 func (h *Fixture) ReleaseCatalog(_ context.Context, in struct {
 	// Vision enables image input on the discovered model.
 	Vision bool `json:"vision"`
+	// Fail terminates discovery before the peer can accept input.
+	Fail bool `json:"fail"`
 },
 ) (any, error) {
 	if h.catalogGate == nil {
 		return nil, errors.New("managed Codex catalog gate was not prepared")
 	}
 	signal := catalogText
-	if in.Vision {
+	if in.Fail {
+		signal = catalogFail
+	} else if in.Vision {
 		signal = catalogVision
 	}
 	if err := h.catalogGate.SetWriteDeadline(time.Now().Add(harness.Timeout)); err != nil {
@@ -89,6 +94,9 @@ func managedCatalog(t *testing.T) map[string]any {
 	var signal [1]byte
 	_, err = io.ReadFull(f, signal[:])
 	require.NoError(t, err)
+	if string(signal[:]) == catalogFail {
+		return nil
+	}
 	modalities := []string{"text"}
 	if string(signal[:]) == catalogVision {
 		modalities = append(modalities, "image")
