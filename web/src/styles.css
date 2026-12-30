@@ -756,7 +756,7 @@ details[open] > summary > .sf-chevron,
   overflow: clip;
 }
 .sf-pending-groups:has(.sf-queue-list[data-editing="true"]:not([hidden])) {
-  max-height: min(37dvh, 300px);
+  max-height: min(39dvh, 316px);
 }
 .sf-composer-box {
   display: flex;

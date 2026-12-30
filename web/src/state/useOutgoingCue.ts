@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { fetchReceipt, fetchSteering } from '../api/client';
+import { ApiError, fetchReceipt, fetchSteering } from '../api/client';
 import type { SteeringItem } from '../api/types';
 import { type OutgoingChange, outgoingExceptionKey, outgoingKey } from './outgoing';
 import type { TaskState } from './taskHistory';
@@ -30,6 +30,8 @@ interface CutRecovery {
   controller: AbortController;
   /** Pending corrections visible before the next accepted cut. */
   pending: readonly SteeringItem[];
+  /** Previously missing corrections whose receipt read failed transiently and should retry on later cuts. */
+  retrying: Map<string, SteeringItem>;
   /** Last skipped cut considered for lookup. */
   cut?: TaskState['skippedCut'];
   /** Serializes batches across successive resets. */
@@ -39,22 +41,32 @@ interface CutRecovery {
 /** Keeps skipped-cut receipt reads bounded even for a long Steering list. */
 const receiptBatchSize = 4;
 
-/** Looks up only previously observed corrections; absence is never delivery evidence. */
-async function readException(item: SteeringItem, signal: AbortSignal): Promise<Target | undefined> {
+/** Result of checking one missing correction after a skipped cut. */
+type ExceptionRead =
+  { kind: 'found'; target: Target } | { kind: 'resolved' } | { kind: 'retry'; item: SteeringItem };
+
+/** Looks up only previously observed corrections; absence or read error is never delivery evidence. */
+async function readException(item: SteeringItem, signal: AbortSignal): Promise<ExceptionRead> {
   try {
     const receipt = await fetchReceipt(item.operation_id, signal);
-    if (receipt.disposition !== 'failed' && receipt.disposition !== 'uncertain') return;
+    if (receipt.disposition !== 'failed' && receipt.disposition !== 'uncertain')
+      return { kind: 'resolved' };
     return {
-      key: outgoingKey({ ...item, origin: 'steer' }),
-      operation: item.operation_id,
-      placement: receipt.placement_cursor,
-      admission: receipt.admission_cursor ?? item.admission_cursor,
-      status: receipt.disposition === 'failed' ? 'not_delivered' : 'uncertain',
-      at: receipt.accepted_at ?? item.accepted_at,
+      kind: 'found',
+      target: {
+        key: outgoingKey({ ...item, origin: 'steer' }),
+        operation: item.operation_id,
+        placement: receipt.placement_cursor,
+        admission: receipt.admission_cursor ?? item.admission_cursor,
+        status: receipt.disposition === 'failed' ? 'not_delivered' : 'uncertain',
+        at: receipt.accepted_at ?? item.accepted_at,
+      },
     };
-  } catch {
-    // Missing or unavailable receipts cannot establish an outcome.
-    return undefined;
+  } catch (error) {
+    // Missing receipts are terminal; transient transport or server errors retry on a later cut.
+    if (signal.aborted || (error instanceof ApiError && error.status === 404))
+      return { kind: 'resolved' };
+    return { kind: 'retry', item };
   }
 }
 
@@ -102,7 +114,13 @@ export function useOutgoingCue(
   useEffect(() => {
     if (!task) return;
     const controller = new AbortController();
-    recovery.current = { task, controller, pending: [], reads: Promise.resolve() };
+    recovery.current = {
+      task,
+      controller,
+      pending: [],
+      retrying: new Map(),
+      reads: Promise.resolve(),
+    };
     return () => controller.abort();
   }, [task]);
   const cut = state?.skippedCut;
@@ -111,18 +129,35 @@ export function useOutgoingCue(
     if (!job || job.task !== task) return;
     const { pending, cut: previous } = job;
     job.pending = steering.filter((item) => !item.exception);
+    for (const item of steering) job.retrying.delete(item.operation_id);
     job.cut = cut;
-    if (!cut || cut === previous || !pending.length) return;
-    const missing = pending.filter((item) => !cut.has(item.operation_id));
+    if (!cut || cut === previous) return;
+    const candidates = new Map<string, SteeringItem>();
+    for (const item of job.retrying.values()) candidates.set(item.operation_id, item);
+    for (const item of pending) candidates.set(item.operation_id, item);
+    const missing = [...candidates.values()].filter((item) => {
+      if (cut.has(item.operation_id)) {
+        job.retrying.delete(item.operation_id);
+        return false;
+      }
+      job.retrying.delete(item.operation_id);
+      return true;
+    });
+    if (!missing.length) return;
     const { signal } = job.controller;
     job.reads = job.reads.then(async () => {
       for (let i = 0; i < missing.length && !signal.aborted; i += receiptBatchSize) {
-        const found = (
-          await Promise.all(
-            missing.slice(i, i + receiptBatchSize).map((item) => readException(item, signal)),
-          )
-        ).filter((target) => target !== undefined);
-        if (found.length && !signal.aborted)
+        const results = await Promise.all(
+          missing.slice(i, i + receiptBatchSize).map((item) => readException(item, signal)),
+        );
+        if (signal.aborted) return;
+        const found: Target[] = [];
+        for (const outcome of results) {
+          if (outcome.kind === 'found') found.push(outcome.target);
+          else if (outcome.kind === 'retry')
+            job.retrying.set(outcome.item.operation_id, outcome.item);
+        }
+        if (found.length)
           setRecovered((old) => ({
             task: job.task,
             targets: [...(old?.task === job.task ? old.targets : []), ...found],

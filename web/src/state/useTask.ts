@@ -427,7 +427,7 @@ export function useTask(
           : retainTaskCut(cached, initialTail, seq, grantEpoch, rejected);
       } else if (!recovering && rankGap > 0 && separated()) {
         // Keep the live edge and its ranks together: incoming placements still have to fill this span.
-        accepted = overlayTask(cached, page, seq, grantEpoch);
+        accepted = overlayTask(cached, page, seq, grantEpoch, true);
       } else {
         accepted = refreshTail(cached, page, seq, grantEpoch);
         if (recovering)

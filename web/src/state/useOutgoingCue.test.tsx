@@ -1,8 +1,8 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { TaskSnapshot } from '../api/types';
 import { managed } from '../test/workbench';
-import { appendActivity, taskState } from './taskHistory';
+import { appendActivity, type TaskState, taskState } from './taskHistory';
 import { useOutgoingCue } from './useOutgoingCue';
 
 // Dismissing a cue leaves reading position untouched and does not acknowledge a different exception.
@@ -94,6 +94,65 @@ it('resolves a correction whose transfer wins between lookup and paging', async 
     act(() => result.current.seen('steer:correction'));
     expect(result.current.target).toBeUndefined();
     expect(jump).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// A transient receipt lookup failure across a skipped cut must retry on a later cut rather than dropping the cue.
+it('retries transient skipped-cut lookup failures and stops on task departure', async () => {
+  // Arrange a pending correction and a fetch stub that fails transiently once before returning a refusal.
+  const item = {
+    operation_id: 'correction',
+    attempt_id: 2,
+    admission_cursor: 20,
+    edit_revision: 0,
+    text: 'Check logs',
+    images: [],
+    sending: false,
+    can_edit: true,
+    can_withdraw: true,
+  };
+  let calls = 0;
+  const fetch = vi.fn(() => {
+    calls++;
+    if (calls === 1) return Promise.reject(new TypeError('network down'));
+    return Promise.resolve(
+      Response.json({
+        task_id: 'orch-1',
+        operation_id: 'correction',
+        kind: 'steer',
+        epoch: 1,
+        attempt_id: 2,
+        admission_cursor: 20,
+        placement_cursor: 300,
+        disposition: 'failed',
+      }),
+    );
+  });
+  vi.stubGlobal('fetch', fetch);
+  try {
+    const initial = taskState({ ...(managed as TaskSnapshot), cursor: 20, timeline: [] });
+    const { result, rerender, unmount } = renderHook(
+      ({ state, steering }: { state: TaskState; steering: (typeof item)[] }) =>
+        useOutgoingCue(state, steering, vi.fn()),
+      { initialProps: { state: initial, steering: [item] } },
+    );
+
+    // Act with a first skipped cut whose receipt lookup fails transiently.
+    rerender({ state: { ...initial, skippedCut: new Set<string>() }, steering: [] });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(result.current.target).toBeUndefined();
+
+    // Act with a second skipped cut after connectivity recovers and assert the cue appears.
+    rerender({ state: { ...initial, skippedCut: new Set<string>() }, steering: [] });
+    await waitFor(() => expect(result.current.target?.placement).toBe(300));
+    expect(result.current.target?.status).toBe('not_delivered');
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    // Assert unmounting cancels any further recovery work.
+    unmount();
+    expect(fetch).toHaveBeenCalledTimes(2);
   } finally {
     vi.unstubAllGlobals();
   }

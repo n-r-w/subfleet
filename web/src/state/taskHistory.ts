@@ -3,6 +3,7 @@ import type {
   Action,
   Activity,
   HistoryPageRanks,
+  PendingMessage,
   TaskSnapshot,
   TranscriptSubagentCall,
   WorkflowCall,
@@ -348,6 +349,8 @@ export type TaskState = Omit<
   outgoingChanges: ReadonlyMap<string, OutgoingChange>;
   /** Live placements beyond a detached window, only until pinned controls catch up. */
   outgoingTransfers?: readonly Activity[];
+  /** Non-actionable Queue members retained across a disjoint-tail overlay until SSE placements arrive. */
+  claimingQueue?: readonly PendingMessage[];
   /** Ordered live facts arriving during a tail handoff read. */
   handoff?: readonly Activity[];
   /** Loaded raw facts in chronological order. */
@@ -486,7 +489,11 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
       { ...row.outgoing_change, cursor: row.cursor },
     ]);
     return replaceTimeline(
-      { ...snapshot, outgoingChanges },
+      {
+        ...snapshot,
+        outgoingChanges,
+        claimingQueue: row.outgoing_change.returned ? undefined : snapshot.claimingQueue,
+      },
       snapshot.timeline,
       snapshot.loadedBounds,
     );
@@ -499,6 +506,12 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
     ).first();
     if (!latest) return snapshot;
     row = latest;
+    const claimedMessage =
+      row.outgoing?.origin === 'ordinary' ? row.outgoing.message_id : undefined;
+    if (claimedMessage !== undefined && snapshot.claimingQueue?.length) {
+      const remaining = snapshot.claimingQueue.filter((item) => item.id !== claimedMessage);
+      snapshot = { ...snapshot, claimingQueue: remaining.length ? remaining : undefined };
+    }
     if (snapshot.has_after) {
       return { ...snapshot, outgoingTransfers: [...(snapshot.outgoingTransfers ?? []), row] };
     }

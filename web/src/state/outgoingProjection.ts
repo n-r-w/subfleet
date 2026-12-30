@@ -42,24 +42,31 @@ export function projectOutgoing(state: TaskState, pending: readonly Operation[])
   const controls = chat?.controls;
   if (!chat || !controls) return state;
   const posted = new Set<string>();
+  const postedMessages = new Set<number>();
   const claimed = new Map<number, number>();
   for (const { outgoing } of state.timeline.concat(state.outgoingTransfers ?? [])) {
     if (!outgoing) continue;
     posted.add(outgoing.operation_id);
-    if (
-      outgoing.origin === 'ordinary' &&
-      outgoing.message_id !== undefined &&
-      outgoing.queue_revision !== undefined
-    )
-      claimed.set(
-        outgoing.message_id,
-        Math.max(claimed.get(outgoing.message_id) ?? 0, outgoing.queue_revision),
-      );
+    if (outgoing.origin === 'ordinary' && outgoing.message_id !== undefined) {
+      postedMessages.add(outgoing.message_id);
+      if (outgoing.queue_revision !== undefined)
+        claimed.set(
+          outgoing.message_id,
+          Math.max(claimed.get(outgoing.message_id) ?? 0, outgoing.queue_revision),
+        );
+    }
   }
   const queue: QueuedRow[] = controls.queue.filter(({ id }) => {
     const claim = claimed.get(id);
     return claim === undefined || claim <= controls.queue_revision;
   });
+  if (state.claimingQueue?.length) {
+    const present = new Set(queue.map((item) => item.id));
+    for (const item of state.claimingQueue) {
+      if (!present.has(item.id) && !postedMessages.has(item.id))
+        queue.push({ ...item, awaitingControls: true });
+    }
+  }
   const steering = projectSteeringRows(state, controls.steering ?? []);
   const provisional: Activity[] = [];
   let reserved: Receipt | undefined;

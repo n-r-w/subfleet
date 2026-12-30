@@ -175,6 +175,7 @@ export function overlayTask(
   page: TaskSnapshot,
   seq: number,
   grantEpoch = state.grantEpoch,
+  preserveClaimed = false,
 ): TaskState {
   const previous = state.chat?.controls;
   const incoming = page.chat?.controls;
@@ -198,6 +199,25 @@ export function overlayTask(
   )
     return state;
   const { chat, task, sessions, workflows, cursor, metadata_digest } = page;
+  let claimingQueue: TaskState['claimingQueue'];
+  if (
+    preserveClaimed &&
+    previous &&
+    incoming &&
+    incoming.queue_revision > previous.queue_revision
+  ) {
+    const stillQueued = new Set(incoming.queue.map((item) => item.id));
+    const postedIDs = new Set<number>();
+    for (const row of state.timeline.concat(state.outgoingTransfers ?? [])) {
+      if (row.outgoing?.origin === 'ordinary' && row.outgoing.message_id !== undefined)
+        postedIDs.add(row.outgoing.message_id);
+    }
+    const retained = new Map<number, (typeof incoming.queue)[number]>();
+    for (const item of [...(state.claimingQueue ?? []), ...previous.queue]) {
+      if (!stillQueued.has(item.id) && !postedIDs.has(item.id)) retained.set(item.id, item);
+    }
+    if (retained.size) claimingQueue = [...retained.values()];
+  }
   const next = {
     ...state,
     chat,
@@ -210,6 +230,7 @@ export function overlayTask(
     grantEpoch,
     outgoingChanges: mergeOutgoingChanges(state.outgoingChanges, outgoingEvidence(page)),
     outgoingTransfers: state.outgoingTransfers?.filter((row) => row.cursor > cursor),
+    claimingQueue,
   };
   return chat?.controls !== state.chat?.controls &&
     (state.outgoingChanges.size ||

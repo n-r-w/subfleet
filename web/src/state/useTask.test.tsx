@@ -8,6 +8,7 @@ import type { Activity, TaskSnapshot } from '../api/types';
 import { controls } from '../test/composer';
 import { detail } from '../test/fixtures';
 import { ready } from '../test/workbench';
+import { projectOutgoing, type QueuedRow } from './outgoingProjection';
 import { nextReadSequence } from './readSequence';
 import { appendActivity, type TaskState } from './taskHistory';
 import { useTask } from './useTask';
@@ -146,12 +147,44 @@ it('preserves contiguous history when a claim is larger than a refreshed tail', 
   } finally {
     fetch.mockRestore();
   }
+
+  // Assert all sixty claimed members remain represented once as non-editable pending entries before SSE arrives.
+  const beforeStream = current();
+  expect(beforeStream).toBeDefined();
+  if (beforeStream) {
+    const projected = projectOutgoing(beforeStream, []);
+    const pendingRows = (projected.chat?.controls?.queue ?? []) as QueuedRow[];
+    expect(pendingRows).toHaveLength(60);
+    expect(pendingRows.every((item) => item.awaitingControls)).toBe(true);
+    expect(projected.timeline.filter((row) => row.kind === 'ordinary_posted').size).toBe(0);
+  }
+
+  // Act halfway through the live placements and assert each member appears once without duplicates.
   act(() => {
-    for (const row of claim)
+    for (const row of claim.slice(0, 30))
+      client.setQueryData<TaskState>(key, (state) => appendActivity(state, row));
+  });
+  const midway = current();
+  expect(midway).toBeDefined();
+  if (midway) {
+    const projected = projectOutgoing(midway, []);
+    expect(projected.timeline.filter((row) => row.kind === 'ordinary_posted').size).toBe(30);
+    const pendingRows = (projected.chat?.controls?.queue ?? []) as QueuedRow[];
+    expect(pendingRows).toHaveLength(30);
+    expect(pendingRows.every((item) => item.awaitingControls)).toBe(true);
+  }
+
+  act(() => {
+    for (const row of claim.slice(30))
       client.setQueryData<TaskState>(key, (state) => appendActivity(state, row));
   });
 
-  // Assert there is no interior hole and no claim identity appears twice.
+  // Assert there is no interior hole, no duplicate claim identity, and no leftover pending entries.
+  const finalState = current();
+  expect(finalState).toBeDefined();
+  if (finalState) {
+    expect(projectOutgoing(finalState, []).chat?.controls?.queue).toHaveLength(0);
+  }
   expect(
     current()
       ?.timeline.map((row) => row.cursor)
