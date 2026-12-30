@@ -173,35 +173,71 @@ it('suppresses content before a permission reinspection finishes', async () => {
   expect(await screen.findByText('Access denied by host')).toBeVisible();
 });
 
-/** Lost denial bodies still hide source and actions on either route before reinspection. */
+/** Lost denial bodies still hide source and actions on either route before reinspection, without looping if the file stays readable. */
 it.each([
   { status: 403, route: 'probe' },
   { status: 404, route: 'blame' },
-])('suppresses content after a bodyless $status from $route', async ({ status, route }) => {
-  // Arrange an inspection and a denial whose headers arrive but whose body cannot be read.
-  const denial = pendingResponse();
-  const reinspection = pendingResponse();
-  const inspect = vi.fn(() => reinspection.promise).mockResolvedValueOnce(Response.json(file));
-  fileRequests(
-    () => (route === 'probe' ? denial.promise : Response.json({ status: 'available' })),
-    () => denial.promise,
-    inspect,
-  );
-  openViewer();
-  const button = await toggle();
-  expect(screen.getByText('const x = 1;')).toBeVisible();
+])(
+  'suppresses content after a bodyless $status from $route and bounds recovery',
+  async ({ status, route }) => {
+    // Arrange an inspection and a denial whose headers arrive but whose body cannot be read.
+    const denial = pendingResponse();
+    const reinspection = pendingResponse();
+    const inspect = vi
+      .fn<() => Response | Promise<Response>>(() => Response.json(file))
+      .mockResolvedValueOnce(Response.json(file))
+      .mockReturnValueOnce(reinspection.promise);
+    let allowBlame = false;
+    const probe = vi
+      .fn<() => Response | Promise<Response>>(() =>
+        route !== 'probe' || allowBlame
+          ? Response.json({ status: 'available' })
+          : new Response(null, { status }),
+      )
+      .mockReturnValueOnce(
+        route === 'probe' ? denial.promise : Response.json({ status: 'available' }),
+      );
+    const blame = vi.fn<() => Response | Promise<Response>>(() =>
+      allowBlame ? Response.json(attribution) : new Response(null, { status }),
+    );
+    if (route === 'blame') blame.mockReturnValueOnce(denial.promise);
+    fileRequests(probe, blame, inspect);
+    openViewer();
+    const button = await toggle();
+    expect(screen.getByText('const x = 1;')).toBeVisible();
 
-  // Act by delivering the denial on the chosen route.
-  if (route === 'blame') fireEvent.click(button);
-  const response = new Response(null, { status });
-  vi.spyOn(response, 'text').mockRejectedValue(new Error('Body interrupted'));
-  await act(() => denial.resolve(response));
+    // Act by delivering the denial on the chosen route.
+    if (route === 'blame') fireEvent.click(button);
+    const response = new Response(null, { status });
+    vi.spyOn(response, 'text').mockRejectedValue(new Error('Body interrupted'));
+    await act(() => denial.resolve(response));
 
-  // Assert access is gated while reinspection is still pending.
-  await waitFor(() => expect(inspect).toHaveBeenCalledTimes(2));
-  expect(screen.queryByText('const x = 1;')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Git blame' })).not.toBeInTheDocument();
-});
+    // Assert access is gated while reinspection is still pending.
+    await waitFor(() => expect(inspect).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('const x = 1;')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Git blame' })).not.toBeInTheDocument();
+
+    // Act by letting reinspection succeed with the exact same snapshot while the route stays denied.
+    await act(() => reinspection.resolve(Response.json(file)));
+    expect(await screen.findByText('const x = 1;')).toBeVisible();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+
+    // Assert automatic recovery does not loop and explicit user recovery still succeeds.
+    expect(inspect).toHaveBeenCalledTimes(2);
+    if (route === 'probe') {
+      expect(probe).toHaveBeenCalledTimes(1);
+      allowBlame = true;
+      fireEvent.click(await toggle());
+      expect(await screen.findByText('Uncommitted')).toBeVisible();
+    } else {
+      expect(blame).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Git blame could not be loaded');
+      allowBlame = true;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('Uncommitted')).toBeVisible();
+    }
+  },
+);
 
 /** A compatibility failure leaves source readable and offers explicit, not automatic, retry. */
 it('shows the full blame diagnostic and retries without reinspecting the file', async () => {

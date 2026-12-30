@@ -76,16 +76,35 @@ export function useFileBlame({
   const hash = file?.content_hash;
   const blameKey = useMemo(() => [...fileBlameKey(token), hash ?? ''] as const, [token, hash]);
   const snapshotKey = JSON.stringify(blameKey);
+  const [blockedDenial, setBlockedDenial] = useState<{
+    key: string;
+    status?: boolean;
+    blameError?: string;
+  }>();
+  const sameBlocked = blockedDenial?.key === snapshotKey ? blockedDenial : undefined;
+  const statusBlocked = !!sameBlocked?.status;
+  const blameBlocked = sameBlocked?.blameError !== undefined;
 
-  function handleReadError(error: unknown, signal: AbortSignal) {
+  function handleReadError(route: 'status' | 'blame', error: unknown, signal: AbortSignal) {
     if (signal.aborted) return;
     const recovery = fileLevelRecovery(error);
-    if (recovery === 'deny') deny(token);
+    if (recovery === 'deny') {
+      // Bound automatic recovery per snapshot so a persistent blame-only denial cannot loop with a readable inspection.
+      if ((route === 'status' && statusBlocked) || (route === 'blame' && blameBlocked)) return;
+      const message = error instanceof Error ? error.message : String(error);
+      setBlockedDenial((prior) => ({
+        key: snapshotKey,
+        status: (prior?.key === snapshotKey && prior.status) || route === 'status',
+        blameError:
+          route === 'blame' ? message : prior?.key === snapshotKey ? prior.blameError : undefined,
+      }));
+      deny(token);
+    }
     if (recovery) void reinspect(true);
   }
   const status = useQuery({
     queryKey: statusKey,
-    enabled: canProbe,
+    enabled: canProbe && !statusBlocked,
     retry: false,
     networkMode: 'always',
     gcTime: 0,
@@ -95,7 +114,7 @@ export function useFileBlame({
       try {
         return await fetchWebFileBlameStatus(token, signal);
       } catch (error) {
-        handleReadError(error, signal);
+        handleReadError('status', error, signal);
         throw error;
       }
     },
@@ -106,12 +125,12 @@ export function useFileBlame({
     stale,
     status: status.isError ? undefined : status.data?.status,
   });
-  const waitingForStatus = status.isPending || toggle?.rechecking;
+  const waitingForStatus = (status.isPending && !statusBlocked) || toggle?.rechecking;
   const canBlame =
     canProbe && enabled && !waitingForStatus && button !== 'hidden' && button.kind === 'enabled';
   const query = useQuery({
     queryKey: blameKey,
-    enabled: canBlame,
+    enabled: canBlame && !blameBlocked,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
@@ -120,7 +139,7 @@ export function useFileBlame({
       try {
         return await fetchWebFileBlame(token, signal);
       } catch (error) {
-        handleReadError(error, signal);
+        handleReadError('blame', error, signal);
         if (!signal.aborted && error instanceof WebFileBlameApiError) {
           switch (error.code) {
             case 'not_in_repository':
@@ -206,12 +225,14 @@ export function useFileBlame({
       setToggle({ path: file.path, enabled: false });
     } else if (toggle?.path === file.path) {
       // A manual re-toggle waits for fresh availability, even outside monitor coverage.
+      setBlockedDenial(undefined);
       const next = { path: file.path, enabled: true, rechecking: true };
       setToggle(next);
       void status.refetch({ cancelRefetch: false }).finally(() => {
         setToggle((current) => (current === next ? { path: next.path, enabled: true } : current));
       });
     } else {
+      setBlockedDenial(undefined);
       setToggle({ path: file.path, enabled: true });
     }
   }
@@ -265,10 +286,15 @@ export function useFileBlame({
         ? incompatibleRows
         : query.error && !(inspecting && fileLevelRecovery(query.error))
           ? query.error.message
-          : undefined;
+          : !inspecting
+            ? sameBlocked?.blameError
+            : undefined;
   function retryBlame() {
     reconciliation.current = undefined;
     setReconciliationFailure(undefined);
+    setBlockedDenial((prior) =>
+      prior?.key === snapshotKey ? { ...prior, blameError: undefined } : undefined,
+    );
     void query.refetch({ cancelRefetch: false });
   }
 
