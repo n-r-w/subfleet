@@ -261,9 +261,12 @@ let model = resume && !selectors['--model'] ? models.find(m => m.id === saved.mo
 let thinkingLevel = resume ? saved.thinkingLevel : 'high', queries = 0, cleared = false;
 // Track native queue occupancy independently of the daemon's pending messages.
 let active = false, pending = 0, steerIndex = 0;
+// Pi's diagnostic when it cannot include an image in a user message.
 const omission = '[Image omitted: could not be converted to a supported inline image format.]';
+// The PNG block Pi echoes after normalizing a steered image.
 const normalized = {type:'image', mimeType:'image/png',
     data:'iVBORw0KGgoAAAANSUhEUgAAAIAAAABIAQAAAAAW/sC/AAAAEklEQVR4nGNgGAWjYBSMgqENAATIAAHrOz7hAAAAAElFTkSuQmCC'};
+// Emit the user message with the image blocks Pi actually delivered.
 function userEcho(text, images) {
     line({type:'message_start',message:{role:'user',content:[{type:'text',text},...images]}});
 }

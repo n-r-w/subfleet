@@ -13,6 +13,10 @@ import { imageUrl } from '../../api/client';
 import type { ImageLimits } from '../../api/types';
 import type { Attachment } from '../../state/useWorkbench';
 
+// MIME values used to classify local files and label stored images.
+const imageMIMEPrefix = 'image/';
+const genericBinaryMIME = 'application/octet-stream';
+
 // The file picker offers every image format.
 export const imagePickerAccept = 'image/*';
 
@@ -51,17 +55,23 @@ function baseMediaType(type: string) {
   return type.split(';', 1)[0]?.trim().toLowerCase() ?? '';
 }
 
-// Empty and generic MIME labels do not establish that the bytes are non-image data.
-function knownNonImage(file: File) {
+// Rejects empty files and known non-images; an empty or generic MIME label is inconclusive.
+function localFileProblem(file: File) {
+  if (file.size === 0) return emptyFile;
   const type = baseMediaType(file.type);
-  return !!type && type !== 'application/octet-stream' && !type.startsWith('image/');
+  if (type && type !== genericBinaryMIME && !type.startsWith(imageMIMEPrefix)) return nonImageFile;
+}
+
+// Labels an attachment by its one-based position in the strip.
+function attachmentLabel(index: number) {
+  return `Attachment ${index + 1}`;
 }
 
 // Extracts a concise display format label from a stored image MIME type.
 function mediaLabel(mediaType?: string) {
   const base = mediaType ? baseMediaType(mediaType) : '';
-  if (!base.startsWith('image/')) return undefined;
-  const raw = base.slice('image/'.length).split('+', 1)[0]?.replace(/^x-/, '') ?? '';
+  if (!base.startsWith(imageMIMEPrefix)) return undefined;
+  const raw = base.slice(imageMIMEPrefix.length).split('+', 1)[0]?.replace(/^x-/, '') ?? '';
   return raw && raw !== '*' ? raw.toUpperCase() : undefined;
 }
 
@@ -87,7 +97,7 @@ function Preview({
   onReady: (id: string, src: string | undefined) => void;
 }) {
   const file = 'file' in image ? image.file : undefined;
-  const invalid = !!file && (file.size === 0 || knownNonImage(file));
+  const invalid = !!file && !!localFileProblem(file);
   const [url, setUrl] = useState<string>();
   const [failedSrc, setFailedSrc] = useState<string>();
   useEffect(() => {
@@ -103,7 +113,7 @@ function Preview({
   }, [image.id, src, onReady]);
   const error = !!src && failedSrc === src;
   const removeLabel = `Remove image ${index + 1}`;
-  const attachmentLabel = `Attachment ${index + 1}`;
+  const label = attachmentLabel(index);
   const storedFormat = 'file' in image ? undefined : mediaLabel(image.media_type);
   const unavailable = file?.name ?? storedFormat ?? genericImageLabel;
   return (
@@ -112,13 +122,13 @@ function Preview({
         <button
           type="button"
           className="sf-preview-trigger"
-          aria-label={`Preview ${file?.name ?? attachmentLabel}`}
+          aria-label={`Preview ${file?.name ?? label}`}
           disabled={!ready}
           onClick={() => onOpen(image.id)}
         >
           <img
             src={src}
-            alt={attachmentLabel}
+            alt={label}
             title={file?.name}
             onLoad={() => onReady(image.id, src)}
             onError={() => {
@@ -144,7 +154,7 @@ function Preview({
                 className="sf-action-link"
                 href={src}
                 download
-                aria-label={`${downloadLabel} ${attachmentLabel}`}
+                aria-label={`${downloadLabel} ${label}`}
               >
                 {downloadLabel}
               </a>
@@ -198,12 +208,13 @@ export function Attachments({ images, ...props }: Props) {
         const file = 'file' in image ? image.file : undefined;
         const src = urls[image.id];
         if (!src) return [];
+        const label = attachmentLabel(index);
         return [
           {
             id: image.id,
             src,
-            alt: `Attachment ${index + 1}`,
-            title: file?.name ?? `Attachment ${index + 1}`,
+            alt: label,
+            title: file?.name ?? label,
             downloadName: file?.name ?? `attachment-${index + 1}`,
             // Stored URLs are sandboxed; local blobs must have a passive raster type.
             canOpenInNewTab: !file || passiveRasterTypes.has(baseMediaType(file.type)),
@@ -352,8 +363,8 @@ export function useImages(
       return countProblem(limits.max_per_request, 'request');
     for (const part of images) {
       if (!('file' in part)) continue;
-      if (part.file.size === 0) return emptyFile;
-      if (knownNonImage(part.file)) return nonImageFile;
+      const issue = localFileProblem(part.file);
+      if (issue) return issue;
     }
   }
   function attach(files: File[]) {

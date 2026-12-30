@@ -752,7 +752,7 @@ func TestWorkbenchUploadMiddlewareOnBothMounts(t *testing.T) {
 				var errDetail operator.WebCommandError
 				decodeErr := json.UnmarshalRead(badResp.Body, &errDetail)
 				closeBody(t, badResp)
-				// Assert non-multipart upload requests are rejected by limitUploads with a structured images error.
+				// Assert non-multipart upload requests are rejected by validateMultipart with a structured images error.
 				require.Equal(t, http.StatusBadRequest, badResp.StatusCode, route.path)
 				require.NoError(t, decodeErr, route.path)
 				require.NotEmpty(t, errDetail.Error, route.path)

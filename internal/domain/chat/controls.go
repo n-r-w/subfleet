@@ -144,14 +144,9 @@ type Capabilities struct {
 	Compact bool
 }
 
-// ImageLimits reports the discovered limits for a model, including an unnamed model.
-func (c Capabilities) ImageLimits(model string) ImageLimits {
-	return c.Images[model]
-}
-
 // ImageBudget reports the discovered allowances for a selection and operation.
 func (c Capabilities) ImageBudget(choice Selection, steer bool) ImageLimits {
-	limits := c.ImageLimits(choice.Model)
+	limits := c.Images[choice.Model]
 	if !limits.Supported || steer && (!c.Steer || !c.SteerImages) {
 		return ImageLimits{}
 	}

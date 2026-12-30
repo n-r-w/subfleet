@@ -114,26 +114,27 @@ func TestLargeMultipartUpload(t *testing.T) {
 	req.Pattern = sendPattern
 	rec := httptest.NewRecorder()
 	var images []chat.ImageInput
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var parseErr error
+	ran := false
+	handler := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		ran = true
 		reader, err := r.MultipartReader()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			parseErr = err
 			return
 		}
 		var metadata map[string]string
-		if err = readMetadata(reader, &metadata); err == nil {
-			images, err = readImages(reader)
-		}
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if err = readMetadata(reader, &metadata); err != nil {
+			parseErr = err
 			return
 		}
-		w.WriteHeader(http.StatusAccepted)
+		images, parseErr = readImages(reader)
 	})
 	// Act through the multipart middleware and parser together.
 	validateMultipart(handler).ServeHTTP(rec, req)
 	// Assert the full request is admitted.
-	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	require.True(t, ran, rec.Body.String())
+	require.NoError(t, parseErr)
 	require.Len(t, images, 5)
 	require.Equal(t, int64(len(large)), images[0].Size)
 }

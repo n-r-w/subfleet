@@ -83,7 +83,7 @@ func TestImageBudget(t *testing.T) {
 	require.False(t, s.ImageBudget(false).Supported)
 	require.True(t, s.ImageBudget(true).Supported)
 
-	// Act by editing a queued message under the newly desired text model.
+	// Arrange a queued image and a retain-only edit under the newly desired text model.
 	photo := Image{
 		ID:        "part",
 		MediaType: "image/png",
@@ -103,14 +103,18 @@ func TestImageBudget(t *testing.T) {
 		Height:    0,
 	}
 	req.Images = []ImageInput{{Image: reference, Data: nil}}
+	// Act by resolving the retain-only edit.
 	retained, err := s.ResolveImages(Edit, req)
 	// Assert existing parts can be retained without fresh upload approval.
 	require.NoError(t, err)
 	require.Equal(t, []Image{photo}, retained)
+
+	// Arrange the same edit with a fresh upload.
 	req.Images = append(req.Images, ImageInput{
 		Image: photo,
 		Data:  []byte{1},
 	})
+	// Act by resolving the edit with the new image.
 	_, err = s.ResolveImages(Edit, req)
 	// Assert new uploads still require approval.
 	require.Error(t, err)

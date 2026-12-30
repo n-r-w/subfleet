@@ -17,10 +17,11 @@ const imageNotesSeparator = "\n\n"
 
 // Pi image media types used for native input and normalized output.
 const (
-	imagePNG  = "image/png"
-	imageJPEG = "image/jpeg"
-	imageGIF  = "image/gif"
-	imageWebP = "image/webp"
+	imageMIMEPrefix = "image/"
+	imagePNG        = "image/png"
+	imageJPEG       = "image/jpeg"
+	imageGIF        = "image/gif"
+	imageWebP       = "image/webp"
 )
 
 // Pi's normalization note grammar, including the displayed scale's decimal notation.
@@ -131,7 +132,7 @@ func (n imageNote) matchesResize(img framing.Image, source imageDimensions) bool
 		return false
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(img.Data))
-	return err == nil && img.MIME == "image/"+format && cfg.Width == n.displayed.Width &&
+	return err == nil && img.MIME == imageMIMEPrefix+format && cfg.Width == n.displayed.Width &&
 		cfg.Height == n.displayed.Height
 }
 

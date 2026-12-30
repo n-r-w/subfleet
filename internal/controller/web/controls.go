@@ -79,7 +79,7 @@ func mapControls(s chat.State, removed bool) *webapi.WebControls {
 			return webapi.WebModelChoice{
 				Model:    m.Name,
 				Thinking: m.Thinking,
-				Images:   caps.ImageLimits(m.Name).Supported,
+				Images:   caps.Images[m.Name].Supported,
 			}
 		}),
 		Commands: lo.Map(caps.Commands, func(v chat.Command, _ int) webapi.WebNativeCommand {

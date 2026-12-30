@@ -271,7 +271,7 @@ func TestReopenedCapabilities(t *testing.T) {
 	require.False(t, ready.OutputOnly)
 	current := ready.Record.State.Controls.Capabilities
 	require.EqualValues(t, 2, current.Revision)
-	require.EqualValues(t, 50, current.ImageLimits("").MaxPerRequest.OrEmpty())
+	require.EqualValues(t, 50, current.Images[""].MaxPerRequest.OrEmpty())
 	require.False(t, current.Steer)
 	require.Empty(t, current.Models)
 	require.Equal(t, []chat.Command{caps.Commands[0], caps.Commands[2]}, current.Commands)

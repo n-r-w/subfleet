@@ -196,7 +196,7 @@ type steeringDelivery struct {
 	acknowledged bool       // True once Pi acknowledged the steering command.
 }
 
-// userMessage decodes only the role and text blocks needed for steering correlation.
+// userMessage carries the role and content blocks used to correlate steering and prompt omission echoes.
 type userMessage struct {
 	Role    string      `json:"role"`    // Sender role expected to be "user".
 	Content []userBlock `json:"content"` // Message content blocks checked for expanded text.
@@ -430,7 +430,7 @@ func (d *steeringDelivery) observeDelivery(record framing.Envelope) {
 	d.phase = queueAmbiguous
 }
 
-// decodeUserMessage accepts user messages for steering correlation.
+// decodeUserMessage parses the message payload for steering and prompt omission echo checks.
 func decodeUserMessage(raw jsontext.Value) (userMessage, bool) {
 	var m userMessage
 	err := json.Unmarshal(raw, &m)

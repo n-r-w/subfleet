@@ -156,7 +156,7 @@ WHERE json_valid(controls)
 
 #### 1. HTTP Upload, MIME Detection, and Image Serving (`internal/controller/web/upload.go`, `images.go`)
 
-- `limitUploads`:
+- `validateMultipart`:
   - Continues validating `Content-Type: multipart/form-data` with a non-empty `boundary` across `POST /messages`, `POST /queue`, and `PATCH /queue/{item}`.
   - Removes `maxUpload`, `r.ContentLength > maxUpload`, and `http.MaxBytesReader` on multipart bodies so Subfleet imposes no artificial upload byte cap.
   - Retains `maxMetadata = 1 << 20` on the JSON `metadata` part only.
@@ -214,11 +214,12 @@ WHERE json_valid(controls)
   - Preserve existing availability and operation selection rules (`Composer` continues validating the actual operation's budget: `steer_images` for immediate Steer, `images` for Send/Queue; `Queue` edit continues skipping upload validation when `!hasUploads` so retain-only reductions remain allowed).
 - `Attachments.tsx`:
   - Remove `formatNames`, `matchesType`, `Dimensions`, `sizes` state, and `measured` callback.
-  - Define one local-file MIME normalizer (`baseMediaType(file.type)`) and classifier separating `knownNonImage` (non-empty base type other than `application/octet-stream` and `image/*`) from `previewableCandidate` (empty, `application/octet-stream`, or `image/*`).
+  - Share `localFileProblem` between preview and submission validation. It rejects zero-byte files and files with a non-empty normalized MIME type other than `application/octet-stream` or `image/*`.
   - In `Preview`:
-    - For a local `file`, create an object URL whenever it is a `previewableCandidate`; render `<img>` when `src && !error`.
+    - Create an object URL for valid local files and render `<img>` when a preview URL is available and decoding has not failed.
     - Register readiness directly with the parent via `onReady(image.id, src)` inside `<img>` `onLoad`, and unregister via `onReady(image.id, undefined)` inside `onError` and URL/unmount cleanup (no duplicate child `loaded` state). Lightbox membership is driven strictly by successful image decode.
-    - On `error` (or `knownNonImage`), render the existing `.sf-preview-unavailable` tile with filename and remove button. For a **stored** image (`!file`) that fails preview (`error == true`, for example a saved HEIC on Chromium), provide a direct download link (`href={imageUrl(task, image.id)}`, `download`) on the unavailable tile so stored bytes remain retrievable without opening the lightbox.
+    - A stored image whose preview fails shows a neutral image icon, a format label derived from its media type when available, and a direct download link. A valid local file whose preview fails shows a neutral image icon and the filename; an invalid local file shows a warning icon and the filename. A remove control is available only when the attachments are editable.
+    - The attachment strip wraps into multiple rows and scrolls when it reaches its bounded height.
   - In `Attachments` lightbox (`viewable`):
     - Derive `viewable` **solely** from `urls[image.id]` reported by `Preview`'s `onReady` callback for both local and saved images — never reconstruct `imageUrl` after a saved preview failed or before it loaded.
     - Gate the "Open in new tab" (`target="_blank"`) button independently of preview success: show it for stored server-served images (`!file`, which carry `nosniff` + sandbox CSP) and for local `blob:` files whose normalized base type is a known passive raster format (`image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/bmp`, `image/avif`, `image/x-icon`); omit it for local SVG (including parameterized `image/svg+xml;charset=utf-8`) and unknown/empty-type local blobs while keeping inline preview and Download intact.
@@ -227,7 +228,7 @@ WHERE json_valid(controls)
     - If `!limits`: return `'Images unavailable. Remove images or change the model.'`.
     - If `limits.max_per_message !== undefined && images.length > limits.max_per_message`: return ``Remove extra images (maximum ${limits.max_per_message} per message).``.
     - If `limits.max_per_request !== undefined && images.length > limits.max_per_request`: return ``Remove extra images (maximum ${limits.max_per_request} per request).``.
-    - For each local `file`: reject `file.size === 0` (`'Remove empty image file.'`) and `knownNonImage` (`'Replace unsupported file. Choose an image.'`).
+    - For local files, report the first `localFileProblem`: `'Remove empty image file.'` or `'Replace unsupported file. Choose an image.'`.
     - Never block submission solely because the browser cannot decode a preview thumbnail (including empty-type files such as untyped SVG whose canonical type the server detects on upload).
 
 ## Performance and Resource Considerations
@@ -246,7 +247,7 @@ WHERE json_valid(controls)
 
 - Subfleet operates within a single-developer local trust boundary.
 - Accepting arbitrary `image/*` formats (including `image/svg+xml`) could otherwise allow active content execution if an uploaded SVG were opened directly in a new tab on the Workbench origin. Setting `X-Content-Type-Options: nosniff` and `Content-Security-Policy` (`svgCSP` for SVG, `sandboxCSP` for other images, matching existing `files.go` policy) on `GetMessageImage`, and omitting "Open in new tab" for local `blob:` SVG previews, neutralizes script execution and MIME confusion.
-- Rejecting mismatched claimed `Content-Type` headers on strictly recognized formats and rejecting non-SVG XML prevents disguised non-image payloads from being accepted.
+- Malformed part `Content-Type` headers are rejected. Recognized image bytes use their canonical detected MIME type regardless of any well-formed claim. Opaque bytes are accepted only with a valid, concrete `image/*` claim outside the strict signature set in [`requiresImageSignature`](../../../../internal/controller/web/image_mime.go), which canonicalizes known aliases via `mimetype.Lookup`. Recognized non-image content, including non-SVG XML, is rejected.
 
 ## Overengineering and Overspecification Considerations
 
@@ -255,7 +256,7 @@ WHERE json_valid(controls)
   - Adopting `github.com/gabriel-vasile/mimetype` (`v1.4.17`, pure Go, zero CGO, confirmed) avoids writing and maintaining bespoke magic-byte parsers for BMFF/AVIF/HEIC/HEIF/TIFF/JXL/SVG while keeping a tiny stdlib `encoding/xml` root-tag check for SVG validation.
   - Keeping the existing generic `uc.OverflowError` / `EncodedOverflow` contract in `domain/chat` and `usecase/execution` preserves approved `web-workbench` `FRQ.07` and `ISS.51` queue-overflow semantics with zero new code, while removing all artificial outbound frame/byte checks from Pi, Codex, and ACP.
   - Pi-local omission reporting and reverse-order normalization matching stay completely inside `internal/infra/driver/pi/submission/` with zero shared-layer provider leakage.
-- **Overall assessment:** Net complexity decreases across domain, drivers, upload controller, and frontend (`Attachments.tsx` loses dimension-measurement state, magic-byte PNG/JPEG filters, saved-URL fallback, and 4 limit branches; drivers drop artificial frame/byte checks and `2000 px` caps), while closing genuine delivery-integrity and upgrade-safety gaps.
+- **Overall assessment:** The limits model is simpler: the Workbench no longer measures dimensions for validation, and drivers no longer apply artificial frame, byte, or dimension caps. Pi's normalization and omission parser adds focused complexity to confirm delivery and surface explicit omissions (`FRQ.07`, `FRQ.09`). The upload MIME policy adds focused complexity to preserve original image bytes without accepting malformed claims or opaque payloads spoofing known formats (`FRQ.04`). Both mechanisms are confined to the boundary that owns the corresponding decision.
 - **Implementation discretion:** Private helper names, exact layout of `upload.go` recognition helpers, exact Pi hint parser helpers, and exact test fixture construction.
 
 ## Open Questions
