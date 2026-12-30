@@ -134,7 +134,8 @@ export function BlamePopover({ commit, line, origin, copyNotice, onClose }: Popo
               </div>
               {commit.previous_path && (
                 <div className="sf-blame-rename">
-                  {labels.previous} {commit.previous_path}
+                  {labels.previous}{' '}
+                  <span style={{ whiteSpace: 'pre-wrap' }}>{commit.previous_path}</span>
                 </div>
               )}
             </>

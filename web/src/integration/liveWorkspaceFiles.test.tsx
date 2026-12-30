@@ -456,16 +456,32 @@ describe('Live Workbench Files', () => {
     expect(await inspector().findByRole('img', { name: 'Modified' })).toBeVisible();
   });
 
-  // Plain Project folders keep the same membership behavior without running Git.
-  it('does not request decorations for a plain Project folder', async () => {
-    // Arrange a non-Git registered Files owner.
-    const fetch = openWorkbench({ git: false });
+  // Plain Project folders browse and monitor text files without requesting Git coverage.
+  it('opens a file in a plain Project folder without requesting Git coverage', async () => {
+    // Arrange a non-Git registered Files owner and capture demand sent to the monitor.
+    let demand: MonitorDemand | undefined;
+    const fetch = openWorkbench({
+      git: false,
+      override: (url, init) => {
+        if (!url.pathname.endsWith('/monitor/demand')) return undefined;
+        demand = JSON.parse(String(init?.body)) as MonitorDemand;
+        return Response.json({ revision: demand.revision }, { status: 202 });
+      },
+    });
 
-    // Act by exposing its root and a child directory.
-    fireEvent.click(await row('src'));
-    expect(await row('main.go')).toBeVisible();
+    // Act by opening a child file and admitting the current visible demand.
+    await openFile('main.go');
+    expect(await line(1)).toBeVisible();
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'plain-files' }));
 
-    // Assert Files still includes admitted entries without probing Git.
+    // Assert file and listing coverage are requested without a Git watch or decoration scan.
+    await waitFor(() =>
+      expect(demand?.interests.map(({ kind }) => kind)).toEqual(
+        expect.arrayContaining(['file', 'listing']),
+      ),
+    );
+    expect(demand?.interests.some(({ kind }) => kind === 'git')).toBe(false);
     expect(await row('ignored.txt')).toBeVisible();
     expect(fetch.mock.calls.some(([url]) => url.endsWith('/file-decorations'))).toBe(false);
   });

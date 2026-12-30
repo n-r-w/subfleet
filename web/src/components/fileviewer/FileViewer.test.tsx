@@ -33,6 +33,24 @@ const attribution: WebFileBlameResponse = {
   blocks: [{ start_line: 1, end_line: 1 }],
 };
 
+/** A one-line result that identifies which HEAD supplied the attribution. */
+function committedAttribution(author: string): WebFileBlameResponse {
+  const oid = author.charCodeAt(0).toString(16).repeat(20);
+  return {
+    ...attribution,
+    commits: [
+      {
+        oid,
+        short_oid: oid.slice(0, 7),
+        author,
+        subject: 'Edit source',
+        authored_at: '2025-11-14T16:42:00Z',
+      },
+    ],
+    blocks: [{ start_line: 1, end_line: 1, commit_oid: oid }],
+  };
+}
+
 /** Opens a granted source through the real request and viewer lifecycle. */
 function openViewer(monitor?: ReturnType<typeof useLiveWorkspace>) {
   const client = new QueryClient();
@@ -46,6 +64,7 @@ function openViewer(monitor?: ReturnType<typeof useLiveWorkspace>) {
               presentation="embedded"
               positions={new Map()}
               filesTarget={monitor ? { kind: 'task', taskId: 'task' } : undefined}
+              filesGitAvailable={!!monitor}
               registeredBase="/repo"
               onNavigateFile={() => {}}
             />
@@ -154,6 +173,36 @@ it('suppresses content before a permission reinspection finishes', async () => {
   expect(await screen.findByText('Access denied by host')).toBeVisible();
 });
 
+/** Lost denial bodies still hide source and actions on either route before reinspection. */
+it.each([
+  { status: 403, route: 'probe' },
+  { status: 404, route: 'blame' },
+])('suppresses content after a bodyless $status from $route', async ({ status, route }) => {
+  // Arrange an inspection and a denial whose headers arrive but whose body cannot be read.
+  const denial = pendingResponse();
+  const reinspection = pendingResponse();
+  const inspect = vi.fn(() => reinspection.promise).mockResolvedValueOnce(Response.json(file));
+  fileRequests(
+    () => (route === 'probe' ? denial.promise : Response.json({ status: 'available' })),
+    () => denial.promise,
+    inspect,
+  );
+  openViewer();
+  const button = await toggle();
+  expect(screen.getByText('const x = 1;')).toBeVisible();
+
+  // Act by delivering the denial on the chosen route.
+  if (route === 'blame') fireEvent.click(button);
+  const response = new Response(null, { status });
+  vi.spyOn(response, 'text').mockRejectedValue(new Error('Body interrupted'));
+  await act(() => denial.resolve(response));
+
+  // Assert access is gated while reinspection is still pending.
+  await waitFor(() => expect(inspect).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('const x = 1;')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Git blame' })).not.toBeInTheDocument();
+});
+
 /** A compatibility failure leaves source readable and offers explicit, not automatic, retry. */
 it('shows the full blame diagnostic and retries without reinspecting the file', async () => {
   // Arrange incompatible attribution on the first attempt.
@@ -247,6 +296,36 @@ it('retains stale source after blame reports a missing file', async () => {
   expect(inspect).toHaveBeenCalledTimes(2);
 });
 
+/** A temporarily missing file can return with the same snapshot and still needs an actionable error. */
+it('offers retry when a missing file reappears with the same snapshot', async () => {
+  // Arrange an attribution read during a brief replacement of the file.
+  const inspect = vi.fn(() => Response.json(file));
+  const blame = vi
+    .fn(() => Response.json(attribution))
+    .mockReturnValueOnce(
+      Response.json({ code: 'file_not_found', error: 'File disappeared' }, { status: 404 }),
+    );
+  fileRequests(() => Response.json({ status: 'available', head_oid: 'head' }), blame, inspect);
+  openViewer();
+
+  // Act by requesting attribution and letting the follow-up inspection find the same file.
+  fireEvent.click(await toggle());
+
+  // Assert the viewer surfaces the failure rather than automatically retrying or silently giving up.
+  expect(await screen.findByRole('alert')).toHaveTextContent('Git blame could not be loaded');
+  expect(await toggle()).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+  expect(screen.getByText('File disappeared')).toBeVisible();
+  expect(inspect).toHaveBeenCalledTimes(2);
+  expect(blame).toHaveBeenCalledOnce();
+
+  // Act and assert: Retry reads attribution on the same inspected snapshot.
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('Uncommitted')).toBeVisible();
+  expect(blame).toHaveBeenCalledTimes(2);
+  expect(inspect).toHaveBeenCalledTimes(2);
+});
+
 /** Repeated incompatible hashes stop at the retry limit without poisoning the source. */
 it('stops automatic reconciliation after two unchanged inspections', async () => {
   // Arrange source and attribution that persistently disagree about their snapshot.
@@ -281,7 +360,10 @@ it('rechecks Files checkout changes without reloading source or unchanged blame'
   const blame = vi
     .fn<() => Response | Promise<Response>>()
     .mockReturnValueOnce(Response.json(attribution))
-    .mockReturnValue(refreshed.promise);
+    .mockReturnValueOnce(refreshed.promise)
+    .mockImplementation(() =>
+      Response.json(committedAttribution(head === 'head-b' ? 'Bea' : 'Cora')),
+    );
   const request = fileRequests(status, blame, inspect);
   openViewer(monitor);
   act(() => monitor.ready({ connection_id: 'monitor' }));
@@ -357,8 +439,70 @@ it('rechecks Files checkout changes without reloading source or unchanged blame'
   // Assert one background refresh, keeping matching attribution on screen.
   await waitFor(() => expect(blame).toHaveBeenCalledTimes(2));
   expect(screen.getByText('Uncommitted')).toBeVisible();
-  await act(() => refreshed.resolve(Response.json(attribution)));
+  await act(() => refreshed.resolve(Response.json(committedAttribution('Bea'))));
+  expect(await screen.findByText('Bea')).toBeVisible();
+
+  // Act by turning blame off and back on on the same snapshot, then advancing HEAD again.
+  fireEvent.click(await toggle());
+  expect(screen.queryByText('Bea')).not.toBeInTheDocument();
+  fireEvent.click(await toggle());
+  expect(await screen.findByText('Bea')).toBeVisible();
+  expect(blame).toHaveBeenCalledTimes(3);
+  head = 'head-c';
+  dirty();
+
+  // Assert C does not reuse the already consumed refresh for B.
+  expect(await screen.findByText('Cora')).toBeVisible();
+  expect(blame).toHaveBeenCalledTimes(4);
+  const probesAfterC = status.mock.calls.length;
+  await dirty();
+  expect(status).toHaveBeenCalledTimes(probesAfterC + 1);
+  expect(blame).toHaveBeenCalledTimes(4);
   expect(inspect).toHaveBeenCalledOnce();
+});
+
+/** A rejected HEAD refresh withdraws previous attribution until a successful retry. */
+it('clears retained attribution after an incompatible refresh', async () => {
+  // Arrange Markdown source with a successful A read and a pending B refresh.
+  let head = 'head-a';
+  const refreshed = pendingResponse();
+  const blame = vi
+    .fn<() => Response | Promise<Response>>()
+    .mockReturnValueOnce(Response.json(committedAttribution('Ada')))
+    .mockReturnValueOnce(refreshed.promise)
+    .mockImplementation(() => Response.json(committedAttribution('Bea')));
+  fileRequests(() => Response.json({ status: 'available', head_oid: head }), blame, markdownFile);
+  openViewer();
+  await switchSourceMode('Raw');
+  fireEvent.click(await toggle());
+  expect(await screen.findByText('Ada')).toBeVisible();
+  await switchSourceMode('Preview');
+
+  // Act by resuming at B and opening the previous attribution while the refresh is pending.
+  head = 'head-b';
+  await switchSourceMode('Raw');
+  await waitFor(() => expect(blame).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole('button', { name: 'Git blame for line 1' }));
+  expect(await screen.findByRole('dialog', { name: 'Commit details' })).toBeInTheDocument();
+  await act(() =>
+    refreshed.resolve(
+      Response.json(
+        { code: 'incompatible_content', error: 'Git rewrote a source line' },
+        { status: 422 },
+      ),
+    ),
+  );
+
+  // Assert the diagnostic replaces the gutter and its open details, not the source.
+  expect(await screen.findByRole('alert')).toHaveTextContent('Git blame could not be loaded');
+  expect(screen.queryByRole('button', { name: 'Git blame for line 1' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Commit details' })).not.toBeInTheDocument();
+  expect(screen.getByText('# Heading')).toBeVisible();
+
+  // Act and assert: a successful explicit retry restores attribution.
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('Bea')).toBeVisible();
+  expect(blame).toHaveBeenCalledTimes(3);
 });
 
 /** Disabling an in-flight blame cancels it; re-enabling uses fresh status and attribution. */
@@ -389,20 +533,33 @@ it('cancels blame on disable and revalidates on the next activation', async () =
   await act(() => pending.resolve(Response.json(attribution)));
 });
 
-/** Preview suspends blame without discarding the operator's Raw preference. */
-it('preserves activation through a Markdown preview switch', async () => {
-  // Arrange a Markdown inspection and matching attribution.
-  const status = vi.fn(() => Response.json({ status: 'available', head_oid: 'head' }));
-  const blame = vi.fn(() => Response.json(attribution));
-  fileRequests(status, blame, () =>
-    Response.json({
-      ...file,
-      preview_kind: 'markdown',
-      name: 'file.md',
-      path: '/repo/file.md',
-      text: '# Heading',
-    }),
-  );
+/** Markdown that can suspend attribution by switching out of Raw. */
+const markdownFile = () =>
+  Response.json({
+    ...file,
+    preview_kind: 'markdown',
+    name: 'file.md',
+    path: '/repo/file.md',
+    text: '# Heading',
+  });
+
+/** Switches the viewer mode after its controls are available. */
+async function switchSourceMode(mode: 'Raw' | 'Preview') {
+  fireEvent.click(await screen.findByRole('radio', { name: mode }));
+}
+
+/** Preview preserves activation but replaces canceled background work on return to Raw. */
+it('preserves activation and replaces a canceled refresh when returning to Raw', async () => {
+  // Arrange a Markdown inspection and a slow refresh at HEAD B.
+  let head = 'head-a';
+  const status = vi.fn(() => Response.json({ status: 'available', head_oid: head }));
+  const pending = pendingResponse();
+  const blame = vi
+    .fn<() => Response | Promise<Response>>()
+    .mockReturnValueOnce(Response.json(attribution))
+    .mockReturnValueOnce(pending.promise)
+    .mockImplementation(() => Response.json(committedAttribution('Bea')));
+  const request = fileRequests(status, blame, markdownFile);
   openViewer();
   // Assert Preview has a focusable explanation and does not probe Git.
   expect(await screen.findByRole('heading', { name: 'Heading' })).toBeVisible();
@@ -419,4 +576,25 @@ it('preserves activation through a Markdown preview switch', async () => {
   fireEvent.click(screen.getByRole('radio', { name: 'Raw' }));
   expect(await toggle()).toHaveAttribute('aria-pressed', 'true');
   expect(await screen.findByText('Uncommitted')).toBeVisible();
+  await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
+  expect(blame).toHaveBeenCalledOnce();
+
+  // Act by confirming B on the next Raw visit and suspending before its attribution returns.
+  await switchSourceMode('Preview');
+  head = 'head-b';
+  await switchSourceMode('Raw');
+  await waitFor(() => expect(blame).toHaveBeenCalledTimes(2));
+  const inFlight = request.mock.calls.filter(([url]) => url.endsWith('/blame')).at(-1)?.[1]?.signal;
+  await switchSourceMode('Preview');
+
+  // Assert suspension aborts the refresh and does not replace it while in Preview.
+  expect(inFlight?.aborted).toBe(true);
+  expect(blame).toHaveBeenCalledTimes(2);
+
+  // Act and assert: returning to Raw at the same HEAD replaces it exactly once.
+  await switchSourceMode('Raw');
+  expect(await screen.findByText('Bea')).toBeVisible();
+  expect(await toggle()).toHaveAttribute('aria-pressed', 'true');
+  expect(blame).toHaveBeenCalledTimes(3);
+  await act(() => pending.resolve(Response.json(committedAttribution('Bea'))));
 });

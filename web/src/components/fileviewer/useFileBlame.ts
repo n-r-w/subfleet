@@ -7,6 +7,7 @@ import { monitorOwner, useMonitorInterest } from '../../state/useLiveWorkspace';
 import { useMonitorRead } from '../../state/useMonitorRead';
 import { belongsToFilesCheckout, blameButtonState } from './blame';
 import { countSourceLines } from './highlight';
+import { deniesSnapshot } from './snapshotAccess';
 import { type PreviewMode, showsSource } from './sourceMode';
 
 /** Snapshot mismatch diagnostics and the maximum automatic inspection retries. */
@@ -30,6 +31,10 @@ interface FileBlameOptions {
   revokedToken?: string;
   /** Owner of the checkout shown by Files. */
   filesTarget?: WorkspaceTarget;
+  /** Whether Files is backed by a known Git checkout. */
+  filesGitAvailable?: boolean;
+  /** Whether the owning file inspection is still reading. */
+  inspecting: boolean;
   /** Path resolution rules for a browser open. */
   browserScope?: 'project' | 'host';
   /** Known checkout directory for other granted paths. */
@@ -49,6 +54,8 @@ export function useFileBlame({
   active,
   revokedToken,
   filesTarget,
+  filesGitAvailable,
+  inspecting,
   browserScope,
   registeredBase,
   reinspect,
@@ -67,7 +74,7 @@ export function useFileBlame({
     revokedToken !== token;
   const statusKey = fileBlameStatusKey(token);
   const hash = file?.content_hash;
-  const blameKey = [...fileBlameKey(token), hash ?? ''] as const;
+  const blameKey = useMemo(() => [...fileBlameKey(token), hash ?? ''] as const, [token, hash]);
   const snapshotKey = JSON.stringify(blameKey);
 
   function handleReadError(error: unknown, signal: AbortSignal) {
@@ -131,6 +138,7 @@ export function useFileBlame({
 
   const observeGit =
     canProbe &&
+    !!filesGitAvailable &&
     !!filesTarget &&
     belongsToFilesCheckout({ filesTarget, browserScope, filePath: file?.path, registeredBase });
   const { tick } = useMonitorInterest(
@@ -176,9 +184,16 @@ export function useFileBlame({
   );
 
   useLayoutEffect(() => {
-    if (!canProbe || !enabled) void client.cancelQueries({ queryKey: fileBlameKey(token) });
+    if (!canProbe || !enabled) {
+      const current = client.getQueryState(blameKey);
+      void client.cancelQueries({ queryKey: fileBlameKey(token) });
+      // Cancellation restores the previous success. A suspended refresh must read again on resume.
+      if (!canProbe && enabled && current?.fetchStatus === 'fetching' && current.data) {
+        void client.invalidateQueries({ queryKey: blameKey, exact: true, refetchType: 'none' });
+      }
+    }
     if (!canProbe) void client.cancelQueries({ queryKey: fileBlameStatusKey(token) });
-  }, [canProbe, client, enabled, token]);
+  }, [blameKey, canProbe, client, enabled, token]);
 
   function toggleBlame() {
     if (!file) return;
@@ -186,7 +201,6 @@ export function useFileBlame({
       const filters = { queryKey: fileBlameKey(token) };
       void client.cancelQueries(filters);
       client.removeQueries(filters);
-      setHeadRefresh(undefined);
       setReconciliationFailure(undefined);
       reconciliation.current = undefined;
       setToggle({ path: file.path, enabled: false });
@@ -202,7 +216,7 @@ export function useFileBlame({
     }
   }
 
-  const data = canBlame ? query.data : undefined;
+  const data = canBlame && !query.error ? query.data : undefined;
   const source = data && file?.text;
   const count = useMemo(
     () => (source === undefined ? undefined : countSourceLines(source)),
@@ -249,7 +263,7 @@ export function useFileBlame({
       ? changedSource
       : wrongRows
         ? incompatibleRows
-        : query.error && !fileLevelRecovery(query.error)
+        : query.error && !(inspecting && fileLevelRecovery(query.error))
           ? query.error.message
           : undefined;
   function retryBlame() {
@@ -274,14 +288,11 @@ export function useFileBlame({
   };
 }
 
-/** These errors are surfaced through file inspection rather than attribution recovery. */
+/** Identifies failures that require reopening the file, with immediate gating for denial. */
 function fileLevelRecovery(error: unknown) {
   if (!(error instanceof WebFileBlameApiError)) return;
+  if (deniesSnapshot(error)) return 'deny';
   switch (error.code) {
-    case 'grant_invalid':
-    case 'permission_denied':
-    case 'non_regular_file':
-      return 'deny';
     case 'file_not_found':
     case 'unsupported_file':
       return 'reinspect';

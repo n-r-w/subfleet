@@ -19,6 +19,12 @@
   background: var(--sf-surface-active);
 }
 
+:root:not([data-theme="light"])
+  .sf-viewer-header
+  .sf-blame-toggle.sf-icon-btn.ant-btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--sf-accent) 16%, var(--sf-surface));
+}
+
 .sf-line-chip-group {
   display: inline-flex;
   align-items: center;

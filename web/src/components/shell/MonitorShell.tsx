@@ -301,6 +301,7 @@ function WorkbenchShell({
     (taskId) => (historyPositions.has(taskId) ? false : undefined),
   );
   const snapshot = task.data;
+  const filesGitAvailable = project?.is_git ?? snapshot?.task.project.is_git ?? false;
   // Prefer the selected list entry over stale detail when reopening an archived chat.
   const selectedTask = mounted ? snapshot?.task : (chatList.selectedCard ?? snapshot?.task);
   const syncedSidebar = useRef<{ target: string; archived: boolean } | undefined>(undefined);
@@ -867,6 +868,7 @@ function WorkbenchShell({
       taskId={id}
       sessionId={sessionId}
       filesTarget={filesTarget}
+      filesGitAvailable={filesGitAvailable}
       registeredBase={registeredBase}
       onLoadedPath={reportPreviewPath}
       browser={browserPreview}
@@ -1458,7 +1460,7 @@ function WorkbenchShell({
                   key={workspaceTargetKey(filesTarget)}
                   target={filesTarget}
                   exposed={filesExposed}
-                  git={project?.is_git ?? snapshot?.task.project.is_git ?? false}
+                  git={filesGitAvailable}
                   registeredBase={registeredBase}
                   state={fileBrowser.state}
                   update={fileBrowser.update}

@@ -22,6 +22,7 @@ import type { LineRange } from './CodeViewer';
 import { FileViewerBody } from './FileViewerBody';
 import { FileViewerHeader, startNativeDownload, type ViewerPresentation } from './FileViewerHeader';
 import { countSourceLines } from './highlight';
+import { deniesSnapshot } from './snapshotAccess';
 import { type PreviewMode, showsSource } from './sourceMode';
 import { useFileBlame } from './useFileBlame';
 
@@ -57,6 +58,8 @@ type ViewerProps = ViewerSource & {
   scrollKey?: string;
   /** Owner of the checkout shown by Files, independent of the Changes selection. */
   filesTarget?: WorkspaceTarget;
+  /** Whether Files is backed by a known Git checkout. */
+  filesGitAvailable?: boolean;
   /** Checkout directory enabling relative-path copy controls. */
   registeredBase?: string;
   /** Reports the loaded absolute path for Files row highlighting. */
@@ -94,17 +97,6 @@ interface SourceSelection {
 /** Message shown once a file grant is revoked. */
 const revokedLinkMessage = 'The file link is no longer available.';
 
-/** A missing file can retain its bytes, but a denied or revoked binding cannot. */
-function deniesSnapshot(error: unknown) {
-  return (
-    error instanceof WebFileApiError &&
-    (error.status === 403 ||
-      error.code === 'grant_invalid' ||
-      error.code === 'non_regular_file' ||
-      (error.status === 404 && error.code !== 'file_not_found'))
-  );
-}
-
 /** Converts an incoming locator to an initial range only for real source lines. */
 function initialSourceRange(
   file: WebFileResponse,
@@ -129,6 +121,7 @@ export function FileViewer({
   browserRequest,
   scrollKey,
   filesTarget,
+  filesGitAvailable,
   registeredBase,
   onLoadedPath,
   onClose,
@@ -232,7 +225,8 @@ export function FileViewer({
           error: revokedLinkMessage,
         })
       : inspectionError;
-  if (deniesSnapshot(error) && data !== deniedSnapshot) setDeniedSnapshot(data);
+  if (error instanceof WebFileApiError && deniesSnapshot(error) && data !== deniedSnapshot)
+    setDeniedSnapshot(data);
   useLayoutEffect(() => {
     // Only a new successful inspection can release a denial, even if its bytes are unchanged.
     if (dataUpdatedAt) setDeniedSnapshot(undefined);
@@ -272,6 +266,8 @@ export function FileViewer({
     active,
     revokedToken,
     filesTarget,
+    filesGitAvailable,
+    inspecting: fetchStatus !== 'idle',
     registeredBase,
     browserScope: browserRequest?.scope,
     deny: (deniedToken) => {

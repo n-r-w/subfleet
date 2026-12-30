@@ -37,7 +37,7 @@ const attribution: WebFileBlameResponse = {
       author: 'Ada',
       subject: 'Rename helper',
       authored_at: '2025-11-14T16:42:00Z',
-      previous_path: 'old.ts',
+      previous_path: 'old  name\twith space.ts',
     },
   ],
   blocks: [
@@ -101,7 +101,9 @@ it('copies the full commit SHA from a line inside a block', async () => {
   const details = within(await screen.findByRole('dialog', { name: 'Commit details' }));
   // Assert the subject, previous path and short SHA's full identity, then copy.
   expect(details.getByText('Rename helper')).toBeInTheDocument();
-  expect(details.getByText('Previously old.ts')).toBeInTheDocument();
+  const path = details.getByText('old  name\twith space.ts', { normalizer: (text) => text });
+  expect(path).toBeInTheDocument();
+  expect(getComputedStyle(path).whiteSpace).toBe('pre-wrap');
   expect(details.getByText('3333333')).toHaveAttribute('title', '3'.repeat(64));
   fireEvent.click(details.getByRole('button', { name: 'Copy SHA' }));
   expect(await details.findByRole('button', { name: 'Copied' })).toBeInTheDocument();

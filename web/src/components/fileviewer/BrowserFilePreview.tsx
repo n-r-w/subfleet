@@ -14,6 +14,8 @@ export const LazyFileViewer = lazy(() =>
 export interface BrowserPreviewProps {
   /** Owner of browser-opened grants. */
   target: WorkspaceTarget;
+  /** Whether Files is backed by a known Git checkout. */
+  filesGitAvailable?: boolean;
   /** Root file followed by any nested Markdown link destinations. */
   stack: BrowserPreviewEntry[];
   /** Saved Markdown scroll positions for the stack. */
@@ -76,6 +78,7 @@ export function BrowserFilePreview(props: BrowserPreviewProps) {
           positions={props.positions}
           scrollKey={entry.scrollKey}
           filesTarget={props.target}
+          filesGitAvailable={props.filesGitAvailable}
           registeredBase={props.registeredBase}
           onLoadedPath={props.onLoadedPath}
           onBack={onBack}

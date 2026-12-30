@@ -66,6 +66,12 @@
 .sf-source .sf-blame-cell.group-active {
   background: var(--sf-surface-active);
 }
+:root:not([data-theme="light"]) .sf-source .sf-blame-cell.group-hover:not(.is-uncommitted) {
+  background: color-mix(in srgb, var(--sf-text) 7%, var(--sf-surface));
+}
+:root:not([data-theme="light"]) .sf-source .sf-blame-cell.group-active:not(.is-uncommitted) {
+  background: color-mix(in srgb, var(--sf-accent) 16%, var(--sf-surface));
+}
 .sf-blame-cell:is(.group-hover, .group-active) .sf-blame-btn {
   color: var(--sf-text);
 }
@@ -86,6 +92,10 @@
 .sf-blame-cell.is-uncommitted .sf-blame-btn {
   color: var(--sf-hl-warning);
   font-style: italic;
+}
+
+:root[data-theme="light"] .sf-blame-cell.is-uncommitted .sf-blame-btn {
+  color: color-mix(in srgb, var(--sf-hl-warning) 62%, var(--sf-text));
 }
 
 .sf-blame-author {
@@ -186,6 +196,13 @@
   font: 11px / 1.35 var(--sf-font-mono);
 }
 
+/* Keep the inline diagnostic identical inside and outside the Workbench's generic alerts. */
+.sf-blame-error[role="alert"],
+.sf-work .sf-viewer-body .sf-blame-error[role="alert"] {
+  padding: 0;
+  color: var(--sf-text);
+}
+
 .sf-blame-error-bar,
 .sf-blame-error-main {
   display: flex;
@@ -221,6 +238,7 @@
   color: var(--sf-link);
   font: inherit;
   text-decoration: underline;
+  text-underline-offset: var(--sf-link-underline-offset);
   cursor: pointer;
 }
 

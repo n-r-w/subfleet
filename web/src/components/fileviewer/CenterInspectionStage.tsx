@@ -89,6 +89,7 @@ export function CenterInspectionStage({
   taskId,
   sessionId,
   filesTarget,
+  filesGitAvailable,
   registeredBase,
   browser,
   diff,
@@ -107,6 +108,8 @@ export function CenterInspectionStage({
   sessionId?: string;
   /** Owner of the checkout shown by Files. */
   filesTarget?: WorkspaceTarget;
+  /** Whether Files is backed by a known Git checkout. */
+  filesGitAvailable?: boolean;
   /** Registered working directory enabling relative-path copy buttons. */
   registeredBase?: string;
   /** Active preview opened from the Files panel, if any. */
@@ -210,6 +213,7 @@ export function CenterInspectionStage({
                 lineStart={data.line_start}
                 lineEnd={data.line_end}
                 filesTarget={filesTarget}
+                filesGitAvailable={filesGitAvailable}
                 registeredBase={registeredBase}
                 onLoadedPath={onLoadedPath}
                 onClose={linkClose}
@@ -231,6 +235,7 @@ export function CenterInspectionStage({
         <BrowserFilePreview
           {...browser}
           {...focus}
+          filesGitAvailable={filesGitAvailable}
           exposed={exposed}
           registeredBase={registeredBase}
           onLoadedPath={onLoadedPath}
