@@ -577,6 +577,62 @@ func TestManagedReasoningDeltas(t *testing.T) {
 	require.Equal(t, "files", emitted[1].Progress.OrEmpty().Text)
 	require.Equal(t, "\nNext step", emitted[2].Progress.OrEmpty().Text)
 	require.Equal(t, "\nRaw detail", emitted[3].Progress.OrEmpty().Text)
-	require.False(t, emitted[4].Delta)
+	require.Equal(t, uc.BlockClosed, emitted[4].Kind)
 	require.Equal(t, "Check files\nNext step\nRaw detail", emitted[4].Progress.OrEmpty().Text)
+}
+
+// TestManagedMessageCompletion closes an assistant message with or without a terminal replacement.
+func TestManagedMessageCompletion(t *testing.T) {
+	t.Parallel()
+	for _, final := range []string{"", "final answer"} {
+		t.Run("replacement="+final, func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange a managed turn and collect its ordered output observations.
+			var turn ObservedTurn
+			turn.StartManagedTurn("turn", 7)
+			var emitted []uc.DriverEvent
+			emit := func(_ context.Context, event uc.DriverEvent) error {
+				emitted = append(emitted, event)
+				return nil
+			}
+
+			// Act by streaming a delta and then completing the same assistant message twice.
+			delta := framing.Envelope{
+				Version: framing.RPCVersion,
+				ID:      nil,
+				Method:  framing.AgentDelta,
+				Result:  nil,
+				Error:   nil,
+				Params:  jsontext.Value(`{"threadId":"thread","turnId":"turn","itemId":"answer","delta":"draft"}`),
+			}
+			completion := framing.Envelope{
+				Version: framing.RPCVersion,
+				ID:      nil,
+				Method:  framing.ItemCompleted,
+				Result:  nil,
+				Error:   nil,
+				Params: jsontext.Value(`{"threadId":"thread","turnId":"turn","item":` +
+					`{"id":"answer","type":"agentMessage","text":"` + final + `"}}`),
+			}
+			for _, frame := range []framing.Envelope{delta, completion, completion} {
+				require.NoError(t, turn.Observe(t.Context(), "thread", 2, frame, emit))
+			}
+
+			// Assert one closure follows the delta, without synthesizing output for an empty completion.
+			require.Len(t, emitted, 2)
+			require.Equal(t, uc.Output, emitted[0].Kind)
+			require.True(t, emitted[0].Delta)
+			closed := emitted[1]
+			require.Equal(t, uc.BlockClosed, closed.Kind)
+			require.EqualValues(t, 2, closed.HandleEpoch)
+			require.EqualValues(t, 7, closed.AttemptID)
+			require.Equal(t, "answer", closed.ItemID)
+			if final == "" {
+				require.True(t, closed.Progress.IsNone())
+			} else {
+				require.Equal(t, final, closed.Progress.MustGet().Text)
+			}
+		})
+	}
 }

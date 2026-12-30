@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -11,7 +12,12 @@ import (
 
 // dispatchResponse correlates one incoming prompt response and arms an in-turn retry timer when planned.
 func (p *protocol) dispatchResponse(ctx context.Context, frame framing.Envelope) {
-	if _, retry, err := p.sub.HandleResponse(ctx, frame); err == nil && retry.Retry {
+	_, retry, err := p.sub.HandleResponse(ctx, frame)
+	if loss, ok := errors.AsType[submission.ManagedSessionLossError](err); ok {
+		p.loss = p.withStderr(loss)
+		return
+	}
+	if err == nil && retry.Retry {
 		slog.WarnContext(ctx, "retrying ACP turn after transient failure",
 			slog.String("session_id", p.handle.request.ID),
 			slog.Duration("delay", retry.Delay),

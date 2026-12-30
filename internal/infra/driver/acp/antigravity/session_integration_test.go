@@ -12,8 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
@@ -250,6 +252,9 @@ done
 					executionuc.SteeringQueued,
 					executionuc.SteeringDelivered,
 					executionuc.SteeringUncertain,
+					executionuc.SteeringRefused,
+					executionuc.TargetClosed,
+					executionuc.BlockClosed,
 					executionuc.TurnConflict,
 					executionuc.OverlappingStart,
 					executionuc.SubmissionRejected,
@@ -663,7 +668,6 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 		`{"sessionId":"s1","update":{"sessionUpdate":"usage_update"}}`,
 	), st.Active())
 	require.True(t, evBoundary.StepBoundary)
-	require.NoError(t, st.HandleStepBoundary(t.Context()))
 	_, _, err = st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("1"),
@@ -1235,16 +1239,33 @@ done
 	}
 }
 
-// TestManagedHandleInterruptDrainsSettlement verifies session/cancel returns the stopped result
-// before the owner closes the managed handle.
+// TestManagedHandleInterruptDrainsSettlement verifies that Stop drains the original and the correction independently.
 func TestManagedHandleInterruptDrainsSettlement(t *testing.T) {
 	t.Parallel()
+	for _, reason := range []string{submission.StopReasonCancelled, submission.StopReasonEndTurn} {
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+			checkManagedHandleInterrupt(t, reason)
+		})
+	}
+}
 
-	// Arrange a fake managed Antigravity ACP peer that waits for session/cancel.
+// checkManagedHandleInterrupt exercises usage, genuine block boundaries, and ordered settlement in the Stop drain.
+func checkManagedHandleInterrupt(t *testing.T, reason string) {
+	t.Helper()
+
+	// Arrange a fake managed Antigravity ACP peer that waits for session/cancel with two outstanding prompts.
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "fake-agy-cancel")
 	const script = `#!/bin/sh
-pending_id=""
+original=""
+correction=""
+update() {
+  printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-cancel","update":%s}}\n' "$1"
+}
+text() {
+  update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"'"$1"'"}}'
+}
 while IFS= read -r line; do
   id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
@@ -1257,17 +1278,24 @@ while IFS= read -r line; do
         '"configOptions":[{"id":"model","category":"model","currentValue":"m1"}]}}'
       ;;
     *'"method":"session/prompt"'*)
-      pending_id="$id"
-      printf '%s%s\n' \
-        '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-cancel",' \
-        '"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"working"}}}}'
+      if [ -z "$original" ]; then
+        original="$id"
+        text 'work'
+      else
+        correction="$id"
+        update '{"sessionUpdate":"usage_update","used":39,"size":1000}'
+        text 'ing'
+        update '{"sessionUpdate":"tool_call","toolCallId":"tool","title":"Read","status":"in_progress"}'
+        text 'tail'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"tool","status":"completed"}'
+        text ' continues'
+      fi
       ;;
     *'"method":"session/cancel"'*)
-      if [ -n "$pending_id" ]; then
-        printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"` +
-		submission.StopReasonCancelled + `"}}\n' "$pending_id"
-        pending_id=""
-      fi
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"%s"}}\n' "$original" "$ORIGINAL_STOP_REASON"
+      text ' after closure'
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"` +
+		submission.StopReasonCancelled + `"}}\n' "$correction"
       ;;
   esac
 done
@@ -1284,7 +1312,7 @@ done
 		Profile:         driver.Antigravity,
 		Executable:      bin,
 		ExtraArgs:       nil,
-		Env:             nil,
+		Env:             map[string]string{"ORIGINAL_STOP_REASON": reason},
 		Model:           "",
 		Thinking:        "",
 		Mode:            "",
@@ -1305,23 +1333,19 @@ done
 		Snapshot:         snapBytes,
 		ManagedAgent:     "",
 	}
-	events := make(chan executionuc.DriverEvent, 16)
-	turnSent := make(chan struct{}, 1)
-	ctx := t.Context()
+	events := make(chan executionuc.DriverEvent)
+	observed := make(chan executionuc.DriverEvent, 32)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
 	go func() {
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case ev := <-events:
+				observed <- ev
 				if ev.Ack != nil {
 					ev.Ack <- nil
-				}
-				if ev.Kind == executionuc.Output && ev.AttemptID == 1 {
-					select {
-					case turnSent <- struct{}{}:
-					default:
-					}
 				}
 			}
 		}
@@ -1351,7 +1375,7 @@ done
 	require.NoError(t, err)
 	defer func() { _ = h.Close() }()
 
-	// Act by interrupting after the peer starts producing output.
+	// Act by waiting for the original answer to start, then steering against that live attempt.
 	require.NoError(t, h.Submit(ctx, executionuc.Input{
 		Trailing:  nil,
 		AttemptID: 1,
@@ -1359,20 +1383,93 @@ done
 		Text:      "first",
 		Context:   "",
 	}, false))
-	select {
-	case <-turnSent:
-	case <-time.After(20 * time.Second):
-		t.Fatal("timed out waiting for first prompt dispatch")
+	var revision int64
+	var first executionuc.DriverEvent
+	for first.Kind != executionuc.Output {
+		first = nextManagedObservation(t, ctx, observed)
+		if first.Kind == executionuc.CapabilitiesChanged {
+			revision = first.Capabilities.Revision
+		}
 	}
-	drained, err := h.Interrupt(ctx)
-
-	// Assert the active attempt's stopped result arrives before handle teardown.
-	require.NoError(t, err)
-	require.Len(t, drained, 1)
-	require.Equal(t, executionuc.TurnSettled, drained[0].Kind)
-	require.EqualValues(t, 1, drained[0].AttemptID)
-	result, ok := drained[0].Result.Get()
+	steerer, ok := h.(executionuc.ManagedSteerer)
 	require.True(t, ok)
-	require.True(t, result.Stopped)
+	const operation = "correction"
+	require.NoError(t, steerer.Steer(ctx, chat.Action{
+		Binding:            mo.None[chat.PromptBinding](),
+		Images:             nil,
+		ID:                 operation,
+		Kind:               chat.Steer,
+		Text:               "adjust",
+		AttemptID:          1,
+		CapabilityRevision: revision,
+	}, nil))
+
+	// Assert usage leaves the answer and correction open; only the genuine tool call closes the text block.
+	require.Equal(t, "work", first.Progress.MustGet().Text)
+	require.Equal(t, executionuc.TurnEffect, nextManagedObservation(t, ctx, observed).Kind)
+	require.Equal(t, executionuc.ContextUsageUpdated, nextManagedObservation(t, ctx, observed).Kind)
+	continued := nextManagedObservation(t, ctx, observed)
+	require.Equal(t, executionuc.Output, continued.Kind)
+	require.Equal(t, first.ItemID, continued.ItemID)
+	require.Equal(t, "ing", continued.Progress.MustGet().Text)
+	closed := nextManagedObservation(t, ctx, observed)
+	require.Equal(t, executionuc.BlockClosed, closed.Kind)
+	require.Equal(t, first.ItemID, closed.ItemID)
+	require.True(t, closed.Progress.IsNone())
+	require.Equal(t, execution.ToolCall, nextManagedObservation(t, ctx, observed).Progress.MustGet().Kind)
+	tail := nextManagedObservation(t, ctx, observed)
+	require.Equal(t, "tail", tail.Progress.MustGet().Text)
+	require.NotEqual(t, first.ItemID, tail.ItemID)
+	require.Equal(t, execution.ToolResult, nextManagedObservation(t, ctx, observed).Progress.MustGet().Kind)
+	continued = nextManagedObservation(t, ctx, observed)
+	require.Equal(t, tail.ItemID, continued.ItemID)
+	require.Equal(t, " continues", continued.Progress.MustGet().Text)
+
+	// Act by canceling both requests. The peer continues streaming after closing the original.
+	drained, err := h.Interrupt(ctx)
+	require.NoError(t, err)
+
+	// Assert the drain preserves attempt ownership and native order through final settlement.
+	require.GreaterOrEqual(t, len(drained), 4)
+	for _, ev := range drained {
+		require.EqualValues(t, 1, ev.AttemptID)
+	}
+	require.Equal(t, executionuc.TargetClosed, drained[0].Kind)
+	require.Equal(t, executionuc.Output, drained[1].Kind)
+	require.Equal(t, tail.ItemID, drained[1].ItemID)
+	require.Equal(t, " after closure", drained[1].Progress.MustGet().Text)
+	require.Equal(t, executionuc.SteeringUncertain, drained[2].Kind)
+	require.Equal(t, operation, drained[2].ItemID)
+	settlement := drained[len(drained)-1]
+	require.Equal(t, executionuc.TurnSettled, settlement.Kind)
+	result := settlement.Result.MustGet()
+	require.NoError(t, result.Failure)
+	if reason == submission.StopReasonCancelled {
+		require.Len(t, drained, 4)
+		require.True(t, result.Stopped)
+	} else {
+		require.Len(t, drained, 5)
+		require.False(t, result.Stopped)
+		final := drained[3]
+		require.Equal(t, executionuc.BlockClosed, final.Kind)
+		require.Equal(t, tail.ItemID, final.ItemID)
+		require.Equal(t, "tail continues after closure", final.Progress.MustGet().Text)
+	}
 	require.NoError(t, h.Close())
+}
+
+// nextManagedObservation waits for the next event without using timing to sequence the peer.
+func nextManagedObservation(
+	t *testing.T,
+	ctx context.Context,
+	observed <-chan executionuc.DriverEvent,
+) executionuc.DriverEvent {
+	t.Helper()
+	select {
+	case event := <-observed:
+		return event
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+		return executionuc.DriverEvent{}
+	}
 }

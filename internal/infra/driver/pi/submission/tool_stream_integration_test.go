@@ -39,9 +39,21 @@ func TestManagedToolStream(t *testing.T) {
 		`"structuredContent":{"error":"denied"},"isError":true},"future":{"extra":1}}`
 	feed := toolRecordFeeder(t, stream, transport)
 
-	// Act on the assistant's intended call and assert no managed call is published before execution starts.
+	// Act on streamed prose, then the final assistant message containing a replacement and a tool call.
+	feed(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"draft"}}`)
 	feed(`{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse",` +
-		`"content":[{"type":"toolCall","id":"call","name":"mcp__other__workflow_inspect","arguments":{"path":"draft"}}]}}`)
+		`"content":[{"type":"text","text":"final"},{"type":"text","text":"answer"},` +
+		`{"type":"toolCall","id":"call","name":"mcp__other__workflow_inspect","arguments":{"path":"draft"}}]}}`)
+	// Assert one closure carries the complete replacement on the streamed item before any tool output.
+	delta, closed := <-events, <-events
+	require.Equal(t, uc.Output, delta.Kind)
+	require.True(t, delta.Delta)
+	require.Equal(t, "draft", delta.Progress.MustGet().Text)
+	require.Equal(t, uc.BlockClosed, closed.Kind)
+	require.Equal(t, delta.ItemID, closed.ItemID)
+	require.Equal(t, int64(9), closed.AttemptID)
+	require.Equal(t, uint64(1), closed.HandleEpoch)
+	require.Equal(t, "final\nanswer", closed.Progress.MustGet().Text)
 	require.Empty(t, events)
 
 	// Act on the tool start and assert the validated arguments and canonical pending identity.
@@ -278,6 +290,7 @@ func TestManagedSteerIgnoresBackgroundEntry(t *testing.T) {
 	call, err := newRPCCall(commandSteer, "continue", "", "")
 	require.NoError(t, err)
 	call.steer = &managedSteer{
+		ackSeen:    false,
 		operation:  "steer",
 		dimensions: nil,
 		omission:   nil,
@@ -291,7 +304,7 @@ func TestManagedSteerIgnoresBackgroundEntry(t *testing.T) {
 			acknowledged: true,
 		},
 	}
-	transport.pending.Store(call)
+	transport.managed.steer.Store(call)
 	feed := toolRecordFeeder(t, stream, transport)
 	const delta = `{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"chunk"}}`
 	feed(delta)

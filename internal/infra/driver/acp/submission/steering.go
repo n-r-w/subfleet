@@ -19,7 +19,6 @@ func (s *State) hasPendingSteer() bool {
 func (s *State) clearPendingSteer() {
 	s.pendingSteerID = 0
 	s.pendingSteerAttemptID = 0
-	s.pendingSteerItemID = ""
 	s.pendingSteerIsCommand = false
 	s.pendingSteerBlocks = nil
 	s.pendingSteerCompleted = false
@@ -81,15 +80,10 @@ func (s *State) promotePendingSteer(ctx context.Context) error {
 		return nil
 	}
 	delivered := executionuc.NewBarrierEvent(executionuc.SteeringDelivered, s.Epoch).ForAttempt(s.pendingSteerAttemptID)
-	delivered.ItemID = s.pendingSteerItemID
 	if err := s.Emit(ctx, delivered); err != nil {
 		return err
 	}
 	hadActive := s.activeID != 0
-	// Keep delegated log offsets anchored at prompt dispatch so evidence written after steer dispatch is not skipped.
-	if s.Managed && hadActive && s.BeforeTurn != nil {
-		s.BeforeTurn()
-	}
 	s.supersededID = s.activeID
 	s.activeID = s.pendingSteerID
 	s.activeAttemptID = s.pendingSteerAttemptID
@@ -98,7 +92,7 @@ func (s *State) promotePendingSteer(ctx context.Context) error {
 	s.clearPendingSteer()
 	s.retryAttempt = 0
 	s.hasProgress = false
-	if !s.Managed && hadActive {
+	if hadActive {
 		s.Coalescer.ResetForSteer()
 	} else {
 		s.Coalescer.Reset()
@@ -109,13 +103,6 @@ func (s *State) promotePendingSteer(ctx context.Context) error {
 // handlePendingSteerResponse processes a JSON-RPC response matching the queued steering prompt.
 func (s *State) handlePendingSteerResponse(ctx context.Context, frame framing.Envelope) error {
 	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
-	if s.Managed {
-		s.clearPendingSteer()
-		if rpcErr != nil {
-			return s.emitDiagnostic(ctx, rpcErr.Error())
-		}
-		return nil
-	}
 	stopReason := ""
 	if rpcErr == nil {
 		stopReason = decodeStopReason(raw)

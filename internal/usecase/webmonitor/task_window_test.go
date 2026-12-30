@@ -22,7 +22,7 @@ import (
 // TestTaskWindowGrantsOnlyEmittedItems restricts file grant issuance to selected arguments and messages.
 func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 	t.Parallel()
-	// Arrange a complete answer on the page and a file-bearing lookahead row outside it.
+	// Arrange a posted prompt in its original directory and a file-bearing lookahead outside the page.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	read := NewMockSessionReadSnapshot(ctrl)
@@ -65,8 +65,10 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 	read.EXPECT().ReadTaskCursors(gomock.Any(), "task").Return([]int64{1, 2}, nil)
 	read.EXPECT().ReadTaskItemSpans(gomock.Any(), "task").Return(nil, nil)
 	read.EXPECT().ReadCheckoutRegistry(gomock.Any(), gomock.Any()).Return(CheckoutRegistry{}, nil)
+	posted := fileActivity(1, "inspect ./selected.md")
+	posted.Kind, posted.ManagedCWD = execution.OrdinaryPosted, "/original"
 	read.EXPECT().ReadTaskBatch(gomock.Any(), gomock.Any()).Return(ActivityPage{
-		Rows:     []ActivityRow{fileActivity(1, "[selected](selected.md)"), fileActivity(2, "[probe](probe.md)")},
+		Rows:     []ActivityRow{posted, fileActivity(2, "[probe](probe.md)")},
 		Attempts: nil,
 		More:     false,
 	}, nil)
@@ -75,7 +77,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 	grants.EXPECT().IssueGrant(web.FileOrigin{
 		Kind: web.FileOriginTask,
 		ID:   "task",
-	}, "/app/selected.md").Return("grant")
+	}, "/original/selected.md").Return("grant")
 	monitor := New(repo, source, nil, grants, "", mo.None[string](), nil, nil, nil)
 
 	// Act by requesting only the first visible item.
@@ -94,6 +96,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, snapshot.HasAfter)
 	require.Len(t, snapshot.Timeline, 1)
+	require.Equal(t, web.OrdinaryOutgoing, snapshot.Timeline[0].Outgoing.MustGet().Origin)
 	require.Len(t, snapshot.Timeline[0].FileLinks, 1)
 	require.Equal(t, "grant", snapshot.Timeline[0].FileLinks[0].Token)
 }
@@ -291,6 +294,8 @@ func fileActivity(cursor int64, text string) ActivityRow {
 // taskWindowActivity constructs one timeline row without related journal or session facts.
 func taskWindowActivity(cursor int64, kind execution.EventKind, cwd string, item mo.Option[chat.Item]) ActivityRow {
 	return ActivityRow{
+		Outgoing:          OutgoingFact{},
+		OutgoingChange:    mo.None[OutgoingChangeFact](),
 		ActiveManagedRoot: false,
 		ChildSettlement:   mo.None[ChildSettlement](),
 		ManagedCWD:        cwd,

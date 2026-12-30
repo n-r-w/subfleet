@@ -2,6 +2,7 @@ package submission
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 
@@ -59,17 +60,27 @@ func (s *State) Steer(
 	if err == nil {
 		_, err = acceptedID(s.Seen, method, turn, raw)
 	}
-	if err != nil {
-		s.Guidance = Guidance{}
-		if correlatedRefusal(err) {
-			err = uc.RefusalError{Cause: err}
-		}
+	if !correlatedRefusal(err) {
+		return err
 	}
-	return err
+	refusal := uc.RefusalError{Cause: err}
+	// The matching user echo may already have committed delivery while Call was reading.
+	if s.Guidance.operation != action.ID {
+		return refusal
+	}
+	s.Guidance = Guidance{}
+	event := uc.NewBarrierEvent(uc.SteeringRefused, s.Request.Epoch).ForAttempt(attempt)
+	event.ItemID, event.Cause = action.ID, err
+	if publishErr := event.Publish(handleCtx, s.Events); publishErr != nil {
+		return errors.Join(refusal, publishErr)
+	}
+	return refusal
 }
 
-// ObserveGuidance treats a steer acknowledgement as queued until the user item appears.
-func (s *State) ObserveGuidance(ctx context.Context, frame framing.Envelope) error {
+// ObserveGuidance delivers the matching echo through the same ordered stream as other observations.
+func (s *State) ObserveGuidance(
+	ctx context.Context, frame framing.Envelope, emit func(context.Context, uc.DriverEvent) error,
+) error {
 	g := s.Guidance
 	if g.turn == "" {
 		return nil
@@ -84,5 +95,5 @@ func (s *State) ObserveGuidance(ctx context.Context, frame framing.Envelope) err
 	s.Guidance = Guidance{}
 	event := uc.NewBarrierEvent(uc.SteeringDelivered, s.Request.Epoch).ForAttempt(g.delivery.AttemptID)
 	event.ItemID = g.operation
-	return event.Publish(ctx, s.Events)
+	return emit(ctx, event)
 }

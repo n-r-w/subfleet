@@ -147,6 +147,12 @@ type managedRow struct {
 // managedKey mirrors Workbench identity for mutable rows and independent settlements.
 func managedKey(item *ManagedItem) string {
 	switch {
+	case item.Kind == execution.OrdinaryPosted || item.Kind == execution.SteerPosted || item.Kind == execution.TurnSteered:
+		return "prompt:" + strconv.FormatInt(item.Cursor, 10)
+	case item.Kind == execution.InputSent || item.Kind == execution.TurnAccepted || item.Kind == execution.InputQueued:
+		if item.Item.ID != "" {
+			return "instruction:" + item.Item.ID
+		}
 	case item.Kind == execution.TurnFinished && item.Item.Text == "":
 	case nativeTool(item.Kind) && item.Item.ToolID != "":
 		return "tool:" + item.Item.ToolID
@@ -345,7 +351,8 @@ func managedRowBlocks(row *managedRow, settled bool) []historyBlock {
 	var kind memory.BlockKind
 	text := c.Text
 	switch item.Kind {
-	case execution.InputQueued, execution.InputSent, execution.TurnAccepted, execution.TurnSteered:
+	case execution.InputQueued, execution.InputSent, execution.TurnAccepted, execution.TurnSteered,
+		execution.OrdinaryPosted, execution.SteerPosted:
 		kind = memory.BlockUser
 	case execution.EventKind(execution.Text):
 		kind = memory.BlockAssistant
@@ -360,7 +367,8 @@ func managedRowBlocks(row *managedRow, settled bool) []historyBlock {
 	case execution.SessionCreated, execution.BackendBound, execution.Output, execution.SteeringFailed,
 		execution.ObservationLost, execution.ProcessExited, execution.SessionSuspended, execution.SubmissionFailed,
 		execution.LaunchBound, execution.RuntimeBound, execution.RuntimeReleased, execution.CheckpointSaved,
-		execution.InterruptIntent, execution.RuntimeCleanupBlocked, execution.RuntimeReleaseFailed, execution.WorkflowEvent:
+		execution.InterruptIntent, execution.RuntimeCleanupBlocked, execution.RuntimeReleaseFailed, execution.WorkflowEvent,
+		execution.SteerAdmitted, execution.OutgoingChange:
 		return nil
 	default:
 		return nil

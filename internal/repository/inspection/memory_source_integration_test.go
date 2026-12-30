@@ -13,6 +13,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	policy "github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
@@ -73,9 +74,15 @@ func memoryFixture(t *testing.T) (*inspection.Service, *sqlite.Service) {
  INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body,outcome) VALUES
  (1,'orch-1',1,'input_sent','user',NULL,NULL),
  (2,'orch-1',1,'turn_finished','finish',NULL,'completed'),
- (3,'orch-1',2,'output','open','open output',NULL);
- INSERT INTO session_activity(task_id,caller_id,managed_event,created_at_ms) VALUES
- ('orch-1','orch-1',1,90),('orch-1','orch-1',2,91),('orch-1','orch-1',3,92);
+ (3,'orch-1',2,'output','open','open output',NULL),
+ (4,'orch-1',1,'steer_admitted','correction',NULL,NULL),
+ (5,'orch-1',1,'outgoing_change','correction','{"exception":{"diagnostic":"private failure detail"}}',NULL),
+ (6,'orch-1',1,'steer_posted','correction',NULL,NULL);
+ INSERT INTO managed_operations(id,kind,target,digest,owner,epoch,attempt_id,disposition,input,diagnostic)
+ VALUES ('correction','steer','orch-1','','orch-1',1,1,'failed','saved correction','private failure detail');
+ INSERT INTO session_activity(task_id,caller_id,managed_event,created_at_ms,visibility) VALUES
+ ('orch-1','orch-1',1,90,0),('orch-1','orch-1',4,90,2),('orch-1','orch-1',5,90,1),('orch-1','orch-1',6,90,0),
+ ('orch-1','orch-1',2,91,0),('orch-1','orch-1',3,92,0);
  INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool,target_id,caller_session,caller_prompt) VALUES
  ('spawn','orch-1',0,1,'subagent_start','sf-1',NULL,NULL),
  ('nested','child-owner-a',0,NULL,'subagent_wait',NULL,'sf-1',1),
@@ -397,13 +404,16 @@ func TestMemorySourceReads(t *testing.T) {
 	require.Len(t, managed.Attempts, 1)
 	attempt := managed.Attempts[0]
 	require.Equal(t, int64(1), attempt.ID)
-	require.Len(t, attempt.Items, 3)
+	require.Len(t, attempt.Items, 4)
 	require.Empty(t, attempt.Items[0].Item.Images)
 	require.Equal(t, strings.Repeat("界", 250), attempt.Items[0].Item.Text)
+	require.Equal(t, execution.SteerPosted, attempt.Items[1].Kind)
+	require.Equal(t, "saved correction", attempt.Items[1].Item.Text)
+	require.Empty(t, attempt.Items[1].Item.Diagnostic)
 	require.Equal(t, "sf-1", attempt.Calls[0].Action.TargetID.MustGet())
 	require.Len(t, attempt.WorkflowCalls, 1)
-	require.Equal(t, attempt.Items[2].Cursor, attempt.WorkflowCalls[0].EffectCursor.MustGet())
-	require.True(t, attempt.Items[2].Workflow.IsSome())
+	require.Equal(t, attempt.Items[3].Cursor, attempt.WorkflowCalls[0].EffectCursor.MustGet())
+	require.True(t, attempt.Items[3].Workflow.IsSome())
 	again, err := source.ReadManagedConversation(
 		ctx,
 		memory.ConversationRead{

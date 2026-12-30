@@ -9,6 +9,8 @@ import (
 	"io"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
@@ -154,7 +156,15 @@ type State struct {
 	// Emit publishes DriverEvents synchronously to the actor or interrupt drain slice.
 	Emit func(context.Context, executionuc.DriverEvent) error
 
-	// activeID is the JSON-RPC ID of the currently active session/prompt request.
+	// originalReqID identifies the live managed original prompt, or zero once the target has ended.
+	originalReqID int64
+	// originalResponse retains the managed original response while its correction is still draining.
+	originalResponse mo.Option[framing.Envelope]
+	// steerReqID identifies the unresolved managed correction RPC.
+	steerReqID int64
+	// steerOperation identifies the authorized correction associated with steerReqID.
+	steerOperation string
+	// activeID is the JSON-RPC ID of the active delegated prompt.
 	activeID int64
 	// activeAttemptID correlates emitted output and barriers with the active input attempt.
 	activeAttemptID int64
@@ -162,8 +172,6 @@ type State struct {
 	pendingSteerID int64
 	// pendingSteerAttemptID is the attempt ID owning the queued steering prompt.
 	pendingSteerAttemptID int64
-	// pendingSteerItemID is the managed action ItemID for the queued steering prompt.
-	pendingSteerItemID string
 	// supersededID is the prior prompt RPC ID still draining after a steering boundary.
 	supersededID int64
 	// retryPending reports whether the turn is paused waiting for a retry timer.
@@ -204,6 +212,9 @@ func (s *State) Active() bool {
 
 // InFlight reports whether a session/prompt JSON-RPC request is currently awaiting a response.
 func (s *State) InFlight() bool {
+	if s.Managed {
+		return s.originalReqID != 0 || s.steerReqID != 0
+	}
 	return s.activeID != 0 || s.pendingSteerID != 0 || s.supersededID != 0
 }
 
@@ -347,17 +358,12 @@ func (s *State) submitSteer(
 	return s.promotePendingSteer(observeCtx)
 }
 
-// HandleStepBoundary promotes a queued managed steer on a usage step boundary.
-// Delegated ACP sessions track both session/prompt RPCs by ID and never promote on usage_update.
-func (s *State) HandleStepBoundary(ctx context.Context) error {
-	if !s.Managed {
-		return nil
-	}
-	return s.promotePendingSteer(ctx)
-}
-
 // HandleResponse matches an incoming JSON-RPC response against tracked prompt requests.
 func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (bool, TurnRetryDecision, error) {
+	if s.Managed {
+		handled, err := s.handleManagedResponse(ctx, frame)
+		return handled, TurnRetryDecision{}, err
+	}
 	if s.supersededID != 0 && framing.IDMatches(frame.ID, s.supersededID) {
 		s.supersededID = 0
 		return true, TurnRetryDecision{}, nil
@@ -368,34 +374,13 @@ func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (boo
 	if s.activeID == 0 || !framing.IDMatches(frame.ID, s.activeID) {
 		return false, TurnRetryDecision{}, nil
 	}
-	if s.Managed && s.pendingSteerID != 0 {
-		if promoted, err := s.promotePendingSteerOnEndTurn(ctx, frame); promoted || err != nil {
-			return true, TurnRetryDecision{}, err
-		}
-	}
-	if !s.Managed && s.hasPendingSteer() {
+	if s.hasPendingSteer() {
 		if handled, err := s.handleDelegatedActiveWithSteer(ctx, frame); handled || err != nil {
 			return true, TurnRetryDecision{}, err
 		}
 	}
 	retry, err := s.settleActive(ctx, frame)
 	return true, retry, err
-}
-
-// promotePendingSteerOnEndTurn flushes prior output and promotes a queued managed steer when turn 1 ends cleanly.
-func (s *State) promotePendingSteerOnEndTurn(ctx context.Context, frame framing.Envelope) (bool, error) {
-	if raw, rpcErr := frame.Response(framing.MethodSessionPrompt); rpcErr == nil &&
-		decodeStopReason(raw) == StopReasonEndTurn {
-		if err := s.flushOutputs(ctx); err != nil {
-			return true, err
-		}
-		if err := s.promotePendingSteer(ctx); err != nil {
-			return true, err
-		}
-		s.supersededID = 0
-		return true, nil
-	}
-	return false, nil
 }
 
 // settleActive flushes remaining output, classifies the turn, and either schedules a retry or publishes TurnSettled.

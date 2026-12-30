@@ -70,7 +70,7 @@ func (s *Service) addTaskFileLinks(taskID, cwd string, row *webcontroller.TaskAc
 		ID:   taskID,
 	}
 	switch {
-	case row.Kind == execution.InputSent || row.Kind == execution.TurnSteered:
+	case row.Outgoing.IsSome() || row.Kind == execution.InputSent || row.Kind == execution.TurnSteered:
 		row.FileLinks = s.fileLinks(fileref.PlainTargets(c.Text), origin, cwd)
 	case row.Kind == execution.EventKind(execution.Text) || row.Kind == execution.TurnFinished:
 		row.FileLinks = s.fileLinks(fileref.MarkdownTargets(c.Text), origin, cwd)
@@ -98,6 +98,8 @@ func taskActivity(row *ActivityRow) webcontroller.TaskActivity {
 	child, hasChild := row.ChildSettlement.Get()
 	return webcontroller.TaskActivity{
 		AttentionEligible:   false,
+		Outgoing:            projectOutgoing(row),
+		OutgoingChange:      projectOutgoingChange(row),
 		FileLinks:           nil,
 		ToolArgLinks:        nil,
 		ChildSettlement:     mo.TupleToOption(webcontroller.ChildSettlement(child), hasChild),

@@ -55,28 +55,53 @@ func checkLargeImageExchange(t *testing.T, method string) {
 	}()
 	frames := make(chan framing.Envelope, 1)
 	frames <- framing.Envelope{
-		Version: framing.RPCVersion, ID: jsontext.Value("1"), Method: "", Params: nil, Result: nil,
-		Error: jsontext.Value(`{"code":-32602,"message":"image/webp not accepted by this model","data":{"limit":"peer"}}`),
+		Version: framing.RPCVersion,
+		ID:      jsontext.Value("1"),
+		Method:  "",
+		Params:  nil,
+		Result:  nil,
+		Error:   jsontext.Value(`{"code":-32602,"message":"image/webp not accepted by this model","data":{"limit":"peer"}}`),
 	}
 	events := make(chan uc.DriverEvent)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	observed := make(chan uc.DriverEvent, 3)
 	go func() {
-		select {
-		case event := <-events:
-			if event.Ack != nil {
-				event.Ack <- nil
+		for {
+			select {
+			case event := <-events:
+				observed <- event
+				if event.Ack != nil {
+					event.Ack <- nil
+				}
+			case <-ctx.Done():
+				return
 			}
-		case <-ctx.Done():
 		}
 	}()
 	state := State{
 		Transport: &codexsession.Transport{
-			Process: &proc.Process{Input: w, Output: nil, LaunchedAt: time.Time{}}, Frames: frames,
-			ReadScanErr: nil, AnswerRequest: nil, OnLoss: nil, OnUsage: nil,
+			Process: &proc.Process{
+				Input:      w,
+				Output:     nil,
+				LaunchedAt: time.Time{},
+			},
+			Frames:        frames,
+			ReadScanErr:   nil,
+			AnswerRequest: nil,
+			OnLoss:        nil,
+			OnUsage:       nil,
 		},
-		Guidance: Guidance{}, Plan: launch.Snapshot{}, Request: uc.LaunchRequest{}, Events: events,
-		Thread: &thread, Seen: nil, Uncertain: nil, Loss: nil, Drained: nil, Acquire: nil,
+		Guidance:  Guidance{},
+		Plan:      launch.Snapshot{},
+		Request:   uc.LaunchRequest{},
+		Events:    events,
+		Thread:    &thread,
+		Seen:      nil,
+		Uncertain: nil,
+		Loss:      nil,
+		Drained:   nil,
+		Acquire:   nil,
 		Callbacks: TurnCallbacks{
 			ActiveTurnID: func() string {
 				if method == framing.TurnSteer {
@@ -84,23 +109,43 @@ func checkLargeImageExchange(t *testing.T, method string) {
 				}
 				return ""
 			},
-			StartTurn: nil, StartManagedTurn: nil, MarkPartitioned: nil, MarkTerminalOnly: nil,
-			AdvanceSegment: nil, ClearTurn: nil, Observe: nil,
+			StartTurn:        nil,
+			StartManagedTurn: nil,
+			MarkPartitioned:  nil,
+			MarkTerminalOnly: nil,
+			AdvanceSegment:   nil,
+			ClearTurn:        nil,
+			Observe:          nil,
 		},
 	}
 	data := bytes.Repeat([]byte{0x19, 0x7d, 0xe0}, (4<<20)+1)
-	image := chat.Image{ID: "image", MediaType: imageMIME, Size: int64(len(data)), Width: 0, Height: 0}
+	image := chat.Image{
+		ID:        "image",
+		MediaType: imageMIME,
+		Size:      int64(len(data)),
+		Width:     0,
+		Height:    0,
+	}
 	images := []chat.ImageInput{{Image: image, Data: data}}
 
 	// Act by submitting the attachment on the chosen managed path.
 	if method == framing.TurnStart {
 		err = state.SubmitManaged(ctx, ctx, uc.Input{
-			AttemptID: attemptID, Text: "", Context: "", Images: images, Trailing: nil,
+			AttemptID: attemptID,
+			Text:      "",
+			Context:   "",
+			Images:    images,
+			Trailing:  nil,
 		})
 	} else {
 		err = state.Steer(ctx, ctx, chat.Action{
-			AttemptID: attemptID, CapabilityRevision: 0, Binding: mo.None[chat.PromptBinding](),
-			ID: "action", Kind: chat.Steer, Text: "", Images: []chat.Image{image},
+			AttemptID:          attemptID,
+			CapabilityRevision: 0,
+			Binding:            mo.None[chat.PromptBinding](),
+			ID:                 "action",
+			Kind:               chat.Steer,
+			Text:               "",
+			Images:             []chat.Image{image},
 		}, images, attemptID)
 	}
 	require.NoError(t, w.Close())
@@ -129,4 +174,13 @@ func checkLargeImageExchange(t *testing.T, method string) {
 	require.Equal(t, "image/webp not accepted by this model", native.Message)
 	require.JSONEq(t, `{"limit":"peer"}`, string(native.Data))
 	require.ErrorContains(t, refusal, native.Message+"\n"+string(native.Data))
+	if method == framing.TurnSteer {
+		require.Len(t, observed, 2, "refusal must already be published when the worker returns")
+		require.Equal(t, uc.TurnEffect, (<-observed).Kind)
+		event := <-observed
+		require.Equal(t, uc.SteeringRefused, event.Kind)
+		require.EqualValues(t, attemptID, event.AttemptID)
+		require.Equal(t, "action", event.ItemID)
+		require.ErrorIs(t, err, event.Cause)
+	}
 }

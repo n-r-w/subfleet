@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/samber/mo"
@@ -240,6 +241,13 @@ func (s *Stream) observeManaged(ctx context.Context, t *Transport, r framing.Env
 		}
 		if p.Kind == execution.Text {
 			s.turn.answer = e.ItemID
+		}
+		if r.Type == framing.EventMessageEnd && (p.Kind == execution.Text || p.Kind == execution.Thinking) {
+			// Blocks of the same kind share one item. Close it once with the complete replacement.
+			if slices.ContainsFunc(progress[i+1:], func(next execution.Progress) bool { return next.Kind == p.Kind }) {
+				continue
+			}
+			e = uc.NewBlockClosedEvent(t.epoch, s.turn.attempt, e.ItemID, mo.Some(p))
 		}
 		if err := s.emit(ctx, t, e); err != nil {
 			return err

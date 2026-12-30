@@ -8,6 +8,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/cenkalti/backoff/v7"
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
@@ -22,9 +26,7 @@ func (t *Transport) Steer(ctx context.Context, action chat.Action, images []chat
 	if t.managed.privateWake(action.Text) {
 		return uc.RefusalError{Cause: errPrivateWakeCommand}
 	}
-	preflight, cancel := context.WithTimeout(ctx, framing.AckTimeout)
-	defer cancel()
-	call, err := t.prepareSteer(preflight, action, images)
+	call, err := t.prepareSteer(ctx, action, images)
 	if err != nil {
 		return uc.RefusalError{Cause: err}
 	}
@@ -41,7 +43,7 @@ func (t *Transport) Steer(ctx context.Context, action chat.Action, images []chat
 	if errors.Is(err, errSteeringAmbiguous) {
 		cleanup, stop := context.WithTimeout(ctx, framing.AckTimeout)
 		defer stop()
-		if clearErr := t.ClearQueue(cleanup); clearErr != nil {
+		if clearErr := t.clearSteerSlot(cleanup, action, err); clearErr != nil {
 			err = errors.Join(err, clearErr)
 		} else {
 			return err
@@ -50,6 +52,18 @@ func (t *Transport) Steer(ctx context.Context, action chat.Action, images []chat
 	// Retire the handle rather than letting an unbounded late write target another prompt.
 	_ = uc.NewObservationLostEvent(t.epoch, err).Publish(ctx, t.events)
 	return err
+}
+
+// clearSteerSlot reports uncertainty only when Pi acknowledges clearing a still-live native slot.
+func (t *Transport) clearSteerSlot(ctx context.Context, action chat.Action, cause error) error {
+	call, err := newRPCCall(clearQueue, "", "", "")
+	if err != nil {
+		return err
+	}
+	event := uc.NewBarrierEvent(uc.SteeringUncertain, t.epoch).ForAttempt(action.AttemptID)
+	event.ItemID, event.Cause = action.ID, cause
+	call.cleanupEvidence = mo.Some(event)
+	return t.request(ctx, call)
 }
 
 // steeringSkill refreshes command sources without requiring an idle model.
@@ -78,17 +92,15 @@ func (t *Transport) prepareSteer(ctx context.Context, action chat.Action, images
 	if !caps.Steer || action.ID == "" || action.AttemptID <= 0 || action.CapabilityRevision != caps.Revision {
 		return nil, uc.ErrStaleHandle
 	}
-	skill, err := t.steeringSkill(ctx, action)
+	catalog, cancel := context.WithTimeout(ctx, framing.AckTimeout)
+	skill, err := t.steeringSkill(catalog, action)
+	cancel()
 	if err != nil {
 		return nil, err
 	}
-	var state nativeState
-	if stateErr := t.query(ctx, framing.CommandGetState, &state); stateErr != nil {
-		return nil, stateErr
-	}
-	if state.ID != t.managed.extension.ID || !state.Streaming || state.Compacting || state.Pending != 0 ||
-		state.selection() != caps.Effective.OrEmpty() {
-		return nil, errors.New("backend Pi steering requires the active session and an empty queue")
+	state, err := t.waitSteerState(ctx, caps.Effective.OrEmpty())
+	if err != nil {
+		return nil, err
 	}
 	call, err := newRPCCall(commandSteer, action.Text, "", "")
 	if err != nil {
@@ -105,6 +117,7 @@ func (t *Transport) prepareSteer(ctx context.Context, action chat.Action, images
 		}
 	}
 	call.steer = &managedSteer{
+		ackSeen:    false,
 		dimensions: dimensions,
 		omission:   nil,
 		operation:  action.ID,
@@ -121,8 +134,43 @@ func (t *Transport) prepareSteer(ctx context.Context, action chat.Action, images
 	return call, nil
 }
 
+// waitSteerState rechecks only temporary native contention for the actor's current correction job.
+func (t *Transport) waitSteerState(ctx context.Context, effective chat.Selection) (nativeState, error) {
+	const firstDelay, maxDelay = 50 * time.Millisecond, 500 * time.Millisecond
+	delays := backoff.NewExponentialBackOff()
+	delays.InitialInterval, delays.MaxInterval, delays.RandomizationFactor = firstDelay, maxDelay, 0
+	for {
+		var state nativeState
+		read, cancel := context.WithTimeout(ctx, framing.AckTimeout)
+		err := t.query(read, framing.CommandGetState, &state)
+		cancel()
+		if err != nil {
+			return nativeState{}, err
+		}
+		if state.ID != t.managed.extension.ID || !state.Streaming || state.selection() != effective {
+			return nativeState{}, errors.New("backend Pi no longer reports the original active session and selection")
+		}
+		if !state.Compacting && state.Pending == 0 {
+			return state, nil
+		}
+
+		// The query released RPC ownership. The actor cancels this job on closure, Stop or revision changes.
+		timer := time.NewTimer(delays.NextBackOff())
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return nativeState{}, ctx.Err()
+		case <-t.readerDone:
+			timer.Stop()
+			return nativeState{}, errors.New("backend Pi closed during steering readiness checks")
+		}
+	}
+}
+
 // managedSteer joins the ordered queue evidence and RPC disposition without changing turn ownership.
 type managedSteer struct {
+	ackSeen    bool              // Whether the first correlated response has been routed.
 	dimensions []imageDimensions // Original dimensions in wire image order.
 	omission   error             // Exact notices from a partially consumed steer.
 	skill      nativeCommand     // Only a verified skill may change text on insertion.
@@ -165,11 +213,11 @@ func (m *managedSteer) observe(ctx context.Context, t *Transport, s *Stream, cal
 			}
 		}
 	}
-	m.resolve(ctx, t)
+	m.resolve(ctx, t, s)
 }
 
 // ack requires explicit insertion evidence in addition to the correlated queued disposition.
-func (m *managedSteer) ack(ctx context.Context, t *Transport, call *rpcCall, line []byte, err error) error {
+func (m *managedSteer) ack(ctx context.Context, t *Transport, s *Stream, call *rpcCall, line []byte, err error) error {
 	if err != nil {
 		return err
 	}
@@ -185,7 +233,7 @@ func (m *managedSteer) ack(ctx context.Context, t *Transport, call *rpcCall, lin
 			m.delivery.phase = queueAmbiguous
 		}
 		m.delivery.acknowledged = true
-		m.resolve(ctx, t)
+		m.resolve(ctx, t, s)
 		return nil
 	default:
 		return fmt.Errorf("unexpected Pi steering disposition %q for %s", ack.Data.Disposition, call.command.ID)
@@ -193,7 +241,7 @@ func (m *managedSteer) ack(ctx context.Context, t *Transport, call *rpcCall, lin
 }
 
 // resolve publishes delivery on the reader before processing any subsequent settlement.
-func (m *managedSteer) resolve(ctx context.Context, t *Transport) {
+func (m *managedSteer) resolve(ctx context.Context, t *Transport, s *Stream) {
 	if !m.delivery.acknowledged || m.operation == "" {
 		return
 	}
@@ -205,7 +253,7 @@ func (m *managedSteer) resolve(ctx context.Context, t *Transport) {
 		}
 		event := uc.NewBarrierEvent(kind, t.epoch).ForAttempt(m.delivery.attemptID)
 		event.ItemID, event.Cause = m.operation, m.omission
-		m.done <- event.Publish(ctx, t.events)
+		m.done <- s.emit(ctx, t, event)
 	case queueAmbiguous:
 		m.done <- errSteeringAmbiguous
 	case queueAwaitingInsertion, queueInserted, queueRemoved:

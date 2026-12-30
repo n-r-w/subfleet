@@ -418,6 +418,7 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	var page taskWindow
 	var registry CheckoutRegistry
 	var origins []CheckoutOrigin
+	var outgoing taskOutgoingCut
 	err := s.repo.WithReadSnapshot(ctx, func(read SessionReadSnapshot) error {
 		var found bool
 		var err error
@@ -432,6 +433,10 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 			return fmt.Errorf("%w: %q", web.ErrUnknownTask, query.ID)
 		}
 		page, err = readTaskWindow(ctx, read, query)
+		if err != nil {
+			return err
+		}
+		outgoing, err = readTaskOutgoing(ctx, read, query, record.Task.Chat)
 		if err != nil {
 			return err
 		}
@@ -465,6 +470,9 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	}
 	return web.TaskSnapshot{
 		MetadataDigest:       formatTaskDigest(cut.BootID, digest),
+		PendingOrigins:       projectPendingOrigins(outgoing.pendingOrigins),
+		Steering:             projectSteering(record.Task.Chat.OrEmpty(), outgoing.steeringRevision, outgoing.steering),
+		ReturnedAttemptID:    outgoing.returned,
 		ResolvedAnchorCursor: page.resolvedAnchor,
 		Chat:                 record.Task.Chat,
 		Task:                 card,

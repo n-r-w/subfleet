@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json/v2"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -45,7 +47,13 @@ func (t *ObservedTurn) managedProgress(
 		var item nativeItem
 		if json.Unmarshal(n.Item, &item) == nil && item.ID != "" {
 			id = item.ID
-			p, _ = t.recordItem(item, frame.Method == framing.ItemStarted)
+			start := frame.Method == framing.ItemStarted
+			completed := t.items[id].completed
+			p, _ = t.recordItem(item, start)
+			if !start && !completed && item.isAssistantProse() {
+				final := mo.TupleToOption(p, p.Text != "")
+				return emit(ctx, executionuc.NewBlockClosedEvent(epoch, t.attempt, id, final))
+			}
 		}
 	case framing.TurnDiagnostic:
 		p = diagnostic(n)

@@ -73,10 +73,11 @@ func TestManagedPromptImageOmission(t *testing.T) {
 	}
 	require.NoError(t, stream.Consume(t.Context(), transport, nil, record, observe))
 
-	// Assert the exact notice is published on the live attempt.
+	// Assert omission is diagnostic output on the already accepted ordinary attempt, not a delivery outcome.
 	require.Len(t, events, 1)
 	event := <-events
-	require.Equal(t, call.attemptID, event.AttemptID)
+	require.Equal(t, uc.Output, event.Kind)
+	require.Equal(t, accepted.AttemptID, event.AttemptID)
 	require.Equal(t, execution.Diagnostic, event.Progress.MustGet().Kind)
 	require.Equal(t, promptImageOmissionNotice, event.Progress.MustGet().Text)
 	require.True(t, stream.active)

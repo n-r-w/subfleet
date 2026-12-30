@@ -4,6 +4,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"hash/crc32"
 	"image"
@@ -19,7 +20,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 )
 
@@ -137,6 +140,50 @@ func TestLargeMultipartUpload(t *testing.T) {
 	require.NoError(t, parseErr)
 	require.Len(t, images, 5)
 	require.Equal(t, int64(len(large)), images[0].Size)
+}
+
+// TestSaveSteeringUpload preserves correction identity and ordered retained and uploaded parts.
+func TestSaveSteeringUpload(t *testing.T) {
+	t.Parallel()
+	// Arrange a correction save that interleaves a replacement upload between retained images.
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	const metadata = `{"operation_id":"mutation","edit_owner":"tab","expected_revision":5,` +
+		`"text":"continue","image_ids":["before","","after"]}`
+	require.NoError(t, writer.WriteField(fieldMetadata, metadata))
+	data := uploadPNG(t, 2, 2)
+	addUpload(t, writer, "image/png", data)
+	require.NoError(t, writer.Close())
+	executor := NewMockWorkbenchUsecase(gomock.NewController(t))
+	executor.EXPECT().
+		Execute(t.Context(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, cmd Command) (chat.Receipt, error) {
+			// Assert the correction target is not substituted for the receipt identity.
+			require.Equal(t, chat.SteerSave, cmd.Kind)
+			require.Equal(t, "mutation", cmd.ID)
+			require.Equal(t, "correction", cmd.CorrectionID)
+			require.Equal(t, "task", cmd.Target)
+			require.Equal(t, "tab", cmd.EditOwner)
+			require.EqualValues(t, 5, cmd.Revision)
+			require.Len(t, cmd.Images, 3)
+			require.Equal(t, "before", cmd.Images[0].ID)
+			require.Equal(t, data, cmd.Images[1].Data)
+			require.Equal(t, "after", cmd.Images[2].ID)
+			return chat.Receipt{}, nil
+		})
+	var svc Service
+	svc.workbench = executor
+
+	// Act by invoking the multipart correction handler.
+	response, err := svc.SaveSteering(t.Context(), webapi.SaveSteeringRequestObject{
+		Id:          "task",
+		OperationId: "correction",
+		Body:        multipart.NewReader(&body, writer.Boundary()),
+	})
+
+	// Assert that valid request metadata and images were admitted.
+	require.NoError(t, err)
+	require.IsType(t, webapi.SaveSteering202JSONResponse{}, response)
 }
 
 // addUpload adds one part, leaving its MIME header unset when the client has no claim.

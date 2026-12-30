@@ -1158,6 +1158,21 @@ func (mr *MockMonitorUsecaseMockRecorder) GetSessionEntryDetail(ctx, sessionID, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSessionEntryDetail", reflect.TypeOf((*MockMonitorUsecase)(nil).GetSessionEntryDetail), ctx, sessionID, cursor, slot)
 }
 
+// GetSteering mocks base method.
+func (m *MockMonitorUsecase) GetSteering(arg0 context.Context, arg1 SteeringQuery) (SteeringPage, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetSteering", arg0, arg1)
+	ret0, _ := ret[0].(SteeringPage)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetSteering indicates an expected call of GetSteering.
+func (mr *MockMonitorUsecaseMockRecorder) GetSteering(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSteering", reflect.TypeOf((*MockMonitorUsecase)(nil).GetSteering), arg0, arg1)
+}
+
 // GetTask mocks base method.
 func (m *MockMonitorUsecase) GetTask(arg0 context.Context, arg1 TaskQuery) (TaskSnapshot, error) {
 	m.ctrl.T.Helper()

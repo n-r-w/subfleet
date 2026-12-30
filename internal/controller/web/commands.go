@@ -52,21 +52,32 @@ func mapChat(c mo.Option[chat.State], removed bool) *webapi.WebChat {
 
 // mapReceipt converts a durable command receipt into the Web API payload.
 func mapReceipt(r chat.Receipt) webapi.WebReceipt {
+	text, images := mo.EmptyableToOption(r.Text).ToPointer(), optionalImages(r.Images)
+	if r.Kind == chat.Steer && r.EditRevision.IsSome() && r.CommittedSteeringRevision == 0 {
+		// A hydrated saved version can explicitly clear the text or attachments. Initial commits use the draft.
+		text, images = new(r.Text), new(mapImages(r.Images))
+	}
 	return webapi.WebReceipt{
-		Members:     mapMembers(r.Members),
-		Images:      optionalImages(r.Images),
-		ItemId:      mo.EmptyableToOption(r.ItemID).ToPointer(),
-		Revision:    mo.EmptyableToOption(r.Revision).ToPointer(),
-		RunId:       mo.EmptyableToOption(r.RunID).ToPointer(),
-		Text:        mo.EmptyableToOption(r.Text).ToPointer(),
-		OperationId: r.OperationID,
-		TaskId:      r.TaskID,
-		Kind:        r.Kind,
-		Epoch:       r.Epoch,
-		AttemptId:   mo.EmptyableToOption(r.AttemptID).ToPointer(),
-		Disposition: r.Disposition,
-		Delivery:    mo.EmptyableToOption(string(r.Delivery)).ToPointer(),
-		Error:       mo.EmptyableToOption(r.Diagnostic).ToPointer(),
+		AdmissionCursor: mo.EmptyableToOption(r.AdmissionCursor).ToPointer(),
+		PlacementCursor: mo.EmptyableToOption(r.PlacementCursor).ToPointer(),
+		AcceptedAt:      acceptedTime(r.AcceptedAtMS).ToPointer(),
+		Binding:         mapBinding(r.Binding),
+		EditRevision:    r.EditRevision.ToPointer(),
+		QueueRevision:   mo.EmptyableToOption(r.QueueRevision).ToPointer(),
+		Members:         mapMembers(r.Members),
+		Images:          images,
+		ItemId:          mo.EmptyableToOption(r.ItemID).ToPointer(),
+		Revision:        mo.EmptyableToOption(r.Revision).ToPointer(),
+		RunId:           mo.EmptyableToOption(r.RunID).ToPointer(),
+		Text:            text,
+		OperationId:     r.OperationID,
+		TaskId:          r.TaskID,
+		Kind:            r.Kind,
+		Epoch:           r.Epoch,
+		AttemptId:       mo.EmptyableToOption(r.AttemptID).ToPointer(),
+		Disposition:     r.Disposition,
+		Delivery:        mo.EmptyableToOption(string(r.Delivery)).ToPointer(),
+		Error:           mo.EmptyableToOption(r.Diagnostic).ToPointer(),
 	}
 }
 

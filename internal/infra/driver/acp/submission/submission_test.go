@@ -130,7 +130,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		Text:      "steer2",
 		Context:   "",
 	}, false))
-	require.NoError(t, st.HandleStepBoundary(t.Context()))
+	emitUsageBoundary(t, coalescer, &st, &emitted)
 	// Assert usage_update alone did not prematurely promote steering while id=1 is still in flight.
 	require.NoError(t, st.AuthorizePermission(t.Context()))
 	require.Equal(t, int64(71), emitted[len(emitted)-1].AttemptID)
@@ -153,7 +153,6 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 	coalescer.Handle(jsontext.Value(
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"steered ok"}}}`,
 	), st.InFlight())
-	require.NoError(t, st.HandleStepBoundary(t.Context()))
 
 	handled, retry, err = st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
@@ -258,8 +257,8 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	require.Equal(t, executionuc.TurnEffect, emitted[len(emitted)-1].Kind)
 	require.Equal(t, int64(71), emitted[len(emitted)-1].AttemptID)
 
-	// Act: step boundary after cleared steer does not emit SteeringDelivered, then Turn 1 completes.
-	require.NoError(t, st.HandleStepBoundary(t.Context()))
+	// Act: observe usage after the refusal, then complete the original prompt.
+	emitUsageBoundary(t, st.Coalescer, &st, &emitted)
 	handled, retry, err = st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("1"),
@@ -324,8 +323,8 @@ func TestManagedGroup(t *testing.T) {
 	require.Regexp(t, `first.*image.*last`, out.String())
 }
 
-// TestSteerManagedWithImageAndStepBoundary verifies managed steering sends image blocks and correlates ItemID.
-func TestSteerManagedWithImageAndStepBoundary(t *testing.T) {
+// TestSteerManagedWithImageDrainsAfterTargetClosure verifies that an authorized correction drains under its own ID.
+func TestSteerManagedWithImageDrainsAfterTargetClosure(t *testing.T) {
 	t.Parallel()
 
 	// Arrange an active managed turn on attempt 7 with steering enabled.
@@ -361,12 +360,11 @@ func TestSteerManagedWithImageAndStepBoundary(t *testing.T) {
 		Data:  []byte("png!"),
 	}}
 
-	// Act: send managed steer, cross step boundary, retire turn 1 RPC, and settle steered RPC.
+	// Act: send managed steer, then receive the original reply ahead of the correction.
 	require.NoError(t, st.SteerManaged(t.Context(), "s1", action, images))
 	require.Contains(t, out.String(), `"text":"adjust"`)
 	require.Contains(t, out.String(), `"type":"image"`)
 	require.Contains(t, out.String(), `"mimeType":"`+pngMIME+`"`)
-	require.NoError(t, st.HandleStepBoundary(t.Context()))
 	handled, _, err := st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("1"),
@@ -377,7 +375,17 @@ func TestSteerManagedWithImageAndStepBoundary(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, handled)
+
+	// Assert the target is closed but the attempt still drains; a late command cannot reach the grant.
 	require.True(t, st.Active())
+	require.Len(t, emitted, 3)
+	require.Equal(t, executionuc.TargetClosed, emitted[2].Kind)
+	require.EqualValues(t, 7, emitted[2].AttemptID)
+	var refusal executionuc.RefusalError
+	require.ErrorAs(t, st.SteerManaged(t.Context(), "s1", action, nil), &refusal)
+	require.Len(t, emitted, 3)
+
+	// Act: the already-authorized correction responds.
 	handled, _, err = st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("2"),
@@ -390,16 +398,20 @@ func TestSteerManagedWithImageAndStepBoundary(t *testing.T) {
 	require.True(t, handled)
 	require.False(t, st.Active())
 
-	// Assert TurnEffect and SteeringDelivered carry the operation ItemID before TurnSettled.
+	// Assert correlated uncertainty precedes the original reply's successful settlement.
+	require.Len(t, emitted, 5)
 	require.Equal(t, executionuc.TurnEffect, emitted[1].Kind)
-	require.Equal(t, "op-steer-1", emitted[1].ItemID)
-	require.Equal(t, executionuc.SteeringDelivered, emitted[2].Kind)
-	require.Equal(t, "op-steer-1", emitted[2].ItemID)
-	require.Equal(t, executionuc.TurnSettled, emitted[len(emitted)-1].Kind)
+	require.Equal(t, action.ID, emitted[1].ItemID)
+	require.Equal(t, executionuc.SteeringUncertain, emitted[3].Kind)
+	require.Equal(t, action.ID, emitted[3].ItemID)
+	require.EqualValues(t, 7, emitted[3].AttemptID)
+	require.Error(t, emitted[3].Cause)
+	require.Equal(t, executionuc.TurnSettled, emitted[4].Kind)
+	require.NoError(t, emitted[4].Result.MustGet().Failure)
 }
 
-// TestSteerManagedPromotesOnEndTurnWithoutUsageUpdate verifies fallback delivery when turn 1 ends before usage_update.
-func TestSteerManagedPromotesOnEndTurnWithoutUsageUpdate(t *testing.T) {
+// TestManagedOriginalAnswerContinuesAfterTargetClosure verifies remaining output stays with the original reply.
+func TestManagedOriginalAnswerContinuesAfterTargetClosure(t *testing.T) {
 	t.Parallel()
 
 	// Arrange an active managed turn with a buffered chunk and queued steer.
@@ -439,22 +451,34 @@ func TestSteerManagedPromotesOnEndTurnWithoutUsageUpdate(t *testing.T) {
 	require.True(t, handled)
 	require.True(t, st.Active())
 
-	// Assert buffered output flushed before SteeringDelivered and turn 2 settles cleanly.
-	require.Equal(t, executionuc.Output, emitted[2].Kind)
-	require.Equal(t, "pre", emitted[2].Progress.MustGet().Text)
-	require.Equal(t, executionuc.SteeringDelivered, emitted[3].Kind)
-	require.Equal(t, "op-steer-2", emitted[3].ItemID)
+	// Assert target closure alone does not flush or settle the original answer.
+	require.Len(t, emitted, 3)
+	require.Equal(t, executionuc.TargetClosed, emitted[2].Kind)
+
+	// Act: observe remaining output and a canceled correction after Stop.
+	st.Coalescer.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"post"}}}`,
+	), st.InFlight())
+	st.BeginCancel()
 	handled, _, err = st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("2"),
 		Method:  "",
 		Params:  nil,
-		Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+		Result:  jsontext.Value(`{"stopReason":"` + submission.StopReasonCancelled + `"}`),
 		Error:   nil,
 	})
 	require.NoError(t, err)
+
+	// Assert the canceled correction did not take ownership of the original response.
 	require.True(t, handled)
 	require.False(t, st.Active())
+	require.Len(t, emitted, 6)
+	require.Equal(t, executionuc.SteeringUncertain, emitted[3].Kind)
+	require.Equal(t, "op-steer-2", emitted[3].ItemID)
+	require.Equal(t, "prepost", emitted[4].Progress.MustGet().Text)
+	require.Equal(t, executionuc.TurnSettled, emitted[5].Kind)
+	require.Equal(t, "prepost", emitted[5].Result.MustGet().Response)
 }
 
 // TestSteerManagedRefusals verifies unsupported, idle, wrong-attempt, and duplicate steers return RefusalError.

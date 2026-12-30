@@ -1743,6 +1743,70 @@ export interface paths {
         patch: operations["ChangeSettings"];
         trace?: never;
     };
+    "/api/v1/web/tasks/{id}/steering": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetSteering"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/steering/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["WithdrawSteering"];
+        options?: never;
+        head?: never;
+        patch: operations["SaveSteering"];
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CancelSteeringEdit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/steering/{operationId}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HoldSteering"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/tasks/{id}/stop-scope": {
         parameters: {
             query?: never;
@@ -2752,6 +2816,14 @@ export interface components {
             limit_tokens: number;
         };
         WebControls: {
+            /** Format: int64 */
+            edit_item_id?: number;
+            steering: components["schemas"]["WebSteeringItem"][];
+            /** Format: int64 */
+            steering_total: number;
+            has_more_steering: boolean;
+            /** Format: int64 */
+            steering_revision: number;
             /** @description Available for ordinary input on the desired (otherwise effective) model. */
             images?: components["schemas"]["WebImageLimits"];
             /** @description Steering uses the active model, independent of pending settings. */
@@ -3438,6 +3510,41 @@ export interface components {
          * @enum {string}
          */
         WebOpenFileScope: "project" | "host";
+        WebOutgoing: {
+            origin: components["schemas"]["WebOutgoingOrigin"];
+            operation_id: string;
+            /** Format: int64 */
+            attempt_id: number;
+            item_id: string;
+            /** Format: int64 */
+            message_id?: number;
+            text: string;
+            images: components["schemas"]["WebImage"][];
+            file_links: components["schemas"]["TranscriptFileLink"][];
+            /** Format: date-time */
+            accepted_at?: string;
+            pending_delivery?: boolean;
+            exception?: components["schemas"]["WebOutgoingException"];
+        };
+        WebOutgoingChange: {
+            origin: components["schemas"]["WebOutgoingOrigin"];
+            /** Format: int64 */
+            attempt_id: number;
+            operation_id?: string;
+            /** Format: int64 */
+            target_cursor?: number;
+            /** Format: int64 */
+            queue_revision?: number;
+            returned?: boolean;
+            exception?: components["schemas"]["WebOutgoingException"];
+        };
+        WebOutgoingException: {
+            /** @enum {string} */
+            status: "not_delivered" | "canceled" | "uncertain";
+            diagnostic: string;
+        };
+        /** @enum {string} */
+        WebOutgoingOrigin: "ordinary" | "steer";
         WebPauseQueue: {
             edit_owner: string;
             /** Format: int64 */
@@ -3449,6 +3556,9 @@ export interface components {
             revision: number;
         } & components["schemas"]["WebIntent"];
         WebPendingMessage: {
+            operation_id: string;
+            /** Format: date-time */
+            accepted_at?: string;
             binding?: components["schemas"]["WebPromptBinding"];
             images: components["schemas"]["WebImage"][];
             /** Format: int64 */
@@ -3624,6 +3734,17 @@ export interface components {
         } & components["schemas"]["WebIntent"];
         /** @description Admission is not evidence that an assistant accepted input. */
         WebReceipt: {
+            /** Format: int64 */
+            admission_cursor?: number;
+            /** Format: int64 */
+            placement_cursor?: number;
+            /** Format: date-time */
+            accepted_at?: string;
+            binding?: components["schemas"]["WebPromptBinding"];
+            /** Format: int64 */
+            edit_revision?: number;
+            /** Format: int64 */
+            queue_revision?: number;
             members?: components["schemas"]["WebStopMember"][];
             images?: components["schemas"]["WebImage"][];
             task_id: string;
@@ -3879,6 +4000,45 @@ export interface components {
             code: "validation_failed";
             field_errors: components["schemas"]["WebSettingFieldError"][];
         };
+        WebSteeringEdit: {
+            edit_owner: string;
+            /** Format: int64 */
+            expected_revision: number;
+            /** @description Final order: an existing part ID of this item or "" for the next uploaded file. */
+            image_ids: string[];
+        } & components["schemas"]["WebQueuedMessage"];
+        WebSteeringGuard: {
+            edit_owner: string;
+            /** Format: int64 */
+            expected_revision: number;
+        } & components["schemas"]["WebIntent"];
+        WebSteeringItem: {
+            operation_id: string;
+            /** Format: int64 */
+            attempt_id: number;
+            /** Format: int64 */
+            admission_cursor: number;
+            /** Format: date-time */
+            accepted_at?: string;
+            /** Format: int64 */
+            edit_revision: number;
+            edit_owner?: string;
+            text: string;
+            images: components["schemas"]["WebImage"][];
+            binding?: components["schemas"]["WebPromptBinding"];
+            sending: boolean;
+            can_edit: boolean;
+            can_withdraw: boolean;
+            exception?: components["schemas"]["WebOutgoingException"];
+        };
+        WebSteeringPage: {
+            items: components["schemas"]["WebSteeringItem"][];
+            /** Format: int64 */
+            steering_total: number;
+            /** Format: int64 */
+            steering_revision: number;
+            has_more: boolean;
+        };
         WebStop: {
             task_id: string;
             session_id?: string;
@@ -3993,6 +4153,8 @@ export interface components {
             work_stage?: components["schemas"]["WebTaskWorkStage"];
         };
         WebTaskActivity: {
+            outgoing?: components["schemas"]["WebOutgoing"];
+            outgoing_change?: components["schemas"]["WebOutgoingChange"];
             /** @description Whether this live root-text fact can advance unread attention. Omitted from history. */
             attention_eligible?: boolean;
             action?: components["schemas"]["WebAction"];
@@ -4123,6 +4285,11 @@ export interface components {
             memory_excluded: boolean;
         };
         WebTaskResponse: {
+            /**
+             * Format: int64
+             * @description Attempt proven safely returned at the requested before boundary.
+             */
+            returned_attempt_id?: number;
             /**
              * Format: int64
              * @description Eligible source cursors before the window.
@@ -4282,6 +4449,10 @@ export interface components {
         };
         "WebUpload<WebQueuedMessage>": {
             metadata: components["schemas"]["WebQueuedMessage"];
+            images?: string[];
+        };
+        "WebUpload<WebSteeringEdit>": {
+            metadata: components["schemas"]["WebSteeringEdit"];
             images?: string[];
         };
         /** @description Catalog metadata and usage across visible task roots. */
@@ -12486,6 +12657,273 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    GetSteering: {
+        parameters: {
+            query?: {
+                after_cursor?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSteeringPage"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    WithdrawSteering: {
+        parameters: {
+            query: {
+                operation_id: string;
+                expected_revision: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    SaveSteering: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["WebUpload<WebSteeringEdit>"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    CancelSteeringEdit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSteeringGuard"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    HoldSteering: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSteeringGuard"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
                 };
             };
             /** @description Server error */

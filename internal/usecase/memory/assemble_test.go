@@ -28,7 +28,9 @@ func TestManagedAssembly(t *testing.T) {
 	replacement := testItem(4, execution.EventKind(execution.Thinking), "thought", "new")
 	following := testItem(5, execution.EventKind(execution.Thinking), "thought", " text")
 	blank.Item.Delta, first.Item.Delta, replacement.Item.Delta, following.Item.Delta = true, true, true, true
-	steer := testItem(6, execution.TurnSteered, "steer", "keep going")
+	steer := testItem(6, execution.SteerPosted, "thought", "keep going")
+	ordinary := testItem(8, execution.OrdinaryPosted, "thought", "save this too")
+	ordinary.Item.Diagnostic = "delivery failed"
 	settle := testItem(7, execution.TurnFinished, "thought", "")
 	settle.Outcome = mo.Some(execution.Completed)
 	open := ManagedAttempt{
@@ -43,7 +45,7 @@ func TestManagedAssembly(t *testing.T) {
 		Watermark:        Watermark{},
 		ChildSettlements: nil,
 		Attempts: []ManagedAttempt{
-			testAttempt(1, blank, first, erase, replacement, following, steer, settle), open,
+			testAttempt(1, blank, first, erase, replacement, following, steer, settle, ordinary), open,
 		},
 	}
 	// Act under both selection policies.
@@ -52,13 +54,17 @@ func TestManagedAssembly(t *testing.T) {
 	require.Len(t, index.turns, 1)
 	require.Len(t, local.turns, 2)
 	blocks := index.turns[0].blocks
-	require.Len(t, blocks, 3)
+	require.Len(t, blocks, 4)
 	require.Equal(t, int64(4), blocks[0].cursor)
 	require.Equal(t, "new text", blocks[0].text)
 	require.Equal(t, memory.BlockUser, blocks[1].kind)
 	require.Equal(t, "keep going", blocks[1].text)
 	require.Equal(t, memory.BlockOutcome, blocks[2].kind)
 	require.Equal(t, int64(7), blocks[2].cursor)
+	require.Equal(t, int64(6), blocks[1].cursor)
+	require.Equal(t, int64(8), blocks[3].cursor)
+	require.Equal(t, memory.BlockUser, blocks[3].kind)
+	require.Equal(t, "save this too", blocks[3].text)
 }
 
 // TestManagedEchoes verifies a child marker and omission of a matched no-effect workflow echo.

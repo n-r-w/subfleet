@@ -23,7 +23,13 @@ func TestManagedLargeImage(t *testing.T) {
 	const imageMIME = "image/webp"
 	const attemptID = 5
 	data := bytes.Repeat([]byte{0x19, 0x7d, 0xe0}, (4<<20)+1)
-	image := chat.Image{ID: "image", MediaType: imageMIME, Size: int64(len(data)), Width: 0, Height: 0}
+	image := chat.Image{
+		ID:        "image",
+		MediaType: imageMIME,
+		Size:      int64(len(data)),
+		Width:     0,
+		Height:    0,
+	}
 	var out bytes.Buffer
 	var events []uc.DriverEvent
 	st := newManagedSteerTestState(false, &out, &events)
@@ -67,11 +73,12 @@ func TestManagedLargeImage(t *testing.T) {
 	}
 	handled, _, err := st.HandleResponse(ctx, reply)
 
-	// Assert rejection retains the native text and details for the same attempt.
+	// Assert target closure precedes rejection, which retains the native details for the same attempt.
 	require.NoError(t, err)
 	require.True(t, handled)
-	require.Len(t, events, 2)
-	rejected := events[1]
+	require.Len(t, events, 3)
+	require.Equal(t, uc.TargetClosed, events[1].Kind)
+	rejected := events[2]
 	require.Equal(t, uc.SubmissionRejected, rejected.Kind)
 	require.EqualValues(t, attemptID, rejected.AttemptID)
 	var native framing.RPCError

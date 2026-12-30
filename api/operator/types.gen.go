@@ -1284,6 +1284,45 @@ func (e WebOpenFileScope) Valid() bool {
 	}
 }
 
+// Defines values for WebOutgoingExceptionStatus.
+const (
+	WebOutgoingExceptionStatusCanceled     WebOutgoingExceptionStatus = "canceled"
+	WebOutgoingExceptionStatusNotDelivered WebOutgoingExceptionStatus = "not_delivered"
+	WebOutgoingExceptionStatusUncertain    WebOutgoingExceptionStatus = "uncertain"
+)
+
+// Valid indicates whether the value is a known member of the WebOutgoingExceptionStatus enum.
+func (e WebOutgoingExceptionStatus) Valid() bool {
+	switch e {
+	case WebOutgoingExceptionStatusCanceled:
+		return true
+	case WebOutgoingExceptionStatusNotDelivered:
+		return true
+	case WebOutgoingExceptionStatusUncertain:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebOutgoingOrigin.
+const (
+	Ordinary WebOutgoingOrigin = "ordinary"
+	Steer    WebOutgoingOrigin = "steer"
+)
+
+// Valid indicates whether the value is a known member of the WebOutgoingOrigin enum.
+func (e WebOutgoingOrigin) Valid() bool {
+	switch e {
+	case Ordinary:
+		return true
+	case Steer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebProjectSort.
 const (
 	WebProjectSortLatestChat WebProjectSort = "latest_chat"
@@ -2792,10 +2831,12 @@ type WebControls struct {
 	Compact bool `json:"compact"`
 
 	// Compacting True while compaction occupies the ready handle.
-	Compacting *bool         `json:"compacting,omitempty"`
-	Desired    *WebSelection `json:"desired,omitempty"`
-	Editing    *bool         `json:"editing,omitempty"`
-	Effective  *WebSelection `json:"effective,omitempty"`
+	Compacting      *bool         `json:"compacting,omitempty"`
+	Desired         *WebSelection `json:"desired,omitempty"`
+	EditItemId      *int64        `json:"edit_item_id,omitempty"`
+	Editing         *bool         `json:"editing,omitempty"`
+	Effective       *WebSelection `json:"effective,omitempty"`
+	HasMoreSteering bool          `json:"has_more_steering"`
 
 	// Images Available for ordinary input on the desired (otherwise effective) model.
 	Images           *WebImageLimits     `json:"images,omitzero"`
@@ -2809,7 +2850,10 @@ type WebControls struct {
 	Steer            bool                `json:"steer"`
 
 	// SteerImages Steering uses the active model, independent of pending settings.
-	SteerImages *WebImageLimits `json:"steer_images,omitzero"`
+	SteerImages      *WebImageLimits   `json:"steer_images,omitzero"`
+	Steering         []WebSteeringItem `json:"steering"`
+	SteeringRevision int64             `json:"steering_revision"`
+	SteeringTotal    int64             `json:"steering_total"`
 }
 
 // WebConversationFindMatch A search result's exact timeline position and display text.
@@ -3653,6 +3697,44 @@ type WebOpenFileRequest struct {
 // WebOpenFileScope Path boundary used when opening a file in the browser.
 type WebOpenFileScope string
 
+// WebOutgoing defines model for WebOutgoing.
+type WebOutgoing struct {
+	AcceptedAt      *time.Time            `json:"accepted_at,omitempty"`
+	AttemptId       int64                 `json:"attempt_id"`
+	Exception       *WebOutgoingException `json:"exception,omitempty"`
+	FileLinks       []TranscriptFileLink  `json:"file_links"`
+	Images          []WebImage            `json:"images"`
+	ItemId          string                `json:"item_id"`
+	MessageId       *int64                `json:"message_id,omitempty"`
+	OperationId     string                `json:"operation_id"`
+	Origin          WebOutgoingOrigin     `json:"origin"`
+	PendingDelivery *bool                 `json:"pending_delivery,omitempty"`
+	Text            string                `json:"text"`
+}
+
+// WebOutgoingChange defines model for WebOutgoingChange.
+type WebOutgoingChange struct {
+	AttemptId     int64                 `json:"attempt_id"`
+	Exception     *WebOutgoingException `json:"exception,omitempty"`
+	OperationId   *string               `json:"operation_id,omitempty"`
+	Origin        WebOutgoingOrigin     `json:"origin"`
+	QueueRevision *int64                `json:"queue_revision,omitempty"`
+	Returned      *bool                 `json:"returned,omitempty"`
+	TargetCursor  *int64                `json:"target_cursor,omitempty"`
+}
+
+// WebOutgoingException defines model for WebOutgoingException.
+type WebOutgoingException struct {
+	Diagnostic string                     `json:"diagnostic"`
+	Status     WebOutgoingExceptionStatus `json:"status"`
+}
+
+// WebOutgoingExceptionStatus defines model for WebOutgoingException.Status.
+type WebOutgoingExceptionStatus string
+
+// WebOutgoingOrigin defines model for WebOutgoingOrigin.
+type WebOutgoingOrigin string
+
 // WebPauseQueue defines model for WebPauseQueue.
 type WebPauseQueue struct {
 	EditOwner   string `json:"edit_owner"`
@@ -3665,12 +3747,15 @@ type WebPauseQueue struct {
 
 // WebPendingMessage defines model for WebPendingMessage.
 type WebPendingMessage struct {
+	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
+
 	// Binding Selection of a prompt-bound entry in one session snapshot.
-	Binding  *WebPromptBinding `json:"binding,omitempty"`
-	Id       int64             `json:"id"`
-	Images   []WebImage        `json:"images"`
-	Revision int64             `json:"revision"`
-	Text     string            `json:"text"`
+	Binding     *WebPromptBinding `json:"binding,omitempty"`
+	Id          int64             `json:"id"`
+	Images      []WebImage        `json:"images"`
+	OperationId string            `json:"operation_id"`
+	Revision    int64             `json:"revision"`
+	Text        string            `json:"text"`
 }
 
 // WebProject Compact registration and chat counts for a project.
@@ -3928,22 +4013,30 @@ type WebQueuedMessage struct {
 
 // WebReceipt Admission is not evidence that an assistant accepted input.
 type WebReceipt struct {
-	AttemptId *int64 `json:"attempt_id,omitempty"`
+	AcceptedAt      *time.Time `json:"accepted_at,omitempty"`
+	AdmissionCursor *int64     `json:"admission_cursor,omitempty"`
+	AttemptId       *int64     `json:"attempt_id,omitempty"`
+
+	// Binding Selection of a prompt-bound entry in one session snapshot.
+	Binding *WebPromptBinding `json:"binding,omitempty"`
 
 	// Delivery Native delivery of an ordinary Send or resumed item, independent of its final result.
-	Delivery    *string          `json:"delivery,omitempty"`
-	Disposition string           `json:"disposition"`
-	Epoch       int64            `json:"epoch"`
-	Error       *string          `json:"error,omitempty"`
-	Images      *[]WebImage      `json:"images,omitempty"`
-	ItemId      *int64           `json:"item_id,omitempty"`
-	Kind        string           `json:"kind"`
-	Members     *[]WebStopMember `json:"members,omitempty"`
-	OperationId string           `json:"operation_id"`
-	Revision    *int64           `json:"revision,omitempty"`
-	RunId       *string          `json:"run_id,omitempty"`
-	TaskId      string           `json:"task_id"`
-	Text        *string          `json:"text,omitempty"`
+	Delivery        *string          `json:"delivery,omitempty"`
+	Disposition     string           `json:"disposition"`
+	EditRevision    *int64           `json:"edit_revision,omitempty"`
+	Epoch           int64            `json:"epoch"`
+	Error           *string          `json:"error,omitempty"`
+	Images          *[]WebImage      `json:"images,omitempty"`
+	ItemId          *int64           `json:"item_id,omitempty"`
+	Kind            string           `json:"kind"`
+	Members         *[]WebStopMember `json:"members,omitempty"`
+	OperationId     string           `json:"operation_id"`
+	PlacementCursor *int64           `json:"placement_cursor,omitempty"`
+	QueueRevision   *int64           `json:"queue_revision,omitempty"`
+	Revision        *int64           `json:"revision,omitempty"`
+	RunId           *string          `json:"run_id,omitempty"`
+	TaskId          string           `json:"task_id"`
+	Text            *string          `json:"text,omitempty"`
 }
 
 // WebReorderWorkStages A complete ordered permutation of a category's current stage IDs.
@@ -4240,6 +4333,53 @@ type WebSettingsValidationError struct {
 // WebSettingsValidationErrorCode defines model for WebSettingsValidationError.Code.
 type WebSettingsValidationErrorCode string
 
+// WebSteeringEdit defines model for WebSteeringEdit.
+type WebSteeringEdit struct {
+	// Binding Selection of a prompt-bound entry in one session snapshot.
+	Binding          *WebPromptBinding `json:"binding,omitempty"`
+	EditOwner        string            `json:"edit_owner"`
+	ExpectedRevision int64             `json:"expected_revision"`
+
+	// ImageIds Final order: an existing part ID of this item or "" for the next uploaded file.
+	ImageIds    []string `json:"image_ids"`
+	OperationId string   `json:"operation_id"`
+	Text        string   `json:"text"`
+}
+
+// WebSteeringGuard defines model for WebSteeringGuard.
+type WebSteeringGuard struct {
+	EditOwner        string `json:"edit_owner"`
+	ExpectedRevision int64  `json:"expected_revision"`
+	OperationId      string `json:"operation_id"`
+}
+
+// WebSteeringItem defines model for WebSteeringItem.
+type WebSteeringItem struct {
+	AcceptedAt      *time.Time `json:"accepted_at,omitempty"`
+	AdmissionCursor int64      `json:"admission_cursor"`
+	AttemptId       int64      `json:"attempt_id"`
+
+	// Binding Selection of a prompt-bound entry in one session snapshot.
+	Binding      *WebPromptBinding     `json:"binding,omitempty"`
+	CanEdit      bool                  `json:"can_edit"`
+	CanWithdraw  bool                  `json:"can_withdraw"`
+	EditOwner    *string               `json:"edit_owner,omitempty"`
+	EditRevision int64                 `json:"edit_revision"`
+	Exception    *WebOutgoingException `json:"exception,omitempty"`
+	Images       []WebImage            `json:"images"`
+	OperationId  string                `json:"operation_id"`
+	Sending      bool                  `json:"sending"`
+	Text         string                `json:"text"`
+}
+
+// WebSteeringPage defines model for WebSteeringPage.
+type WebSteeringPage struct {
+	HasMore          bool              `json:"has_more"`
+	Items            []WebSteeringItem `json:"items"`
+	SteeringRevision int64             `json:"steering_revision"`
+	SteeringTotal    int64             `json:"steering_total"`
+}
+
 // WebStop defines model for WebStop.
 type WebStop struct {
 	OperationId string  `json:"operation_id"`
@@ -4406,11 +4546,13 @@ type WebTaskActivity struct {
 	Kind   string `json:"kind"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
-	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
-	PromptNumber *int64             `json:"prompt_number,omitempty"`
-	Seq          *int64             `json:"seq,omitempty"`
-	SessionId    *string            `json:"session_id,omitempty"`
-	StoppedBy    *string            `json:"stopped_by,omitempty"`
+	Outcome        *WebSessionOutcome `json:"outcome,omitempty"`
+	Outgoing       *WebOutgoing       `json:"outgoing,omitempty"`
+	OutgoingChange *WebOutgoingChange `json:"outgoing_change,omitempty"`
+	PromptNumber   *int64             `json:"prompt_number,omitempty"`
+	Seq            *int64             `json:"seq,omitempty"`
+	SessionId      *string            `json:"session_id,omitempty"`
+	StoppedBy      *string            `json:"stopped_by,omitempty"`
 
 	// Subagent Structured arguments and parsed results for one subagent_* or init MCP tool call.
 	Subagent *TranscriptSubagentCall `json:"subagent,omitempty"`
@@ -4545,8 +4687,11 @@ type WebTaskResponse struct {
 	MetadataDigest string `json:"metadata_digest"`
 
 	// ResolvedAnchorCursor First fact of the folded item containing the requested around_cursor.
-	ResolvedAnchorCursor *int64              `json:"resolved_anchor_cursor,omitempty"`
-	Sessions             []WebSessionSummary `json:"sessions"`
+	ResolvedAnchorCursor *int64 `json:"resolved_anchor_cursor,omitempty"`
+
+	// ReturnedAttemptId Attempt proven safely returned at the requested before boundary.
+	ReturnedAttemptId *int64              `json:"returned_attempt_id,omitempty"`
+	Sessions          []WebSessionSummary `json:"sessions"`
 
 	// Task External means observation only, never a claim about the external client's availability or completion.
 	Task WebTask `json:"task"`
@@ -4703,6 +4848,12 @@ type WebUploadWebMessage struct {
 type WebUploadWebQueuedMessage struct {
 	Images   *[]openapi_types.File `json:"images,omitempty"`
 	Metadata WebQueuedMessage      `json:"metadata"`
+}
+
+// WebUploadWebSteeringEdit defines model for WebUpload<WebSteeringEdit>.
+type WebUploadWebSteeringEdit struct {
+	Images   *[]openapi_types.File `json:"images,omitempty"`
+	Metadata WebSteeringEdit       `json:"metadata"`
 }
 
 // WebWorkStage Catalog metadata and usage across visible task roots.
@@ -5465,6 +5616,18 @@ type ChangeSettings409JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// GetSteeringParams defines parameters for GetSteering.
+type GetSteeringParams struct {
+	AfterCursor *int64 `form:"after_cursor,omitempty" json:"after_cursor,omitempty"`
+	Limit       *int   `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// WithdrawSteeringParams defines parameters for WithdrawSteering.
+type WithdrawSteeringParams struct {
+	OperationId      string `form:"operation_id" json:"operation_id"`
+	ExpectedRevision int64  `form:"expected_revision" json:"expected_revision"`
+}
+
 // GetStopScopeParams defines parameters for GetStopScope.
 type GetStopScopeParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
@@ -5680,6 +5843,15 @@ type EditQueuedMessageMultipartRequestBody = WebUploadWebEditMessage
 
 // ChangeSettingsJSONRequestBody defines body for ChangeSettings for application/json ContentType.
 type ChangeSettingsJSONRequestBody = WebSettings
+
+// SaveSteeringMultipartRequestBody defines body for SaveSteering for multipart/form-data ContentType.
+type SaveSteeringMultipartRequestBody = WebUploadWebSteeringEdit
+
+// CancelSteeringEditJSONRequestBody defines body for CancelSteeringEdit for application/json ContentType.
+type CancelSteeringEditJSONRequestBody = WebSteeringGuard
+
+// HoldSteeringJSONRequestBody defines body for HoldSteering for application/json ContentType.
+type HoldSteeringJSONRequestBody = WebSteeringGuard
 
 // CreateWebTerminalJSONRequestBody defines body for CreateWebTerminal for application/json ContentType.
 type CreateWebTerminalJSONRequestBody = WebTerminalCreateRequest

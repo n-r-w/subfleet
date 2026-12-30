@@ -61,6 +61,25 @@ func TestRemovedCheckoutReceiptReplay(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, receipt, got)
 
+	// Arrange a previously committed correction edit against one saved correction.
+	mutation := command
+	mutation.ID, mutation.Kind, mutation.CorrectionID = "hold", chat.SteerHold, "correction"
+	mutation.EditOwner = "editor"
+	savedIntent := intent(mutation).ForCorrection(mutation.CorrectionID)
+	correctionReceipt := receipt
+	correctionReceipt.OperationID = mutation.ID
+	reads.EXPECT().ReadReceipt(ctx, mutation.ID).Return(savedIntent, correctionReceipt, nil).Times(2)
+
+	// Act and assert that retrying the same edit returns its receipt without invoking execution.
+	got, err = svc.Execute(ctx, mutation)
+	require.NoError(t, err)
+	require.Equal(t, correctionReceipt, got)
+
+	// Act and assert that the same mutation ID cannot be replayed against a different correction.
+	mutation.CorrectionID = "other"
+	_, err = svc.Execute(ctx, mutation)
+	require.ErrorIs(t, err, chat.ErrConflict)
+
 	// Arrange a new operation rather than a replay.
 	command.ID = "fresh"
 	gomock.InOrder(

@@ -106,8 +106,12 @@ func (p *Projector) Apply(ev execution.HistoryEvent) ApplyResult {
 		execution.RuntimeBound,
 		execution.RuntimeReleased,
 		execution.CheckpointSaved,
-		execution.InterruptIntent:
-		// These records are internal lifecycle markers, not transcript content.
+		execution.InterruptIntent,
+		execution.OrdinaryPosted,
+		execution.SteerAdmitted,
+		execution.SteerPosted,
+		execution.OutgoingChange:
+		// These records are internal lifecycle or managed-only markers, not delegated transcript content.
 		return ApplyResult{}
 	default:
 		return singlePatch(p.appendEntry(newEntry(

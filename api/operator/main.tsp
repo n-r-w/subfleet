@@ -1634,6 +1634,8 @@ model WebImageLimits {
 }
 
 model WebPendingMessage {
+  operation_id: string;
+  accepted_at?: utcDateTime;
   binding?: WebPromptBinding;
   images: WebImage[];
   id: int64;
@@ -1659,7 +1661,35 @@ model WebNativeCommand {
   source: string;
 }
 
+model WebSteeringItem {
+  operation_id: string;
+  attempt_id: int64;
+  admission_cursor: int64;
+  accepted_at?: utcDateTime;
+  edit_revision: int64;
+  edit_owner?: string;
+  text: string;
+  images: WebImage[];
+  binding?: WebPromptBinding;
+  sending: boolean;
+  can_edit: boolean;
+  can_withdraw: boolean;
+  exception?: WebOutgoingException;
+}
+
+model WebSteeringPage {
+  items: WebSteeringItem[];
+  steering_total: int64;
+  steering_revision: int64;
+  has_more: boolean;
+}
+
 model WebControls {
+  edit_item_id?: int64;
+  steering: WebSteeringItem[];
+  steering_total: int64;
+  has_more_steering: boolean;
+  steering_revision: int64;
   /** Available for ordinary input on the desired (otherwise effective) model. */
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
@@ -1696,6 +1726,12 @@ model WebControls {
 
 /** Admission is not evidence that an assistant accepted input. */
 model WebReceipt extends WebIntent {
+  admission_cursor?: int64;
+  placement_cursor?: int64;
+  accepted_at?: utcDateTime;
+  binding?: WebPromptBinding;
+  edit_revision?: int64;
+  queue_revision?: int64;
   members?: WebStopMember[];
   images?: WebImage[];
   task_id: string;
@@ -2058,7 +2094,43 @@ model WebChildSettlement {
   error?: string;
 }
 
+union WebOutgoingOrigin {
+  ordinary: "ordinary",
+  steer: "steer",
+}
+
+model WebOutgoingException {
+  status: "not_delivered" | "canceled" | "uncertain";
+  diagnostic: string;
+}
+
+model WebOutgoing {
+  origin: WebOutgoingOrigin;
+  operation_id: string;
+  attempt_id: int64;
+  item_id: string;
+  message_id?: int64;
+  text: string;
+  images: WebImage[];
+  file_links: TranscriptFileLink[];
+  accepted_at?: utcDateTime;
+  pending_delivery?: boolean;
+  exception?: WebOutgoingException;
+}
+
+model WebOutgoingChange {
+  origin: WebOutgoingOrigin;
+  attempt_id: int64;
+  operation_id?: string;
+  target_cursor?: int64;
+  queue_revision?: int64;
+  returned?: boolean;
+  exception?: WebOutgoingException;
+}
+
 model WebTaskActivity {
+  outgoing?: WebOutgoing;
+  outgoing_change?: WebOutgoingChange;
   /** Whether this live root-text fact can advance unread attention. Omitted from history. */
   attention_eligible?: boolean;
   action?: WebAction;
@@ -2097,6 +2169,8 @@ model HistoryWindowPosition {
 }
 
 model WebTaskResponse {
+  /** Attempt proven safely returned at the requested before boundary. */
+  returned_attempt_id?: int64;
   ...HistoryWindowPosition;
   /** Metadata digest to pass with the committed cursor when opening a task stream. */
   metadata_digest: string;
@@ -2443,6 +2517,60 @@ op getTask(
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 404; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/web/tasks/{id}/steering")
+@operationId("GetSteering")
+@tag("web")
+op getSteering(
+  @path id: string,
+  @query @minValue(0) after_cursor?: int64,
+  @query @minValue(1) @maxValue(50) limit?: integer,
+): WebSteeringPage
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+model WebSteeringGuard extends WebIntent {
+  edit_owner: string;
+  expected_revision: int64;
+}
+
+model WebSteeringEdit extends WebQueuedMessage {
+  edit_owner: string;
+  expected_revision: int64;
+  /** Final order: an existing part ID of this item or "" for the next uploaded file. */
+  image_ids: string[];
+}
+
+alias WebSteeringMutation = { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/tasks/{id}/steering/{operationId}/edit")
+@operationId("HoldSteering")
+@tag("web")
+op holdSteering(@path id: string, @path operationId: string, @body input: WebSteeringGuard): WebSteeringMutation;
+
+@patch
+@route("/api/v1/web/tasks/{id}/steering/{operationId}")
+@operationId("SaveSteering")
+@tag("web")
+op saveSteering(@path id: string, @path operationId: string, @multipartBody input: WebUpload<WebSteeringEdit>): WebSteeringMutation;
+
+@post
+@route("/api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit")
+@operationId("CancelSteeringEdit")
+@tag("web")
+op cancelSteeringEdit(@path id: string, @path operationId: string, @body input: WebSteeringGuard): WebSteeringMutation;
+
+@delete
+@route("/api/v1/web/tasks/{id}/steering/{operationId}")
+@operationId("WithdrawSteering")
+@tag("web")
+op withdrawSteering(@path id: string, @path operationId: string, @query operation_id: string, @query expected_revision: int64): WebSteeringMutation;
 
 /** Complete display payload of a managed tool. */
 model WebTaskActivityDetail {

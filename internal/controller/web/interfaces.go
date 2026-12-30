@@ -439,6 +439,8 @@ var (
 
 // MonitorUsecase serves read-only fleet monitoring views and unified live streams.
 type MonitorUsecase interface {
+	// GetSteering reads a pinned continuation of unposted corrections.
+	GetSteering(context.Context, SteeringQuery) (SteeringPage, error)
 	CheckoutObservationUsecase
 	ListTasks(context.Context, TasksQuery) (TasksPage, error)
 	GetBoard(context.Context, BoardQuery) (BoardView, error)

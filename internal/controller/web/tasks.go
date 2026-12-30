@@ -151,7 +151,8 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 		MetadataDigest:       view.MetadataDigest,
 		ResolvedAnchorCursor: view.ResolvedAnchorCursor.ToPointer(),
 		Task:                 mapTask(&view.Task, memoryEnabled),
-		Chat:                 mapChat(view.Chat, view.Task.Worktree.OrEmpty().Removed),
+		Chat:                 mapTaskChat(&view),
+		ReturnedAttemptId:    view.ReturnedAttemptID.ToPointer(),
 		Cursor:               view.Cursor,
 		CountBefore:          view.Position.Before,
 		CountWithin:          view.Position.Within,
@@ -259,7 +260,7 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 		subagent = new(mapSubagentCall(&value))
 	}
 	var entry *webapi.WebChatItem
-	if c, ok := item.Chat.Get(); ok {
+	if c, ok := item.Chat.Get(); ok && item.Outgoing.IsNone() {
 		toolRow := item.Kind == execution.EventKind(execution.ToolCall) ||
 			item.Kind == execution.EventKind(execution.ToolResult)
 		toolFailed := mo.TupleToOption(c.ToolFailed, toolRow || c.ToolFailed)
@@ -290,6 +291,8 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 		}
 	}
 	return webapi.WebTaskActivity{
+		Outgoing:          mapOutgoing(item),
+		OutgoingChange:    mapOutgoingChange(item.OutgoingChange),
 		AttentionEligible: mo.EmptyableToOption(item.AttentionEligible).ToPointer(),
 		Action:            mapAction(item.Action),
 		ChildSettlement:   mapChildSettlement(item.ChildSettlement),

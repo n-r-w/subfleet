@@ -1293,6 +1293,45 @@ func (e WebOpenFileScope) Valid() bool {
 	}
 }
 
+// Defines values for WebOutgoingExceptionStatus.
+const (
+	WebOutgoingExceptionStatusCanceled     WebOutgoingExceptionStatus = "canceled"
+	WebOutgoingExceptionStatusNotDelivered WebOutgoingExceptionStatus = "not_delivered"
+	WebOutgoingExceptionStatusUncertain    WebOutgoingExceptionStatus = "uncertain"
+)
+
+// Valid indicates whether the value is a known member of the WebOutgoingExceptionStatus enum.
+func (e WebOutgoingExceptionStatus) Valid() bool {
+	switch e {
+	case WebOutgoingExceptionStatusCanceled:
+		return true
+	case WebOutgoingExceptionStatusNotDelivered:
+		return true
+	case WebOutgoingExceptionStatusUncertain:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebOutgoingOrigin.
+const (
+	Ordinary WebOutgoingOrigin = "ordinary"
+	Steer    WebOutgoingOrigin = "steer"
+)
+
+// Valid indicates whether the value is a known member of the WebOutgoingOrigin enum.
+func (e WebOutgoingOrigin) Valid() bool {
+	switch e {
+	case Ordinary:
+		return true
+	case Steer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebProjectSort.
 const (
 	WebProjectSortLatestChat WebProjectSort = "latest_chat"
@@ -2801,10 +2840,12 @@ type WebControls struct {
 	Compact bool `json:"compact"`
 
 	// Compacting True while compaction occupies the ready handle.
-	Compacting *bool         `json:"compacting,omitempty"`
-	Desired    *WebSelection `json:"desired,omitempty"`
-	Editing    *bool         `json:"editing,omitempty"`
-	Effective  *WebSelection `json:"effective,omitempty"`
+	Compacting      *bool         `json:"compacting,omitempty"`
+	Desired         *WebSelection `json:"desired,omitempty"`
+	EditItemId      *int64        `json:"edit_item_id,omitempty"`
+	Editing         *bool         `json:"editing,omitempty"`
+	Effective       *WebSelection `json:"effective,omitempty"`
+	HasMoreSteering bool          `json:"has_more_steering"`
 
 	// Images Available for ordinary input on the desired (otherwise effective) model.
 	Images           *WebImageLimits     `json:"images,omitzero"`
@@ -2818,7 +2859,10 @@ type WebControls struct {
 	Steer            bool                `json:"steer"`
 
 	// SteerImages Steering uses the active model, independent of pending settings.
-	SteerImages *WebImageLimits `json:"steer_images,omitzero"`
+	SteerImages      *WebImageLimits   `json:"steer_images,omitzero"`
+	Steering         []WebSteeringItem `json:"steering"`
+	SteeringRevision int64             `json:"steering_revision"`
+	SteeringTotal    int64             `json:"steering_total"`
 }
 
 // WebConversationFindMatch A search result's exact timeline position and display text.
@@ -3662,6 +3706,44 @@ type WebOpenFileRequest struct {
 // WebOpenFileScope Path boundary used when opening a file in the browser.
 type WebOpenFileScope string
 
+// WebOutgoing defines model for WebOutgoing.
+type WebOutgoing struct {
+	AcceptedAt      *time.Time            `json:"accepted_at,omitempty"`
+	AttemptId       int64                 `json:"attempt_id"`
+	Exception       *WebOutgoingException `json:"exception,omitempty"`
+	FileLinks       []TranscriptFileLink  `json:"file_links"`
+	Images          []WebImage            `json:"images"`
+	ItemId          string                `json:"item_id"`
+	MessageId       *int64                `json:"message_id,omitempty"`
+	OperationId     string                `json:"operation_id"`
+	Origin          WebOutgoingOrigin     `json:"origin"`
+	PendingDelivery *bool                 `json:"pending_delivery,omitempty"`
+	Text            string                `json:"text"`
+}
+
+// WebOutgoingChange defines model for WebOutgoingChange.
+type WebOutgoingChange struct {
+	AttemptId     int64                 `json:"attempt_id"`
+	Exception     *WebOutgoingException `json:"exception,omitempty"`
+	OperationId   *string               `json:"operation_id,omitempty"`
+	Origin        WebOutgoingOrigin     `json:"origin"`
+	QueueRevision *int64                `json:"queue_revision,omitempty"`
+	Returned      *bool                 `json:"returned,omitempty"`
+	TargetCursor  *int64                `json:"target_cursor,omitempty"`
+}
+
+// WebOutgoingException defines model for WebOutgoingException.
+type WebOutgoingException struct {
+	Diagnostic string                     `json:"diagnostic"`
+	Status     WebOutgoingExceptionStatus `json:"status"`
+}
+
+// WebOutgoingExceptionStatus defines model for WebOutgoingException.Status.
+type WebOutgoingExceptionStatus string
+
+// WebOutgoingOrigin defines model for WebOutgoingOrigin.
+type WebOutgoingOrigin string
+
 // WebPauseQueue defines model for WebPauseQueue.
 type WebPauseQueue struct {
 	EditOwner   string `json:"edit_owner"`
@@ -3674,12 +3756,15 @@ type WebPauseQueue struct {
 
 // WebPendingMessage defines model for WebPendingMessage.
 type WebPendingMessage struct {
+	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
+
 	// Binding Selection of a prompt-bound entry in one session snapshot.
-	Binding  *WebPromptBinding `json:"binding,omitempty"`
-	Id       int64             `json:"id"`
-	Images   []WebImage        `json:"images"`
-	Revision int64             `json:"revision"`
-	Text     string            `json:"text"`
+	Binding     *WebPromptBinding `json:"binding,omitempty"`
+	Id          int64             `json:"id"`
+	Images      []WebImage        `json:"images"`
+	OperationId string            `json:"operation_id"`
+	Revision    int64             `json:"revision"`
+	Text        string            `json:"text"`
 }
 
 // WebProject Compact registration and chat counts for a project.
@@ -3937,22 +4022,30 @@ type WebQueuedMessage struct {
 
 // WebReceipt Admission is not evidence that an assistant accepted input.
 type WebReceipt struct {
-	AttemptId *int64 `json:"attempt_id,omitempty"`
+	AcceptedAt      *time.Time `json:"accepted_at,omitempty"`
+	AdmissionCursor *int64     `json:"admission_cursor,omitempty"`
+	AttemptId       *int64     `json:"attempt_id,omitempty"`
+
+	// Binding Selection of a prompt-bound entry in one session snapshot.
+	Binding *WebPromptBinding `json:"binding,omitempty"`
 
 	// Delivery Native delivery of an ordinary Send or resumed item, independent of its final result.
-	Delivery    *string          `json:"delivery,omitempty"`
-	Disposition string           `json:"disposition"`
-	Epoch       int64            `json:"epoch"`
-	Error       *string          `json:"error,omitempty"`
-	Images      *[]WebImage      `json:"images,omitempty"`
-	ItemId      *int64           `json:"item_id,omitempty"`
-	Kind        string           `json:"kind"`
-	Members     *[]WebStopMember `json:"members,omitempty"`
-	OperationId string           `json:"operation_id"`
-	Revision    *int64           `json:"revision,omitempty"`
-	RunId       *string          `json:"run_id,omitempty"`
-	TaskId      string           `json:"task_id"`
-	Text        *string          `json:"text,omitempty"`
+	Delivery        *string          `json:"delivery,omitempty"`
+	Disposition     string           `json:"disposition"`
+	EditRevision    *int64           `json:"edit_revision,omitempty"`
+	Epoch           int64            `json:"epoch"`
+	Error           *string          `json:"error,omitempty"`
+	Images          *[]WebImage      `json:"images,omitempty"`
+	ItemId          *int64           `json:"item_id,omitempty"`
+	Kind            string           `json:"kind"`
+	Members         *[]WebStopMember `json:"members,omitempty"`
+	OperationId     string           `json:"operation_id"`
+	PlacementCursor *int64           `json:"placement_cursor,omitempty"`
+	QueueRevision   *int64           `json:"queue_revision,omitempty"`
+	Revision        *int64           `json:"revision,omitempty"`
+	RunId           *string          `json:"run_id,omitempty"`
+	TaskId          string           `json:"task_id"`
+	Text            *string          `json:"text,omitempty"`
 }
 
 // WebReorderWorkStages A complete ordered permutation of a category's current stage IDs.
@@ -4249,6 +4342,53 @@ type WebSettingsValidationError struct {
 // WebSettingsValidationErrorCode defines model for WebSettingsValidationError.Code.
 type WebSettingsValidationErrorCode string
 
+// WebSteeringEdit defines model for WebSteeringEdit.
+type WebSteeringEdit struct {
+	// Binding Selection of a prompt-bound entry in one session snapshot.
+	Binding          *WebPromptBinding `json:"binding,omitempty"`
+	EditOwner        string            `json:"edit_owner"`
+	ExpectedRevision int64             `json:"expected_revision"`
+
+	// ImageIds Final order: an existing part ID of this item or "" for the next uploaded file.
+	ImageIds    []string `json:"image_ids"`
+	OperationId string   `json:"operation_id"`
+	Text        string   `json:"text"`
+}
+
+// WebSteeringGuard defines model for WebSteeringGuard.
+type WebSteeringGuard struct {
+	EditOwner        string `json:"edit_owner"`
+	ExpectedRevision int64  `json:"expected_revision"`
+	OperationId      string `json:"operation_id"`
+}
+
+// WebSteeringItem defines model for WebSteeringItem.
+type WebSteeringItem struct {
+	AcceptedAt      *time.Time `json:"accepted_at,omitempty"`
+	AdmissionCursor int64      `json:"admission_cursor"`
+	AttemptId       int64      `json:"attempt_id"`
+
+	// Binding Selection of a prompt-bound entry in one session snapshot.
+	Binding      *WebPromptBinding     `json:"binding,omitempty"`
+	CanEdit      bool                  `json:"can_edit"`
+	CanWithdraw  bool                  `json:"can_withdraw"`
+	EditOwner    *string               `json:"edit_owner,omitempty"`
+	EditRevision int64                 `json:"edit_revision"`
+	Exception    *WebOutgoingException `json:"exception,omitempty"`
+	Images       []WebImage            `json:"images"`
+	OperationId  string                `json:"operation_id"`
+	Sending      bool                  `json:"sending"`
+	Text         string                `json:"text"`
+}
+
+// WebSteeringPage defines model for WebSteeringPage.
+type WebSteeringPage struct {
+	HasMore          bool              `json:"has_more"`
+	Items            []WebSteeringItem `json:"items"`
+	SteeringRevision int64             `json:"steering_revision"`
+	SteeringTotal    int64             `json:"steering_total"`
+}
+
 // WebStop defines model for WebStop.
 type WebStop struct {
 	OperationId string  `json:"operation_id"`
@@ -4415,11 +4555,13 @@ type WebTaskActivity struct {
 	Kind   string `json:"kind"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
-	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
-	PromptNumber *int64             `json:"prompt_number,omitempty"`
-	Seq          *int64             `json:"seq,omitempty"`
-	SessionId    *string            `json:"session_id,omitempty"`
-	StoppedBy    *string            `json:"stopped_by,omitempty"`
+	Outcome        *WebSessionOutcome `json:"outcome,omitempty"`
+	Outgoing       *WebOutgoing       `json:"outgoing,omitempty"`
+	OutgoingChange *WebOutgoingChange `json:"outgoing_change,omitempty"`
+	PromptNumber   *int64             `json:"prompt_number,omitempty"`
+	Seq            *int64             `json:"seq,omitempty"`
+	SessionId      *string            `json:"session_id,omitempty"`
+	StoppedBy      *string            `json:"stopped_by,omitempty"`
 
 	// Subagent Structured arguments and parsed results for one subagent_* or init MCP tool call.
 	Subagent *TranscriptSubagentCall `json:"subagent,omitempty"`
@@ -4554,8 +4696,11 @@ type WebTaskResponse struct {
 	MetadataDigest string `json:"metadata_digest"`
 
 	// ResolvedAnchorCursor First fact of the folded item containing the requested around_cursor.
-	ResolvedAnchorCursor *int64              `json:"resolved_anchor_cursor,omitempty"`
-	Sessions             []WebSessionSummary `json:"sessions"`
+	ResolvedAnchorCursor *int64 `json:"resolved_anchor_cursor,omitempty"`
+
+	// ReturnedAttemptId Attempt proven safely returned at the requested before boundary.
+	ReturnedAttemptId *int64              `json:"returned_attempt_id,omitempty"`
+	Sessions          []WebSessionSummary `json:"sessions"`
 
 	// Task External means observation only, never a claim about the external client's availability or completion.
 	Task WebTask `json:"task"`
@@ -4712,6 +4857,12 @@ type WebUploadWebMessage struct {
 type WebUploadWebQueuedMessage struct {
 	Images   *[]openapi_types.File `json:"images,omitempty"`
 	Metadata WebQueuedMessage      `json:"metadata"`
+}
+
+// WebUploadWebSteeringEdit defines model for WebUpload<WebSteeringEdit>.
+type WebUploadWebSteeringEdit struct {
+	Images   *[]openapi_types.File `json:"images,omitempty"`
+	Metadata WebSteeringEdit       `json:"metadata"`
 }
 
 // WebWorkStage Catalog metadata and usage across visible task roots.
@@ -5424,6 +5575,18 @@ type ChangeSettings409JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// GetSteeringParams defines parameters for GetSteering.
+type GetSteeringParams struct {
+	AfterCursor *int64 `form:"after_cursor,omitempty" json:"after_cursor,omitempty"`
+	Limit       *int   `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// WithdrawSteeringParams defines parameters for WithdrawSteering.
+type WithdrawSteeringParams struct {
+	OperationId      string `form:"operation_id" json:"operation_id"`
+	ExpectedRevision int64  `form:"expected_revision" json:"expected_revision"`
+}
+
 // GetStopScopeParams defines parameters for GetStopScope.
 type GetStopScopeParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
@@ -5611,6 +5774,15 @@ type EditQueuedMessageMultipartRequestBody = WebUploadWebEditMessage
 
 // ChangeSettingsJSONRequestBody defines body for ChangeSettings for application/json ContentType.
 type ChangeSettingsJSONRequestBody = WebSettings
+
+// SaveSteeringMultipartRequestBody defines body for SaveSteering for multipart/form-data ContentType.
+type SaveSteeringMultipartRequestBody = WebUploadWebSteeringEdit
+
+// CancelSteeringEditJSONRequestBody defines body for CancelSteeringEdit for application/json ContentType.
+type CancelSteeringEditJSONRequestBody = WebSteeringGuard
+
+// HoldSteeringJSONRequestBody defines body for HoldSteering for application/json ContentType.
+type HoldSteeringJSONRequestBody = WebSteeringGuard
 
 // CreateWebTerminalJSONRequestBody defines body for CreateWebTerminal for application/json ContentType.
 type CreateWebTerminalJSONRequestBody = WebTerminalCreateRequest
@@ -6712,6 +6884,21 @@ type ServerInterface interface {
 
 	// (PATCH /api/v1/web/tasks/{id}/settings)
 	ChangeSettings(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/web/tasks/{id}/steering)
+	GetSteering(w http.ResponseWriter, r *http.Request, id string, params GetSteeringParams)
+
+	// (DELETE /api/v1/web/tasks/{id}/steering/{operationId})
+	WithdrawSteering(w http.ResponseWriter, r *http.Request, id string, operationId string, params WithdrawSteeringParams)
+
+	// (PATCH /api/v1/web/tasks/{id}/steering/{operationId})
+	SaveSteering(w http.ResponseWriter, r *http.Request, id string, operationId string)
+
+	// (POST /api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit)
+	CancelSteeringEdit(w http.ResponseWriter, r *http.Request, id string, operationId string)
+
+	// (POST /api/v1/web/tasks/{id}/steering/{operationId}/edit)
+	HoldSteering(w http.ResponseWriter, r *http.Request, id string, operationId string)
 
 	// (GET /api/v1/web/tasks/{id}/stop-scope)
 	GetStopScope(w http.ResponseWriter, r *http.Request, id string, params GetStopScopeParams)
@@ -11437,6 +11624,230 @@ func (siw *ServerInterfaceWrapper) ChangeSettings(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetSteering operation middleware
+func (siw *ServerInterfaceWrapper) GetSteering(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSteeringParams
+
+	// ------------- Optional query parameter "after_cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "after_cursor", r.URL.Query(), &params.AfterCursor, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after_cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after_cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSteering(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// WithdrawSteering operation middleware
+func (siw *ServerInterfaceWrapper) WithdrawSteering(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", r.PathValue("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operationId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params WithdrawSteeringParams
+
+	// ------------- Required query parameter "operation_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "operation_id", r.URL.Query(), &params.OperationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "operation_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operation_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "expected_revision" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "expected_revision", r.URL.Query(), &params.ExpectedRevision, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "expected_revision"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "expected_revision", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.WithdrawSteering(w, r, id, operationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveSteering operation middleware
+func (siw *ServerInterfaceWrapper) SaveSteering(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", r.PathValue("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveSteering(w, r, id, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelSteeringEdit operation middleware
+func (siw *ServerInterfaceWrapper) CancelSteeringEdit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", r.PathValue("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelSteeringEdit(w, r, id, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// HoldSteering operation middleware
+func (siw *ServerInterfaceWrapper) HoldSteering(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", r.PathValue("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.HoldSteering(w, r, id, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetStopScope operation middleware
 func (siw *ServerInterfaceWrapper) GetStopScope(w http.ResponseWriter, r *http.Request) {
 
@@ -12043,6 +12454,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/{item}", wrapper.EditQueuedMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/restore", wrapper.RestoreTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/settings", wrapper.ChangeSettings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/steering", wrapper.GetSteering)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/tasks/{id}/steering/{operationId}", wrapper.WithdrawSteering)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/steering/{operationId}", wrapper.SaveSteering)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit", wrapper.CancelSteeringEdit)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/steering/{operationId}/edit", wrapper.HoldSteering)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/stop-scope", wrapper.GetStopScope)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/terminals", wrapper.ListWebTerminals)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/terminals", wrapper.CreateWebTerminal)
@@ -21860,6 +22276,335 @@ func (response ChangeSettings500JSONResponse) VisitChangeSettingsResponse(w http
 	return err
 }
 
+type GetSteeringRequestObject struct {
+	Id     string `json:"id"`
+	Params GetSteeringParams
+}
+
+type GetSteeringResponseObject interface {
+	VisitGetSteeringResponse(w http.ResponseWriter) error
+}
+
+type GetSteering200JSONResponse WebSteeringPage
+
+func (response GetSteering200JSONResponse) VisitGetSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSteering400JSONResponse ErrorDetail
+
+func (response GetSteering400JSONResponse) VisitGetSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSteering404JSONResponse ErrorDetail
+
+func (response GetSteering404JSONResponse) VisitGetSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSteering500JSONResponse ErrorDetail
+
+func (response GetSteering500JSONResponse) VisitGetSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WithdrawSteeringRequestObject struct {
+	Id          string `json:"id"`
+	OperationId string `json:"operationId"`
+	Params      WithdrawSteeringParams
+}
+
+type WithdrawSteeringResponseObject interface {
+	VisitWithdrawSteeringResponse(w http.ResponseWriter) error
+}
+
+type WithdrawSteering202JSONResponse WebReceipt
+
+func (response WithdrawSteering202JSONResponse) VisitWithdrawSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WithdrawSteering400JSONResponse WebCommandError
+
+func (response WithdrawSteering400JSONResponse) VisitWithdrawSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WithdrawSteering409JSONResponse WebCommandError
+
+func (response WithdrawSteering409JSONResponse) VisitWithdrawSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WithdrawSteering500JSONResponse WebCommandError
+
+func (response WithdrawSteering500JSONResponse) VisitWithdrawSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSteeringRequestObject struct {
+	Id          string `json:"id"`
+	OperationId string `json:"operationId"`
+	Body        *multipart.Reader
+}
+
+type SaveSteeringResponseObject interface {
+	VisitSaveSteeringResponse(w http.ResponseWriter) error
+}
+
+type SaveSteering202JSONResponse WebReceipt
+
+func (response SaveSteering202JSONResponse) VisitSaveSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSteering400JSONResponse WebCommandError
+
+func (response SaveSteering400JSONResponse) VisitSaveSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSteering409JSONResponse WebCommandError
+
+func (response SaveSteering409JSONResponse) VisitSaveSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSteering500JSONResponse WebCommandError
+
+func (response SaveSteering500JSONResponse) VisitSaveSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelSteeringEditRequestObject struct {
+	Id          string `json:"id"`
+	OperationId string `json:"operationId"`
+	Body        *CancelSteeringEditJSONRequestBody
+}
+
+type CancelSteeringEditResponseObject interface {
+	VisitCancelSteeringEditResponse(w http.ResponseWriter) error
+}
+
+type CancelSteeringEdit202JSONResponse WebReceipt
+
+func (response CancelSteeringEdit202JSONResponse) VisitCancelSteeringEditResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelSteeringEdit400JSONResponse WebCommandError
+
+func (response CancelSteeringEdit400JSONResponse) VisitCancelSteeringEditResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelSteeringEdit409JSONResponse WebCommandError
+
+func (response CancelSteeringEdit409JSONResponse) VisitCancelSteeringEditResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelSteeringEdit500JSONResponse WebCommandError
+
+func (response CancelSteeringEdit500JSONResponse) VisitCancelSteeringEditResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HoldSteeringRequestObject struct {
+	Id          string `json:"id"`
+	OperationId string `json:"operationId"`
+	Body        *HoldSteeringJSONRequestBody
+}
+
+type HoldSteeringResponseObject interface {
+	VisitHoldSteeringResponse(w http.ResponseWriter) error
+}
+
+type HoldSteering202JSONResponse WebReceipt
+
+func (response HoldSteering202JSONResponse) VisitHoldSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HoldSteering400JSONResponse WebCommandError
+
+func (response HoldSteering400JSONResponse) VisitHoldSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HoldSteering409JSONResponse WebCommandError
+
+func (response HoldSteering409JSONResponse) VisitHoldSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HoldSteering500JSONResponse WebCommandError
+
+func (response HoldSteering500JSONResponse) VisitHoldSteeringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetStopScopeRequestObject struct {
 	Id     string `json:"id"`
 	Params GetStopScopeParams
@@ -23228,6 +23973,21 @@ type StrictServerInterface interface {
 
 	// (PATCH /api/v1/web/tasks/{id}/settings)
 	ChangeSettings(ctx context.Context, request ChangeSettingsRequestObject) (ChangeSettingsResponseObject, error)
+
+	// (GET /api/v1/web/tasks/{id}/steering)
+	GetSteering(ctx context.Context, request GetSteeringRequestObject) (GetSteeringResponseObject, error)
+
+	// (DELETE /api/v1/web/tasks/{id}/steering/{operationId})
+	WithdrawSteering(ctx context.Context, request WithdrawSteeringRequestObject) (WithdrawSteeringResponseObject, error)
+
+	// (PATCH /api/v1/web/tasks/{id}/steering/{operationId})
+	SaveSteering(ctx context.Context, request SaveSteeringRequestObject) (SaveSteeringResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit)
+	CancelSteeringEdit(ctx context.Context, request CancelSteeringEditRequestObject) (CancelSteeringEditResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/steering/{operationId}/edit)
+	HoldSteering(ctx context.Context, request HoldSteeringRequestObject) (HoldSteeringResponseObject, error)
 
 	// (GET /api/v1/web/tasks/{id}/stop-scope)
 	GetStopScope(ctx context.Context, request GetStopScopeRequestObject) (GetStopScopeResponseObject, error)
@@ -26569,6 +27329,163 @@ func (sh *strictHandler) ChangeSettings(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ChangeSettingsResponseObject); ok {
 		if err := validResponse.VisitChangeSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSteering operation middleware
+func (sh *strictHandler) GetSteering(w http.ResponseWriter, r *http.Request, id string, params GetSteeringParams) {
+	var request GetSteeringRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSteering(ctx, request.(GetSteeringRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSteering")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSteeringResponseObject); ok {
+		if err := validResponse.VisitGetSteeringResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// WithdrawSteering operation middleware
+func (sh *strictHandler) WithdrawSteering(w http.ResponseWriter, r *http.Request, id string, operationId string, params WithdrawSteeringParams) {
+	var request WithdrawSteeringRequestObject
+
+	request.Id = id
+	request.OperationId = operationId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.WithdrawSteering(ctx, request.(WithdrawSteeringRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "WithdrawSteering")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(WithdrawSteeringResponseObject); ok {
+		if err := validResponse.VisitWithdrawSteeringResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveSteering operation middleware
+func (sh *strictHandler) SaveSteering(w http.ResponseWriter, r *http.Request, id string, operationId string) {
+	var request SaveSteeringRequestObject
+
+	request.Id = id
+	request.OperationId = operationId
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SaveSteering(ctx, request.(SaveSteeringRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveSteering")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveSteeringResponseObject); ok {
+		if err := validResponse.VisitSaveSteeringResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelSteeringEdit operation middleware
+func (sh *strictHandler) CancelSteeringEdit(w http.ResponseWriter, r *http.Request, id string, operationId string) {
+	var request CancelSteeringEditRequestObject
+
+	request.Id = id
+	request.OperationId = operationId
+
+	var body CancelSteeringEditJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CancelSteeringEdit(ctx, request.(CancelSteeringEditRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelSteeringEdit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelSteeringEditResponseObject); ok {
+		if err := validResponse.VisitCancelSteeringEditResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// HoldSteering operation middleware
+func (sh *strictHandler) HoldSteering(w http.ResponseWriter, r *http.Request, id string, operationId string) {
+	var request HoldSteeringRequestObject
+
+	request.Id = id
+	request.OperationId = operationId
+
+	var body HoldSteeringJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.HoldSteering(ctx, request.(HoldSteeringRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "HoldSteering")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(HoldSteeringResponseObject); ok {
+		if err := validResponse.VisitHoldSteeringResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

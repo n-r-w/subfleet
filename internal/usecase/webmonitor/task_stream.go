@@ -80,14 +80,19 @@ func (s *transcriptStream) readTask(ctx context.Context) error {
 	rows, attempts := projectTaskPage(page)
 	s.queueToolCorrections(attempts)
 	for i := range rows {
+		// Pair projection and provenance before handling live-only references or display grants.
 		row, fact := &rows[i], &page.Rows[i]
+		s.cursor = row.Cursor
+		if row.OutgoingChange.IsSome() {
+			s.queueTaskActivity(row)
+			continue
+		}
 		row.AttentionEligible = fact.ActiveManagedRoot && row.Kind == execution.EventKind(execution.Text) &&
 			strings.TrimSpace(row.Chat.OrEmpty().Text) != ""
 		setTaskToolAnchor(row, fact.ToolFirstCursor)
 		s.service.prepareTaskActivityDisplay(s.task, fact.ManagedCWD, row)
 		s.observeTaskTool(row)
 		s.queueTaskActivity(row)
-		s.cursor = row.Cursor
 	}
 	return nil
 }

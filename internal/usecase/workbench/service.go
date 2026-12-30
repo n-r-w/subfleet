@@ -265,7 +265,7 @@ func (s *Service) Execute(ctx context.Context, c web.Command) (chat.Receipt, err
 		return chat.Receipt{}, err
 	}
 	if r.OperationID != "" {
-		if prior != i {
+		if prior != i.ForCorrection(c.CorrectionID) {
 			return chat.Receipt{}, reject("operation_id", chat.ErrConflict, conflict)
 		}
 		return r, nil
@@ -296,7 +296,7 @@ func (s *Service) Execute(ctx context.Context, c web.Command) (chat.Receipt, err
 // command validates a new task intent after receipt reconciliation, before execution admission.
 func (s *Service) command(ctx context.Context, i chat.Intent, c web.Command) (chat.Receipt, error) {
 	switch c.Kind {
-	case chat.Queue, chat.Edit, chat.Send, chat.Native, chat.Steer:
+	case chat.Queue, chat.Edit, chat.Send, chat.Native, chat.Steer, chat.SteerSave:
 		if chat.HasCompactPrefix(c.Text) || (c.Kind == chat.Native && chat.HasCompactPrefix(c.Command)) {
 			return chat.Receipt{}, reject(textField, chat.ErrReservedCompact, invalid)
 		}
@@ -315,7 +315,7 @@ func (s *Service) command(ctx context.Context, i chat.Intent, c web.Command) (ch
 		return chat.Receipt{}, reject("title", errors.New("title required"), invalid)
 	}
 	switch c.Kind {
-	case chat.Queue, chat.Edit, chat.Send, chat.Native, chat.Steer:
+	case chat.Queue, chat.Edit, chat.Send, chat.Native, chat.Steer, chat.SteerSave:
 		if text == "" && len(c.Images) == 0 {
 			return chat.Receipt{}, reject(textField, errors.New("enter an ordinary instruction"), invalid)
 		}

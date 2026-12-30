@@ -24,21 +24,22 @@ import (
 
 // Multipart bounds on JSON metadata and the request fields and routes validated here.
 const (
-	maxMetadata    = 1 << 20
-	fieldImages    = "images"
-	fieldMetadata  = "metadata"
-	sendPattern    = "POST /api/v1/web/tasks/{id}/messages"
-	queuePattern   = "POST /api/v1/web/tasks/{id}/queue"
-	editPattern    = "PATCH /api/v1/web/tasks/{id}/queue/{item}"
-	multipartMedia = "multipart/form-data"
-	boundaryParam  = "boundary"
+	maxMetadata         = 1 << 20
+	fieldImages         = "images"
+	fieldMetadata       = "metadata"
+	sendPattern         = "POST /api/v1/web/tasks/{id}/messages"
+	queuePattern        = "POST /api/v1/web/tasks/{id}/queue"
+	editPattern         = "PATCH /api/v1/web/tasks/{id}/queue/{item}"
+	steeringSavePattern = "PATCH /api/v1/web/tasks/{id}/steering/{operationId}"
+	multipartMedia      = "multipart/form-data"
+	boundaryParam       = "boundary"
 )
 
 // validateMultipart checks headers before the strict handler opens the multipart reader.
 func validateMultipart(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Pattern {
-		case sendPattern, queuePattern, editPattern:
+		case sendPattern, queuePattern, editPattern, steeringSavePattern:
 			media, params, err := mime.ParseMediaType(r.Header.Get(contentTypeHeader))
 			if err != nil || media != multipartMedia || params[boundaryParam] == "" {
 				writeUploadError(w, r, errors.New("expected multipart/form-data with a boundary"))
@@ -100,7 +101,7 @@ func readPart(p *multipart.Part, limit int64) ([]byte, error) {
 // readImages reads uploaded images and merges existing IDs on edit.
 func (cmd *Command) readImages(reader *multipart.Reader, ids []string) *webapi.WebCommandError {
 	images, err := readImages(reader)
-	if err == nil && cmd.Kind == chat.Edit {
+	if err == nil && (cmd.Kind == chat.Edit || cmd.Kind == chat.SteerSave) {
 		images, err = editImages(ids, images)
 	}
 	if err != nil {
@@ -184,7 +185,10 @@ func decodeImage(p *multipart.Part) (chat.ImageInput, error) {
 		Width:     width,
 		Height:    height,
 	}
-	return chat.ImageInput{Image: metadata, Data: data}, nil
+	return chat.ImageInput{
+		Image: metadata,
+		Data:  data,
+	}, nil
 }
 
 // imageDimensions validates the headers of locally inspected raster formats.

@@ -107,6 +107,8 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 	call.RawResult = `{"orchestrator_token":"fixture-secret"}`
 	call.InitSubagents = []TranscriptSubagentListItem{{Name: "coder", Description: "Writes code"}}
 	item := TaskActivity{
+		Outgoing:            mo.None[Outgoing](),
+		OutgoingChange:      mo.None[OutgoingChange](),
 		AttentionEligible:   false,
 		ChildSettlement:     mo.None[ChildSettlement](),
 		ToolArgLinks:        nil,

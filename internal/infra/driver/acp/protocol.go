@@ -535,6 +535,11 @@ func (p *protocol) dispatchNotification(ctx context.Context, frame framing.Envel
 		return
 	}
 	ev := p.coalescer.Handle(frame.Params, !p.suppressReplay && p.sub.InFlight())
+	if closed, ok := ev.Closed.Get(); ok {
+		if err := p.closeManagedBlock(ctx, closed); err != nil {
+			return
+		}
+	}
 	p.sub.NoteOutputs(ev.Outputs, ev.PriorTurns)
 	for i := range ev.Outputs {
 		outEv := executionuc.NewOutputEvent(p.handle.request.Epoch, ev.Outputs[i])
@@ -542,10 +547,6 @@ func (p *protocol) dispatchNotification(ctx context.Context, frame framing.Envel
 		if err := p.emit(ctx, outEv); err != nil {
 			return
 		}
-	}
-	if ev.StepBoundary {
-		p.items.kind = ""
-		_ = p.sub.HandleStepBoundary(ctx)
 	}
 }
 
@@ -590,7 +591,9 @@ func (p *protocol) reportLoss(ctx context.Context) {
 // emit sends one DriverEvent to the actor stream or appends it to the interrupt drain slice.
 func (p *protocol) emit(ctx context.Context, event executionuc.DriverEvent) error {
 	if p.sub.Managed {
-		p.scopeManaged(&event)
+		if err := p.scopeManaged(ctx, &event); err != nil {
+			return err
+		}
 	}
 	if p.draining {
 		p.drained = append(p.drained, event)

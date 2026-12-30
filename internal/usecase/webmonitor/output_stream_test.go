@@ -135,7 +135,7 @@ func TestTaskActivityWakeDeliversAttentionWithoutMetadata(t *testing.T) {
 	)
 	stream.task, stream.activityWake = "orch", wake
 	kinds := []execution.OutputKind{execution.Text, execution.Text, execution.Text, execution.Thinking}
-	rows := make([]ActivityRow, len(kinds))
+	rows := make([]ActivityRow, len(kinds), len(kinds)+1)
 	for i, kind := range kinds {
 		rows[i] = fileActivity(int64(i+1), "a response")
 		rows[i].Kind = execution.EventKind(kind)
@@ -144,6 +144,19 @@ func TestTaskActivityWakeDeliversAttentionWithoutMetadata(t *testing.T) {
 	blank := rows[1].Chat.MustGet()
 	blank.Text = "\u2003"
 	rows[1].Chat = mo.Some(blank)
+	var change ActivityRow
+	change.Cursor, change.Kind, change.ActiveManagedRoot = 5, execution.OutgoingChange, true
+	change.OutgoingChange = mo.Some(OutgoingChangeFact{
+		Origin:        string(web.OrdinaryOutgoing),
+		AttemptID:     1,
+		OperationID:   "",
+		TargetCursor:  0,
+		QueueRevision: 7,
+		Returned:      true,
+		Status:        "",
+		Diagnostic:    "",
+	})
+	rows = append(rows, change)
 	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch", int64(0), historyPageSize, maxLiveCatchUpRows).
 		Return(ActivityPage{
 			Rows:     rows,
@@ -157,14 +170,18 @@ func TestTaskActivityWakeDeliversAttentionWithoutMetadata(t *testing.T) {
 	wake <- struct{}{}
 
 	// Assert ordered activity without a digest read, and only qualifying text marked for attention.
-	for i, want := range []bool{true, false, false, false} {
+	for i, want := range []bool{true, false, false, false, false} {
 		event, err := stream.ReadNext(ctx)
 		require.NoError(t, err)
 		require.Equal(t, web.StreamEventTaskActivity, event.Kind)
 		item := event.Activity.MustGet()
 		require.Equal(t, int64(i+1), item.Cursor)
 		require.Equal(t, want, item.AttentionEligible)
+		if item.Cursor == change.Cursor {
+			require.True(t, item.OutgoingChange.MustGet().Returned)
+		}
 	}
+	require.Equal(t, change.Cursor, stream.cursor)
 }
 
 // TestFleetWakeRemainsPromptDuringReadyActivity checks that the new output lane cannot delay metadata indefinitely.

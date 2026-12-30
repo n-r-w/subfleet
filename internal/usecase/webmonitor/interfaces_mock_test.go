@@ -108,6 +108,21 @@ func (mr *MockSessionReadSnapshotMockRecorder) ReadCorrelationActions(ctx, id, p
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadCorrelationActions", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadCorrelationActions), ctx, id, prompts)
 }
 
+// ReadPendingOrigins mocks base method.
+func (m *MockSessionReadSnapshot) ReadPendingOrigins(arg0 context.Context, arg1 string) (map[int64]PendingOrigin, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadPendingOrigins", arg0, arg1)
+	ret0, _ := ret[0].(map[int64]PendingOrigin)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadPendingOrigins indicates an expected call of ReadPendingOrigins.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadPendingOrigins(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadPendingOrigins", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadPendingOrigins), arg0, arg1)
+}
+
 // ReadPositions mocks base method.
 func (m *MockSessionReadSnapshot) ReadPositions(ctx context.Context, id string, after, upper int64) (map[int64]SessionPosition, error) {
 	m.ctrl.T.Helper()
@@ -121,6 +136,21 @@ func (m *MockSessionReadSnapshot) ReadPositions(ctx context.Context, id string, 
 func (mr *MockSessionReadSnapshotMockRecorder) ReadPositions(ctx, id, after, upper any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadPositions", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadPositions), ctx, id, after, upper)
+}
+
+// ReadReturnedAttempt mocks base method.
+func (m *MockSessionReadSnapshot) ReadReturnedAttempt(arg0 context.Context, arg1 string, arg2 int64) (mo.Option[int64], error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadReturnedAttempt", arg0, arg1, arg2)
+	ret0, _ := ret[0].(mo.Option[int64])
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadReturnedAttempt indicates an expected call of ReadReturnedAttempt.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadReturnedAttempt(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadReturnedAttempt", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadReturnedAttempt), arg0, arg1, arg2)
 }
 
 // ReadSessionActions mocks base method.
@@ -153,6 +183,21 @@ func (m *MockSessionReadSnapshot) ReadSessionWindow(arg0 context.Context, arg1 s
 func (mr *MockSessionReadSnapshotMockRecorder) ReadSessionWindow(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadSessionWindow", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadSessionWindow), arg0, arg1)
+}
+
+// ReadSteering mocks base method.
+func (m *MockSessionReadSnapshot) ReadSteering(arg0 context.Context, arg1 string, arg2, arg3 int64, arg4 int) (SteeringFacts, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadSteering", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(SteeringFacts)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadSteering indicates an expected call of ReadSteering.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadSteering(arg0, arg1, arg2, arg3, arg4 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadSteering", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadSteering), arg0, arg1, arg2, arg3, arg4)
 }
 
 // ReadTask mocks base method.

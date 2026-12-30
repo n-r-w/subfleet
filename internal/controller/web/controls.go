@@ -55,6 +55,11 @@ func mapControls(s chat.State, removed bool) *webapi.WebControls {
 	c := s.Controls
 	caps := c.Capabilities
 	return &webapi.WebControls{
+		EditItemId:         mo.EmptyableToOption(c.EditItemID).ToPointer(),
+		Steering:           []webapi.WebSteeringItem{},
+		SteeringTotal:      0,
+		SteeringRevision:   c.SteeringRevision,
+		HasMoreSteering:    false,
 		Images:             imageLimits(s.ImageBudget(false)),
 		SteerImages:        imageLimits(s.ImageBudget(true)),
 		ActiveOperation:    mo.EmptyableToOption(s.Active.OrEmpty().ID).ToPointer(),
@@ -92,11 +97,13 @@ func mapControls(s chat.State, removed bool) *webapi.WebControls {
 		}),
 		Queue: lo.Map(s.Queue, func(v chat.Message, _ int) webapi.WebPendingMessage {
 			return webapi.WebPendingMessage{
-				Images:   mapImages(v.Images),
-				Binding:  mapBinding(v.Binding),
-				Id:       v.ID,
-				Text:     v.Text,
-				Revision: v.Revision,
+				OperationId: "",
+				AcceptedAt:  nil,
+				Images:      mapImages(v.Images),
+				Binding:     mapBinding(v.Binding),
+				Id:          v.ID,
+				Text:        v.Text,
+				Revision:    v.Revision,
 			}
 		}),
 	}

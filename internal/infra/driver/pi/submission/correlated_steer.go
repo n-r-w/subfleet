@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
@@ -37,17 +38,18 @@ var (
 
 // rpcCall shares one outstanding command with the ordered reader.
 type rpcCall struct {
-	wake             *interruptWake            // Private companion for a qualified managed abort.
-	promptSkill      nativeCommand             // Verified skill for a managed image prompt, if any.
-	steer            *managedSteer             // Reader-owned delivery tracker for a managed steer only.
-	attemptID        int64                     // Caller attempt associated with the command.
-	command          framing.Command           // Wire command sent to Pi.
-	reply            chan error                // Buffered reply channel signaled once on completion.
-	source           string                    // Extension command scope when invoking a slash command.
-	mu               sync.Mutex                // Guards drained and unconfirmedAbort during abort drains.
-	drained          []executionuc.DriverEvent // Events buffered while an abort is in flight.
-	unconfirmedAbort *executionuc.DriverEvent  // Deferred settlement if abort finishes unconfirmed.
-	body             jsontext.Value            // Raw JSON acknowledgment frame for non-prompt RPCs.
+	wake             *interruptWake                     // Private companion for a qualified managed abort.
+	promptSkill      nativeCommand                      // Verified skill for a managed image prompt, if any.
+	steer            *managedSteer                      // Reader-owned delivery tracker for a managed steer only.
+	attemptID        int64                              // Caller attempt associated with the command.
+	command          framing.Command                    // Wire command sent to Pi.
+	reply            chan error                         // Buffered reply channel signaled once on completion.
+	source           string                             // Extension command scope when invoking a slash command.
+	mu               sync.Mutex                         // Guards drained and unconfirmedAbort during abort drains.
+	drained          []executionuc.DriverEvent          // Events buffered while an abort is in flight.
+	unconfirmedAbort *executionuc.DriverEvent           // Deferred settlement if abort finishes unconfirmed.
+	body             jsontext.Value                     // Raw JSON acknowledgment frame for non-prompt RPCs.
+	cleanupEvidence  mo.Option[executionuc.DriverEvent] // Uncertain delivery to publish once the native slot is clear.
 }
 
 // Transport owns correlated RPC command writes and loss classification for one Pi process.
@@ -249,6 +251,7 @@ func newRPCCall(kind, message, steering, source string) (*rpcCall, error) {
 		drained:          nil,
 		unconfirmedAbort: nil,
 		body:             nil,
+		cleanupEvidence:  mo.None[executionuc.DriverEvent](),
 	}, nil
 }
 
@@ -257,6 +260,9 @@ func (t *Transport) request(ctx context.Context, call *rpcCall) error {
 	if t.managed != nil {
 		t.managed.rpc.Lock()
 		defer t.managed.rpc.Unlock()
+	}
+	if call.steer != nil {
+		return t.requestSteer(ctx, call)
 	}
 	defer t.pending.CompareAndSwap(call, nil)
 	if t.managed != nil && call.command.Type == framing.CommandAbort {
@@ -269,9 +275,17 @@ func (t *Transport) request(ctx context.Context, call *rpcCall) error {
 			return errors.Join(err, t.exchange(ctx, call))
 		}
 	}
-	if call.steer == nil {
-		return t.exchange(ctx, call)
-	}
+	return t.exchange(ctx, call)
+}
+
+// requestSteer leaves a possibly written correction observable during Stop's separate abort drain.
+func (t *Transport) requestSteer(ctx context.Context, call *rpcCall) error {
+	defer func() {
+		// Only retirement can cancel a granted job. Keep its wire ID until the reader stops.
+		if ctx.Err() == nil {
+			t.managed.steer.CompareAndSwap(call, nil)
+		}
+	}()
 	// A long-running tool may postpone consumption well beyond the RPC ACK timeout.
 	ack, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
@@ -317,7 +331,11 @@ func (t *Transport) exchange(ctx context.Context, call *rpcCall) error {
 	if deadlineErr := t.process.Input.SetWriteDeadline(until); deadlineErr != nil {
 		return fmt.Errorf("set Pi %s write deadline: %w", call.command.Type, deadlineErr)
 	}
-	t.pending.Store(call)
+	if call.steer != nil {
+		t.managed.steer.Store(call)
+	} else {
+		t.pending.Store(call)
+	}
 	if writeErr := t.writeCommand(ctx, call.command.Type, data); writeErr != nil {
 		return t.commandWriteFailure(ctx, call, writeErr)
 	}

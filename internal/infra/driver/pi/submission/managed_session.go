@@ -180,15 +180,16 @@ func (d *startupDiagnostics) finish(err error) error {
 // managedSession holds per-handle readiness, diagnostics, and live capabilities.
 // Only the serialized command worker updates capabilities.
 type managedSession struct {
-	window       atomic.Int64       // Active model capacity shared with the event reader.
-	registry     nativeRegistry     // Last refreshed inventory, including non-publishable entries.
-	rpc          sync.Mutex         // Serializes command ownership when Stop cancels a pending write.
-	wakeVerified atomic.Bool        // Whether the current native registry verified the reserved command.
-	steering     bool               // The selected route supports managed queue correlation.
-	extension    launch.Extension   // Private bootstrap files and launch nonce.
-	ready        chan readiness     // Carries the initial report and any tools registered asynchronously.
-	startup      startupDiagnostics // Redacted startup notices shared with the reader path.
-	caps         chat.Capabilities  // Latest published model, image, and command capabilities.
+	window       atomic.Int64            // Active model capacity shared with the event reader.
+	registry     nativeRegistry          // Last refreshed inventory, including non-publishable entries.
+	rpc          sync.Mutex              // Serializes command ownership when Stop cancels a pending write.
+	steer        atomic.Pointer[rpcCall] // Written correction observed independently of its canceled worker.
+	wakeVerified atomic.Bool             // Whether the current native registry verified the reserved command.
+	steering     bool                    // The selected route supports managed queue correlation.
+	extension    launch.Extension        // Private bootstrap files and launch nonce.
+	ready        chan readiness          // Carries the initial report and any tools registered asynchronously.
+	startup      startupDiagnostics      // Redacted startup notices shared with the reader path.
+	caps         chat.Capabilities       // Latest published model, image, and command capabilities.
 }
 
 // Attach installs the extension rendezvous before starting the stdout reader.
@@ -198,6 +199,7 @@ func (t *Transport) Attach(ext launch.Extension, proof string, steering bool) {
 		window:       atomic.Int64{},
 		registry:     nativeRegistry{},
 		rpc:          sync.Mutex{},
+		steer:        atomic.Pointer[rpcCall]{},
 		wakeVerified: atomic.Bool{},
 		steering:     steering,
 		extension:    ext,

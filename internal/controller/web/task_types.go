@@ -249,6 +249,8 @@ type TaskOutcome struct {
 
 // TaskActivity identifies one immutable fact and its originating session or workflow.
 type TaskActivity struct {
+	Outgoing       mo.Option[Outgoing]       // Committed prompt placement metadata.
+	OutgoingChange mo.Option[OutgoingChange] // Live-only exception or safe return reference.
 	// AttentionEligible marks live non-blank text owned by a non-archived managed root.
 	AttentionEligible bool
 	// ChildSettlement carries a direct child's terminal execution facts.
@@ -327,6 +329,9 @@ type TaskActivityDetail struct {
 
 // TaskSnapshot combines the current tree with a page from the same committed history.
 type TaskSnapshot struct {
+	PendingOrigins    map[int64]PendingOrigin // Immutable coordinates of queued submissions.
+	Steering          SteeringPage            // Bounded pending corrections in the same cut.
+	ReturnedAttemptID mo.Option[int64]        // Positive safe-return witness at the detached anchor.
 	// MetadataDigest identifies the task metadata independently of timeline position.
 	MetadataDigest string
 	// ResolvedAnchorCursor maps an interior requested cursor to its folded item's anchor.

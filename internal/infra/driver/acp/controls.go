@@ -137,7 +137,6 @@ func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
 	}
 	switch params.Update.Kind {
 	case updates.KindUsageUpdate:
-		// Even malformed usage must reach the coalescer as a step boundary.
 		if !p.suppressUsage {
 			p.observeUsage(ctx, params.Session, raw)
 		}

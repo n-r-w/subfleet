@@ -25,6 +25,7 @@ const (
 	failed           = framing.TurnStatusFailed      // failed identifies native failure.
 	declined         = "declined"                    // declined identifies a rejected tool operation.
 	agentMessage     = "agentMessage"                // agentMessage identifies assistant text items.
+	reasoningItem    = "reasoning"                   // reasoningItem identifies assistant thinking items.
 	finalAnswer      = "final_answer"                // finalAnswer identifies the explicit terminal assistant answer.
 	asyncDelivery    = "async"                       // asyncDelivery identifies async user-messaging assistant items.
 	answerPartJoiner = "\n\n"                        // answerPartJoiner separates preserved async items from the answer.
@@ -448,6 +449,11 @@ func (i nativeItem) isFinalAnswer() bool {
 	return i.Type == agentMessage && i.Phase == finalAnswer && i.Delivery != asyncDelivery
 }
 
+// isAssistantProse identifies the native items that may stream managed prose deltas.
+func (i nativeItem) isAssistantProse() bool {
+	return i.Type == agentMessage || i.Type == reasoningItem
+}
+
 // observedProgress exposes a managed start snapshot without completing its item.
 func (i nativeItem) observedProgress(start, managed bool) execution.Progress {
 	if managed && i.Type == agentMessage {
@@ -458,7 +464,6 @@ func (i nativeItem) observedProgress(start, managed bool) execution.Progress {
 
 // progress translates native items without assigning a turn outcome to tool or assistant progress.
 func (i nativeItem) progress(start bool) execution.Progress {
-	const reasoning = "reasoning"
 	switch i.Type {
 	case agentMessage:
 		if !start && i.Text != "" {
@@ -475,7 +480,7 @@ func (i nativeItem) progress(start bool) execution.Progress {
 				Failed:     false,
 			}
 		}
-	case reasoning:
+	case reasoningItem:
 		if text := strings.Join(append(slices.Clone(i.Summary), i.Content...), "\n"); !start && text != "" {
 			return execution.Progress{
 				Background: false,

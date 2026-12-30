@@ -87,7 +87,11 @@ func TestSteerImageOmission(t *testing.T) {
 	defer cancel()
 	events := make(chan uc.DriverEvent, 3)
 	transport := NewTransport(nil, nil, 17, events)
-	transport.Attach(launch.Extension{}, "", true)
+	transport.Attach(launch.Extension{
+		ID:          "",
+		Nonce:       "nonce",
+		WakeCommand: "",
+	}, "", true)
 	stream := NewStream(SettlementCallbacks{
 		Reset:       nil,
 		AdvanceTurn: nil,
@@ -99,6 +103,7 @@ func TestSteerImageOmission(t *testing.T) {
 	require.NoError(t, err)
 	call.command.Images = []framing.Image{{Type: "image", MIME: "image/svg+xml", Data: []byte("<svg/>")}}
 	call.steer = &managedSteer{
+		ackSeen:    false,
 		dimensions: []imageDimensions{{}},
 		skill:      nativeCommand{},
 		operation:  "inspect",
@@ -112,7 +117,7 @@ func TestSteerImageOmission(t *testing.T) {
 		},
 		done: make(chan error, 1),
 	}
-	transport.pending.Store(call)
+	transport.managed.steer.Store(call)
 	const omission = "[Image omitted: could not be converted to a supported inline image format.]"
 	feed := func(line string) error {
 		record, _ := framing.DecodeEnvelope([]byte(line))
@@ -129,6 +134,21 @@ func TestSteerImageOmission(t *testing.T) {
 		),
 	)
 	require.NoError(t, <-call.reply)
+
+	// Act on an intermediate run end and the coordinator parking for background work.
+	require.NoError(t, feed(`{"type":"agent_end","messages":[]}`))
+	require.NoError(t, feed(`{"type":"extension_ui_request","method":"notify","message":`+
+		`"{\"type\":\"progress\",\"nonce\":\"nonce\",\"waiting\":true,\"subagents\":1,\"commands\":0}"}`))
+	// Assert the same attempt still receives background progress, without closure or Steer proof.
+	select {
+	case progress := <-events:
+		require.Equal(t, uc.BackgroundProgressChanged, progress.Kind)
+		require.Equal(t, int64(9), progress.AttemptID)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	require.Empty(t, events)
+	require.Empty(t, call.steer.done)
 	require.NoError(t, feed(`{"type":"queue_update","steering":[],"followUp":[]}`))
 
 	// Act by consuming the partial user echo immediately followed by settlement.
@@ -162,6 +182,15 @@ func TestSteerImageOmission(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	require.NoError(t, <-call.steer.done)
+	select {
+	case closed := <-events:
+		require.Equal(t, uc.TargetClosed, closed.Kind)
+		require.Equal(t, int64(9), closed.AttemptID)
+		require.Equal(t, uint64(17), closed.HandleEpoch)
+		closed.Ack <- nil
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 	settlement := <-events
 	require.Equal(t, uc.TurnSettled, settlement.Kind)
 	require.NoError(t, <-result)

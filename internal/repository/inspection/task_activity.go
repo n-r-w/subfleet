@@ -212,7 +212,8 @@ const (
 
 // Task candidates are partitioned by the mutually exclusive activity source enforced by SQLite.
 const (
-	taskDirectCandidate    = `a.managed_event IS NOT NULL OR (a.run_id IS NOT NULL AND a.session_id IS NULL)`
+	taskDirectCandidate = `a.visibility <= CASE WHEN ?2 THEN 1 ELSE 0 END
+ AND (a.managed_event IS NOT NULL OR (a.run_id IS NOT NULL AND a.session_id IS NULL))`
 	taskExecutionCandidate = `(a.execution_seq IS NOT NULL AND ((` + directChildSettlement + `)
  OR (cs.id IS NOT NULL AND x.kind IN ('` + string(execution.SessionCreated) + `',
  '` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `') AND NOT EXISTS (
@@ -237,7 +238,8 @@ func taskCallCandidate() string {
 func taskCursorCandidates(cut string) string {
 	const selectTaskCursor = `SELECT a.cursor` + taskActivitySource
 	byTask := ` WHERE a.task_id=?1` + cut + ` AND `
-	return selectTaskCursor + byTask + `(` + taskDirectCandidate + `)` +
+	// Keep the direct arm scoped to one task even on databases dominated by that task.
+	return selectTaskCursor + ` INDEXED BY task_cursor` + byTask + `(` + taskDirectCandidate + `)` +
 		` UNION ALL ` + selectTaskCursor + taskCallJoin + byTask + taskCallCandidate() +
 		` UNION ALL ` + selectTaskCursor + taskExecutionJoins + byTask + taskExecutionCandidate
 }
@@ -254,12 +256,17 @@ func (s *readSnapshot) ReadTaskCursors(ctx context.Context, id string) ([]int64,
 
 // Managed delivery text and member lookups are shared by the timeline and text-only history readers.
 const (
-	managedInputText     = `coalesce(CASE WHEN m.kind='input_sent' THEN msg.body ELSE m.body END,'')`
-	managedInputDelivery = `CASE WHEN m.kind='input_sent' AND EXISTS (
- SELECT 1 FROM managed_events u WHERE u.owner=m.owner AND u.attempt_id=m.attempt_id
- AND u.item_id=m.item_id AND u.kind='turn_accepted') THEN 'dispatching'
- WHEN m.kind IN ('input_sent','turn_accepted','turn_finished') THEN coalesce(i.delivery,'') ELSE '' END`
-	managedInputMembers = `LEFT JOIN managed_members g ON m.kind='input_sent' AND g.owner=m.owner
+	managedOrdinaryKinds = `('ordinary_posted','input_sent')`
+	managedSteerKinds    = `('steer_posted','turn_steered')`
+	managedInputText     = `coalesce(CASE WHEN m.kind IN ` + managedOrdinaryKinds + ` THEN msg.body
+ WHEN m.kind IN ` + managedSteerKinds + ` THEN coalesce(op.input,m.body) ELSE m.body END,'')`
+	managedSteerOperation = `LEFT JOIN managed_operations op ON m.kind IN ` + managedSteerKinds + `
+ AND op.id=m.item_id AND op.owner=m.owner AND op.kind='steer'`
+	managedOrdinaryOrigin = `LEFT JOIN managed_operations original ON original.owner=msg.owner
+ AND original.item_id=msg.id AND original.kind IN ('send','queue')`
+	managedInputDelivery = `CASE WHEN m.kind IN ` + managedOrdinaryKinds + ` OR m.kind IN ('turn_accepted','turn_finished')
+ THEN coalesce(i.delivery,'') ELSE '' END`
+	managedInputMembers = `LEFT JOIN managed_members g ON m.kind IN ` + managedOrdinaryKinds + ` AND g.owner=m.owner
  AND g.attempt_id=m.attempt_id AND g.item_id=m.item_id
  LEFT JOIN managed_messages msg ON msg.owner=g.owner AND msg.id=g.message_id`
 )
@@ -283,9 +290,20 @@ func taskSliceQuery(streamPhases bool) string {
  coalesce(t.attempt_id,m.attempt_id,0),
  coalesce(a.call_id,m.item_id,''),coalesce(w.attempt_id,0),
  ` + managedInputText + `,
- CASE WHEN m.kind='input_sent' THEN msg.id ELSE 0 END,
- CASE WHEN m.kind='input_sent' THEN msg.images ELSE op.images END,
- ` + managedInputDelivery + `,coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,started.tool,''),
+ coalesce(msg.id,0),coalesce(msg.images,op.images),
+ ` + managedInputDelivery + `,
+ coalesce(original.id,op.id,CASE WHEN m.kind IN ` + managedSteerKinds + ` THEN m.item_id END,''),
+ coalesce(msg.accepted_at_ms,op.accepted_at_ms),
+ coalesce(m.kind IN ` + managedOrdinaryKinds + ` AND i.id IS NOT NULL AND i.outcome IS NULL,0),
+ coalesce(op.disposition,''),coalesce(op.diagnostic,CASE WHEN m.kind IN ` + managedOrdinaryKinds + `
+ AND i.delivery IN ('refused','canceled','uncertain') THEN (
+ SELECT coalesce(json_extract(CASE WHEN terminal.kind='outgoing_change' THEN terminal.body END,
+ '$.exception.diagnostic'),terminal.diagnostic)
+ FROM managed_events terminal WHERE terminal.owner=m.owner AND terminal.attempt_id=m.attempt_id
+ AND (terminal.kind='outgoing_change' AND terminal.item_id='' OR
+ terminal.outcome IS NOT NULL AND terminal.diagnostic IS NOT NULL)
+ ORDER BY (terminal.kind='outgoing_change') DESC,terminal.id DESC LIMIT 1) END,''),
+ coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,started.tool,''),
  coalesce(t.target_id,''),coalesce(a.diagnostic,m.diagnostic,''),
  coalesce(m.tool_id,''),coalesce(m.tool_subject,CASE WHEN m.tool_args IS NULL THEN started.tool_subject END,''),
  coalesce(m.tool_args,started.tool_args),coalesce(m.tool_failed,0),
@@ -299,9 +317,9 @@ func taskSliceQuery(streamPhases bool) string {
  LEFT JOIN session_activity started_act ON started_act.managed_event=started.id
  LEFT JOIN orchestrators o ON o.id=m.owner
  LEFT JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id
- LEFT JOIN managed_operations op ON m.kind='` + string(execution.TurnSteered) + `'
- AND op.id=m.item_id AND op.owner=m.owner
+ ` + managedSteerOperation + `
  ` + managedInputMembers + `
+ ` + managedOrdinaryOrigin + `
  LEFT JOIN session_activity eff ON ` + workflowEffectBeforeEvent + `
  AND a.run_id IS NOT NULL AND eff.phase='tool_effect'
  LEFT JOIN managed_calls w ON w.id=eff.call_id AND w.target_id=a.run_id AND w.owner=a.task_id
@@ -384,35 +402,68 @@ func scanTaskActivity(rows *sql.Rows) (webmonitor.ActivityRow, error) {
 	var images, toolArgs []byte
 	var eventID mo.Option[int64]
 	var ms int64
-	var startedMS, terminalMS sql.NullInt64
+	var startedMS, terminalMS, acceptedMS sql.NullInt64
 	event, scanErr := eventrow.Scan(
 		rows,
 		&item.Cursor,
-		&item.SessionID, &item.Seq,
+		&item.SessionID,
+		&item.Seq,
 		&item.PromptNumber,
 		&item.Kind,
-		&ms, &startedMS,
-		&item.Outcome, &item.StoppedBy,
-		&eventID, &item.ManagedCWD, &item.ActiveManagedRoot,
+		&ms,
+		&startedMS,
+		&item.Outcome,
+		&item.StoppedBy,
+		&eventID,
+		&item.ManagedCWD,
+		&item.ActiveManagedRoot,
 		&fact.AttemptID,
 		&fact.ID,
 		&item.AttemptID,
-		&fact.Text, &fact.MessageID, &images,
+		&fact.Text,
+		&fact.MessageID,
+		&images,
 		&fact.Delivery,
+		&item.Outgoing.OperationID,
+		&acceptedMS,
+		&item.Outgoing.Active,
+		&item.Outgoing.Disposition,
+		&item.Outgoing.Diagnostic,
 		&fact.Delta,
 		&fact.CallID,
 		&fact.Tool,
 		&fact.TargetID,
-		&fact.Diagnostic, &fact.ToolID, &fact.ToolSubject, &toolArgs, &fact.ToolFailed,
-		&fact.InterruptedAnswerID, &fact.ToolServer, &fact.ToolOutput,
-		&fact.ToolBackground, &item.ToolFirstCursor, &item.ToolLastCursor, &terminalMS, &item.ToolResultFailed,
-		&settlement.ID, &settlement.Agent, &settlement.Description, &settlement.Prompt,
-		&settlement.Outcome, &settlement.Payload, &settlement.Response,
+		&fact.Diagnostic,
+		&fact.ToolID,
+		&fact.ToolSubject,
+		&toolArgs,
+		&fact.ToolFailed,
+		&fact.InterruptedAnswerID,
+		&fact.ToolServer,
+		&fact.ToolOutput,
+		&fact.ToolBackground,
+		&item.ToolFirstCursor,
+		&item.ToolLastCursor,
+		&terminalMS,
+		&item.ToolResultFailed,
+		&settlement.ID,
+		&settlement.Agent,
+		&settlement.Description,
+		&settlement.Prompt,
+		&settlement.Outcome,
+		&settlement.Payload,
+		&settlement.Response,
 	)
 	if scanErr != nil {
 		return webmonitor.ActivityRow{}, fmt.Errorf("scan task activity: %w", scanErr)
 	}
 	item.CreatedAt, item.CompletedAt = taskActivityTiming(ms, startedMS)
+	item.Outgoing.AcceptedAt = optionalTime(acceptedMS)
+	if item.Kind == execution.OutgoingChange {
+		change, err := decodeOutgoingChange(fact.Text)
+		item.OutgoingChange = mo.Some(change)
+		return item, err
+	}
 	if terminalMS.Valid {
 		item.ToolCompletedAt = mo.Some(time.UnixMilli(terminalMS.Int64).UTC())
 	}

@@ -193,61 +193,93 @@ func (p *protocol) applyManagedSession(ctx context.Context, result handshake.Ses
 	return p.emit(launch, bound.ForAttempt(p.handle.request.AttemptID))
 }
 
-// managedItems identifies contiguous blocks within one attempt, including
-// the last answer that a successful terminal snapshot replaces.
+// managedItems identifies contiguous prose blocks within one attempt.
 type managedItems struct {
 	// kind is the output kind of the current contiguous block.
 	kind execution.OutputKind
-	// block is the 1-based counter incremented on each output kind transition.
+	// block is the 1-based sequence of assistant prose blocks in the attempt.
 	block int
-	// answer records the ItemID of the most recent text block for terminal replacement.
-	answer string
 }
 
-// scopeManaged assigns attempt and stable item IDs to managed output and settlement events.
-func (p *protocol) scopeManaged(event *executionuc.DriverEvent) {
+// scopeManaged assigns attempt and stable item IDs and closes the last answer before successful settlement.
+func (p *protocol) scopeManaged(ctx context.Context, event *executionuc.DriverEvent) error {
 	if event.Kind == executionuc.GuidedInputSent {
 		p.items = managedItems{}
-		return
-	}
-	if event.Kind == executionuc.SteeringDelivered {
-		p.items.kind = ""
-		return
+		return nil
 	}
 	if event.Kind != executionuc.Output && event.Kind != executionuc.TurnSettled {
-		return
+		return nil
 	}
 	event.AttemptID = p.sub.AttemptID()
-	if progress, ok := event.Progress.Get(); ok {
-		event.ItemID, event.Delta = p.items.output(progress)
-		return
+	if event.Kind == executionuc.Output {
+		event.ItemID, event.Delta = p.items.output(event.Progress.OrEmpty())
+		return nil
 	}
-	if result, ok := event.Result.Get(); ok && result.Failure == nil && !result.Stopped {
-		// Classification uses the whole turn, but earlier blocks already have their own items.
-		event.ItemID = p.items.answer
-		result.Response = p.coalescer.LastAnswer()
-		event.Result = mo.Some(result)
-	}
+	return p.finishManagedAnswer(ctx, event)
 }
 
-// output assigns a deterministic item ID and delta flag for one managed progress event.
+// finishManagedAnswer writes the final replacement separately from the reply's outcome.
+func (p *protocol) finishManagedAnswer(ctx context.Context, event *executionuc.DriverEvent) error {
+	if result, ok := event.Result.Get(); ok && !result.Stopped && result.Failure == nil {
+		if text := p.coalescer.LastAnswer(); p.items.kind == execution.Text && text != "" {
+			final := execution.Progress{
+				Kind:       execution.Text,
+				Text:       text,
+				ToolServer: "",
+				ToolOutput: "",
+				Tool:       "",
+				ToolID:     "",
+				Subject:    "",
+				Args:       nil,
+				Failed:     false,
+				Background: false,
+			}
+			if err := p.closeManagedBlock(ctx, final); err != nil {
+				return err
+			}
+		}
+		// The prose already has its own item; a terminal body would span a correction posted after closure.
+		result.Response = ""
+		event.Result = mo.Some(result)
+	}
+	return nil
+}
+
+// closeManagedBlock emits the completed block, with a replacement only when supplied by the coalescer.
+func (p *protocol) closeManagedBlock(ctx context.Context, progress execution.Progress) error {
+	if progress.Text != "" {
+		p.items.output(progress)
+		p.sub.NoteOutputs([]execution.Progress{progress}, nil)
+	}
+	if p.items.kind != progress.Kind {
+		return nil
+	}
+	id := p.items.blockID()
+	p.items.kind = ""
+	final := mo.TupleToOption(progress, progress.Text != "")
+	event := executionuc.NewBlockClosedEvent(p.handle.request.Epoch, p.sub.AttemptID(), id, final)
+	return p.emit(ctx, event)
+}
+
+// output assigns tool identities independently of the currently open assistant prose block.
 func (m *managedItems) output(progress execution.Progress) (id string, delta bool) {
+	if progress.ToolID != "" {
+		return string(progress.Kind) + ":" + progress.ToolID, false
+	}
+	if progress.Kind != execution.Text && progress.Kind != execution.Thinking {
+		return "", false
+	}
 	if m.kind != progress.Kind {
 		m.kind = progress.Kind
 		m.block++
 	}
-	if progress.ToolID != "" {
-		return string(progress.Kind) + ":" + progress.ToolID, false
-	}
-	if m.kind != execution.Text && m.kind != execution.Thinking {
-		return "", false
-	}
-	const blockID = "%s:%d"
-	id = fmt.Sprintf(blockID, m.kind, m.block)
-	if m.kind == execution.Text {
-		m.answer = id
-	}
-	return id, true
+	return m.blockID(), true
+}
+
+// blockID identifies the currently open prose block within the attempt.
+func (m *managedItems) blockID() string {
+	const format = "%s:%d"
+	return fmt.Sprintf(format, m.kind, m.block)
 }
 
 // command validates and runs an advertised native slash command outside ordinary turn delivery.
@@ -306,9 +338,11 @@ func (p *protocol) compact(ctx context.Context) error {
 	return err
 }
 
-// steer validates capability revision and dispatches concurrent managed mid-turn guidance.
+// steer issues guidance only for the validated capabilities and a still-live managed prompt.
 func (p *protocol) steer(ctx context.Context, action chat.Action, images []chat.ImageInput) error {
-	if !p.sub.Managed || !p.sub.SupportsSteering || action.CapabilityRevision != p.revision {
+	// Capability publications are acknowledged by the actor before another command runs.
+	// Returning stale for a revision mismatch lets the actor revalidate, not fail, the saved correction.
+	if action.CapabilityRevision != p.revision {
 		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
 	}
 	writeCtx, cancel := context.WithTimeout(ctx, p.timeouts.Session)

@@ -383,6 +383,8 @@ func TestManagedSetupProjection(t *testing.T) {
 		Delta:               false,
 	}
 	pending := web.TaskActivity{
+		Outgoing:            mo.None[web.Outgoing](),
+		OutgoingChange:      mo.None[web.OutgoingChange](),
 		AttentionEligible:   false,
 		ChildSettlement:     mo.None[web.ChildSettlement](),
 		ToolArgLinks:        nil,

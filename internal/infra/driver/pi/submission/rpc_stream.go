@@ -95,21 +95,27 @@ func (s *Stream) consume(ctx context.Context, t *Transport, line []byte, record 
 			return nil
 		}
 	}
-	if err := s.trackSteering(ctx, t, call, record); err != nil {
+	var steer *rpcCall
+	if t.managed != nil {
+		steer = t.managed.steer.Load()
+	}
+	if steer != nil {
+		steer.steer.observe(ctx, t, s, steer, record)
+	} else if err := s.trackSteering(ctx, t, call, record); err != nil {
 		return err
 	}
 	if record.Type == framing.EventResponse {
-		s.acknowledge(ctx, t, record.ID, line, call)
+		s.acknowledge(ctx, t, record.ID, line, call, steer)
 		return nil
 	}
 	if call != nil && call.failedCommand(record) {
 		s.diagnosticID, s.diagnostic = call.command.ID, record.Error
 	}
-	return s.observeNotification(ctx, t, record, call, observeRecord)
+	return s.observeNotification(ctx, t, record, steer, observeRecord)
 }
 
 // observeNotification routes unsolicited events without tying handle metadata to an active prompt.
-func (s *Stream) observeNotification(ctx context.Context, t *Transport, record framing.Envelope, call *rpcCall,
+func (s *Stream) observeNotification(ctx context.Context, t *Transport, record framing.Envelope, steer *rpcCall,
 	observeRecord func(context.Context, *Stream, framing.Envelope) error,
 ) error {
 	// Compaction may occur outside a turn. Only a committed rewrite invalidates the last footprint.
@@ -122,9 +128,9 @@ func (s *Stream) observeNotification(ctx context.Context, t *Transport, record f
 	}
 	err := s.observeActive(ctx, record, observeRecord)
 	// Let settlement fail any pending action before releasing the worker to clean the queue.
-	if record.Type == framing.EventSettled && call != nil && call.steer != nil {
-		call.steer.delivery.phase = queueAmbiguous
-		call.steer.resolve(ctx, t)
+	if record.Type == framing.EventSettled && steer != nil {
+		steer.steer.delivery.phase = queueAmbiguous
+		steer.steer.resolve(ctx, t, s)
 	}
 	return err
 }
@@ -208,8 +214,12 @@ type userBlock struct {
 	Text string `json:"text"` // Block text compared against the queued steering entry.
 }
 
-// acknowledge handles only the first matching response to the active command.
-func (s *Stream) acknowledge(ctx context.Context, t *Transport, id string, line []byte, call *rpcCall) {
+// acknowledge routes a matching response to its native command or outstanding correction.
+func (s *Stream) acknowledge(ctx context.Context, t *Transport, id string, line []byte, call, steer *rpcCall) {
+	if steer != nil && id == steer.command.ID {
+		s.acknowledgeManagedSteer(ctx, t, steer, line)
+		return
+	}
 	if call == nil || id != call.command.ID || id == s.lastAck {
 		return
 	}
@@ -221,21 +231,8 @@ func (s *Stream) acknowledge(ctx context.Context, t *Transport, id string, line 
 	steering := s.active && call.command.StreamingBehavior == framing.BehaviorSteer
 	err := decodeAcknowledgment(line, diagnostic, call.command.Type, steering)
 	switch call.command.Type {
-	case commandSteer:
-		call.reply <- call.steer.ack(ctx, t, call, line, err)
 	case framing.CommandAbort:
-		if call.wake != nil {
-			call.wake.record(err)
-		}
-		s.abortAcked = err == nil
-		if s.abortAcked {
-			call.mu.Lock()
-			call.unconfirmedAbort = nil
-			call.mu.Unlock()
-		}
-		if err != nil || !s.active {
-			call.reply <- err
-		}
+		s.acknowledgeAbort(call, err)
 	case framing.CommandPrompt:
 		switch {
 		case t.managed != nil:
@@ -246,10 +243,55 @@ func (s *Stream) acknowledge(ctx context.Context, t *Transport, id string, line 
 			s.steering = steeringDelivery{}
 			call.reply <- s.applyPromptReply(ctx, t, call.attemptID, err)
 		}
+	case clearQueue:
+		call.reply <- s.acknowledgeQueueClear(ctx, t, call, err)
 	default:
 		call.body = append(jsontext.Value(nil), line...)
 		call.reply <- err
 	}
+}
+
+// acknowledgeQueueClear resolves ambiguous delivery only while the same reply remains eligible.
+func (s *Stream) acknowledgeQueueClear(ctx context.Context, t *Transport, call *rpcCall, err error) error {
+	if event, ok := call.cleanupEvidence.Get(); ok && err == nil && s.active && s.turn.attempt == event.AttemptID {
+		return s.emit(ctx, t, event)
+	}
+	return err
+}
+
+// acknowledgeAbort releases the native abort only after rejection or the end of the active turn.
+func (s *Stream) acknowledgeAbort(call *rpcCall, err error) {
+	if call.wake != nil {
+		call.wake.record(err)
+	}
+	s.abortAcked = err == nil
+	if s.abortAcked {
+		call.mu.Lock()
+		call.unconfirmedAbort = nil
+		call.mu.Unlock()
+	}
+	if err != nil || !s.active {
+		call.reply <- err
+	}
+}
+
+// acknowledgeManagedSteer records definitive refusal in reader order before releasing the worker.
+func (s *Stream) acknowledgeManagedSteer(ctx context.Context, t *Transport, call *rpcCall, line []byte) {
+	m := call.steer
+	if m.ackSeen {
+		return
+	}
+	m.ackSeen = true
+	err := decodeAcknowledgment(line, "", commandSteer, false)
+	ackErr := m.ack(ctx, t, s, call, line, err)
+	if refusal, refused := errors.AsType[executionuc.RefusalError](ackErr); refused {
+		event := executionuc.NewBarrierEvent(executionuc.SteeringRefused, t.epoch).ForAttempt(m.delivery.attemptID)
+		event.ItemID, event.Cause = m.operation, refusal.Cause
+		if publishErr := s.emit(ctx, t, event); publishErr != nil {
+			ackErr = errors.Join(ackErr, publishErr)
+		}
+	}
+	call.reply <- ackErr
 }
 
 // applyPromptReply orders a prompt response against the prior run before releasing the sender.
@@ -283,6 +325,13 @@ func (s *Stream) applyPromptReply(ctx context.Context, t *Transport, attemptID i
 func (s *Stream) settle(ctx context.Context, t *Transport, record framing.Envelope) error {
 	s.active = false
 	s.steering = steeringDelivery{}
+	// Pi may resume from agent_end for coordinator work or queued guidance. Only agent_settled closes the target.
+	if t.managed != nil {
+		closed := executionuc.NewBarrierEvent(executionuc.TargetClosed, t.epoch).ForAttempt(s.turn.attempt)
+		if err := s.emit(ctx, t, closed); err != nil {
+			return err
+		}
+	}
 	if err := s.emitSettlement(ctx, t, record.Aborted); err != nil {
 		return err
 	}
@@ -324,10 +373,6 @@ func (s *Stream) emit(ctx context.Context, t *Transport, ev executionuc.DriverEv
 
 // trackSteering follows the native queue across the ACK and the user-message delivery boundary.
 func (s *Stream) trackSteering(ctx context.Context, t *Transport, call *rpcCall, record framing.Envelope) error {
-	if call != nil && call.steer != nil {
-		call.steer.observe(ctx, t, s, call, record)
-		return nil
-	}
 	if s.steering.id == "" && s.active && call != nil && call.command.StreamingBehavior == framing.BehaviorSteer &&
 		call.command.ID != s.lastAck {
 		s.steering.id = call.command.ID

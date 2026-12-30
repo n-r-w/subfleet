@@ -76,9 +76,11 @@ func TestTaskActivityPlans(t *testing.T) {
  INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool)
  SELECT 'call-'||id,id,0,1,'other' FROM orchestrators WHERE id<>'orch-1';
  WITH RECURSIVE n(i) AS (VALUES(100) UNION ALL SELECT i+1 FROM n WHERE i<1099)
- INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) SELECT i,'orch-1',1,'text',i,'output' FROM n;
- INSERT INTO session_activity(task_id,created_at_ms,managed_event)
- SELECT owner,id,id FROM managed_events WHERE id>=100;
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body)
+ SELECT i,'orch-1',1,CASE i%3 WHEN 0 THEN 'text' WHEN 1 THEN 'outgoing_change' ELSE 'steer_admitted' END,i,'output'
+ FROM n;
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event,visibility)
+ SELECT owner,id,id,id%3 FROM managed_events WHERE id>=100;
  ANALYZE;`
 		t.Run("analyzed", func(t *testing.T) {
 			t.Parallel()
@@ -89,17 +91,29 @@ func TestTaskActivityPlans(t *testing.T) {
 			slicesDB.Reader.SetMaxIdleConns(0)
 			seedTaskToolActivity(t, slicesDB, fixture)
 			assertTaskSlicePlans(t, slicesDB)
+			assertTaskRankPlans(t, slicesDB)
 		})
 	})
 	t.Run("ranks", func(t *testing.T) {
 		t.Parallel()
-		// Act by planning the REST cursor ranking query.
-		plan := explainTaskQuery(t, db, taskCursorsQuery(), "orch-1", false)
-		// Assert cursors come from the task index without looking up managed payloads.
+		assertTaskRankPlans(t, db)
+	})
+}
+
+// assertTaskRankPlans checks the payload-free history and live continuity ranks.
+func assertTaskRankPlans(t *testing.T, db *sqlite.Service) {
+	t.Helper()
+	// Act by planning both the REST ranking and bounded live continuity reads.
+	history := explainTaskQuery(t, db, taskCursorsQuery(), "orch-1", false)
+	live := explainTaskQuery(t, db, `SELECT count(*) FROM (`+taskCursorCandidates(` AND a.cursor>?3`)+` LIMIT ?4)`,
+		"orch-1", true, 0, 201)
+	// Assert both use the task index without looking up managed payloads.
+	for _, plan := range []string{history, live} {
 		require.Contains(t, plan, "SEARCH a USING INDEX task_cursor")
+		require.NotContains(t, plan, "managed_events")
 		require.NotContains(t, plan, "SEARCH m ")
 		require.NotContains(t, plan, "SCAN m ")
-	})
+	}
 }
 
 // assertTaskSlicePlans checks both directions of live and historical reads for indexed lookups.
@@ -190,10 +204,11 @@ func TestTaskActivityCursorParity(t *testing.T) {
 	const fixture = `
  INSERT INTO orchestrators(id,initialized_at_ms,physical_cwd) VALUES ('orch-1',1,'/project');
  INSERT INTO managed_chats(orchestrator_id,configuration) VALUES ('orch-1','Review');
- INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES ('orch-1','{}',1,1,'working');
- INSERT INTO managed_attempts(owner,id,delivery) VALUES ('orch-1',1,'acknowledged');
- INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES (1,'orch-1',1,'text','answer','Hello');
- INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool) VALUES ('call','orch-1',0,1,'subagent_wait');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES ('orch-1','{}',1,2,'working');
+ INSERT INTO managed_attempts(owner,id,delivery,outcome,queued) VALUES
+ ('orch-1',1,'canceled','stopped',1),('orch-1',2,'acknowledged',NULL,0);
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES (1,'orch-1',2,'text','answer','Hello');
+ INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool) VALUES ('call','orch-1',0,2,'subagent_wait');
  INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,
  stage_id,revision,status,created_at_ms,updated_at_ms,orchestrator_id)
  VALUES ('run','flow','orch-1','/project','/project','{}','[]','{}','plan',1,'active',1,1,'orch-1');
@@ -219,6 +234,22 @@ func TestTaskActivityCursorParity(t *testing.T) {
  INSERT INTO managed_attempts(owner,id,delivery) VALUES ('nested',1,'acknowledged');
  INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES (2,'nested',1,'text','answer','Nested text');
  INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES (70,'orch-1',5,2);
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES
+ (3,'orch-1',1,'ordinary_posted','returned',NULL),
+ (4,'orch-1',1,'outgoing_change','','{"origin":"ordinary","attempt_id":1,"returned":true}');
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event,visibility) VALUES
+ (65,'orch-1',6,3,2),(66,'orch-1',7,4,1);
+ INSERT INTO managed_messages(owner,id,revision,body,pending,accepted_at_ms)
+ VALUES ('orch-1',1,1,'ordinary body',0,2);
+ INSERT INTO managed_members(owner,attempt_id,position,message_id,item_id) VALUES ('orch-1',2,0,1,'answer');
+ INSERT INTO managed_operations(id,kind,target,digest,owner,epoch,attempt_id,item_id,disposition,input,accepted_at_ms)
+ VALUES ('queued','queue','orch-1','','orch-1',1,NULL,1,'done',NULL,2),
+ ('edit','edit','orch-1','','orch-1',1,NULL,1,'done',NULL,NULL),
+ ('answer','steer','orch-1','','orch-1',1,2,NULL,'done','correction body',3);
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id) VALUES
+ (5,'orch-1',2,'ordinary_posted','answer'),(6,'orch-1',2,'steer_posted','answer');
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES
+ (75,'orch-1',50,5),(76,'orch-1',60,6);
  INSERT INTO orchestrators(id,initialized_at_ms,physical_cwd) VALUES ('peer',1,'/project'),('cycle',1,'/unrelated');
  INSERT INTO managed_chats(orchestrator_id,configuration) VALUES ('peer','Review');
  INSERT INTO sessions(id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,
@@ -259,11 +290,37 @@ func TestTaskActivityCursorParity(t *testing.T) {
 	// Assert the same ordering and eligibility except for the verified result phase, which only live replays.
 	require.NoError(t, err)
 	require.Equal(t, webmonitor.TaskActivityOK, status)
-	require.Equal(t, []int64{10, 20, 30, 50, 70}, cursors)
+	require.Equal(t, []int64{10, 20, 30, 50, 70, 75, 76}, cursors)
 	require.Equal(t, cursors, activityCursors(rest))
-	require.Equal(t, []int64{10, 20, 30, 40, 50, 70}, activityCursors(live))
+	require.Equal(t, []int64{10, 20, 30, 40, 50, 66, 70, 75, 76}, activityCursors(live))
 	require.True(t, live.Rows[0].ActiveManagedRoot)
-	require.False(t, live.Rows[5].ActiveManagedRoot)
+	require.False(t, live.Rows[6].ActiveManagedRoot)
+	require.True(t, live.Rows[5].OutgoingChange.MustGet().Returned)
+	ordinary, steer := &rest.Rows[5], &rest.Rows[6]
+	require.Equal(t, "queued", ordinary.Outgoing.OperationID)
+	require.Equal(t, "ordinary body", ordinary.Chat.MustGet().Text)
+	require.EqualValues(t, 2, ordinary.Outgoing.AcceptedAt.MustGet().UnixMilli())
+	require.Equal(t, "correction body", steer.Chat.MustGet().Text)
+	require.EqualValues(t, 3, steer.Outgoing.AcceptedAt.MustGet().UnixMilli())
+
+	// Act and assert that posted prompts never contribute to a multi-cursor span, even with a shared raw ID.
+	require.NoError(t, repo.WithReadSnapshot(t.Context(), func(read webmonitor.SessionReadSnapshot) error {
+		spans, err := read.ReadTaskItemSpans(t.Context(), id)
+		require.NoError(t, err)
+		require.Empty(t, spans)
+		return nil
+	}))
+
+	// Act and assert that only the exact suppressed ordinary cursor proves a return.
+	require.NoError(t, repo.WithReadSnapshot(t.Context(), func(read webmonitor.SessionReadSnapshot) error {
+		returned, err := read.ReadReturnedAttempt(t.Context(), id, 66)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, returned.MustGet())
+		unrelated, err := read.ReadReturnedAttempt(t.Context(), id, 67)
+		require.NoError(t, err)
+		require.True(t, unrelated.IsNone())
+		return nil
+	}))
 
 	// Act and assert: both sides of the cap and an invalid source cursor are distinct from deletion.
 	for _, tc := range []struct {
@@ -271,9 +328,9 @@ func TestTaskActivityCursorParity(t *testing.T) {
 		maxGap int
 		want   webmonitor.TaskActivityStatus
 	}{
-		{after: 0, maxGap: 6, want: webmonitor.TaskActivityOK},
-		{after: 0, maxGap: 5, want: webmonitor.TaskActivityGap},
-		{after: 60, maxGap: 1, want: webmonitor.TaskActivityOK}, // Child output is owned but not replayable.
+		{after: 0, maxGap: 9, want: webmonitor.TaskActivityOK},
+		{after: 0, maxGap: 8, want: webmonitor.TaskActivityGap},
+		{after: 60, maxGap: 4, want: webmonitor.TaskActivityOK}, // Child output is owned but not replayable.
 		{after: 61, maxGap: 6, want: webmonitor.TaskActivityGap},
 	} {
 		_, status, err := repo.ReadTaskActivity(t.Context(), id, tc.after, 0, tc.maxGap)

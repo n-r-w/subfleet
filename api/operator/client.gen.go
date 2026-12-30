@@ -774,6 +774,32 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	ChangeSettings(ctx context.Context, id string, body ChangeSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetSteering performs a GET /api/v1/web/tasks/{id}/steering (the `GetSteering` operationId) request.
+	GetSteering(ctx context.Context, id string, params *GetSteeringParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// WithdrawSteering performs a DELETE /api/v1/web/tasks/{id}/steering/{operationId} (the `WithdrawSteering` operationId) request.
+	WithdrawSteering(ctx context.Context, id string, operationId string, params *WithdrawSteeringParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveSteeringWithBody performs a PATCH /api/v1/web/tasks/{id}/steering/{operationId} (the `SaveSteering` operationId) request,
+	// with any type of body and a specified content type.
+	SaveSteeringWithBody(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CancelSteeringEditWithBody performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit (the `CancelSteeringEdit` operationId) request,
+	// with any type of body and a specified content type.
+	CancelSteeringEditWithBody(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CancelSteeringEdit performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit (the `CancelSteeringEdit` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CancelSteeringEdit(ctx context.Context, id string, operationId string, body CancelSteeringEditJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// HoldSteeringWithBody performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/edit (the `HoldSteering` operationId) request,
+	// with any type of body and a specified content type.
+	HoldSteeringWithBody(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// HoldSteering performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/edit (the `HoldSteering` operationId) request.
+	// Takes a body of the `application/json` content type.
+	HoldSteering(ctx context.Context, id string, operationId string, body HoldSteeringJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetStopScope performs a GET /api/v1/web/tasks/{id}/stop-scope (the `GetStopScope` operationId) request.
 	GetStopScope(ctx context.Context, id string, params *GetStopScopeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -3291,6 +3317,102 @@ func (c *Client) ChangeSettingsWithBody(ctx context.Context, id string, contentT
 // Takes a body of the `application/json` content type.
 func (c *Client) ChangeSettings(ctx context.Context, id string, body ChangeSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewChangeSettingsRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetSteering performs a GET /api/v1/web/tasks/{id}/steering (the `GetSteering` operationId) request.
+func (c *Client) GetSteering(ctx context.Context, id string, params *GetSteeringParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetSteeringRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// WithdrawSteering performs a DELETE /api/v1/web/tasks/{id}/steering/{operationId} (the `WithdrawSteering` operationId) request.
+func (c *Client) WithdrawSteering(ctx context.Context, id string, operationId string, params *WithdrawSteeringParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWithdrawSteeringRequest(c.Server, id, operationId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SaveSteeringWithBody performs a PATCH /api/v1/web/tasks/{id}/steering/{operationId} (the `SaveSteering` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) SaveSteeringWithBody(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveSteeringRequestWithBody(c.Server, id, operationId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CancelSteeringEditWithBody performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit (the `CancelSteeringEdit` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CancelSteeringEditWithBody(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelSteeringEditRequestWithBody(c.Server, id, operationId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CancelSteeringEdit performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit (the `CancelSteeringEdit` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CancelSteeringEdit(ctx context.Context, id string, operationId string, body CancelSteeringEditJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelSteeringEditRequest(c.Server, id, operationId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// HoldSteeringWithBody performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/edit (the `HoldSteering` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) HoldSteeringWithBody(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewHoldSteeringRequestWithBody(c.Server, id, operationId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// HoldSteering performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/edit (the `HoldSteering` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) HoldSteering(ctx context.Context, id string, operationId string, body HoldSteeringJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewHoldSteeringRequest(c.Server, id, operationId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -10755,6 +10877,302 @@ func NewChangeSettingsRequestWithBody(server string, id string, contentType stri
 	return req, nil
 }
 
+// NewGetSteeringRequest constructs an http.Request for the GetSteering method
+func NewGetSteeringRequest(server string, id string, params *GetSteeringParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/steering"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.AfterCursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "after_cursor", *params.AfterCursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewWithdrawSteeringRequest constructs an http.Request for the WithdrawSteering method
+func NewWithdrawSteeringRequest(server string, id string, operationId string, params *WithdrawSteeringParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "operationId", operationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/steering/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "operation_id", params.OperationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "expected_revision", params.ExpectedRevision, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSaveSteeringRequestWithBody constructs an http.Request for the SaveSteering method, with any body, and a specified content type
+func NewSaveSteeringRequestWithBody(server string, id string, operationId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "operationId", operationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/steering/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCancelSteeringEditRequest calls the generic CancelSteeringEdit builder with application/json body
+func NewCancelSteeringEditRequest(server string, id string, operationId string, body CancelSteeringEditJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCancelSteeringEditRequestWithBody(server, id, operationId, "application/json", bodyReader)
+}
+
+// NewCancelSteeringEditRequestWithBody constructs an http.Request for the CancelSteeringEdit method, with any body, and a specified content type
+func NewCancelSteeringEditRequestWithBody(server string, id string, operationId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "operationId", operationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/steering/" + pathParam1 + "/cancel-edit"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewHoldSteeringRequest calls the generic HoldSteering builder with application/json body
+func NewHoldSteeringRequest(server string, id string, operationId string, body HoldSteeringJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewHoldSteeringRequestWithBody(server, id, operationId, "application/json", bodyReader)
+}
+
+// NewHoldSteeringRequestWithBody constructs an http.Request for the HoldSteering method, with any body, and a specified content type
+func NewHoldSteeringRequestWithBody(server string, id string, operationId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "operationId", operationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/steering/" + pathParam1 + "/edit"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetStopScopeRequest constructs an http.Request for the GetStopScope method
 func NewGetStopScopeRequest(server string, id string, params *GetStopScopeParams) (*http.Request, error) {
 	var err error
@@ -12670,6 +13088,42 @@ type ClientWithResponsesInterface interface {
 	// ChangeSettingsWithResponse performs a PATCH /api/v1/web/tasks/{id}/settings (the `ChangeSettings` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	ChangeSettingsWithResponse(ctx context.Context, id string, body ChangeSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*ChangeSettingsResponse, error)
+
+	// GetSteeringWithResponse performs a GET /api/v1/web/tasks/{id}/steering (the `GetSteering` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetSteeringWithResponse(ctx context.Context, id string, params *GetSteeringParams, reqEditors ...RequestEditorFn) (*GetSteeringResponse, error)
+
+	// WithdrawSteeringWithResponse performs a DELETE /api/v1/web/tasks/{id}/steering/{operationId} (the `WithdrawSteering` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	WithdrawSteeringWithResponse(ctx context.Context, id string, operationId string, params *WithdrawSteeringParams, reqEditors ...RequestEditorFn) (*WithdrawSteeringResponse, error)
+
+	// SaveSteeringWithBodyWithResponse performs a PATCH /api/v1/web/tasks/{id}/steering/{operationId} (the `SaveSteering` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SaveSteeringWithBodyWithResponse(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveSteeringResponse, error)
+
+	// CancelSteeringEditWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit (the `CancelSteeringEdit` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CancelSteeringEditWithBodyWithResponse(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CancelSteeringEditResponse, error)
+
+	// CancelSteeringEditWithResponse performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit (the `CancelSteeringEdit` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CancelSteeringEditWithResponse(ctx context.Context, id string, operationId string, body CancelSteeringEditJSONRequestBody, reqEditors ...RequestEditorFn) (*CancelSteeringEditResponse, error)
+
+	// HoldSteeringWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/edit (the `HoldSteering` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	HoldSteeringWithBodyWithResponse(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*HoldSteeringResponse, error)
+
+	// HoldSteeringWithResponse performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/edit (the `HoldSteering` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	HoldSteeringWithResponse(ctx context.Context, id string, operationId string, body HoldSteeringJSONRequestBody, reqEditors ...RequestEditorFn) (*HoldSteeringResponse, error)
 
 	// GetStopScopeWithResponse performs a GET /api/v1/web/tasks/{id}/stop-scope (the `GetStopScope` operationId) request.
 	//
@@ -21471,6 +21925,316 @@ func (r ChangeSettingsResponse) ContentType() string {
 	return ""
 }
 
+type GetSteeringResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebSteeringPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetSteeringResponse) GetJSON200() *WebSteeringPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetSteeringResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetSteeringResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetSteeringResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetSteeringResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetSteeringResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetSteeringResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetSteeringResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type WithdrawSteeringResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r WithdrawSteeringResponse) GetJSON202() *WebReceipt {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r WithdrawSteeringResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r WithdrawSteeringResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r WithdrawSteeringResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r WithdrawSteeringResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r WithdrawSteeringResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WithdrawSteeringResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WithdrawSteeringResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SaveSteeringResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r SaveSteeringResponse) GetJSON202() *WebReceipt {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SaveSteeringResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SaveSteeringResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r SaveSteeringResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r SaveSteeringResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SaveSteeringResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SaveSteeringResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SaveSteeringResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CancelSteeringEditResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r CancelSteeringEditResponse) GetJSON202() *WebReceipt {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CancelSteeringEditResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CancelSteeringEditResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CancelSteeringEditResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CancelSteeringEditResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CancelSteeringEditResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CancelSteeringEditResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CancelSteeringEditResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type HoldSteeringResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r HoldSteeringResponse) GetJSON202() *WebReceipt {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r HoldSteeringResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r HoldSteeringResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r HoldSteeringResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r HoldSteeringResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r HoldSteeringResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r HoldSteeringResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r HoldSteeringResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetStopScopeResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -24675,6 +25439,84 @@ func (c *ClientWithResponses) ChangeSettingsWithResponse(ctx context.Context, id
 		return nil, err
 	}
 	return ParseChangeSettingsResponse(rsp)
+}
+
+// GetSteeringWithResponse performs a GET /api/v1/web/tasks/{id}/steering (the `GetSteering` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetSteeringWithResponse(ctx context.Context, id string, params *GetSteeringParams, reqEditors ...RequestEditorFn) (*GetSteeringResponse, error) {
+	rsp, err := c.GetSteering(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetSteeringResponse(rsp)
+}
+
+// WithdrawSteeringWithResponse performs a DELETE /api/v1/web/tasks/{id}/steering/{operationId} (the `WithdrawSteering` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) WithdrawSteeringWithResponse(ctx context.Context, id string, operationId string, params *WithdrawSteeringParams, reqEditors ...RequestEditorFn) (*WithdrawSteeringResponse, error) {
+	rsp, err := c.WithdrawSteering(ctx, id, operationId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWithdrawSteeringResponse(rsp)
+}
+
+// SaveSteeringWithBodyWithResponse performs a PATCH /api/v1/web/tasks/{id}/steering/{operationId} (the `SaveSteering` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SaveSteeringWithBodyWithResponse(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveSteeringResponse, error) {
+	rsp, err := c.SaveSteeringWithBody(ctx, id, operationId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveSteeringResponse(rsp)
+}
+
+// CancelSteeringEditWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit (the `CancelSteeringEdit` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CancelSteeringEditWithBodyWithResponse(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CancelSteeringEditResponse, error) {
+	rsp, err := c.CancelSteeringEditWithBody(ctx, id, operationId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelSteeringEditResponse(rsp)
+}
+
+// CancelSteeringEditWithResponse performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit (the `CancelSteeringEdit` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CancelSteeringEditWithResponse(ctx context.Context, id string, operationId string, body CancelSteeringEditJSONRequestBody, reqEditors ...RequestEditorFn) (*CancelSteeringEditResponse, error) {
+	rsp, err := c.CancelSteeringEdit(ctx, id, operationId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelSteeringEditResponse(rsp)
+}
+
+// HoldSteeringWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/edit (the `HoldSteering` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) HoldSteeringWithBodyWithResponse(ctx context.Context, id string, operationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*HoldSteeringResponse, error) {
+	rsp, err := c.HoldSteeringWithBody(ctx, id, operationId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseHoldSteeringResponse(rsp)
+}
+
+// HoldSteeringWithResponse performs a POST /api/v1/web/tasks/{id}/steering/{operationId}/edit (the `HoldSteering` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) HoldSteeringWithResponse(ctx context.Context, id string, operationId string, body HoldSteeringJSONRequestBody, reqEditors ...RequestEditorFn) (*HoldSteeringResponse, error) {
+	rsp, err := c.HoldSteering(ctx, id, operationId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseHoldSteeringResponse(rsp)
 }
 
 // GetStopScopeWithResponse performs a GET /api/v1/web/tasks/{id}/stop-scope (the `GetStopScope` operationId) request.
@@ -31890,6 +32732,241 @@ func ParseChangeSettingsResponse(rsp *http.Response) (*ChangeSettingsResponse, e
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest ChangeSettings409JSONResponseBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetSteeringResponse parses an HTTP response from a GetSteeringWithResponse call
+func ParseGetSteeringResponse(rsp *http.Response) (*GetSteeringResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetSteeringResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebSteeringPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseWithdrawSteeringResponse parses an HTTP response from a WithdrawSteeringWithResponse call
+func ParseWithdrawSteeringResponse(rsp *http.Response) (*WithdrawSteeringResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WithdrawSteeringResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSaveSteeringResponse parses an HTTP response from a SaveSteeringWithResponse call
+func ParseSaveSteeringResponse(rsp *http.Response) (*SaveSteeringResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SaveSteeringResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCancelSteeringEditResponse parses an HTTP response from a CancelSteeringEditWithResponse call
+func ParseCancelSteeringEditResponse(rsp *http.Response) (*CancelSteeringEditResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CancelSteeringEditResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseHoldSteeringResponse parses an HTTP response from a HoldSteeringWithResponse call
+func ParseHoldSteeringResponse(rsp *http.Response) (*HoldSteeringResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &HoldSteeringResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

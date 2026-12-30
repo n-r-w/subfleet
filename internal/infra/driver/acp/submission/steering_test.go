@@ -93,9 +93,6 @@ func feedSessionUpdate(
 		outEv.PriorTurns = ev.PriorTurn(i)
 		*emitted = append(*emitted, outEv)
 	}
-	if ev.StepBoundary {
-		require.NoError(t, st.HandleStepBoundary(t.Context()))
-	}
 }
 
 // emitTextChunk feeds one agent_message_chunk through coalescer and forwards flushed outputs into emitted.
@@ -112,7 +109,7 @@ func emitTextChunk(
 	)
 }
 
-// emitUsageBoundary feeds one usage_update through coalescer, forwarding outputs and StepBoundary into st.
+// emitUsageBoundary feeds one usage_update through the coalescer and forwards its outputs.
 func emitUsageBoundary(
 	t *testing.T, coalescer *updates.Coalescer, st *submission.State, emitted *[]executionuc.DriverEvent,
 ) {

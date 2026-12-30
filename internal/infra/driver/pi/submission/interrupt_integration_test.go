@@ -179,8 +179,9 @@ func TestInterruptWire(t *testing.T) {
 				require.ErrorIs(t, observed.events[0].Cause, readerErr)
 			case "natural settlement":
 				require.NoError(t, observed.err)
-				require.Len(t, observed.events, 1)
-				require.Equal(t, uc.TurnSettled, observed.events[0].Kind)
+				require.Len(t, observed.events, 2)
+				require.Equal(t, uc.TargetClosed, observed.events[0].Kind)
+				require.Equal(t, uc.TurnSettled, observed.events[1].Kind)
 			default:
 				require.NoError(t, observed.err)
 				require.Empty(t, observed.events)

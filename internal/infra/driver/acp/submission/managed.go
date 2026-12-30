@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
@@ -40,7 +42,7 @@ func (s *State) submitManaged(ctx context.Context, sessionID string, input execu
 	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, params); err != nil {
 		return err
 	}
-	s.activeID = id
+	s.originalReqID = id
 	s.activeAttemptID = input.AttemptID
 	return nil
 }
@@ -49,8 +51,8 @@ func (s *State) submitManaged(ctx context.Context, sessionID string, input execu
 func (s *State) SteerManaged(
 	ctx context.Context, sessionID string, action chat.Action, images []chat.ImageInput,
 ) error {
-	if !s.Managed || !s.SupportsSteering || !s.Active() ||
-		s.activeAttemptID != action.AttemptID || s.pendingSteerID != 0 {
+	if !s.Managed || !s.SupportsSteering || s.originalReqID == 0 ||
+		s.activeAttemptID != action.AttemptID || s.steerReqID != 0 {
 		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
 	}
 	barrier := executionuc.NewBarrierEvent(executionuc.TurnEffect, s.Epoch).ForAttempt(action.AttemptID)
@@ -71,13 +73,82 @@ func (s *State) SteerManaged(
 	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, params); err != nil {
 		return err
 	}
-	s.pendingSteerID = id
-	s.pendingSteerAttemptID = action.AttemptID
-	s.pendingSteerItemID = action.ID
-	s.pendingSteerIsCommand = false
-	s.pendingSteerBlocks = blocks
+	s.steerReqID, s.steerOperation = id, action.ID
 	return nil
 }
+
+// handleManagedResponse keeps the original attempt open until both native requests settle.
+func (s *State) handleManagedResponse(ctx context.Context, frame framing.Envelope) (bool, error) {
+	switch {
+	case s.originalReqID != 0 && framing.IDMatches(frame.ID, s.originalReqID):
+		s.originalReqID = 0
+		s.originalResponse = mo.Some(frame)
+		closed := executionuc.NewBarrierEvent(executionuc.TargetClosed, s.Epoch).ForAttempt(s.activeAttemptID)
+		if err := s.Emit(ctx, closed); err != nil {
+			return true, err
+		}
+	case s.steerReqID != 0 && framing.IDMatches(frame.ID, s.steerReqID):
+		if err := s.observeManagedCorrection(ctx, frame); err != nil {
+			return true, err
+		}
+	default:
+		return false, nil
+	}
+	if original, ok := s.originalResponse.Get(); ok && s.steerReqID == 0 {
+		_, err := s.settleActive(ctx, original)
+		return true, err
+	}
+	return true, nil
+}
+
+// unverifiedCorrection describes a prompt response without attributable consumption evidence.
+const unverifiedCorrection = "ACP did not provide proof that the correction was consumed"
+
+// observeManagedCorrection reports only evidence attributable to this correction RPC.
+func (s *State) observeManagedCorrection(ctx context.Context, frame framing.Envelope) error {
+	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
+	kind, cause := executionuc.SteeringUncertain, rpcErr
+	stop := ""
+	if rpcErr != nil {
+		outcome := s.classifyTurn(TurnInput{
+			StopReason:      "",
+			RPCError:        rpcErr,
+			AccumulatedText: "",
+		})
+		if outcome.Failure != nil {
+			cause = outcome.Failure
+		}
+		if outcome.NonResumable {
+			return ManagedSessionLossError{Cause: cause}
+		}
+	} else {
+		stop = decodeStopReason(raw)
+		cause = errors.New(unverifiedCorrection)
+		if stop == StopReasonRefusal {
+			cause = errors.New(steerRefusalDiagnostic)
+		}
+	}
+	if refused(stop, rpcErr) {
+		kind = executionuc.SteeringRefused
+	}
+	event := executionuc.NewBarrierEvent(kind, s.Epoch).ForAttempt(s.activeAttemptID)
+	event.ItemID, event.Cause = s.steerOperation, cause
+	// A correlated response clears the provider slot even when it cannot prove consumption.
+	s.steerReqID, s.steerOperation = 0, ""
+	return s.Emit(ctx, event)
+}
+
+// ManagedSessionLossError reports a correction response that makes the entire session non-resumable.
+type ManagedSessionLossError struct {
+	// Cause preserves the profile's classified provider failure.
+	Cause error
+}
+
+// Error returns the classified provider failure.
+func (e ManagedSessionLossError) Error() string { return e.Cause.Error() }
+
+// Unwrap exposes the original classified cause.
+func (e ManagedSessionLossError) Unwrap() error { return e.Cause }
 
 // Command runs an advertised native command outside ordinary delivery and reports lost session continuity.
 func (s *State) Command(

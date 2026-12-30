@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -90,6 +92,10 @@ func (s *State) tryPlanRetry(ctx context.Context, outcome TurnOutcome) (TurnRetr
 
 // clearTurnState resets all per-turn tracking fields once a turn settles or is canceled.
 func (s *State) clearTurnState() {
+	s.originalReqID = 0
+	s.originalResponse = mo.None[framing.Envelope]()
+	s.steerReqID = 0
+	s.steerOperation = ""
 	s.activeID = 0
 	s.activeAttemptID = 0
 	s.clearPendingSteer()

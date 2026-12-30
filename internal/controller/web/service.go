@@ -164,6 +164,7 @@ func newWithAssets(
 	apiMux.HandleFunc(streamPattern, s.serveStream)
 	apiMux.HandleFunc(terminalSocketPattern, s.serveTerminalSocket)
 	apiMux.HandleFunc(worktreeOperationOutputPattern, s.serveWorktreeOperationOutput)
+	// The generated message and correction routes share multipart validation before strict decoding.
 	webapi.HandlerWithOptions(webapi.NewStrictHandler(s, nil), webapi.StdHTTPServerOptions{
 		BaseURL:          "",
 		BaseRouter:       apiMux,

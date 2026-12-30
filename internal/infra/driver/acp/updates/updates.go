@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
@@ -73,8 +75,10 @@ type Event struct {
 	Outputs []execution.Progress
 	// PriorTurns holds optional prior-turn offsets parallel to Outputs for delayed tool results.
 	PriorTurns []int64
-	// StepBoundary reports whether the notification signals a step boundary (usage_update).
+	// StepBoundary reports a delegated usage step boundary.
 	StepBoundary bool
+	// Closed identifies a managed prose block ending before Outputs; empty text means no replacement.
+	Closed mo.Option[execution.Progress]
 }
 
 // PriorTurn returns the prior-turn offset for Outputs[i], or 0 when attributed to the current turn.
@@ -87,7 +91,7 @@ func (e Event) PriorTurn(i int) int64 {
 
 // Coalescer buffers contiguous streaming chunks and tracks active tool metadata for one turn.
 type Coalescer struct {
-	// StreamChunks enables emitting incremental deltas before block flush.
+	// StreamChunks enables incremental deltas and explicit block closure for managed output.
 	StreamChunks bool
 	// StreamPrefix optionally bounds how many leading bytes of buffered text may stream early.
 	StreamPrefix func(string) int
@@ -218,38 +222,53 @@ func (c *Coalescer) LastAnswer() string {
 	return c.answers[len(c.answers)-1]
 }
 
-// Flush emits any buffered text or thinking block and resets the active buffer.
+// Flush emits any buffered text or thinking suffix and resets the active buffer.
 func (c *Coalescer) Flush() []execution.Progress {
-	if c.bufKind == "" || c.buf.Len() == 0 {
-		c.bufKind = ""
-		c.buf.Reset()
+	streamed := c.streamed
+	kind, text := c.finishBlock()
+	if streamed >= len(text) {
 		return nil
 	}
-	streamed := c.streamed
-	c.streamed = 0
-	kind := c.bufKind
-	text := c.buf.String()
-	c.bufKind = ""
+	return []execution.Progress{prose(kind, text[streamed:])}
+}
+
+// finishBlock filters and records the complete buffered answer before resetting its state.
+func (c *Coalescer) finishBlock() (kind execution.OutputKind, text string) {
+	kind, text = c.bufKind, c.buf.String()
+	c.bufKind, c.streamed = "", 0
 	c.buf.Reset()
+	if kind == "" || text == "" {
+		return kind, ""
+	}
 	if c.filter != nil {
 		filtered, keep := c.filter(kind, text)
 		if !keep {
-			return nil
+			return kind, ""
 		}
 		text = filtered
 	}
 	if kind == execution.Text {
 		c.answers = append(c.answers, text)
 	}
-	if streamed >= len(text) {
-		return nil
-	}
-	return chunk(kind, text[streamed:])
+	return kind, text
 }
 
-// chunk wraps one text or thinking output slice in a single-element progress slice.
-func chunk(kind execution.OutputKind, text string) []execution.Progress {
-	return []execution.Progress{{
+// closeStreamedBlock closes managed prose, replacing the whole block only when the streamed text differs.
+func (c *Coalescer) closeStreamedBlock() mo.Option[execution.Progress] {
+	if !c.StreamChunks || c.bufKind == "" {
+		return mo.None[execution.Progress]()
+	}
+	streamed := c.buf.String()[:c.streamed]
+	kind, text := c.finishBlock()
+	if streamed == text {
+		text = ""
+	}
+	return mo.Some(prose(kind, text))
+}
+
+// prose constructs text or thinking progress for a chunk or full block.
+func prose(kind execution.OutputKind, text string) execution.Progress {
+	return execution.Progress{
 		Background: false,
 		Kind:       kind,
 		ToolServer: "",
@@ -260,7 +279,7 @@ func chunk(kind execution.OutputKind, text string) []execution.Progress {
 		Subject:    "",
 		Args:       nil,
 		Failed:     false,
-	}}
+	}
 }
 
 // sessionUpdateParams is the wire envelope of ACP session/update notifications.
@@ -345,19 +364,11 @@ func (c *Coalescer) IsCommand(id, text string) bool {
 func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 	var params sessionUpdateParams
 	if err := json.Unmarshal(raw, &params); err != nil || len(params.Update) == 0 {
-		return Event{
-			Outputs:      nil,
-			PriorTurns:   nil,
-			StepBoundary: false,
-		}
+		return Event{}
 	}
 	var body updateBody
 	if err := json.Unmarshal(params.Update, &body); err != nil {
-		return Event{
-			Outputs:      nil,
-			PriorTurns:   nil,
-			StepBoundary: false,
-		}
+		return Event{}
 	}
 	if body.SessionUpdate == KindCommands {
 		commands := make(map[string]string, len(body.Commands))
@@ -372,36 +383,47 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 
 	switch body.SessionUpdate {
 	case KindAgentMessageChunk:
-		return Event{
-			Outputs:      c.appendChunk(execution.Text, extractTextContent(body.Content)),
-			PriorTurns:   nil,
-			StepBoundary: false,
-		}
+		return c.handleChunk(execution.Text, extractTextContent(body.Content))
 	case KindAgentThoughtChunk:
-		return Event{
-			Outputs:      c.appendChunk(execution.Thinking, extractTextContent(body.Content)),
-			PriorTurns:   nil,
-			StepBoundary: false,
-		}
+		return c.handleChunk(execution.Thinking, extractTextContent(body.Content))
 	case KindToolCall, KindToolCallUpdate:
+		closed := mo.None[execution.Progress]()
+		if body.SessionUpdate == KindToolCall {
+			closed = c.closeStreamedBlock()
+		}
 		outputs, priorTurns := c.handleToolCall(body, params.Update)
 		return Event{
 			Outputs:      outputs,
 			PriorTurns:   priorTurns,
 			StepBoundary: false,
+			Closed:       closed,
 		}
 	case KindUsageUpdate:
+		if c.StreamChunks {
+			return Event{}
+		}
 		return Event{
 			Outputs:      c.Flush(),
 			PriorTurns:   nil,
 			StepBoundary: true,
+			Closed:       mo.None[execution.Progress](),
 		}
 	default:
-		return Event{
-			Outputs:      nil,
-			PriorTurns:   nil,
-			StepBoundary: false,
-		}
+		return Event{}
+	}
+}
+
+// handleChunk closes managed prose at real text/thinking transitions, before the next kind streams.
+func (c *Coalescer) handleChunk(kind execution.OutputKind, text string) Event {
+	closed := mo.None[execution.Progress]()
+	if text != "" && kind != c.bufKind {
+		closed = c.closeStreamedBlock()
+	}
+	return Event{
+		Outputs:      c.appendChunk(kind, text),
+		PriorTurns:   nil,
+		StepBoundary: false,
+		Closed:       closed,
 	}
 }
 
@@ -423,7 +445,7 @@ func (c *Coalescer) appendChunk(kind execution.OutputKind, text string) []execut
 			n = c.StreamPrefix(unsent)
 		}
 		if n > 0 {
-			flushed = append(flushed, chunk(kind, unsent[:n])...)
+			flushed = append(flushed, prose(kind, unsent[:n]))
 			c.streamed += n
 		}
 	}
@@ -459,7 +481,8 @@ func (c *Coalescer) handleToolCall(
 		return out, nil
 	}
 	st.settled = true
-	if body.SessionUpdate == KindToolCallUpdate {
+	// A late tool result does not end a managed prose block already in progress.
+	if body.SessionUpdate == KindToolCallUpdate && !c.StreamChunks {
 		out = c.Flush()
 	}
 	subject := ""

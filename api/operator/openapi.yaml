@@ -6814,6 +6814,255 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebSettings'
+  /api/v1/web/tasks/{id}/steering:
+    get:
+      operationId: GetSteering
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: after_cursor
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+          explode: false
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSteeringPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+  /api/v1/web/tasks/{id}/steering/{operationId}:
+    patch:
+      operationId: SaveSteering
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/WebUpload<WebSteeringEdit>'
+            encoding:
+              metadata:
+                contentType: application/json
+    delete:
+      operationId: WithdrawSteering
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: operation_id
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: expected_revision
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+          explode: false
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+  /api/v1/web/tasks/{id}/steering/{operationId}/cancel-edit:
+    post:
+      operationId: CancelSteeringEdit
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebSteeringGuard'
+  /api/v1/web/tasks/{id}/steering/{operationId}/edit:
+    post:
+      operationId: HoldSteering
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebSteeringGuard'
   /api/v1/web/tasks/{id}/stop-scope:
     get:
       operationId: GetStopScope
@@ -9268,6 +9517,10 @@ components:
     WebControls:
       type: object
       required:
+        - steering
+        - steering_total
+        - has_more_steering
+        - steering_revision
         - queue
         - queue_revision
         - paused
@@ -9284,6 +9537,21 @@ components:
         - pending
         - settings_revision
       properties:
+        edit_item_id:
+          type: integer
+          format: int64
+        steering:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSteeringItem'
+        steering_total:
+          type: integer
+          format: int64
+        has_more_steering:
+          type: boolean
+        steering_revision:
+          type: integer
+          format: int64
         images:
           allOf:
             - $ref: '#/components/schemas/WebImageLimits'
@@ -10989,6 +11257,88 @@ components:
       x-enum-varnames:
         - WebOpenFileScopeProject
         - WebOpenFileScopeHost
+    WebOutgoing:
+      type: object
+      required:
+        - origin
+        - operation_id
+        - attempt_id
+        - item_id
+        - text
+        - images
+        - file_links
+      properties:
+        origin:
+          $ref: '#/components/schemas/WebOutgoingOrigin'
+        operation_id:
+          type: string
+        attempt_id:
+          type: integer
+          format: int64
+        item_id:
+          type: string
+        message_id:
+          type: integer
+          format: int64
+        text:
+          type: string
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebImage'
+        file_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptFileLink'
+        accepted_at:
+          type: string
+          format: date-time
+        pending_delivery:
+          type: boolean
+        exception:
+          $ref: '#/components/schemas/WebOutgoingException'
+    WebOutgoingChange:
+      type: object
+      required:
+        - origin
+        - attempt_id
+      properties:
+        origin:
+          $ref: '#/components/schemas/WebOutgoingOrigin'
+        attempt_id:
+          type: integer
+          format: int64
+        operation_id:
+          type: string
+        target_cursor:
+          type: integer
+          format: int64
+        queue_revision:
+          type: integer
+          format: int64
+        returned:
+          type: boolean
+        exception:
+          $ref: '#/components/schemas/WebOutgoingException'
+    WebOutgoingException:
+      type: object
+      required:
+        - status
+        - diagnostic
+      properties:
+        status:
+          type: string
+          enum:
+            - not_delivered
+            - canceled
+            - uncertain
+        diagnostic:
+          type: string
+    WebOutgoingOrigin:
+      type: string
+      enum:
+        - ordinary
+        - steer
     WebPauseQueue:
       type: object
       required:
@@ -11010,11 +11360,17 @@ components:
     WebPendingMessage:
       type: object
       required:
+        - operation_id
         - images
         - id
         - revision
         - text
       properties:
+        operation_id:
+          type: string
+        accepted_at:
+          type: string
+          format: date-time
         binding:
           $ref: '#/components/schemas/WebPromptBinding'
         images:
@@ -11449,6 +11805,23 @@ components:
         - epoch
         - disposition
       properties:
+        admission_cursor:
+          type: integer
+          format: int64
+        placement_cursor:
+          type: integer
+          format: int64
+        accepted_at:
+          type: string
+          format: date-time
+        binding:
+          $ref: '#/components/schemas/WebPromptBinding'
+        edit_revision:
+          type: integer
+          format: int64
+        queue_revision:
+          type: integer
+          format: int64
         members:
           type: array
           items:
@@ -12028,6 +12401,103 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WebSettingFieldError'
+    WebSteeringEdit:
+      type: object
+      required:
+        - edit_owner
+        - expected_revision
+        - image_ids
+      properties:
+        edit_owner:
+          type: string
+        expected_revision:
+          type: integer
+          format: int64
+        image_ids:
+          type: array
+          items:
+            type: string
+          description: 'Final order: an existing part ID of this item or "" for the next uploaded file.'
+      allOf:
+        - $ref: '#/components/schemas/WebQueuedMessage'
+    WebSteeringGuard:
+      type: object
+      required:
+        - edit_owner
+        - expected_revision
+      properties:
+        edit_owner:
+          type: string
+        expected_revision:
+          type: integer
+          format: int64
+      allOf:
+        - $ref: '#/components/schemas/WebIntent'
+    WebSteeringItem:
+      type: object
+      required:
+        - operation_id
+        - attempt_id
+        - admission_cursor
+        - edit_revision
+        - text
+        - images
+        - sending
+        - can_edit
+        - can_withdraw
+      properties:
+        operation_id:
+          type: string
+        attempt_id:
+          type: integer
+          format: int64
+        admission_cursor:
+          type: integer
+          format: int64
+        accepted_at:
+          type: string
+          format: date-time
+        edit_revision:
+          type: integer
+          format: int64
+        edit_owner:
+          type: string
+        text:
+          type: string
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebImage'
+        binding:
+          $ref: '#/components/schemas/WebPromptBinding'
+        sending:
+          type: boolean
+        can_edit:
+          type: boolean
+        can_withdraw:
+          type: boolean
+        exception:
+          $ref: '#/components/schemas/WebOutgoingException'
+    WebSteeringPage:
+      type: object
+      required:
+        - items
+        - steering_total
+        - steering_revision
+        - has_more
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSteeringItem'
+        steering_total:
+          type: integer
+          format: int64
+        steering_revision:
+          type: integer
+          format: int64
+        has_more:
+          type: boolean
     WebStop:
       type: object
       required:
@@ -12285,6 +12755,10 @@ components:
         - created_at
         - kind
       properties:
+        outgoing:
+          $ref: '#/components/schemas/WebOutgoing'
+        outgoing_change:
+          $ref: '#/components/schemas/WebOutgoingChange'
         attention_eligible:
           type: boolean
           description: Whether this live root-text fact can advance unread attention. Omitted from history.
@@ -12528,6 +13002,10 @@ components:
         - has_before
         - has_after
       properties:
+        returned_attempt_id:
+          type: integer
+          format: int64
+          description: Attempt proven safely returned at the requested before boundary.
         count_before:
           type: integer
           format: int64
@@ -12860,6 +13338,18 @@ components:
       properties:
         metadata:
           $ref: '#/components/schemas/WebQueuedMessage'
+        images:
+          type: array
+          items:
+            type: string
+            format: binary
+      required:
+        - metadata
+    WebUpload<WebSteeringEdit>:
+      type: object
+      properties:
+        metadata:
+          $ref: '#/components/schemas/WebSteeringEdit'
         images:
           type: array
           items:
