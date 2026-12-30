@@ -87,6 +87,9 @@ func (a *chatActor) grantSteering(r ManagedRecord, event DriverEvent) (ManagedCh
 // refreshSteering cancels a stale ungranted preflight without interrupting an authorized write.
 func (a *chatActor) refreshSteering(ctx context.Context) {
 	job := a.steering
+	if job.operationID == "" || a.cancelWork == nil {
+		return
+	}
 	if err := a.applyTarget(ctx, mo.Some(job.operationID), observeChat); err != nil {
 		return
 	}

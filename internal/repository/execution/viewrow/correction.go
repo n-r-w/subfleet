@@ -17,14 +17,24 @@ const correctionFields = `SELECT op.id,op.kind,coalesce(op.input,''),coalesce(op
  coalesce(op.capability_revision,0),op.images,op.binding,op.edit_revision,coalesce(op.edit_owner,''),
  op.write_authorized,op.disposition,coalesce(op.diagnostic,'') FROM managed_operations op`
 
+// headCorrectionQuery selects candidates before walking their admission events.
+const headCorrectionQuery = correctionFields + ` CROSS JOIN managed_events e
+ ON e.owner=op.owner AND e.attempt_id=op.attempt_id AND e.item_id=op.id AND e.kind=?
+ CROSS JOIN session_activity a ON a.managed_event=e.id
+ WHERE op.owner=? AND op.attempt_id=? AND op.disposition=? AND op.kind=? ORDER BY a.cursor LIMIT 1`
+
 // HeadCorrection reads the oldest admitted correction, including a held or authorized head.
 func HeadCorrection(ctx context.Context, tx *sql.Tx, owner string, attempt int64) (mo.Option[chat.Correction], error) {
-	const query = correctionFields + ` JOIN managed_events e
- ON e.owner=op.owner AND e.attempt_id=op.attempt_id AND e.item_id=op.id AND e.kind=?
- JOIN session_activity a ON a.managed_event=e.id
- WHERE op.owner=? AND op.attempt_id=? AND op.disposition=? AND op.kind=? ORDER BY a.cursor LIMIT 1`
 	return scanCorrection(
-		tx.QueryRowContext(ctx, query, execution.SteerAdmitted, owner, attempt, chat.Admitted, chat.Steer),
+		tx.QueryRowContext(
+			ctx,
+			headCorrectionQuery,
+			execution.SteerAdmitted,
+			owner,
+			attempt,
+			chat.Admitted,
+			chat.Steer,
+		),
 	)
 }
 

@@ -74,6 +74,118 @@ func TestSteeringWorkerKeepsAuthorizedSlot(t *testing.T) {
 	require.NoError(t, workerCtx.Err())
 }
 
+// TestStopDrainsSubmissionRefusal keeps definitive non-delivery and does not claim queued work.
+func TestStopDrainsSubmissionRefusal(t *testing.T) {
+	t.Parallel()
+	// Arrange a fenced dispatch and a driver interrupt carrying a matching refusal.
+	var a chatActor
+	a.id, a.epoch = "chat", 2
+	a.record.State.ID, a.record.State.Epoch = a.id, a.epoch
+	a.record.State.Status, a.record.State.Delivery, a.record.State.Stopping = chat.Working, execution.Dispatching, true
+	a.record.State.Version.AttemptID = 3
+	a.record.State.Queue = []chat.Message{a.record.State.NewMessage("later", nil)}
+	cause := errors.New("provider refused the prompt")
+	refusal := NewBarrierEvent(SubmissionRejected, uint64(a.epoch)).ForAttempt(a.record.State.Version.AttemptID)
+	refusal.Ack, refusal.Cause = nil, cause
+	ctrl := gomock.NewController(t)
+	store, live, handle := NewMockManagedRepository(ctrl), NewMockLivePublisher(ctrl), NewMockAgentHandle(ctrl)
+	a.manager = &Service{}
+	a.manager.managed.services.Store, a.manager.live, a.handle = store, live, handle
+	handle.EXPECT().Interrupt(gomock.Any()).Return([]DriverEvent{refusal}, nil)
+	var commits []ManagedChange
+	store.EXPECT().ChangeChat(t.Context(), a.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
+		func(
+			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+		) (chat.Receipt, bool, error) {
+			c, err := decide(a.record)
+			if c.Record.State.ID != "" {
+				commits = append(commits, c)
+			}
+			return chat.Receipt{}, c.Record.State.ID != "", err
+		},
+	).
+		Times(3)
+	live.EXPECT().ExecutionCommitted(a.id).Times(2)
+
+	// Act by interrupting and applying final Stop cleanup.
+	a.interrupt(t.Context())
+
+	// Assert one terminal refusal with the original diagnostic, followed only by release.
+	require.NoError(t, a.stopErr)
+	require.Len(t, commits, 2)
+	require.Equal(t, execution.TurnFinished, commits[0].Event)
+	require.Equal(t, chat.Failed, commits[0].FinishInput)
+	require.Equal(t, cause.Error(), commits[0].Item.Diagnostic)
+	require.True(t, commits[0].Revoke)
+	require.Empty(t, commits[1].FinishInput)
+	require.True(t, commits[0].Following.IsNone())
+	require.Equal(t, execution.Refused, a.record.State.Delivery)
+	require.Equal(t, cause.Error(), a.record.State.Diagnostic)
+	require.Equal(t, int64(3), a.record.State.Version.AttemptID)
+	require.Len(t, a.record.State.Queue, 1)
+}
+
+// TestSteeringWaitEndsWithTarget checks closure and final settlement while a preflight is waiting.
+func TestSteeringWaitEndsWithTarget(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		kind       DriverEventKind
+		authorized bool
+	}{
+		{"closure", TargetClosed, false},
+		{"settlement without successor", TurnSettled, false},
+		{"authorized drain", TargetClosed, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a worker waiting on its own context and a matching durable correction.
+			a, r, head := steeringScenario()
+			head.WriteAuthorized = tc.authorized
+			r.HeadCorrection = mo.Some(head)
+			r.State.Stopping = tc.authorized
+			a.id, a.record, a.busy = r.State.ID, r, true
+			workerCtx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+			a.cancelWork = cancel
+			ctrl := gomock.NewController(t)
+			store, live := NewMockManagedRepository(ctrl), NewMockLivePublisher(ctrl)
+			a.manager = &Service{}
+			a.manager.managed.services.Store, a.manager.live = store, live
+			store.EXPECT().
+				ChangeChat(t.Context(), a.id, mo.None[chat.Intent](), gomock.Any(), gomock.Any()).
+				DoAndReturn(
+					func(
+						_ context.Context, _ string, _ mo.Option[chat.Intent], target mo.Option[string], decide ChatDecision,
+					) (chat.Receipt, bool, error) {
+						current := a.record
+						if target.IsSome() {
+							current.TargetCorrection = mo.Some(head)
+						}
+						c, err := decide(current)
+						return chat.Receipt{}, c.Record.State.ID != "", err
+					},
+				).
+				MinTimes(1).
+				MaxTimes(2)
+			live.EXPECT().ExecutionCommitted(a.id)
+			event := NewBarrierEvent(tc.kind, uint64(a.epoch)).ForAttempt(head.AttemptID)
+			if tc.kind == TurnSettled {
+				event.Result = mo.Some(execution.Settlement{})
+			}
+
+			// Act on the ordered observation before the worker returns.
+			require.NoError(t, a.observe(t.Context(), event))
+			// Assert the ungranted wait exits immediately without interrupting an authorized write.
+			if tc.authorized {
+				require.NoError(t, workerCtx.Err())
+			} else {
+				require.ErrorIs(t, workerCtx.Err(), context.Canceled)
+			}
+		})
+	}
+}
+
 // TestSteeringBlockBoundary requires both resolution and a logical assistant block closure.
 func TestSteeringBlockBoundary(t *testing.T) {
 	t.Parallel()

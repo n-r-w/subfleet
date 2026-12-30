@@ -194,7 +194,7 @@ func (c Controls) legacyEditHold() bool { return c.EditOwner != "" && c.EditItem
 func (c *Controls) guardEdit(kind, owner string, itemID int64) bool {
 	switch kind {
 	case Pause:
-		if strings.TrimSpace(owner) == "" || c.EditOwner != "" && c.EditOwner != owner {
+		if strings.TrimSpace(owner) == "" {
 			return false
 		}
 		c.EditOwner, c.EditItemID = owner, itemID
@@ -416,12 +416,18 @@ func (s *State) MutateQueue(kind string, r Request, images []Image) (QueueChange
 			continue
 		}
 		prior := s.prefix()
+		takeover := kind == Pause && c.EditOwner != "" && c.EditOwner != r.EditOwner
 		if !c.guardEdit(kind, r.EditOwner, r.ItemID) {
 			return result, false
 		}
 		c.QueueRevision++
 		if kind == Edit || kind == Withdraw {
 			m = s.updatePending(n, kind, r, images)
+		} else if takeover {
+			// Fence the previous editor, including a legacy hold without a member ID.
+			m.Revision++
+			s.Queue = slices.Clone(s.Queue)
+			s.Queue[n] = m
 		}
 		result.Item = m
 		if !slices.EqualFunc(prior, s.prefix(), sameQueueInput) {

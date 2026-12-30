@@ -1,0 +1,21 @@
+{
+  "name": "Workbench distinguishes late correction edits from reused operation IDs",
+  "steps": [
+    // Arrange a live managed chat and an acknowledged ordinary reply.
+    {"id":"peer","kind":"prepare","handler":"PrepareManagedCodex","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"send","text":"hold-images"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1}},
+    {"id":"working","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"working","delivery":"acknowledged","controls":{"can_steer":true}}}},"timeout_ms":20000}},
+    // Act by submitting a correction and letting its original reply settle.
+    {"id":"steer","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"steer","text":"next direction","steer_attempt":"{{steps.working.response.body.chat.attempt_id}}","epoch":"{{steps.working.response.body.chat.epoch}}","capability_revision":"{{steps.working.response.body.chat.controls.capability_revision}}"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":2}},
+    {"id":"steered","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","outcome":"completed","attempt_id":"{{steps.working.response.body.chat.attempt_id}}"}}},"timeout_ms":20000}},
+    // Act on the saved correction after its target has finished, first with a fresh mutation ID and then with a reused submission ID.
+    {"id":"late-correction-edit","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/steering/{correction}/edit","body":{"operation_id":"late-correction-edit","edit_owner":"editor","expected_revision":0},"headers":{"Content-Type":"application/json"},"path_params":{"task":"{{steps.create.response.body.task_id}}","correction":"steer"}},"expect_mode":"partial","expect":{"status":409,"body":{"field":"correction","current":{"status":"ready","attempt_id":"{{steps.working.response.body.chat.attempt_id}}"}}}},
+    {"id":"reused-correction-edit-id","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/steering/{correction}/edit","body":{"operation_id":"steer","edit_owner":"editor","expected_revision":0},"headers":{"Content-Type":"application/json"},"path_params":{"task":"{{steps.create.response.body.task_id}}","correction":"steer"}},"expect_mode":"partial","expect":{"status":409,"body":{"field":"operation_id","current":{"$absent":true}}}},
+    // Assert only the original correction intent is persisted.
+    {"id":"stored-correction-intent","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT id,kind FROM managed_operations WHERE id IN ('steer','late-correction-edit')"},"expect":{"rows":[{"id":"steer","kind":"steer"}]}}
+  ]
+}

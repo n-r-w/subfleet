@@ -171,6 +171,74 @@ func TestOutgoingWriter(t *testing.T) {
 	require.Equal(t, 2, facts)
 }
 
+// TestSteeringReadinessRevision advances the revision once when a retained correction becomes editable.
+func TestSteeringReadinessRevision(t *testing.T) {
+	t.Parallel()
+	// Arrange recoverable preparation with a retained correction and a reopened binding.
+	ctx := t.Context()
+	db, writer := openStores(t)
+	repo := store.New(db, nil)
+	const owner = "orch-1"
+	_, err := writer.ExecContext(
+		ctx,
+		`UPDATE orchestrators SET physical_cwd='/project',managed_epoch=1 WHERE id='orch-1';
+ INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','Review');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,0,'starting');`,
+	)
+	require.NoError(t, err)
+	update := func(decide uc.ChatDecision) {
+		t.Helper()
+		_, _, err := repo.ChangeChat(ctx, owner, mo.None[chat.Intent](), mo.None[string](), decide)
+		require.NoError(t, err)
+	}
+	update(func(r uc.ManagedRecord) (uc.ManagedChange, error) {
+		r.Messages = []chat.Message{r.State.NewMessage("question", nil)}
+		r.State.Version.AttemptID, r.State.Delivery = 1, execution.Preparing
+		return writerChange(r), nil
+	})
+	admitWriterCorrection(t, repo, owner, "retained")
+	update(func(r uc.ManagedRecord) (uc.ManagedChange, error) {
+		c := writerChange(r)
+		c.Bind = "reopened-verifier"
+		return c, nil
+	})
+	var bound uc.ManagedRecord
+	update(func(r uc.ManagedRecord) (uc.ManagedChange, error) {
+		bound = r
+		return uc.ManagedChange{}, nil
+	})
+	require.False(t, bound.HeadCorrection.MustGet().CanEdit(bound.State))
+
+	// Act by completing readiness of the same original attempt.
+	update(func(r uc.ManagedRecord) (uc.ManagedChange, error) {
+		r.State.Status = chat.Working
+		return writerChange(r), nil
+	})
+	var ready uc.ManagedRecord
+	update(func(r uc.ManagedRecord) (uc.ManagedChange, error) {
+		ready = r
+		return uc.ManagedChange{}, nil
+	})
+	// Assert the newly actionable correction is served at a newer Steering revision.
+	require.True(t, ready.HeadCorrection.MustGet().CanEdit(ready.State))
+	require.True(t, ready.HeadCorrection.MustGet().CanWithdraw(ready.State))
+	require.Equal(t, bound.State.Controls.SteeringRevision+1, ready.State.Controls.SteeringRevision)
+
+	// Act by committing prose on the now-active reply.
+	update(func(r uc.ManagedRecord) (uc.ManagedChange, error) {
+		r.State.Delivery = execution.Acknowledged
+		c := writerChange(r)
+		c.Event = execution.EventKind(execution.Text)
+		c.Item.ID, c.Item.AttemptID, c.Item.Text, c.Item.Delta = "answer", r.State.Version.AttemptID, "more prose", true
+		return c, nil
+	})
+	// Assert the prose commit does not invalidate Steering continuations.
+	update(func(r uc.ManagedRecord) (uc.ManagedChange, error) {
+		require.Equal(t, ready.State.Controls.SteeringRevision, r.State.Controls.SteeringRevision)
+		return uc.ManagedChange{}, nil
+	})
+}
+
 // TestSafeReturnWriter suppresses a whole undispatched claim while preserving its identities and the later editor.
 func TestSafeReturnWriter(t *testing.T) {
 	t.Parallel()

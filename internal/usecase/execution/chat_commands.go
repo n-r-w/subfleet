@@ -326,7 +326,7 @@ func abandonCompaction(c *ManagedChange, prev chat.State, hold bool) {
 func mutateCorrection(r ManagedRecord, kind string, req chat.Request) (ManagedChange, error) {
 	prior, ok := r.TargetCorrection.Get()
 	if !ok {
-		return rejected(r.State, correctionField, chat.ErrUnavailable)
+		return rejected(r.State, correctionField, chat.ErrCorrectionUnavailable)
 	}
 	next, err := prior.Mutate(r.State, kind, req)
 	if err != nil {

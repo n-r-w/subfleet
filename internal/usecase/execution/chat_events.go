@@ -37,11 +37,17 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 		return nil
 	}
 	wasAcknowledged := a.record.State.Delivery == execution.Acknowledged
+	targetEnded := e.Kind == TargetClosed
 	err := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
-		return a.eventChange(r, e)
+		c, err := a.eventChange(r, e)
+		targetEnded = targetEnded || c.FinishInput != ""
+		return c, err
 	})
 	if err != nil {
 		return err
+	}
+	if targetEnded {
+		a.refreshSteering(ctx)
 	}
 	a.wakeAfterObservation(e.Kind, wasAcknowledged)
 	if e.Kind == RetryInput {
@@ -56,7 +62,7 @@ func (a *chatActor) wakeAfterObservation(kind DriverEventKind, wasAcknowledged b
 	switch {
 	case kind == TurnSettled && (state.Delivery == execution.Preparing || state.ReadyForCompaction()):
 		a.wake()
-	case steeringOutcome(kind) || kind == TargetClosed || kind == CapabilitiesChanged && a.record.HeadCorrection.IsSome():
+	case steeringOutcome(kind) || kind == CapabilitiesChanged && a.record.HeadCorrection.IsSome():
 		a.wake()
 	case !wasAcknowledged && state.Delivery == execution.Acknowledged && a.record.HeadCorrection.IsSome():
 		a.wake()
@@ -175,7 +181,7 @@ func (e DriverEvent) handleEvent() bool {
 func (e DriverEvent) drainable() bool {
 	return e.Kind == ContextUsageUpdated || e.Kind == TurnSettled || e.Kind == Output || e.Kind == TurnAccepted ||
 		e.Kind == SteeringDelivered || e.Kind == SteeringUncertain || e.Kind == SteeringRefused ||
-		e.Kind == TargetClosed || e.Kind == BlockClosed
+		e.Kind == TargetClosed || e.Kind == BlockClosed || e.Kind == SubmissionRejected
 }
 
 // updateUsage skips duplicate writes and never revives a retired handle.
@@ -268,12 +274,7 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	case DispatchEffect, TurnEffect:
 		return ManagedChange{}, nil
 	case SubmissionRejected:
-		cause := e.Cause
-		if cause == nil {
-			cause = errors.New("submission refused")
-		}
-		failure := RefusalError{Cause: cause}
-		return failChat(r, failure).retainHandle(failure), nil
+		return refuseSubmission(r, e.Cause), nil
 	case TurnAccepted:
 		if r.State.Delivery == execution.Acknowledged {
 			return ManagedChange{}, nil
@@ -285,6 +286,19 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		return settlementChange(r, e)
 	}
 	return ManagedChange{}, ErrStaleHandle
+}
+
+// refuseSubmission preserves definitive refusal without retaining a handle owned by Stop.
+func refuseSubmission(r ManagedRecord, cause error) ManagedChange {
+	if cause == nil {
+		cause = errors.New("submission refused")
+	}
+	failure := RefusalError{Cause: cause}
+	failed := failChat(r, failure)
+	if !r.State.Stopping {
+		failed = failed.retainHandle(failure)
+	}
+	return failed
 }
 
 // outputChange maps normalized progress output onto a durable chat history item.

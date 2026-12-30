@@ -32,7 +32,7 @@ func storeSteering(
 	if err != nil {
 		return false, err
 	}
-	changed = changed || closed || (c.Bind != "" && prev.HeadCorrection.IsSome())
+	changed = changed || closed || steeringReadinessChanged(prev, c)
 	if !reconcileCorrections(c, closed) {
 		return changed, nil
 	}
@@ -49,6 +49,13 @@ func storeSteering(
 		return changed || settled || posted, postErr
 	}
 	return changed || settled, nil
+}
+
+// steeringReadinessChanged invalidates controls for a retained head on recovery bind or readiness.
+func steeringReadinessChanged(prev uc.ManagedRecord, c uc.ManagedChange) bool {
+	p, v := prev.State, c.Record.State
+	return prev.HeadCorrection.IsSome() && (c.Bind != "" ||
+		p.Status == chat.Starting && v.Status == chat.Working && v.Version.AttemptID == p.Version.AttemptID)
 }
 
 // reconcileCorrections indicates when compact unposted metadata is needed by the writer.
@@ -169,8 +176,8 @@ type correctionMeta struct {
 // unpostedCorrections reads the complete ordered set of non-withdrawn corrections for one attempt.
 func unpostedCorrections(ctx context.Context, tx *sql.Tx, owner string, attempt int64) (_ []correctionMeta, err error) {
 	const query = `SELECT op.id,a.cursor,op.write_authorized,op.disposition FROM managed_operations op
- JOIN managed_events e ON e.owner=op.owner AND e.attempt_id=op.attempt_id AND e.item_id=op.id AND e.kind=?
- JOIN session_activity a ON a.managed_event=e.id WHERE op.owner=? AND op.attempt_id=? AND op.kind=?
+ CROSS JOIN managed_events e ON e.owner=op.owner AND e.attempt_id=op.attempt_id AND e.item_id=op.id AND e.kind=?
+ CROSS JOIN session_activity a ON a.managed_event=e.id WHERE op.owner=? AND op.attempt_id=? AND op.kind=?
  AND op.disposition<>? AND NOT EXISTS (SELECT 1 FROM managed_events p
  WHERE p.owner=e.owner AND p.attempt_id=e.attempt_id AND p.item_id=e.item_id AND p.kind=?) ORDER BY a.cursor`
 	rows, err := tx.QueryContext(

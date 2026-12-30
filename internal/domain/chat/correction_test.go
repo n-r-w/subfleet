@@ -11,6 +11,36 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// TestCorrectionEditUnavailable distinguishes stale correction edits from duplicate operation IDs.
+func TestCorrectionEditUnavailable(t *testing.T) {
+	t.Parallel()
+	// Arrange a live original reply with one saved correction.
+	var s State
+	s.Status, s.Version.AttemptID, s.Delivery, s.Epoch = Working, 1, execution.Acknowledged, 2
+	var c Correction
+	c.ID, c.AttemptID, c.Disposition = "correction", 1, Admitted
+	var req Request
+	req.CorrectionID, req.EditOwner = c.ID, "editor"
+
+	// Act by opening an edit after the write was authorized.
+	c.WriteAuthorized = true
+	next, err := c.Mutate(s, SteerHold, req)
+	// Assert the late edit cannot change saved state or be mistaken for an intent mismatch.
+	require.ErrorIs(t, err, ErrCorrectionUnavailable)
+	require.NotErrorIs(t, err, ErrConflict)
+	require.Equal(t, c, next)
+
+	// Arrange a newer edit hold acquired before authorization.
+	c.WriteAuthorized = false
+	c.EditOwner, c.EditRevision = req.EditOwner, 1
+	req.Text = "stale draft"
+	// Act and assert that a stale save cannot overwrite the saved correction.
+	next, err = c.Mutate(s, SteerSave, req)
+	require.ErrorIs(t, err, ErrCorrectionUnavailable)
+	require.NotErrorIs(t, err, ErrConflict)
+	require.Equal(t, c, next)
+}
+
 // TestCorrectionSave checks the whole replacement against the confirmed model without releasing a rejected hold.
 func TestCorrectionSave(t *testing.T) {
 	t.Parallel()

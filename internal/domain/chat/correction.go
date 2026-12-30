@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/samber/mo"
@@ -16,6 +17,9 @@ const (
 	SteerWithdraw = "steer_withdraw"
 	Withdrawn     = "withdrawn"
 )
+
+// ErrCorrectionUnavailable reports that a mutation no longer matches an editable correction.
+var ErrCorrectionUnavailable = errors.New("correction changed or is no longer available for this action")
 
 // Correction describes a saved input for an original ordinary reply.
 type Correction struct {
@@ -57,18 +61,18 @@ func (c Correction) Validate(s State) error {
 // Mutate applies a revision-fenced edit against the saved correction, never against a provisional copy.
 func (c Correction) Mutate(s State, kind string, req Request) (Correction, error) {
 	if !c.CanEdit(s) || c.EditRevision != req.Revision || req.CorrectionID != c.ID {
-		return c, ErrConflict
+		return c, ErrCorrectionUnavailable
 	}
 	next := c
 	switch kind {
 	case SteerHold:
 		if strings.TrimSpace(req.EditOwner) == "" {
-			return c, ErrConflict
+			return c, ErrCorrectionUnavailable
 		}
 		next.EditOwner = req.EditOwner
 	case SteerSave, SteerCancel:
 		if c.EditOwner == "" || c.EditOwner != req.EditOwner {
-			return c, ErrConflict
+			return c, ErrCorrectionUnavailable
 		}
 		if kind == SteerSave {
 			var err error
@@ -80,7 +84,7 @@ func (c Correction) Mutate(s State, kind string, req Request) (Correction, error
 		next.EditOwner = ""
 	case SteerWithdraw:
 		if !c.CanWithdraw(s) {
-			return c, ErrConflict
+			return c, ErrCorrectionUnavailable
 		}
 		next.Disposition = Withdrawn
 		next.Text, next.Images, next.Binding = "", nil, mo.None[PromptBinding]()

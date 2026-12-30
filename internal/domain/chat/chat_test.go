@@ -43,6 +43,69 @@ func TestPauseQueue(t *testing.T) {
 	}
 }
 
+// TestTakeOverQueueEdit fences an abandoned editor without releasing a recovery pause.
+func TestTakeOverQueueEdit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		paused bool
+		legacy bool
+	}{{"unpaused", false, false}, {"recovery paused", true, false}, {"legacy full hold", false, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange abandoned ownership of a saved pending message.
+			var s State
+			s.Status = Ready
+			item := s.NewMessage("saved", nil)
+			s.Queue = []Message{item}
+			s.Controls.Paused = tc.paused
+			var ownerA Request
+			ownerA.ItemID, ownerA.Revision, ownerA.EditOwner = item.ID, item.Revision, "owner-a"
+			_, ok := s.MutateQueue(Pause, ownerA, nil)
+			require.True(t, ok)
+			if tc.legacy {
+				s.Controls.EditItemID = 0
+			}
+			queueRevision := s.Controls.QueueRevision
+
+			// Act by taking over the saved version with the current member revision.
+			ownerB := ownerA
+			ownerB.EditOwner = "owner-b"
+			result, ok := s.MutateQueue(Pause, ownerB, nil)
+			// Assert the new owner has an item-scoped hold and a fresh edit fence.
+			require.True(t, ok)
+			require.Equal(t, item.Revision+1, result.Item.Revision)
+			require.Equal(t, result.Item, s.Queue[0])
+			require.Equal(t, ownerB.EditOwner, s.Controls.EditOwner)
+			require.Equal(t, item.ID, s.Controls.EditItemID)
+			require.Equal(t, queueRevision+1, s.Controls.QueueRevision)
+			require.Equal(t, tc.paused, s.Controls.Paused)
+
+			// Act and assert that the original editor cannot save over the recovered version.
+			ownerA.Text = "stale draft"
+			_, ok = s.MutateQueue(Edit, ownerA, nil)
+			require.False(t, ok)
+
+			// Act by canceling as the new editor using the committed member revision.
+			ownerB.Revision = result.Item.Revision
+			result, ok = s.MutateQueue(CancelEdit, ownerB, nil)
+			// Assert recovery pause still governs whether the saved text can be claimed.
+			require.True(t, ok)
+			require.Empty(t, s.Controls.EditOwner)
+			require.Zero(t, s.Controls.EditItemID)
+			require.Equal(t, tc.paused, s.Controls.Paused)
+			if tc.paused {
+				require.Empty(t, result.Claimed)
+				require.Equal(t, item.Text, s.Queue[0].Text)
+			} else {
+				require.Empty(t, s.Queue)
+				require.Len(t, result.Claimed, 1)
+				require.Equal(t, item.Text, result.Claimed[0].Text)
+			}
+		})
+	}
+}
+
 // TestGroup checks atomic FIFO admission and aggregate limits.
 func TestGroup(t *testing.T) {
 	t.Parallel()
@@ -134,12 +197,6 @@ func TestEditClaim(t *testing.T) {
 		req.EditOwner, req.ItemID, req.Revision = "left", a.ID, a.Revision
 		_, ok := s.MutateQueue(Pause, req, nil)
 		require.True(t, ok)
-		// Act from another tab.
-		other := req
-		other.EditOwner = "right"
-		_, ok = s.MutateQueue(Pause, other, nil)
-		// Assert the second tab cannot take over.
-		require.False(t, ok)
 		if paused {
 			s.Hold(nil)
 		}
