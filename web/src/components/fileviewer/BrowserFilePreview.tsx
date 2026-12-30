@@ -75,6 +75,7 @@ export function BrowserFilePreview(props: BrowserPreviewProps) {
           presentation="embedded"
           positions={props.positions}
           scrollKey={entry.scrollKey}
+          filesTarget={props.target}
           registeredBase={props.registeredBase}
           onLoadedPath={props.onLoadedPath}
           onBack={onBack}

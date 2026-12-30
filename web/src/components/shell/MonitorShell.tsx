@@ -27,6 +27,7 @@ import {
   FileAvailabilityProvider,
   useFileAvailabilityStore,
 } from '../../state/fileAvailabilityStore';
+import { isFileGrantQuery } from '../../state/fileQueries';
 import type { MemoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { type SessionDetailCache, visibleTranscriptEntries } from '../../state/sessionCache';
@@ -628,10 +629,11 @@ function WorkbenchShell({
         queryKey: readonly unknown[];
         state: { data: unknown };
       }) =>
-        (queryKey[0] === 'browserFile' ||
+        isFileGrantQuery(queryKey, token) ||
+        ((queryKey[0] === 'browserFile' ||
           queryKey[0] === 'webFile' ||
           queryKey[0] === 'fileLocation') &&
-        (state.data as { token?: string } | undefined)?.token === token,
+          (state.data as { token?: string } | undefined)?.token === token),
     };
     const queries = queryClient.getQueryCache().findAll(filters);
     if (
@@ -659,7 +661,7 @@ function WorkbenchShell({
   function onMonitorRemoved(items: MonitorRemoval[]) {
     const revoked = new Set<string>();
     for (const [queryKey, file] of queryClient.getQueriesData<WebFileResponse>({
-      queryKey: ['webFile'],
+      predicate: ({ queryKey }) => queryKey[0] === 'webFile' || queryKey[0] === 'browserFile',
     })) {
       if (
         file &&
@@ -864,6 +866,7 @@ function WorkbenchShell({
       review={route}
       taskId={id}
       sessionId={sessionId}
+      filesTarget={filesTarget}
       registeredBase={registeredBase}
       onLoadedPath={reportPreviewPath}
       browser={browserPreview}

@@ -135,6 +135,23 @@ func (s *Service) InspectCheckout(
 	return info, nil
 }
 
+// InspectVerifiedCheckout verifies the marker root without discarding discovery errors.
+func (s *Service) InspectVerifiedCheckout(ctx context.Context, physicalDir string) (workspace.CheckoutInfo, error) {
+	info, err := s.InspectCheckout(ctx, physicalDir)
+	if err != nil || info.GitCommonDir.IsNone() || info.MissingOnDisk {
+		return info, err
+	}
+	err = s.verifyCheckoutTopLevel(ctx, physicalDir, info.Root)
+	if err == nil {
+		return info, nil
+	}
+	const notWorkTree = "fatal: this operation must be run in a work tree"
+	if outsideGit(err) || gitExit(err, gitFatalExit) && strings.Contains(err.Error(), notWorkTree) {
+		err = errors.Join(workspace.ErrWorktreeNotFound, err)
+	}
+	return workspace.CheckoutInfo{}, protectedCheckoutError(err)
+}
+
 // InspectLiveCheckout confirms that Git still uses the marker root discovered from cwd.
 func (s *Service) InspectLiveCheckout(ctx context.Context, cwd string) (workspace.CheckoutInfo, error) {
 	info, err := s.InspectCheckout(ctx, cwd)

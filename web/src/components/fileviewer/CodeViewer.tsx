@@ -1,8 +1,12 @@
 import { CopyOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { WebFileBlameResponse } from '../../api/types';
+import { formatCalendarDate } from '../../utils/time';
 import { type ReferenceActionsProps, useReferenceActions } from '../files/ReferenceActions';
 import { PointDropdown, type PointMenuAnchor, useDismissPointMenuOnScroll } from '../ui/ActionRow';
+import { BlamePopover } from './BlamePopover';
+import { blameAgeBucket, slicePageBlame } from './blame';
 import { highlightCodeLines, MAX_VISIBLE_LINES, sourceExcerpt } from './highlight';
 
 /** Menu copy and confirmation labels for complete selected lines. */
@@ -21,6 +25,12 @@ const lineLabel = (number: number) => `Line ${number}`;
 /** Accessible name of the selected-line context menu. */
 const lineActionsLabel = 'Highlighted line actions';
 
+/** Distinguishes attribution controls from selectable line numbers. */
+const blameLineLabel = (number: number) => `Git blame for line ${number}`;
+
+/** Attribution label for lines not yet committed. */
+const uncommittedLabel = 'Uncommitted';
+
 /** Inclusive source line range, independent of incoming navigation locators. */
 export interface LineRange {
   /** First source line. */
@@ -35,6 +45,8 @@ interface CodeViewerProps {
   selectedRange?: LineRange;
   /** Host path and relative base, when line reference actions are available. */
   reference?: Pick<ReferenceActionsProps, 'absPath' | 'baseDir'>;
+  /** Attribution verified against the displayed snapshot. */
+  blame?: WebFileBlameResponse;
   /** Keeps copy feedback for this viewer in one slot. */
   copyNotice?: string;
   /** Whether the incoming locator also paints a non-interactive highlight. */
@@ -97,6 +109,7 @@ export function CodeViewer({
   reference,
   copyNotice,
   onSelectRange,
+  blame,
 }: CodeViewerProps) {
   const anchor = useRef<number>(undefined);
   const [menuAnchor, setMenuAnchor] = useState<SourceMenuAnchor>();
@@ -171,6 +184,7 @@ export function CodeViewer({
   const [position, setPosition] = useState({ scrollNonce, page: 0 });
   const goTo = (page: number) => {
     dismissMenu();
+    setHoveredBlock(undefined);
     setPosition({ scrollNonce, page });
   };
   const center = lineStart && lineStart <= lineCount ? lineStart - 1 : 0;
@@ -190,6 +204,28 @@ export function CodeViewer({
   const start = Math.max(0, offset);
   const end = Math.min(lineCount, offset + MAX_VISIBLE_LINES);
   const controls = useRef<HTMLElement>(null);
+  const attribution = useMemo(
+    () => blame && slicePageBlame(blame, start + 1, end),
+    [blame, start, end],
+  );
+  const [hoveredBlock, setHoveredBlock] = useState<number>();
+  const [blameAnchor, setBlameAnchor] = useState<{
+    line: number;
+    origin: HTMLButtonElement;
+    start: number;
+    end: number;
+    scrollNonce: number;
+  }>();
+  const openBlame =
+    attribution &&
+    blameAnchor?.start === start &&
+    blameAnchor.end === end &&
+    blameAnchor.scrollNonce === scrollNonce
+      ? blameAnchor
+      : undefined;
+  if (blameAnchor && !openBlame) setBlameAnchor(undefined);
+  const activeBlock = openBlame && attribution?.[openBlame.line - start - 1]?.blockIndex;
+  const nowMs = Date.now();
 
   useLayoutEffect(() => {
     // Repeated clicks on the same locator should center it again.
@@ -215,13 +251,25 @@ export function CodeViewer({
     <table
       className="sf-source"
       onMouseUp={(event) => {
-        if (onSelectRange && event.button === 0) captureSelection(event);
+        if (
+          onSelectRange &&
+          event.button === 0 &&
+          !(event.target instanceof Element && event.target.closest('.sf-blame-cell'))
+        )
+          captureSelection(event);
       }}
       onKeyUp={(event) => {
-        if (onSelectRange && !openMenu && !isContextMenuKey(event) && event.key !== 'Escape')
+        if (
+          onSelectRange &&
+          !openMenu &&
+          !(event.target instanceof Element && event.target.closest('.sf-blame-cell')) &&
+          !isContextMenuKey(event) &&
+          event.key !== 'Escape'
+        )
           captureSelection(event);
       }}
       onKeyDown={(event) => {
+        if (openBlame && event.key === 'Escape') return;
         dismissWithEscape(event);
         if (!selectedRange || !isContextMenuKey(event) || !(event.target instanceof Element))
           return;
@@ -250,6 +298,8 @@ export function CodeViewer({
             number >= lineStart &&
             number <= (lineEnd ?? lineStart);
           const selected = isSelected(number);
+          const attributionRow = attribution?.[index];
+          const open = openBlame?.line === number;
           return (
             <tr
               key={number}
@@ -257,6 +307,74 @@ export function CodeViewer({
               data-line={number}
               className={selected || located ? 'sf-line-target' : undefined}
             >
+              {attribution && (
+                <td
+                  className={[
+                    'sf-blame-cell',
+                    attributionRow?.isBlockStart && 'block-start',
+                    attributionRow?.uncommitted && 'is-uncommitted',
+                    attributionRow && attributionRow.blockIndex === hoveredBlock && 'group-hover',
+                    attributionRow && attributionRow.blockIndex === activeBlock && 'group-active',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  data-age={
+                    attributionRow?.commit &&
+                    blameAgeBucket(attributionRow.commit.authored_at, nowMs)
+                  }
+                >
+                  {attributionRow && (
+                    <button
+                      type="button"
+                      className="sf-blame-btn"
+                      aria-label={blameLineLabel(number)}
+                      aria-haspopup="dialog"
+                      aria-expanded={open}
+                      onPointerEnter={() => setHoveredBlock(attributionRow.blockIndex)}
+                      onPointerLeave={() => setHoveredBlock(undefined)}
+                      onClick={(event) => {
+                        dismissMenu();
+                        setBlameAnchor(
+                          open
+                            ? undefined
+                            : {
+                                line: number,
+                                origin: event.currentTarget,
+                                start,
+                                end,
+                                scrollNonce,
+                              },
+                        );
+                      }}
+                    >
+                      {attributionRow.isBlockStart && (
+                        <>
+                          <span className="sf-blame-author" title={attributionRow.commit?.author}>
+                            {attributionRow.uncommitted
+                              ? uncommittedLabel
+                              : attributionRow.commit?.author}
+                          </span>
+                          {attributionRow.commit && (
+                            <span className="sf-blame-date">
+                              {formatCalendarDate(attributionRow.commit.authored_at)}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {open && attributionRow && (
+                    <BlamePopover
+                      key={attributionRow.commit?.oid ?? uncommittedLabel}
+                      line={number}
+                      commit={attributionRow.commit}
+                      origin={openBlame.origin}
+                      copyNotice={copyNotice}
+                      onClose={() => setBlameAnchor(undefined)}
+                    />
+                  )}
+                </td>
+              )}
               <th scope="row">
                 {onSelectRange ? (
                   <button

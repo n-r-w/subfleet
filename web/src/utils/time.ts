@@ -41,6 +41,30 @@ export function formatFullDateTime(iso?: string) {
   );
 }
 
+/** Adds a year only when the date and reference have different local years. */
+function yearAwareDate(date: Date, reference: Date) {
+  const day = calendarDate(date);
+  return date.getFullYear() === reference.getFullYear() ? day : `${day}, ${date.getFullYear()}`;
+}
+
+/** Formats the local calendar date, including the year outside the reference year. */
+export function formatCalendarDate(iso?: string, reference = new Date()) {
+  return formatLocal(iso, (date) => yearAwareDate(date, reference));
+}
+
+/** Formats a year-aware local timestamp to minute precision. */
+export function formatCalendarDateTime(iso?: string, reference = new Date()) {
+  return formatLocal(iso, (date) => `${yearAwareDate(date, reference)}, ${clockTime(date)}`);
+}
+
+/** Formats a year-aware local timestamp to second precision. */
+export function formatFullCalendarDateTime(iso?: string, reference = new Date()) {
+  return formatLocal(
+    iso,
+    (date) => `${yearAwareDate(date, reference)}, ${clockTime(date)}:${pad2(date.getSeconds())}`,
+  );
+}
+
 // Formats elapsed milliseconds to the largest display unit, clamping negative spans.
 export function formatDuration(ms: number) {
   if (!Number.isFinite(ms)) return '';

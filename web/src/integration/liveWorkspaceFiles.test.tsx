@@ -197,11 +197,14 @@ describe('Live Workbench Files', () => {
       });
     const toggle = screen.getByRole('button', { name: /Activity, Changes/ });
 
-    // Act and assert: a closed Files Inspector has no browse demand, even on a delayed edit hint.
+    // Act and assert: closing the Files Inspector drops browsing but keeps the visible source's Git observation.
     await act(async () => fireEvent.click(toggle));
-    expect(demand?.interests.some(({ kind }) => ['search', 'listing', 'git'].includes(kind))).toBe(
-      false,
+    await waitFor(() =>
+      expect(demand?.interests.some(({ kind }) => kind === 'search' || kind === 'listing')).toBe(
+        false,
+      ),
     );
+    expect(demand?.interests.some(({ kind }) => kind === 'git')).toBe(true);
     await act(async () => emit(old));
     expect(searchReads()).toBe(before);
     expect(demand?.interests.some(({ kind }) => kind === 'file')).toBe(true);

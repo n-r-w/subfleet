@@ -197,6 +197,28 @@ func TestInspectCheckouts(t *testing.T) {
 	require.False(t, single.MatchesLinked(linked, observed[2].GitCommonDir))
 }
 
+// TestInspectVerifiedCheckout reports linked checkouts and preserves Git discovery failures.
+func TestInspectVerifiedCheckout(t *testing.T) {
+	t.Parallel()
+	// Arrange a verified linked worktree and a separate invalid gitfile.
+	root := repo(t)
+	linked := filepath.Join(t.TempDir(), "linked")
+	fixtureGit(t, root, "worktree", "add", "--detach", linked)
+	broken := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(broken, ".git"), []byte("not a gitfile\n"), 0o600))
+	s := New(hostfile.New(), 0)
+	// Act on each physical directory.
+	checkout, err := s.InspectVerifiedCheckout(t.Context(), linked)
+	_, brokenErr := s.InspectVerifiedCheckout(t.Context(), broken)
+	_, metadataErr := s.InspectVerifiedCheckout(t.Context(), filepath.Join(root, ".git"))
+	// Assert valid linkage, the original broken-pointer diagnostic, and a distinct outside-worktree result.
+	require.NoError(t, err)
+	require.True(t, checkout.IsLinked)
+	require.Equal(t, linked, checkout.Root)
+	require.ErrorContains(t, brokenErr, "invalid gitfile format")
+	require.ErrorIs(t, metadataErr, workspace.ErrWorktreeNotFound)
+}
+
 // TestInspectProtectedCheckout rejects denied metadata even when the linked checkout is accessible.
 func TestInspectProtectedCheckout(t *testing.T) {
 	t.Parallel()

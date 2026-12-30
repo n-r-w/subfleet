@@ -4,6 +4,7 @@ package tests
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 
@@ -25,10 +26,18 @@ func rewriteReloadConfig(_ context.Context, h *runtimeCase, in struct {
 
 // writeReloadFile writes a file at a case-relative fixture path.
 func writeReloadFile(_ context.Context, h *runtimeCase, in struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
+	Path    string `json:"path"`    // Case-relative path.
+	Content string `json:"content"` // Text or byte pattern to write.
+	Repeat  int    `json:"repeat"`  // Optional number of copies of the pattern.
 },
 ) (any, error) {
+	if in.Repeat != 0 {
+		const maxFixtureBytes = 4 << 20
+		if in.Repeat < 0 || in.Repeat > maxFixtureBytes || len(in.Content) > maxFixtureBytes/in.Repeat {
+			return nil, errors.New("invalid repeated fixture size")
+		}
+		in.Content = strings.Repeat(in.Content, in.Repeat)
+	}
 	return nil, harness.WriteFile(h.dir, in.Path, in.Content)
 }
 

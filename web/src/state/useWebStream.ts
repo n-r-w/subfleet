@@ -10,6 +10,7 @@ import type {
   StreamSynced,
   TasksDeleted,
 } from '../api/types';
+import { isFileGrantQuery, purgeFileGrantQueries } from './fileQueries';
 import { createFleetRefreshCoalescer, type FleetRefreshCoalescer } from './fleetRefresh';
 import { nextReadSequence } from './readSequence';
 import { appendActivity, type TaskState } from './taskHistory';
@@ -149,9 +150,7 @@ export function useWebStream({
   const handleRemoved = useEffectEvent((items: MonitorRemoval[]) => onMonitorRemoved?.(items));
   const handleGrant = useEffectEvent((token: string) => {
     onGrantInvalid?.(token);
-    const filters = { queryKey: ['webFile', token], exact: true };
-    void queryClient.cancelQueries(filters);
-    queryClient.removeQueries(filters);
+    purgeFileGrantQueries(queryClient, token);
   });
 
   useEffect(() => {
@@ -353,7 +352,7 @@ export function useWebStream({
           // A disconnected stream cannot prove that cached workspace ownership still holds.
           const filters = {
             predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
-              queryKey[0] === 'webFile' ||
+              isFileGrantQuery(queryKey) ||
               queryKey[0] === 'fileLocation' ||
               isWorkspaceFileQuery(queryKey, () => true),
           };

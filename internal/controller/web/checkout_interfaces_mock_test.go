@@ -458,6 +458,36 @@ func (mr *MockFileUsecaseMockRecorder) AvailableFiles(ctx, tokens any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AvailableFiles", reflect.TypeOf((*MockFileUsecase)(nil).AvailableFiles), ctx, tokens)
 }
 
+// BlameFile mocks base method.
+func (m *MockFileUsecase) BlameFile(ctx context.Context, token string) (FileBlameView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BlameFile", ctx, token)
+	ret0, _ := ret[0].(FileBlameView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// BlameFile indicates an expected call of BlameFile.
+func (mr *MockFileUsecaseMockRecorder) BlameFile(ctx, token any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BlameFile", reflect.TypeOf((*MockFileUsecase)(nil).BlameFile), ctx, token)
+}
+
+// CheckFileBlameStatus mocks base method.
+func (m *MockFileUsecase) CheckFileBlameStatus(ctx context.Context, token string) (FileBlameStatusView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CheckFileBlameStatus", ctx, token)
+	ret0, _ := ret[0].(FileBlameStatusView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CheckFileBlameStatus indicates an expected call of CheckFileBlameStatus.
+func (mr *MockFileUsecaseMockRecorder) CheckFileBlameStatus(ctx, token any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckFileBlameStatus", reflect.TypeOf((*MockFileUsecase)(nil).CheckFileBlameStatus), ctx, token)
+}
+
 // InspectFile mocks base method.
 func (m *MockFileUsecase) InspectFile(ctx context.Context, token string) (FileInspectView, error) {
 	m.ctrl.T.Helper()

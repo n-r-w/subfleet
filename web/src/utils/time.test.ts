@@ -1,6 +1,14 @@
 import ts from 'typescript';
 import { expect, it } from 'vitest';
-import { formatDateTime, formatDuration, formatFullDateTime, formatTime } from './time';
+import {
+  formatCalendarDate,
+  formatCalendarDateTime,
+  formatDateTime,
+  formatDuration,
+  formatFullCalendarDateTime,
+  formatFullDateTime,
+  formatTime,
+} from './time';
 
 // Dates use local clock fields with fixed English labels, including midnight and full tooltip precision.
 it('formats dates and times without locale or day-relative output', () => {
@@ -17,6 +25,21 @@ it('formats dates and times without locale or day-relative output', () => {
     expect(format()).toBe('');
     expect(format('')).toBe('');
   }
+});
+
+/** Blame timestamps include the local year only when it differs from the reference year. */
+it('includes the year on blame timestamps outside the current local year', () => {
+  // Arrange local times on either side of the year boundary.
+  const reference = new Date(2026, 11, 30);
+  const recent = new Date(2026, 11, 29, 1, 30).toISOString();
+  const older = new Date(2025, 10, 14, 16, 42).toISOString();
+  // Act and assert each visible and tooltip format.
+  expect(formatCalendarDate(recent, reference)).toBe('Dec 29');
+  expect(formatCalendarDateTime(recent, reference)).toBe('Dec 29, 01:30');
+  expect(formatFullCalendarDateTime(recent, reference)).toBe('Dec 29, 01:30:00');
+  expect(formatCalendarDate(older, reference)).toBe('Nov 14, 2025');
+  expect(formatCalendarDateTime(older, reference)).toBe('Nov 14, 2025, 16:42');
+  expect(formatFullCalendarDateTime(older, reference)).toBe('Nov 14, 2025, 16:42:00');
 });
 
 // Duration truncates at the displayed unit and pads only minutes in hour-long spans.

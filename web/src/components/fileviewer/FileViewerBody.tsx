@@ -1,14 +1,16 @@
 import { Button, Spin } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildFileContentUrl, WebFileApiError } from '../../api/client';
-import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
+import type { WebFileBlameResponse, WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { Markdown } from '../../markdown/Markdown';
 import type { FileTarget } from '../../state/sourceFiles';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
+import { BlameErrorBar } from './BlamePopover';
 import { CodeViewer, type LineRange } from './CodeViewer';
-import { Download, formatSize, type PreviewMode } from './FileViewerHeader';
+import { Download, formatSize } from './FileViewerHeader';
 import { HtmlPreviewFrame } from './HtmlPreview';
 import { isPlainClick, parseFileViewerRoute } from './linkText';
+import { type PreviewMode, showsSource } from './sourceMode';
 
 // Shared viewer failure and recovery labels.
 const openFailureTitle = 'Unable to open file';
@@ -45,6 +47,12 @@ interface BodyProps {
   stale?: boolean;
   /** An interactive document survives source changes even when the new source is no longer HTML. */
   frameMounted: boolean;
+  /** Attribution for the exact displayed source snapshot. */
+  blame?: WebFileBlameResponse;
+  /** Complete diagnostic for an attribution-only failure. */
+  blameDiagnostic?: string;
+  /** Retries the attribution without re-opening source. */
+  onRetryBlame: () => void;
   /** Last dirty generation for preview reload pairing. */
   generation: number;
   /** Successful inspection revision for uncached media loads. */
@@ -155,11 +163,6 @@ function ImagePreview({
   );
 }
 
-/** Reports whether the given file and mode use the source table. */
-export function showsSource(kind: WebFileResponse['preview_kind'], mode: PreviewMode) {
-  return kind === 'text' || (mode === 'raw' && (kind === 'markdown' || kind === 'html'));
-}
-
 // Displays the applicable preview, raw source, or inspection fallback.
 export function FileViewerBody(props: BodyProps) {
   const { file, error, stale, isBrowserOpen, onRetry } = props;
@@ -209,6 +212,9 @@ export function FileViewerBody(props: BodyProps) {
 /** Renders the last authorized file snapshot. */
 function FileContent({
   file,
+  blame,
+  blameDiagnostic,
+  onRetryBlame,
   generation,
   mediaRevision,
   inspectFrame,
@@ -261,18 +267,24 @@ function FileContent({
   }
   if (showsSource(kind, mode)) {
     return (
-      <CodeViewer
-        text={file.text ?? ''}
-        language={kind === 'markdown' ? 'markdown' : file.language}
-        lineStart={lineStart}
-        lineEnd={lineEnd}
-        scrollNonce={scrollNonce}
-        highlightLocator={highlightLocator}
-        selectedRange={selectedRange}
-        reference={{ absPath: file.path, baseDir: registeredBase }}
-        copyNotice={copyNotice}
-        onSelectRange={file.text ? onSelectRange : undefined}
-      />
+      <>
+        {blameDiagnostic !== undefined && (
+          <BlameErrorBar diagnostic={blameDiagnostic} onRetry={onRetryBlame} />
+        )}
+        <CodeViewer
+          text={file.text ?? ''}
+          language={kind === 'markdown' ? 'markdown' : file.language}
+          lineStart={lineStart}
+          lineEnd={lineEnd}
+          scrollNonce={scrollNonce}
+          highlightLocator={highlightLocator}
+          selectedRange={selectedRange}
+          reference={{ absPath: file.path, baseDir: registeredBase }}
+          copyNotice={copyNotice}
+          onSelectRange={file.text ? onSelectRange : undefined}
+          blame={blame}
+        />
+      </>
     );
   }
   if (kind === 'image')

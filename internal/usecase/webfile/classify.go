@@ -3,14 +3,14 @@ package webfile
 import (
 	"bytes"
 	"cmp"
+	"context"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/samber/mo"
 
 	web "github.com/n-r-w/subfleet/internal/controller/web"
 )
@@ -32,6 +32,11 @@ type formatInfo struct {
 	inline   web.FileInlineKind  // Inline browser display capability for raw file responses.
 	media    string              // Canonical MIME media type for HTTP responses.
 	language string              // Optional syntax-highlighting language identifier.
+}
+
+// isSource reports whether the preview contains inline source bytes.
+func (f formatInfo) isSource() bool {
+	return f.kind == web.PreviewText || f.kind == web.PreviewMarkdown || f.kind == web.PreviewHTML
 }
 
 // classify determines preview mode, inline serving mode, media type, and language from path metadata.
@@ -212,32 +217,54 @@ func dataLanguage(ext string) string {
 	}
 }
 
-// preview populates bounded text content or downgrades the view to binary or oversized preview mode.
-func preview(file HostFile, view *web.FileInspectView) error {
-	if view.PreviewKind != web.PreviewText && view.PreviewKind != web.PreviewMarkdown &&
-		view.PreviewKind != web.PreviewHTML {
-		return nil
-	}
-	sniff := view.MediaType == fallbackMedia
-	data, fallback, err := readBoundedText(file, sniff)
-	if err != nil {
-		return err
-	}
-	if sniff {
-		view.MediaType = textMedia
-	}
-	switch fallback {
-	case textOversized:
-		oversizedPreview(view)
-	case textBinary:
-		binaryPreview(view, data)
-	case textValid:
-		view.Text = mo.Some(string(data))
-		if view.PreviewKind == web.PreviewHTML {
-			view.Size = int64(len(data))
+// sourceSnapshot records final preview classification and any inline bytes from an authorized file.
+type sourceSnapshot struct {
+	path   string     // Resolved physical path used for Git discovery and relative links.
+	size   int64      // File size at open time.
+	format formatInfo // Final preview classification after validation.
+	data   []byte     // Exact source bytes, retained only for source-capable previews.
+}
+
+// readSource validates and classifies an already opened descriptor without transferring its ownership.
+func readSource(file HostFile, format formatInfo) (sourceSnapshot, error) {
+	var data []byte
+	if format.isSource() {
+		sniff := format.media == fallbackMedia
+		source, fallback, err := readBoundedText(file, sniff)
+		if err != nil {
+			return sourceSnapshot{}, err
+		}
+		if sniff {
+			format.media = textMedia
+		}
+		switch fallback {
+		case textOversized:
+			format.kind, format.language = web.PreviewOversized, ""
+		case textBinary:
+			format.kind, format.language, format.media = web.PreviewBinary, "", http.DetectContentType(source)
+		case textValid:
+			data = source
 		}
 	}
-	return nil
+	return sourceSnapshot{
+		path:   file.Path,
+		size:   file.Size,
+		format: format,
+		data:   data,
+	}, nil
+}
+
+// openSourceBytes validates the grant, reads bounded source and closes the descriptor before returning.
+func (s *Service) openSourceBytes(ctx context.Context, token string) (grantKey, sourceSnapshot, error) {
+	key, file, err := s.open(ctx, token)
+	if err != nil {
+		return grantKey{}, sourceSnapshot{}, err
+	}
+	source, err := readSource(file, classify(key.path, file.Path))
+	if err = errors.Join(err, file.Content.Close()); err != nil {
+		return grantKey{}, sourceSnapshot{}, key.hostError(err)
+	}
+	return key, source, nil
 }
 
 // textValidation describes the outcome of bounded text validation after a successful read.
@@ -284,20 +311,6 @@ func readBoundedText(file HostFile, sniff bool) ([]byte, textValidation, error) 
 	default:
 		return data, textValid, nil
 	}
-}
-
-// oversizedPreview marks the view as exceeding the inline text preview byte limit.
-func oversizedPreview(view *web.FileInspectView) {
-	view.PreviewKind = web.PreviewOversized
-	view.Language = mo.None[string]()
-	view.PreviewLimitBytes = mo.Some(int64(maxTextPreviewBytes))
-}
-
-// binaryPreview marks the view as binary and detects its MIME type from the sampled bytes.
-func binaryPreview(view *web.FileInspectView, data []byte) {
-	view.PreviewKind = web.PreviewBinary
-	view.MediaType = http.DetectContentType(data)
-	view.Language = mo.None[string]()
 }
 
 // A full sample can split a rune. The complete preview is validated again.

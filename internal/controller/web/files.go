@@ -208,6 +208,7 @@ func fileResponse(view FileInspectView) webapi.WebFileResponse {
 		PreviewKind:       webapi.WebFilePreviewKind(view.PreviewKind),
 		Language:          view.Language.ToPointer(),
 		Text:              view.Text.ToPointer(),
+		ContentHash:       view.ContentHash.ToPointer(),
 		PreviewLimitBytes: view.PreviewLimitBytes.ToPointer(),
 		FileLinks:         mapFileLinks(view.FileLinks),
 	}

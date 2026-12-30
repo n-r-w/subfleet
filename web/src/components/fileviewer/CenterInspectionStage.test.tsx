@@ -196,7 +196,11 @@ function expired() {
 // Exercise the real stage and viewer with a cold route and a replaceable HTTP transport.
 function openStage(target = htmlLink.raw_target) {
   const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
-  vi.stubGlobal('fetch', fetcher);
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    url.endsWith('/blame/status')
+      ? Promise.resolve(Response.json({ status: 'not_in_repository' }))
+      : fetcher(url, init),
+  );
   moduleLoads.real = true;
   return {
     fetcher,

@@ -22,6 +22,7 @@ const maxDocumentFileLinks = 500
 type Service struct {
 	reader   HostFileReader
 	resolver BrowserPathResolver
+	blame    FileBlameReader
 	grants   *grantStore       // Bounded LRU cache of active origin-scoped file grants.
 	homeDir  string            // User home directory used to resolve tilde-prefixed file links.
 	hostUser mo.Option[string] // Daemon OS username resolved at startup.
@@ -42,10 +43,12 @@ func New(
 	hostUser mo.Option[string],
 	resolver BrowserPathResolver,
 	invalidations GrantInvalidationPublisher,
+	blame FileBlameReader,
 ) *Service {
 	return &Service{
 		reader:   reader,
 		resolver: resolver,
+		blame:    blame,
 		grants:   newGrantStore(now, invalidations),
 		homeDir:  homeDir,
 		hostUser: hostUser,
@@ -109,11 +112,10 @@ func (s *Service) issueGrant(key grantKey) string {
 
 // InspectFile reads at most the preview limit plus one byte.
 func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspectView, error) {
-	key, file, err := s.open(ctx, token)
+	key, source, err := s.openSourceBytes(ctx, token)
 	if err != nil {
 		return web.FileInspectView{}, err
 	}
-	format := classify(key.path, file.Path)
 	view := web.FileInspectView{
 		HomePath:          mo.EmptyableToOption(s.homeDir),
 		HostUser:          s.hostUser,
@@ -121,19 +123,28 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 		Origin:            key.origin,
 		Name:              filepath.Base(key.path),
 		Path:              key.path,
-		Size:              file.Size,
-		MediaType:         format.media,
-		PreviewKind:       format.kind,
-		Language:          mo.EmptyableToOption(format.language),
+		Size:              source.size,
+		MediaType:         source.format.media,
+		PreviewKind:       source.format.kind,
+		Language:          mo.EmptyableToOption(source.format.language),
 		Text:              mo.None[string](),
+		ContentHash:       mo.None[string](),
 		FileLinks:         nil,
 		PreviewLimitBytes: mo.None[int64](),
 	}
-	if err = errors.Join(preview(file, &view), file.Content.Close()); err != nil {
-		return web.FileInspectView{}, key.hostError(err)
+	if source.format.isSource() {
+		view.Text = mo.Some(string(source.data))
+		view.ContentHash = mo.Some(sha256Hex(source.data))
 	}
-	if md, ok := view.Text.Get(); ok && view.PreviewKind == web.PreviewMarkdown {
-		view.FileLinks = s.documentLinks(key.origin, filepath.Dir(file.Path), md)
+	switch view.PreviewKind {
+	case web.PreviewHTML:
+		view.Size = int64(len(source.data))
+	case web.PreviewMarkdown:
+		view.FileLinks = s.documentLinks(key.origin, filepath.Dir(source.path), view.Text.OrEmpty())
+	case web.PreviewOversized:
+		view.PreviewLimitBytes = mo.Some(int64(maxTextPreviewBytes))
+	case web.PreviewText, web.PreviewImage, web.PreviewPDF, web.PreviewBinary:
+		// All remaining formats are complete with the metadata already populated.
 	}
 	return view, nil
 }

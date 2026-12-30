@@ -77,9 +77,11 @@ describe('Workbench Files', () => {
       'href',
       `/files/browser-grant?base=${encodeURIComponent(base)}#L1-L3`,
     );
-    expect(fetcher.mock.calls.filter(([url]) => url.includes('/files/browser-grant'))).toHaveLength(
-      0,
-    );
+    expect(
+      fetcher.mock.calls.filter(
+        ([url]) => url.includes('/files/browser-grant') && !url.endsWith('/blame/status'),
+      ),
+    ).toHaveLength(0);
     // Act on the source cell after selecting lines in reverse order.
     fireEvent.click(await line(3));
     fireEvent.click(await line(2), { shiftKey: true });
@@ -519,7 +521,10 @@ describe('Workbench Files', () => {
     );
     expect(
       fetcher.mock.calls.filter(
-        ([url, init]) => url.includes('/files/renewed-') && init?.method !== 'HEAD',
+        ([url, init]) =>
+          url.includes('/files/renewed-') &&
+          init?.method !== 'HEAD' &&
+          !url.endsWith('/blame/status'),
       ),
     ).toHaveLength(0);
   });

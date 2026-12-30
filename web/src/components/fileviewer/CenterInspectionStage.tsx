@@ -88,6 +88,7 @@ export function CenterInspectionStage({
   review,
   taskId,
   sessionId,
+  filesTarget,
   registeredBase,
   browser,
   diff,
@@ -104,6 +105,8 @@ export function CenterInspectionStage({
   taskId?: string;
   /** Inspected session containing the source row. */
   sessionId?: string;
+  /** Owner of the checkout shown by Files. */
+  filesTarget?: WorkspaceTarget;
   /** Registered working directory enabling relative-path copy buttons. */
   registeredBase?: string;
   /** Active preview opened from the Files panel, if any. */
@@ -206,6 +209,7 @@ export function CenterInspectionStage({
                 token={data.token}
                 lineStart={data.line_start}
                 lineEnd={data.line_end}
+                filesTarget={filesTarget}
                 registeredBase={registeredBase}
                 onLoadedPath={onLoadedPath}
                 onClose={linkClose}

@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	gituc "github.com/n-r-w/subfleet/internal/usecase/gitops"
+	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -30,8 +31,9 @@ type Service struct {
 
 // Service implements the read-only and mutating checkout ports.
 var (
-	_ gituc.GitExecutor      = (*Service)(nil)
-	_ workbench.GitInspector = (*Service)(nil)
+	_ gituc.GitExecutor       = (*Service)(nil)
+	_ workbench.GitInspector  = (*Service)(nil)
+	_ webfile.FileBlameReader = (*Service)(nil)
 )
 
 // New builds the Git adapter with the host file policy and shared worktree operations.
@@ -98,24 +100,31 @@ func gitEnv(env []string, mode commandMode) []string {
 	return env
 }
 
-// run executes Git without a shell and retains original stderr for classified operation errors.
-func run(ctx context.Context, root string, mode commandMode, in io.Reader, out io.Writer, args ...string) error {
+// gitCommand builds a sanitized checkout command with caller-selected execution bounds.
+func gitCommand(ctx context.Context, root string, mode commandMode, args ...string) *exec.Cmd {
 	const at, noPager, config, noMonitor = "-C", "--no-pager", "-c", "core.fsmonitor=false"
 	const literalPaths = "--literal-pathspecs"
-	timeout := readTimeout
-	if mode&write != 0 {
-		timeout = writeTimeout
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	options := []string{at, root, noPager, config, noMonitor}
 	if mode&literal != 0 {
 		options = append(options, literalPaths)
 	}
 	//nolint:gosec // G204: Git is fixed; callers use fixed subcommands and separate revision and path inputs.
 	cmd := exec.CommandContext(ctx, gitBinary, append(options, args...)...)
+	cmd.Env = gitEnv(cmd.Environ(), mode)
+	return cmd
+}
+
+// run executes Git without a shell and retains original stderr for classified operation errors.
+func run(ctx context.Context, root string, mode commandMode, in io.Reader, out io.Writer, args ...string) error {
+	timeout := readTimeout
+	if mode&write != 0 {
+		timeout = writeTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := gitCommand(ctx, root, mode, args...)
 	var diagnostic bytes.Buffer
-	cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = gitEnv(cmd.Environ(), mode), in, out, &diagnostic
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, &diagnostic
 	cmd.WaitDelay = pipeDrain
 	err := errors.Join(cmd.Run(), ctx.Err())
 	const unreadable = "warning: could not open directory "
