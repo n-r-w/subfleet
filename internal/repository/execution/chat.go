@@ -431,8 +431,8 @@ func storeChatActivity(
 	return v, nil
 }
 
-// persistAttempt sets the initial title only when native delivery first becomes
-// certain. A preceding explicit rename is already authoritative.
+// persistAttempt records the claim revision with a new attempt and sets the initial title only when native delivery
+// first becomes certain. A preceding explicit rename is already authoritative.
 func persistAttempt(ctx context.Context, tx *sql.Tx, prev chat.State, r uc.ManagedRecord) error {
 	v := r.State
 	id := v.ID
@@ -450,7 +450,9 @@ func persistAttempt(ctx context.Context, tx *sql.Tx, prev chat.State, r uc.Manag
 		if err != nil {
 			return err
 		}
-		const create = `INSERT INTO managed_attempts(owner,id,delivery,queued,selection) VALUES(?,?,?,?,?)`
+		// Both a standalone claim and a settlement successor carry post-claim controls on their new record.
+		queueRevision := mo.TupleToOption(v.Controls.QueueRevision, r.Queued)
+		const create = `INSERT INTO managed_attempts(owner,id,delivery,queued,selection,queue_revision) VALUES(?,?,?,?,?,?)`
 		if _, err = tx.ExecContext(
 			ctx,
 			create,
@@ -459,6 +461,7 @@ func persistAttempt(ctx context.Context, tx *sql.Tx, prev chat.State, r uc.Manag
 			v.Delivery,
 			r.Queued,
 			string(selection),
+			queueRevision,
 		); err != nil {
 			return err
 		}

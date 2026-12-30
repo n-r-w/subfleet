@@ -125,7 +125,7 @@ func checkImageEdit(t *testing.T, ctx context.Context, c *operator.ClientWithRes
 		Binding:     nil,
 		EditOwner:   "tab",
 		OperationId: "edit",
-		Revision:    first.Revision,
+		Revision:    *paused.JSON202.Revision,
 		Text:        "",
 		ImageIds:    []string{},
 	}

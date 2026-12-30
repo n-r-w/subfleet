@@ -205,8 +205,8 @@ func TestTaskActivityCursorParity(t *testing.T) {
  INSERT INTO orchestrators(id,initialized_at_ms,physical_cwd) VALUES ('orch-1',1,'/project');
  INSERT INTO managed_chats(orchestrator_id,configuration) VALUES ('orch-1','Review');
  INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES ('orch-1','{}',1,2,'working');
- INSERT INTO managed_attempts(owner,id,delivery,outcome,queued) VALUES
- ('orch-1',1,'canceled','stopped',1),('orch-1',2,'acknowledged',NULL,0);
+ INSERT INTO managed_attempts(owner,id,delivery,outcome,queued,queue_revision) VALUES
+ ('orch-1',1,'canceled','stopped',1,NULL),('orch-1',2,'acknowledged',NULL,1,7);
  INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES (1,'orch-1',2,'text','answer','Hello');
  INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool) VALUES ('call','orch-1',0,2,'subagent_wait');
  INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,
@@ -298,6 +298,9 @@ func TestTaskActivityCursorParity(t *testing.T) {
 	require.True(t, live.Rows[5].OutgoingChange.MustGet().Returned)
 	ordinary, steer := &rest.Rows[5], &rest.Rows[6]
 	require.Equal(t, "queued", ordinary.Outgoing.OperationID)
+	require.EqualValues(t, 7, ordinary.Outgoing.QueueRevision)
+	require.Equal(t, ordinary.Outgoing.QueueRevision, live.Rows[7].Outgoing.QueueRevision)
+	require.Zero(t, steer.Outgoing.QueueRevision)
 	require.Equal(t, "ordinary body", ordinary.Chat.MustGet().Text)
 	require.EqualValues(t, 2, ordinary.Outgoing.AcceptedAt.MustGet().UnixMilli())
 	require.Equal(t, "correction body", steer.Chat.MustGet().Text)

@@ -2,6 +2,7 @@
 ALTER TABLE session_activity ADD COLUMN visibility INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE managed_messages ADD COLUMN accepted_at_ms INTEGER;
 ALTER TABLE managed_attempts ADD COLUMN closed_to_corrections INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE managed_attempts ADD COLUMN queue_revision INTEGER;
 ALTER TABLE managed_operations ADD COLUMN accepted_at_ms INTEGER;
 ALTER TABLE managed_operations ADD COLUMN write_authorized INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE managed_operations ADD COLUMN edit_revision INTEGER NOT NULL DEFAULT 0;

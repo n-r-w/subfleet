@@ -30,16 +30,20 @@ func TestPauseQueue(t *testing.T) {
 		require.False(t, ok)
 		require.False(t, s.Controls.Paused)
 
-		// Act with two distinct pause requests on the same pending revision.
+		// Act by acquiring the hold and refreshing it using the committed member revision.
 		req.Revision = item.Revision
-		for rev := int64(1); rev <= 2; rev++ {
-			_, ok = s.MutateQueue(Pause, req, nil)
-			// Assert each hold invalidates prior resume decisions, not the edit target.
-			require.True(t, ok)
-			require.Equal(t, item.ID, s.Controls.EditItemID)
-			require.Equal(t, rev, s.Controls.QueueRevision)
-			require.Equal(t, []Message{item}, s.Queue)
-		}
+		first, ok := s.MutateQueue(Pause, req, nil)
+		require.True(t, ok)
+		req.Revision = first.Item.Revision
+		refreshed, ok := s.MutateQueue(Pause, req, nil)
+
+		// Assert only acquisition fences the member; both requests invalidate prior resume decisions.
+		require.True(t, ok)
+		require.Equal(t, item.Revision+1, first.Item.Revision)
+		require.Equal(t, first.Item, refreshed.Item)
+		require.Equal(t, item.ID, s.Controls.EditItemID)
+		require.EqualValues(t, 2, s.Controls.QueueRevision)
+		require.Equal(t, []Message{first.Item}, s.Queue)
 	}
 }
 
@@ -53,37 +57,58 @@ func TestTakeOverQueueEdit(t *testing.T) {
 	}{{"unpaused", false, false}, {"recovery paused", true, false}, {"legacy full hold", false, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			// Arrange abandoned ownership of a saved pending message.
+			// Arrange two pending members with a hold on the head, or a legacy full hold.
 			var s State
 			s.Status = Ready
-			item := s.NewMessage("saved", nil)
-			s.Queue = []Message{item}
+			a, b := s.NewMessage("saved", nil), s.NewMessage("later", nil)
+			s.Queue = []Message{a, b}
 			s.Controls.Paused = tc.paused
 			var ownerA Request
-			ownerA.ItemID, ownerA.Revision, ownerA.EditOwner = item.ID, item.Revision, "owner-a"
-			_, ok := s.MutateQueue(Pause, ownerA, nil)
-			require.True(t, ok)
+			ownerA.ItemID, ownerA.Revision, ownerA.EditOwner = a.ID, a.Revision, "owner-a"
 			if tc.legacy {
-				s.Controls.EditItemID = 0
+				s.Controls.EditOwner = ownerA.EditOwner
+			} else {
+				_, ok := s.MutateQueue(Pause, ownerA, nil)
+				require.True(t, ok)
 			}
-			queueRevision := s.Controls.QueueRevision
+			before := s.Controls
+			held := s.Queue[0]
 
-			// Act by taking over the saved version with the current member revision.
+			// Act with the current revision of the unrelated member.
 			ownerB := ownerA
-			ownerB.EditOwner = "owner-b"
+			ownerB.ItemID, ownerB.Revision, ownerB.EditOwner = b.ID, b.Revision, "owner-b"
 			result, ok := s.MutateQueue(Pause, ownerB, nil)
-			// Assert the new owner has an item-scoped hold and a fresh edit fence.
+			// Assert this cannot move the hold or release any member.
+			require.False(t, ok)
+			require.Empty(t, result.Claimed)
+			require.Equal(t, before, s.Controls)
+			require.Equal(t, []Message{held, b}, s.Queue)
+
+			if !tc.legacy {
+				// Act and assert that a request prepared before the hold cannot recover it.
+				ownerB.ItemID, ownerB.Revision = a.ID, a.Revision
+				_, ok = s.MutateQueue(Pause, ownerB, nil)
+				require.False(t, ok)
+			}
+
+			// Act by taking over the head with its current member revision.
+			ownerB.ItemID, ownerB.Revision = a.ID, held.Revision
+			result, ok = s.MutateQueue(Pause, ownerB, nil)
+			// Assert the new owner has a fresh fence without releasing any member or recovery pause.
 			require.True(t, ok)
-			require.Equal(t, item.Revision+1, result.Item.Revision)
-			require.Equal(t, result.Item, s.Queue[0])
+			require.Empty(t, result.Claimed)
+			require.Equal(t, held.Revision+1, result.Item.Revision)
+			require.Equal(t, []Message{result.Item, b}, s.Queue)
 			require.Equal(t, ownerB.EditOwner, s.Controls.EditOwner)
-			require.Equal(t, item.ID, s.Controls.EditItemID)
-			require.Equal(t, queueRevision+1, s.Controls.QueueRevision)
+			require.Equal(t, a.ID, s.Controls.EditItemID)
+			require.Equal(t, before.QueueRevision+1, s.Controls.QueueRevision)
 			require.Equal(t, tc.paused, s.Controls.Paused)
 
-			// Act and assert that the original editor cannot save over the recovered version.
-			ownerA.Text = "stale draft"
+			// Act and assert that the former owner cannot save or cancel even with the current revision.
+			ownerA.Revision, ownerA.Text = result.Item.Revision, "stale draft"
 			_, ok = s.MutateQueue(Edit, ownerA, nil)
+			require.False(t, ok)
+			_, ok = s.MutateQueue(CancelEdit, ownerA, nil)
 			require.False(t, ok)
 
 			// Act by canceling as the new editor using the committed member revision.
@@ -96,13 +121,50 @@ func TestTakeOverQueueEdit(t *testing.T) {
 			require.Equal(t, tc.paused, s.Controls.Paused)
 			if tc.paused {
 				require.Empty(t, result.Claimed)
-				require.Equal(t, item.Text, s.Queue[0].Text)
+				require.Equal(t, a.Text, s.Queue[0].Text)
 			} else {
 				require.Empty(t, s.Queue)
-				require.Len(t, result.Claimed, 1)
-				require.Equal(t, item.Text, result.Claimed[0].Text)
+				require.Equal(t, []Message{result.Item, b}, result.Claimed)
 			}
 		})
+	}
+}
+
+// TestSwitchQueueEdit moves the same editor's boundary and only claims the newly eligible prefix.
+func TestSwitchQueueEdit(t *testing.T) {
+	t.Parallel()
+	for _, paused := range []bool{false, true} {
+		// Arrange an idle chat with the head held by the editor.
+		var s State
+		s.Status = Ready
+		a, b := s.NewMessage("saved", nil), s.NewMessage("later", nil)
+		s.Queue = []Message{a, b}
+		s.Controls.Paused = paused
+		var req Request
+		req.ItemID, req.Revision, req.EditOwner = a.ID, a.Revision, "owner"
+		first, ok := s.MutateQueue(Pause, req, nil)
+		require.True(t, ok)
+		before := s.Controls.QueueRevision
+
+		// Act by switching the same editor to a later member.
+		req.ItemID, req.Revision = b.ID, b.Revision
+		switched, ok := s.MutateQueue(Pause, req, nil)
+
+		// Assert the new member is fenced and the old member can only claim without a recovery pause.
+		require.True(t, ok)
+		require.Equal(t, req.EditOwner, s.Controls.EditOwner)
+		require.Equal(t, b.ID, s.Controls.EditItemID)
+		require.Equal(t, b.Revision+1, switched.Item.Revision)
+		require.Equal(t, paused, s.Controls.Paused)
+		if paused {
+			require.Empty(t, switched.Claimed)
+			require.Equal(t, []Message{first.Item, switched.Item}, s.Queue)
+			require.Equal(t, before+1, s.Controls.QueueRevision)
+		} else {
+			require.Equal(t, []Message{first.Item}, switched.Claimed)
+			require.Equal(t, []Message{switched.Item}, s.Queue)
+			require.Equal(t, before+2, s.Controls.QueueRevision)
+		}
 	}
 }
 
@@ -160,10 +222,10 @@ func TestSkillEdits(t *testing.T) {
 	// Act by replacing the first skill with ordinary text and back again.
 	r.EditOwner, r.ItemID = "tab", 1
 	for i, txt := range []string{"ordinary", "/review again"} {
-		r.Revision = int64(i + 1)
-		_, ok := s.MutateQueue(Pause, r, nil)
+		r.Revision = s.Queue[0].Revision
+		held, ok := s.MutateQueue(Pause, r, nil)
 		require.True(t, ok)
-		r.Text, r.Binding = txt, s.Prompt(txt)
+		r.Text, r.Binding, r.Revision = txt, s.Prompt(txt), held.Item.Revision
 		_, ok = s.MutateQueue(Edit, r, nil)
 		require.True(t, ok)
 		require.Equal(t, i == 1, s.Queue[0].Binding.IsSome())
@@ -195,8 +257,9 @@ func TestEditClaim(t *testing.T) {
 		s.Queue = []Message{a, skill, b}
 		var req Request
 		req.EditOwner, req.ItemID, req.Revision = "left", a.ID, a.Revision
-		_, ok := s.MutateQueue(Pause, req, nil)
+		held, ok := s.MutateQueue(Pause, req, nil)
 		require.True(t, ok)
+		a, req.Revision = held.Item, held.Item.Revision
 		if paused {
 			s.Hold(nil)
 		}
@@ -231,8 +294,9 @@ func TestClaimBeforeEdit(t *testing.T) {
 	s.Queue = []Message{a, b}
 	var edit Request
 	edit.ItemID, edit.Revision, edit.EditOwner = b.ID, b.Revision, "editor"
-	_, held := s.MutateQueue(Pause, edit, nil)
-	require.True(t, held)
+	held, ok := s.MutateQueue(Pause, edit, nil)
+	require.True(t, ok)
+	b = held.Item
 
 	// Act by claiming the eligible prefix at settlement and attempting to switch onto the claimed item.
 	s.Status = Ready
@@ -270,10 +334,10 @@ func TestReleasedEdit(t *testing.T) {
 	s.Queue = []Message{item}
 	var req Request
 	req.EditOwner, req.ItemID, req.Revision = "tab", item.ID, item.Revision
-	_, ok := s.MutateQueue(Pause, req, nil)
+	held, ok := s.MutateQueue(Pause, req, nil)
 	require.True(t, ok)
 	// Act after the handle was released.
-	req.Text = "new"
+	req.Text, req.Revision = "new", held.Item.Revision
 	result, ok := s.MutateQueue(Edit, req, nil)
 	// Assert eligibility matches explicit idle recovery.
 	require.True(t, ok)

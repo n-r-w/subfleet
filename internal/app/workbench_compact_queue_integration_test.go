@@ -73,7 +73,7 @@ func checkPersistedCompactQueue(
 			Binding:     nil,
 			EditOwner:   "tab",
 			Text:        item.Text,
-			Revision:    legacy.Revision,
+			Revision:    *pause.JSON202.Revision,
 			ImageIds:    nil,
 		})
 		require.NoError(t, err)

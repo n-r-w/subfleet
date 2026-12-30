@@ -60,6 +60,7 @@ func mapOutgoing(item *TaskActivity) *webapi.WebOutgoing {
 		AttemptId:       fact.AttemptID,
 		ItemId:          fact.ID,
 		MessageId:       mo.EmptyableToOption(fact.MessageID).ToPointer(),
+		QueueRevision:   mo.EmptyableToOption(outgoing.QueueRevision).ToPointer(),
 		Text:            fact.Text,
 		Images:          mapImages(fact.Images),
 		FileLinks:       links,

@@ -2110,6 +2110,8 @@ model WebOutgoing {
   attempt_id: int64;
   item_id: string;
   message_id?: int64;
+  @doc("Queue revision committed when this attempt claimed the message. Omitted for direct sends, corrections, and legacy placements without a recorded claim revision.")
+  queue_revision?: int64;
   text: string;
   images: WebImage[];
   file_links: TranscriptFileLink[];

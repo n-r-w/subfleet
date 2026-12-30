@@ -12,11 +12,12 @@ import (
 
 // OutgoingFact carries original acceptance and delivery information for a placement.
 type OutgoingFact struct {
-	OperationID string               // Creating operation.
-	AcceptedAt  mo.Option[time.Time] // Original acceptance time, if known.
-	Active      bool                 // Attempt has not settled.
-	Disposition string               // Correction disposition.
-	Diagnostic  string               // Original delivery diagnostic.
+	QueueRevision int64                // Queue revision of the claim, zero when not recorded.
+	OperationID   string               // Creating operation.
+	AcceptedAt    mo.Option[time.Time] // Original acceptance time, if known.
+	Active        bool                 // Attempt has not settled.
+	Disposition   string               // Correction disposition.
+	Diagnostic    string               // Original delivery diagnostic.
 }
 
 // OutgoingChangeFact contains the committed exception or safe return reference.
@@ -117,6 +118,7 @@ func projectOutgoing(row *ActivityRow) mo.Option[web.Outgoing] {
 		Origin:          origin,
 		OperationID:     fact.OperationID,
 		AcceptedAt:      fact.AcceptedAt,
+		QueueRevision:   fact.QueueRevision,
 		PendingDelivery: pending,
 		Exception:       exception,
 	})

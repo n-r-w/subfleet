@@ -191,11 +191,18 @@ func (c Controls) Held() bool { return c.Paused || c.legacyEditHold() }
 func (c Controls) legacyEditHold() bool { return c.EditOwner != "" && c.EditItemID == 0 }
 
 // guardEdit validates ownership and target before granting or consuming release authority.
-func (c *Controls) guardEdit(kind, owner string, itemID int64) bool {
+func (c *Controls) guardEdit(kind, owner string, itemID int64, head bool) bool {
 	switch kind {
 	case Pause:
 		if strings.TrimSpace(owner) == "" {
 			return false
+		}
+		// Recovery must not move another editor's boundary. A legacy full hold begins at the head.
+		if c.EditOwner != "" && c.EditOwner != owner {
+			validTarget := c.EditItemID == itemID || c.legacyEditHold() && head
+			if !validTarget {
+				return false
+			}
 		}
 		c.EditOwner, c.EditItemID = owner, itemID
 	case Edit, CancelEdit:
@@ -396,40 +403,35 @@ type QueueChange struct {
 
 // MutateQueue applies the item guard before changing either hold.
 func (s *State) MutateQueue(kind string, r Request, images []Image) (QueueChange, bool) {
+	if kind == Queue {
+		return s.appendQueue(r.Text, images)
+	}
 	c := &s.Controls
 	var result QueueChange
-	if kind == Queue {
-		if !s.CanQueue() {
-			return result, false
-		}
-		prior := s.prefix()
-		result.Item = s.NewMessage(r.Text, images)
-		s.Queue = append(slices.Clone(s.Queue), result.Item)
-		if len(prior) != len(s.prefix()) {
-			c.clearEncodedOverflow()
-		}
-		c.QueueRevision++
-		return result, true
-	}
 	for n, m := range s.Queue {
 		if m.ID != r.ItemID || m.Revision != r.Revision {
 			continue
 		}
 		prior := s.prefix()
 		takeover := kind == Pause && c.EditOwner != "" && c.EditOwner != r.EditOwner
-		if !c.guardEdit(kind, r.EditOwner, r.ItemID) {
+		newHold := kind == Pause && (c.EditOwner != r.EditOwner || c.EditItemID != r.ItemID)
+		if !c.guardEdit(kind, r.EditOwner, r.ItemID, n == 0) {
 			return result, false
 		}
 		c.QueueRevision++
 		if kind == Edit || kind == Withdraw {
 			m = s.updatePending(n, kind, r, images)
-		} else if takeover {
-			// Fence the previous editor, including a legacy hold without a member ID.
+		} else if newHold {
+			// Fence requests prepared before this editor acquired the member.
 			m.Revision++
 			s.Queue = slices.Clone(s.Queue)
 			s.Queue[n] = m
 		}
 		result.Item = m
+		if takeover {
+			// Recovery changes ownership, not the eligible prefix or its pause.
+			return result, true
+		}
 		if !slices.EqualFunc(prior, s.prefix(), sameQueueInput) {
 			c.clearEncodedOverflow()
 		}
@@ -437,6 +439,22 @@ func (s *State) MutateQueue(kind string, r Request, images []Image) (QueueChange
 		return result, true
 	}
 	return result, false
+}
+
+// appendQueue admits a new member without changing the active edit boundary.
+func (s *State) appendQueue(text string, images []Image) (QueueChange, bool) {
+	var result QueueChange
+	if !s.CanQueue() {
+		return result, false
+	}
+	prior := s.prefix()
+	result.Item = s.NewMessage(text, images)
+	s.Queue = append(slices.Clone(s.Queue), result.Item)
+	if len(prior) != len(s.prefix()) {
+		s.Controls.clearEncodedOverflow()
+	}
+	s.Controls.QueueRevision++
+	return result, true
 }
 
 // sameQueueInput compares the saved inputs that contribute to encoded overflow evidence.

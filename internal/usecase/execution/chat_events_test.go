@@ -658,8 +658,9 @@ func TestNativeEditRelease(t *testing.T) {
 		r.State.Queue = []chat.Message{item}
 		var edit chat.Request
 		edit.ItemID, edit.Revision, edit.EditOwner = item.ID, item.Revision, "tab"
-		_, ok := r.State.MutateQueue(chat.Pause, edit, nil)
+		held, ok := r.State.MutateQueue(chat.Pause, edit, nil)
 		require.True(t, ok)
+		item, edit.Revision = held.Item, held.Item.Revision
 		var command chat.Request
 		command.Text, command.Command = "/fixture args", "/fixture"
 		r.State.Controls.Capabilities.Commands = []chat.Command{

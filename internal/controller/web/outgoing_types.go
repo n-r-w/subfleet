@@ -28,6 +28,7 @@ type Outgoing struct {
 	Origin          OutgoingOrigin               // Ordinary or correction placement.
 	OperationID     string                       // Creating operation, when recorded.
 	AcceptedAt      mo.Option[time.Time]         // Original server acceptance time.
+	QueueRevision   int64                        // Queue revision of the claim, zero when not recorded.
 	PendingDelivery bool                         // Whether ordinary native acceptance is still pending.
 	Exception       mo.Option[OutgoingException] // Terminal exception, if any.
 }

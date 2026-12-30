@@ -8,6 +8,7 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"slices"
 	"sync"
 	"testing"
 
@@ -49,7 +50,7 @@ func checkWorkingPause(
 	require.NoError(t, err)
 	require.NotNil(t, held.JSON202, string(held.Body))
 	replay, err := c.PauseQueueWithResponse(ctx, id, pause)
-	// Assert replay neither changes the item nor advances the queue twice.
+	// Assert replay preserves the committed member fence without advancing the Queue twice.
 	require.NoError(t, err)
 	require.Equal(t, held.JSON202, replay.JSON202)
 	require.Equal(t, "completed", held.JSON202.Disposition)
@@ -58,10 +59,14 @@ func checkWorkingPause(
 	require.Equal(t, new(item.Id), controls.EditItemId)
 	require.False(t, controls.CanResume)
 	require.Equal(t, before.Controls.QueueRevision+1, controls.QueueRevision)
-	require.Equal(t, before.Controls.Queue, controls.Queue)
+	require.Equal(t, new(item.Revision+1), held.JSON202.Revision)
+	item.Revision = *held.JSON202.Revision
+	wantQueue := slices.Clone(before.Controls.Queue)
+	wantQueue[0] = item
+	require.Equal(t, wantQueue, controls.Queue)
 
 	// Act with a second hold, then try the first tab's resume.
-	pause.OperationId = "hold-again"
+	pause.OperationId, pause.Revision = "hold-again", item.Revision
 	again, err := c.PauseQueueWithResponse(ctx, id, pause)
 	require.NoError(t, err)
 	require.NotNil(t, again.JSON202)
@@ -83,7 +88,7 @@ func checkWorkingPause(
 	require.NoError(t, err)
 	require.NotNil(t, blocked.JSON409)
 	// Act by canceling the owning edit instead of resuming.
-	pause.OperationId = "cancel"
+	pause.OperationId, pause.Revision = "cancel", *again.JSON202.Revision
 	unpaused, err := c.CancelEditWithResponse(ctx, id, pause)
 	require.NoError(t, err)
 	require.NotNil(t, unpaused.JSON202, string(unpaused.Body))
@@ -96,7 +101,7 @@ func checkWorkingPause(
 	after := snapshot().Chat
 	require.False(t, after.Controls.Paused)
 	require.Equal(t, before.AttemptId, after.AttemptId)
-	require.Equal(t, before.Controls.Queue, after.Controls.Queue)
+	require.Equal(t, wantQueue, after.Controls.Queue)
 }
 
 // checkQueue exercises admission races on the real writer and verifies every dispatch.
@@ -186,7 +191,7 @@ func checkQueue(
 				ImageIds:    []string{},
 				OperationId: op,
 				Text:        "B2",
-				Revision:    1,
+				Revision:    *hold.JSON202.Revision,
 			})
 			if e != nil {
 				statuses <- 0
@@ -249,6 +254,7 @@ func checkQueue(
 		}
 	}
 	require.NoError(t, uc.NewBarrierEvent(uc.TurnAccepted, 1).ForAttempt(1).Publish(ctx, open.events))
+	var claimedRevision int64
 	if scenario == "pause" {
 		// Act after an accepted failure. A correction cannot release B or D.
 		finish(1, errors.New("failure"))
@@ -271,6 +277,7 @@ func checkQueue(
 		held := snapshot().Chat.Controls
 		require.True(t, held.Paused)
 		require.Len(t, held.Queue, 3)
+		claimedRevision = held.Queue[0].Revision
 		resume, err := c.ResumeQueueWithResponse(ctx, id, operator.WebResumeQueue{
 			OperationId: "go",
 			Revision:    held.QueueRevision,
@@ -279,6 +286,7 @@ func checkQueue(
 		require.NotNil(t, resume.JSON202, string(resume.Body))
 	} else {
 		checkWorkingPause(t, ctx, c, id, snapshot)
+		claimedRevision = snapshot().Chat.Controls.Queue[0].Revision
 		finish(1, nil)
 	}
 	// Assert settlement and B's claim are inseparable; no late edit can reach the driver.
@@ -287,7 +295,7 @@ func checkQueue(
 		EditOwner:   "tab",
 		ImageIds:    []string{},
 		OperationId: "late",
-		Revision:    2,
+		Revision:    claimedRevision,
 		Text:        "late",
 	})
 	require.NoError(t, e)
@@ -297,7 +305,7 @@ func checkQueue(
 		EditOwner:   "tab",
 		OperationId: "late-pause",
 		ItemId:      b,
-		Revision:    2,
+		Revision:    claimedRevision,
 	})
 	// Assert the stale pause cannot hold D.
 	require.NoError(t, err)
@@ -322,7 +330,7 @@ func checkQueue(
 			ImageIds:    []string{},
 			OperationId: "race",
 			Text:        "F2",
-			Revision:    1,
+			Revision:    *paused.JSON202.Revision,
 		})
 		if err != nil {
 			statuses <- 0
@@ -352,6 +360,7 @@ func checkQueue(
 		held := snapshot().Chat.Controls
 		require.False(t, held.CanResume)
 		require.Equal(t, new(item.Id), held.EditItemId)
+		item.Revision = *hold.JSON202.Revision
 		require.Equal(t, []operator.WebPendingMessage{item}, held.Queue)
 		// Act by explicitly releasing the owning edit.
 		released, err := c.CancelEditWithResponse(ctx, id, operator.WebPauseQueue{
@@ -378,7 +387,7 @@ func checkQueue(
 		finish(activeG, nil)
 		startSlowCommand(t, ctx, c, id, open, snapshot().Chat.Epoch)
 		// Act by canceling while the native operation blocks the claim.
-		guard.OperationId = "cancel-K"
+		guard.OperationId, guard.Revision = "cancel-K", *pausedK.JSON202.Revision
 		canceled, e := c.CancelEditWithResponse(ctx, id, guard)
 		require.NoError(t, e)
 		require.NotNil(t, canceled.JSON202)
@@ -411,7 +420,7 @@ func checkQueue(
 			OperationId: "save-I",
 			Text:        "I2",
 			ImageIds:    []string{""},
-			Revision:    1,
+			Revision:    *pausedI.JSON202.Revision,
 		}
 		// Act twice as if the first response was lost.
 		for range 2 {
@@ -420,7 +429,7 @@ func checkQueue(
 			// Assert the edit stays complete independently of native delivery.
 			require.NotNil(t, saved.JSON202, string(saved.Body))
 			require.Equal(t, new(i), saved.JSON202.ItemId)
-			require.Equal(t, new(int64(2)), saved.JSON202.Revision)
+			require.Equal(t, new(edit.Revision+1), saved.JSON202.Revision)
 			require.Nil(t, saved.JSON202.AttemptId)
 			require.Equal(t, "completed", saved.JSON202.Disposition)
 		}
@@ -434,7 +443,7 @@ func checkQueue(
 		require.NotNil(t, p.JSON202)
 		finish(next, nil)
 		// Act by canceling and replaying the release.
-		hold.OperationId = "cancel-J"
+		hold.OperationId, hold.Revision = "cancel-J", *p.JSON202.Revision
 		for range 2 {
 			canceled, cancelErr := c.CancelEditWithResponse(ctx, id, hold)
 			require.NoError(t, cancelErr)

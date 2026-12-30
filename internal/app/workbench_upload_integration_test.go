@@ -83,7 +83,7 @@ func checkReleasedEdit(
 		ItemId:      item.Id,
 		Revision:    item.Revision,
 	})
-	// Assert the released item can still be edited at its previous revision.
+	// Assert the released item can still be held for editing.
 	require.NoError(t, err)
 	require.NotNil(t, paused.JSON202)
 	require.Equal(t, released.Controls.QueueRevision+1, snapshot().Chat.Controls.QueueRevision)
@@ -95,7 +95,7 @@ func checkReleasedEdit(
 		OperationId: "replace",
 		Text:        "edited",
 		ImageIds:    []string{"", ""},
-		Revision:    item.Revision,
+		Revision:    *paused.JSON202.Revision,
 	}
 	replaced, err := upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit, data.Bytes(), data.Bytes())
 	require.NoError(t, err)
@@ -115,7 +115,7 @@ func checkReleasedEdit(
 	require.Equal(t, item.Images, controls.Queue[0].Images)
 
 	// Act by removing only the first image while the handle is still released.
-	pauseEdit := func(op string) {
+	pauseEdit := func(op string) int64 {
 		p, e := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
 			EditOwner:   "tab",
 			OperationId: op,
@@ -124,10 +124,9 @@ func checkReleasedEdit(
 		})
 		require.NoError(t, e)
 		require.NotNil(t, p.JSON202)
+		return *p.JSON202.Revision
 	}
-	pauseEdit("hold-remove")
-	edit.OperationId = "remove-first"
-	edit.Revision = controls.Queue[0].Revision
+	edit.OperationId, edit.Revision = "remove-first", pauseEdit("hold-remove")
 	edit.ImageIds = []string{item.Images[1].Id, item.Images[2].Id}
 	saved, err = upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit)
 	// Assert the paused item retains only the last two images.
@@ -173,10 +172,8 @@ func checkReleasedEdit(
 	require.Nil(t, snapshot().Chat.Controls.Images)
 
 	// Act by editing the caption and removing one more image on the text-only handle.
-	pauseEdit("hold-caption")
 	edit.ImageIds = []string{item.Images[2].Id}
-	edit.OperationId, edit.Text = "caption", "updated caption"
-	edit.Revision = controls.Queue[0].Revision
+	edit.OperationId, edit.Text, edit.Revision = "caption", "updated caption", pauseEdit("hold-caption")
 	saved, err = upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit)
 	// Assert the edit succeeds without granting permission to upload or send an image.
 	require.NoError(t, err)
@@ -185,8 +182,7 @@ func checkReleasedEdit(
 	require.Equal(t, edit.Text, controls.Queue[0].Text)
 	require.Equal(t, item.Images[2:], controls.Queue[0].Images)
 	// Act by trying to add a new image alongside the retained part.
-	pauseEdit("hold-append")
-	edit.OperationId, edit.Revision = "append", controls.Queue[0].Revision
+	edit.OperationId, edit.Revision = "append", pauseEdit("hold-append")
 	edit.ImageIds = append(edit.ImageIds, "")
 	replaced, err = upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit, data.Bytes())
 	// Assert the unsupported upload is still rejected.
@@ -496,7 +492,7 @@ func checkStartingUpload(
 			OperationId: "correct-starting",
 			Text:        item.Text,
 			ImageIds:    []string{item.Images[0].Id},
-			Revision:    item.Revision,
+			Revision:    *held.JSON202.Revision,
 		})
 		// Assert correction uses the original item guard and keeps the separate recovery pause.
 		require.NoError(t, e)
@@ -671,7 +667,7 @@ func checkStartingQueueEdit(
 		OperationId: "edit-starting",
 		Text:        "edited",
 		ImageIds:    append(kept, ""),
-		Revision:    item.Revision,
+		Revision:    *hold.JSON202.Revision,
 	}
 	// Act by adding the SVG alongside the four retained PNGs.
 	saved, err := upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit, svg)

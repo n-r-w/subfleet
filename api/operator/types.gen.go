@@ -3709,7 +3709,10 @@ type WebOutgoing struct {
 	OperationId     string                `json:"operation_id"`
 	Origin          WebOutgoingOrigin     `json:"origin"`
 	PendingDelivery *bool                 `json:"pending_delivery,omitempty"`
-	Text            string                `json:"text"`
+
+	// QueueRevision Queue revision committed when this attempt claimed the message. Omitted for direct sends, corrections, and legacy placements without a recorded claim revision.
+	QueueRevision *int64 `json:"queue_revision,omitempty"`
+	Text          string `json:"text"`
 }
 
 // WebOutgoingChange defines model for WebOutgoingChange.

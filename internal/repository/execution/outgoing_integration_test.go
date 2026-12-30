@@ -288,6 +288,12 @@ func TestSafeReturnWriter(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	// Assert returning the attempt does not overwrite its original claim revision.
+	var claimRevision mo.Option[int64]
+	const claim = `SELECT queue_revision FROM managed_attempts WHERE owner=? AND id=1`
+	require.NoError(t, db.Reader.QueryRowContext(ctx, claim, owner).Scan(&claimRevision))
+	require.Equal(t, mo.Some(int64(1)), claimRevision)
+
 	// Assert the durable placements are suppressed and the Queue retains its editing identity and acceptance time.
 	var suppressed, pending int
 	const returned = `SELECT count(*) FROM managed_events e JOIN session_activity a ON a.managed_event=e.id

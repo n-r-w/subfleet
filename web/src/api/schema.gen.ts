@@ -3518,6 +3518,11 @@ export interface components {
             item_id: string;
             /** Format: int64 */
             message_id?: number;
+            /**
+             * Format: int64
+             * @description Queue revision committed when this attempt claimed the message. Omitted for direct sends, corrections, and legacy placements without a recorded claim revision.
+             */
+            queue_revision?: number;
             text: string;
             images: components["schemas"]["WebImage"][];
             file_links: components["schemas"]["TranscriptFileLink"][];

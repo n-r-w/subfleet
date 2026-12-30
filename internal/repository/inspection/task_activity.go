@@ -294,6 +294,7 @@ func taskSliceQuery(streamPhases bool) string {
  ` + managedInputDelivery + `,
  coalesce(original.id,op.id,CASE WHEN m.kind IN ` + managedSteerKinds + ` THEN m.item_id END,''),
  coalesce(msg.accepted_at_ms,op.accepted_at_ms),
+ coalesce(CASE WHEN m.kind IN ` + managedOrdinaryKinds + ` THEN i.queue_revision END,0),
  coalesce(m.kind IN ` + managedOrdinaryKinds + ` AND i.id IS NOT NULL AND i.outcome IS NULL,0),
  coalesce(op.disposition,''),coalesce(op.diagnostic,CASE WHEN m.kind IN ` + managedOrdinaryKinds + `
  AND i.delivery IN ('refused','canceled','uncertain') THEN (
@@ -426,6 +427,7 @@ func scanTaskActivity(rows *sql.Rows) (webmonitor.ActivityRow, error) {
 		&fact.Delivery,
 		&item.Outgoing.OperationID,
 		&acceptedMS,
+		&item.Outgoing.QueueRevision,
 		&item.Outgoing.Active,
 		&item.Outgoing.Disposition,
 		&item.Outgoing.Diagnostic,
