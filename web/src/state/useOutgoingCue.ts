@@ -132,17 +132,11 @@ export function useOutgoingCue(
     for (const item of steering) job.retrying.delete(item.operation_id);
     job.cut = cut;
     if (!cut || cut === previous) return;
-    const candidates = new Map<string, SteeringItem>();
-    for (const item of job.retrying.values()) candidates.set(item.operation_id, item);
+    // Retry older missing rows, preferring the previous cut's preview for any overlap.
+    const candidates = new Map(job.retrying);
+    job.retrying.clear();
     for (const item of pending) candidates.set(item.operation_id, item);
-    const missing = [...candidates.values()].filter((item) => {
-      if (cut.has(item.operation_id)) {
-        job.retrying.delete(item.operation_id);
-        return false;
-      }
-      job.retrying.delete(item.operation_id);
-      return true;
-    });
+    const missing = [...candidates.values()].filter((item) => !cut.has(item.operation_id));
     if (!missing.length) return;
     const { signal } = job.controller;
     job.reads = job.reads.then(async () => {
@@ -193,6 +187,7 @@ export function useOutgoingCue(
         at: item.accepted_at,
       });
   }
+  // A posted row gives the exact jump target and supersedes its attempt or pending target.
   for (const row of [...(state?.timeline ?? []), ...(state?.outgoingTransfers ?? [])]) {
     if (!row.outgoing?.exception) continue;
     targets.delete(outgoingKey(row.outgoing));

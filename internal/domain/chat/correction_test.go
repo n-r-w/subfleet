@@ -34,8 +34,9 @@ func TestCorrectionEditUnavailable(t *testing.T) {
 	c.WriteAuthorized = false
 	c.EditOwner, c.EditRevision = req.EditOwner, 1
 	req.Text = "stale draft"
-	// Act and assert that a stale save cannot overwrite the saved correction.
+	// Act by saving with the stale revision.
 	next, err = c.Mutate(s, SteerSave, req)
+	// Assert the stale save cannot overwrite the saved correction.
 	require.ErrorIs(t, err, ErrCorrectionUnavailable)
 	require.NotErrorIs(t, err, ErrConflict)
 	require.Equal(t, c, next)

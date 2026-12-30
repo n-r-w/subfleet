@@ -40,6 +40,7 @@ func TestRemovedCheckoutReceiptReplay(t *testing.T) {
 		PlacementCursor:           0,
 		QueueRevision:             0,
 		CommittedSteeringRevision: 0,
+		Hydrated:                  false,
 		Images:                    nil,
 		Delivery:                  "",
 		OperationID:               command.ID,
@@ -56,8 +57,9 @@ func TestRemovedCheckoutReceiptReplay(t *testing.T) {
 	}
 	reads.EXPECT().ReadReceipt(ctx, command.ID).Return(intent(command), receipt, nil)
 
-	// Act and assert that replay does not query worktree availability.
+	// Act by replaying the committed command.
 	got, err := svc.Execute(ctx, command)
+	// Assert replay succeeds without a worktree lookup.
 	require.NoError(t, err)
 	require.Equal(t, receipt, got)
 
@@ -70,14 +72,16 @@ func TestRemovedCheckoutReceiptReplay(t *testing.T) {
 	correctionReceipt.OperationID = mutation.ID
 	reads.EXPECT().ReadReceipt(ctx, mutation.ID).Return(savedIntent, correctionReceipt, nil).Times(2)
 
-	// Act and assert that retrying the same edit returns its receipt without invoking execution.
+	// Act by retrying the same edit.
 	got, err = svc.Execute(ctx, mutation)
+	// Assert replay returns the saved receipt without invoking execution.
 	require.NoError(t, err)
 	require.Equal(t, correctionReceipt, got)
 
-	// Act and assert that the same mutation ID cannot be replayed against a different correction.
+	// Act by replaying the mutation ID against a different correction.
 	mutation.CorrectionID = "other"
 	_, err = svc.Execute(ctx, mutation)
+	// Assert the different correction conflicts with the original operation.
 	require.ErrorIs(t, err, chat.ErrConflict)
 
 	// Arrange a new operation rather than a replay.
@@ -87,7 +91,8 @@ func TestRemovedCheckoutReceiptReplay(t *testing.T) {
 		workspaces.EXPECT().WorktreeRemovedForTask(ctx, command.Target).Return(true, nil),
 	)
 
-	// Act and assert the checkout rejects new execution before admission.
+	// Act by executing a new command against the removed worktree.
 	_, err = svc.Execute(ctx, command)
+	// Assert the checkout rejects the new command before admission.
 	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
 }

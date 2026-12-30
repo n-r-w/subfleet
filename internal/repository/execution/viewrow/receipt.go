@@ -36,7 +36,7 @@ const ReceiptQuery = `WITH coordinates AS (
  coalesce(a.delivery,''),
  CASE WHEN op.hydrate OR op.kind='` + chat.Native + `' THEN op.images ELSE coalesce(msg.images,'[]') END,
  op.accepted_at_ms,op.admission_cursor,op.steer_placement+op.send_placement,
- CASE WHEN op.hydrate THEN op.edit_revision END,CASE WHEN op.hydrate THEN op.binding ELSE 'null' END,
+ op.hydrate,CASE WHEN op.hydrate THEN op.edit_revision END,CASE WHEN op.hydrate THEN op.binding ELSE 'null' END,
  (SELECT json_group_array(json_object('ID',m.id,'Name',m.name,'Attempt',m.attempt,'Disposition',m.disposition,
  'Diagnostic',m.diagnostic,'StoppedBy',m.stopped_by,'Retained',json(CASE WHEN m.retained THEN 'true' ELSE 'false' END)))
  FROM stop_members m WHERE m.operation=op.id)
@@ -67,6 +67,7 @@ func Receipt(row *sql.Row, id string) (chat.Intent, chat.Receipt, error) {
 		&r.AcceptedAtMS,
 		&r.AdmissionCursor,
 		&r.PlacementCursor,
+		&r.Hydrated,
 		&r.EditRevision,
 		&binding,
 		&members,

@@ -306,26 +306,30 @@ func TestTaskActivityCursorParity(t *testing.T) {
 	require.Equal(t, "correction body", steer.Chat.MustGet().Text)
 	require.EqualValues(t, 3, steer.Outgoing.AcceptedAt.MustGet().UnixMilli())
 
-	// Act and assert that posted prompts never contribute to a multi-cursor span, even with a shared raw ID.
+	// Act by reading the folded spans for the task.
 	require.NoError(t, repo.WithReadSnapshot(t.Context(), func(read webmonitor.SessionReadSnapshot) error {
 		spans, err := read.ReadTaskItemSpans(t.Context(), id)
+		// Assert posted prompts do not contribute to spans even with a shared raw ID.
 		require.NoError(t, err)
 		require.Empty(t, spans)
 		return nil
 	}))
 
-	// Act and assert that only the exact suppressed ordinary cursor proves a return.
+	// Act by looking up the exact suppressed ordinary cursor.
 	require.NoError(t, repo.WithReadSnapshot(t.Context(), func(read webmonitor.SessionReadSnapshot) error {
 		returned, err := read.ReadReturnedAttempt(t.Context(), id, 66)
+		// Assert the exact suppressed cursor proves a return.
 		require.NoError(t, err)
 		require.EqualValues(t, 1, returned.MustGet())
+
+		// Act by looking up the next cursor.
 		unrelated, err := read.ReadReturnedAttempt(t.Context(), id, 67)
+		// Assert a neighboring cursor cannot prove a return.
 		require.NoError(t, err)
 		require.True(t, unrelated.IsNone())
 		return nil
 	}))
 
-	// Act and assert: both sides of the cap and an invalid source cursor are distinct from deletion.
 	for _, tc := range []struct {
 		after  int64
 		maxGap int
@@ -336,7 +340,9 @@ func TestTaskActivityCursorParity(t *testing.T) {
 		{after: 60, maxGap: 4, want: webmonitor.TaskActivityOK}, // Child output is owned but not replayable.
 		{after: 61, maxGap: 6, want: webmonitor.TaskActivityGap},
 	} {
+		// Act by reading activity with a cursor and replay cap.
 		_, status, err := repo.ReadTaskActivity(t.Context(), id, tc.after, 0, tc.maxGap)
+		// Assert each replay status is distinct from deletion.
 		require.NoError(t, err)
 		require.Equal(t, tc.want, status)
 	}

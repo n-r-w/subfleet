@@ -3,7 +3,6 @@ package execution
 import (
 	"context"
 	"database/sql"
-	"encoding/json/v2"
 
 	"github.com/samber/mo"
 
@@ -13,36 +12,16 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
-// Outgoing origins and exception status values form the compact activity payload.
+// Outgoing origins distinguish ordinary attempts from corrections in the activity payload.
 const (
 	ordinaryOrigin = "ordinary"
 	steerOrigin    = "steer"
-	notDelivered   = "not_delivered"
-	canceled       = "canceled"
-	uncertain      = "uncertain"
 )
-
-// outgoingException records the message's exceptional delivery result and original diagnostic.
-type outgoingException struct {
-	Status     string `json:"status"`     // Delivery status, independent of the reply result.
-	Diagnostic string `json:"diagnostic"` // Complete original cause.
-}
-
-// outgoingChange is a cursor-bearing live update with no copy of the message body.
-type outgoingChange struct {
-	Origin        string             `json:"origin"`                  // Ordinary attempt or correction scope.
-	AttemptID     int64              `json:"attempt_id"`              // Original reply attempt.
-	OperationID   string             `json:"operation_id,omitempty"`  // Affected Steer operation, if any.
-	TargetCursor  int64              `json:"target_cursor,omitzero"`  // Cursor used to locate the exception.
-	QueueRevision int64              `json:"queue_revision,omitzero"` // Membership revision on safe return.
-	Returned      bool               `json:"returned,omitzero"`       // Positive safe-return fact.
-	Exception     *outgoingException `json:"exception,omitempty"`     // Terminal delivery exception, if any.
-}
 
 // postOrdinary assigns one position to every frozen member, in dispatch order.
 func postOrdinary(ctx context.Context, tx *sql.Tx, r uc.ManagedRecord, stamp int64) error {
 	for n := range r.Messages {
-		if _, err := activity.ManagedCursor(
+		if err := activity.ManagedAt(
 			ctx,
 			tx,
 			r.State.ID,
@@ -70,7 +49,7 @@ func firstOrdinaryPlacement(ctx context.Context, tx *sql.Tx, owner string, attem
 // ordinaryTerminal suppresses safe returns or emits one failure reference across all members of the attempt.
 func ordinaryTerminal(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, queueRevision, stamp int64) error {
 	v := c.Record.State
-	fact := outgoingChange{
+	fact := activity.OutgoingChange{
 		Origin:        ordinaryOrigin,
 		AttemptID:     v.Version.AttemptID,
 		OperationID:   "",
@@ -94,17 +73,7 @@ func ordinaryTerminal(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, queue
 		}
 		fact.Returned, fact.QueueRevision = true, queueRevision
 	} else {
-		var status string
-		switch v.Delivery {
-		case execution.Refused:
-			status = notDelivered
-		case execution.Canceled:
-			status = canceled
-		case execution.Uncertain:
-			status = uncertain
-		case execution.Preparing, execution.Dispatching, execution.Queued, execution.Acknowledged:
-			return nil
-		}
+		status := chat.OrdinaryException(v.Delivery)
 		if status == "" {
 			return nil
 		}
@@ -113,7 +82,7 @@ func ordinaryTerminal(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, queue
 			return err
 		}
 		fact.TargetCursor = cursor
-		fact.Exception = &outgoingException{
+		fact.Exception = &activity.OutgoingException{
 			Status:     status,
 			Diagnostic: v.Diagnostic,
 		}
@@ -122,15 +91,20 @@ func ordinaryTerminal(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, queue
 }
 
 // recordOutgoingChange writes a live-only fact without entering the terminal turn-outcome feed.
-func recordOutgoingChange(ctx context.Context, tx *sql.Tx, owner string, fact outgoingChange, stamp int64) error {
-	body, err := json.Marshal(fact)
+func recordOutgoingChange(
+	ctx context.Context,
+	tx *sql.Tx,
+	owner string,
+	fact activity.OutgoingChange,
+	stamp int64,
+) error {
+	body, err := fact.Encode()
 	if err != nil {
 		return err
 	}
 	var item chat.Item
 	item.ID, item.AttemptID, item.Text = fact.OperationID, fact.AttemptID, string(body)
-	_, err = activity.ManagedCursor(ctx, tx, owner, execution.OutgoingChange, item, "", stamp)
-	return err
+	return activity.ManagedAt(ctx, tx, owner, execution.OutgoingChange, item, "", stamp)
 }
 
 // commitCoordinates returns enough persisted information to present the newly committed input.

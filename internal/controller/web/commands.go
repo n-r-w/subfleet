@@ -52,10 +52,13 @@ func mapChat(c mo.Option[chat.State], removed bool) *webapi.WebChat {
 
 // mapReceipt converts a durable command receipt into the Web API payload.
 func mapReceipt(r chat.Receipt) webapi.WebReceipt {
-	text, images := mo.EmptyableToOption(r.Text).ToPointer(), optionalImages(r.Images)
-	if r.Kind == chat.Steer && r.EditRevision.IsSome() && r.CommittedSteeringRevision == 0 {
+	var text *string
+	var images *[]webapi.WebImage
+	if r.Hydrated {
 		// A hydrated saved version can explicitly clear the text or attachments. Initial commits use the draft.
 		text, images = new(r.Text), new(mapImages(r.Images))
+	} else {
+		text, images = mo.EmptyableToOption(r.Text).ToPointer(), optionalImages(r.Images)
 	}
 	return webapi.WebReceipt{
 		AdmissionCursor: mo.EmptyableToOption(r.AdmissionCursor).ToPointer(),

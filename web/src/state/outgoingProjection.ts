@@ -1,5 +1,5 @@
 import type { Activity, Controls, PendingMessage, Receipt, SteeringItem } from '../api/types';
-import { outgoingKey } from './outgoing';
+import { steerKey } from './outgoing';
 import { replaceTimeline, type TaskState } from './taskHistory';
 import type { Operation } from './workbenchJournal';
 
@@ -30,7 +30,7 @@ export function projectedAdmission(state: TaskState, op: Operation) {
 
 /** Pending Queue entries can be shown provisionally without granting an edit against a replay body. */
 export type QueuedRow = PendingMessage & {
-  /** Original receipt contains the server part IDs and can support an immediate hold. */
+  /** Preview is inert until authoritative controls arrive. */
   awaitingControls?: boolean;
   /** Display-only count used when the replay omitted its manifest. */
   sourceImageCount?: number;
@@ -141,7 +141,7 @@ export function projectOutgoing(state: TaskState, pending: readonly Operation[])
       r.disposition === 'admitted' &&
       state.snapshotCursor < r.admission_cursor &&
       !steering.some((item) => item.operation_id === op.id) &&
-      !state.outgoingChanges.has(`steer:${op.id}`)
+      !state.outgoingChanges.has(steerKey(op.id))
     ) {
       steering.push({
         operation_id: op.id,
@@ -201,7 +201,7 @@ export function projectSteeringRows(state: TaskState, items: readonly SteeringIt
   return items
     .filter((item) => !posted.has(item.operation_id))
     .map((item) => {
-      const change = state.outgoingChanges.get(outgoingKey({ ...item, origin: 'steer' }));
+      const change = state.outgoingChanges.get(steerKey(item.operation_id));
       if (change?.exception)
         return {
           ...item,

@@ -58,10 +58,13 @@ it.each(['live', 'repair', 'return'] as const)('settles a retained group via %s'
   expect(result?.timeline.first()).toEqual(correction);
   expect(result?.timeline.size).toBe(route === 'return' ? 1 : 61);
   if (route !== 'return')
-    expect(result?.timeline.skip(1).every((row) => row.outgoing?.exception === exception)).toBe(
-      true,
-    );
-  if (route === 'live') expect(result?.historyWindow).toBe(state.historyWindow);
+    expect(
+      result?.timeline
+        .skip(1)
+        .map((row) => row.outgoing?.exception)
+        .toArray(),
+    ).toEqual(Array(60).fill(exception));
+  if (route === 'live') expect(result?.historyWindow).toEqual(state.historyWindow);
 });
 
 // A wide prose fold replaces only its own live prefix and can be followed by a newer delta.

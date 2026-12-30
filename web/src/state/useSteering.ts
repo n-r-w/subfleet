@@ -4,13 +4,13 @@ import { fetchSteering } from '../api/client';
 import { projectSteeringRows } from './outgoingProjection';
 import type { TaskState } from './taskHistory';
 
-/** Keeps requested continuation depth across revisions without displaying pages from another cut. */
+/** Projects continuation pages, keeping requested depth without displaying pages from another cut. */
 export function useSteering(state: TaskState | undefined, live: boolean) {
   const controls = state?.chat?.controls;
   const id = state?.task.id;
   const revision = controls?.steering_revision;
-  const first = controls?.steering ?? [];
-  const boundary = first.at(-1)?.admission_cursor;
+  // A posted row can disappear from the projected list but still delimit the pinned page.
+  const boundary = controls?.steering?.at(-1)?.admission_cursor;
   const [request, setRequest] = useState<{ task?: string; depth: number }>({ depth: 0 });
   const depth = request.task === id ? request.depth : 0;
   const pages = useInfiniteQuery({
@@ -35,10 +35,7 @@ export function useSteering(state: TaskState | undefined, live: boolean) {
       void fetchNextPage();
   }, [depth, fetchNextPage, hasNextPage, isError, isFetching, live, loaded]);
   const items = state
-    ? projectSteeringRows(state, [
-        ...first,
-        ...(pages.data?.pages.flatMap((page) => page.items) ?? []),
-      ])
+    ? projectSteeringRows(state, pages.data?.pages.flatMap((page) => page.items) ?? [])
     : [];
   const hasMore = loaded ? hasNextPage : controls?.has_more_steering;
   return {

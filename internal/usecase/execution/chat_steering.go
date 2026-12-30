@@ -17,10 +17,13 @@ type steeringJob struct {
 	capabilityRevision int64  // Effective model and catalog snapshot used for validation.
 }
 
-// matches identifies the same saved correction regardless of subsequent capability publications.
-func (j steeringJob) matches(r ManagedRecord, c chat.Correction) bool {
-	return c.ID == j.operationID && r.State.Epoch == j.epoch && r.State.Version.AttemptID == j.attemptID &&
-		c.AttemptID == j.attemptID && c.EditRevision == j.editRevision
+// currentHead checks that the same saved head remains eligible under the frozen capabilities.
+func (j steeringJob) currentHead(r ManagedRecord) (chat.Correction, bool) {
+	head, ok := r.HeadCorrection.Get()
+	return head, ok && head.ID == j.operationID && r.State.Epoch == j.epoch &&
+		r.State.Version.AttemptID == j.attemptID && head.AttemptID == j.attemptID &&
+		head.EditRevision == j.editRevision && head.CanPreflight(r.State) &&
+		j.capabilityRevision == r.State.Controls.Capabilities.Revision
 }
 
 // startSteering preflights the selected revision without advancing the native write fence.
@@ -69,12 +72,9 @@ func (a *chatActor) runSteering(ctx context.Context, r ManagedRecord, h AgentHan
 
 // grantSteering authorizes one native effect only for the current unheld head and the running job.
 func (a *chatActor) grantSteering(r ManagedRecord, event DriverEvent) (ManagedChange, error) {
-	head, ok := r.HeadCorrection.Get()
 	job := a.steering
-	if !ok || event.ItemID != job.operationID || event.AttemptID != job.attemptID || !job.matches(r, head) ||
-		!head.CanPreflight(
-			r.State,
-		) || !r.State.CanSteer() || job.capabilityRevision != r.State.Controls.Capabilities.Revision {
+	head, ok := job.currentHead(r)
+	if !ok || event.ItemID != job.operationID || event.AttemptID != job.attemptID || !r.State.CanSteer() {
 		return ManagedChange{}, ErrStaleHandle
 	}
 	c := change(r)
@@ -97,9 +97,7 @@ func (a *chatActor) refreshSteering(ctx context.Context) {
 	if a.record.TargetCorrection.OrEmpty().WriteAuthorized {
 		return
 	}
-	head, ok := a.record.HeadCorrection.Get()
-	if !ok || !job.matches(a.record, head) || !head.CanPreflight(a.record.State) ||
-		job.capabilityRevision != a.record.State.Controls.Capabilities.Revision {
+	if _, ok := job.currentHead(a.record); !ok {
 		a.cancelWork()
 		a.cancelWork = nil
 	}
@@ -111,9 +109,7 @@ func (a *chatActor) settleSteeringJob(ctx context.Context, job steeringJob, err 
 		return
 	}
 	_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
-		head, ok := r.HeadCorrection.Get()
-		if !ok || !job.matches(r, head) || !head.CanPreflight(r.State) ||
-			job.capabilityRevision != r.State.Controls.Capabilities.Revision {
+		if _, ok := job.currentHead(r); !ok {
 			return ManagedChange{}, nil
 		}
 		c := finishAction(r, chat.Failed, err.Error())

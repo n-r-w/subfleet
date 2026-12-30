@@ -100,6 +100,7 @@ func writeAdmittedReceipt(
 		receipt.AttemptID = state.Version.AttemptID
 		receipt.Delivery = state.Delivery
 	case chat.Steer:
+		// An image-only correction still has a saved input body.
 		actionText = mo.Some(receipt.Text)
 		capabilityRevision = state.Controls.Capabilities.Revision
 		binding = receipt.Binding
@@ -108,7 +109,6 @@ func writeAdmittedReceipt(
 	case chat.Native:
 		action := state.Active.OrEmpty()
 		receipt.Text = action.Text
-		// An empty string distinguishes image-only steering from ordinary input.
 		actionText = mo.Some(action.Text)
 		receipt.Images = action.Images
 		receipt.AttemptID = action.AttemptID

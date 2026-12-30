@@ -52,23 +52,9 @@ type SteeringFact struct {
 	AcceptedAt      mo.Option[time.Time] // Original acceptance time, if known.
 }
 
-// Terminal delivery classifications are shared by the pending and posted views.
-const (
-	notDelivered = "not_delivered"
-	canceled     = "canceled"
-	uncertain    = "uncertain"
-)
-
-// correctionException maps a persisted correction result without using its saved text.
+// correctionException projects a persisted delivery exception with its original diagnostic.
 func correctionException(disposition, diagnostic string) mo.Option[web.OutgoingException] {
-	switch disposition {
-	case chat.Failed:
-		return outgoingException(notDelivered, diagnostic)
-	case chat.Uncertain:
-		return outgoingException(uncertain, diagnostic)
-	default:
-		return mo.None[web.OutgoingException]()
-	}
+	return outgoingException(chat.CorrectionException(disposition), diagnostic)
 }
 
 // outgoingException preserves an original diagnostic when a terminal classification exists.
@@ -98,17 +84,9 @@ func projectOutgoing(row *ActivityRow) mo.Option[web.Outgoing] {
 	var pending bool
 	switch origin {
 	case web.OrdinaryOutgoing:
-		switch row.Chat.OrEmpty().Delivery {
-		case execution.Preparing, execution.Dispatching:
-			pending = fact.Active
-		case execution.Refused:
-			exception = outgoingException(notDelivered, fact.Diagnostic)
-		case execution.Canceled:
-			exception = outgoingException(canceled, fact.Diagnostic)
-		case execution.Uncertain:
-			exception = outgoingException(uncertain, fact.Diagnostic)
-		case execution.Queued, execution.Acknowledged:
-		}
+		delivery := row.Chat.OrEmpty().Delivery
+		pending = fact.Active && (delivery == execution.Preparing || delivery == execution.Dispatching)
+		exception = outgoingException(chat.OrdinaryException(delivery), fact.Diagnostic)
 	case web.SteerOutgoing:
 		exception = correctionException(fact.Disposition, fact.Diagnostic)
 	default:

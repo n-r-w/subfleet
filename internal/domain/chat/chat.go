@@ -212,7 +212,7 @@ type Receipt struct {
 	Binding mo.Option[PromptBinding]
 	// AcceptedAtMS is the original server acceptance time, absent for legacy submissions.
 	AcceptedAtMS mo.Option[int64]
-	// EditRevision identifies the saved Steer content when the receipt hydrates it.
+	// EditRevision identifies the saved Steer version on commit or hydration.
 	EditRevision mo.Option[int64]
 	// AdmissionCursor and PlacementCursor locate a submission independently of transport progress.
 	AdmissionCursor, PlacementCursor int64
@@ -220,6 +220,8 @@ type Receipt struct {
 	QueueRevision int64
 	// CommittedSteeringRevision identifies writer-side changes for execution publication.
 	CommittedSteeringRevision int64
+	// Hydrated marks a pending Steer receipt with its saved body, including explicitly empty fields.
+	Hydrated bool
 	// Images holds metadata for accepted image attachments.
 	Images []Image
 	// Delivery reports the attempt's acceptance state.

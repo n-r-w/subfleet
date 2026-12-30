@@ -10,30 +10,18 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/repository/activity"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
-// outgoingChangeBody is the compact JSON journal record for a live-only update.
-type outgoingChangeBody struct {
-	Origin        string                `json:"origin"`         // Ordinary or correction scope.
-	AttemptID     int64                 `json:"attempt_id"`     // Original attempt.
-	OperationID   string                `json:"operation_id"`   // Affected correction.
-	TargetCursor  int64                 `json:"target_cursor"`  // Referenced placement or admission.
-	QueueRevision int64                 `json:"queue_revision"` // Effective Queue revision following a safe return.
-	Returned      bool                  `json:"returned"`       // Whether claim positions were withdrawn.
-	Exception     outgoingExceptionBody `json:"exception"`      // Terminal exception, if present.
-}
-
-// outgoingExceptionBody retains the exact diagnostic in the journal reference.
-type outgoingExceptionBody struct {
-	Status     string `json:"status"`     // Terminal delivery classification.
-	Diagnostic string `json:"diagnostic"` // Original cause.
-}
-
 // decodeOutgoingChange translates the stored reference without loading the target body.
 func decodeOutgoingChange(raw string) (webmonitor.OutgoingChangeFact, error) {
-	var body outgoingChangeBody
-	err := json.Unmarshal([]byte(raw), &body)
+	body, err := activity.DecodeOutgoingChange(raw)
+	var exception activity.OutgoingException
+	if body.Exception != nil {
+		exception = *body.Exception
+	}
 	return webmonitor.OutgoingChangeFact{
 		Origin:        body.Origin,
 		AttemptID:     body.AttemptID,
@@ -41,8 +29,8 @@ func decodeOutgoingChange(raw string) (webmonitor.OutgoingChangeFact, error) {
 		TargetCursor:  body.TargetCursor,
 		QueueRevision: body.QueueRevision,
 		Returned:      body.Returned,
-		Status:        body.Exception.Status,
-		Diagnostic:    body.Exception.Diagnostic,
+		Status:        exception.Status,
+		Diagnostic:    exception.Diagnostic,
 	}, err
 }
 
@@ -95,16 +83,16 @@ func (s *readSnapshot) ReadPendingOrigins(
 const readSteeringSQL = `WITH pending AS MATERIALIZED (
  SELECT op.rowid AS operation, a.cursor FROM managed_operations op INDEXED BY managed_operation_attempt
  JOIN managed_events e ON e.owner=op.owner AND e.attempt_id=op.attempt_id
- AND e.item_id=op.id AND e.kind='steer_admitted'
+ AND e.item_id=op.id AND e.kind='` + string(execution.SteerAdmitted) + `'
  JOIN session_activity a ON a.managed_event=e.id
  WHERE op.owner=?1 AND op.attempt_id=?2 AND op.kind='steer' AND op.disposition!='withdrawn'
  AND NOT EXISTS (SELECT 1 FROM managed_events p WHERE p.owner=e.owner AND p.attempt_id=e.attempt_id
- AND p.item_id=e.item_id AND p.kind='steer_posted')
+ AND p.item_id=e.item_id AND p.kind='` + string(execution.SteerPosted) + `')
  ), totals AS (SELECT count(*) AS total,count(*) FILTER (WHERE cursor>?3)>?4 AS more FROM pending),
  page AS MATERIALIZED (SELECT operation,cursor FROM pending WHERE cursor>?3 ORDER BY cursor LIMIT ?4)
  SELECT totals.total,totals.more,page.cursor,coalesce(op.id,''),coalesce(op.input,''),op.accepted_at_ms,
  coalesce(op.edit_revision,0),coalesce(op.edit_owner,''),coalesce(op.write_authorized,0),
- coalesce(op.disposition,''),coalesce(op.diagnostic,''),op.images,op.binding,coalesce(op.capability_revision,0)
+ coalesce(op.disposition,''),coalesce(op.diagnostic,''),op.images,op.binding
  FROM totals LEFT JOIN page ON 1 LEFT JOIN managed_operations op ON op.rowid=page.operation ORDER BY page.cursor`
 
 // ReadSteering reads the exact total and at most limit saved correction bodies in admission order.
@@ -139,7 +127,6 @@ func (s *readSnapshot) ReadSteering(
 			&c.Diagnostic,
 			&images,
 			&binding,
-			&c.CapabilityRevision,
 		); scanErr != nil {
 			return webmonitor.SteeringFacts{}, scanErr
 		}

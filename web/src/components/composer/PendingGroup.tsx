@@ -10,6 +10,7 @@ import type { EditorView } from '@codemirror/view';
 import { Dropdown } from 'antd';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Chat, Controls, SteeringItem } from '../../api/types';
+import { steerKey } from '../../state/outgoing';
 import type { QueuedRow } from '../../state/outgoingProjection';
 import type { Edit, Workbench } from '../../state/useWorkbench';
 import { steeringEditKey } from '../../state/workbenchJournal';
@@ -35,6 +36,9 @@ const steeringLabel = 'Steering';
 const withdrawLabel = 'Withdraw';
 const takeoverLabel = 'Take over edit';
 const sendingLabel = 'Sending';
+const cancelLabel = 'Cancel';
+const saveLabel = 'Save ↵';
+const imageCountLabel = (count: number) => `Images: ${count}`;
 const steeringEditorLabel = 'Steering message';
 const addToCorrectionLabel = 'Add to correction';
 const moreCorrectionsLabel = 'More corrections';
@@ -264,7 +268,7 @@ export function PendingGroup({
         </Dropdown>
         <div className="sf-queue-actions">
           <IntentButton intent="cancel" source={edit} disabled={disabled} onClick={cancel}>
-            Cancel
+            {cancelLabel}
           </IntentButton>
           <IntentButton
             type="primary"
@@ -273,7 +277,7 @@ export function PendingGroup({
             disabled={blocked}
             onClick={submit}
           >
-            Save ↵
+            {saveLabel}
           </IntentButton>
         </div>
       </div>
@@ -349,7 +353,7 @@ export function PendingGroup({
                     <span
                       className="sf-queue-image-count"
                       role="img"
-                      aria-label={`Images: ${item.sourceImageCount ?? item.images.length}`}
+                      aria-label={imageCountLabel(item.sourceImageCount ?? item.images.length)}
                     >
                       <PictureOutlined aria-hidden="true" />{' '}
                       {item.sourceImageCount ?? item.images.length}
@@ -434,7 +438,7 @@ export function PendingGroup({
                 </div>
                 {item.correction?.exception && (
                   <OutgoingException
-                    id={`steer:${item.operation_id}`}
+                    id={steerKey(item.operation_id)}
                     text={item.text}
                     parts={item.images}
                     at={item.accepted_at}

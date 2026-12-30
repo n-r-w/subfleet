@@ -128,6 +128,55 @@ func FinalizeDelivery(delivery execution.Attempt, stopped, refused bool) executi
 	return execution.Refused
 }
 
+// OrdinaryException classifies a terminal ordinary attempt, or returns empty if there is no exception.
+func OrdinaryException(delivery execution.Attempt) string {
+	switch delivery {
+	case execution.Refused:
+		return NotDelivered
+	case execution.Canceled:
+		return Canceled
+	case execution.Uncertain:
+		return Uncertain
+	case execution.Preparing, execution.Dispatching, execution.Queued, execution.Acknowledged:
+		return ""
+	}
+	return ""
+}
+
+// Delivery exception statuses distinguish refusal and cancellation from an uncertain write.
+const (
+	NotDelivered = "not_delivered"
+	Canceled     = "canceled"
+)
+
+// CorrectionException classifies a terminal correction, or returns empty if there is no exception.
+func CorrectionException(disposition string) string {
+	switch disposition {
+	case Failed:
+		return NotDelivered
+	case Uncertain:
+		return Uncertain
+	default:
+		return ""
+	}
+}
+
+// CanExpireCorrection allows closure to settle unwritten corrections and drain to settle all remaining ones.
+func CanExpireCorrection(drained, closed, authorized bool) bool {
+	return drained || closed && !authorized
+}
+
+// expiredCorrection diagnoses non-delivery after the original reply's native target ends.
+const expiredCorrection = "original reply ended before correction delivery was confirmed"
+
+// CorrectionExpiryDiagnostic preserves a recorded cause or explains why confirmation was lost.
+func CorrectionExpiryDiagnostic(cause string) string {
+	if cause == "" {
+		return expiredCorrection
+	}
+	return cause
+}
+
 // ExpireCorrection maps the write fence to the same terminal input distinctions as ordinary delivery.
 func ExpireCorrection(authorized bool) string {
 	delivery := execution.Preparing

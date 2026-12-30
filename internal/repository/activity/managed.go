@@ -20,12 +20,11 @@ func Managed(
 	item chat.Item,
 	outcome execution.Outcome,
 ) error {
-	_, err := ManagedCursor(ctx, tx, owner, kind, item, outcome, time.Now().UnixMilli())
-	return err
+	return ManagedAt(ctx, tx, owner, kind, item, outcome, time.Now().UnixMilli())
 }
 
-// ManagedCursor appends a fact and returns its task cursor using the caller's commit timestamp.
-func ManagedCursor(
+// ManagedAt appends a fact and its task reference using the caller's commit timestamp.
+func ManagedAt(
 	ctx context.Context,
 	tx *sql.Tx,
 	owner string,
@@ -33,12 +32,12 @@ func ManagedCursor(
 	item chat.Item,
 	outcome execution.Outcome,
 	createdAtMS int64,
-) (int64, error) {
+) error {
 	var args []byte
 	if item.ToolArgs != nil {
 		data, err := json.Marshal(item.ToolArgs)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		args = data
 	}
@@ -70,13 +69,12 @@ func ManagedCursor(
 		item.ToolBackground,
 	).
 		Scan(&event); err != nil {
-		return 0, err
+		return err
 	}
 	const reference = `INSERT INTO session_activity(task_id,caller_id,created_at_ms,managed_event,visibility)
- VALUES(?,?,?,?,?) RETURNING cursor`
-	var cursor int64
-	err := tx.QueryRowContext(ctx, reference, owner, owner, createdAtMS, event, managedVisibility(kind)).Scan(&cursor)
-	return cursor, err
+ VALUES(?,?,?,?,?)`
+	_, err := tx.ExecContext(ctx, reference, owner, owner, createdAtMS, event, managedVisibility(kind))
+	return err
 }
 
 // Activity visibility values govern history rank and live publication independently of the payload.

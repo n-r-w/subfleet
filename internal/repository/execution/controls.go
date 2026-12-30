@@ -33,19 +33,27 @@ func storeImages(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev chat.
 	if !ok {
 		return nil
 	}
-	const remove = "DELETE FROM managed_image_blobs WHERE owner=? AND part_id=?"
 	for _, old := range prev.Queue {
-		if old.ID != item.ID {
-			continue
+		if old.ID == item.ID {
+			retained := item.Images
+			if c.Remove {
+				retained = nil
+			}
+			return deleteRemovedImages(ctx, tx, prev.ID, old.Images, retained)
 		}
-		for _, part := range old.Images {
-			if c.Remove || !slices.Contains(item.Images, part) {
-				if _, err := tx.ExecContext(ctx, remove, prev.ID, part.ID); err != nil {
-					return err
-				}
+	}
+	return nil
+}
+
+// deleteRemovedImages removes blobs no longer referenced by the pending item's manifest.
+func deleteRemovedImages(ctx context.Context, tx *sql.Tx, owner string, old, retained []chat.Image) error {
+	const remove = "DELETE FROM managed_image_blobs WHERE owner=? AND part_id=?"
+	for _, part := range old {
+		if !slices.Contains(retained, part) {
+			if _, err := tx.ExecContext(ctx, remove, owner, part.ID); err != nil {
+				return err
 			}
 		}
-		break
 	}
 	return nil
 }

@@ -3,7 +3,7 @@ import type { Activity, ImagePart } from '../../api/types';
 import { formatFullDateTime, formatTime } from '../../utils/time';
 
 /** A durable delivery issue independent of reply failure. */
-export type MessageException = NonNullable<NonNullable<Activity['outgoing']>['exception']>;
+type MessageException = NonNullable<NonNullable<Activity['outgoing']>['exception']>;
 
 /** Exception visibility and draft recovery supplied by the open chat. */
 export const OutgoingRecovery = createContext<{
@@ -18,7 +18,7 @@ export const OutgoingRecovery = createContext<{
   seen?: (id: string, group?: string) => void;
 }>({});
 
-/** The one set of delivery labels used in history and Steering. */
+/** Warns before resending a message whose delivery could not be confirmed. */
 export const duplicateWorkWarning =
   'This message may have reached the assistant. Sending it again could duplicate work.';
 
@@ -50,11 +50,17 @@ export function OutgoingException({
   exception,
   at,
 }: {
+  /** Stable row identity for visibility tracking. */
   id: string;
+  /** Shared attempt identity when several ordinary rows have the same outcome. */
   group?: string;
+  /** Saved body text to restore. */
   text: string;
+  /** Server-side attachments to restore, in their original order. */
   parts: readonly ImagePart[];
+  /** Durable delivery classification and diagnostic. */
   exception: MessageException;
+  /** Original server acceptance time, if known. */
   at?: string;
 }) {
   const { restore, seen } = use(OutgoingRecovery);

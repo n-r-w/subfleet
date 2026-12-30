@@ -56,13 +56,18 @@ export function outgoingEvidence(page: TaskSnapshot): OutgoingChange[] {
   return evidence;
 }
 
+/** Corrections have a unique operation identity independent of attempts. */
+export function steerKey(operation: string | undefined) {
+  return `steer:${operation}`;
+}
+
 /** The outgoing journal uses disjoint correction and ordinary-attempt identities. */
 export function outgoingKey(
   change: Pick<OutgoingChange, 'origin' | 'attempt_id' | 'operation_id'>,
 ) {
   return change.origin === 'ordinary'
     ? `ordinary:${change.attempt_id}`
-    : `steer:${change.operation_id}`;
+    : steerKey(change.operation_id);
 }
 
 /** Individual rows in one ordinary claim share an outcome, but not a viewport position. */

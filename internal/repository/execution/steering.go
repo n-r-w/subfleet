@@ -6,16 +6,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/activity"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
-
-// expiredCorrection diagnoses non-delivery after the original reply's native target ends.
-const expiredCorrection = "original reply ended before correction delivery was confirmed"
 
 // storeSteering applies grants, saved-content changes and placements under the conversation writer lock.
 func storeSteering(
@@ -76,7 +72,7 @@ func mutateSteering(
 	if admitted, ok := c.NewCorrection.Get(); ok {
 		var item chat.Item
 		item.ID, item.AttemptID = admitted.ID, admitted.AttemptID
-		if _, err := activity.ManagedCursor(ctx, tx, v.ID, execution.SteerAdmitted, item, "", stamp); err != nil {
+		if err := activity.ManagedAt(ctx, tx, v.ID, execution.SteerAdmitted, item, "", stamp); err != nil {
 			return false, err
 		}
 		changed = true
@@ -116,11 +112,9 @@ func settleCorrections(
 		switch {
 		case c.ActionResult != "" && meta.id == prev.HeadCorrection.OrEmpty().ID:
 			result, cause = c.ActionResult, c.ActionError
-		case c.FinishInput != "" || v.ClosedToCorrections && !meta.authorized:
-			result, cause = chat.ExpireCorrection(meta.authorized), v.Diagnostic
-			if cause == "" {
-				cause = expiredCorrection
-			}
+		case chat.CanExpireCorrection(c.FinishInput != "", v.ClosedToCorrections, meta.authorized):
+			result = chat.ExpireCorrection(meta.authorized)
+			cause = chat.CorrectionExpiryDiagnostic(v.Diagnostic)
 		default:
 			continue
 		}
@@ -157,7 +151,7 @@ func postCorrections(
 		}
 		var item chat.Item
 		item.ID, item.AttemptID = meta.id, v.Version.AttemptID
-		if _, err := activity.ManagedCursor(ctx, tx, v.ID, execution.SteerPosted, item, "", stamp); err != nil {
+		if err := activity.ManagedAt(ctx, tx, v.ID, execution.SteerPosted, item, "", stamp); err != nil {
 			return false, err
 		}
 		posted = true
@@ -220,21 +214,18 @@ func finishCorrection(
 	if _, err := tx.ExecContext(ctx, finish, result, cause, owner, meta.id, attempt, chat.Admitted); err != nil {
 		return err
 	}
-	if result == chat.Done {
+	status := chat.CorrectionException(result)
+	if status == "" {
 		return nil
 	}
-	status := notDelivered
-	if result == chat.Uncertain {
-		status = uncertain
-	}
-	return recordOutgoingChange(ctx, tx, owner, outgoingChange{
+	return recordOutgoingChange(ctx, tx, owner, activity.OutgoingChange{
 		Origin:        steerOrigin,
 		AttemptID:     attempt,
 		OperationID:   meta.id,
 		TargetCursor:  meta.cursor,
 		QueueRevision: 0,
 		Returned:      false,
-		Exception: &outgoingException{
+		Exception: &activity.OutgoingException{
 			Status:     status,
 			Diagnostic: cause,
 		},
@@ -284,15 +275,7 @@ func writeCorrection(ctx context.Context, tx *sql.Tx, owner string, old, next ch
 	if writeErr := checkSteeringWrite(res, err); writeErr != nil {
 		return writeErr
 	}
-	const remove = `DELETE FROM managed_image_blobs WHERE owner=? AND part_id=?`
-	for _, part := range old.Images {
-		if !slices.Contains(next.Images, part) {
-			if _, cleanupErr := tx.ExecContext(ctx, remove, owner, part.ID); cleanupErr != nil {
-				return cleanupErr
-			}
-		}
-	}
-	return nil
+	return deleteRemovedImages(ctx, tx, owner, old.Images, next.Images)
 }
 
 // checkSteeringWrite prevents a failed compare-and-set from crossing the authorization barrier.

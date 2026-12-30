@@ -23,26 +23,32 @@ func TestSteeringGrant(t *testing.T) {
 	effect := NewBarrierEvent(TurnEffect, uint64(r.State.Epoch)).ForAttempt(head.AttemptID)
 	effect.ItemID = head.ID
 
-	// Act on a newer saved revision, then on a newer capability publication alone.
+	// Act on a newer saved revision.
 	changed := r
 	newHead := head
 	newHead.EditRevision++
 	changed.HeadCorrection = mo.Some(newHead)
 	_, err := a.eventChange(changed, effect)
-	// Assert neither stale preflight can authorize the write.
+	// Assert stale preflight cannot authorize the write after an edit.
 	require.ErrorIs(t, err, ErrStaleHandle)
+
+	// Act on a newer capability publication alone.
 	changed = r
 	changed.State.Controls.Capabilities.Revision++
 	_, err = a.eventChange(changed, effect)
+	// Assert stale preflight cannot authorize the write after capabilities change.
 	require.ErrorIs(t, err, ErrStaleHandle)
 
 	// Act after preflight validates again against the new capabilities.
 	a.steering.capabilityRevision = changed.State.Controls.Capabilities.Revision
 	grant, err := a.eventChange(changed, effect)
-	// Assert one authorization is possible; the updated state rejects a duplicate.
+	// Assert authorization succeeds against the current capabilities.
 	require.NoError(t, err)
 	require.Equal(t, head.ID, grant.AuthorizeCorrection)
+
+	// Act by retrying the grant against the updated state.
 	_, err = a.eventChange(grant.Record, effect)
+	// Assert the updated state rejects a duplicate grant.
 	require.ErrorIs(t, err, ErrStaleHandle)
 }
 
@@ -213,9 +219,10 @@ func TestSteeringBlockBoundary(t *testing.T) {
 			steps = []DriverEvent{proof, closeBlock}
 		}
 
-		// Act and assert that the writer evaluates placement only between blocks.
 		for _, event := range steps {
+			// Act on each ordered driver event.
 			c, err := a.eventChange(r, event)
+			// Assert the writer evaluates placement only between blocks.
 			require.NoError(t, err)
 			if event.Kind == BlockClosed {
 				if deliveryFirst {

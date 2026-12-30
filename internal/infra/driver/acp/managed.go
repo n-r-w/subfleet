@@ -193,14 +193,6 @@ func (p *protocol) applyManagedSession(ctx context.Context, result handshake.Ses
 	return p.emit(launch, bound.ForAttempt(p.handle.request.AttemptID))
 }
 
-// managedItems identifies contiguous prose blocks within one attempt.
-type managedItems struct {
-	// kind is the output kind of the current contiguous block.
-	kind execution.OutputKind
-	// block is the 1-based sequence of assistant prose blocks in the attempt.
-	block int
-}
-
 // scopeManaged assigns attempt and stable item IDs and closes the last answer before successful settlement.
 func (p *protocol) scopeManaged(ctx context.Context, event *executionuc.DriverEvent) error {
 	if event.Kind == executionuc.GuidedInputSent {
@@ -259,6 +251,14 @@ func (p *protocol) closeManagedBlock(ctx context.Context, progress execution.Pro
 	final := mo.TupleToOption(progress, progress.Text != "")
 	event := executionuc.NewBlockClosedEvent(p.handle.request.Epoch, p.sub.AttemptID(), id, final)
 	return p.emit(ctx, event)
+}
+
+// managedItems identifies contiguous prose blocks within one attempt.
+type managedItems struct {
+	// kind is the output kind of the current contiguous block.
+	kind execution.OutputKind
+	// block is the 1-based sequence of assistant prose blocks in the attempt.
+	block int
 }
 
 // output assigns tool identities independently of the currently open assistant prose block.

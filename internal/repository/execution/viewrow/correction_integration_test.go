@@ -4,6 +4,7 @@ package viewrow
 
 import (
 	"database/sql"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -68,9 +69,9 @@ func TestHeadCorrectionPlan(t *testing.T) {
 		// Assert admission order wins and the engine probes matching event identities from indexed operations.
 		require.NoError(t, rows.Err())
 		require.Equal(t, "zulu", head.MustGet().ID)
-		require.GreaterOrEqual(t, len(plan), 2)
-		require.Contains(t, plan[0], "managed_operation_attempt (owner=? AND attempt_id=? AND disposition=?)")
-		require.Contains(t, plan[1], "managed_items (owner=? AND attempt_id=? AND item_id=?)")
+		probes := strings.Join(plan, "\n")
+		require.Contains(t, probes, "managed_operation_attempt (owner=? AND attempt_id=? AND disposition=?)")
+		require.Contains(t, probes, "managed_items (owner=? AND attempt_id=? AND item_id=?)")
 		return nil
 	}))
 }

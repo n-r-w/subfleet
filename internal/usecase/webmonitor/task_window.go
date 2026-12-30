@@ -41,24 +41,23 @@ type taskWindow struct {
 
 // taskItemKey distinguishes folded managed items, verified invocations, and standalone events.
 type taskItemKey struct {
-	attempt int64              // Owning managed attempt (zero for standalone rows).
-	id      string             // Tool, managed, or journal identifier.
-	tool    bool               // Tool identity uses the driver tool ID rather than the managed item ID.
-	cursor  int64              // Standalone identity when no durable folding key applies.
-	prompt  web.OutgoingOrigin // Distinguishes an outgoing placement from other singleton facts.
+	attempt int64  // Owning managed attempt (zero for standalone rows).
+	id      string // Tool, managed, or journal identifier.
+	tool    bool   // Tool identity uses the driver tool ID rather than the managed item ID.
+	cursor  int64  // Standalone identity when no durable folding key applies.
 }
 
 // taskKey follows the existing task replay identities for paired facts and standalone events.
 func taskKey(row *web.TaskActivity) taskItemKey {
+	singleton := taskItemKey{
+		attempt: 0,
+		id:      "",
+		tool:    false,
+		cursor:  row.Cursor,
+	}
 	// Outgoing placement cursors identify singleton prompts independently of mutable items.
-	if outgoing, ok := row.Outgoing.Get(); ok {
-		return taskItemKey{
-			attempt: 0,
-			id:      "",
-			tool:    false,
-			cursor:  row.Cursor,
-			prompt:  outgoing.Origin,
-		}
+	if row.Outgoing.IsSome() {
+		return singleton
 	}
 	fact := row.Chat.OrEmpty()
 	if fact.ToolID != "" &&
@@ -68,7 +67,6 @@ func taskKey(row *web.TaskActivity) taskItemKey {
 			id:      fact.ToolID,
 			tool:    true,
 			cursor:  0,
-			prompt:  "",
 		}
 	}
 	if action, ok := row.Action.Get(); ok {
@@ -77,7 +75,6 @@ func taskKey(row *web.TaskActivity) taskItemKey {
 			id:      action.ID,
 			tool:    false,
 			cursor:  0,
-			prompt:  "",
 		}
 	}
 	if fact.ID != "" && fact.AttemptID != 0 && fact.CallID == "" &&
@@ -88,16 +85,9 @@ func taskKey(row *web.TaskActivity) taskItemKey {
 			id:      fact.ID,
 			tool:    false,
 			cursor:  0,
-			prompt:  "",
 		}
 	}
-	return taskItemKey{
-		attempt: 0,
-		id:      "",
-		tool:    false,
-		cursor:  row.Cursor,
-		prompt:  "",
-	}
+	return singleton
 }
 
 // visibleTaskRow suppresses correlation echoes, internal lifecycle events, and empty reasoning fragments.
