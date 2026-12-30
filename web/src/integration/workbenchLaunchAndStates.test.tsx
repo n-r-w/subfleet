@@ -300,8 +300,8 @@ describe('Managed workbench', () => {
     timeline.push(activity(2, 'observation_lost', diagnostic));
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     await screen.findByText('Launch failed');
-    expect(screen.getByLabelText('Instruction')).toHaveAttribute('contenteditable', 'false');
-    expect(screen.getByLabelText('Add')).toBeDisabled();
+    expect(screen.getByLabelText('Instruction')).toHaveAttribute('contenteditable', 'true');
+    expect(screen.getByRole('button', { name: /Send/ })).toBeDisabled();
     expect(screen.queryByText('observation lost')).toBeNull();
     expect(screen.queryByText('Stop')).toBeNull();
     fireEvent.click(screen.getByText('Technical details'));

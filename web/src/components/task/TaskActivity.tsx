@@ -2,10 +2,14 @@ import { LoadingOutlined } from '@ant-design/icons';
 import { Spin } from 'antd';
 import type { ReactNode } from 'react';
 import { memo, useLayoutEffect, useMemo, useRef } from 'react';
+import { outgoingOwnsFailure } from '../../state/outgoing';
+import { projectOutgoing } from '../../state/outgoingProjection';
 import type { FileRequest } from '../../state/sourceFiles';
 import type { TaskState } from '../../state/taskHistory';
 import { useChatCheckout } from '../../state/useChatCheckout';
 import { useDelayedValue } from '../../state/useDelayedValue';
+import { useOutgoingCue } from '../../state/useOutgoingCue';
+import { useSteering } from '../../state/useSteering';
 import type { Workbench } from '../../state/useWorkbench';
 import { formatCount, stoppedChat } from '../../utils/format';
 import type { TaskLifecycle } from '../chats/useTaskLifecycle';
@@ -13,12 +17,8 @@ import { Composer } from '../composer/Composer';
 import { SessionsPane } from '../sessions/SessionsPane';
 import type { HistoryNavigation } from '../stream/historyCoordinates';
 import type { MemoryLanding } from '../stream/useMemoryLanding';
-import {
-  History,
-  type HistoryPositions,
-  LiveActivityFooter,
-  type PendingMessage,
-} from '../transcript/History';
+import { History, type HistoryPositions } from '../transcript/History';
+import { OutgoingRecovery } from '../transcript/OutgoingException';
 import { ArchivedBar } from './ArchivedBar';
 import { RemovedWorktreeBar } from './RemovedWorktreeBar';
 import { useStop } from './Stop';
@@ -81,41 +81,6 @@ export const Inspector = memo(function Inspector({
   );
 });
 
-function pendingSend(work: Workbench, snapshot: TaskState): PendingMessage | undefined {
-  const chat = snapshot.chat;
-  if (
-    !chat ||
-    (chat.status !== 'starting' && chat.status !== 'working') ||
-    (chat.delivery !== 'preparing' && chat.delivery !== 'dispatching')
-  ) {
-    return undefined;
-  }
-  const op = Object.values(work.local.pending).find(
-    (item) =>
-      item.intent.kind === 'send' &&
-      item.intent.task === snapshot.task.id &&
-      item.receipt?.disposition === 'admitted' &&
-      item.source &&
-      (item.receipt.attempt_id === undefined ||
-        chat.attempt_id === undefined ||
-        item.receipt.attempt_id === chat.attempt_id),
-  );
-  if (!op?.source) return undefined;
-  const attemptId = op.receipt?.attempt_id ?? chat.attempt_id;
-  const rows = snapshot.history.rows;
-  const start = Math.max(0, rows.size - 20);
-  for (let i = rows.size - 1; i >= start; i--) {
-    const row = rows.get(i);
-    if (
-      row?.kind === 'input_sent' &&
-      (attemptId === undefined || row.chat?.attempt_id === attemptId)
-    ) {
-      return undefined;
-    }
-  }
-  return op.source;
-}
-
 // Live copy is shown only in the progress row, with delivery taking precedence over execution.
 const preparingChat = 'Preparing chat…';
 const sending = 'Sending…';
@@ -123,6 +88,9 @@ const waitingForSubagents = 'Waiting for subagents…';
 const working = 'Working…';
 const waiting = 'Waiting…';
 const compacting = 'Compacting context…';
+
+/** Opens the affected message without repeating its diagnostic. */
+const showDeliveryIssue = 'Show message with a delivery issue';
 
 // Pending categories and their English labels, in display order.
 const backgroundLabels = {
@@ -176,7 +144,7 @@ function chatProgress(snapshot: TaskState): string | undefined {
 export function Timeline({
   visible,
   homePath,
-  snapshot,
+  snapshot: rawSnapshot,
   task,
   onFile,
   onSelect,
@@ -190,6 +158,7 @@ export function Timeline({
   loadNewer,
   jumpToTop,
   jumpToLatest,
+  jumpToMessage,
   pagingError,
   setVisibleEnd,
   registerFollowing,
@@ -219,6 +188,8 @@ export function Timeline({
     loadNewer: () => Promise<boolean | undefined>;
     jumpToTop: () => Promise<boolean | undefined>;
     jumpToLatest: () => Promise<boolean | undefined>;
+    /** Lands on the committed placement without changing unread markers. */
+    jumpToMessage?: (cursor: number, signal: AbortSignal) => Promise<unknown>;
     pagingError?: Error;
     setVisibleEnd: (cursor: number) => void;
     /** Connects the active task viewport to its recovery owner. */
@@ -233,6 +204,28 @@ export function Timeline({
     /** Context header trigger. */
     findControl?: ReactNode;
   }) {
+  const snapshot = useMemo(
+    () => rawSnapshot && projectOutgoing(rawSnapshot, Object.values(work.local.pending)),
+    [rawSnapshot, work.local.pending],
+  );
+  const steering = useSteering(rawSnapshot, work.live && current && task.kind === 'managed');
+  const first = snapshot?.chat?.controls?.steering ?? [];
+  const corrections = [
+    ...first,
+    ...steering.items.filter(
+      (item) => !first.some((shown) => shown.operation_id === item.operation_id),
+    ),
+  ];
+  const cue = useOutgoingCue(snapshot, corrections, jumpToMessage);
+  const showCue = useDelayedValue(cue.target?.key, {
+    resetKey: task.id,
+    immediateHide: !cue.target,
+    delayInitial: true,
+  });
+  const rows =
+    cue.item && !corrections.some((item) => item.operation_id === cue.item?.operation_id)
+      ? [...corrections, cue.item].sort((a, b) => a.admission_cursor - b.admission_cursor)
+      : corrections;
   const chat = task.kind === 'managed' ? snapshot?.chat : undefined;
   const checkout = useChatCheckout(
     snapshot?.task ?? task,
@@ -248,7 +241,6 @@ export function Timeline({
   useLayoutEffect(() => {
     if (current && !task.archived && task.kind === 'external') focus?.();
   }, [current, focus, task.archived, task.kind]);
-  const pendingMessage = activeChat && snapshot ? pendingSend(work, snapshot) : undefined;
   // A stop can be in flight while the chat still reports working.
   const stopping = Boolean(chat?.stopping);
   const rawProgress = activeChat && snapshot && !stopping ? chatProgress(snapshot) : undefined;
@@ -268,23 +260,40 @@ export function Timeline({
         work={work}
         chat={activeChat}
         current={writable}
+        corrections={rows}
+        moreCorrections={steering.more}
+        loadingCorrections={steering.loading}
+        correctionError={steering.error}
+        revealCorrection={cue.requested}
         focusRestored={focus}
         focusRecovery={() => recovery.current?.focus()}
       />
     );
   if (!snapshot)
     return (
-      <>
+      <OutgoingRecovery value={{}}>
         <div className="sf-center-pad">
           <Spin />
         </div>
         {composer}
-      </>
+      </OutgoingRecovery>
     );
   const hasEvents = snapshot.history.rows.size > 0;
   const visibleProgress = task.archived || snapshot.has_after ? undefined : liveProgress;
-  const liveMessage = snapshot.has_after ? undefined : pendingMessage;
-  const hasLive = !!(liveMessage || visibleProgress);
+  const hasLive = !!visibleProgress;
+  const messageOwned = !removed && outgoingOwnsFailure(snapshot, chat);
+  const recoveryActions = {
+    restore:
+      writable && !removed && activeChat && work.ready && !work.storageError
+        ? (
+            text: string,
+            parts: Parameters<Workbench['restoreDraft']>[2],
+            uncertain: boolean,
+            signal: AbortSignal,
+          ) => work.restoreDraft(task.id, text, parts, uncertain, signal)
+        : undefined,
+    seen: visible === false ? undefined : cue.seen,
+  };
   const showHistory =
     hasEvents ||
     pagingError ||
@@ -301,7 +310,7 @@ export function Timeline({
     </div>
   );
   return (
-    <>
+    <OutgoingRecovery value={recoveryActions}>
       <TaskHeader
         checkout={checkout}
         homePath={homePath}
@@ -342,23 +351,30 @@ export function Timeline({
           positions={positions}
           expandedMembers={expandedMembers}
           onFile={onFile}
-          pendingMessage={liveMessage}
           progress={progress}
         />
-      ) : (
-        hasLive && (
-          <div className="sf-history sf-timeline sf-timeline-empty-live">
-            <LiveActivityFooter taskId={task.id} pendingMessage={liveMessage} />
-          </div>
-        )
-      )}
+      ) : null}
       <ChatNotice
         chat={chat}
         empty={!hasEvents && !hasLive}
+        messageOwned={messageOwned}
         archived={task.archived}
         removed={Boolean(removed)}
       />
       {!showHistory && progress}
+      {mounted && visible !== false && showCue && jumpToMessage && (
+        <div className="sf-outgoing-cue">
+          <button
+            type="button"
+            className="sf-outgoing-link"
+            disabled={cue.busy}
+            onClick={() => void cue.locate()}
+          >
+            {showDeliveryIssue}
+          </button>
+          {cue.error && <div role="alert">{cue.error}</div>}
+        </div>
+      )}
       {task.archived
         ? mounted && <ArchivedBar task={task} />
         : removed
@@ -369,6 +385,6 @@ export function Timeline({
               />
             )
           : composer}
-    </>
+    </OutgoingRecovery>
   );
 }

@@ -385,15 +385,18 @@ export function ChatNotice({
   empty,
   archived,
   removed,
+  messageOwned,
 }: {
   chat?: Chat;
   empty: boolean;
+  /** Whether the delivery exception is shown on its outgoing message. */
+  messageOwned?: boolean;
   archived: boolean;
   /** Whether the chat's checkout is currently missing or removed, making history read-only. */
   removed?: boolean;
 }) {
   // A reopened handle can retain the previous turn's outcome without its diagnostic.
-  const failed = chat?.status === 'failed' || !!chat?.error;
+  const failed = !messageOwned && (chat?.status === 'failed' || !!chat?.error);
   const live = chat?.status === 'starting' || chat?.status === 'working';
   if (!empty && !failed) return null;
   return (

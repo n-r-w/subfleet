@@ -7,7 +7,18 @@ import type {
   TranscriptSubagentCall,
   WorkflowCall,
 } from '../api/types';
-import { estimateHistoryAppend, type HistoryWindow, readHistoryWindow } from './historyPosition';
+import {
+  estimateHistoryAppend,
+  type HistoryWindow,
+  readHistoryWindow,
+  retractHistoryRanks,
+} from './historyPosition';
+import {
+  mergeOutgoingChanges,
+  type OutgoingChange,
+  outgoingEvidence,
+  reconcileOutgoingRows,
+} from './outgoing';
 import { nextReadSequence } from './readSequence';
 
 // Display-only attribution leaves the raw timeline and file grants untouched.
@@ -24,6 +35,8 @@ function chatKey(attempt: number, id: string) {
 }
 
 export function itemKey(row: Activity) {
+  if (row.outgoing)
+    return `prompt:${row.outgoing.origin}:${row.outgoing.attempt_id}:${row.outgoing.operation_id || row.outgoing.item_id}`;
   if (row.child_settlement) return `child:${row.cursor}`;
   // A bodyless outcome is an independent fact, never a replacement snapshot.
   if (row.kind === 'turn_finished' && !row.chat?.text) return String(row.cursor);
@@ -262,7 +275,11 @@ export function taskState(
   replaceTransport = false,
 ): TaskState {
   const { cursor, timeline, task, chat, sessions, workflows, has_before, has_after } = snapshot;
-  const facts = List(timeline);
+  const outgoingChanges = mergeOutgoingChanges(
+    previous?.outgoingChanges ?? new Map<string, OutgoingChange>(),
+    outgoingEvidence(snapshot),
+  );
+  const facts = reconcileOutgoingRows(List(timeline), outgoingChanges, chat?.controls);
   return {
     task,
     chat,
@@ -282,9 +299,10 @@ export function taskState(
     loadedBounds: timelineBounds(facts),
     dirty: false,
     settledAttempts: (replaceTransport ? undefined : previous?.settledAttempts) ?? new Set(),
+    outgoingChanges,
     timeline: facts,
     history: projectHistory(
-      timeline,
+      facts.toArray(),
       replaceTransport ? undefined : previous?.history.sessionCursors,
     ),
   };
@@ -323,6 +341,10 @@ export type TaskState = Omit<
   revalidatePending?: boolean;
   /** Settlements observed live, including beyond a detached window. */
   settledAttempts: ReadonlySet<number>;
+  /** Positive delivery or return observations for retained messages and exception navigation. */
+  outgoingChanges: ReadonlyMap<string, OutgoingChange>;
+  /** Live placements beyond a detached window, only until pinned controls catch up. */
+  outgoingTransfers?: readonly Activity[];
   /** Ordered live facts arriving during a tail handoff read. */
   handoff?: readonly Activity[];
   /** Loaded raw facts in chronological order. */
@@ -360,6 +382,16 @@ export function replaceTimeline(
   timeline: List<Activity>,
   bounds = timelineBounds(timeline),
 ): TaskState {
+  const reconciled = reconcileOutgoingRows(timeline, state.outgoingChanges, state.chat?.controls);
+  const kept =
+    timeline.size !== reconciled.size ? new Set(reconciled.map((row) => row.cursor)) : undefined;
+  const historyWindow = kept
+    ? retractHistoryRanks(
+        state.historyWindow,
+        new Set(timeline.filter((row) => !kept.has(row.cursor)).map((row) => row.cursor)),
+      )
+    : state.historyWindow;
+  timeline = reconciled;
   if (state.has_after) {
     // A historical page can predate a positive marker already seen for this invocation.
     timeline = timeline.map((row) => {
@@ -386,7 +418,7 @@ export function replaceTimeline(
       history = project(history, { ...result, chat: { ...result.chat, delta: false } });
     }
   }
-  return { ...state, loadedBounds: bounds, timeline, history };
+  return { ...state, loadedBounds: bounds, timeline, history, historyWindow };
 }
 
 /** Identifies an activity that may revise an already-loaded fact. */
@@ -446,6 +478,28 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
         }
       : snapshot;
   snapshot = stateAtCursor;
+  if (row.outgoing_change) {
+    const outgoingChanges = mergeOutgoingChanges(snapshot.outgoingChanges, [
+      { ...row.outgoing_change, cursor: row.cursor },
+    ]);
+    return replaceTimeline(
+      { ...snapshot, outgoingChanges },
+      snapshot.timeline,
+      snapshot.loadedBounds,
+    );
+  }
+  if (row.outgoing && isNew) {
+    const latest = reconcileOutgoingRows(
+      List([row]),
+      snapshot.outgoingChanges,
+      snapshot.chat?.controls,
+    ).first();
+    if (!latest) return snapshot;
+    row = latest;
+    if (snapshot.has_after) {
+      return { ...snapshot, outgoingTransfers: [...(snapshot.outgoingTransfers ?? []), row] };
+    }
+  }
   const knownAction = action && snapshot.timeline.some((item) => item.action?.id === action.id);
   if (
     isNew &&

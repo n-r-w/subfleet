@@ -58,7 +58,6 @@ function Timeline({
     <History
       snapshot={snapshot}
       visible={visible}
-      pendingMessage={{ text: 'Pending message', images: [] }}
       onFile={onFile}
       onSelect={vi.fn()}
       positions={positions}

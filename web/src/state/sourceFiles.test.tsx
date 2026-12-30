@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import type { TranscriptEntry } from '../api/types';
+import type { Activity, TranscriptEntry } from '../api/types';
 import { detail } from '../test/fixtures';
 import { transcriptHistory } from '../test/transcript';
 import { AVAILABILITY_TTL_MS } from './fileAvailabilityStore';
@@ -168,38 +168,68 @@ it.each(['task', 'session'] as const)(
   },
 );
 
-// Live prose can advance its display cursor while retaining its original file origin.
-it('renews prose at its first fact without querying a tool endpoint', async () => {
-  // Arrange a live projection at cursor 12 whose canonical fact is 4.
-  const link = { token: 'prose-grant', raw_target: 'notes.md' };
-  const fact = {
-    cursor: 4,
-    kind: 'text',
-    created_at: '2026-01-01T00:00:00Z',
-    chat: { attempt_id: 1, item_id: 'answer', file_links: [link] },
-  };
-  const source = taskInlineFileSource({ ...fact, cursor: 12, firstDisplayCursor: fact.cursor });
-  const fetch = vi
-    .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(Response.json({ timeline: [fact] }));
-  try {
-    // Act by opening from the retained canonical source coordinate.
-    const grant = await renewFileGrant(
-      new QueryClient(),
-      { id: 'task', source },
-      link.raw_target,
-      new AbortController().signal,
-    );
+// Outgoing prompts and live prose renew the same way, without matching tool identities.
+it.each(['answer', 'prompt'] as const)(
+  'renews %s links at the canonical position',
+  async (kind) => {
+    // Arrange a canonical prompt placement or a prose item whose display cursor advanced.
+    const link = { token: 'prose-grant', raw_target: 'notes.md' };
+    const fact: Activity = {
+      cursor: 4,
+      kind: kind === 'prompt' ? 'ordinary_posted' : 'text',
+      created_at: '2026-01-01T00:00:00Z',
+      ...(kind === 'prompt'
+        ? {
+            outgoing: {
+              origin: 'ordinary',
+              attempt_id: 1,
+              item_id: 'answer',
+              operation_id: 'answer',
+              text: 'Read notes.md',
+              images: [],
+              file_links: [link],
+            },
+          }
+        : { chat: { attempt_id: 1, item_id: 'answer', file_links: [link] } }),
+    };
+    const source = taskInlineFileSource({
+      ...fact,
+      cursor: kind === 'prompt' ? 4 : 12,
+      firstDisplayCursor: fact.cursor,
+    });
+    const other = {
+      ...fact,
+      outgoing: undefined,
+      kind: 'tool_call',
+      chat: {
+        attempt_id: 1,
+        item_id: 'answer',
+        tool_id: 'answer',
+        file_links: [{ ...link, token: 'wrong-scope' }],
+      },
+    };
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ timeline: [other, fact] }));
+    try {
+      // Act by opening from the retained canonical source coordinate.
+      const grant = await renewFileGrant(
+        new QueryClient(),
+        { id: 'task', source },
+        link.raw_target,
+        new AbortController().signal,
+      );
 
-    // Assert a bounded prose page satisfies the read at the first fact.
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-      '/api/v1/web/tasks/task?before=5&limit=5',
-    ]);
-    expect(grant).toEqual(link);
-  } finally {
-    fetch.mockRestore();
-  }
-});
+      // Assert a bounded prose page satisfies the read at the first fact.
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        '/api/v1/web/tasks/task?before=5&limit=5',
+      ]);
+      expect(grant).toEqual(link);
+    } finally {
+      fetch.mockRestore();
+    }
+  },
+);
 
 // A mounted session tool uses the same automatic renewal path as the transcript body.
 function Tool({ args }: { args: NonNullable<TranscriptEntry['tool_args']> }) {

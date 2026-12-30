@@ -1,11 +1,43 @@
 import { EditorView } from '@codemirror/view';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { changed, controls, pasteScreenshot, working } from '../test/composer';
+import { changed, controls, pasteScreenshot, starting, working } from '../test/composer';
 import { browse, task } from '../test/shell';
 import { connect, managed, peer, typeText } from '../test/workbench';
 
 describe('Managed composer', () => {
+  // Stop addresses reserved work, not an empty launch.
+  it('exposes Stop once a starting Send reserves an attempt', async () => {
+    // Arrange a Starting task with a deliberately delayed first instruction.
+    let attempt = 0;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: { ...starting, attempt_id: attempt, delivery: attempt ? 'preparing' : undefined },
+        });
+      if (path.endsWith('/stop-scope'))
+        return Response.json({
+          available: true,
+          descendants: 0,
+          scope_token: `attempt-${attempt}`,
+          name: 'Chat',
+          stopping: false,
+          operations: [],
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    await screen.findByLabelText('Instruction');
+    // Assert a Starting launch without input has no visible Stop.
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    // Act once the first instruction has been reserved.
+    attempt = 1;
+    changed();
+    // Assert the reserved input can be stopped during preparation.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled());
+  });
+
   // Verifies a held Stop gesture cannot retarget a successor attempt.
   it('never retargets a held Stop to a successor', async () => {
     // Arrange a leaf whose first attempt will be replaced during the gesture.

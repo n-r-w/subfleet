@@ -1,6 +1,7 @@
 import { List } from 'immutable';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { mergeHistoryWindow, readHistoryWindow } from './historyPosition';
+import { mergeOutgoingChanges, outgoingEvidence, unsettledOutgoing } from './outgoing';
 import { nextReadSequence } from './readSequence';
 import {
   appendActivity,
@@ -38,7 +39,9 @@ export function retainTaskCut(
     }
   });
   const retained = reconcileRetainedActions(state, page);
-  const revalidateEnd = retained.timeline.findLast(unresolvedVerifiedAction)?.cursor;
+  const revalidateEnd = retained.timeline.findLast(
+    (row) => unsettledOutgoing(row) || unresolvedVerifiedAction(row),
+  )?.cursor;
   const metadata = overlayTask(
     rejected ? { ...retained, snapshotCursor: 0 } : retained,
     page,
@@ -89,7 +92,7 @@ export function reconcileRetainedActions(
   if (
     end !== undefined &&
     timeline.some((row) => row.cursor === end && row.action?.returned !== undefined) &&
-    !timeline.some(unresolvedVerifiedAction)
+    !timeline.some((row) => unsettledOutgoing(row) || unresolvedVerifiedAction(row))
   )
     return { ...retained, revalidateEnd: undefined, revalidatePending: undefined };
   return retained;
@@ -125,6 +128,7 @@ export function unsettledTaskEdge(state: TaskState) {
     !!summary && (summary.outcome !== undefined || SETTLED_CHAT_STATUSES.has(summary.status));
   return state.timeline.findLast((row) => {
     if (row.hidden) return false;
+    if (unsettledOutgoing(row)) return true;
     if (row.action) return unresolvedVerifiedAction(row);
     const chat = row.chat;
     return (
@@ -159,15 +163,29 @@ export function overlayTask(
   seq: number,
   grantEpoch = state.grantEpoch,
 ): TaskState {
+  const previous = state.chat?.controls;
+  const incoming = page.chat?.controls;
+  // Pending-list edits may advance their own revision without creating visible activity.
+  const revisions = [
+    [previous?.queue_revision, incoming?.queue_revision],
+    [previous?.steering_revision, incoming?.steering_revision],
+  ];
+  const regressed = revisions.some(
+    ([before, after]) => before !== undefined && after !== undefined && after < before,
+  );
+  const advanced = revisions.some(
+    ([before, after]) => before !== undefined && after !== undefined && after > before,
+  );
   if (
     grantEpoch < state.grantEpoch ||
     (grantEpoch === state.grantEpoch &&
       (page.cursor < state.snapshotCursor ||
-        (page.cursor === state.snapshotCursor && seq < state.metadataSeq)))
+        regressed ||
+        (page.cursor === state.snapshotCursor && seq < state.metadataSeq && !advanced)))
   )
     return state;
   const { chat, task, sessions, workflows, cursor, metadata_digest } = page;
-  return {
+  const next = {
     ...state,
     chat,
     task,
@@ -177,7 +195,14 @@ export function overlayTask(
     metadataSeq: seq,
     metadataDigest: metadata_digest,
     grantEpoch,
+    outgoingChanges: mergeOutgoingChanges(state.outgoingChanges, outgoingEvidence(page)),
+    outgoingTransfers: state.outgoingTransfers?.filter((row) => row.cursor > cursor),
   };
+  return chat?.controls !== state.chat?.controls &&
+    (state.outgoingChanges.size ||
+      state.timeline.some((row) => row.outgoing?.queue_revision !== undefined))
+    ? replaceTimeline(next, state.timeline, state.loadedBounds)
+    : next;
 }
 
 // Refresh the total from an authoritative sample without moving either loaded boundary.
@@ -207,11 +232,18 @@ export function revalidateTaskWindow(
   const fresh = page.timeline.filter(
     (row) => (row.end_cursor ?? row.cursor) >= start && row.cursor <= end,
   );
-  const prefix = state.timeline.filter((row) => row.cursor < start);
-  const suffix = state.timeline.filter((row) => row.cursor > end);
+  const outgoingChanges = mergeOutgoingChanges(state.outgoingChanges, outgoingEvidence(page));
+  // Missing ordinary positions in a bounded read are not proof of return.
+  const shown = new Set(fresh.map((row) => row.cursor));
+  const retained = state.timeline.filter(
+    (row) =>
+      row.cursor < start ||
+      row.cursor > end ||
+      (row.outgoing?.origin === 'ordinary' && !shown.has(row.cursor)),
+  );
   return {
     ...overlayTaskPosition(
-      replaceTimeline(state, mergeTaskFacts(prefix.concat(suffix), fresh)),
+      replaceTimeline({ ...state, outgoingChanges }, mergeTaskFacts(retained, fresh)),
       page,
       seq,
     ),
@@ -325,7 +357,9 @@ export function attachTask(
   };
   const replayed = pending.reduce(
     (acc, row) => (disjoint && row.cursor <= page.cursor ? acc : (appendActivity(acc, row) ?? acc)),
-    atCut,
+    atCut.chat?.controls !== installed.chat?.controls
+      ? replaceTimeline(atCut, atCut.timeline, atCut.loadedBounds)
+      : atCut,
   );
   return rejected
     ? replayed

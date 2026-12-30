@@ -35,6 +35,8 @@ describe('Managed composer', () => {
           if (path.endsWith('/cancel-edit'))
             return Response.json({ task_id: task.id, disposition: 'completed' });
           owner = String(body.edit_owner);
+          if (Number(body.item_id) === 6)
+            return Response.json({ task_id: task.id, disposition: 'completed', revision: 8 });
           return reply;
         }
       });
@@ -84,7 +86,9 @@ describe('Managed composer', () => {
       fireEvent.click(screen.getByLabelText('Remove image 1'));
       fireEvent.click(edit());
       // Assert B is focused and saved A is unchanged.
-      expect(screen.getByLabelText('Queued message')).toHaveTextContent('Later');
+      await waitFor(() =>
+        expect(screen.getByLabelText('Queued message')).toHaveTextContent('Later'),
+      );
       expect(screen.getByLabelText('Queued message')).toHaveFocus();
       expect(screen.getByText('Review')).toBeVisible();
       expect(screen.queryByLabelText('Remove image 1')).toBeNull();
@@ -92,10 +96,14 @@ describe('Managed composer', () => {
       fireEvent.click(screen.getByText('Cancel'));
       // Assert there was no intervening release or blind resume.
       await waitFor(() => expect(screen.queryByLabelText('Queued message')).toBeNull());
-      expect(posts).toHaveLength(2);
+      expect(posts).toHaveLength(3);
       expect(posts[1]).toEqual([
-        'tasks/orch-alpha/queue/cancel-edit',
+        'tasks/orch-alpha/queue/pause',
         { operation_id: expect.any(String), edit_owner: owner, item_id: 6, revision: 7 },
+      ]);
+      expect(posts[2]).toEqual([
+        'tasks/orch-alpha/queue/cancel-edit',
+        { operation_id: expect.any(String), edit_owner: owner, item_id: 6, revision: 8 },
       ]);
     },
   );
@@ -129,7 +137,7 @@ describe('Managed composer', () => {
     });
     browse('/tasks/orch-alpha');
     await connect();
-    const button = screen.getAllByRole('button', { name: 'Edit' })[0] as HTMLElement;
+    const button = screen.getAllByRole('button', { name: 'Take over edit' })[0] as HTMLElement;
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
     await screen.findByLabelText('Queued message');
@@ -164,6 +172,7 @@ describe('Managed composer', () => {
               paused: true,
               can_queue: !stopped,
               images: stopped ? undefined : limits,
+              queue_revision: 9 + version - 7,
               queue: [{ ...item, revision: version }, controls.queue[1]],
             },
           },

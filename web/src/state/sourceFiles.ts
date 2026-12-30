@@ -314,7 +314,7 @@ type LinkTargets = ReadonlyMap<string | undefined, ReadonlySet<string>>;
 // Extract the native grant groups without inferring any additional file targets.
 function taskGrants(row?: Activity): Grants {
   return new Map([
-    [undefined, row?.chat?.file_links ?? []],
+    [undefined, row?.outgoing?.file_links ?? row?.chat?.file_links ?? []],
     ...Object.entries(row?.chat?.tool_payload_deferred ? {} : (row?.chat?.tool_arg_links ?? {})),
   ]);
 }
@@ -382,12 +382,15 @@ function inlineSessionGrants(
 // Renew prose from the source fact's bounded history page, never from tool detail.
 async function renewProse({ id, source }: FileOrigin, signal: AbortSignal) {
   const page = { before: source.cursor + 1, limit: 5 };
-  return source.kind === 'task'
-    ? (await fetchTask(id, page, signal)).timeline.find((row) => taskSourceMatches(row, source))
-        ?.chat?.file_links
-    : (await fetchSessionDetail(id, page, signal)).history.find((row) =>
-        sessionSourceMatches(row, source),
-      )?.entry?.file_links;
+  if (source.kind === 'task') {
+    const row = (await fetchTask(id, page, signal)).timeline.find((row) =>
+      taskSourceMatches(row, source),
+    );
+    return row?.outgoing?.file_links ?? row?.chat?.file_links;
+  }
+  return (await fetchSessionDetail(id, page, signal)).history.find((row) =>
+    sessionSourceMatches(row, source),
+  )?.entry?.file_links;
 }
 
 // Renew tool-argument targets directly, including when a cold viewer has no cached projection.
@@ -489,9 +492,23 @@ async function renew(
     } else {
       client.setQueryData<TaskState>(key, (state) => {
         const match = state?.timeline.findEntry((row) => taskSourceMatches(row, source));
-        if (!state || !match?.[1].chat) return state;
+        if (!state || !match) return state;
         const [index, row] = match;
-        const chat = match[1].chat;
+        if (row.outgoing)
+          return replaceTimeline(
+            state,
+            state.timeline.set(index, {
+              ...row,
+              outgoing: {
+                ...row.outgoing,
+                file_links:
+                  patchTargets(row.outgoing.file_links, proseTargets, fresh.get(undefined)) ?? [],
+              },
+            }),
+            state.loadedBounds,
+          );
+        const chat = row.chat;
+        if (!chat) return state;
         return replaceTimeline(
           state,
           state.timeline.set(index, {

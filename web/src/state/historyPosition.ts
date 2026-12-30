@@ -99,6 +99,27 @@ export function estimateHistoryAppend(window: HistoryWindow, cursor: number): Hi
   };
 }
 
+/** Removes projected ranks for positively returned placements without counting the change frame. */
+export function retractHistoryRanks(
+  window: HistoryWindow,
+  cursors: ReadonlySet<number>,
+): HistoryWindow {
+  const { position } = window;
+  if (!cursors.size) return window;
+  let dropped = 0;
+  const indices = new Map<number, number>();
+  for (const [cursor, index] of [...position.indices].sort(([a], [b]) => a - b)) {
+    if (cursors.has(cursor)) dropped++;
+    else indices.set(cursor, index - dropped);
+  }
+  return dropped
+    ? {
+        ...window,
+        position: { ...position, indices, within: Math.max(0, position.within - dropped) },
+      }
+    : window;
+}
+
 // A successful disjoint seek publishes a new landing even at a repeated rank.
 export interface HistoryTarget {
   /** Requested source rank. */

@@ -143,36 +143,25 @@ describe('Managed composer', () => {
     );
   });
 
-  it.each([
-    {
-      name: 'retry launch',
-      chat: { status: 'failed', can_open: true, can_send: false, attempt_id: 0 },
-      expected: 'Retry launch to write a message',
-    },
-    {
-      name: 'resume chat',
-      chat: { status: 'failed', can_open: true, can_send: false, attempt_id: 1 },
-      expected: 'Resume chat to write a message',
-    },
-    {
-      name: 'new chat only',
-      chat: { status: 'failed', can_open: false, can_send: false, attempt_id: 1 },
-      expected: 'Start a new chat to continue',
-    },
-  ])('shows accurate placeholder for failed chat ($name)', async ({ chat, expected }) => {
-    // Arrange a failed managed chat with specific recovery capabilities.
+  // A failed managed chat still has a private editable draft before Resume.
+  it('lets the operator edit a failed chat without submitting', async () => {
+    // Arrange a failed chat that has no live Send authority.
     peer((path) =>
       path === 'tasks/orch-alpha'
-        ? Response.json({ ...managed, chat: { ...ready, ...chat } })
+        ? Response.json({
+            ...managed,
+            chat: { ...ready, status: 'failed', can_open: true, can_send: false, attempt_id: 1 },
+          })
         : undefined,
     );
-    // Act by opening the task in Web Workbench.
     browse('/tasks/orch-alpha');
     await connect();
-    // Assert the disabled editor placeholder matches the available recovery action.
+    // Act by writing in the private draft.
     const field = await screen.findByLabelText('Instruction');
-    expect(field).toHaveAttribute('aria-disabled', 'true');
-    expect(field.textContent).toBe(expected);
+    typeText(field, 'Keep for later');
+    // Assert the draft changes without opening a new reply.
+    expect(field).toHaveTextContent('Keep for later');
+    expect(screen.getByRole('button', { name: /Send/ })).toBeDisabled();
   });
 
   // A second message can be queued and edited with uploads while the first turn prepares.
@@ -237,7 +226,7 @@ describe('Managed composer', () => {
     fireEvent.click(queueButton);
 
     // Assert a multipart queue request and a visible queued row.
-    const queue = await screen.findByRole('region', { name: 'Pending messages' });
+    const queue = await screen.findByRole('region', { name: 'Queue' });
     expect(within(queue).getByText('Follow-up')).toBeVisible();
     const request = fetch.mock.calls.find(([url]) => String(url).endsWith('/queue'))?.[1];
     expect(request?.method).toBe('POST');

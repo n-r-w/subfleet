@@ -148,6 +148,10 @@ export type TaskActivityDetail = components['schemas']['WebTaskActivityDetail'];
 export type SessionEntryDetail = components['schemas']['WebSessionEntryDetail'];
 export type Chat = components['schemas']['WebChat'];
 export type Controls = NonNullable<Chat['controls']>;
+/** Authoritative pending correction in its admission order. */
+export type SteeringItem = components['schemas']['WebSteeringItem'];
+/** Continuation from one pinned Steering revision. */
+export type SteeringPage = components['schemas']['WebSteeringPage'];
 export type PendingMessage = components['schemas']['WebPendingMessage'];
 export type ImagePart = components['schemas']['WebImage'];
 export type ImageLimits = components['schemas']['WebImageLimits'];
@@ -156,8 +160,12 @@ export type StopScope = components['schemas']['WebStopScope'];
 export type PauseQueueBody = components['schemas']['WebPauseQueue'];
 // Journaled requests, replayed with their original operation IDs.
 export type Intent =
+  | { kind: 'hold_steer'; task: string; item: SteeringItem; beforeHold: number; owner?: string }
+  | { kind: 'save_steer'; task: string; target: string; body: Body<'WebSteeringEdit'> }
+  | { kind: 'cancel_steer'; task: string; target: string; body: Body<'WebSteeringGuard'> }
+  | { kind: 'withdraw_steer'; task: string; target: string; revision: number }
   | { kind: 'cancel_edit'; task: string; body: Body<'WebPauseQueue'> }
-  | { kind: 'pause'; task: string; item: PendingMessage; beforePause: number }
+  | { kind: 'pause'; task: string; item: PendingMessage; beforePause: number; owner?: string }
   | {
       kind: 'stop';
       task: string;
@@ -187,10 +195,18 @@ export type Intent =
 // Message intents use multipart transport and capture content from an editor.
 export function isMessageIntent(
   intent: Intent,
-): intent is Extract<Intent, { kind: 'send' | 'steer' | 'command' | 'queue' | 'edit' }> {
+): intent is Extract<
+  Intent,
+  { kind: 'send' | 'steer' | 'command' | 'queue' | 'edit' | 'save_steer' }
+> {
   const { kind } = intent;
   return (
-    kind === 'send' || kind === 'steer' || kind === 'command' || kind === 'queue' || kind === 'edit'
+    kind === 'send' ||
+    kind === 'steer' ||
+    kind === 'command' ||
+    kind === 'queue' ||
+    kind === 'edit' ||
+    kind === 'save_steer'
   );
 }
 

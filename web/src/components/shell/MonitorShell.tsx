@@ -280,6 +280,7 @@ function WorkbenchShell({
     loadAround,
     jumpToTop,
     jumpToLatest,
+    jumpToMessage,
     historyPosition,
     seekHistory,
     historyTarget,
@@ -1321,6 +1322,7 @@ function WorkbenchShell({
                 loadNewer={loadNewer}
                 jumpToTop={jumpToTop}
                 jumpToLatest={jumpToLatest}
+                jumpToMessage={jumpToMessage}
                 historyPosition={historyPosition}
                 seekHistory={seekHistory}
                 historyTarget={historyTarget}

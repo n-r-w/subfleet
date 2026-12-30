@@ -117,6 +117,8 @@ interface Props {
   cancel?: () => void;
   /** Selects which suggestions can handle keyboard input before submit or cancel. */
   completionMode?: 'all' | 'files-only' | 'none';
+  /** Accessible name of an inline pending-message editor. */
+  label?: string;
   commands?: Controls['commands'];
   attach: (files: File[]) => void;
   editor?: RefObject<EditorView | null>;
@@ -270,6 +272,7 @@ export function DraftEditor(props: Props) {
   const disabled = !!props.disabled;
   const placeholderText = props.placeholderText;
   const completionMode = props.completionMode ?? 'all';
+  const { label } = props;
   useLayoutEffect(() => {
     const parent = node.current;
     if (!parent) return;
@@ -377,7 +380,7 @@ export function DraftEditor(props: Props) {
         EditorState.readOnly.of(disabled),
         EditorView.contentAttributes.of({
           'aria-disabled': String(disabled),
-          'aria-label': cancel ? 'Queued message' : 'Instruction',
+          'aria-label': label ?? (cancel ? 'Queued message' : 'Instruction'),
           'aria-multiline': 'true',
         }),
         EditorView.lineWrapping,
@@ -543,7 +546,7 @@ export function DraftEditor(props: Props) {
       view.current = null;
       cm.destroy();
     };
-  }, [completionMode, disabled, placeholderText]);
+  }, [completionMode, disabled, placeholderText, label]);
   useLayoutEffect(() => {
     const cm = view.current;
     if (!cm) return;

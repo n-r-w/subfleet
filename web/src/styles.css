@@ -739,10 +739,22 @@ details[open] > summary > .sf-chevron,
 .sf-composer-status:empty {
   display: none;
 }
-.sf-composer-box {
+.sf-pending-groups {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  max-height: min(32dvh, 300px);
+  overflow: clip;
+}
+/* Give an open editor most of the shared budget without hiding the other group. */
+.sf-pending-groups:has(.sf-queue-list[data-editing="true"]:not([hidden]))
+  .sf-queue-list[data-editing="false"] {
+  max-height: 48px;
+}
+.sf-composer-box {
+  display: flex;
+  flex-direction: column;
+  min-height: 100px;
   overflow: clip;
 }
 .sf-composer-body {
@@ -828,11 +840,18 @@ details[open] > summary > .sf-chevron,
   }
 }
 .sf-queue-row {
+  flex-direction: column;
+  align-items: stretch;
   position: relative;
   box-sizing: border-box;
   min-height: 38px;
-  align-items: center;
   line-height: 1.5;
+}
+.sf-queue-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
 }
 .sf-queue-row:is(:hover, :focus-within) {
   background: var(--sf-surface-hover);
@@ -859,14 +878,14 @@ details[open] > summary > .sf-chevron,
   flex-shrink: 0;
 }
 /* Collapse queued-row actions to zero width at rest; expand inline so attachment counts and ellipsis stay intact. */
-:where(.sf-queue-row) > .sf-queue-actions {
+:where(.sf-queue-row) .sf-queue-summary > .sf-queue-actions {
   width: 0;
   margin-inline-start: -8px;
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
 }
-:where(.sf-queue-row:is(:hover, :focus-within)) > .sf-queue-actions {
+:where(.sf-queue-row:is(:hover, :focus-within)) .sf-queue-summary > .sf-queue-actions {
   width: auto;
   margin-inline-start: 0;
   overflow: visible;
@@ -874,13 +893,44 @@ details[open] > summary > .sf-chevron,
   pointer-events: auto;
 }
 @media (hover: none) {
-  :where(.sf-queue-row) > .sf-queue-actions {
+  :where(.sf-queue-row) .sf-queue-summary > .sf-queue-actions {
     width: auto;
     margin-inline-start: 0;
     overflow: visible;
     opacity: 1;
     pointer-events: auto;
   }
+}
+.sf-outgoing-time {
+  flex: none;
+  color: var(--sf-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.sf-outgoing-link {
+  color: var(--sf-accent);
+  background: transparent;
+  border: 0;
+  padding: 3px 4px;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+.sf-outgoing-link:focus-visible,
+.sf-outgoing-exception button:focus-visible {
+  outline: 2px solid var(--sf-accent);
+}
+.sf-outgoing-cue {
+  padding: 4px 10px;
+  border-top: 1px solid var(--sf-border);
+  font-size: 12px;
+}
+.sf-outgoing-exception {
+  min-width: 0;
+  font-size: 12px;
+}
+.sf-outgoing-exception button.sf-pill {
+  cursor: pointer;
 }
 .sf-queue-edit {
   margin: 5px 8px;

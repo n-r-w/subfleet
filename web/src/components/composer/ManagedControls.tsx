@@ -2,6 +2,7 @@ import { EditOutlined } from '@ant-design/icons';
 import { Button, Input } from 'antd';
 import { useLayoutEffect, useState } from 'react';
 import type { Chat } from '../../api/types';
+import { hasAdmission } from '../../state/outgoingProjection';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import type { Operation, Workbench } from '../../state/useWorkbench';
 import { useRecoverySource } from '../../state/workbenchJournalStore';
@@ -26,7 +27,11 @@ const progress: Record<Operation['intent']['kind'], string> = {
   resume: 'Resuming queue',
   settings: 'Saving settings',
   workflow: 'Selecting workflow',
-  steer: 'Sending guidance',
+  steer: 'Submitting correction',
+  hold_steer: 'Holding correction',
+  save_steer: 'Saving correction',
+  cancel_steer: 'Cancelling correction edit',
+  withdraw_steer: 'Withdrawing correction',
   command: 'Running command',
   stop: 'Stopping chat',
   compact: 'Compacting context',
@@ -133,19 +138,22 @@ export function OperationStatus({
           )}
         </div>
       )}
-      {work.local.failed?.[id]?.map((item) => (
-        <Recovery
-          key={item.id}
-          work={work}
-          id={id}
-          operation={item}
-          reported={
-            !!chat?.error &&
-            chat.error === item.receipt?.error &&
-            chat.attempt_id === item.receipt.attempt_id
-          }
-        />
-      ))}
+      {work.local.failed?.[id]
+        ?.filter((item) => !item.receipt || !hasAdmission(item, item.receipt))
+        .map((item) => (
+          <Recovery
+            key={item.id}
+            work={work}
+            id={id}
+            operation={item}
+            reported={
+              chat?.outcome === 'failed' &&
+              !!item.receipt?.delivery &&
+              chat.delivery === item.receipt.delivery &&
+              chat.attempt_id === item.receipt.attempt_id
+            }
+          />
+        ))}
       {op && <Recovery work={work} id={id} operation={op} pending />}
       {shownOp && (
         <div role="status">

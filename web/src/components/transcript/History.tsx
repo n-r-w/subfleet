@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import type { Activity } from '../../api/types';
+import { ordinaryExceptions, outgoingExceptionKey, outgoingKey } from '../../state/outgoing';
 import {
   type FileRequest,
   TranscriptGrantContinuity,
@@ -26,7 +27,6 @@ import {
   useStepGroupHeaders,
 } from '../../state/stepGroups';
 import { type HistoryRow, hasTaskAnchor, itemKey, type TaskState } from '../../state/taskHistory';
-import type { Attachment } from '../../state/useWorkbench';
 import {
   activityLabel,
   hasSubagentCallBody,
@@ -62,6 +62,7 @@ import { type CallIconState, EntityIcon } from '../ui/EntityIcon';
 import { OperationTiming } from '../ui/Timing';
 import { backgroundToolQualifier, isSuccessfulBackgroundTool } from './backgroundTool';
 import { ChildSettlement, Delegation } from './Delegation';
+import { AcceptanceTime, OutgoingException } from './OutgoingException';
 import { nativeWait, SubagentCallBody } from './SubagentCallBody';
 import { ToolDetailBody, ToolPayload } from './ToolPayload';
 import { Answer } from './TranscriptEntryBody';
@@ -242,7 +243,7 @@ const ActivityItem = memo(function ActivityItem({
   /** Whether the stale logical row is inside the measured viewport. */
   refreshVisible: boolean;
 }) {
-  const { chat, kind } = row;
+  const { chat, kind, outgoing } = row;
   const key = itemKey(row);
   const timingAttrs = {
     'data-anchor': key,
@@ -259,10 +260,14 @@ const ActivityItem = memo(function ActivityItem({
   const prompt = chat && (kind === 'input_sent' || kind === 'turn_accepted' || steer);
   const answer = chat && (kind === 'text' || (kind === 'turn_finished' && chat.text));
   const deferred = stale || chat?.tool_payload_deferred === true;
-  const available = useTaskFiles(taskId, row, (expanded && !deferred) || !!prompt || !!answer);
+  const available = useTaskFiles(
+    taskId,
+    row,
+    (expanded && !deferred) || !!outgoing || !!prompt || !!answer,
+  );
   const links = useMemo(
-    () => chat?.file_links?.filter((l) => available.has(l.token)),
-    [available, chat?.file_links],
+    () => (outgoing?.file_links ?? chat?.file_links)?.filter((l) => available.has(l.token)),
+    [available, chat?.file_links, outgoing?.file_links],
   );
   const source = taskInlineFileSource(row);
   const open = onFile;
@@ -290,6 +295,32 @@ const ActivityItem = memo(function ActivityItem({
     return (
       <article {...timingAttrs}>
         <Delegation action={row.action} onSelect={onSelect} sessions={sessions ?? []} live={live} />
+      </article>
+    );
+  if (outgoing)
+    return (
+      <article className="sf-message sf-message-prompt" data-speaker="You" {...timingAttrs}>
+        <OperationTiming timestamp={outgoing.accepted_at ?? row.created_at} />
+        <div className="sf-prompt-main">
+          {!!outgoing.images.length && <Attachments task={taskId} images={outgoing.images} />}
+          {outgoing.text && (
+            <pre className="sf-plain-text">
+              {renderTextWithFileLinks(outgoing.text, links, source, open)}
+            </pre>
+          )}
+          {outgoing.exception ? (
+            <OutgoingException
+              id={outgoingExceptionKey(outgoing)}
+              group={outgoingKey(outgoing)}
+              text={outgoing.text}
+              parts={outgoing.images}
+              at={outgoing.accepted_at}
+              exception={outgoing.exception}
+            />
+          ) : (
+            <AcceptanceTime at={outgoing.accepted_at} />
+          )}
+        </div>
       </article>
     );
   const text = chat?.text;
@@ -578,51 +609,6 @@ interface HistoryPosition extends SavedReadingPosition {
 // Tasks absent from the map have no saved reading position.
 export type HistoryPositions = Map<string, HistoryPosition>;
 
-// Composer content rendered while the durable prompt is not yet visible.
-export type PendingMessage = {
-  /** Submitted prose, if any. */
-  text: string;
-  /** Submitted images, in composer order. */
-  images: Attachment[];
-};
-
-// The footer receives only the pending message from the attached timeline.
-interface TimelineContext {
-  /** Owner of the pending attachments. */
-  taskId: string;
-  /** Local message visible at the attached tail, if present. */
-  pendingMessage?: PendingMessage;
-}
-
-// Shows a locally admitted message until it appears in the durable timeline.
-export function LiveActivityFooter({
-  taskId,
-  pendingMessage,
-}: {
-  taskId: string;
-  pendingMessage?: PendingMessage;
-}) {
-  if (!pendingMessage) return null;
-  return (
-    <article className="sf-message sf-message-prompt" data-speaker="You">
-      <div className="sf-prompt-main">
-        {pendingMessage.images.length > 0 && (
-          <Attachments task={taskId} images={pendingMessage.images} />
-        )}
-        {pendingMessage.text && <pre className="sf-plain-text">{pendingMessage.text}</pre>}
-      </div>
-    </article>
-  );
-}
-
-// Supplies the pending message as the virtualized timeline's footer.
-function TimelineFooter({ context }: { context: TimelineContext }) {
-  return <LiveActivityFooter taskId={context.taskId} pendingMessage={context.pendingMessage} />;
-}
-
-// Keep the virtualizer's footer type fixed across timeline updates.
-const TIMELINE_COMPONENTS = { Footer: TimelineFooter };
-
 // Renders the durable history and follows live additions until the user scrolls away.
 export function History({
   snapshot,
@@ -639,7 +625,6 @@ export function History({
   pagingError,
   setVisibleEnd,
   registerFollowing,
-  pendingMessage,
   progress,
   expandedMembers,
   visible = true,
@@ -675,8 +660,6 @@ export function History({
     registerFollowing?: (taskId: string, sample: () => boolean) => () => void;
     /** Reading positions retained across view switches. */
     positions: HistoryPositions;
-    /** Submitted message not yet in the durable timeline. */
-    pendingMessage?: PendingMessage;
     /** Full membership of the stream's expanded groups. */
     expandedMembers?: Set<string>;
     /** Whether paging controls may react to viewport input. */
@@ -766,7 +749,23 @@ export function History({
     }
     return roles;
   }, [id, sessions]);
-  const items = useMemo(() => rows.map((row) => ({ key: itemKey(row), row })).toArray(), [rows]);
+  const deliveryErrors = useMemo(() => ordinaryExceptions(snapshot), [snapshot]);
+  const items = useMemo(
+    () =>
+      rows
+        .filter((row) => {
+          if (!row.chat || (row.kind !== 'turn_finished' && row.kind !== 'submission_failed'))
+            return true;
+          const exception = deliveryErrors.get(row.chat.attempt_id);
+          if (!exception || (row.chat.error && row.chat.error !== exception.diagnostic))
+            return true;
+          if (row.kind === 'turn_finished' && row.chat.text) return true;
+          return !!row.chat.text && row.chat.text !== exception.diagnostic;
+        })
+        .map((row) => ({ key: itemKey(row), row }))
+        .toArray(),
+    [rows, deliveryErrors],
+  );
   const classify = useCallback(
     ({ row }: { row: HistoryRow }): Step | undefined => {
       if (row.child_settlement || row.action || row.workflow) return undefined;
@@ -903,9 +902,10 @@ export function History({
   const copyByTarget = useMemo(() => {
     const map = new Map<string, StreamRowCopy>();
     for (const { key, row } of items) {
-      const text = row.chat?.text;
+      const text = row.outgoing?.text ?? row.chat?.text;
       if (!text?.trim()) continue;
       if (
+        row.outgoing ||
         row.kind === 'input_sent' ||
         row.kind === 'turn_accepted' ||
         row.kind === 'turn_steered' ||
@@ -939,10 +939,7 @@ export function History({
     [rendered, firstItemIndex],
   );
   const computeItemKey = useCallback((index: number) => at(index)?.key ?? index, [at]);
-  const context = useMemo(
-    () => ({ taskId: id, pendingMessage: hasAfter ? undefined : pendingMessage }),
-    [id, hasAfter, pendingMessage],
-  );
+
   const rangeChanged = useCallback(
     ({ endIndex }: { endIndex: number }) => {
       listChanged();
@@ -1008,7 +1005,10 @@ export function History({
             taskId={id}
             sessions={row.action || row.subagent?.op === 'subagent_wait' ? sessions : undefined}
             error={
-              row.chat?.error === currentError && row.chat?.attempt_id === attemptId
+              (row.chat?.attempt_id === attemptId && row.chat?.error === currentError) ||
+              (row.kind === 'turn_finished' &&
+                row.chat &&
+                row.chat.error === deliveryErrors.get(row.chat.attempt_id)?.diagnostic)
                 ? undefined
                 : row.chat?.error
             }
@@ -1039,6 +1039,7 @@ export function History({
       id,
       sessions,
       currentError,
+      deliveryErrors,
       attemptId,
       streamingKey,
       selectSession,
@@ -1066,8 +1067,6 @@ export function History({
       <Virtuoso
         key={virtualKey}
         id={viewportId}
-        components={TIMELINE_COMPONENTS}
-        context={context}
         scrollerRef={contextMenu.scrollerRef}
         tabIndex={0}
         rangeChanged={rangeChanged}

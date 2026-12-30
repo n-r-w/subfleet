@@ -197,6 +197,81 @@ it.each(['tail', 'bounded', 'pending', 'overtaken'] as const)(
   },
 );
 
+// Recovery after a skipped live range uses one bounded repair for a claim larger than a page.
+it.each(['exception', 'return'] as const)(
+  'repairs a whole retained claim after a reset: %s',
+  async (resolution) => {
+    // Arrange 60 ordinary members, a distinct correction, and over 200 newer source records.
+    const exception = { status: 'not_delivered', diagnostic: 'Failed during preparation' } as const;
+    const member = (cursor: number, origin: 'ordinary' | 'steer'): Activity => ({
+      cursor,
+      created_at: detail.task.created_at,
+      kind: origin === 'ordinary' ? 'ordinary_posted' : 'steer_posted',
+      outgoing: {
+        origin,
+        attempt_id: 1,
+        item_id: String(cursor),
+        operation_id: `op-${cursor}`,
+        text: `message ${cursor}`,
+        images: [],
+        file_links: [],
+        pending_delivery: origin === 'ordinary',
+      },
+    });
+    const correction = member(1, 'steer');
+    const claim = Array.from({ length: 60 }, (_, i) => member(i + 2, 'ordinary'));
+    const bounded = claim.slice(-50).map(
+      (row): Activity => ({
+        ...row,
+        outgoing: row.outgoing && { ...row.outgoing, exception, pending_delivery: false },
+      }),
+    );
+    vi.mocked(fetchTask)
+      .mockResolvedValueOnce(page([correction, ...claim], 61))
+      .mockResolvedValueOnce({
+        ...page([fact(400)], 400, true),
+        count_before: 280,
+        history_indices: [280],
+      })
+      .mockResolvedValueOnce(
+        resolution === 'return'
+          ? { ...page([correction], 400, false, true), returned_attempt_id: 1 }
+          : {
+              ...page(bounded, 400, true, true),
+              count_before: 11,
+              history_indices: bounded.map((_, i) => i + 11),
+            },
+      );
+    const { result, current } = harness();
+    await waitFor(() => expect(current()?.transportCursor).toBe(61));
+    const unregister = result.current.registerFollowing(detail.task.id, () => false);
+    // Act on the reset while the reader stays in the detached passage.
+    await act(async () => {
+      expect(await result.current.onReconnect('reset')).toBe(true);
+    });
+    // Assert one bounded read repairs all members and does not append control facts or count skipped output inside the window.
+    await waitFor(() => {
+      expect(fetchTask).toHaveBeenCalledTimes(3);
+      expect(current()?.timeline.size).toBe(resolution === 'return' ? 1 : 61);
+      expect(current()?.timeline.first()).toEqual(correction);
+      expect(current()?.historyWindow.position.within).toBe(resolution === 'return' ? 1 : 61);
+      if (resolution === 'exception')
+        expect(
+          current()
+            ?.timeline.skip(1)
+            .every((row) => row.outgoing?.exception?.status === exception.status),
+        ).toBe(true);
+    });
+    expect(fetchTask).toHaveBeenLastCalledWith(
+      detail.task.id,
+      { before: 62, limit: 50 },
+      expect.any(AbortSignal),
+    );
+    expect(current()?.transportCursor).toBe(400);
+    unregister();
+  },
+);
+
 // A reconnect that cannot finish its bridge uses its original authoritative tail.
 it('accepts the initial tail when both bounded bridge pages miss the retained edge', async () => {
   // Arrange a plausible short rank gap whose directional pages find sparse later facts.

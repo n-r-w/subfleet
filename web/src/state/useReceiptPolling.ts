@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useEffectEvent } from 'react';
 import { ApiError, fetchReceipt, fetchTask } from '../api/client';
 import type { Chat, Receipt } from '../api/types';
+import { hasAdmission } from './outgoingProjection';
 import { keyOf, type Local, type Operation, operationOwner } from './workbenchJournal';
 import type { WorkbenchJournalStore } from './workbenchJournalStore';
 
@@ -40,7 +41,7 @@ export function useReceiptPolling({
   // Returns whether the current entry still needs polling after an authoritative read.
   const check = useEffectEvent(async (op: Operation, signal: AbortSignal) => {
     const stale = () => signal.aborted || store.getLocal().pending[op.id] !== op;
-    if (stale()) return false;
+    if (stale() || (op.receipt && hasAdmission(op, op.receipt))) return false;
     // Disconnect may release dispatched POSTs for recovery, but cannot supersede initial dispatch.
     const gate = store.dispatchGate(op);
     if (gate) await gate;

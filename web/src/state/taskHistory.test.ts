@@ -2,7 +2,67 @@ import { expect, it } from 'vitest';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { detail } from '../test/fixtures';
 import { appendActivity, taskState } from './taskHistory';
-import { joinTaskPage } from './taskWindow';
+import { joinTaskPage, revalidateTaskWindow } from './taskWindow';
+
+// A bounded repair or a live update settles the entire ordinary attempt, not adjacent corrections.
+it.each(['live', 'repair', 'return'] as const)('settles a retained group via %s', (route) => {
+  // Arrange a claim larger than one page and an unrelated correction in the same attempt.
+  const exception = { status: 'not_delivered', diagnostic: 'Could not start' } as const;
+  const posted = (cursor: number, origin: 'ordinary' | 'steer'): Activity => ({
+    cursor,
+    kind: origin === 'ordinary' ? 'ordinary_posted' : 'steer_posted',
+    created_at: '2026-01-01T00:00:00Z',
+    outgoing: {
+      origin,
+      attempt_id: 3,
+      item_id: String(cursor),
+      operation_id: String(cursor),
+      text: 'Instruction',
+      file_links: [],
+      images: [],
+      pending_delivery: origin === 'ordinary',
+    },
+  });
+  const members = Array.from({ length: 60 }, (_, i) => posted(i + 2, 'ordinary'));
+  const correction = posted(1, 'steer');
+  const state = cut(61, [correction, ...members], true);
+  const witness = posted(61, 'ordinary');
+  if (witness.outgoing)
+    witness.outgoing = { ...witness.outgoing, exception, pending_delivery: false };
+  // Act with a cursor-bearing live change or an authoritative bounded page.
+  const result =
+    route === 'live'
+      ? appendActivity(state, {
+          cursor: 500,
+          kind: 'outgoing_change',
+          created_at: witness.created_at,
+          outgoing_change: { origin: 'ordinary', attempt_id: 3, exception },
+        })
+      : revalidateTaskWindow(
+          state,
+          {
+            ...detail,
+            cursor: 500,
+            timeline: route === 'repair' ? [witness] : [],
+            has_before: true,
+            count_before: 60,
+            count_within: Number(route === 'repair'),
+            count_after: 300,
+            history_indices: route === 'repair' ? [60] : [],
+            returned_attempt_id: route === 'return' ? 3 : undefined,
+          } as TaskSnapshot,
+          61,
+          1,
+        );
+  // Assert that neither an unreturned member nor a fake activity row survives the update.
+  expect(result?.timeline.first()).toEqual(correction);
+  expect(result?.timeline.size).toBe(route === 'return' ? 1 : 61);
+  if (route !== 'return')
+    expect(result?.timeline.skip(1).every((row) => row.outgoing?.exception === exception)).toBe(
+      true,
+    );
+  if (route === 'live') expect(result?.historyWindow).toBe(state.historyWindow);
+});
 
 // A wide prose fold replaces only its own live prefix and can be followed by a newer delta.
 it.each([false, true])(

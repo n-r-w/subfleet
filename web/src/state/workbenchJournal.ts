@@ -7,6 +7,8 @@ export type Attachment = ImagePart | { id: string; file: File };
 
 // Unsubmitted composer content, including the binding of a selected prompt.
 export type Draft = {
+  /** Restored text may repeat already-delivered work. */
+  uncertain?: boolean;
   /** Text in the editor. */
   text: string;
   /** Images in display and submission order. */
@@ -26,6 +28,8 @@ export type Draft = {
 export type Edit = Draft & {
   /** Pending message ID. */
   item: number;
+  /** Operation identity for a correction; ordinary Queue edits are keyed by item. */
+  target?: string;
   /** Version displayed when selecting the row. */
   revision: number;
   /** Successful pause operation, retained across local row switches. */
@@ -282,7 +286,12 @@ export function applyTyping(state: Local, raw: string): Local {
     )
       continue;
     if (sameImages && previous?.text === text && sameCommand(previous.command, command)) continue;
-    const draft = { text, command, images: sameImages ? images : retained };
+    const draft = {
+      text,
+      command,
+      images: sameImages ? images : retained,
+      ...(previous?.uncertain ? { uncertain: true } : {}),
+    };
     if (edit) next.edits[id] = { ...edit, ...draft };
     else if (text || retained.length) next.drafts[id] = draft;
     else delete next.drafts[id];
@@ -304,6 +313,11 @@ function sameCommand(left: Draft['command'], right: Draft['command']) {
 // Interruptions must remain available even while a submission is unanswered.
 export function stopKey(task: string, session?: string) {
   return JSON.stringify(['stop', task, session]);
+}
+
+/** Separates correction drafts from the main draft and held Queue editor. */
+export function steeringEditKey(task: string) {
+  return JSON.stringify(['steering', task]);
 }
 
 // Journal indexes reuse the mutation scope; stops may target a specific branch.
@@ -357,7 +371,7 @@ export async function orphanedJournal(tab: string) {
 // Match both task keys and compound stop keys without interpreting ordinary task IDs.
 export function matchesTaskKey(key: string, ids: ReadonlySet<string>) {
   if (ids.has(key)) return true;
-  if (!key.startsWith('["stop",')) return false;
+  if (!key.startsWith('["stop",') && !key.startsWith('["steering",')) return false;
   const [, task] = JSON.parse(key) as [string, string, string | null];
   return ids.has(task);
 }

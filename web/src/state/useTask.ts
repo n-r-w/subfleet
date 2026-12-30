@@ -335,7 +335,7 @@ export function useTask(
       const job = recovery.current;
       const reason = job?.id === id ? job.reason : lastFailure.current;
       const recovering = reason === 'detached' || reason === 'reset' || reason === 'reconnect';
-      if (started?.has_after && !recovering) {
+      if (started && (started.has_after || started.revalidateEnd !== undefined) && !recovering) {
         const { firstCursor, lastCursor } = started.loadedBounds;
         const mutable = started.revalidateEnd ?? unsettledTaskEdge(started);
         const end =
@@ -462,15 +462,14 @@ export function useTask(
       return;
     const queryKey = ['task', id];
     const cached = client.getQueryData<TaskState>(queryKey);
-    if (!cached?.has_after || !cached.revalidatePending || cached.revalidateEnd === undefined)
-      return;
+    if (!cached?.revalidatePending || cached.revalidateEnd === undefined) return;
     // Consume this cut's request before fetching, even if the authoritative action is still pending.
     client.setQueryData<TaskState>(queryKey, { ...cached, revalidatePending: undefined });
     void onReconnect('changed');
   }, [client, fetchStatus, id, loading, onReconnect, readEnabled, revalidatePending]);
 
   // Explicit jumps supersede other page reads; adjacent reads must still match their original edge.
-  async function navigate(mode: TaskPageMode, index?: number, intent?: AbortSignal) {
+  async function navigate(mode: TaskPageMode, index?: number, intent?: AbortSignal, land = false) {
     const started = current();
     if (!id || !started) return;
     const { firstCursor, lastCursor } = started.loadedBounds;
@@ -619,8 +618,17 @@ export function useTask(
         provesTaskSnapshot(proofRef.current, installed.metadataDigest, seq, installed.grantEpoch)
       )
         setSnapshotRead({ id, mounted: true, result: 'ready' });
-      if (mode === 'seek' && index !== undefined)
-        setLanding({ id, generation: gen + 1, target: { index, version: seq } });
+      const placement =
+        mode === 'around' && land
+          ? page.history_indices[
+              page.timeline.findIndex(
+                (row) => row.cursor === (page.resolved_anchor_cursor ?? index),
+              )
+            ]
+          : undefined;
+      const rank = mode === 'seek' ? index : placement;
+      if (rank !== undefined)
+        setLanding({ id, generation: gen + 1, target: { index: rank, version: seq } });
       return mode === 'around' ? (page.resolved_anchor_cursor ?? true) : true;
     } catch (error) {
       const applicable =
@@ -649,6 +657,8 @@ export function useTask(
     jumpToLatest: async () => (await navigate('latest')) === true || undefined,
     seekHistory: async (index: number) => (await navigate('seek', index)) === true,
     loadAround: (cursor: number, signal?: AbortSignal) => navigate('around', cursor, signal),
+    jumpToMessage: (cursor: number, signal: AbortSignal) =>
+      navigate('around', cursor, signal, true),
     historyPosition: query.data?.historyWindow.position ?? emptyHistoryPosition,
     historyTarget:
       landing && landing.id === id && landing.generation === query.data?.windowGen

@@ -6,7 +6,7 @@ import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useWorkbench } from './useWorkbench';
 import { blobKey, journalKey, type Local, type StoredLocal } from './workbenchJournal';
-import { useDraft, useQueueEdit, type WorkbenchJournalStore } from './workbenchJournalStore';
+import { useDraft, usePendingEdit, type WorkbenchJournalStore } from './workbenchJournalStore';
 
 vi.mock('idb-keyval', { spy: true });
 
@@ -91,7 +91,7 @@ function DraftView({ id, store, observe }: EditorProbeProps) {
 
 // Observes the held queue editor independently of the corresponding draft.
 function EditView({ id, store, observe }: EditorProbeProps) {
-  const edit = useQueueEdit(id, store);
+  const edit = usePendingEdit(id, store);
   observe(edit?.text);
   return null;
 }

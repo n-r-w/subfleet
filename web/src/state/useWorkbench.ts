@@ -1,8 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, submit } from '../api/client';
-import { type Intent, isMessageIntent, type Receipt } from '../api/types';
+import { ApiError, fetchOriginalImage, submit } from '../api/client';
+import { type ImagePart, type Intent, isMessageIntent, type Receipt } from '../api/types';
 import { uploads } from '../components/composer/Attachments';
+import { hasAdmission, projectedAdmission } from './outgoingProjection';
+import { nextReadSequence } from './readSequence';
 import type { TaskState } from './taskHistory';
 import { usePreference } from './usePreference';
 import { useReceiptPolling } from './useReceiptPolling';
@@ -16,6 +18,7 @@ import {
   operationOwner,
   queueEdit,
   randomId,
+  steeringEditKey,
 } from './workbenchJournal';
 import { useWorkbenchCold, WorkbenchJournalStore } from './workbenchJournalStore';
 
@@ -70,13 +73,29 @@ export function useWorkbench(
   );
   const sending = useRef(new Set<Operation>());
   const save = store.save;
+  const admissionReads = useRef(new WeakMap<Operation, number>());
+  const selected = useRef<{ task: string }>(undefined);
+  const taskId = snapshot?.task.id;
+  useLayoutEffect(() => {
+    selected.current = taskId ? { task: taskId } : undefined;
+    return () => {
+      selected.current = undefined;
+    };
+  }, [taskId]);
 
   useEffect(() => store.open(), [store]);
 
   // Detect recovery state even when its task is not in the current inventory.
   function tracksTask(id: string) {
     const { created, drafts, edits, failed, pending, stops } = store.getLocal();
-    if (created === id || store.tracksTyping(id) || drafts[id] || edits[id]) return true;
+    if (
+      created === id ||
+      store.tracksTyping(id) ||
+      drafts[id] ||
+      edits[id] ||
+      edits[steeringEditKey(id)]
+    )
+      return true;
     const ids = new Set([id]);
     return (
       Object.values(pending).some((op) => operationOwner(op) === id) ||
@@ -103,7 +122,7 @@ export function useWorkbench(
   }, []);
 
   const reconcile = useCallback(
-    (op: Operation, receipt: Receipt) => {
+    (op: Operation, receipt: Receipt, initial = false) => {
       const { intent } = op;
       const key = keyOf(intent);
       const state = store.getLocal();
@@ -126,6 +145,25 @@ export function useWorkbench(
       const pending = { ...state.pending };
       const drafts = { ...state.drafts };
       const edits = { ...state.edits };
+      if (hasAdmission(op, receipt)) {
+        // Only a commit response can combine a correction's original body with its initial manifest.
+        const admitted = {
+          ...op,
+          error: undefined,
+          receipt:
+            initial && intent.kind === 'steer' && receipt.edit_revision === 0
+              ? { ...receipt, text: op.source?.text ?? '' }
+              : receipt,
+        };
+        pending[op.id] = admitted;
+        admissionReads.current.set(admitted, nextReadSequence());
+        if (op.source && drafts[key] === op.source) delete drafts[key];
+        save({ ...state, pending, drafts }, true);
+        report(key);
+        void client.invalidateQueries({ queryKey: ['task', receipt.task_id] });
+        void client.invalidateQueries({ queryKey: ['tasks'] });
+        return;
+      }
       const accepted = receipt.delivery === 'acknowledged';
       const waiting =
         receipt.disposition === 'admitted' &&
@@ -145,7 +183,30 @@ export function useWorkbench(
       // later typing, even a cancel/reopen of the same item with identical text.
       if (accepted || receipt.disposition === 'completed' || waiting) {
         if (intent.kind === 'pause' && receipt.disposition === 'completed') {
-          edits[key] = queueEdit(intent.item, op.id, intent.beforePause);
+          edits[key] = queueEdit(
+            { ...intent.item, revision: receipt.revision ?? intent.item.revision },
+            intent.owner ?? op.id,
+            intent.beforePause,
+          );
+        } else if (intent.kind === 'hold_steer' && receipt.disposition === 'completed') {
+          const item = intent.item;
+          edits[steeringEditKey(key)] = {
+            ...queueEdit(
+              {
+                ...item,
+                id: item.admission_cursor,
+                revision: receipt.revision ?? item.edit_revision,
+              },
+              intent.owner ?? op.id,
+              intent.beforeHold,
+            ),
+            target: item.operation_id,
+          };
+        } else if (
+          (intent.kind === 'save_steer' || intent.kind === 'cancel_steer') &&
+          edits[steeringEditKey(key)] === op.source
+        ) {
+          delete edits[steeringEditKey(key)];
         } else if (
           (intent.kind === 'edit' || intent.kind === 'cancel_edit') &&
           edits[key] === op.source
@@ -172,6 +233,37 @@ export function useWorkbench(
     },
     [client, save, report, store],
   );
+
+  // A pinned server representation can arrive before the first receipt.
+  useEffect(() => {
+    if (!snapshot) return;
+    const state = store.getLocal();
+    const pending = { ...state.pending };
+    const drafts = { ...state.drafts };
+    let changed = false;
+    for (const op of Object.values(local.pending)) {
+      if (
+        state.pending[op.id] !== op ||
+        !['send', 'queue', 'steer'].includes(op.intent.kind) ||
+        operationOwner(op) !== snapshot.task.id
+      )
+        continue;
+      const receipt = op.receipt;
+      const pinned =
+        receipt &&
+        hasAdmission(op, receipt) &&
+        snapshot.metadataSeq > (admissionReads.current.get(op) ?? 0) &&
+        (receipt.queue_revision === undefined ||
+          (snapshot.chat?.controls?.queue_revision ?? 0) >= receipt.queue_revision) &&
+        snapshot.snapshotCursor >=
+          Math.max(receipt.admission_cursor ?? 0, receipt.placement_cursor ?? 0);
+      if (!projectedAdmission(snapshot, op) && !pinned) continue;
+      if (op.source && drafts[snapshot.task.id] === op.source) delete drafts[snapshot.task.id];
+      delete pending[op.id];
+      changed = true;
+    }
+    if (changed) save({ ...state, pending, drafts }, true);
+  }, [snapshot, local.pending, store, save]);
 
   // A committed instruction can precede the terminal receipt by minutes.
   useEffect(() => {
@@ -218,9 +310,11 @@ export function useWorkbench(
       ? retry.source
       : intent.kind === 'edit' || intent.kind === 'cancel_edit'
         ? state.edits[key]
-        : isMessageIntent(intent) || (intent.kind === 'compact' && intent.fromDraft === true)
-          ? state.drafts[key]
-          : undefined;
+        : intent.kind === 'save_steer' || intent.kind === 'cancel_steer'
+          ? state.edits[steeringEditKey(key)]
+          : isMessageIntent(intent) || (intent.kind === 'compact' && intent.fromDraft === true)
+            ? state.drafts[key]
+            : undefined;
     const op: Operation = { id: retry?.id ?? randomId(), intent, source };
     report(key);
     try {
@@ -232,7 +326,7 @@ export function useWorkbench(
       store.finishReservation(op);
       const receipt = await dispatched;
       if (store.getLocal().pending[op.id] !== op) return;
-      reconcile(op, receipt);
+      reconcile(op, receipt, !retry);
       return receipt;
     } catch (error) {
       const state = store.getLocal();
@@ -245,11 +339,15 @@ export function useWorkbench(
         if (intent.kind === 'stop') {
           report(key, error);
           void client.invalidateQueries({ queryKey: ['stopScope', intent.task] });
-        } else if (intent.kind === 'cancel_edit' && error.status === 409) {
+        } else if (
+          (intent.kind === 'cancel_edit' || intent.kind === 'cancel_steer') &&
+          error.status === 409
+        ) {
           // A revoked hold cannot be released. Honor the discard locally and refresh recovery.
-          if (state.edits[key] === op.source) {
+          const editKey = intent.kind === 'cancel_steer' ? steeringEditKey(key) : key;
+          if (state.edits[editKey] === op.source) {
             edits = { ...state.edits };
-            delete edits[key];
+            delete edits[editKey];
           }
           report(key, error);
         } else if (intent.kind === 'pause' && error.status === 409)
@@ -262,6 +360,12 @@ export function useWorkbench(
               },
             ),
           );
+        else if (
+          intent.kind === 'hold_steer' ||
+          intent.kind === 'withdraw_steer' ||
+          intent.kind === 'save_steer'
+        )
+          report(key, error);
         else if (op.source) failed = failures(state, key, { ...op, error: error.message }, true);
         else report(key, error);
         void client.invalidateQueries({
@@ -290,6 +394,42 @@ export function useWorkbench(
     save({ ...state, drafts, failed: { ...state.failed, [id]: remaining } }, true);
   }
 
+  /** Restores original image parts as independent files without overwriting subsequent typing. */
+  async function restoreDraft(
+    id: string,
+    text: string,
+    manifest: readonly ImagePart[],
+    uncertain: boolean,
+    signal?: AbortSignal,
+  ) {
+    const selection = selected.current;
+    if (selection?.task !== id || signal?.aborted) return false;
+    const draft = store.getLocal().drafts[id];
+    const occupied = 'Clear the current draft before restoring this message.';
+    const superseded = 'Draft changed while restoring. Check the draft, then try again.';
+    if (draft?.text || draft?.images.length || blocking(store.getLocal(), id))
+      throw new Error(occupied);
+    // Observe the hot channel: typing and clearing can leave the same empty draft reference.
+    let changed = false;
+    const unsubscribe = store.subscribeEditor('drafts', id, () => {
+      changed = true;
+    });
+    try {
+      const images = await Promise.all(
+        manifest.map(async (part) => {
+          const bytes = await fetchOriginalImage(id, part.id, signal);
+          return { id: randomId(), file: new File([bytes], part.id, { type: part.media_type }) };
+        }),
+      );
+      if (signal?.aborted || selected.current !== selection) return false;
+      if (changed || blocking(store.getLocal(), id)) throw new Error(superseded);
+      store.draft(id, { text, images, ...(uncertain ? { uncertain } : {}) });
+      return true;
+    } finally {
+      unsubscribe();
+    }
+  }
+
   function acknowledgeCreation() {
     save({ ...store.getLocal(), created: undefined });
   }
@@ -300,6 +440,7 @@ export function useWorkbench(
     pending: (id: string) => blocking(local, id),
     blocksOpen: (id: string) => blocksOpen(blocking(local, id)),
     consume,
+    restoreDraft,
     ready,
     enabled,
     live,

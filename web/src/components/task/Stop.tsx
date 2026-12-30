@@ -95,10 +95,13 @@ export function useStop(
   const stopping = preview?.stopping || results.some((r) => r.data?.disposition === 'stopping');
   const canMutate = current && work.enabled;
   const blocked = !chat || !canMutate || !!pending || !!stopping || !!scope.error;
-  // Chat startup without active descendants omits Stop; Delete and startup timeout cover hung launches.
+  // Empty startup omits Stop; an admitted instruction or active descendants can be stopped.
   const available =
     preview?.available &&
-    (!!session || (!chat?.can_open && chat?.status !== 'starting') || preview.descendants > 0);
+    (!!session ||
+      (!chat?.can_open &&
+        (chat?.status !== 'starting' || (!!chat.attempt_id && chat.delivery === 'preparing'))) ||
+      preview.descendants > 0);
   const disabled = blocked || !available;
   function close() {
     setReview(undefined);

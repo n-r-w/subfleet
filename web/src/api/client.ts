@@ -450,17 +450,62 @@ export function pauseQueue(taskId: string, body: PauseQueueBody) {
   });
 }
 
+/** Reads a bounded continuation of the pending correction group. */
+export function fetchSteering(task: string, after_cursor: number, signal: AbortSignal) {
+  return requestJson<import('./types').SteeringPage>(
+    `${tasksUrl}/${encodeURIComponent(task)}/steering${queryString({ after_cursor, limit: 50 })}`,
+    { signal, cache: 'no-store' },
+  );
+}
+
+/** Reads the original unscaled bytes of an attachment from its owning task. */
+export async function fetchOriginalImage(task: string, part: string, signal?: AbortSignal) {
+  const response = await requestResponse(imageUrl(task, part), { signal });
+  return response.arrayBuffer();
+}
+
 // Dispatch a journaled request without changing its idempotency key.
 export function submit(intent: Intent, operation_id: string, files: readonly File[]) {
   if (intent.kind === 'pause')
     return pauseQueue(intent.task, {
-      edit_owner: operation_id,
+      edit_owner: intent.owner ?? operation_id,
       item_id: intent.item.id,
       revision: intent.item.revision,
       operation_id,
     });
   const task = intent.kind === 'create' ? '' : `/${encodeURIComponent(intent.task)}`;
   const url = tasksUrl + task;
+  if (
+    intent.kind === 'hold_steer' ||
+    intent.kind === 'cancel_steer' ||
+    intent.kind === 'save_steer' ||
+    intent.kind === 'withdraw_steer'
+  ) {
+    const target = intent.kind === 'hold_steer' ? intent.item.operation_id : intent.target;
+    const endpoint = `${url}/steering/${encodeURIComponent(target)}`;
+    const signal = AbortSignal.timeout(intent.kind === 'save_steer' ? 65000 : 15000);
+    if (intent.kind === 'withdraw_steer') {
+      const query = queryString({ operation_id, expected_revision: intent.revision });
+      return requestJson<Receipt>(endpoint + query, { method: 'DELETE', signal });
+    }
+    if (intent.kind === 'hold_steer')
+      return requestJson<Receipt>(`${endpoint}/edit`, {
+        ...jsonBody({
+          operation_id,
+          expected_revision: intent.item.edit_revision,
+          edit_owner: intent.owner ?? operation_id,
+        }),
+        signal,
+      });
+    const metadata = { ...intent.body, operation_id };
+    return intent.kind === 'save_steer'
+      ? requestJson<Receipt>(endpoint, {
+          method: 'PATCH',
+          body: messageBody(metadata, files),
+          signal,
+        })
+      : requestJson<Receipt>(`${endpoint}/cancel-edit`, { ...jsonBody(metadata), signal });
+  }
   const metadata = { ...intent.body, operation_id };
   if (isMessageIntent(intent)) {
     const action =

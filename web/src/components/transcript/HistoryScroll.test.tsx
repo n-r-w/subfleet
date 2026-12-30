@@ -233,45 +233,19 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
     await new Promise(requestAnimationFrame);
     el.scrollTop = 300;
     fireEvent.scroll(el);
-    const footer = screen.getByText('Pending message').closest('article')?.parentElement;
-    if (!footer) throw new Error('Missing footer');
-    Object.defineProperty(footer, 'offsetParent', { value: el });
-    const notifyFooter = callbacks.get(footer);
-    if (!notifyFooter) throw new Error('Missing footer resize observation');
-    const footerRect = vi.spyOn(footer, 'getBoundingClientRect');
-    footerRect.mockReturnValue(new DOMRect(0, 0, 500, 0));
-    await act(async () => {
-      notifyFooter();
-      await new Promise(requestAnimationFrame);
-      await new Promise(requestAnimationFrame);
-    });
-
-    // Act grow only the footer. Without a notification the new height is silent.
-    footerRect.mockReturnValue(new DOMRect(0, 0, 500, 80));
+    // Act: resize the viewport while a live reader is following.
     height = 980;
-    await act(async () => {
-      await new Promise(requestAnimationFrame);
-      await new Promise(requestAnimationFrame);
-    });
-    // Assert no already queued work pinned to the new height.
-    expect(el.scrollTop).toBe(300);
-
-    // Act deliver only the footer measurement, without dispatching a scroll event.
-    act(notifyFooter);
-    // Assert the footer notification pins to the new bottom.
-    await waitFor(() => expect(el.scrollTop).toBe(380));
-    // Act shrink the viewport during delivery.
     viewportHeight = 560;
     callbacks.get(el)?.();
-    // Assert follow survives that independent measurement too.
+    // Assert follow survives the independent measurement.
     await waitFor(() => expect(el.scrollTop).toBe(420));
-    // Act shrink scrollHeight (layout clamp when pending footer unmounts) while following.
+    // Act shrink scrollHeight (layout clamps to the smaller stream) while following.
     height = 900;
     el.scrollTop = 320;
     fireEvent.scroll(el);
     // Assert layout clamp does not cancel follow.
     expect(isFollowing()).toBe(true);
-    // Act: the footer disappears and its replacement grows before the clamp's scroll event.
+    // Act: stream content disappears and its replacement grows before the clamp's scroll event.
     height = 820;
     el.scrollTop = height - viewportHeight;
     height = 980;

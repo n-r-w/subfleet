@@ -282,10 +282,18 @@ describe('Managed composer', () => {
   it.each(['ready', 'failed'])('restores a refused starting send in a %s chat', async (status) => {
     // Arrange a released chat whose cold send enters starting/preparing before failing or being refused.
     const error = status === 'failed' ? 'Launch timed out' : 'Selected model rejects images';
-    const receipt = { task_id: task.id, attempt_id: 12, epoch: 1 };
+    const image = { id: 'refused-part', media_type: 'image/png', size: 8, width: 1, height: 1 };
+    const receipt = {
+      task_id: task.id,
+      attempt_id: 12,
+      epoch: 1,
+      item_id: 1,
+      placement_cursor: 10,
+      accepted_at: PRIOR_DAY_ISO,
+      images: [image],
+    };
     let phase: 'idle' | 'pending' | 'refused' | 'reopened' | 'ready' = 'idle';
     let sendId: string | undefined;
-    const reads: string[] = [];
     peer((path, body) => {
       if (path === 'tasks/orch-alpha') {
         const chat =
@@ -322,21 +330,44 @@ describe('Managed composer', () => {
                     can_send: false,
                     controls: { ...starting.controls, can_queue: phase === 'pending' },
                   };
-        return Response.json({ ...managed, chat });
+        return Response.json({
+          ...managed,
+          chat,
+          cursor: phase === 'idle' ? managed.cursor : 10,
+          timeline:
+            phase === 'idle'
+              ? []
+              : [
+                  {
+                    cursor: 10,
+                    kind: 'ordinary_posted',
+                    created_at: PRIOR_DAY_ISO,
+                    outgoing: {
+                      origin: 'ordinary',
+                      attempt_id: 12,
+                      item_id: 'input',
+                      message_id: 1,
+                      operation_id: sendId,
+                      text: 'First',
+                      images: [image],
+                      file_links: [],
+                      accepted_at: PRIOR_DAY_ISO,
+                      pending_delivery: phase === 'pending',
+                      exception:
+                        phase === 'pending'
+                          ? undefined
+                          : { status: 'not_delivered', diagnostic: error },
+                    },
+                  },
+                ],
+        });
       }
       if (path.endsWith('/messages')) {
         sendId = body.operation_id;
         phase = 'pending';
         return Response.json({ ...receipt, disposition: 'admitted', delivery: 'preparing' });
       }
-      if (path.startsWith('operations/')) {
-        reads.push(path);
-        return Response.json(
-          phase === 'refused'
-            ? { ...receipt, disposition: 'failed', delivery: 'refused', error }
-            : { ...receipt, disposition: 'admitted', delivery: 'preparing' },
-        );
-      }
+      if (path.endsWith('/images/refused-part')) return new Response('original image bytes');
       if (path.endsWith('/open')) {
         phase = 'reopened';
         return Response.json({ task_id: task.id, disposition: 'completed' });
@@ -352,30 +383,27 @@ describe('Managed composer', () => {
     fireEvent.click(send);
     await screen.findByRole('button', { name: 'Queue ↵' });
     expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('');
-    await waitFor(() => expect(reads).toEqual([`operations/${sendId}`]));
 
     // Act: publish the failure with no reconnect or polling interval elapsed.
     phase = 'refused';
     changed();
 
-    // Assert the receipt is checked immediately and recovery does not repeat the chat notice.
+    // Assert the posted message alone owns recovery and the original diagnostic.
     await screen.findByRole('button', { name: 'Send ↵' });
-    await waitFor(() => expect(reads).toEqual([`operations/${sendId}`, `operations/${sendId}`]));
-    fireEvent.click(await screen.findByText('Technical details'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Not delivered' }));
     expect(screen.getAllByText(error)).toHaveLength(1);
-    const summary = await screen.findByText('Original message');
-    expect(screen.getByRole('button', { name: 'Restore draft' })).toBeVisible();
-    fireEvent.click(summary);
-    const original = within(summary.parentElement as HTMLElement);
-    expect(original.getByText('First')).toBeVisible();
+    const original = within(
+      screen.getByText('First', { selector: 'pre' }).closest('article') as HTMLElement,
+    );
+    expect(original.getByRole('button', { name: 'Restore draft' })).toBeVisible();
     expect(original.getByRole('img', { name: 'Attachment 1' })).toBeVisible();
 
     // Act: restore the input, then either correct it on the live handle or reopen the chat.
     fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
-    expect(await screen.findByRole('img', { name: 'Attachment 1' })).toBeVisible();
-    expect(screen.getByLabelText('Instruction')).toHaveTextContent('First');
+    await waitFor(() => expect(screen.getByLabelText('Instruction')).toHaveTextContent('First'));
+    expect(screen.getAllByRole('img', { name: 'Attachment 1' })).toHaveLength(2);
     if (status === 'failed') {
-      expect(screen.getByLabelText('Instruction')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByLabelText('Instruction')).toHaveAttribute('aria-disabled', 'false');
       expect(screen.queryByText(/Images unavailable/)).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Resume chat' }));
       // Assert reopened idle starting keeps the restored image draft while Send waits for readiness.
@@ -396,7 +424,7 @@ describe('Managed composer', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled());
     expect(screen.getByLabelText('Instruction')).toHaveTextContent('First');
     if (status === 'failed')
-      expect(await screen.findByRole('img', { name: 'Attachment 1' })).toBeVisible();
+      expect(screen.getAllByRole('img', { name: 'Attachment 1' })).toHaveLength(2);
   });
 
   // A preferred mode applies again after remount and adapts to live capability changes.
@@ -524,7 +552,8 @@ describe('Managed composer', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Steer ↵' }));
     attempt = 12;
     changed();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeDisabled());
+    expect(screen.queryByRole('button', { name: 'Queue ↵' })).toBeNull();
     attempt = 13;
     changed();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeEnabled());
@@ -559,12 +588,31 @@ describe('Managed composer', () => {
     expect(sent).toHaveLength(2);
   });
 
-  // Cold-sending from a released chat shows startup progress in the footer without a duplicate Sending pill.
+  // Cold-sending shows the receipt placement immediately without another bubble or Sending pill.
   it('shows a pending cold send and bottom progress without duplicate Sending badges on the message', async () => {
     // Arrange a released chat with retained settings that enters starting/preparing on cold Send.
     let phase: 'idle' | 'starting' | 'dispatching' | 'ready' = 'idle';
     const desired = { model: 'Vision', thinking: 'low' };
     const posts: string[] = [];
+    let operation = '';
+    const image = { id: 'cold-part', media_type: 'image/png', width: 10, height: 10, size: 20 };
+    const placement = (pending: boolean) => ({
+      cursor: 10,
+      kind: 'ordinary_posted',
+      created_at: PRIOR_DAY_ISO,
+      outgoing: {
+        origin: 'ordinary',
+        attempt_id: 1,
+        item_id: 'prompt',
+        message_id: 2,
+        operation_id: operation,
+        text: 'Ping cold chat',
+        images: [image],
+        file_links: [],
+        accepted_at: PRIOR_DAY_ISO,
+        pending_delivery: pending,
+      },
+    });
     peer((path, body) => {
       if (path === 'tasks/orch-alpha') {
         const taskInfo = { ...managedTask, configuration: 'antigravity' };
@@ -604,14 +652,7 @@ describe('Managed composer', () => {
             ...managed,
             cursor: 10,
             task: taskInfo,
-            timeline: [
-              {
-                cursor: 10,
-                kind: 'input_sent',
-                created_at: PRIOR_DAY_ISO,
-                chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'dispatching' },
-              },
-            ],
+            timeline: [placement(true)],
             chat: {
               ...ready,
               status: 'working',
@@ -625,14 +666,7 @@ describe('Managed composer', () => {
           ...managed,
           cursor: 11,
           task: taskInfo,
-          timeline: [
-            {
-              cursor: 10,
-              kind: 'input_sent',
-              created_at: PRIOR_DAY_ISO,
-              chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'acknowledged' },
-            },
-          ],
+          timeline: [placement(false)],
           chat: { ...ready, status: 'ready', attempt_id: 1, delivery: 'acknowledged' },
         });
       }
@@ -640,6 +674,7 @@ describe('Managed composer', () => {
         return Response.json({ task_id: task.id, attempt_id: 1, disposition: 'admitted' });
       if (path === 'tasks/orch-alpha/messages' && body.operation_id) {
         posts.push(body.text ?? '');
+        operation = body.operation_id;
         phase = 'starting';
         return Response.json(
           {
@@ -648,6 +683,10 @@ describe('Managed composer', () => {
             disposition: 'admitted',
             attempt_id: 1,
             delivery: 'preparing',
+            item_id: 2,
+            placement_cursor: 10,
+            accepted_at: PRIOR_DAY_ISO,
+            images: [image],
           },
           { status: 202 },
         );
@@ -699,7 +738,7 @@ describe('Managed composer', () => {
     expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
     expect(screen.getByText('Vision · low')).toHaveClass('sf-settings-static');
 
-    // Act: transition to working/dispatching with the durable input_sent row.
+    // Act: transition to working/dispatching with the durable outgoing row.
     phase = 'dispatching';
     changed();
 

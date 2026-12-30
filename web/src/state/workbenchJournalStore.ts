@@ -258,7 +258,7 @@ export class WorkbenchJournalStore {
     this.changeEditor({ ...this.current, drafts: updated }, 'drafts', id, value);
   };
 
-  /** Updates a held edit or replaces one row with another under the same queue hold. */
+  /** Updates a pending-message edit without publishing hot text to cold consumers. */
   edit = (id: string, value: Edit) => {
     if (!this.cold.ready) return;
     const old = this.current.edits[id];
@@ -512,8 +512,8 @@ export function useDraft(key: string, store: WorkbenchJournalStore) {
   return useEditor('drafts', key, store, (local) => local.drafts[key]);
 }
 
-// Reads the current held edit for one task without subscribing to other editors.
-export function useQueueEdit(key: string, store: WorkbenchJournalStore) {
+// Reads the selected Queue or Steering edit without subscribing to other editors.
+export function usePendingEdit(key: string, store: WorkbenchJournalStore) {
   return useEditor('edits', key, store, (local) => local.edits[key]);
 }
 

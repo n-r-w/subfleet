@@ -2,9 +2,10 @@ import { PlusOutlined } from '@ant-design/icons';
 import type { EditorView } from '@codemirror/view';
 import { Dropdown } from 'antd';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Chat, Intent } from '../../api/types';
+import type { Chat, Intent, SteeringItem } from '../../api/types';
 import type { Draft, Workbench } from '../../state/useWorkbench';
 import { useDraft } from '../../state/workbenchJournalStore';
+import { duplicateWorkWarning } from '../transcript/OutgoingException';
 import { IntentButton } from '../ui/IntentButton';
 import { IconButton } from '../ui/ViewHeader';
 import { imagePickerAccept, useImages } from './Attachments';
@@ -19,7 +20,7 @@ import {
 } from './commands';
 import { DraftEditor, insertTrigger } from './DraftEditor';
 import { OperationStatus } from './ManagedControls';
-import { Queue } from './Queue';
+import { PendingGroup } from './PendingGroup';
 import { Settings } from './Settings';
 
 // Default content before a task has a local draft.
@@ -53,6 +54,11 @@ export function Composer({
   current,
   focusRestored,
   focusRecovery,
+  corrections,
+  moreCorrections,
+  loadingCorrections,
+  correctionError,
+  revealCorrection,
 }: {
   work: Workbench;
   /** Local draft owner, independent of history loading. */
@@ -64,10 +70,20 @@ export function Composer({
   focusRestored?: () => void;
   /** Focuses the explicit recovery action when available. */
   focusRecovery?: () => void;
+  /** Correction rows from the pinned cut and loaded continuations. */
+  corrections?: readonly SteeringItem[];
+  /** Requests the next continuation without touching history. */
+  moreCorrections?: () => void;
+  /** Whether the requested continuation is being read. */
+  loadingCorrections?: boolean;
+  /** An independently retryable continuation failure. */
+  correctionError?: Error | null;
+  /** Explicit request to reveal a correction. */
+  revealCorrection?: { operation: string };
 }) {
   const { controls, epoch, attempt_id, can_send } = chat ?? {};
   const draft = useDraft(id, work.store) ?? empty;
-  const { text, command } = draft;
+  const { text, command, uncertain, ...editable } = draft;
   const editor = useRef<EditorView>(null);
   const input = useRef<HTMLInputElement>(null);
   const nativeCommands = controls?.commands;
@@ -95,8 +111,14 @@ export function Composer({
     focusRestored();
   }, [current, failed, focusRecovery, focusRestored, work.ready]);
   const blank = !text.trim() && !draft.images.length;
-  const limits =
-    controls?.images ?? (working && controls?.steer ? controls.steer_images : undefined);
+  const steer =
+    working &&
+    chat?.status === 'working' &&
+    controls?.steer &&
+    work.sending[0] === 'steer' &&
+    !!attempt_id;
+  const limits = steer ? controls?.steer_images : controls?.images;
+  const editorDisabled = !work.ready;
   const version = `${epoch}:${controls?.capability_revision}`;
   const settingsKey = `${id}:${version}:${controls?.settings_revision}`;
   const [choosing, setChoosing] = useState<{ key: string; model: string }>();
@@ -160,25 +182,21 @@ export function Composer({
         run: () => submit('command', { text: text.trimEnd(), ...standalone }),
       };
     }
-    if (working && chat.status === 'working' && controls?.steer && work.sending[0] === 'steer') {
-      const immediate = !!(controls.can_steer && attempt_id);
-      const issue =
-        invalidSkill ?? images.problem(immediate ? controls.steer_images : controls.images);
+    if (steer && controls) {
+      const issue = invalidSkill ?? images.problem(limits);
       return {
         label: 'Steer',
-        intent: `${immediate ? 'steer' : 'queue'}:${version}:${attempt_id}`,
+        intent: `steer:${version}:${attempt_id}`,
         issue,
-        disabled: disabled || blank || !!issue,
+        disabled: disabled || !controls.can_steer || blank || !!issue,
         run: () =>
-          immediate
-            ? submit('steer', {
-                binding,
-                text,
-                epoch: chat.epoch,
-                capability_revision: controls.capability_revision,
-                steer_attempt: attempt_id,
-              })
-            : submit('queue', { text, binding }),
+          submit('steer', {
+            binding,
+            text,
+            epoch: chat.epoch,
+            capability_revision: controls.capability_revision,
+            steer_attempt: attempt_id,
+          }),
       };
     }
     const issue =
@@ -202,10 +220,41 @@ export function Composer({
         {chat && <OperationStatus work={work} id={id} chat={chat} current={current} />}
       </div>
       {chat && controls && (
-        <Queue chat={chat} work={work} id={id} controls={controls} disabled={disabled} />
+        <div className="sf-pending-groups">
+          <PendingGroup
+            key={`${id}:queue`}
+            chat={chat}
+            work={work}
+            id={id}
+            controls={controls}
+            disabled={disabled}
+          />
+          <PendingGroup
+            key={`${id}:steering`}
+            chat={chat}
+            work={work}
+            id={id}
+            controls={controls}
+            disabled={disabled}
+            steering={corrections ?? controls.steering ?? []}
+            more={moreCorrections}
+            loadingMore={loadingCorrections}
+            reveal={revealCorrection}
+          />
+          {correctionError && (
+            <div className="sf-queue-warning" role="alert">
+              {correctionError.message}
+            </div>
+          )}
+        </div>
       )}
       <div className="sf-composer-box">
         {images.previews}
+        {draft.uncertain && !blank && (
+          <div className="sf-draft-issue" role="status">
+            {duplicateWorkWarning}
+          </div>
+        )}
         {/* Draft validation belongs to the main input, not its neighboring queue. */}
         {!failed && action.issue && (
           <div role="alert" className="sf-draft-issue">
@@ -217,22 +266,14 @@ export function Composer({
             <DraftEditor
               task={work.live ? id : undefined}
               editor={editor}
-              disabled={failed || !work.ready}
-              placeholderText={
-                failed
-                  ? chat.can_open
-                    ? chat.attempt_id
-                      ? 'Resume chat to write a message'
-                      : 'Retry launch to write a message'
-                    : 'Start a new chat to continue'
-                  : undefined
-              }
+              disabled={editorDisabled}
               text={text}
               commands={commands}
               change={(text, picked) =>
                 work.draft(id, {
-                  ...draft,
+                  ...editable,
                   text,
+                  ...(uncertain && (text.trim() || draft.images.length) ? { uncertain } : {}),
                   command: commandIntent(draft, text, chat, picked),
                 })
               }
@@ -259,7 +300,7 @@ export function Composer({
             />
           )}
           <Dropdown
-            disabled={failed || !work.ready}
+            disabled={editorDisabled}
             trigger={['click']}
             menu={{
               items: [
@@ -273,7 +314,7 @@ export function Composer({
               },
             }}
           >
-            <IconButton disabled={!work.ready || failed} label="Add" icon={<PlusOutlined />} />
+            <IconButton disabled={editorDisabled} label="Add" icon={<PlusOutlined />} />
           </Dropdown>
           {chat && controls && (
             <Settings

@@ -481,8 +481,14 @@ export function useWebStream({
             taskKey,
             next && refresh?.end !== undefined ? { ...next, revalidateEnd: refresh.end } : next,
           );
-          if (row.cursor > cached.transportCursor) handleCoveredAttention(taskId, row);
-          if (refresh) recover('changed');
+          if (!row.outgoing_change && row.cursor > cached.transportCursor)
+            handleCoveredAttention(taskId, row);
+          // Keep the old placement visible until controls include the safe return.
+          const returning =
+            row.outgoing_change?.returned &&
+            (row.outgoing_change.queue_revision ?? 0) >
+              (cached.chat?.controls?.queue_revision ?? 0);
+          if (refresh || returning) recover('changed');
         } catch {
           void onTaskReset();
         }
