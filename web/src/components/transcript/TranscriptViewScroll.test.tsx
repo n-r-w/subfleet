@@ -652,8 +652,8 @@ describe('TranscriptView folding and auto-follow', () => {
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1100 });
     scroller.scrollTop = 700;
     fireEvent.scroll(scroller);
-    // Assert the clamp still leaves Latest available without exposing Top.
-    expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+    // Assert both floating controls stay hidden while already at the bottom.
+    expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Jump to top' })).toBeNull();
 
     // Act by growing the list again.
@@ -666,11 +666,12 @@ describe('TranscriptView folding and auto-follow', () => {
       />,
     );
 
-    // Assert follow remained paused after growth.
+    // Assert follow remained paused after growth and Latest reappeared once content fell below.
     await act(async () => {
       await new Promise(requestAnimationFrame);
     });
     expect(scroller.scrollTop).toBe(700);
+    expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
 
     // Act by genuinely scrolling downward to the bottom and then appending another entry.
     fireEvent.keyDown(scroller, { key: 'End' });

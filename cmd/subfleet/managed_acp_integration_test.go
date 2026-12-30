@@ -379,16 +379,26 @@ orchestrator:
 		})
 		require.NoError(t, e)
 		defer func() { _ = stream.Body.Close() }()
-		scanner := bufio.NewScanner(stream.Body)
-		for scanner.Scan() {
-			if scanner.Text() != "event: task_changed" {
-				continue
-			}
+		check := func() *operator.WebTaskResponse {
 			current, getErr := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
 			require.NoError(t, getErr)
 			require.NotNil(t, current.JSON200)
 			if ready(current.JSON200) {
 				return current.JSON200
+			}
+			return nil
+		}
+		// Check current state once after subscribing so an already-emitted transition cannot be missed.
+		if current := check(); current != nil {
+			return current
+		}
+		scanner := bufio.NewScanner(stream.Body)
+		for scanner.Scan() {
+			if scanner.Text() != "event: task_changed" {
+				continue
+			}
+			if current := check(); current != nil {
+				return current
 			}
 		}
 		t.Fatalf("no ACP progress: %v", scanner.Err())
@@ -400,10 +410,11 @@ orchestrator:
 			v.Chat.Controls.ActiveOperation == nil
 	}
 	if scenario == "startup-cancel" {
-		// Act when the peer has returned a transient catalog failure, before the next attempt.
-		require.NoError(t, signal.SetReadDeadline(time.Now().Add(20*time.Second)))
-		_, err = signal.Read(make([]byte, 1))
-		require.NoError(t, err)
+		// Act once the failed attempt is reaped and the daemon publishes the scheduled retry backoff.
+		retrying := wait(func(v *operator.WebTaskResponse) bool {
+			return v.Chat != nil && v.Chat.Status == "starting" && v.Chat.StartupStatus != nil
+		})
+		require.Contains(t, *retrying.Chat.StartupStatus, "Retrying startup")
 		reserved, e := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
 			OperationId:        "before-startup-stop",
 			Text:               "message",

@@ -688,9 +688,9 @@ it('re-measures geometry when items grow on single-page or busy streams without 
     { initialProps: { items: ['a'], busy: false, error: undefined as Error | undefined } },
   );
   act(() => result.current.scrollerRef(node));
-  // Assert only Latest is needed to resume follow at this offset.
+  // Assert neither floating control shows while already within the bottom threshold.
   expect(result.current.showTop).toBe(false);
-  expect(result.current.showLatest).toBe(true);
+  expect(result.current.showLatest).toBe(false);
 
   // Act by growing content downward and updating items (and scheduling listChanged as Virtuoso does on commit).
   scrollHeight = 1200;
@@ -709,9 +709,10 @@ it('re-measures geometry when items grow on single-page or busy streams without 
   // Act by growing further from the bottom while busy with an error present.
   node.scrollTop = 795;
   fireEvent.scroll(node);
-  // Assert a geometry-only move into the bottom tolerance changes Top, not follow intent.
+  // Assert a geometry-only move into the bottom tolerance hides both controls without resuming follow.
   expect(result.current.showTop).toBe(false);
-  expect(result.current.showLatest).toBe(true);
+  expect(result.current.showLatest).toBe(false);
+  expect(result.current.isFollowing()).toBe(false);
   scrollHeight = 1500;
   act(() => {
     rerender({ items: ['a', 'b', 'c'], busy: true, error: new Error('offline') });
@@ -720,7 +721,7 @@ it('re-measures geometry when items grow on single-page or busy streams without 
     await new Promise(requestAnimationFrame);
   });
 
-  // Assert geometry still updates while busy or errored so Top reappears.
+  // Assert geometry still updates while busy or errored so both controls reappear.
   expect(result.current.showTop).toBe(true);
   expect(result.current.showLatest).toBe(true);
 });
@@ -883,3 +884,240 @@ it.each(['older', 'newer'] as const)(
     }
   },
 );
+
+// Shrinking a detached stream until it fits in the viewport hides Latest and resumes auto-follow on future growth.
+it('resumes follow when a settled stream stops overflowing, without resetting unmeasured views', async () => {
+  // Arrange an unmeasured detached stream whose placeholder height temporarily fits in the viewport.
+  let scrollHeight = 120;
+  const viewport = document.createElement('div');
+  const list = document.createElement('div');
+  list.dataset.testid = 'virtuoso-item-list';
+  const row = document.createElement('div');
+  row.dataset.knownSize = '0';
+  list.append(row);
+  viewport.append(list);
+  Object.defineProperties(viewport, {
+    clientHeight: { value: 400 },
+    scrollHeight: { get: () => scrollHeight },
+  });
+  const onViewportChange = vi.fn();
+  const { result } = renderHook(() =>
+    useStreamScroll(
+      { before: false, after: false, busy: false, initialFollowing: false, onViewportChange },
+      ['row'],
+    ),
+  );
+
+  // Act by attaching before measurement settles.
+  act(() => result.current.scrollerRef(viewport));
+  await act(async () => void (await new Promise(requestAnimationFrame)));
+  // Assert unmeasured placeholders do not erase detached intent or show Latest at the bottom.
+  expect(result.current.isFollowing()).toBe(false);
+  expect(result.current.showLatest).toBe(false);
+
+  // Act once rows are measured and the stream genuinely fits in the viewport.
+  row.dataset.knownSize = '120';
+  act(() => result.current.listChanged());
+  await act(async () => void (await new Promise(requestAnimationFrame)));
+  // Assert follow resumes and reports the attached state while keeping Latest hidden.
+  expect(result.current.isFollowing()).toBe(true);
+  expect(result.current.showLatest).toBe(false);
+  expect(onViewportChange).toHaveBeenLastCalledWith(viewport, true);
+
+  // Act by growing the stream past the viewport height.
+  scrollHeight = 900;
+  act(() => result.current.listChanged());
+  await act(async () => void (await new Promise(requestAnimationFrame)));
+  // Assert auto-follow pins to the new bottom as soon as content overflows.
+  expect(viewport.scrollTop).toBe(500);
+  expect(result.current.showLatest).toBe(false);
+});
+
+// Passive downward wheel and touch callbacks can run after the compositor already moved scrollTop near bottom.
+it.each(['wheel', 'touch'] as const)(
+  'resumes follow when passive downward %s arrives after scrollTop enters the bottom threshold',
+  (mode) => {
+    // Arrange a detached overflowing viewport above the bottom.
+    const viewport = document.createElement('div');
+    Object.defineProperties(viewport, {
+      clientHeight: { value: 400 },
+      scrollHeight: { value: 1000 },
+    });
+    viewport.scrollTop = 500;
+    const { result } = renderHook(() =>
+      useStreamScroll({ before: false, after: false, busy: false, initialFollowing: false }, [
+        'row',
+      ]),
+    );
+    act(() => result.current.scrollerRef(viewport));
+    expect(result.current.isFollowing()).toBe(false);
+    expect(result.current.showLatest).toBe(true);
+
+    // Act by moving scrollTop into the 20px bottom tolerance (outside 2px epsilon) before passive input fires.
+    viewport.scrollTop = 590;
+    if (mode === 'wheel') {
+      fireEvent.wheel(viewport, { deltaY: 90 });
+    } else {
+      fireEvent.touchStart(viewport, { touches: [{ clientX: 50, clientY: 200 }] });
+      fireEvent.touchMove(viewport, { touches: [{ clientX: 50, clientY: 140 }] });
+    }
+    fireEvent.scroll(viewport);
+
+    // Assert follow resumes and Latest hides even though scrollTop did not change between input and scroll.
+    expect(result.current.isFollowing()).toBe(true);
+    expect(result.current.showLatest).toBe(false);
+  },
+);
+
+// Passive upward wheel reaching scrollTop 0 before the callback fires still pauses follow instead of snapping back.
+it('pauses follow when passive upward wheel already scrolled scrollTop to 0', async () => {
+  // Arrange a following overflowing viewport at the bottom.
+  const viewport = document.createElement('div');
+  Object.defineProperties(viewport, {
+    clientHeight: { value: 500 },
+    scrollHeight: { value: 650 },
+  });
+  viewport.scrollTop = 150;
+  const { result } = renderHook(() =>
+    useStreamScroll({ before: false, after: false, busy: false }, ['row']),
+  );
+  act(() => result.current.scrollerRef(viewport));
+  expect(result.current.isFollowing()).toBe(true);
+
+  // Act by moving scrollTop all the way to 0 before the passive wheel callback executes.
+  viewport.scrollTop = 0;
+  fireEvent.wheel(viewport, { deltaY: -300 });
+  fireEvent.scroll(viewport);
+  await act(async () => void (await new Promise(requestAnimationFrame)));
+
+  // Assert follow pauses at 0 and shows Latest instead of snapping back to 150.
+  expect(result.current.isFollowing()).toBe(false);
+  expect(viewport.scrollTop).toBe(0);
+  expect(result.current.showLatest).toBe(true);
+});
+
+// Downward momentum survives virtual row height jumps and concurrent tail growth at arrival.
+it('resumes follow after mid-fling row remeasurement and concurrent growth at bottom', () => {
+  // Arrange a detached stream with controllable time and scrollHeight.
+  let now = 1000;
+  const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  try {
+    let scrollHeight = 1500;
+    const viewport = document.createElement('div');
+    Object.defineProperties(viewport, {
+      clientHeight: { value: 400 },
+      scrollHeight: { get: () => scrollHeight },
+    });
+    viewport.scrollTop = 300;
+    const { result } = renderHook(() =>
+      useStreamScroll({ before: false, after: false, busy: false, initialFollowing: false }, [
+        'row',
+      ]),
+    );
+    act(() => result.current.scrollerRef(viewport));
+
+    // Act with a downward fling whose middle frame remeasures scrollHeight by >20px before landing past 250ms.
+    fireEvent.touchStart(viewport, { touches: [{ clientX: 50, clientY: 300 }] });
+    fireEvent.touchMove(viewport, { touches: [{ clientX: 50, clientY: 200 }] });
+    now += 150;
+    scrollHeight = 1620;
+    viewport.scrollTop = 700;
+    fireEvent.scroll(viewport);
+    now += 150;
+    viewport.scrollTop = 1220;
+    fireEvent.scroll(viewport);
+    // Assert genuine downward travel renewed the gesture window so landing at bottom resumed follow.
+    expect(result.current.isFollowing()).toBe(true);
+    expect(result.current.showLatest).toBe(false);
+
+    // Act by detaching slightly above bottom, then wheeling down while scrollHeight grows in the same frame.
+    fireEvent.wheel(viewport, { deltaY: -40 });
+    viewport.scrollTop = 1180;
+    fireEvent.scroll(viewport);
+    expect(result.current.isFollowing()).toBe(false);
+    fireEvent.wheel(viewport, { deltaY: 100 });
+    scrollHeight = 1700;
+    viewport.scrollTop = 1290;
+    fireEvent.scroll(viewport);
+    // Assert explicit downward arrival within the bottom tolerance resumes follow despite concurrent growth.
+    expect(result.current.isFollowing()).toBe(true);
+    expect(result.current.showLatest).toBe(false);
+  } finally {
+    nowSpy.mockRestore();
+  }
+});
+
+// Micro-overflow upward ticks, empty-space clicks, automatic older backfill, and near-bottom rail moves stay consistent.
+it('avoids spurious detach and Latest flashes on non-overflow, empty-space click, underfill, and near-bottom rail move', async () => {
+  // Arrange a non-overflowing viewport (10px within the 20px tolerance) with automatic older backfill.
+  let scrollHeight = 410;
+  const viewport = document.createElement('div');
+  const row = document.createElement('div');
+  row.dataset.knownSize = '410';
+  viewport.append(row);
+  Object.defineProperties(viewport, {
+    clientHeight: { value: 400 },
+    scrollHeight: { get: () => scrollHeight },
+  });
+  Object.defineProperty(viewport, 'clientWidth', { value: 400 });
+  vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 400));
+  viewport.scrollTop = 10;
+  const olderPending = deferredMove();
+  const older = vi.fn(() => olderPending.promise.then(() => undefined));
+  const latest = vi.fn(async () => true);
+  const { result, rerender } = renderHook(
+    ({ before }: { before: boolean }) =>
+      useStreamScroll({ before, after: false, busy: false, older, latest }, ['row'], undefined, {
+        position: { before: 0, within: 1, after: 0, indices: new Map([[1, 0]]) },
+        spans: [{ start: 0, end: 1 }],
+      }),
+    { initialProps: { before: false } },
+  );
+  act(() => result.current.scrollerRef(viewport));
+
+  // Act with an upward wheel notch on a <=20px non-overflowing range.
+  fireEvent.wheel(viewport, { deltaY: -100 });
+  viewport.scrollTop = 0;
+  fireEvent.scroll(viewport);
+  // Assert follow stays active and Latest stays hidden.
+  expect(result.current.isFollowing()).toBe(true);
+  expect(result.current.showLatest).toBe(false);
+
+  // Act by growing to overflow, clicking inside the viewport content box (not a scrollbar gutter), and shifting scrollTop.
+  scrollHeight = 1000;
+  viewport.scrollTop = 600;
+  fireEvent.scroll(viewport);
+  fireEvent.mouseDown(viewport, { button: 0, clientX: 200 });
+  viewport.scrollTop = 570;
+  fireEvent.scroll(viewport);
+  fireEvent.mouseUp(window);
+  // Assert an ordinary click inside the content box does not arm a scrollbar drag or pause follow.
+  expect(result.current.isFollowing()).toBe(true);
+
+  // Act by triggering automatic older backfill while following at bottom.
+  scrollHeight = 300;
+  viewport.scrollTop = 0;
+  rerender({ before: true });
+  await act(async () => void (await new Promise(requestAnimationFrame)));
+  // Assert pending automatic older backfill does not flash Latest at the bottom.
+  expect(older).toHaveBeenCalledOnce();
+  expect(result.current.showLatest).toBe(false);
+  await act(async () => olderPending.resolve(false));
+
+  // Act by overflowing, detaching, and moving the local rail within the bottom tolerance.
+  scrollHeight = 1000;
+  viewport.scrollTop = 600;
+  rerender({ before: false });
+  fireEvent.scroll(viewport);
+  await act(async () => void (await new Promise(requestAnimationFrame)));
+  fireEvent.wheel(viewport, { deltaY: -300 });
+  viewport.scrollTop = 300;
+  fireEvent.scroll(viewport);
+  expect(result.current.isFollowing()).toBe(false);
+  act(() => result.current.move(590));
+  await act(async () => void (await new Promise(requestAnimationFrame)));
+  // Assert moving the rail into the bottom tolerance resumes follow and pins to the bottom.
+  expect(result.current.isFollowing()).toBe(true);
+  expect(viewport.scrollTop).toBe(600);
+  expect(result.current.showLatest).toBe(false);
+});

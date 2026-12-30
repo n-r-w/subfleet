@@ -143,7 +143,7 @@ All chronological streams — Main Chat, External Session, and Subagent Detail �
   - Render circular (`32×32px`) elevated floating buttons (`--sf-float-bg`, subtle border, soft shadow) centered inside the scroll viewport:
     - **Bottom-center `↓` (Jump to latest):** visible whenever the stream overflows (or newer unloaded pages exist) and the viewport is **not** at the bottom; clicking jumps directly to the live tail (reloading the tail page if detached at an earlier window) and resumes auto-follow.
     - **Top-center `↑` (Jump to top):** visible strictly when the stream overflows and the viewport is **neither at the bottom nor at the top**; clicking jumps directly to the **true beginning** of the entire conversation or subagent transcript (loading the head window from `after=0` when paginated, rather than only the top of the currently loaded page).
-    - **Edge states:** when following at the live tail, both `↑` and `↓` are hidden. Keep `↓` available to resume detached reading even if a resize leaves no bottom gap; when at the true top of an overflowing stream, `↑` is hidden while `↓` stays visible.
+    - **Edge states:** when the viewport is at the live bottom (including when the stream does not overflow), both `↑` and `↓` are hidden; when a single-page stream stops overflowing, auto-follow resumes automatically for subsequent output. When at the true top of an overflowing stream, `↑` is hidden while `↓` stays visible.
   - Because both buttons float inside the scroll viewport rather than occupying header space, scrolling never shifts titles or header controls.
 
 ## 5. Queue Editing and Attachment Controls

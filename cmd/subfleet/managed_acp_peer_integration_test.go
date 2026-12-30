@@ -230,9 +230,6 @@ func TestWorkbenchACPPeer(t *testing.T) {
 					os.WriteFile(os.Args[pos+1], []byte(":loadCodeAssist TLS handshake timeout\n"), 0o600),
 				)
 				reply(map[string]any{"sessionId": "abandoned", "configOptions": []any{}})
-				if scenario == "startup-cancel" {
-					require.NoError(t, os.WriteFile("release", []byte("x"), 0o600))
-				}
 				continue
 			}
 			if scenario == "approval" {

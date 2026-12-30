@@ -401,9 +401,9 @@ it('remeasures floating scroll controls when a row grows while paused near botto
   fireEvent.keyDown(el, { key: 'ArrowUp' });
   el.scrollTop = 590;
   fireEvent.scroll(el);
-  // Assert Latest is available immediately, even though Top stays hidden near the bottom.
+  // Assert both floating controls stay hidden while still within the bottom tolerance.
   expect(screen.queryByRole('button', { name: 'Jump to top' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
 
   // Act by growing scrollHeight on one update and immediately receiving another streaming update in the same frame.
   height = 1200;
