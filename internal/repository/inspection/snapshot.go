@@ -19,6 +19,9 @@ type readSnapshot struct {
 	tx *sql.Tx
 }
 
+// Verify that the pinned reader implements the Workbench snapshot port.
+var _ webmonitor.SessionReadSnapshot = (*readSnapshot)(nil)
+
 // WithReadSnapshot guarantees all callback reads share one pool checkout and one committed snapshot.
 func (s *Service) WithReadSnapshot(ctx context.Context, read func(webmonitor.SessionReadSnapshot) error) error {
 	return s.withReadSnapshot(ctx, func(snapshot *readSnapshot) error { return read(snapshot) })

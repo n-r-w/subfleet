@@ -18,6 +18,63 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// TestRejectedTaskStreamDoesNotDrainAgain checks that activity and forced metadata wakes cannot reuse a stale cursor.
+func TestRejectedTaskStreamDoesNotDrainAgain(t *testing.T) {
+	t.Parallel()
+	// Arrange a subscribed task whose opening backlog is already too large.
+	ctrl := gomock.NewController(t)
+	repo, source := NewMockSessionQueryRepository(ctrl), NewMockSessionSource(ctrl)
+	service := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil)
+	stubContinuityCuts(source)
+	activity, forced, deletion := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	source.EXPECT().WorkspaceState().Return(int64(0), nil)
+	source.EXPECT().SubscribeChanges().Return(nil)
+	source.EXPECT().SubscribeDeletedTasks().Return(deletion, func() []string { return []string{"orch"} }, nil)
+	source.EXPECT().SubscribeOutcomes("orch").Return(nil, nil)
+	source.EXPECT().SubscribeTaskActivity("orch").Return(activity, nil)
+	source.EXPECT().SubscribeHistory("orch").Return(forced, nil)
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch", int64(0), 0, maxLiveCatchUpRows).
+		Return(ActivityPage{}, TaskActivityGap, nil)
+
+	// Act by opening and reading the ordered bootstrap frames.
+	stream, err := service.OpenStream(t.Context(), web.StreamRequest{
+		TaskID:      mo.Some("orch"),
+		SessionID:   mo.None[string](),
+		AfterSeq:    0,
+		TaskDigest:  mo.None[string](),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
+		Monitor:     false,
+		MonitorOnly: false,
+	})
+	require.NoError(t, err)
+	t.Cleanup(stream.Close)
+	synced, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	reset, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+
+	// Assert the rejected opening never confirms cached metadata and resets immediately.
+	require.Equal(t, web.StreamEventStreamSynced, synced.Kind)
+	require.Equal(t, mo.Some(false), synced.Sync.MustGet().TaskSynced)
+	require.Equal(t, web.StreamEventTaskReset, reset.Kind)
+
+	// Act on both targeted wake paths, followed by a deletion.
+	taskStream, ok := stream.(*transcriptStream)
+	require.True(t, ok)
+	activity <- struct{}{}
+	forced <- struct{}{}
+	require.NoError(t, taskStream.queueWatchedTask(t.Context()))
+	require.NoError(t, taskStream.drainActivity(t.Context()))
+	deletion <- struct{}{}
+	event, err := stream.ReadNext(t.Context())
+
+	// Assert deletion is still delivered without another repository drain or task invalidation.
+	require.NoError(t, err)
+	require.Equal(t, web.StreamEventTasksDeleted, event.Kind)
+	require.Equal(t, []string{"orch"}, event.DeletedTaskIDs)
+}
+
 // TestOpenStreamReleasesOutputSubscriptionsOnFailure checks cleanup before initialization completes.
 func TestOpenStreamReleasesOutputSubscriptionsOnFailure(t *testing.T) {
 	t.Parallel()
@@ -35,6 +92,8 @@ func TestOpenStreamReleasesOutputSubscriptionsOnFailure(t *testing.T) {
 	source.EXPECT().SubscribeTaskActivity("orch").Return(nil, func() { releases = append(releases, "activity") })
 	source.EXPECT().SubscribeHistory("orch").Return(nil, func() { releases = append(releases, "history") })
 	failure := errors.New("snapshot unavailable")
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch", int64(0), 0, maxLiveCatchUpRows).
+		Return(ActivityPage{}, TaskActivityOK, nil)
 	repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).Return(failure)
 
 	// Act by attempting to open the task stream.
@@ -85,12 +144,12 @@ func TestTaskActivityWakeDeliversAttentionWithoutMetadata(t *testing.T) {
 	blank := rows[1].Chat.MustGet()
 	blank.Text = "\u2003"
 	rows[1].Chat = mo.Some(blank)
-	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch", int64(0), historyPageSize).
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch", int64(0), historyPageSize, maxLiveCatchUpRows).
 		Return(ActivityPage{
 			Rows:     rows,
 			Attempts: nil,
 			More:     false,
-		}, false, nil)
+		}, TaskActivityOK, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 
@@ -162,14 +221,14 @@ func TestIndependentWakesDuringReadyActivity(t *testing.T) {
 	stream.workspaceWake, stream.deletionWake = workspace, deleted
 	stream.takeDeleted = func() []string { return []string{"other"} }
 	for cursor := range int64(4) {
-		repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch", cursor, historyPageSize).
-			DoAndReturn(func(context.Context, string, int64, int) (ActivityPage, bool, error) {
+		repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch", cursor, historyPageSize, maxLiveCatchUpRows).
+			DoAndReturn(func(context.Context, string, int64, int, int) (ActivityPage, TaskActivityStatus, error) {
 				activity <- struct{}{}
 				return ActivityPage{
 					Rows:     []ActivityRow{fileActivity(cursor+1, "reply")},
 					Attempts: nil,
 					More:     false,
-				}, false, nil
+				}, TaskActivityOK, nil
 			}).MaxTimes(1)
 	}
 	source.EXPECT().WorkspaceState().Return(int64(1), nil).MaxTimes(1)

@@ -19,7 +19,7 @@ import (
 )
 
 // managedMemoryRoots projects only registered managed chats from the canonical navigation roots.
-const managedMemoryRoots = `WITH ` + taskroot.NavigationCTE + `
+const managedMemoryRoots = `
  SELECT n.id,n.origin_git_common_dir,n.origin_physical_cwd,coalesce(mc.title,''),n.work_stage_id,
  n.archived_at_ms IS NOT NULL,n.initialized_at_ms,coalesce(e.created_at_ms,a.created_at_ms,n.initialized_at_ms),
  o.worktree_id IS NOT NULL,coalesce(wb.path,''),wb.last_known_branch,wb.created_branch,coalesce(wb.status,'')
@@ -27,8 +27,7 @@ const managedMemoryRoots = `WITH ` + taskroot.NavigationCTE + `
  LEFT JOIN orchestrators o ON o.id=n.id AND n.standalone=0
  LEFT JOIN worktrees wb ON wb.id=o.worktree_id
  LEFT JOIN session_activity a ON a.cursor=(SELECT max(cursor) FROM session_activity WHERE task_id=n.id)
- LEFT JOIN session_events e ON e.session_id=a.session_id AND e.seq=a.execution_seq
- WHERE (?1='' OR n.id=?1)`
+ LEFT JOIN session_events e ON e.session_id=a.session_id AND e.seq=a.execution_seq`
 
 // memoryWorktree holds durable checkout provenance without filesystem observations.
 type memoryWorktree struct {
@@ -89,7 +88,13 @@ func scanMemoryRoot(row *sql.Rows) (memoryRootRow, error) {
 
 // memoryRoots loads project policy and checkout provenance in the same snapshot as the roots.
 func (s *readSnapshot) memoryRoots(ctx context.Context, id string) ([]memory.RootEligibility, error) {
-	records, err := readCheckoutRows(ctx, s.tx, managedMemoryRoots, scanMemoryRoot, id)
+	query := `WITH ` + taskroot.NavigationCTE + managedMemoryRoots
+	var args []any
+	if id != "" {
+		query = `WITH RECURSIVE ` + taskroot.SingleRootCTE + managedMemoryRoots
+		args = append(args, id)
+	}
+	records, err := readCheckoutRows(ctx, s.tx, query, scanMemoryRoot, args...)
 	if err != nil {
 		return nil, err
 	}

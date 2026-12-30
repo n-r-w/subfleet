@@ -654,7 +654,7 @@ orchestrator:
 	}
 	require.Equal(t, "completed", string(*view.Chat.Outcome))
 	require.False(t, view.Chat.Controls.Pending)
-	var deltaID, finalID string
+	var finalID string
 	var toolCall, toolResult bool
 	var count int
 	for _, event := range view.Timeline {
@@ -679,11 +679,11 @@ orchestrator:
 		if event.Chat.Text == nil {
 			continue
 		}
-		switch *event.Chat.Text {
-		case "part":
-			deltaID = event.Chat.ItemId
-			require.Equal(t, new(true), event.Chat.Delta)
-		case "complete":
+		if event.Kind == "turn_finished" && *event.Chat.Text == "complete" {
+			require.Empty(t, finalID)
+			require.Nil(t, event.Chat.Delta)
+			require.NotNil(t, event.EndCursor)
+			require.Greater(t, *event.EndCursor, event.Cursor)
 			finalID = event.Chat.ItemId
 		}
 	}
@@ -697,7 +697,11 @@ orchestrator:
 		"SELECT body FROM managed_events WHERE owner = ? AND kind = 'tool_result'", id).Scan(&raw))
 	require.JSONEq(t, `{"content":[{"type":"text","text":"result"}]}`, raw)
 	require.Equal(t, 1, count)
-	require.NotEmpty(t, deltaID)
+	var deltaID string
+	require.NoError(t, db.QueryRowContext(ctx,
+		"SELECT item_id FROM managed_events WHERE owner = ? AND kind = 'text' AND body = 'part' AND delta = 1", id).
+		Scan(&deltaID))
+	require.NotEmpty(t, finalID)
 	require.Equal(t, deltaID, finalID)
 	// Act after a daemon restart with a new bridge binding and the original native ID.
 	stop()

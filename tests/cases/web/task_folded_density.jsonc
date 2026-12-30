@@ -1,0 +1,14 @@
+{
+  "name": "Workbench pages a long run of logical tool steps in two bounded requests",
+  "labels": ["web"],
+  "steps": [
+    // Arrange 140 settled two-fact tools between two answers.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"catalog"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"seed","kind":"prepare","handler":"ExecSQL","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,initialized_at_ms) VALUES('density',1); INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('density','Review'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('density','{}',1,1,'working'); INSERT INTO managed_attempts(owner,id,delivery) VALUES('density',1,'acknowledged'); INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES(1,'density',1,'text','older','earlier answer'),(282,'density',1,'text','newer','later answer'); WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<140) INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool,body) SELECT i*2,'density',1,'tool_call','call-'||i,'tool-'||i,'read',NULL FROM n UNION ALL SELECT i*2+1,'density',1,'tool_result','result-'||i,'tool-'||i,'read','ok' FROM n; INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) SELECT id,'density',id,id FROM managed_events WHERE owner='density'; COMMIT;"}},
+    // Act at the tail: a capped density discount counts each tool once, not once per raw fact.
+    {"id":"tail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/density","raw_query":"limit=50"},"expect_mode":"partial","expect":{"status":200,"body":{"has_before":true,"has_after":false,"count_before":65,"count_within":217,"count_after":0,"timeline":{"$contains_items":[{"cursor":66,"kind":"tool_call"},{"cursor":282,"chat":{"text":"later answer"}}]}}}},
+    // Act on the preceding page: it reaches the other answer without a gap or another fetch.
+    {"id":"older","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/density","raw_query":"before={{steps.tail.response.body.timeline.0.cursor}}&limit=50"},"expect_mode":"partial","expect":{"status":200,"body":{"has_before":false,"has_after":true,"count_before":0,"count_within":65,"count_after":217,"timeline":{"$contains_items":[{"cursor":1,"chat":{"text":"earlier answer"}},{"cursor":65,"kind":"tool_result"}]}}}}
+  ]
+}

@@ -1,11 +1,133 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, type ReactNode } from 'react';
 import { expect, it, vi } from 'vitest';
 import type { HistoryTarget } from '../stream/historyCoordinates';
 import { useHistorySeek } from '../stream/useHistorySeek';
 import { ToolPayload } from '../transcript/ToolPayload';
+import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
 import ConversationFindBar from './ConversationFindBar';
+
+// Range fragments reveal only canonical payload text, not synthetic punctuation or controls.
+it.each([
+  {
+    query: 'arg: value',
+    payload: (
+      <ToolPayload args={{ arg: 'value' }} source={{ kind: 'task', item: 'x', cursor: 1 }} />
+    ),
+    fragments: ['arg', 'value'],
+  },
+  {
+    query: 'cmd: line one\nline two',
+    payload: (
+      <ToolPayload
+        args={{ cmd: 'line one\r\nline two', z: 'short' }}
+        source={{ kind: 'task', item: 'x', cursor: 1 }}
+      />
+    ),
+    fragments: ['cmd', 'line one\nline two'],
+  },
+  {
+    query: 'arg: ""',
+    payload: <ToolPayload args={{ arg: '' }} source={{ kind: 'task', item: 'x', cursor: 1 }} />,
+    fragments: ['arg', '""'],
+  },
+  {
+    query: 'path:  /foo/bar ',
+    payload: (
+      <ToolPayload
+        args={{ path: ' /foo/bar ' }}
+        links={{ path: [{ raw_target: '/foo/bar', token: 'grant' }] }}
+        source={{ kind: 'task', item: 'x', cursor: 1 }}
+      />
+    ),
+    fragments: ['path', ' /foo/bar '],
+    crosses: 'A',
+  },
+  {
+    query: 'result file.go done',
+    payload: (
+      <BoundedPayloadBlock text="result file.go done">
+        result <code>file.go</code> done
+      </BoundedPayloadBlock>
+    ),
+    fragments: ['result file.go done'],
+    crosses: 'CODE',
+  },
+  {
+    query: 'Copy',
+    payload: (
+      <div>
+        <button type="button">Copy</button>
+        <BoundedPayloadBlock label="Copy" text="unmatched" />
+      </div>
+    ),
+    fragments: [],
+  },
+])(
+  'maps the literal $query onto exact DOM text after detail is ready',
+  async ({ query, payload, fragments, crosses }) => {
+    // Arrange a pending detail and capture the browser highlight ranges.
+    const field = createRef<HTMLInputElement>();
+    const highlights = new Map<string, Set<Range>>();
+    vi.stubGlobal('CSS', { ...globalThis.CSS, highlights });
+    vi.stubGlobal(
+      'Highlight',
+      class extends Set<Range> {
+        constructor(...ranges: Range[]) {
+          super(ranges);
+        }
+      },
+    );
+    const client = new QueryClient();
+    const landing = {
+      aroundCursor: 1,
+      anchorSlot: 0,
+      expandTool: true,
+      token: 1,
+      findQuery: query,
+    };
+    const view = (state: string, child: ReactNode) => (
+      <QueryClientProvider client={client}>
+        <div className="sf-stream-body">
+          <article className="sf-memory-landed" data-tool-detail-state={state}>
+            {child}
+          </article>
+          <ConversationFindBar
+            field={field}
+            taskId="task"
+            landing={landing}
+            onMatch={vi.fn()}
+            onClose={vi.fn()}
+          />
+        </div>
+      </QueryClientProvider>
+    );
+    const readRanges = () => [...(highlights.get('sf-conversation-match') ?? [])];
+    const rendered = render(view('loading', query));
+    try {
+      // Assert neither transient body can become the Find landing.
+      expect(readRanges()).toEqual([]);
+      await act(async () => rendered.rerender(view('error', query)));
+      expect(readRanges()).toEqual([]);
+
+      // Act by mounting the ready body.
+      await act(async () => rendered.rerender(view('ready', payload)));
+
+      // Assert exact fragments and inclusion of the decorated inline text within a single range.
+      const ranges = readRanges();
+      expect(ranges.map((range) => range.toString())).toEqual(fragments);
+      if (crosses) {
+        expect([...(ranges.at(-1)?.cloneContents().querySelectorAll(crosses) ?? [])]).toHaveLength(
+          1,
+        );
+      }
+    } finally {
+      rendered.unmount();
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 // A deep tool output match below a tall command must be visible in both scrollports.
 it('reveals a tool output match in the payload and the transcript once per landing', async () => {

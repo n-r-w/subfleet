@@ -142,6 +142,10 @@ export type MentionItem = components['schemas']['WebMentionItem'];
 /** Bounded composer suggestions and their reference base. */
 export type Mentions = components['schemas']['WebMentions'];
 export type Activity = components['schemas']['WebTaskActivity'];
+/** Full logical payload of a managed tool. */
+export type TaskActivityDetail = components['schemas']['WebTaskActivityDetail'];
+/** Full tool payload for one session transcript slot. */
+export type SessionEntryDetail = components['schemas']['WebSessionEntryDetail'];
 export type Chat = components['schemas']['WebChat'];
 export type Controls = NonNullable<Chat['controls']>;
 export type PendingMessage = components['schemas']['WebPendingMessage'];

@@ -775,12 +775,14 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 	).AnyTimes()
 	inspector := stubWatchedCheckout(ctrl, snap)
 	// Initial open, background update, and checkout-origin update drain activity; unchanged and missing ticks do not.
-	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-1", int64(10), historyPageSize).
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-1", int64(10), 0, maxLiveCatchUpRows).
+		Return(ActivityPage{}, TaskActivityOK, nil)
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-1", int64(10), historyPageSize, maxLiveCatchUpRows).
 		Return(ActivityPage{
 			Rows:     nil,
 			Attempts: nil,
 			More:     false,
-		}, false, nil).Times(3)
+		}, TaskActivityOK, nil).Times(3)
 
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), inspector, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
@@ -953,12 +955,14 @@ func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
 	snap.EXPECT().ReadCheckoutOrigins(gomock.Any(), "", "/repos/demo").Return(nil, nil).AnyTimes()
 	inspector := stubWatchedCheckout(ctrl, snap)
 	// Drain runs on open, on the retried metadata change, and on the forced direct wake.
-	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-1", int64(10), historyPageSize).
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-1", int64(10), 0, maxLiveCatchUpRows).
+		Return(ActivityPage{}, TaskActivityOK, nil)
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-1", int64(10), historyPageSize, maxLiveCatchUpRows).
 		Return(ActivityPage{
 			Rows:     nil,
 			Attempts: nil,
 			More:     false,
-		}, false, nil).Times(3)
+		}, TaskActivityOK, nil).Times(3)
 
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), inspector, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond

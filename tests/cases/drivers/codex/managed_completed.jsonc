@@ -17,8 +17,7 @@
   "assert":{"code":"OK","response_mode":"partial","response":{"status":200,"body":{"chat":{"context_usage":{"used_tokens":123,"limit_tokens":1000}},"timeline":[
     {"kind":"input_sent","chat":{"text":"completed"}},
     {"kind":"turn_accepted"},
-    {"kind":"text","chat":{"item_id":"a","text":"draft","attempt_id":1}},
-    {"kind":"text","chat":{"item_id":"a","text":"complete"}},
+    {"kind":"text","end_cursor":{"$present":true},"chat":{"item_id":"a","text":"complete","attempt_id":1,"delta":{"$absent":true}}},
     {"kind":"turn_finished","outcome":"failed","chat":{"attempt_id":1,"item_id":"","interrupted_answer_id":{"$absent":true},"text":{"$absent":true}}}
   ]}}}
 }

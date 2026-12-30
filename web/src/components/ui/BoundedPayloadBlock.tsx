@@ -12,11 +12,14 @@ export function BoundedPayloadBlock({
   label,
   children,
   error,
+  argument,
 }: {
   text: string;
   label?: string;
   children?: ReactNode;
   error?: boolean;
+  /** Marks the label and text as the two parts of a canonical tool argument. */
+  argument?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [overflow, setOverflow] = useState(false);
@@ -40,13 +43,13 @@ export function BoundedPayloadBlock({
   return (
     <section className="sf-payload" data-error={error || undefined}>
       <div className="sf-payload-head">
-        <span>{label}</span>
+        <span data-arg-key={argument ? '' : undefined}>{label}</span>
         <CopyButton text={text} payload />
       </div>
       <div className="sf-payload-viewport" data-bounded={!expanded}>
         <div className="sf-payload-scroll" id={id} tabIndex={overflow && !expanded ? 0 : undefined}>
           <div ref={content} className="sf-payload-content">
-            <pre>{children ?? text}</pre>
+            <pre data-arg-value={argument ? '' : undefined}>{children ?? text}</pre>
           </div>
         </div>
         {overflow && !expanded && <div className="sf-payload-fade" />}

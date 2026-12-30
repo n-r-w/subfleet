@@ -14,9 +14,9 @@ const (
 )
 
 // ReadTaskItemSpans lists multi-cursor item bounds, ordered by their first cursor.
-func (s *readSnapshot) ReadTaskItemSpans(ctx context.Context, task string) (_ []webmonitor.CursorSpan, err error) {
+func (s *readSnapshot) ReadTaskItemSpans(ctx context.Context, task string) (_ []webmonitor.TaskItemSpan, err error) {
 	// Only identity columns and settlement body presence participate. No body values are loaded.
-	const statement = `SELECT min(a.cursor),max(a.cursor)
+	const statement = `SELECT min(a.cursor),max(a.cursor),` + taskByToolKind + `
  FROM managed_events m JOIN session_activity a ON a.managed_event=m.id
  WHERE m.owner=? AND m.attempt_id<>0 AND (
  (` + taskByToolKind + ` AND m.tool_id<>'') OR (` + taskByItemKind + ` AND m.item_id<>''))
@@ -27,10 +27,10 @@ func (s *readSnapshot) ReadTaskItemSpans(ctx context.Context, task string) (_ []
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	var spans []webmonitor.CursorSpan
+	var spans []webmonitor.TaskItemSpan
 	for rows.Next() {
-		var span webmonitor.CursorSpan
-		if scanErr := rows.Scan(&span.First, &span.Last); scanErr != nil {
+		var span webmonitor.TaskItemSpan
+		if scanErr := rows.Scan(&span.First, &span.Last, &span.IsTool); scanErr != nil {
 			return nil, scanErr
 		}
 		spans = append(spans, span)

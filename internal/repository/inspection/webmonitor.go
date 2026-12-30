@@ -44,9 +44,6 @@ roots AS (
        OR instr(c.visited, ',' || o.parent_session_id || ',') > 0
 )`
 
-	// rootSessionsAllCTE resolves every session to its top-level root project identity safely across parent cycles.
-	rootSessionsAllCTE = rootSessionsCTEHead + rootSessionsCTETail
-
 	// rootSessionSeededCTE resolves one target session by primary key to its canonical root project identity.
 	rootSessionSeededCTE = rootSessionsCTEHead + "\n    WHERE s.id = ?" + rootSessionsCTETail
 

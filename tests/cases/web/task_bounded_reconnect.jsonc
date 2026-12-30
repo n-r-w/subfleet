@@ -1,0 +1,25 @@
+{
+  "name": "Workbench reconnect bounds catch-up from zero and keeps deletion live after rejection",
+  "labels": ["web"],
+  "steps": [
+    // Arrange two visible roots and exactly 200 output facts for the watched root.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"catalog"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"seed","kind":"prepare","handler":"ExecSQL","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,initialized_at_ms,cwd,physical_cwd,managed_epoch) VALUES('bounded',1,'/example','/example',1),('peer',1,'/example','/example',1); INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('bounded','Review'),('peer','Review'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('bounded','{}',1,1,'working'),('peer','{}',1,1,'released'); INSERT INTO managed_attempts(owner,id,delivery) VALUES('bounded',1,'acknowledged'),('peer',1,'acknowledged'); WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<200) INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body,delta) SELECT i,'bounded',1,'text','answer','x',1 FROM n; INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) SELECT id,'bounded',id,id FROM managed_events WHERE owner='bounded'; INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES(500,'peer',1,'text','peer-answer','peer'); INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(500,'peer',500,500); COMMIT;"}},
+    // Act at the inclusive cap and assert that the first durable delta is still replayed.
+    {"id":"at-cap","kind":"action","handler":"OpenRawSSE","request":{"name":"at-cap","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["bounded"],"after_seq":["0"]},"headers":{"Accept":"text/event-stream"}}}},
+    {"id":"first-delta","kind":"action","handler":"ReadRawSSE","request":{"name":"at-cap","count":3},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced"},{"event":"task_changed"},{"event":"task_activity","data":{"cursor":1,"end_cursor":{"$absent":true},"chat":{"delta":true,"text":"x"}}}]}},
+    // Arrange one more eligible fact and read a current metadata proof.
+    {"id":"overflow","kind":"prepare","handler":"ExecSQL","request":{"sql":"BEGIN; INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body,delta) VALUES(201,'bounded',1,'text','answer','x',1); INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(201,'bounded',201,201); COMMIT;"}},
+    {"id":"cut","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/bounded"}},
+    // Act with a matching digest but a stale cursor. Assert reset precedes any replay or metadata invalidation.
+    {"id":"rejected","kind":"action","handler":"OpenRawSSE","request":{"name":"rejected","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["bounded"],"after_seq":["0"],"task_digest":["{{steps.cut.response.body.metadata_digest}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    {"id":"reset","kind":"action","handler":"ReadRawSSE","request":{"name":"rejected","count":2},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","data":{"task_synced":false}},{"event":"task_reset","id":{"$absent":true}}]}},
+    // Act with a resumable query cursor but a foreign Last-Event-ID; assert the header wins.
+    {"id":"foreign","kind":"action","handler":"OpenRawSSE","request":{"name":"foreign","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["bounded"],"after_seq":["201"]},"headers":{"Accept":"text/event-stream","Last-Event-ID":"500"}}}},
+    {"id":"foreign-reset","kind":"action","handler":"ReadRawSSE","request":{"name":"foreign","count":2},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","data":{"task_synced":false}},{"event":"task_reset"}]}},
+    // Act by deleting a peer and assert deletion delivery remains active on the rejected stream.
+    {"id":"delete-peer","kind":"action","handler":"CallHTTP","request":{"method":"DELETE","path":"/api/v1/web/tasks/peer"},"expect_mode":"partial","expect":{"status":200,"body":{"deleted_ids":["peer"]}}},
+    {"id":"deletion","kind":"action","handler":"ReadRawSSE","request":{"name":"rejected","event":"tasks_deleted","count":1},"expect_mode":"partial","expect":{"frames":[{"event":"tasks_deleted","data":{"task_ids":["peer"]}}]}}
+  ]
+}

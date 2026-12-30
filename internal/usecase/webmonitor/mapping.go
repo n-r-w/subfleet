@@ -51,10 +51,6 @@ func (s *Service) mapTranscriptEntry(
 		transcript.InterruptDiagnostic, transcript.LifecycleFailure, transcript.UnknownEvent:
 		// Tool links belong only to individual arguments; other entry text is not scanned.
 	}
-	result := entry.Result
-	if result == "" && entry.SoleResult {
-		result = entry.Detail
-	}
 	return webcontroller.TranscriptEntry{
 		FileLinks:           s.fileLinks(targets, origin, sessionCWD),
 		Index:               entry.Index,
@@ -75,7 +71,7 @@ func (s *Service) mapTranscriptEntry(
 		Text:                entry.Text,
 		Detail:              entry.Detail,
 		Subject:             entry.Subject,
-		Result:              result,
+		Result:              displayTranscriptResult(entry),
 		ToolArgs:            args,
 		Workflow:            entry.Workflow,
 		WorkflowCall:        mapWorkflowCall(entry.WorkflowCall),

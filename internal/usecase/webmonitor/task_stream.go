@@ -20,6 +20,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
+// maxLiveCatchUpRows bounds every replay, including initial opens at cursor zero.
+const maxLiveCatchUpRows = 200
+
 // managedToolKey identifies a native invocation or journal call across activity pages.
 type managedToolKey struct {
 	attempt int64  // Owning managed attempt.
@@ -43,7 +46,7 @@ func taskSignal(kind web.StreamEventKind) web.StreamEvent {
 
 // drainActivity services output wakes without reading task metadata.
 func (s *transcriptStream) drainActivity(ctx context.Context) error {
-	if len(s.pending) != 0 {
+	if s.resetRejected || len(s.pending) != 0 {
 		return nil
 	}
 	// The next pinned page covers any wake buffered since the last read.
@@ -60,17 +63,19 @@ func (s *transcriptStream) drainActivity(ctx context.Context) error {
 
 // readTask drains after the last delivered activity, never the execution revision.
 func (s *transcriptStream) readTask(ctx context.Context) error {
-	page, gap, err := s.service.repo.ReadTaskActivity(ctx, s.task, s.cursor, historyPageSize)
+	page, status, err := s.service.repo.ReadTaskActivity(ctx, s.task, s.cursor, historyPageSize, maxLiveCatchUpRows)
 	if err != nil {
 		return err
 	}
 	s.drainTask = page.More
-	if gap {
-		clear(s.observedTools)
-		clear(s.failedTools)
-		clear(s.pendingDiagnostics)
-		s.pending = append(s.pending, taskSignal(web.StreamEventTaskReset))
+	switch status {
+	case TaskActivityGap:
+		s.rejectTaskCursor()
 		return nil
+	case TaskActivityMissing:
+		s.pending = append(s.pending, taskSignal(web.StreamEventTaskChanged))
+		return nil
+	case TaskActivityOK:
 	}
 	rows, attempts := projectTaskPage(page)
 	s.queueToolCorrections(attempts)
@@ -84,6 +89,16 @@ func (s *transcriptStream) readTask(ctx context.Context) error {
 		s.cursor = row.Cursor
 	}
 	return nil
+}
+
+// rejectTaskCursor stops task reads without detaching fleet or deletion subscriptions.
+func (s *transcriptStream) rejectTaskCursor() {
+	s.resetRejected, s.drainTask = true, false
+	s.activityWake = nil
+	clear(s.observedTools)
+	clear(s.failedTools)
+	clear(s.pendingDiagnostics)
+	s.pending = append(s.pending, taskSignal(web.StreamEventTaskReset))
 }
 
 // queueToolCorrections updates previously sent rows without advancing the resumable cursor.
@@ -236,6 +251,10 @@ func (s *transcriptStream) queueWatchedTask(ctx context.Context) error {
 	case <-s.taskWake:
 		s.taskForced = true
 	default:
+	}
+	if s.resetRejected {
+		s.taskDirty, s.taskForced = false, false
+		return nil
 	}
 	digest, cursor, err := s.watchedTaskDigest(ctx)
 	if err != nil {

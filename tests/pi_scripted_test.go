@@ -96,8 +96,7 @@ func TestScriptedPiCommands(t *testing.T) {
 			require.False(t, settled.Task.Waiting)
 			results := scriptedBashRows(settled, "tool_result", false)
 			require.Len(t, results, 2)
-			originals := scriptedBashRows(waiting, "tool_call", false)
-			require.Len(t, originals, 2)
+			originals := rows
 			for i, result := range results {
 				original := originals[len(originals)-1-i]
 				require.Equal(t, original.Chat.ToolId, result.Chat.ToolId)
@@ -106,9 +105,10 @@ func TestScriptedPiCommands(t *testing.T) {
 				require.NotNil(t, result.CompletedAt)
 				require.False(t, result.CompletedAt.Before(result.CreatedAt))
 			}
-			require.Contains(t, *results[0].Chat.Text, "(no output)")
+			// Assert the payload once, using the logical detail when the summary omits it.
+			require.Contains(t, scriptedBashResult(t, h, path, &results[0]), "(no output)")
 			require.True(t, *results[1].Chat.ToolFailed)
-			require.Contains(t, *results[1].Chat.Text, "command-failure-marker")
+			require.Contains(t, scriptedBashResult(t, h, path, &results[1]), "command-failure-marker")
 
 			// Act by reconnecting from the terminal cursor and requesting a page through the results.
 			openScriptedPiStream(t, h, "reconnected", settled.Task.Id, strconv.FormatInt(settled.Cursor, 10))
@@ -307,11 +307,26 @@ func scriptedBashRows(view operator.WebTaskResponse, kind string, background boo
 	var rows []operator.WebTaskActivity
 	for _, row := range view.Timeline {
 		if row.Kind == kind && row.Chat != nil && row.Chat.Tool != nil && *row.Chat.Tool == "bash" &&
-			(row.Chat.ToolBackground != nil && *row.Chat.ToolBackground) == background && (row.Hidden == nil || !*row.Hidden) {
+			(kind != "tool_call" || (row.Chat.ToolAnchorCursor == nil &&
+				(row.Chat.ToolBackground != nil && *row.Chat.ToolBackground) == background)) &&
+			(row.Hidden == nil || !*row.Hidden) {
 			rows = append(rows, row)
 		}
 	}
 	return rows
+}
+
+// scriptedBashResult reads the canonical display output without assuming it fits inline.
+func scriptedBashResult(t *testing.T, h *runtimeCase, path string, row *operator.WebTaskActivity) string {
+	t.Helper()
+	if row.Chat.Text != nil {
+		return *row.Chat.Text
+	}
+	require.Equal(t, new(true), row.Chat.ToolPayloadDeferred)
+	detail := scriptedHTTP[operator.WebTaskActivityDetail](t, h, http.MethodGet,
+		path+"/activity/"+strconv.FormatInt(row.Cursor, 10), 200, nil)
+	require.NotNil(t, detail.Text)
+	return *detail.Text
 }
 
 // scriptedReply supplies the provider's assistant content.

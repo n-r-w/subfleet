@@ -18,7 +18,7 @@ import (
 // nativeStartJoin finds the original call before a result, ignoring later background confirmations.
 const nativeStartJoin = `
  LEFT JOIN managed_events started ON started.id=(
- SELECT s.id FROM managed_events s WHERE m.kind='tool_result' AND m.tool_id IS NOT NULL
+ SELECT s.id FROM managed_events s WHERE m.kind='tool_result' AND m.tool_id IS NOT NULL AND m.tool_id<>''
  AND s.id < m.id
  AND s.owner=m.owner AND s.attempt_id=m.attempt_id AND s.kind='tool_call'
  AND s.tool_id IS NOT NULL AND s.tool_id=m.tool_id

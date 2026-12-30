@@ -45,8 +45,22 @@ func (p historyPositions) seekHistory(index int64, limit int) (seed int64, befor
 func (p historyPositions) position(
 	page web.TimelinePage, indices []int64, seed int64, hasBefore, hasAfter bool,
 ) web.HistoryPosition {
+	var selected CursorSpan
+	if len(indices) > 0 {
+		selected = CursorSpan{
+			First: p[indices[0]],
+			Last:  p[indices[len(indices)-1]],
+		}
+	}
+	return p.taskPosition(page, indices, selected, seed, hasBefore, hasAfter)
+}
+
+// taskPosition partitions ranks against the source interval before any body folding.
+func (p historyPositions) taskPosition(
+	page web.TimelinePage, indices []int64, selected CursorSpan, seed int64, hasBefore, hasAfter bool,
+) web.HistoryPosition {
 	total := int64(len(p))
-	if len(indices) == 0 {
+	if selected.First == 0 {
 		cut := p.emptyCut(page, seed)
 		return web.HistoryPosition{
 			Before:  cut,
@@ -57,10 +71,10 @@ func (p historyPositions) position(
 	}
 	first, end := int64(0), total
 	if hasBefore {
-		first = indices[0]
+		first = int64(p.rank(selected.First))
 	}
 	if hasAfter {
-		end = indices[len(indices)-1] + 1
+		end = int64(p.rank(selected.Last)) + 1
 	}
 	return web.HistoryPosition{
 		Before:  first,

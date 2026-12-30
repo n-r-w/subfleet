@@ -89,6 +89,29 @@ describe('Work-stage and board API', () => {
   });
 });
 
+// Logical detail reads address individual facts and normalize session slots.
+it('reads tool details by escaped owner, cursor and normalized slot', async () => {
+  // Arrange an abortable transport.
+  const signal = new AbortController().signal;
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+  try {
+    // Act against both detail routes.
+    await workspace.fetchTaskActivityDetail('task/a', 9, signal);
+    await workspace.fetchSessionEntryDetail('session/a', 8, 2.9, signal);
+    await workspace.fetchSessionEntryDetail('session/a', 8, -1);
+
+    // Assert the operator paths and forwarded cancellation.
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/web/tasks/task%2Fa/activity/9',
+      '/api/v1/sessions/session%2Fa/entries/8?slot=2',
+      '/api/v1/sessions/session%2Fa/entries/8?slot=0',
+    ]);
+    expect(fetch.mock.calls.slice(0, 2).map(([, init]) => init?.signal)).toEqual([signal, signal]);
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
 // Task and session snapshot reads pass a rank independently of cursor bounds.
 it('serializes absolute history seeks and durable anchors on both snapshot endpoints', async () => {
   // Arrange a snapshot with the wire position metadata.

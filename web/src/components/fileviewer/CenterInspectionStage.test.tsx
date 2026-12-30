@@ -435,35 +435,27 @@ describe('HTML in the inspection stage', () => {
 
 // A cold URL selects the exact recorded origin and argument, even without any loaded stream rows.
 it.each(['session', 'task'] as const)(
-  'restores a cold %s tool link from a five-item page',
+  'restores a cold %s tool link from its logical detail endpoint',
   async (kind) => {
-    // Arrange multiple grants with the same spelling at neighboring identities.
+    // Arrange multiple arguments with the same raw spelling on the exact target item.
     const session = kind === 'session';
     const file = (token: string) => [{ raw_target: 'x', token }];
-    const history = [0, 1].map((slot) => ({
-      cursor: 9,
-      slot,
-      entry: {
-        tool_args: [
-          { key: 'other', file_links: file('other argument') },
-          { key: 'path', file_links: file(slot === 1 ? 'exact' : 'wrong slot') },
-        ],
-      },
-    }));
-    const timeline = ['other', 'item'].map((item) => ({
-      cursor: 9,
+    const sessionDetail = {
+      tool_args: [
+        { key: 'other', value: 'x', file_links: file('other argument') },
+        { key: 'path', value: 'x', file_links: file('exact') },
+      ],
+    };
+    const taskDetail = {
+      resolved_cursor: 9,
       kind: 'tool_call',
-      chat: {
-        attempt_id: 1,
-        item_id: item,
-        tool_arg_links: {
-          other: file('other argument'),
-          path: file(item === 'item' ? 'exact' : 'wrong row'),
-        },
+      tool_arg_links: {
+        other: file('other argument'),
+        path: file('exact'),
       },
-    }));
+    };
     const fetch = vi.fn(async (url: string) =>
-      Response.json(url.startsWith('/api/v1/sessions/') ? { history } : { timeline }),
+      Response.json(url.startsWith('/api/v1/sessions/') ? sessionDetail : taskDetail),
     );
     vi.stubGlobal('fetch', fetch);
     moduleLoads.fail = false;
@@ -481,12 +473,10 @@ it.each(['session', 'task'] as const)(
         </QueryClientProvider>,
       );
 
-      // Assert a single bounded request resolved the specific argument on the specific row.
+      // Assert a single detail request resolved the specific argument on the specific row.
       expect(await screen.findByLabelText('Resolved grant')).toHaveTextContent('exact');
       expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-        session
-          ? '/api/v1/sessions/s1?before=10&limit=5'
-          : '/api/v1/web/tasks/t1?before=10&limit=5',
+        session ? '/api/v1/sessions/s1/entries/9?slot=1' : '/api/v1/web/tasks/t1/activity/9',
       ]);
     } finally {
       moduleLoads.fail = true;

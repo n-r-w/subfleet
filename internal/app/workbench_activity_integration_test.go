@@ -83,6 +83,8 @@ func checkOutputBeforeWait(
 	// Assert a fresh read preserves the output without its live-only flag and incorporates the result.
 	timeline := snapshot().Timeline
 	output.AttentionEligible = nil
+	require.Equal(t, new(true), output.Chat.Delta)
+	output.Chat.Delta = nil
 	require.Equal(t, output, timeline[len(timeline)-2])
 	last := timeline[len(timeline)-1]
 	require.Equal(t, invocation.Cursor, last.Cursor)
@@ -287,9 +289,9 @@ func assertPublicTool(t *testing.T, view *operator.WebTaskResponse, native execu
 func assertNativeTool(t *testing.T, ctx context.Context, db *sqlite.Service, id string, native execution.Progress) {
 	t.Helper()
 	// Assert that raw observation survives inspection before Workbench applies display selection.
-	observed, gap, err := inspection.New(db.Reader).ReadTaskActivity(ctx, id, 0, 100)
+	observed, status, err := inspection.New(db.Reader).ReadTaskActivity(ctx, id, 0, 100, 200)
 	require.NoError(t, err)
-	require.False(t, gap)
+	require.Equal(t, webmonitor.TaskActivityOK, status)
 	var found bool
 	for _, event := range observed.Rows {
 		if event.Kind != execution.EventKind(execution.ToolResult) {

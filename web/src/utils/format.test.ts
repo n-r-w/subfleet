@@ -4,6 +4,8 @@ import {
   abbreviateHomePath,
   buildEntryPreview,
   formatCount,
+  formatToolArgument,
+  hasExpandableTranscriptBody,
   hasSubagentCallBody,
   hasWorkflowCallBody,
   nativeWaitSummary,
@@ -29,6 +31,37 @@ it.each([
 ])('formats a count of %i', (count, expected) => {
   // Act and assert the formatted count.
   expect(formatCount(count, 'command', 'commands')).toBe(expected);
+});
+
+// The canonical argument value preserves significant whitespace and makes empty strings searchable.
+it('formats string arguments on the same line boundaries as Find', () => {
+  // Act and assert canonical text.
+  expect(formatToolArgument('one\r\ntwo\rthree')).toBe('one\ntwo\nthree');
+  expect(formatToolArgument('')).toBe('""');
+});
+
+// A tool summary can carry only the server preview and still open its detail.
+it('prefers the server preview and allows a deferred tool with no inline body to expand', () => {
+  // Arrange a deferred summary and a live inline fallback.
+  const entry: TranscriptEntry = {
+    index: 4,
+    kind: 'tool',
+    hidden: false,
+    turn_number: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    status: 'success',
+    tool_name: 'read',
+    tool_preview: 'canonical preview',
+    tool_payload_deferred: true,
+  };
+  // Act and assert the summary and live preview paths.
+  expect(buildEntryPreview({ ...entry, subject: 'client fallback' }, {})).toContain(
+    'canonical preview',
+  );
+  expect(hasExpandableTranscriptBody(entry)).toBe(true);
+  expect(
+    buildEntryPreview({ ...entry, tool_preview: undefined, subject: 'client fallback' }, {}),
+  ).toContain('client fallback');
 });
 
 // Empty and pending reads stay compact; an empty search can still explain its filter.

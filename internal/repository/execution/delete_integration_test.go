@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
@@ -65,10 +67,10 @@ func TestDeleteStandaloneLinks(t *testing.T) {
 			require.Equal(t, tc.deleted, result.TaskIDs)
 			require.Equal(t, tc.deleted, result.RunIDs)
 			require.Empty(t, result.SessionIDs)
-			page, gap, err := inspection.New(db.Reader).ReadTaskActivity(ctx, tc.deleted[0], 0, 10)
+			page, status, err := inspection.New(db.Reader).ReadTaskActivity(ctx, tc.deleted[0], 0, 10, 200)
 			require.NoError(t, err)
 			require.Empty(t, page.Rows)
-			require.True(t, gap)
+			require.Equal(t, webmonitor.TaskActivityMissing, status)
 			rows, err := db.Reader.QueryContext(ctx, `SELECT id,successor_id IS NULL FROM workflow_runs ORDER BY id`)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, rows.Close()) }()

@@ -3,7 +3,146 @@ import { act, render } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../api/types';
 import { AVAILABILITY_TTL_MS } from './fileAvailabilityStore';
-import { useSessionFiles } from './sourceFiles';
+import {
+  cachedFileGrant,
+  renewFileGrant,
+  sessionEntryDetailKey,
+  taskActivityDetailKey,
+  taskInlineFileSource,
+  useSessionFiles,
+} from './sourceFiles';
+
+// Both wire projections resolve and renew only the requested spelling in the exact detail cache.
+it.each(['task', 'session'] as const)(
+  'renews %s detail grants even on a cold viewer open',
+  async (kind) => {
+    // Arrange two revisions and two argument targets.
+    const client = new QueryClient();
+    const version = { revision: 1, grantEpoch: 5 };
+    const entry: TranscriptEntry = {
+      index: 8,
+      slot: 2,
+      kind: 'tool',
+      hidden: false,
+      turn_number: 1,
+      created_at: '2026-01-01T00:00:00Z',
+      status: 'success',
+    };
+    const activity = {
+      cursor: 9,
+      kind: 'tool_result',
+      created_at: entry.created_at,
+      chat: { attempt_id: 1, item_id: 'tool', tool_id: 'tool' },
+    };
+    const argKey = ' raw\r\n key ';
+    const raw = ' path ';
+    const link = (token: string, raw_target = raw) => ({ token, raw_target });
+    const payload = (token: string, other: string, value = 'original') =>
+      kind === 'task'
+        ? {
+            tool_args: { [argKey]: value },
+            tool_arg_links: { [argKey]: [link(token), link(other, 'other')] },
+          }
+        : {
+            tool_args: [{ key: argKey, value, file_links: [link(token), link(other, 'other')] }],
+          };
+    const key = (revision: number) =>
+      kind === 'task'
+        ? taskActivityDetailKey('task', activity, { ...version, revision })
+        : sessionEntryDetailKey('session', entry, { ...version, revision });
+    const origin =
+      kind === 'task'
+        ? {
+            id: 'task',
+            source: {
+              kind,
+              cursor: 9,
+              item: 'tool:1:tool',
+              argKey,
+              detailKey: taskActivityDetailKey('task', activity, version),
+            },
+          }
+        : {
+            id: 'session',
+            source: {
+              kind,
+              cursor: 8,
+              slot: 2,
+              argKey,
+              detailKey: sessionEntryDetailKey('session', entry, version),
+            },
+          };
+    client.setQueryData(key(0), payload('old-revision', 'unrelated'));
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () =>
+        Response.json(payload('renewed', 'do-not-patch', 'not a replacement body')),
+      );
+    const signal = new AbortController().signal;
+    try {
+      // Act by renewing from URL coordinates alone, without a cached payload version.
+      const coldOrigin = { ...origin, source: { ...origin.source, detailKey: undefined } };
+      expect(await renewFileGrant(client, coldOrigin, raw, signal)).toEqual(link('renewed'));
+
+      // Assert a cold open uses the detail route, returns its grant, and doesn't plant stale detail.
+      expect(fetch.mock.calls[0]?.[0]).toBe(
+        kind === 'task'
+          ? '/api/v1/web/tasks/task/activity/9'
+          : '/api/v1/sessions/session/entries/8?slot=2',
+      );
+      expect(client.getQueryData(key(1))).toBeUndefined();
+
+      // Act with a current payload already in cache.
+      client.setQueryData(key(1), payload('expired', 'keep'));
+      expect(cachedFileGrant(client, origin, raw)).toEqual(link('expired'));
+      await renewFileGrant(client, origin, raw, signal);
+
+      // Assert only the selected grant in the exact revision changed.
+      expect(cachedFileGrant(client, origin, raw)).toEqual(link('renewed'));
+      expect(cachedFileGrant(client, origin, 'other')).toEqual(link('keep', 'other'));
+      expect(cachedFileGrant(client, origin, raw.trim())).toBeUndefined();
+      expect(client.getQueryData(key(0))).toEqual(payload('old-revision', 'unrelated'));
+      expect(client.getQueryData(key(1))).toMatchObject({
+        tool_args: kind === 'task' ? { [argKey]: 'original' } : [{ value: 'original' }],
+      });
+    } finally {
+      fetch.mockRestore();
+    }
+  },
+);
+
+// Live prose can advance its display cursor while retaining its original file origin.
+it('renews prose at its first fact without querying a tool endpoint', async () => {
+  // Arrange a live projection at cursor 12 whose canonical fact is 4.
+  const link = { token: 'prose-grant', raw_target: 'notes.md' };
+  const fact = {
+    cursor: 4,
+    kind: 'text',
+    created_at: '2026-01-01T00:00:00Z',
+    chat: { attempt_id: 1, item_id: 'answer', file_links: [link] },
+  };
+  const source = taskInlineFileSource({ ...fact, cursor: 12, firstDisplayCursor: fact.cursor });
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(Response.json({ timeline: [fact] }));
+  try {
+    // Act by opening from the retained canonical source coordinate.
+    const grant = await renewFileGrant(
+      new QueryClient(),
+      { id: 'task', source },
+      link.raw_target,
+      new AbortController().signal,
+    );
+
+    // Assert a bounded prose page satisfies the read at the first fact.
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/web/tasks/task?before=5&limit=5',
+    ]);
+    expect(grant).toEqual(link);
+  } finally {
+    fetch.mockRestore();
+  }
+});
 
 // A mounted session tool uses the same automatic renewal path as the transcript body.
 function Tool({ args }: { args: NonNullable<TranscriptEntry['tool_args']> }) {
@@ -43,7 +182,7 @@ it('renews a previously available replacement on stale revisit', async () => {
       const token = renewals.length ? 'c' : 'b';
       renewals.push(token);
       return Response.json({
-        history: [{ cursor: 4, slot: 0, entry: { tool_args: [arg(token)] } }],
+        tool_args: [arg(token)],
       });
     }),
   );
@@ -102,7 +241,7 @@ it('renews a second expired argument in the same row and epoch', async () => {
     }
     renewals.push(url);
     return Response.json({
-      history: [{ cursor: 4, slot: 0, entry: { tool_args: [replacement] } }],
+      tool_args: [replacement],
     });
   });
   vi.stubGlobal('fetch', fetcher);

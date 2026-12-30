@@ -96,7 +96,10 @@ func (s *Service) GetSessionDetail(
 	for i := range selected.rows {
 		row := &selected.rows[i]
 		if entry, ok := row.entry.Get(); ok {
-			row.activity.Entry = mo.Some(s.mapTranscriptEntry(&entry, query.ID, detail.Summary.PhysicalCWD))
+			preview, deferred := summarizeTranscriptEntry(&entry)
+			mapped := s.mapTranscriptEntry(&entry, query.ID, detail.Summary.PhysicalCWD)
+			mapped.ToolPreview, mapped.ToolPayloadDeferred = preview, deferred
+			row.activity.Entry = mo.Some(mapped)
 		}
 		history = append(history, row.activity)
 	}

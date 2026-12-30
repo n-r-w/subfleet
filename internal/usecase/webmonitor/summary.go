@@ -1,0 +1,207 @@
+package webmonitor
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
+)
+
+// Tool summaries cap inline payload bytes independently from the single-line preview.
+const (
+	summaryInlinePayloadBytes = 256
+	toolPreviewMaxRunes       = 200
+)
+
+// genericTaskTool identifies tools whose payload is not already owned by a structured projection.
+func genericTaskTool(row *web.TaskActivity) bool {
+	return row.Chat.IsSome() && row.Action.IsNone() && row.ChildSettlement.IsNone() &&
+		row.WorkflowCall.IsNone() && row.Subagent.IsNone() &&
+		(row.Kind == execution.EventKind(execution.ToolCall) || row.Kind == execution.EventKind(execution.ToolResult))
+}
+
+// foldableTaskStep estimates the density of plain intermediate steps in the history view.
+func foldableTaskStep(row *web.TaskActivity) bool {
+	item := row.Chat.OrEmpty()
+	if item.ToolFailed || item.ToolBackground || item.Diagnostic != "" {
+		return false
+	}
+	return row.Kind == execution.EventKind(execution.Thinking) ||
+		(genericTaskTool(row) && (row.Kind == execution.EventKind(execution.ToolResult) || row.CompletedAt.IsSome()))
+}
+
+// mergeTaskTool adapts a projected observation to the shared logical tool fold.
+func mergeTaskTool(previous *transcript.ManagedTool, row *web.TaskActivity) transcript.ManagedTool {
+	item := row.Chat.OrEmpty()
+	// Projection chooses the display result; never copy a raw output alias back into it.
+	item.ToolOutput = ""
+	item.Diagnostic = cmp.Or(item.Diagnostic, previous.Item.Diagnostic)
+	return previous.Merge(&transcript.ManagedTool{
+		Cursor:      row.Cursor,
+		CreatedAt:   row.CreatedAt,
+		CompletedAt: row.CompletedAt,
+		Kind:        row.Kind,
+		Item:        item,
+	})
+}
+
+// summarizeTaskRows measures the combined logical display payload before transforming individual observations.
+func summarizeTaskRows(rows []taskWindowRow, span CursorSpan) {
+	tools := make(map[int64]transcript.ManagedTool)
+	for i := range rows {
+		row := &rows[i]
+		if row.toolFirst != 0 && genericTaskTool(&row.activity) {
+			previous := tools[row.toolFirst]
+			tools[row.toolFirst] = mergeTaskTool(&previous, &row.activity)
+		}
+	}
+	for i := range rows {
+		row := &rows[i]
+		tool := tools[row.toolFirst].Item
+		split := row.toolFirst != 0 && (row.toolFirst < span.First || row.toolLast > span.Last)
+		oversized := toolPayloadBytes(
+			tool.ToolSubject,
+			"",
+			tool.Text,
+			transcript.FormatToolArguments(tool.ToolArgs),
+		) > summaryInlinePayloadBytes
+		summarizeTaskActivity(&row.activity, split, oversized)
+	}
+}
+
+// summarizeTaskActivity keeps a collapsed label and omits oversized payload before grants are issued.
+func summarizeTaskActivity(row *web.TaskActivity, split, oversized bool) {
+	if !genericTaskTool(row) {
+		return
+	}
+	item := row.Chat.OrEmpty()
+	args := transcript.FormatToolArguments(item.ToolArgs)
+	row.ToolPreview = transcript.BuildToolPreview(item.ToolSubject, args, item.Text, toolPreviewMaxRunes)
+	oversized = oversized || toolPayloadBytes(item.ToolSubject, "", item.Text, args) > summaryInlinePayloadBytes
+	row.ToolPayloadDeferred = split || oversized
+	if oversized {
+		item.ToolArgs, row.ToolArgLinks = nil, nil
+		item.Text, item.ToolOutput = "", ""
+		if len(item.ToolSubject) > summaryInlinePayloadBytes {
+			item.ToolSubject = ""
+		}
+		row.Chat = mo.Some(item)
+	}
+}
+
+// displayTranscriptResult includes output promoted into the transcript's secondary field.
+func displayTranscriptResult(entry *transcript.Entry) string {
+	if entry.Result == "" && entry.SoleResult {
+		return entry.Detail
+	}
+	return entry.Result
+}
+
+// summarizeTranscriptEntry measures display output before session argument grants or wire mapping.
+func summarizeTranscriptEntry(entry *transcript.Entry) (string, bool) {
+	if entry.Kind != transcript.Tool || entry.WorkflowCall.IsSome() || entry.Subagent.IsSome() {
+		return "", false
+	}
+	result := displayTranscriptResult(entry)
+	preview := transcript.BuildToolPreview(
+		entry.Subject,
+		entry.ToolArgs,
+		cmp.Or(result, entry.Detail),
+		toolPreviewMaxRunes,
+	)
+	if toolPayloadBytes(entry.Subject, entry.Detail, result, entry.ToolArgs) <= summaryInlinePayloadBytes {
+		return preview, false
+	}
+	entry.ToolArgs = nil
+	entry.Result, entry.SoleResult = "", false
+	if entry.Detail == result || len(entry.Detail) > summaryInlinePayloadBytes {
+		entry.Detail = ""
+	}
+	if len(entry.Subject) > summaryInlinePayloadBytes {
+		entry.Subject = ""
+	}
+	return preview, true
+}
+
+// toolPayloadBytes counts display aliases once per distinct field value and counts formatted key/value bytes.
+func toolPayloadBytes(subject, detail, result string, args []transcript.ToolArgument) int {
+	size := len(subject) + len(result)
+	if detail != result && detail != subject {
+		size += len(detail)
+	}
+	for _, arg := range args {
+		size += len(arg.Key) + len(arg.Value)
+	}
+	return size
+}
+
+// taskProseFold owns the accumulated text and latest projected fields for one managed prose item.
+type taskProseFold struct {
+	row  taskWindowRow   // Latest fields anchored at the first fact.
+	text strings.Builder // Accumulates deltas without repeatedly copying a growing answer.
+}
+
+// add folds a fact at the item's existing anchor, or starts a new anchor.
+func (f *taskProseFold) add(row *taskWindowRow) {
+	next := *row
+	item := next.activity.Chat.OrEmpty()
+	if f.row.cursor() != 0 {
+		next.activity.EndCursor = mo.Some(next.cursor())
+		next.activity.Cursor, next.activity.CreatedAt, next.cwd = f.row.cursor(), f.row.activity.CreatedAt, f.row.cwd
+	}
+	if !item.Delta {
+		f.text.Reset()
+	}
+	f.text.WriteString(item.Text)
+	item.Text, item.Delta = f.text.String(), false
+	next.activity.Chat = mo.Some(item)
+	f.row = next
+}
+
+// foldTaskProse coalesces managed prose at its canonical source position, resolving exact interior anchors.
+func foldTaskProse(rows []taskWindowRow, around mo.Option[int64]) ([]taskWindowRow, mo.Option[int64]) {
+	folded := make(map[taskItemKey]*taskProseFold)
+	var requested mo.Option[taskItemKey]
+	output := make([]taskWindowRow, 0, len(rows))
+	for i := range rows {
+		row := &rows[i]
+		key := taskKey(&row.activity)
+		if key.attempt == 0 || key.tool || !taskProse(&row.activity) {
+			output = append(output, *row)
+			continue
+		}
+		if around.OrEmpty() == row.cursor() {
+			requested = mo.Some(key)
+		}
+		entry := folded[key]
+		if entry == nil {
+			entry = &taskProseFold{}
+			folded[key] = entry
+		}
+		entry.add(row)
+		if entry.row.activity.Kind == execution.EventKind(execution.Thinking) && !visibleTaskRow(&entry.row.activity) {
+			// A blank authoritative snapshot ends the previous anchor; later deltas start a new one.
+			delete(folded, key)
+		}
+	}
+	var resolved mo.Option[int64]
+	for key, entry := range folded {
+		if target, ok := requested.Get(); ok && key == target && entry.row.cursor() < around.OrEmpty() {
+			resolved = mo.Some(entry.row.cursor())
+		}
+		output = append(output, entry.row)
+	}
+	slices.SortFunc(output, func(a, b taskWindowRow) int { return cmp.Compare(a.cursor(), b.cursor()) })
+	return output, resolved
+}
+
+// taskProse includes a terminal managed answer snapshot but not an unrelated empty settlement.
+func taskProse(row *web.TaskActivity) bool {
+	return row.Kind == execution.EventKind(execution.Text) || row.Kind == execution.EventKind(execution.Thinking) ||
+		(row.Kind == execution.TurnFinished && row.Chat.OrEmpty().Text != "")
+}

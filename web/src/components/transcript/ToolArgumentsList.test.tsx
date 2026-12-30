@@ -29,14 +29,15 @@ it('copies the exact linked argument and opens its grant by original key after s
   // Arrange a wrapped argument with an authorized file and a short argument sorted before it.
   const path = `${'directory/'.repeat(10)}file.go`;
   const text = `  ${path}  `;
+  const rawKey = 'z\r\n path';
   const open = vi.fn();
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
   try {
     render(
       <ToolArgumentsList
-        args={{ z: text, a: 'scalar' }}
-        links={{ z: [{ raw_target: path, token: 'grant' }] }}
+        args={{ [rawKey]: text, a: 'scalar' }}
+        links={{ [rawKey]: [{ raw_target: path, token: 'grant' }] }}
         source={{ kind: 'task', item: 'entry', cursor: 9 }}
         onOpenFile={open}
       />,
@@ -45,10 +46,11 @@ it('copies the exact linked argument and opens its grant by original key after s
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
     fireEvent.click(screen.getByRole('link', { name: path }));
     // Assert source text and stable argument identity remain independent of link markup.
+    expect(screen.getByText('z path')).toBeVisible();
     expect(writeText).toHaveBeenCalledWith(text);
     expect(open).toHaveBeenCalledWith(
       expect.objectContaining({
-        sourceRef: { kind: 'task', cursor: 9, item: 'entry', argKey: 'z', rawTarget: path },
+        sourceRef: { kind: 'task', cursor: 9, item: 'entry', argKey: rawKey, rawTarget: path },
       }),
     );
   } finally {

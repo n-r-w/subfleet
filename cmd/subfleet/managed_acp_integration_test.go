@@ -211,42 +211,38 @@ func checkACPSteer(
 	require.True(t, sawFinished, "expected turn_finished with steered answer")
 }
 
+// checkACPHistory checks canonical block positions and the terminal answer replacement.
 func checkACPHistory(t *testing.T, timeline []operator.WebTaskActivity) {
 	t.Helper()
-	// Assert each contiguous group of deltas owns one distinct position in History.
+	// Assert each contiguous group of deltas owns one distinct, non-incremental history item.
 	var blocks [][2]string
 	seen := make(map[string]bool)
-	var lastID, finalID, finalText string
 	for _, item := range timeline {
 		if item.Chat == nil {
 			continue
 		}
 		var value string
 		switch item.Kind {
-		case "text", "thinking":
-			require.Equal(t, new(true), item.Chat.Delta)
-			value = *item.Chat.Text
-		case "tool_call":
-			value = *item.Chat.Tool
-		case "turn_finished":
-			if lastID == "" {
+		case "text", "thinking", "turn_finished":
+			if item.Chat.Text == nil {
 				continue
 			}
-			require.Equal(t, lastID, item.Chat.ItemId)
-			finalID, finalText = item.Chat.ItemId, *item.Chat.Text
-			continue
+			require.Nil(t, item.Chat.Delta)
+			value = *item.Chat.Text
+			if item.Kind == "turn_finished" {
+				require.NotNil(t, item.EndCursor)
+				require.Greater(t, *item.EndCursor, item.Cursor)
+			}
+		case "tool_call":
+			value = *item.Chat.Tool
 		default:
 			continue
 		}
 		key := item.Chat.ItemId
 		require.NotEmpty(t, key)
-		if key != lastID {
-			require.False(t, seen[key], "reused item for %s", value)
-			seen[key] = true
-			lastID = key
-			blocks = append(blocks, [2]string{item.Kind, ""})
-		}
-		blocks[len(blocks)-1][1] += value
+		require.False(t, seen[key], "reused item for %s", value)
+		seen[key] = true
+		blocks = append(blocks, [2]string{item.Kind, value})
 	}
 	require.Equal(t, [][2]string{
 		{"text", "partial"},
@@ -255,11 +251,8 @@ func checkACPHistory(t *testing.T, timeline []operator.WebTaskActivity) {
 		{"thinking", "planning"},
 		{"text", "more"},
 		{"thinking", "check"},
-		{"text", "done"},
+		{"turn_finished", "done"},
 	}, blocks)
-	// Assert the terminal snapshot replaces just the last text block.
-	require.Equal(t, lastID, finalID)
-	require.Equal(t, "done", finalText)
 }
 
 // checkWorkbenchACP runs an ACP scenario against an isolated daemon and peer.

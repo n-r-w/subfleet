@@ -75,18 +75,17 @@ func TestDeletionInvalidatesOpenStreams(t *testing.T) {
 	deleted, err := service.DeleteTask(ctx, "orch-1", false)
 	require.NoError(t, err)
 
-	// Assert both tabs receive the exact IDs and the cursor-zero task resets.
+	// Assert both tabs receive the exact IDs even though the watched root is now absent.
 	require.Equal(t, []string{"orch-1"}, deleted)
 	for _, stream := range []web.TranscriptStream{watched, fleet} {
-		var reset, notified bool
-		for !notified || (stream == watched && !reset) {
+		var notified bool
+		for !notified {
 			event, err := stream.ReadNext(ctx)
 			require.NoError(t, err)
 			if event.Kind == web.StreamEventTasksDeleted {
 				require.Equal(t, deleted, event.DeletedTaskIDs)
 				notified = true
 			}
-			reset = reset || event.Kind == web.StreamEventTaskReset
 		}
 	}
 	_, err = history.Next(ctx)

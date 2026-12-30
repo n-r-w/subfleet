@@ -1,6 +1,6 @@
 import type { TranscriptFileLink, TranscriptToolArgument } from '../../api/types';
 import type { FileSource, OpenFile } from '../../state/sourceFiles';
-import { formatToolArgument } from '../../utils/format';
+import { formatToolArgument, singleLine } from '../../utils/format';
 import { renderTextWithFileLinks } from '../fileviewer/linkText';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
 
@@ -38,6 +38,7 @@ export function ToolArgumentsList({
     .toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
     .map(({ key: argKey, value: sourceText, file_links }) => ({
       argKey,
+      label: singleLine(argKey),
       sourceText,
       short: !sourceText.includes('\n') && sourceText.length <= 80,
       rendered: source
@@ -51,20 +52,20 @@ export function ToolArgumentsList({
         <dl className="sf-args-list">
           {rows
             .filter((row) => row.short)
-            .map(({ argKey, rendered }) => (
+            .map(({ argKey, label, rendered }) => (
               <div key={argKey} className="sf-arg-row">
-                <dt>
-                  <code>{argKey}</code>
+                <dt data-arg-key="">
+                  <code>{label}</code>
                 </dt>
-                <dd>{rendered}</dd>
+                <dd data-arg-value="">{rendered}</dd>
               </div>
             ))}
         </dl>
       )}
       {rows
         .filter((row) => !row.short)
-        .map(({ argKey, sourceText, rendered }) => (
-          <BoundedPayloadBlock key={argKey} label={argKey} text={sourceText}>
+        .map(({ argKey, label, sourceText, rendered }) => (
+          <BoundedPayloadBlock key={argKey} label={label} text={sourceText} argument>
             {rendered}
           </BoundedPayloadBlock>
         ))}

@@ -33,7 +33,9 @@ import type {
   ReloadResult,
   ReorderWorkStagesRequest,
   SessionDetailResponse,
+  SessionEntryDetail,
   StopScope,
+  TaskActivityDetail,
   TaskDeleteResult,
   TaskFilters,
   TaskLifecycleResult,
@@ -730,6 +732,32 @@ export function fetchTask(id: string, page: TimelinePage, signal: AbortSignal) {
   return requestJson<TaskSnapshot>(`${tasksUrl}/${encodeURIComponent(id)}${timelineQuery(page)}`, {
     signal,
   });
+}
+
+/** Reads the logical managed tool at the supplied activity cursor. */
+export function fetchTaskActivityDetail(
+  taskId: string,
+  cursor: number,
+  signal?: AbortSignal,
+): Promise<TaskActivityDetail> {
+  return requestJson<TaskActivityDetail>(
+    `${tasksUrl}/${encodeURIComponent(taskId)}/activity/${cursor}`,
+    { signal },
+  );
+}
+
+/** Reads one exact tool slot in the session transcript. */
+export function fetchSessionEntryDetail(
+  sessionId: string,
+  cursor: number,
+  slot: number,
+  signal?: AbortSignal,
+): Promise<SessionEntryDetail> {
+  const params = queryString({ slot: Number.isFinite(slot) ? Math.max(0, Math.trunc(slot)) : 0 });
+  return requestJson<SessionEntryDetail>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/entries/${cursor}${params}`,
+    { signal },
+  );
 }
 
 export function fetchOutcomes(signal: AbortSignal) {

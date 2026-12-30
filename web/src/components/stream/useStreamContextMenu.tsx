@@ -38,6 +38,8 @@ const blockReferenceHint = 'Copy a reference to this specific block.';
 interface ReferenceRow {
   reference: string; // Containing conversation.
   cursor: number; // First displayed activity.
+  /** Canonical block anchor when a later observation is rendered in isolation. */
+  referenceCursor?: number;
   slot: number; // Position within a shared activity.
   tool: boolean; // Reserve the call item during loading.
   revision: string; // Refresh open menus at turn boundaries.
@@ -96,7 +98,11 @@ export function useStreamContextMenu(
     queryFn: ({ signal }) =>
       row &&
       fetchBlockReferences(
-        { memory_ref: row.reference, anchor_cursor: row.cursor, anchor_slot: row.slot },
+        {
+          memory_ref: row.reference,
+          anchor_cursor: row.referenceCursor ?? row.cursor,
+          anchor_slot: row.slot,
+        },
         signal,
       ),
   });

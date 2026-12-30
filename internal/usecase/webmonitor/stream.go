@@ -29,6 +29,7 @@ type transcriptStream struct {
 	hasSession            bool                                   // Reports whether session tracking is currently attached.
 	task                  string                                 // Task ID; empty unless streaming a task.
 	drainTask             bool                                   // Whether unread task activity pages remain.
+	resetRejected         bool                                   // Stops replay until the client replaces its cursor.
 	cursor                int64                                  // Last sent session sequence or task cursor.
 	projector             transcript.Projector                   // Incremental transcript projector for watched sessions.
 	historyWake           <-chan struct{}                        // Signal channel closed when new session events commit.
@@ -99,6 +100,7 @@ func (s *Service) OpenStream(
 		hasSession:            false,
 		task:                  req.TaskID.OrEmpty(),
 		drainTask:             req.TaskID.IsSome(),
+		resetRejected:         false,
 		failedTools:           nil,
 		observedTools:         nil,
 		pendingDiagnostics:    nil,
@@ -185,7 +187,17 @@ func (s *transcriptStream) queueOpeningSync(ctx context.Context, req webcontroll
 	source := s.service.source
 	fleet, outcomes := source.FleetCut(), source.OutcomesCut()
 	var taskSynced mo.Option[bool]
+	var taskStatus TaskActivityStatus
 	if s.task != "" {
+		var err error
+		_, taskStatus, err = s.service.repo.ReadTaskActivity(ctx, s.task, s.cursor, 0, maxLiveCatchUpRows)
+		if err != nil {
+			return err
+		}
+		taskSynced = mo.Some(false)
+		s.drainTask = taskStatus == TaskActivityOK
+	}
+	if s.task != "" && taskStatus == TaskActivityOK {
 		digest, _, err := s.watchedTaskDigest(ctx)
 		if err != nil {
 			return err
@@ -204,7 +216,10 @@ func (s *transcriptStream) queueOpeningSync(ctx context.Context, req webcontroll
 	s.pending = append(s.pending, synced)
 	fleetChanged, outcomesChanged, workspaceChanged := openingInvalidations(req, fleet, outcomes)
 	// The opening workspace invalidation already covers the selected task.
-	if s.task != "" && !taskSynced.OrEmpty() && !workspaceChanged {
+	switch {
+	case taskStatus == TaskActivityGap:
+		s.rejectTaskCursor()
+	case taskStatus == TaskActivityMissing, s.task != "" && !taskSynced.OrEmpty() && !workspaceChanged:
 		s.pending = append(s.pending, taskSignal(webcontroller.StreamEventTaskChanged))
 	}
 	if fleetChanged {
@@ -264,7 +279,7 @@ func (s *transcriptStream) waitForWake(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-s.activityWake:
-		s.drainTask = true
+		s.drainTask = !s.resetRejected
 	case <-outcomesWake:
 		s.outcomesTimer = time.NewTimer(outcomesThrottleInterval)
 	case <-outcomesDue:

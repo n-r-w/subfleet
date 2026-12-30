@@ -199,7 +199,7 @@ func TestManagedToolProjection(t *testing.T) {
 			Limit:        30,
 		},
 	})
-	page, gap, pageErr := repo.ReadTaskActivity(ctx, "managed", 0, 1)
+	page, status, pageErr := repo.ReadTaskActivity(ctx, "managed", 0, 1, 200)
 	// Assert only meaningful rows and one unmatched operator diagnostic remain, with an accurate drain flag.
 	require.NoError(t, err)
 	require.Len(t, all.Timeline, 6)
@@ -212,7 +212,7 @@ func TestManagedToolProjection(t *testing.T) {
 	require.Equal(t, mo.Some(time.UnixMilli(6).UTC()), all.Timeline[2].CompletedAt)
 	require.False(t, all.Timeline[2].Hidden)
 	require.NoError(t, pageErr)
-	require.False(t, gap)
+	require.Equal(t, webmonitor.TaskActivityOK, status)
 	require.True(t, page.More)
 
 	// Arrange a search that replaces the pending argument object and removes the directory filter.
@@ -371,12 +371,19 @@ func TestManagedToolProjection(t *testing.T) {
 				Limit:        limit,
 			},
 		})
-		// Assert the snapshot is identical to the streamed result regardless of page size.
+		// Assert summary timing and sticky background state are independent of page size.
 		require.NoError(t, pageErr)
 		require.Len(t, page.Timeline, limit+2)
-		require.Equal(t, call, page.Timeline[len(page.Timeline)-3])
-		require.Equal(t, background, page.Timeline[len(page.Timeline)-2])
-		require.Equal(t, settled, page.Timeline[len(page.Timeline)-1])
+		for i, observed := range []web.TaskActivity{call, background, settled} {
+			row := page.Timeline[len(page.Timeline)-3+i]
+			require.Equal(t, observed.Cursor, row.Cursor)
+			require.Equal(t, observed.Kind, row.Kind)
+			require.Equal(t, call.CreatedAt, row.CreatedAt)
+			require.Equal(t, settled.CompletedAt, row.CompletedAt)
+			require.True(t, row.Chat.MustGet().ToolBackground)
+			require.Equal(t, "original command", row.ToolPreview)
+			require.Equal(t, observed.Chat.MustGet().Text, row.Chat.MustGet().Text)
+		}
 	}
 
 	// Act and assert both directions reproduce canonical REST replay across all logical limits.
@@ -501,9 +508,9 @@ func TestManagedToolIndexesAndServerInheritance(t *testing.T) {
 	require.Contains(t, indexes, "managed_tool_server")
 
 	// Act by reading raw attempt evidence directly to confirm readNativeAttempts excludes other-first results.
-	activity, gap, err := repo.ReadTaskActivity(ctx, "indexed", 0, 50)
+	activity, status, err := repo.ReadTaskActivity(ctx, "indexed", 0, 50, 200)
 	require.NoError(t, err)
-	require.False(t, gap)
+	require.Equal(t, webmonitor.TaskActivityOK, status)
 
 	// Assert native attempt evidence includes inherited subfleet rows and direct subfleet rows only.
 	nativeTools := make([]string, 0, len(activity.Attempts[1].Native))

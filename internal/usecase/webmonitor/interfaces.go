@@ -103,6 +103,10 @@ type ActivityRow struct {
 	Cursor            int64                        // Monotonic task timeline cursor for this event.
 	CreatedAt         time.Time                    // Activity time, or start of a paired tool call.
 	CompletedAt       mo.Option[time.Time]         // Result time when the tool call start is known.
+	ToolFirstCursor   int64                        // First committed fact of a keyed tool.
+	ToolLastCursor    int64                        // Last committed fact of a keyed tool.
+	ToolCompletedAt   mo.Option[time.Time]         // Settlement known after native correlation.
+	ToolResultFailed  bool                         // Failure flag of that settlement.
 	Kind              execution.EventKind          // Execution event kind for the activity.
 	SessionID         mo.Option[string]            // Associated session identifier, when present.
 	PromptNumber      mo.Option[int64]             // Prompt turn number associated with the event.
@@ -195,6 +199,13 @@ type CursorSpan struct {
 	Last  int64 // Largest cursor, inclusive.
 }
 
+// TaskItemSpan classifies a multi-cursor managed item for window closure.
+type TaskItemSpan struct {
+	First  int64 // First cursor, inclusive.
+	Last   int64 // Last cursor, inclusive.
+	IsTool bool  // Tool spans may be split to stay within the page budget.
+}
+
 // TaskBatch selects raw task activity on one side of an exclusive cursor.
 type TaskBatch struct {
 	ID        string                    // Target task.
@@ -264,7 +275,9 @@ type SessionReadSnapshot interface {
 	// ReadTaskCursors returns the ordered task candidate positions without projecting bodies.
 	ReadTaskCursors(context.Context, string) ([]int64, error)
 	// ReadTaskItemSpans lists multi-cursor managed items in ascending first-cursor order.
-	ReadTaskItemSpans(context.Context, string) ([]CursorSpan, error)
+	ReadTaskItemSpans(context.Context, string) ([]TaskItemSpan, error)
+	// ReadTaskActivityDetail loads all facts of the managed tool at an exact task cursor.
+	ReadTaskActivityDetail(context.Context, string, int64) (ActivityPage, bool, error)
 	TaskItemSpan(ctx context.Context, task string, attempt int64, item string, tool bool) (CursorSpan, error)
 	ReadSessionWindow(context.Context, string) (SessionWindow, bool, error)
 	ReadWebEventPage(context.Context, WebEventQuery) ([]execution.HistoryEvent, error)
@@ -276,10 +289,26 @@ type SessionReadSnapshot interface {
 	ReadChildSettlement(ctx context.Context, id string, seq int64) (ChildSettlement, error)
 }
 
+// TaskActivityStatus distinguishes a resumable cursor from a stale cursor and an absent task.
+type TaskActivityStatus uint8
+
+// Task activity read outcomes.
+const (
+	TaskActivityOK      TaskActivityStatus = iota // The task and cursor are valid and the backlog fits.
+	TaskActivityMissing                           // The task is no longer visible.
+	TaskActivityGap                               // The cursor is invalid or the backlog is too large.
+)
+
 // SessionQueryRepository queries canonical project summaries, paginated sessions, session detail, and history pages.
 type SessionQueryRepository interface {
 	ReadSessionHistory(context.Context, string) (SessionHistory, bool, error)
-	ReadTaskActivity(context.Context, string, int64, int) (ActivityPage, bool, error)
+	// ReadTaskActivity validates the cursor and eligible backlog; a zero page limit only validates.
+	ReadTaskActivity(
+		ctx context.Context,
+		id string,
+		after int64,
+		limit, maxGap int,
+	) (ActivityPage, TaskActivityStatus, error)
 	ListTaskRows(context.Context, []FaultOverride) (TaskNavigation, error)
 	ListOutcomeRows(context.Context) ([]OutcomeRow, error)
 	WithReadSnapshot(context.Context, func(SessionReadSnapshot) error) error

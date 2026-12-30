@@ -32,7 +32,103 @@ function revealRange(range: Range, scroller: HTMLElement, clearance = 0) {
   return Math.abs(scroller.scrollTop - before - delta) <= 1;
 }
 
-/** Reveals a bounded payload match inside both its preview and the enclosing transcript. */
+/** Chrome and transient detail bodies are not part of the durable conversation. */
+const findExcluded =
+  'time, summary, button, [role="button"], [aria-hidden="true"], .sf-tool-qualifier, .sf-payload-head, [data-tool-detail-state="loading"], [data-tool-detail-state="error"]';
+
+/** Independent prose blocks do not contribute text to one another's matches. */
+const findBlock =
+  'article, section, div, p, li, blockquote, pre, h1, h2, h3, h4, h5, h6, td, th, br';
+/** A short argument row or bounded block contains both canonical pair parts. */
+const findArgument = '.sf-arg-row, .sf-payload';
+
+/** Maps the UTF-16 interval of a literal through its text fragments without changing the DOM. */
+function matchTextParts(parts: Text[][], separator: string, pattern: RegExp): Range[] {
+  const ranges: Range[] = [];
+  let offset = 0;
+  const indexed = parts.map((nodes) => {
+    const start = offset;
+    const text = nodes.map((node) => node.data).join('');
+    offset += text.length + separator.length;
+    return { nodes, start, text };
+  });
+  const subject = indexed.map(({ text }) => text).join(separator);
+  for (const match of subject.matchAll(pattern)) {
+    const end = match.index + match[0].length;
+    for (const { nodes, start, text } of indexed) {
+      if (end <= start) break;
+      const from = Math.max(start, match.index);
+      const to = Math.min(start + text.length, end);
+      if (from >= to) continue;
+      const range = new Range();
+      let position = start;
+      for (const node of nodes) {
+        const boundary = position + node.length;
+        if (position <= from && from < boundary) range.setStart(node, from - position);
+        if (position < to && to <= boundary) {
+          range.setEnd(node, to - position);
+          ranges.push(range);
+          break;
+        }
+        position = boundary;
+      }
+    }
+  }
+  return ranges;
+}
+
+/** Collects inline text in an annotated pair part; the nodes retain original UTF-16 positions. */
+function argumentText(root: Element) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    nodes.push(node);
+  }
+  return nodes;
+}
+
+/** Re-matches ready rendered text, joining canonical argument parts but not unrelated DOM blocks. */
+function findRanges(root: Element, pattern: RegExp) {
+  const ranges: Range[] = [];
+  function scan(block: Element) {
+    if (block.matches(findExcluded)) return;
+    if (block.matches(findArgument)) {
+      const key = block.querySelector('[data-arg-key]');
+      const value = block.querySelector('[data-arg-value]');
+      if (key && value) {
+        ranges.push(...matchTextParts([argumentText(key), argumentText(value)], ': ', pattern));
+        return;
+      }
+    }
+    let text: Text[] = [];
+    function flush() {
+      if (text.length) ranges.push(...matchTextParts([text], '', pattern));
+      text = [];
+    }
+    function visit(node: Node) {
+      if (node instanceof Text) {
+        if (node.length) text.push(node);
+      } else if (node instanceof Element) {
+        if (node.matches(findExcluded)) {
+          // A DOM Range must not bridge excluded text, even when the element is inline.
+          if (node.textContent) flush();
+        } else if (node.matches(findBlock)) {
+          flush();
+          scan(node);
+        } else {
+          node.childNodes.forEach(visit);
+        }
+      }
+    }
+    block.childNodes.forEach(visit);
+    flush();
+  }
+  scan(root);
+  return ranges;
+}
+
+/** Reveals a match inside its bounded preview (if any) and the enclosing transcript. */
 function revealPayloadRange(
   range: Range,
   stream: HTMLElement,
@@ -43,13 +139,16 @@ function revealPayloadRange(
   const payload = parent?.closest<HTMLElement>(
     '.sf-payload-viewport[data-bounded="true"] > .sf-payload-scroll',
   );
-  if (!payload) return true;
   const virtual = parent?.closest<HTMLElement>('[data-virtuoso-scroller]');
   // Disclosure can mount before Virtuoso places the row, which can still remount the preview.
   if (virtual?.clientHeight && virtual.getAttribute(historyPlacementAttribute) !== String(token))
     return false;
-  if (!payload.clientHeight) return false;
-  if (payload.scrollHeight > payload.clientHeight && !revealRange(range, payload)) return false;
+  if (
+    payload &&
+    (!payload.clientHeight ||
+      (payload.scrollHeight > payload.clientHeight && !revealRange(range, payload)))
+  )
+    return false;
   // Remeasure the range after moving the preview.
   const transcript = virtual ?? stream;
   return (
@@ -67,43 +166,55 @@ function useVisibleFindText(field: RefObject<HTMLInputElement | null>, landing?:
     if (!query || !stream) return;
     const token = landing.token;
     const highlights = globalThis.CSS?.highlights;
-    let revealed = false;
     const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
     const name = 'sf-conversation-match';
+    let root: Element | null = null;
+    let revealed = false;
+    let frame: number | undefined;
     function update() {
-      const root = stream?.querySelector('.sf-memory-landed');
-      if (!root) {
-        highlights?.delete(name);
-        return;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+      const next = stream?.querySelector('.sf-memory-landed') ?? null;
+      if (next !== root) revealed = false;
+      root = next;
+      const ranges = root ? findRanges(root, pattern) : [];
+      if (ranges.length && highlights && globalThis.Highlight)
+        highlights.set(name, new Highlight(...ranges));
+      else highlights?.delete(name);
+      const first = ranges[0];
+      if (revealed || !first || !stream) return;
+      revealed = revealPayloadRange(first, stream, token, bar);
+      // A freshly mounted body may not have measured its scrollports yet.
+      if (!revealed) {
+        const target = stream;
+        frame = requestAnimationFrame(() => {
+          frame = undefined;
+          revealed = revealPayloadRange(first, target, token, bar);
+        });
       }
-      const ranges: Range[] = [];
-      const text = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      while (text.nextNode()) {
-        const node = text.currentNode;
-        if (node.parentElement?.closest('time, summary, [aria-hidden=true]')) continue;
-        for (const match of (node.textContent ?? '').matchAll(pattern)) {
-          const range = new Range();
-          range.setStart(node, match.index);
-          range.setEnd(node, match.index + match[0].length);
-          ranges.push(range);
-        }
-      }
-      if (highlights && globalThis.Highlight) highlights.set(name, new Highlight(...ranges));
-      // Disclosure and virtualization can mount the match after the initial update.
-      if (!revealed && ranges[0] && stream)
-        revealed = revealPayloadRange(ranges[0], stream, token, bar);
     }
     update();
-    const observer = new MutationObserver(update);
+    const observer = new MutationObserver((records) => {
+      const next = stream.querySelector('.sf-memory-landed');
+      if (
+        next !== root ||
+        records.some(
+          ({ target, attributeName }) =>
+            attributeName === historyPlacementAttribute || root?.contains(target),
+        )
+      )
+        update();
+    });
     observer.observe(stream, {
       subtree: true,
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['class', 'open', historyPlacementAttribute],
+      attributeFilter: ['class', 'open', 'data-tool-detail-state', historyPlacementAttribute],
     });
     return () => {
       observer.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
       highlights?.delete(name);
     };
   }, [field, landing]);

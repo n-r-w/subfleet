@@ -39,12 +39,14 @@
     // Assert the raw response retains both native text and the structured error envelope.
     {"id":"check-raw-read-error","kind":"verify","handler":"Verify","request":{"actual":"{{steps.raw-read-error.response.body.0.payload}}","mode":"partial","expected":{"is_error":true,"text":"CODEX_READ_NATIVE\n{\"structuredContent\":{\"error\":\"CODEX_READ_REFUSED\"},\"isError\":true,\"_meta\":{\"kept\":true}}"}}},
     // Act by asking Workbench for file grants on the recorded file change.
-    {"id":"file-detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    {"id":"file-summary","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    {"id":"deferred-file","kind":"verify","handler":"Verify","request":{"actual":"{{steps.file-summary.response.body.history.5.entry}}","mode":"partial","expected":{"kind":"tool","tool_name":"fileChange","tool_payload_deferred":true,"tool_args":{"$absent":true}}}},
+    {"id":"file-detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/entries/{{steps.file-summary.response.body.history.5.cursor}}","raw_query":"slot=0"}},
     // Assert metadata is not linked, and both canonical path entries carry grants.
-    {"id":"check-file-links","kind":"verify","handler":"Verify","request":{"actual":"{{steps.file-detail.response.body.history.5.entry}}","mode":"partial","expected":{"kind":"tool","tool_name":"fileChange","tool_args":[{"key":"changes","file_links":{"$absent":true}},{"key":"paths","file_links":[{"raw_target":"docs/codex.md","token":{"$not_empty":true}},{"raw_target":"notes.md","token":{"$not_empty":true}}]}]}}},
+    {"id":"check-file-links","kind":"verify","handler":"Verify","request":{"actual":"{{steps.file-detail.response.body}}","mode":"partial","expected":{"tool_args":[{"key":"changes","file_links":{"$absent":true}},{"key":"paths","file_links":[{"raw_target":"docs/codex.md","token":{"$not_empty":true}},{"raw_target":"notes.md","token":{"$not_empty":true}}]}]}}},
     // Act and assert: both transcript grants resolve against the prepared files.
-    {"id":"available","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/file-availability","query":{"token":["{{steps.file-detail.response.body.history.5.entry.tool_args.1.file_links.0.token}}","{{steps.file-detail.response.body.history.5.entry.tool_args.1.file_links.1.token}}"]}},
-      "expect_mode":"partial","expect":{"status":200,"body":{"available":["{{steps.file-detail.response.body.history.5.entry.tool_args.1.file_links.0.token}}","{{steps.file-detail.response.body.history.5.entry.tool_args.1.file_links.1.token}}"],"expired":[]}}},
+    {"id":"available","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/file-availability","query":{"token":["{{steps.file-detail.response.body.tool_args.1.file_links.0.token}}","{{steps.file-detail.response.body.tool_args.1.file_links.1.token}}"]}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"available":["{{steps.file-detail.response.body.tool_args.1.file_links.0.token}}","{{steps.file-detail.response.body.tool_args.1.file_links.1.token}}"],"expired":[]}}},
     // Act by reading the public JSONL replay around both search records.
     {"id":"search-cursors","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE json_extract(payload_json,'$.tool_id')='watch-search' ORDER BY seq","format":"column"}},
     {"id":"started-history","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.search-cursors.response.values.0}}"]}}},

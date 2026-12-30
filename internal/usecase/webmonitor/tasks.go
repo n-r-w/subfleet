@@ -465,7 +465,7 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	}
 	return web.TaskSnapshot{
 		MetadataDigest:       formatTaskDigest(cut.BootID, digest),
-		ResolvedAnchorCursor: mo.None[int64](),
+		ResolvedAnchorCursor: page.resolvedAnchor,
 		Chat:                 record.Task.Chat,
 		Task:                 card,
 		Cursor:               record.Task.Cursor,

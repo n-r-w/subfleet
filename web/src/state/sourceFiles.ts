@@ -1,20 +1,94 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef } from 'react';
-import { fetchSessionDetail, fetchTask } from '../api/client';
+import {
+  fetchSessionDetail,
+  fetchSessionEntryDetail,
+  fetchTask,
+  fetchTaskActivityDetail,
+} from '../api/client';
 import type {
   Activity,
   SessionDetailCache,
+  SessionEntryDetail,
+  TaskActivityDetail,
   TranscriptEntry,
   TranscriptFileLink,
 } from '../api/types';
-import { itemKey, replaceTimeline, type TaskState } from './taskHistory';
+import { type HistoryRow, itemKey, replaceTimeline, type TaskState } from './taskHistory';
 import { useAvailableFiles } from './useAvailableFiles';
 
-// FileSource is the durable reference used to request the same grant after expiry.
+// Cache family for managed logical tool payloads.
+export const taskActivityDetailFamily = ['taskActivityDetail'] as const;
+// Cache family for session transcript tool payloads.
+export const sessionEntryDetailFamily = ['sessionEntryDetail'] as const;
+
+// A revision and grant epoch distinguish projections of the same logical item.
+export type ToolDetailVersion = {
+  /** Incremented on a correction or required revalidation. */
+  revision: number;
+  /** Continuity epoch of the issued file grants. */
+  grantEpoch: number;
+};
+
+// Cache identity of a managed logical tool, independent of its endpoint cursor.
+export function taskActivityDetailKey(id: string, row: Activity, version: ToolDetailVersion) {
+  const logicalKey = row.chat?.tool_id ? itemKey(row) : String(row.cursor);
+  return [
+    ...taskActivityDetailFamily,
+    id,
+    logicalKey,
+    row.kind,
+    row.completed_at ?? '',
+    Boolean(row.chat?.tool_failed),
+    version.revision,
+    version.grantEpoch,
+  ] as const;
+}
+
+// Cache identity of an exact session transcript slot.
+export function sessionEntryDetailKey(
+  id: string,
+  entry: TranscriptEntry,
+  version: ToolDetailVersion,
+) {
+  return [
+    ...sessionEntryDetailFamily,
+    id,
+    entry.index,
+    entry.slot ?? 0,
+    entry.tool_state ?? '',
+    entry.completed_at ?? '',
+    version.revision,
+    version.grantEpoch,
+  ] as const;
+}
+
+// FileSource combines durable coordinates with an optional exact mounted detail cache key.
 export type FileSource = (
-  | { kind: 'session'; cursor: number; slot: number }
-  | { kind: 'task'; cursor: number; item: string }
-) & { argKey?: string };
+  | {
+      /** Session transcript ownership. */
+      kind: 'session';
+      /** Loaded endpoint fact. */
+      cursor: number;
+      /** Entry position within the fact. */
+      slot: number;
+      /** Exact cached projection when supplied by a mounted detail. */
+      detailKey?: ReturnType<typeof sessionEntryDetailKey>;
+    }
+  | {
+      /** Managed task ownership. */
+      kind: 'task';
+      /** Canonical prose fact or loaded tool endpoint fact. */
+      cursor: number;
+      /** Original managed item key. */
+      item: string;
+      /** Exact cached projection when supplied by a mounted detail. */
+      detailKey?: ReturnType<typeof taskActivityDetailKey>;
+    }
+) & {
+  /** Argument name as delivered on the wire, absent for prose. */
+  argKey?: string;
+};
 
 // A file-viewer destination uses a grant token and may select a line range.
 export interface FileTarget {
@@ -55,11 +129,11 @@ type LinkTargets = ReadonlyMap<string | undefined, ReadonlySet<string>>;
 function taskGrants(row?: Activity): Grants {
   return new Map([
     [undefined, row?.chat?.file_links ?? []],
-    ...Object.entries(row?.chat?.tool_arg_links ?? {}),
+    ...Object.entries(row?.chat?.tool_payload_deferred ? {} : (row?.chat?.tool_arg_links ?? {})),
   ]);
 }
 
-// Extract the paginated transcript entry's native grant groups.
+// Extract the native session grant groups from either transcript or detail.
 function sessionGrants(entry?: {
   file_links?: TranscriptFileLink[];
   tool_args?: TranscriptEntry['tool_args'];
@@ -73,101 +147,68 @@ function sessionGrants(entry?: {
   ]);
 }
 
+// Logical task detail uses a flat argument-grant record.
+function taskDetailGrants(detail?: TaskActivityDetail): Grants {
+  return new Map(Object.entries(detail?.tool_arg_links ?? {}));
+}
+
+// Match the raw activity fact, not a row that merely overlaps its folded span.
+function taskSourceMatches(row: Activity, source: Extract<FileSource, { kind: 'task' }>) {
+  return row.cursor === source.cursor && itemKey(row) === source.item;
+}
+
+// Match both coordinates of an entry; separate slots may share a cursor.
+function sessionSourceMatches(
+  row: { cursor: number; slot: number },
+  source: Extract<FileSource, { kind: 'session' }>,
+) {
+  return row.cursor === source.cursor && row.slot === source.slot;
+}
+
 // Resolve a source's currently cached tokens even if the drawer was opened outside the window.
 export function cachedFileGrant(client: QueryClient, { id, source }: FileOrigin, raw: string) {
   const grants =
     source.kind === 'task'
-      ? taskGrants(
-          client
-            .getQueryData<TaskState>(['task', id])
-            ?.timeline.find((row) => row.cursor === source.cursor && itemKey(row) === source.item),
-        )
-      : sessionGrants(
-          client
-            .getQueryData<SessionDetailCache>(['sessionDetail', id])
-            ?.history.find((row) => row.cursor === source.cursor && row.slot === source.slot)
-            ?.entry,
-        );
+      ? source.detailKey
+        ? taskDetailGrants(client.getQueryData<TaskActivityDetail>(source.detailKey))
+        : taskGrants(
+            client
+              .getQueryData<TaskState>(['task', id])
+              ?.timeline.find((row) => taskSourceMatches(row, source)),
+          )
+      : source.detailKey
+        ? sessionGrants(client.getQueryData<SessionEntryDetail>(source.detailKey))
+        : inlineSessionGrants(
+            client
+              .getQueryData<SessionDetailCache>(['sessionDetail', id])
+              ?.history.find((row) => sessionSourceMatches(row, source))?.entry,
+          );
   return grants.get(source.argKey)?.find((link) => link.raw_target === raw);
 }
 
-// Renew one row through a bounded page read and patch only requested raw targets in that row.
-async function renew(
-  client: QueryClient,
-  { id, source }: FileOrigin,
-  selected: LinkTargets,
-  signal: AbortSignal,
-) {
+// A deferred session summary can contain partial arguments, which are not the detail source.
+function inlineSessionGrants(
+  entry?: Pick<TranscriptEntry, 'tool_payload_deferred' | 'tool_args' | 'file_links'>,
+): Grants {
+  return sessionGrants(entry?.tool_payload_deferred ? { file_links: entry.file_links } : entry);
+}
+
+// Renew prose from the source fact's bounded history page, never from tool detail.
+async function renewProse({ id, source }: FileOrigin, signal: AbortSignal) {
   const page = { before: source.cursor + 1, limit: 5 };
-  if (source.kind === 'task') {
-    const matches = (row: Activity) => row.cursor === source.cursor && itemKey(row) === source.item;
-    const fresh = taskGrants((await fetchTask(id, page, signal)).timeline.find(matches));
-    signal.throwIfAborted();
-    client.setQueryData<TaskState>(['task', id], (state) => {
-      const match = state?.timeline.findEntry(matches);
-      if (!state || !match?.[1].chat) return state;
-      const [index, row] = match;
-      const chat = match[1].chat;
-      const args = { ...chat.tool_arg_links };
-      for (const [key, targets] of selected) {
-        if (key !== undefined && targets.size)
-          args[key] = patchTargets(args[key], targets, fresh.get(key)) ?? [];
-      }
-      return replaceTimeline(
-        state,
-        state.timeline.set(index, {
-          ...row,
-          chat: {
-            ...chat,
-            file_links: patchTargets(
-              row.chat?.file_links,
-              selected.get(undefined),
-              fresh.get(undefined),
-            ),
-            tool_arg_links: Object.keys(args).length ? args : chat.tool_arg_links,
-          },
-        }),
-        state.loadedBounds,
-      );
-    });
-    return fresh;
-  }
-  const matches = (row: { cursor: number; slot: number }) =>
-    row.cursor === source.cursor && row.slot === source.slot;
-  const fresh = sessionGrants(
-    (await fetchSessionDetail(id, page, signal)).history.find(matches)?.entry,
-  );
-  signal.throwIfAborted();
-  client.setQueryData<SessionDetailCache>(['sessionDetail', id], (state) => {
-    if (!state) return state;
-    return {
-      ...state,
-      history: state.history.map((row) =>
-        !matches(row) || !row.entry
-          ? row
-          : {
-              ...row,
-              entry: {
-                ...row.entry,
-                file_links: patchTargets(
-                  row.entry.file_links,
-                  selected.get(undefined),
-                  fresh.get(undefined),
-                ),
-                tool_args: row.entry.tool_args?.map((arg) => ({
-                  ...arg,
-                  file_links: patchTargets(
-                    arg.file_links,
-                    selected.get(arg.key),
-                    fresh.get(arg.key),
-                  ),
-                })),
-              },
-            },
-      ),
-    };
-  });
-  return fresh;
+  return source.kind === 'task'
+    ? (await fetchTask(id, page, signal)).timeline.find((row) => taskSourceMatches(row, source))
+        ?.chat?.file_links
+    : (await fetchSessionDetail(id, page, signal)).history.find((row) =>
+        sessionSourceMatches(row, source),
+      )?.entry?.file_links;
+}
+
+// Renew tool-argument targets directly, including when a cold viewer has no cached projection.
+async function renewArguments({ id, source }: FileOrigin, signal: AbortSignal): Promise<Grants> {
+  return source.kind === 'task'
+    ? taskDetailGrants(await fetchTaskActivityDetail(id, source.cursor, signal))
+    : sessionGrants(await fetchSessionEntryDetail(id, source.cursor, source.slot, signal));
 }
 
 // Preserve unrelated grants and replace only selected raw targets that still exist.
@@ -181,6 +222,143 @@ function patchTargets(
     ...(current?.filter((link) => !targets.has(link.raw_target)) ?? []),
     ...(fresh?.filter((link) => targets.has(link.raw_target)) ?? []),
   ];
+}
+
+// Patch managed grants without replacing the argument payload.
+function patchTaskArgs(
+  current: TaskActivityDetail['tool_arg_links'],
+  selected: LinkTargets,
+  fresh: Grants,
+) {
+  if (!selected.size) return current;
+  const args = { ...current };
+  for (const [key, targets] of selected) {
+    if (key !== undefined && targets.size)
+      args[key] = patchTargets(args[key], targets, fresh.get(key)) ?? [];
+  }
+  return Object.keys(args).length ? args : current;
+}
+
+// Patch session grants without replacing the argument payload or its order.
+function patchSessionArgs(
+  current: TranscriptEntry['tool_args'],
+  selected: LinkTargets,
+  fresh: Grants,
+) {
+  return selected.size
+    ? current?.map((arg) => ({
+        ...arg,
+        file_links: patchTargets(arg.file_links, selected.get(arg.key), fresh.get(arg.key)),
+      }))
+    : current;
+}
+
+// Renew only nonempty groups and apply them to the same cached projection, if still present.
+async function renew(
+  client: QueryClient,
+  origin: FileOrigin,
+  selected: LinkTargets,
+  signal: AbortSignal,
+) {
+  const { id, source } = origin;
+  const proseTargets = selected.get(undefined);
+  const argTargets = new Map(
+    [...selected].filter(([key, targets]) => key !== undefined && targets.size > 0),
+  );
+  const key = source.detailKey ?? [source.kind === 'task' ? 'task' : 'sessionDetail', id];
+  const query = client.getQueryCache().find({ queryKey: key });
+  // Use the source row or detail object as the fence, not unrelated updates to the enclosing page.
+  const snapshot = () =>
+    source.detailKey
+      ? query?.state.data
+      : source.kind === 'task'
+        ? client
+            .getQueryData<TaskState>(key)
+            ?.timeline.find((row) => taskSourceMatches(row, source))
+        : client
+            .getQueryData<SessionDetailCache>(key)
+            ?.history.find((row) => sessionSourceMatches(row, source))?.entry;
+  const before = snapshot();
+  const [prose, args] = await Promise.all([
+    proseTargets?.size ? renewProse(origin, signal) : undefined,
+    argTargets.size ? renewArguments(origin, signal) : undefined,
+  ]);
+  signal.throwIfAborted();
+  const fresh = new Map(args);
+  if (prose) fresh.set(undefined, prose);
+  // Never seed data after a cold read or patch a revision removed or replaced while fetching.
+  if (!before || query !== client.getQueryCache().find({ queryKey: key }) || snapshot() !== before)
+    return fresh;
+
+  if (source.kind === 'task') {
+    if (source.detailKey) {
+      client.setQueryData<TaskActivityDetail>(
+        source.detailKey,
+        (detail) =>
+          detail && {
+            ...detail,
+            tool_arg_links: patchTaskArgs(detail.tool_arg_links, argTargets, fresh),
+          },
+      );
+    } else {
+      client.setQueryData<TaskState>(key, (state) => {
+        const match = state?.timeline.findEntry((row) => taskSourceMatches(row, source));
+        if (!state || !match?.[1].chat) return state;
+        const [index, row] = match;
+        const chat = match[1].chat;
+        return replaceTimeline(
+          state,
+          state.timeline.set(index, {
+            ...row,
+            chat: {
+              ...chat,
+              file_links: patchTargets(chat.file_links, proseTargets, fresh.get(undefined)),
+              tool_arg_links: chat.tool_payload_deferred
+                ? chat.tool_arg_links
+                : patchTaskArgs(chat.tool_arg_links, argTargets, fresh),
+            },
+          }),
+          state.loadedBounds,
+        );
+      });
+    }
+  } else if (source.detailKey) {
+    client.setQueryData<SessionEntryDetail>(
+      source.detailKey,
+      (entry) =>
+        entry && {
+          ...entry,
+          tool_args: patchSessionArgs(entry.tool_args, argTargets, fresh),
+        },
+    );
+  } else {
+    client.setQueryData<SessionDetailCache>(
+      key,
+      (state) =>
+        state && {
+          ...state,
+          history: state.history.map((row) =>
+            !sessionSourceMatches(row, source) || !row.entry
+              ? row
+              : {
+                  ...row,
+                  entry: {
+                    ...row.entry,
+                    file_links: patchTargets(
+                      row.entry.file_links,
+                      proseTargets,
+                      fresh.get(undefined),
+                    ),
+                    tool_args: row.entry.tool_payload_deferred
+                      ? row.entry.tool_args
+                      : patchSessionArgs(row.entry.tool_args, argTargets, fresh),
+                  },
+                },
+          ),
+        },
+    );
+  }
+  return fresh;
 }
 
 // Resolve a cold or expired reference by its exact origin, row, argument and raw target.
@@ -217,6 +395,7 @@ function useRowGrants(origin: FileOrigin, grants: Grants | undefined) {
     id,
     source.cursor,
     source.kind === 'task' ? source.item : source.slot,
+    source.detailKey,
   ]);
   const links = useMemo(() => grants && [...grants.values()].flat(), [grants]);
   const refresh = useCallback(
@@ -261,11 +440,22 @@ function useRowGrants(origin: FileOrigin, grants: Grants | undefined) {
   return continuous ? available : unconfirmedGrants;
 }
 
+// Use the original first fact for prose, but the loaded endpoint fact for tool arguments.
+export function taskInlineFileSource(
+  row: Activity & Partial<Pick<HistoryRow, 'firstDisplayCursor'>>,
+) {
+  const tool = row.kind === 'tool_call' || row.kind === 'tool_result';
+  return {
+    kind: 'task' as const,
+    cursor: tool ? row.cursor : (row.firstDisplayCursor ?? row.cursor),
+    item: itemKey(row),
+  };
+}
+
 // Select available grants without extracting grants for a closed task disclosure.
 export function useTaskFiles(id: string, row: Activity, enabled = true) {
   const grants = useMemo(() => (enabled ? taskGrants(row) : undefined), [enabled, row]);
-  const { cursor } = row;
-  const item = itemKey(row);
+  const { cursor, item } = taskInlineFileSource(row);
   const origin = useMemo<FileOrigin>(
     () => ({ id, source: { kind: 'task', cursor, item } }),
     [id, cursor, item],
@@ -273,9 +463,63 @@ export function useTaskFiles(id: string, row: Activity, enabled = true) {
   return useRowGrants(origin, grants);
 }
 
+// Select and renew managed tool argument grants at the exact detail cache identity.
+export function useTaskToolDetailFiles(
+  id: string,
+  row: Activity,
+  detailKey: ReturnType<typeof taskActivityDetailKey>,
+  detail?: TaskActivityDetail,
+) {
+  const { cursor } = row;
+  const item = itemKey(row);
+  const source = useMemo(
+    () => ({ kind: 'task' as const, cursor, item, detailKey }),
+    [cursor, item, detailKey],
+  );
+  const origin = useMemo(() => ({ id, source }), [id, source]);
+  const grants = useMemo(() => detail && taskDetailGrants(detail), [detail]);
+  const available = useRowGrants(origin, grants);
+  const links = useMemo(
+    () =>
+      detail?.tool_arg_links &&
+      Object.fromEntries(
+        Object.entries(detail.tool_arg_links).map(([name, links]) => [
+          name,
+          links.filter((link) => available.has(link.token)),
+        ]),
+      ),
+    [available, detail],
+  );
+  return { source, links };
+}
+
+// Select and renew nested session argument grants at the exact detail cache identity.
+export function useSessionToolDetailFiles(
+  id: string,
+  detailKey: ReturnType<typeof sessionEntryDetailKey>,
+  detail?: SessionEntryDetail,
+) {
+  const source = useMemo(
+    () => ({ kind: 'session' as const, cursor: detailKey[2], slot: detailKey[3], detailKey }),
+    [detailKey],
+  );
+  const origin = useMemo(() => ({ id, source }), [id, source]);
+  const grants = useMemo(() => detail && sessionGrants(detail), [detail]);
+  const available = useRowGrants(origin, grants);
+  const args = useMemo(
+    () =>
+      detail?.tool_args?.map((arg) => ({
+        ...arg,
+        file_links: arg.file_links?.filter((link) => available.has(link.token)),
+      })),
+    [available, detail],
+  );
+  return { source, args };
+}
+
 // Select available prose and tool-argument grants from a mounted transcript row.
 export function useSessionFiles(id: string, entry: TranscriptEntry) {
-  const grants = useMemo(() => sessionGrants(entry), [entry]);
+  const grants = useMemo(() => inlineSessionGrants(entry), [entry]);
   const { index: cursor, slot = 0 } = entry;
   const origin = useMemo<FileOrigin>(
     () => ({ id, source: { kind: 'session', cursor, slot } }),

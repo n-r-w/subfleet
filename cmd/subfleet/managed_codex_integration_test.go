@@ -374,8 +374,10 @@ orchestrator:
 		if ev.Chat.ItemId == "answer" {
 			require.Equal(t, int64(1), ev.Chat.AttemptId)
 			messages = append(messages, *ev.Chat.Text)
-			if len(messages) == 1 {
-				require.Equal(t, new(true), ev.Chat.Delta)
+			require.Nil(t, ev.Chat.Delta)
+			if ev.Kind == "turn_finished" {
+				require.NotNil(t, ev.EndCursor)
+				require.Greater(t, *ev.EndCursor, ev.Cursor)
 			}
 		}
 	}
@@ -402,7 +404,7 @@ orchestrator:
 	} else {
 		require.Equal(t, "ready", view.Chat.Status)
 		require.Equal(t, "completed", string(*view.Chat.Outcome))
-		require.Equal(t, []string{"part", "complete", "complete"}, messages)
+		require.Equal(t, []string{"complete"}, messages)
 	}
 	if scenario == "confirmation" {
 		require.Empty(t, view.Sessions)

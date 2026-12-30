@@ -146,6 +146,44 @@ describe('useDelayedValue', () => {
     expect(result.current).toBeUndefined();
   });
 
+  // A fresh detail mount and a new detail identity both wait for the reveal delay.
+  it('delays initial and reset indicators without delaying a settled detail', () => {
+    // Arrange a pending detail on first mount.
+    const { result, rerender } = renderHook(
+      ({ key, pending }) =>
+        useDelayedValue(pending ? true : undefined, {
+          resetKey: key,
+          delayInitial: true,
+          showDelayMs: 150,
+          minVisibleMs: 300,
+          immediateHide: !pending,
+        }),
+      { initialProps: { key: 'one', pending: true } },
+    );
+
+    // Act by settling before the show threshold; assert no delayed indicator appears.
+    expect(result.current).toBeUndefined();
+    act(() => vi.advanceTimersByTime(149));
+    rerender({ key: 'one', pending: false });
+    act(() => vi.advanceTimersByTime(300));
+    expect(result.current).toBeUndefined();
+
+    // Act by waiting for a slow read to reach its threshold.
+    rerender({ key: 'two', pending: true });
+    act(() => vi.advanceTimersByTime(149));
+    expect(result.current).toBeUndefined();
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current).toBe(true);
+
+    // Assert a reset does not inherit the indicator and settlement hides immediately.
+    rerender({ key: 'three', pending: true });
+    expect(result.current).toBeUndefined();
+    act(() => vi.advanceTimersByTime(150));
+    expect(result.current).toBe(true);
+    rerender({ key: 'three', pending: false });
+    expect(result.current).toBeUndefined();
+  });
+
   it('displays immediately when mounted with an already-defined value', () => {
     // Arrange & Act: mount directly with an active status label.
     const { result } = renderHook(() => useDelayedValue('Preparing antigravity…'));

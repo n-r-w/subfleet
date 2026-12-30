@@ -21,14 +21,17 @@ import (
 const runOrder = `(status='` + workflow.Active + `') DESC, (session_id IS NULL) DESC,
  updated_at_ms DESC, cursor DESC, id`
 
-// The first observable direct origin is only a grouping hint. Do not mix the
-// registration's directory with a child's Git metadata or use nested worktrees.
-const taskNavigation = `, ` + taskroot.NavigationCTE + `,
+// taskMembers aggregates session status after joining the selected ownership scope.
+const taskMembers = `,
  members AS (
  SELECT o.task_id, count(*) FILTER (WHERE ` + sessionActive + `) AS active,
         max(s.updated_at_ms) AS updated
  ` + statusSource + `
- JOIN task_owners o ON s.orchestrator_id=o.owner_id
+ JOIN `
+
+// taskNavigation projects root metadata from the chosen owner and navigation scopes.
+func taskNavigation(navigation, members string) string {
+	return `, ` + navigation + taskMembers + members + ` o ON s.orchestrator_id=o.owner_id
  GROUP BY o.task_id
  ), progress AS (
  SELECT *,row_number() OVER (PARTITION BY task_id ORDER BY ` + runOrder + `) AS pos,
@@ -57,6 +60,7 @@ const taskNavigation = `, ` + taskroot.NavigationCTE + `,
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
  LEFT JOIN progress p ON p.task_id=t.id AND p.pos=1
  LEFT JOIN work_stages ws ON ws.id=t.work_stage_id`
+}
 
 // ListTaskRows reads only the metadata needed to search, group and slice the navigation list.
 func (s *Service) ListTaskRows(
@@ -66,7 +70,10 @@ func (s *Service) ListTaskRows(
 	var navigation webmonitor.TaskNavigation
 	err := s.withReadSnapshot(ctx, func(read *readSnapshot) error {
 		cte, args := buildFaultOverridesCTE(faults)
-		rows, err := read.tx.QueryContext(ctx, `WITH `+cte+taskNavigation, args...)
+		rows, err := read.tx.QueryContext(
+			ctx,
+			`WITH `+cte+taskNavigation(taskroot.NavigationCTE, "task_owners"),
+			args...)
 		if err != nil {
 			return fmt.Errorf("query tasks: %w", err)
 		}
@@ -152,7 +159,10 @@ func (s *readSnapshot) ReadTask(
 ) (_ webmonitor.TaskRecord, _ bool, err error) {
 	tx := s.tx
 	cte, args := buildFaultOverridesCTE(query.Faults)
-	rows, err := tx.QueryContext(ctx, `WITH `+cte+taskNavigation+` WHERE t.id=?`, append(args, query.ID)...)
+	rows, err := tx.QueryContext(
+		ctx,
+		`WITH RECURSIVE `+cte+taskNavigation(taskroot.SingleRootCTE, "task_members"),
+		append(args, query.ID)...)
 	if err != nil {
 		return webmonitor.TaskRecord{}, false, fmt.Errorf("query task: %w", err)
 	}
@@ -183,8 +193,10 @@ func (s *readSnapshot) ReadTask(
 
 // taskWorkflows lists all workflow runs associated with task id in runOrder.
 func taskWorkflows(ctx context.Context, tx *sql.Tx, id string) (_ []webmonitor.RunRow, err error) {
-	const query = `WITH ` + taskroot.RunsCTE + ` SELECT id,workflow_id,stage_id,status,description,cwd,physical_cwd,
- stage_summary,session_id,reason,revision FROM runs WHERE task_id=? ORDER BY ` + runOrder
+	const query = `WITH RECURSIVE ` + taskroot.RootSeedCTE + `, ` + taskroot.ScopedOwnersCTE + `, ` +
+		taskroot.ScopedRunsCTE + `
+ SELECT id,workflow_id,stage_id,status,description,cwd,physical_cwd,stage_summary,session_id,reason,revision
+ FROM runs ORDER BY ` + runOrder
 	rows, err := tx.QueryContext(ctx, query, id)
 	if err != nil {
 		return nil, fmt.Errorf("query task workflows: %w", err)

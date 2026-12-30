@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -411,7 +412,11 @@ func verifyTaskStream(
 			require.Equal(t, fmt.Sprint(view.Cursor), f.id)
 			require.Equal(t, "[full](subfleet.yaml) [report](report.md)", *event.Chat.Text)
 			require.NotNil(t, event.Chat.FileLinks)
-			require.Equal(t, view.Timeline[len(view.Timeline)-1].Chat.FileLinks, event.Chat.FileLinks)
+			fold := slices.IndexFunc(view.Timeline, func(row operator.WebTaskActivity) bool {
+				return row.EndCursor != nil && *row.EndCursor == event.Cursor
+			})
+			require.NotEqual(t, -1, fold)
+			require.Equal(t, view.Timeline[fold].Chat.FileLinks, event.Chat.FileLinks)
 			require.Len(t, *event.Chat.FileLinks, 2)
 			link := (*event.Chat.FileLinks)[0]
 			file, readErr := client.GetWebFileWithResponse(ctx, link.Token)

@@ -10,7 +10,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -22,6 +24,27 @@ func TestTaskActivityPlans(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 
+	t.Run("single root", func(t *testing.T) {
+		t.Parallel()
+		// Act by planning the same scoped metadata lookup, with a live fault ahead of the task bind.
+		cte, args := buildFaultOverridesCTE([]webmonitor.FaultOverride{{
+			SessionID: "child", Expected: execution.Version{}, Status: execution.Error,
+		}})
+		plan := explainTaskQuery(t, db, "WITH RECURSIVE "+cte+taskNavigation(taskroot.SingleRootCTE, "task_members"),
+			append(args, "orch-1")...)
+		// Assert both root sources and workflow membership start at indexed task keys.
+		require.Contains(t, plan, "SEARCH o USING INDEX")
+		require.Contains(t, plan, "SEARCH r USING INDEX")
+		require.NotContains(t, plan, "SCAN task_owners")
+	})
+	t.Run("downward sessions", func(t *testing.T) {
+		t.Parallel()
+		// Act by planning the descendants of one root.
+		plan := explainTaskQuery(t, db, taskSessionsQuery(), "orch-1")
+		// Assert child registrations are probed by the parent index rather than through global lineage.
+		require.Contains(t, plan, "registrations_by_parent")
+		require.NotContains(t, plan, "lineage")
+	})
 	t.Run("outcomes", func(t *testing.T) {
 		t.Parallel()
 		// Act by planning the outcome projection.
@@ -32,7 +55,7 @@ func TestTaskActivityPlans(t *testing.T) {
 	t.Run("adjacency", func(t *testing.T) {
 		t.Parallel()
 		// Act by planning a bounded forward activity slice.
-		plan := explainTaskQuery(t, db, taskSliceQuery()+taskSliceFollowing, "orch-1", true, 0, 100, 5)
+		plan := explainTaskQuery(t, db, taskSliceQuery(false)+taskSliceFollowing, "orch-1", true, 0, 100, 5)
 		// Assert the effect join uses a single rowid, not a nested scan across the task.
 		require.Contains(t, plan, "SEARCH eff USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN")
 	})
@@ -86,7 +109,18 @@ func TestTaskActivityCursorParity(t *testing.T) {
  INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES ('nested','{}',1,1,'working');
  INSERT INTO managed_attempts(owner,id,delivery) VALUES ('nested',1,'acknowledged');
  INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES (2,'nested',1,'text','answer','Nested text');
- INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES (70,'orch-1',5,2);`
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES (70,'orch-1',5,2);
+ INSERT INTO orchestrators(id,initialized_at_ms,physical_cwd) VALUES ('peer',1,'/project'),('cycle',1,'/unrelated');
+ INSERT INTO managed_chats(orchestrator_id,configuration) VALUES ('peer','Review');
+ INSERT INTO sessions(id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,
+ description,status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,
+ last_activity_at_ms,launch_settings_json,driver_launch_json)
+ SELECT 'nested-session','nested','nested-local',agent,backend,driver,initiator,'/different','/different',
+ description,status,0,0,handler_id,installed_version,3,3,3,'{}','{}' FROM sessions WHERE id='sf-1'
+ UNION ALL
+ SELECT 'cycle-session','cycle','cycle-local',agent,backend,driver,initiator,'/unrelated','/unrelated',
+ description,status,0,0,handler_id,installed_version,4,4,4,'{}','{}' FROM sessions WHERE id='sf-1';
+ UPDATE orchestrators SET parent_session_id='cycle-session' WHERE id='cycle';`
 	require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(t.Context(), fixture)
 		return err
@@ -111,27 +145,67 @@ func TestTaskActivityCursorParity(t *testing.T) {
 		})
 		return err
 	}))
-	live, gap, err := repo.ReadTaskActivity(t.Context(), id, 0, 10)
+	live, status, err := repo.ReadTaskActivity(t.Context(), id, 0, 10, 200)
 
 	// Assert the same ordering and eligibility except for the verified result phase, which only live replays.
 	require.NoError(t, err)
-	require.False(t, gap)
+	require.Equal(t, webmonitor.TaskActivityOK, status)
 	require.Equal(t, []int64{10, 20, 30, 50, 70}, cursors)
 	require.Equal(t, cursors, activityCursors(rest))
 	require.Equal(t, []int64{10, 20, 30, 40, 50, 70}, activityCursors(live))
 	require.True(t, live.Rows[0].ActiveManagedRoot)
 	require.False(t, live.Rows[5].ActiveManagedRoot)
 
+	// Act and assert: both sides of the cap and an invalid source cursor are distinct from deletion.
+	for _, tc := range []struct {
+		after  int64
+		maxGap int
+		want   webmonitor.TaskActivityStatus
+	}{
+		{after: 0, maxGap: 6, want: webmonitor.TaskActivityOK},
+		{after: 0, maxGap: 5, want: webmonitor.TaskActivityGap},
+		{after: 60, maxGap: 1, want: webmonitor.TaskActivityOK}, // Child output is owned but not replayable.
+		{after: 61, maxGap: 6, want: webmonitor.TaskActivityGap},
+	} {
+		_, status, err := repo.ReadTaskActivity(t.Context(), id, tc.after, 0, tc.maxGap)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, status)
+	}
+
+	// Act by reading the scoped task with an unrelated live fault bind and a separate matching project root.
+	var task webmonitor.TaskRecord
+	var origins []webmonitor.CheckoutOrigin
+	require.NoError(t, repo.WithReadSnapshot(t.Context(), func(read webmonitor.SessionReadSnapshot) error {
+		var found bool
+		var readErr error
+		task, found, readErr = read.ReadTask(t.Context(), webmonitor.TaskRead{
+			ID: id,
+			Faults: []webmonitor.FaultOverride{{
+				SessionID: "cycle-session", Expected: execution.Version{}, Status: execution.Error,
+			}},
+		})
+		require.NoError(t, readErr)
+		require.True(t, found)
+		origins, readErr = read.ReadCheckoutOrigins(t.Context(), "", "/project")
+		return readErr
+	}))
+	// Assert nested sessions inherit the direct ancestor's project and unrelated cycles stay outside the task.
+	require.Len(t, task.Sessions, 2)
+	require.Equal(t, "sf-1", task.Sessions[0].View.ID)
+	require.Equal(t, "nested-session", task.Sessions[1].View.ID)
+	require.Equal(t, "/project", task.Sessions[1].ProjectDir)
+	require.Len(t, origins, 2)
+
 	// Act by archiving the managed root before opening a fresh live read of its history.
 	require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(t.Context(), "UPDATE orchestrators SET archived_at_ms=1000 WHERE id=?", id)
 		return err
 	}))
-	archived, gap, err := repo.ReadTaskActivity(t.Context(), id, 0, 10)
+	archived, status, err := repo.ReadTaskActivity(t.Context(), id, 0, 10, 200)
 
 	// Assert archived output remains readable but cannot advance attention.
 	require.NoError(t, err)
-	require.False(t, gap)
+	require.Equal(t, webmonitor.TaskActivityOK, status)
 	require.Equal(t, activityCursors(live), activityCursors(archived))
 	require.False(t, archived.Rows[0].ActiveManagedRoot)
 }

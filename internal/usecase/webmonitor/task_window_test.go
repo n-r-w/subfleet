@@ -63,6 +63,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 	)
 	read.EXPECT().ReadTask(gomock.Any(), gomock.Any()).Return(record, true, nil)
 	read.EXPECT().ReadTaskCursors(gomock.Any(), "task").Return([]int64{1, 2}, nil)
+	read.EXPECT().ReadTaskItemSpans(gomock.Any(), "task").Return(nil, nil)
 	read.EXPECT().ReadCheckoutRegistry(gomock.Any(), gomock.Any()).Return(CheckoutRegistry{}, nil)
 	read.EXPECT().ReadTaskBatch(gomock.Any(), gomock.Any()).Return(ActivityPage{
 		Rows:     []ActivityRow{fileActivity(1, "[selected](selected.md)"), fileActivity(2, "[probe](probe.md)")},
@@ -179,6 +180,7 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			read := NewMockSessionReadSnapshot(ctrl)
 			read.EXPECT().ReadTaskCursors(gomock.Any(), "task").Return([]int64{1, 2, 3, 4, 5, 6, 7, 8, 9}, nil)
+			read.EXPECT().ReadTaskItemSpans(gomock.Any(), "task").Return(nil, nil)
 			read.EXPECT().ReadTaskBatch(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
 				func(_ context.Context, batch TaskBatch) (ActivityPage, error) {
 					var matched []ActivityRow
@@ -213,6 +215,46 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 			require.Equal(t, tc.wantCursor, gotCursors)
 		})
 	}
+}
+
+// TestTaskWindowKeepsOnlyTheUnavoidableOversizedComponent checks a shared sparse rank budget.
+func TestTaskWindowKeepsOnlyTheUnavoidableOversizedComponent(t *testing.T) {
+	t.Parallel()
+	// Arrange two overlapping mandatory items, with an optional tool extending past them.
+	positions := make(historyPositions, 300)
+	for i := range positions {
+		positions[i] = int64(100 * (i + 1))
+	}
+	spans := []TaskItemSpan{
+		{First: positions[0], Last: positions[21], IsTool: true},
+		{First: positions[1], Last: positions[100], IsTool: false},
+		{First: positions[21], Last: positions[290], IsTool: true},
+		{First: positions[100], Last: positions[260], IsTool: false},
+	}
+	cut := newTaskCut(positions, spans)
+
+	// Act by selecting the required component as the seed.
+	require.True(t, cut.include(positions[42], spans, 0, positions[299]))
+
+	// Assert the mandatory closure is indivisible, but adjacent rows and optional widening are rejected.
+	expected := CursorSpan{
+		First: positions[1],
+		Last:  positions[260],
+	}
+	require.Equal(t, expected, cut.selected)
+	require.False(t, cut.include(positions[261], spans, 0, positions[299]))
+	require.Equal(t, expected, cut.selected)
+
+	// Act by selecting outside the oversized component first.
+	cut.selected = CursorSpan{}
+	require.True(t, cut.include(positions[0], spans, 0, positions[299]))
+	require.False(t, cut.include(positions[1], spans, 0, positions[299]))
+
+	// Assert a non-seed component cannot expand the existing page over budget.
+	require.Equal(t, CursorSpan{
+		First: positions[0],
+		Last:  positions[0],
+	}, cut.selected)
 }
 
 // lifecycleActivity represents one internal lifecycle row on the task timeline.
@@ -259,6 +301,10 @@ func taskWindowActivity(cursor int64, kind execution.EventKind, cwd string, item
 		Cursor:            cursor,
 		CreatedAt:         time.Time{},
 		CompletedAt:       mo.None[time.Time](),
+		ToolFirstCursor:   0,
+		ToolLastCursor:    0,
+		ToolCompletedAt:   mo.None[time.Time](),
+		ToolResultFailed:  false,
 		Kind:              kind,
 		SessionID:         mo.None[string](),
 		PromptNumber:      mo.None[int64](),

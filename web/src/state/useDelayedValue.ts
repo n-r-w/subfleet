@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 export interface DelayedValueOptions {
+  /** Also delay a value present at mount or when the identity resets. */
+  delayInitial?: boolean;
   /** Wait before revealing a newly active transient value (default 200ms). */
   showDelayMs?: number;
   /** Once revealed, keep visible for at least this duration before hiding (default 400ms). */
@@ -26,6 +28,8 @@ export function useDelayedValue<T>(
   const resetKey = options?.resetKey;
   const immediateShow = options?.immediateShow ?? false;
   const immediateHide = options?.immediateHide ?? false;
+  const delayInitial = options?.delayInitial ?? false;
+  const initialValue = delayInitial && !immediateShow && showDelayMs > 0 ? undefined : value;
 
   const [state, setState] = useState<{
     key: string | undefined;
@@ -33,12 +37,17 @@ export function useDelayedValue<T>(
     shownAt: number | null;
   }>(() => ({
     key: resetKey,
-    displayed: value,
-    shownAt: value !== undefined ? Date.now() : null,
+    displayed: initialValue,
+    shownAt: initialValue !== undefined ? Date.now() : null,
   }));
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const displayed = state.key === resetKey ? state.displayed : value;
+  const displayed =
+    delayInitial && value === undefined && immediateHide
+      ? undefined
+      : state.key === resetKey
+        ? state.displayed
+        : initialValue;
 
   useEffect(() => {
     if (timerRef.current !== undefined) {
@@ -49,8 +58,8 @@ export function useDelayedValue<T>(
     if (state.key !== resetKey) {
       setState({
         key: resetKey,
-        displayed: value,
-        shownAt: value !== undefined ? Date.now() : null,
+        displayed: initialValue,
+        shownAt: initialValue !== undefined ? Date.now() : null,
       });
       return;
     }
@@ -100,6 +109,7 @@ export function useDelayedValue<T>(
     minVisibleMs,
     immediateShow,
     immediateHide,
+    initialValue,
   ]);
 
   useEffect(() => {

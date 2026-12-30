@@ -510,8 +510,12 @@ export function subagentCallPreview(call: TranscriptSubagentCall, roles: Record<
   }
 }
 
+// Canonical spelling of an explicitly empty tool argument.
+const emptyToolArgument = '""';
+
 // Scalars read as text; nested values retain stable JSON formatting.
 export function formatToolArgument(value: unknown, indentation = 2): string {
+  if (typeof value === 'string') return value.replace(/\r\n?/g, '\n') || emptyToolArgument;
   if (value === null || typeof value !== 'object') return String(value);
   return JSON.stringify(
     value,
@@ -525,12 +529,14 @@ export function formatToolArgument(value: unknown, indentation = 2): string {
   );
 }
 
-// Select context before adding a tool label; only argument excerpts have a fixed budget.
+// Prefer the server's bounded preview; live entries fall back to their available context.
 export function toolContext(
   subject: string | undefined,
   args: Record<string, unknown> | TranscriptEntry['tool_args'],
   output?: string,
+  preview?: string,
 ) {
+  if (preview !== undefined) return preview;
   if (subject?.trim()) return singleLine(subject);
   if (args && Object.keys(args).length) {
     const excerpt = Array.isArray(args)
@@ -561,7 +567,12 @@ export function buildEntryPreview(
 ): string {
   if (entry.kind === 'tool') {
     const name = toolDisplayName(entry.tool_name, entry.tool_server) ?? 'tool';
-    const detail = toolContext(entry.subject ?? entry.detail, entry.tool_args, toolOutput(entry));
+    const detail = toolContext(
+      entry.subject ?? entry.detail,
+      entry.tool_args,
+      toolOutput(entry),
+      entry.tool_preview,
+    );
     return `${name}${detail ? ` · ${detail}` : ''}`;
   }
   if (entry.kind === 'subagent' && entry.subagent) {
@@ -621,7 +632,8 @@ export function hasExpandableTranscriptBody(entry: TranscriptEntry): boolean {
         : Boolean(entry.workflow);
     case 'tool':
       return Boolean(
-        entry.subject ||
+        entry.tool_payload_deferred ||
+          entry.subject ||
           entry.result ||
           entry.text ||
           (entry.tool_args && entry.tool_args.length > 0),

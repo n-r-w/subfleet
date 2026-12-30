@@ -99,14 +99,27 @@ func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRo
 	return marks, rows.Err()
 }
 
+// taskSessionsQuery walks only the requested task, retaining each direct session's project identity.
+func taskSessionsQuery() string {
+	return `WITH RECURSIVE task_session_tree(session_id,root_orchestrator_id,project_git_dir,project_dir) AS (
+ SELECT s.id,o.id,coalesce(s.git_common_dir,''),
+        CASE WHEN coalesce(s.git_common_dir,'')<>'' THEN '' ELSE s.physical_cwd END
+ FROM orchestrators o JOIN sessions s ON s.orchestrator_id=o.id
+ WHERE o.id=? AND o.parent_session_id IS NULL
+ UNION
+ SELECT child_s.id,t.root_orchestrator_id,t.project_git_dir,t.project_dir
+ FROM task_session_tree t JOIN orchestrators child_o ON child_o.parent_session_id=t.session_id
+ JOIN sessions child_s ON child_s.orchestrator_id=child_o.id
+ )
+ SELECT ` + webSessionBaseColumns() + webSessionLaunchColumns + viewrow.CurrentResult + `
+ JOIN task_session_tree rt ON rt.session_id=s.id
+ JOIN orchestrators so ON so.id=s.orchestrator_id
+ ORDER BY s.rowid`
+}
+
 // taskSessions loads all sessions belonging to the task rooted at id in creation order.
 func (s *readSnapshot) taskSessions(ctx context.Context, id string) ([]webmonitor.SessionRecord, error) {
-	query := `WITH RECURSIVE ` + rootSessionsAllCTE + `
- SELECT ` + webSessionBaseColumns() + webSessionLaunchColumns + viewrow.CurrentResult + `
- JOIN roots rt ON rt.session_id=s.id
- JOIN orchestrators so ON so.id=s.orchestrator_id
- WHERE rt.root_orchestrator_id=? ORDER BY s.rowid`
-	sessions, err := readCheckoutRows(ctx, s.tx, query, scanWebSession, id)
+	sessions, err := readCheckoutRows(ctx, s.tx, taskSessionsQuery(), scanWebSession, id)
 	if err != nil {
 		return nil, fmt.Errorf("read task sessions: %w", err)
 	}
@@ -128,42 +141,60 @@ func (s *readSnapshot) ReadTaskBatch(ctx context.Context, batch webmonitor.TaskB
 	return taskSlice(ctx, s.tx, batch, false)
 }
 
-// ReadTaskActivity drains committed facts after a task-local high-water mark.
-// A cursor from a different task cannot silently skip this task's messages.
+// taskRootExists checks scoped membership without loading workflow or origin projections.
+func taskRootExists(ctx context.Context, tx dbtx, id string) (exists bool, err error) {
+	const query = `WITH ` + taskroot.RootSeedCTE + `, ` + taskroot.ScopedVisibleRootsCTE +
+		` SELECT EXISTS(SELECT 1 FROM roots)`
+	err = tx.QueryRowContext(ctx, query, id).Scan(&exists)
+	return exists, err
+}
+
+// ReadTaskActivity validates and drains a task's committed eligible backlog in one read snapshot.
 func (s *Service) ReadTaskActivity(
-	ctx context.Context,
-	id string,
-	after int64,
-	limit int,
-) (_ webmonitor.ActivityPage, _ bool, err error) {
-	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{
-		Isolation: sql.LevelDefault,
-		ReadOnly:  true,
-	})
-	if err != nil {
-		return webmonitor.ActivityPage{}, false, err
-	}
-	defer func() {
-		if rb := tx.Rollback(); rb != nil && !errors.Is(rb, sql.ErrTxDone) {
-			err = errors.Join(err, rb)
+	ctx context.Context, id string, after int64, limit, maxGap int,
+) (page webmonitor.ActivityPage, status webmonitor.TaskActivityStatus, err error) {
+	err = s.withReadSnapshot(ctx, func(read *readSnapshot) error {
+		var readErr error
+		status, readErr = taskActivityContinuity(ctx, read.tx, id, after, maxGap)
+		if readErr != nil || status != webmonitor.TaskActivityOK || limit == 0 {
+			return readErr
 		}
-	}()
-	const check = `WITH ` + taskroot.NavigationCTE + `
- SELECT EXISTS(SELECT 1 FROM navigation_roots WHERE id=?1) AND
- (?2=0 OR EXISTS(SELECT 1 FROM session_activity WHERE task_id=?1 AND cursor=?2))`
-	var valid bool
-	if err = tx.QueryRowContext(ctx, check, id, after).Scan(&valid); err != nil || !valid {
-		return webmonitor.ActivityPage{}, !valid, err
+		page, readErr = taskSlice(ctx, read.tx, webmonitor.TaskBatch{
+			ID:        id,
+			Boundary:  after,
+			Through:   math.MaxInt64,
+			Limit:     limit,
+			Direction: webmonitor.Forward,
+			Evidence:  nil,
+		}, true)
+		return readErr
+	})
+	return page, status, err
+}
+
+// taskActivityContinuity validates the source cursor before counting only replayable facts.
+func taskActivityContinuity(
+	ctx context.Context, tx dbtx, id string, after int64, maxGap int,
+) (webmonitor.TaskActivityStatus, error) {
+	exists, err := taskRootExists(ctx, tx, id)
+	if err != nil || !exists {
+		return webmonitor.TaskActivityMissing, err
 	}
-	page, err := taskSlice(ctx, tx, webmonitor.TaskBatch{
-		ID:        id,
-		Boundary:  after,
-		Through:   math.MaxInt64,
-		Limit:     limit,
-		Direction: webmonitor.Forward,
-		Evidence:  nil,
-	}, true)
-	return page, false, err
+	if after != 0 {
+		const validCursor = `SELECT EXISTS(SELECT 1 FROM session_activity WHERE task_id=? AND cursor=?)`
+		if err = tx.QueryRowContext(ctx, validCursor, id, after).Scan(&exists); err != nil || !exists {
+			return webmonitor.TaskActivityGap, err
+		}
+	}
+	query := `SELECT count(*) FROM (` + taskCursorCandidates(` AND a.cursor>?3`) + ` LIMIT ?4)`
+	var count int
+	if countErr := tx.QueryRowContext(ctx, query, id, true, after, maxGap+1).Scan(&count); countErr != nil {
+		return webmonitor.TaskActivityGap, countErr
+	}
+	if count > maxGap {
+		return webmonitor.TaskActivityGap, nil
+	}
+	return webmonitor.TaskActivityOK, nil
 }
 
 // Candidate joins are shared between the body projection and cursor ranking.
@@ -202,14 +233,18 @@ func taskCallCandidate() string {
  SELECT 1 FROM session_activity effect WHERE effect.call_id=a.call_id AND effect.phase='tool_effect'))))`
 }
 
-// taskCursorsQuery ranks eligible activity without joining managed payloads or probing unrelated sources.
-func taskCursorsQuery() string {
+// taskCursorCandidates ranks or counts eligible activity without probing managed payloads.
+func taskCursorCandidates(cut string) string {
 	const selectTaskCursor = `SELECT a.cursor` + taskActivitySource
-	const byTask = ` WHERE a.task_id=?1 AND `
+	byTask := ` WHERE a.task_id=?1` + cut + ` AND `
 	return selectTaskCursor + byTask + `(` + taskDirectCandidate + `)` +
 		` UNION ALL ` + selectTaskCursor + taskCallJoin + byTask + taskCallCandidate() +
-		` UNION ALL ` + selectTaskCursor + taskExecutionJoins + byTask + taskExecutionCandidate +
-		` ORDER BY cursor`
+		` UNION ALL ` + selectTaskCursor + taskExecutionJoins + byTask + taskExecutionCandidate
+}
+
+// taskCursorsQuery ranks all eligible REST candidates in cursor order.
+func taskCursorsQuery() string {
+	return taskCursorCandidates("") + ` ORDER BY cursor`
 }
 
 // ReadTaskCursors reads only the positions of eligible REST candidates from the committed snapshot.
@@ -230,7 +265,11 @@ const (
 )
 
 // taskSliceQuery selects the eligible facts and their workflow, tool and settlement context.
-func taskSliceQuery() string {
+func taskSliceQuery(streamPhases bool) string {
+	columns, joins := taskToolHistoryColumns, taskToolHistoryJoins
+	if streamPhases {
+		columns, joins = taskToolLiveColumns, nativeStartJoin
+	}
 	return `SELECT a.cursor,a.session_id,a.seq,coalesce(x.prompt_number,a.prompt_number),
  coalesce(a.phase,m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
  coalesce(started_act.created_at_ms,call_start.created_at_ms),
@@ -245,13 +284,14 @@ func taskSliceQuery() string {
  ` + managedInputDelivery + `,coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,started.tool,''),
  coalesce(t.target_id,''),coalesce(a.diagnostic,m.diagnostic,''),
  coalesce(m.tool_id,''),coalesce(m.tool_subject,CASE WHEN m.tool_args IS NULL THEN started.tool_subject END,''),
- coalesce(m.tool_args,started.tool_args),coalesce(m.tool_failed,0),coalesce(m.tool_background,0),
+ coalesce(m.tool_args,started.tool_args),coalesce(m.tool_failed,0),
  m.interrupted_answer_id,coalesce(m.tool_server,started.tool_server,''),coalesce(m.tool_output,''),
+ ` + columns + `,
  ` + childSettlementColumns + `,
  ` + eventrow.Columns + `
  ` + taskCandidateSource + childSettlementResult + `
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
- ` + nativeStartJoin + `
+ ` + joins + `
  LEFT JOIN session_activity started_act ON started_act.managed_event=started.id
  LEFT JOIN orchestrators o ON o.id=m.owner
  LEFT JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id
@@ -286,7 +326,20 @@ func taskSlice(
 		order = taskSliceFollowing
 		args = append(args, batch.Through)
 	}
-	rows, err := tx.QueryContext(ctx, taskSliceQuery()+order, append(args, batch.Limit+1)...)
+	return readTaskActivityRows(
+		ctx,
+		tx,
+		batch,
+		streamPhases,
+		taskSliceQuery(streamPhases)+order,
+		append(args, batch.Limit+1)...)
+}
+
+// readTaskActivityRows scans a selected relation, then enriches its action and attempt evidence.
+func readTaskActivityRows(
+	ctx context.Context, tx dbtx, batch webmonitor.TaskBatch, streamPhases bool, query string, args ...any,
+) (_ webmonitor.ActivityPage, err error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return webmonitor.ActivityPage{}, fmt.Errorf("query task timeline: %w", err)
 	}
@@ -294,7 +347,7 @@ func taskSlice(
 	var timeline []webmonitor.ActivityRow
 	more := false
 	for rows.Next() {
-		if len(timeline) == batch.Limit {
+		if batch.Limit > 0 && len(timeline) == batch.Limit {
 			more = true
 			break
 		}
@@ -329,7 +382,7 @@ func scanTaskActivity(rows *sql.Rows) (webmonitor.ActivityRow, error) {
 	var images, toolArgs []byte
 	var eventID mo.Option[int64]
 	var ms int64
-	var startedMS sql.NullInt64
+	var startedMS, terminalMS sql.NullInt64
 	event, scanErr := eventrow.Scan(
 		rows,
 		&item.Cursor,
@@ -348,8 +401,9 @@ func scanTaskActivity(rows *sql.Rows) (webmonitor.ActivityRow, error) {
 		&fact.CallID,
 		&fact.Tool,
 		&fact.TargetID,
-		&fact.Diagnostic, &fact.ToolID, &fact.ToolSubject, &toolArgs, &fact.ToolFailed, &fact.ToolBackground,
+		&fact.Diagnostic, &fact.ToolID, &fact.ToolSubject, &toolArgs, &fact.ToolFailed,
 		&fact.InterruptedAnswerID, &fact.ToolServer, &fact.ToolOutput,
+		&fact.ToolBackground, &item.ToolFirstCursor, &item.ToolLastCursor, &terminalMS, &item.ToolResultFailed,
 		&settlement.ID, &settlement.Agent, &settlement.Description, &settlement.Prompt,
 		&settlement.Outcome, &settlement.Payload, &settlement.Response,
 	)
@@ -357,6 +411,13 @@ func scanTaskActivity(rows *sql.Rows) (webmonitor.ActivityRow, error) {
 		return webmonitor.ActivityRow{}, fmt.Errorf("scan task activity: %w", scanErr)
 	}
 	item.CreatedAt, item.CompletedAt = taskActivityTiming(ms, startedMS)
+	if terminalMS.Valid {
+		item.ToolCompletedAt = mo.Some(time.UnixMilli(terminalMS.Int64).UTC())
+	}
+	if item.Kind == execution.EventKind(execution.ToolCall) && item.ToolFirstCursor != 0 {
+		// Later call markers keep the invocation time; only a terminal result sets completion.
+		item.CompletedAt = mo.None[time.Time]()
+	}
 	item.Workflow = event
 	if settlement.ID.IsSome() && settlement.Payload != nil {
 		value, decodeErr := decodeChildSettlement(&settlement)
