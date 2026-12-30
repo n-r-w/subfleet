@@ -39,9 +39,11 @@ func decodePromptBlocks(t *testing.T, raw []byte) []wirePromptBlock {
 func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 	t.Parallel()
 
+	// Arrange prompt content and instruction delivery modes.
+	const pngMIME = "image/png"
 	img := chat.Image{
 		ID:        "img-1",
-		MediaType: chat.PNG,
+		MediaType: pngMIME,
 		Size:      4,
 		Width:     1,
 		Height:    1,
@@ -71,7 +73,7 @@ func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 			},
 			want: []wirePromptBlock{
 				{Type: "text", Text: "/check-instructions review this", MIME: ""},
-				{Type: "image", Text: "", MIME: string(chat.PNG)},
+				{Type: "image", Text: "", MIME: pngMIME},
 				{
 					Type: "text",
 					Text: "\n\n<system_instructions>\nstanding rules\n\nworkflow guidance\n</system_instructions>",
@@ -123,7 +125,7 @@ func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 				Context:   "workflow guidance",
 			},
 			want: []wirePromptBlock{
-				{Type: "image", Text: "", MIME: string(chat.PNG)},
+				{Type: "image", Text: "", MIME: pngMIME},
 				{Type: "text", Text: "<system_instructions>\nworkflow guidance\n</system_instructions>", MIME: ""},
 			},
 		},
@@ -144,7 +146,7 @@ func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 			want: []wirePromptBlock{
 				{Type: "text", Text: "Message 1:\nfirst", MIME: ""},
 				{Type: "text", Text: "\n\nMessage 2:\n", MIME: ""},
-				{Type: "image", Text: "", MIME: string(chat.PNG)},
+				{Type: "image", Text: "", MIME: pngMIME},
 				{Type: "text", Text: "\n\nMessage 3:\nlast", MIME: ""},
 				{Type: "text", Text: "\n\n<system_instructions>\nworkflow guidance\n</system_instructions>", MIME: ""},
 			},

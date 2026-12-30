@@ -41,11 +41,6 @@ func (s *State) Steer(
 		AttemptID: attempt,
 	}
 	method, params := s.turnRequest(delivery, turn)
-	if len(images) > 0 {
-		if err = checkFrame(params); err != nil {
-			return uc.RefusalError{Cause: err}
-		}
-	}
 	barrier := uc.NewBarrierEvent(uc.TurnEffect, s.Request.Epoch).ForAttempt(attempt)
 	barrier.ItemID = action.ID
 	if err = barrier.Publish(ctx, s.Events); err != nil {

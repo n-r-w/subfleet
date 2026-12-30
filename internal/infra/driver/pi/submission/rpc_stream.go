@@ -183,6 +183,7 @@ const (
 	queueInserted                            // queueInserted has seen one steering item added to an empty queue.
 	queueRemoved                             // queueRemoved awaits the user message after removal.
 	queueDelivered                           // queueDelivered has seen matching native user input after removal.
+	queueOmitted                             // queueOmitted has seen partial delivery with Pi's omission notices.
 	queueAmbiguous                           // queueAmbiguous means native records are insufficient to identify delivery.
 )
 
@@ -377,7 +378,7 @@ func (s *Stream) applySteeringBoundary(ctx context.Context, t *Transport) error 
 		ev := executionuc.NewBarrierEvent(executionuc.TurnConflict, t.epoch).ForAttempt(attemptID)
 		ev.Cause = errSteeringAmbiguous
 		return s.emit(ctx, t, ev)
-	case queueAwaitingInsertion, queueInserted, queueRemoved:
+	case queueAwaitingInsertion, queueInserted, queueRemoved, queueOmitted:
 		return nil
 	}
 	return nil

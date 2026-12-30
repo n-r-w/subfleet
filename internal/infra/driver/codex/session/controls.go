@@ -58,7 +58,7 @@ func (t *Transport) qualify(
 	return t.discover(ctx, id, raw, req.Epoch, events, plan)
 }
 
-// discover fetches available models, computes image limits, and publishes initial capabilities.
+// discover fetches available models, reads image support, and publishes initial capabilities.
 func (t *Transport) discover(
 	ctx context.Context,
 	id string,
@@ -75,7 +75,7 @@ func (t *Transport) discover(
 	if err := json.Unmarshal(thread, &initial); err != nil {
 		return err
 	}
-	models, imageCounts, err := t.models(ctx, initial.Provider)
+	models, imageLimits, err := t.models(ctx, initial.Provider)
 	if err != nil {
 		rpc, native := errors.AsType[framing.RPCError](err)
 		if !native {
@@ -86,13 +86,9 @@ func (t *Transport) discover(
 			slog.WarnContext(ctx, warning, diagnostic, modelDiagnostic(err, plan))
 		}
 	}
-	// Reserve room for the JSON envelope, visible text and context as well as base64 padding.
-	const reservedBytes = 2 << 20
-	const maxImageBytes = (framing.MaxRPCFrame - reservedBytes) / 4 * 3
 	caps := chat.Capabilities{
 		Compact:         true,
-		ImageCounts:     imageCounts,
-		ImageBytes:      maxImageBytes,
+		Images:          imageLimits,
 		SteerImages:     true,
 		Revision:        1,
 		Models:          models,
@@ -182,14 +178,15 @@ func modelDiagnostic(err error, plan launch.Plan) string {
 	return credentialValue.ReplaceAllString(message, "$1"+redacted)
 }
 
-// models pages through model/list and extracts visible models and image modality limits.
-func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, map[string]int, error) {
+// models pages through model/list and extracts visible models and advertised image support.
+func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, map[string]chat.ImageLimits, error) {
 	params := map[string]any{"includeHidden": true}
 	if provider != "" {
 		params["modelProvider"] = provider
 	}
 	var models []chat.Model
-	imageCounts := make(map[string]int)
+	const imageModality = "image"
+	imageLimits := make(map[string]chat.ImageLimits)
 	for {
 		raw, err := t.Call(ctx, listModels, params, ignoreNotification)
 		if err != nil {
@@ -213,8 +210,12 @@ func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, 
 			if v.Name == "" {
 				continue
 			}
-			if slices.Contains(v.Modalities, "image") {
-				imageCounts[v.Name] = chat.MaxImages
+			if slices.Contains(v.Modalities, imageModality) {
+				imageLimits[v.Name] = chat.ImageLimits{
+					Supported:     true,
+					MaxPerMessage: mo.None[int32](),
+					MaxPerRequest: mo.None[int32](),
+				}
 			}
 			if v.Hidden {
 				continue
@@ -230,7 +231,7 @@ func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, 
 			})
 		}
 		if page.Cursor == "" {
-			return models, imageCounts, nil
+			return models, imageLimits, nil
 		}
 		params["cursor"] = page.Cursor
 	}

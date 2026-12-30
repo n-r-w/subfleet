@@ -14,6 +14,26 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// TestEarlyNotificationsRetainByteBudget verifies that bytes across pre-acknowledgment notifications remain bounded.
+func TestEarlyNotificationsRetainByteBudget(t *testing.T) {
+	t.Parallel()
+
+	// Arrange two same-sized assistant deltas that together fill the inbound backlog.
+	const backlogBytes = 16 << 20
+	delta := framing.Envelope{
+		Version: framing.RPCVersion, ID: nil, Method: framing.AgentDelta,
+		Params: make(jsontext.Value, backlogBytes/2), Result: nil, Error: nil,
+	}
+	var pending earlyNotifications
+
+	// Act and assert that buffering remains possible up to the exact budget.
+	require.NoError(t, pending.collectManaged(delta))
+	require.NoError(t, pending.collectManaged(delta))
+
+	// Act and assert that further bytes are refused even with only two frames buffered.
+	require.Error(t, pending.collectManaged(delta))
+}
+
 // TestGroupedParts preserves the boundary around an image-only message.
 func TestGroupedParts(t *testing.T) {
 	t.Parallel()
@@ -53,8 +73,9 @@ func TestSteerDeliveryRequiresMatchingUserItem(t *testing.T) {
 	t.Parallel()
 	// Arrange the flat shape used by both supported releases and a lookalike replay.
 	const thread, turn = "thread", "turn"
+	const imageMIME = "image/webp"
 	img := chat.Image{
-		MediaType: chat.PNG,
+		MediaType: imageMIME,
 		Size:      1,
 		ID:        "image",
 		Width:     1,
@@ -65,7 +86,7 @@ func TestSteerDeliveryRequiresMatchingUserItem(t *testing.T) {
 		ClientID:  "unique",
 		Content:   inputParts("same input", []chat.ImageInput{{Image: img, Data: []byte{0}}}),
 	}
-	const imagePart = `,{"type":"image","url":"data:image/png;base64,AA=="}`
+	const imagePart = `,{"type":"image","url":"data:image/webp;base64,AA=="}`
 	const base = `{"threadId":"thread","turnId":"turn","item":{
 		"type":"userMessage","id":"item","clientId":"unique","startedAtMs":15,
 		"content":[{"type":"text","text":"same input","text_elements":[]}` + imagePart + `]}}`

@@ -278,9 +278,11 @@ func TestManagedSteerIgnoresBackgroundEntry(t *testing.T) {
 	call, err := newRPCCall(commandSteer, "continue", "", "")
 	require.NoError(t, err)
 	call.steer = &managedSteer{
-		operation: "steer",
-		skill:     nativeCommand{},
-		done:      make(chan error, 1),
+		operation:  "steer",
+		dimensions: nil,
+		omission:   nil,
+		skill:      nativeCommand{},
+		done:       make(chan error, 1),
 		delivery: steeringDelivery{
 			attemptID:    9,
 			id:           call.command.ID,

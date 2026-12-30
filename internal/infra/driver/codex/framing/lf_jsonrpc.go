@@ -51,8 +51,6 @@ const (
 	RPCVersion = "2.0"
 	// RPCTimeout bounds native operations independently of MCP wait.
 	RPCTimeout = 30 * time.Second
-	// MaxRPCFrame bounds outbound requests and the early turn notification backlog.
-	MaxRPCFrame = 16 << 20
 	// RPCVersionKey names the protocol version in JSON-RPC envelopes.
 	RPCVersionKey = "jsonrpc"
 	// RPCMethodKey names the method in JSON-RPC envelopes.

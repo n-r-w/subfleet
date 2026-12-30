@@ -54,20 +54,6 @@ func (t *Transport) nextRequest(method string, params any) map[string]any {
 	}
 }
 
-// CheckRequest verifies the entire encoded line before reserving a managed turn.
-func (t *Transport) CheckRequest(method string, params any) error {
-	data, err := json.Marshal(t.nextRequest(method, params))
-	if err != nil {
-		return err
-	}
-	if len(data) >= framing.MaxRPCFrame {
-		return executionuc.OverflowError{
-			Cause: fmt.Errorf("request for Codex %s exceeds %d bytes", method, framing.MaxRPCFrame),
-		}
-	}
-	return nil
-}
-
 // Call sends one native request and consumes frames in wire order until its matching response.
 func (t *Transport) Call(
 	ctx context.Context, method string, params any, observe func(framing.Envelope) error,

@@ -364,6 +364,25 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 	require.NoError(t, tildeRes.Failure)
 }
 
+// TestImageRefusalPreservesPeerDiagnostic verifies image rejection text survives profile classification unchanged.
+func TestImageRefusalPreservesPeerDiagnostic(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a native refusal with a multiline peer diagnostic.
+	const diagnostic = "request ACP session/prompt: JSON-RPC error -32602: Image rejected\n" +
+		"Unsupported media type: image/webp\n"
+	input := submission.TurnInput{
+		StopReason: "", RPCError: errors.New(diagnostic), AccumulatedText: "",
+	}
+
+	// Act by classifying the failed turn.
+	result := classifyTurn(input, "", "", "", 0)
+
+	// Assert the original response is preserved in both diagnostic surfaces.
+	require.EqualError(t, result.outcome.Failure, diagnostic)
+	require.Equal(t, []string{diagnostic}, result.outcome.Diagnostics)
+}
+
 // TestRPCErrorIgnoresExplanatoryAssistantProse verifies prose terms do not trigger poison or verification enrichment.
 func TestRPCErrorIgnoresExplanatoryAssistantProse(t *testing.T) {
 	t.Parallel()

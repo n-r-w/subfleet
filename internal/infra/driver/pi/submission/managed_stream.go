@@ -138,17 +138,64 @@ func (m *managedSession) observeNotice(ctx context.Context, severity, text strin
 	return nil
 }
 
+// promptEcho correlates the first user message to a submitted prompt.
+type promptEcho struct {
+	text   string        // Expected prompt text before any Pi expansion.
+	skill  nativeCommand // Verified skill, if any.
+	images int           // Number of image blocks sent.
+}
+
 // managedTurn scopes item coordinates to the acknowledged attempt. Multiple
 // blocks of one kind in a message share a final replacement snapshot.
 type managedTurn struct {
-	attempt int64  // Attempt ID owning emitted progress and settlement.
-	message int    // Monotonic index incremented after each message_end event.
-	answer  string // Latest text item ID associated with the turn answer.
+	attempt int64      // Attempt ID owning emitted progress and settlement.
+	message int        // Monotonic index incremented after each message_end event.
+	answer  string     // Latest text item ID associated with the turn answer.
+	input   promptEcho // Expected first user echo for an image-bearing prompt.
+}
+
+// promptOmission consumes the expected prompt echo on its first user message and reports explicit omissions.
+func (turn *managedTurn) promptOmission(record framing.Envelope) string {
+	input := turn.input
+	if input.images == 0 {
+		return ""
+	}
+	message, ok := decodeUserMessage(record.Message)
+	if !ok || message.Role != roleUser {
+		return ""
+	}
+	turn.input = promptEcho{}
+	if len(message.Content) == 0 || message.Content[0].Type != blockText {
+		return ""
+	}
+	count := 0
+	for _, block := range message.Content[1:] {
+		if block.Type == imageBlock {
+			count++
+		}
+	}
+	if count >= input.images {
+		return ""
+	}
+	body, notes := splitImageNotes(message.Content[0].Text)
+	if len(notes) > 0 && (body == input.text || input.skill.skill() &&
+		matchesExpansion(input.text, input.skill.SourceInfo.Path, body)) {
+		return omissionText(notes)
+	}
+	return ""
 }
 
 // managedProgress converts a managed stream record into normalized progress deltas or snapshots.
 func (s *Stream) managedProgress(r framing.Envelope) []execution.Progress {
 	switch r.Type {
+	case framing.EventMessageStart:
+		if omission := s.turn.promptOmission(r); omission != "" {
+			return []execution.Progress{{
+				Kind: execution.Diagnostic, Text: omission, Tool: "", ToolServer: "", ToolOutput: "",
+				ToolID: "", Subject: "", Args: nil, Background: false, Failed: false,
+			}}
+		}
+		return nil
 	case framing.EventMessageUpdate:
 		var p execution.Progress
 		switch r.Update.Type {

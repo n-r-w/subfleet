@@ -137,7 +137,10 @@ func TestThinkingCacheObservedAndCapabilitiesPrecedence(t *testing.T) {
 	// Arrange a protocol instance with live options for model-active and probed fallbacks for others.
 	ctrl := gomock.NewController(t)
 	profile := NewMockProfile(ctrl)
-	profile.EXPECT().SupportsSteering(handshake.AgentCapabilities{}).Return(false)
+	agentCaps := handshake.AgentCapabilities{
+		Images: true, LoadSession: false, SupportsResume: false, NativeSystemPrompt: false, Meta: nil,
+	}
+	profile.EXPECT().SupportsSteering(agentCaps).Return(false)
 
 	p := &protocol{
 		pendingUsage:  nil,
@@ -148,7 +151,7 @@ func TestThinkingCacheObservedAndCapabilitiesPrecedence(t *testing.T) {
 		timeouts:      defaultTimeouts(),
 		clientVersion: "",
 		nextID:        0,
-		caps:          handshake.AgentCapabilities{},
+		caps:          agentCaps,
 		sessionID:     "sess-1",
 		commandActive: false,
 		suppressUsage: false,
@@ -202,4 +205,12 @@ func TestThinkingCacheObservedAndCapabilitiesPrecedence(t *testing.T) {
 		{Name: "model-observed", Thinking: []string{"low", "medium"}, ModelOnly: true},
 		{Name: "model-probed", Thinking: []string{"low", "high"}, ModelOnly: true},
 	}, caps.Models)
+
+	// Assert every selectable model supports images with no published ceilings.
+	for _, model := range caps.Models {
+		limit := caps.Images[model.Name]
+		require.True(t, limit.Supported, model.Name)
+		require.True(t, limit.MaxPerMessage.IsNone(), model.Name)
+		require.True(t, limit.MaxPerRequest.IsNone(), model.Name)
+	}
 }

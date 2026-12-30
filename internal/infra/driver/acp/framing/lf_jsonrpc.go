@@ -31,7 +31,6 @@ const (
 const (
 	RPCVersion            = "2.0"
 	ProtocolVersion       = 1
-	MaxRPCFrame           = 16 << 20
 	MethodNotFoundCode    = -32601
 	DefaultHandshakeLimit = 30 * time.Second
 	DefaultSessionLimit   = 30 * time.Second

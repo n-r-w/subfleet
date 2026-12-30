@@ -46,9 +46,6 @@ func (s *State) SubmitManaged(handleCtx, ctx context.Context, input executionuc.
 	params["additionalContext"] = map[string]any{
 		launch.ServerName: map[string]string{"kind": application, "value": input.Context},
 	}
-	if checkErr := s.Transport.CheckRequest(method, params); checkErr != nil {
-		return checkErr
-	}
 	// A fresh thread may have no rollout yet. Save its identity before a tool
 	// can run, but let execution evidence authorize continuation.
 	sent := executionuc.NewBarrierEvent(executionuc.GuidedInputSent, s.Request.Epoch).ForAttempt(input.AttemptID)
@@ -109,19 +106,6 @@ func (s *State) startManaged(
 		return fmt.Errorf("managed Codex delivered input to turn %q instead of %q", turn, id)
 	}
 	return s.acceptManaged(handleCtx, delivery, id, pending)
-}
-
-// ended reports whether pending already observed turn/completed for thread and turn id.
-func (p *earlyNotifications) ended(thread, id string) bool {
-	for i := range p.frames {
-		frame := &p.frames[i]
-		if frame.Method == framing.TurnCompleted {
-			if n, ok := framing.DecodeNotification(frame.Params); ok && n.ThreadID == thread && n.Turn.ID == id {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // acceptManaged commits TurnAccepted, records the active managed turn, and flushes pending frames.

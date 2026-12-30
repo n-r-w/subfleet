@@ -49,8 +49,9 @@ func (t *Transport) SubmitManaged(ctx context.Context, input uc.Input) error {
 	if err != nil {
 		return err
 	}
-	if preflightErr := t.preflight(ctx, state, input); preflightErr != nil {
-		return preflightErr
+	skill, err := t.preflight(ctx, state, input)
+	if err != nil {
+		return err
 	}
 	body, images := piGroup(input)
 	call, err := newRPCCall(framing.CommandPrompt, body, "", "")
@@ -58,6 +59,9 @@ func (t *Transport) SubmitManaged(ctx context.Context, input uc.Input) error {
 		return err
 	}
 	call.attemptID = input.AttemptID
+	if len(images) > 0 {
+		call.promptSkill = skill
+	}
 	if attachErr := call.attach(images, t.managed.caps, state.Model); attachErr != nil {
 		return attachErr
 	}
@@ -74,55 +78,36 @@ func (t *Transport) SubmitManaged(ctx context.Context, input uc.Input) error {
 }
 
 // preflight refreshes capabilities, rejects implicit slash commands, and updates guidance before dispatch.
-func (t *Transport) preflight(ctx context.Context, state nativeState, input uc.Input) error {
+func (t *Transport) preflight(ctx context.Context, state nativeState, input uc.Input) (nativeCommand, error) {
 	previous := t.managed.caps
 	if err := t.discover(ctx, state); err != nil {
-		return err
+		return nativeCommand{}, err
 	}
 	if previous.Effective != t.managed.caps.Effective {
-		return errors.New("effective Pi selection changed before dispatch")
+		return nativeCommand{}, errors.New("effective Pi selection changed before dispatch")
 	}
 	if strings.HasPrefix(input.Text, skillPrefix) && previous.Revision != t.managed.caps.Revision {
-		return chat.ErrStalePrompt
+		return nativeCommand{}, chat.ErrStalePrompt
 	}
-	if err := t.managed.registry.checkManagedCommands(input); err != nil {
-		return err
+	skill, err := t.managed.registry.checkManagedCommands(input)
+	if err != nil {
+		return nativeCommand{}, err
 	}
-	return t.managed.extension.Refresh(input.Context)
+	return skill, t.managed.extension.Refresh(input.Context)
 }
 
-// attach validates and encodes image attachments onto the RPC command against model and byte limits.
+// attach validates the native message's image count and preserves its attachment bytes and media types.
 func (call *rpcCall) attach(images []chat.ImageInput, caps chat.Capabilities, model nativeModel) error {
-	if len(images) > 0 {
-		if limit := model.imageCount(); limit == 0 {
-			return fmt.Errorf("selected Pi model %s does not accept images", model.name())
-		} else if len(images) > limit {
-			return fmt.Errorf("selected Pi model %s accepts at most %d images", model.name(), limit)
-		}
-		parts := make([]chat.Image, 0, len(images))
-		for _, part := range images {
-			parts = append(parts, part.Image)
-			call.command.Images = append(call.command.Images, framing.Image{
-				Type: imageBlock,
-				MIME: part.MediaType,
-				Data: part.Data,
-			})
-		}
-		if err := caps.ImageBudget(caps.Effective.OrEmpty(), call.command.Type == commandSteer).
-			Check(parts); err != nil {
-			return err
-		}
+	limits := caps.ImageBudget(caps.Effective.OrEmpty(), call.command.Type == commandSteer)
+	if err := model.imageLimits().Intersect(limits).Check(len(images)); err != nil {
+		return err
 	}
-	limit := framing.MaxFrameBytes - 1
-	if model.Limits.RequestBytes > 0 {
-		limit = min(limit, model.Limits.RequestBytes)
-	}
-	data, encodeErr := json.Marshal(call.command)
-	if encodeErr != nil {
-		return encodeErr
-	}
-	if len(data) > limit {
-		return uc.OverflowError{Cause: fmt.Errorf("request for Pi model %s exceeds %d bytes", model.name(), limit)}
+	for _, part := range images {
+		call.command.Images = append(call.command.Images, framing.Image{
+			Type: imageBlock,
+			MIME: part.MediaType,
+			Data: part.Data,
+		})
 	}
 	return nil
 }
@@ -211,6 +196,14 @@ func (s *Stream) managedReply(
 		attempt: call.attemptID,
 		message: 0,
 		answer:  "",
+		input:   promptEcho{},
+	}
+	if len(call.command.Images) > 0 {
+		s.turn.input = promptEcho{
+			text:   *call.command.Message,
+			skill:  call.promptSkill,
+			images: len(call.command.Images),
+		}
 	}
 	return s.applyPromptReply(ctx, t, call.attemptID, nil)
 }

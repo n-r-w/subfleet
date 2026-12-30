@@ -368,10 +368,9 @@ type nativeModel struct {
 	Reasoning bool                      `json:"reasoning"`        // Whether the model supports thinking levels.
 	Levels    map[string]jsontext.Value `json:"thinkingLevelMap"` // Per-level availability overrides.
 	Limits    struct {                  // Optional provider-reported input limits.
-		RequestBytes int      `json:"maxRequestBytes"` // Maximum serialized RPC request size in bytes.
-		Images       struct { // Maximum image attachment counts.
-			Message int `json:"maxPerMessage"` // Per-message image limit.
-			Request int `json:"maxPerRequest"` // Per-request image limit.
+		Images struct { // Maximum image attachment counts.
+			Message int32 `json:"maxPerMessage"` // Per-message image limit.
+			Request int32 `json:"maxPerRequest"` // Per-request image limit.
 		} `json:"images"`
 	} `json:"inputLimits"`
 }
@@ -400,18 +399,17 @@ func (m nativeModel) thinking() []string {
 	return levels
 }
 
-// imageCount returns the maximum allowed images for this model, or zero if unsupported.
-func (m nativeModel) imageCount() int {
+// imageLimits projects image support and any positive count ceilings reported by Pi.
+func (m nativeModel) imageLimits() chat.ImageLimits {
 	if !slices.Contains(m.Input, imageBlock) {
-		return 0
+		return chat.ImageLimits{}
 	}
-	count := chat.MaxImages
-	for _, limit := range []int{m.Limits.Images.Message, m.Limits.Images.Request} {
-		if limit > 0 {
-			count = min(count, limit)
-		}
+	limits := m.Limits.Images
+	return chat.ImageLimits{
+		Supported:     true,
+		MaxPerMessage: mo.TupleToOption(limits.Message, limits.Message > 0),
+		MaxPerRequest: mo.TupleToOption(limits.Request, limits.Request > 0),
 	}
-	return count
 }
 
 // discover queries available models, thinking levels, and commands and publishes changes.
@@ -436,7 +434,7 @@ func (t *Transport) discover(ctx context.Context, state nativeState) error {
 	t.managed.registry = registry
 	caps := registry.capabilities(state, t.managed.caps.Revision+1, t.managed.extension.WakeCommand)
 	caps.Steer = t.managed.steering
-	caps.SteerImages = caps.Steer && caps.ImageCounts[state.Model.name()] > 0
+	caps.SteerImages = caps.Steer && caps.Images[state.Model.name()].Supported
 	return t.replace(ctx, caps)
 }
 
@@ -454,7 +452,7 @@ func (t *Transport) discoverCommands(ctx context.Context, registry *nativeRegist
 func (t *Transport) replace(ctx context.Context, caps chat.Capabilities) error {
 	previous := t.managed.caps
 	if previous.Steer == caps.Steer && previous.SteerImages == caps.SteerImages &&
-		previous.Effective == caps.Effective && maps.Equal(previous.ImageCounts, caps.ImageCounts) &&
+		previous.Effective == caps.Effective && maps.Equal(previous.Images, caps.Images) &&
 		slices.Equal(previous.Commands, caps.Commands) &&
 		slices.EqualFunc(previous.Models, caps.Models, func(a, b chat.Model) bool {
 			return a.Name == b.Name && a.ModelOnly == b.ModelOnly && slices.Equal(a.Thinking, b.Thinking)

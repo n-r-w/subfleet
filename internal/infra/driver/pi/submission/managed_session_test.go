@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
@@ -19,25 +20,79 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
-// TestPiGroup checks flat image references and encoded rejection before the barrier.
+// TestPiGroup checks one flattened native message against each published count ceiling.
 func TestPiGroup(t *testing.T) {
 	t.Parallel()
-	// Arrange an image-only second item and a model with a tiny request budget.
+	// Arrange a five-image group and a model whose downstream byte limit is not an RPC limit.
+	metadata := chat.Image{
+		ID:        "image",
+		MediaType: "image/webp",
+		Size:      1,
+		Width:     3000,
+		Height:    100,
+	}
+	part := chat.ImageInput{Image: metadata, Data: []byte{1}}
 	var input uc.Input
 	input.Text = "first"
-	input.Trailing = []uc.Prompt{{Text: "", Images: []chat.ImageInput{{}}}}
-	var model nativeModel
-	model.Limits.RequestBytes = 1
-	// Act before hitting a transport.
+	input.Images = []chat.ImageInput{part, part}
+	input.Trailing = []uc.Prompt{{Text: "second", Images: []chat.ImageInput{part, part, part}}}
+	var state nativeState
+	require.NoError(t, json.Unmarshal([]byte(`{"model":{"id":"fixture","provider":"local","input":["image"],
+		"inputLimits":{"maxRequestBytes":1,"images":{"maxPerMessage":6,"maxPerRequest":5}}}}`), &state))
+	caps := (nativeRegistry{}).capabilities(state, 1, "")
 	body, images := piGroup(input)
 	call, err := newRPCCall(framing.CommandPrompt, body, "", "")
 	require.NoError(t, err)
-	err = call.attach(nil, chat.Capabilities{}, model)
-	// Assert the image range follows the first message and even text alone exceeds the limit.
-	require.Len(t, images, 1)
-	require.Contains(t, body, "first")
-	require.Contains(t, body, "1-1")
-	require.ErrorAs(t, err, new(uc.OverflowError))
+
+	// Act by attaching exactly five images, within both published ceilings.
+	err = call.attach(images, caps, state.Model)
+	// Assert Pi gets all images in one command and references their grouped ranges.
+	require.NoError(t, err)
+	require.Len(t, call.command.Images, 5)
+	require.Contains(t, body, "first\n[Attached images 1-2]")
+	require.Contains(t, body, "second\n[Attached images 3-5]")
+
+	// Act by increasing the group beyond its per-request limit.
+	err = call.attach(append(images, part), caps, state.Model)
+	// Assert that the request ceiling applies to the flattened group.
+	require.ErrorContains(t, err, "at most 5 images per request")
+
+	// Act with a newly narrowed live model whose per-message ceiling is lower than the catalog's.
+	state.Model.Limits.Images.Message = 4
+	err = call.attach(images, caps, state.Model)
+	// Assert the same flat message is also subject to the live per-message ceiling.
+	require.ErrorContains(t, err, "at most 4 images per message")
+}
+
+// TestPiImageCapabilities checks the exact independent state and catalog count limits.
+func TestPiImageCapabilities(t *testing.T) {
+	t.Parallel()
+	// Arrange a partial catalog entry, an unlimited model, and a text-only model.
+	var state nativeState
+	require.NoError(t, json.Unmarshal([]byte(`{"model":{"id":"active","provider":"local","input":["image"],
+		"inputLimits":{"images":{"maxPerMessage":12}}}}`), &state))
+	var registry nativeRegistry
+	require.NoError(t, json.Unmarshal([]byte(`{"models":[
+		{"id":"active","provider":"local","inputLimits":{"images":{"maxPerMessage":20,"maxPerRequest":18}}},
+		{"id":"unlimited","provider":"local","input":["image"]},
+		{"id":"text","provider":"local","input":["text"]}]}`), &registry))
+
+	// Act by publishing discovered capabilities.
+	caps := registry.capabilities(state, 1, "")
+	// Assert the active model intersects reported limits without fabricating others.
+	require.Equal(t, chat.ImageLimits{
+		Supported:     true,
+		MaxPerMessage: mo.Some(int32(12)),
+		MaxPerRequest: mo.Some(int32(18)),
+	},
+		caps.Images[state.Model.name()])
+	require.Equal(t, chat.ImageLimits{
+		Supported:     true,
+		MaxPerMessage: mo.None[int32](),
+		MaxPerRequest: mo.None[int32](),
+	},
+		caps.Images["local/unlimited"])
+	require.False(t, caps.Images["local/text"].Supported)
 }
 
 // TestPiGroupCommands checks the managed preflight before any input barrier or prompt write.
@@ -82,7 +137,8 @@ func TestPiGroupCommands(t *testing.T) {
 		var input uc.Input
 		input.Text = pair[0]
 		input.Trailing = []uc.Prompt{{Text: pair[1], Images: nil}}
-		require.Error(t, registry.checkManagedCommands(input))
+		_, err := registry.checkManagedCommands(input)
+		require.Error(t, err)
 	}
 }
 

@@ -70,7 +70,7 @@ type State struct {
 type earlyNotifications struct {
 	// frames holds buffered notification envelopes in arrival order.
 	frames []framing.Envelope
-	// bytes tracks cumulative Params byte size against framing.MaxRPCFrame.
+	// bytes tracks cumulative Params byte size.
 	bytes int
 }
 
@@ -95,13 +95,29 @@ func (p *earlyNotifications) collectManaged(frame framing.Envelope) error {
 
 // appendFrame adds frame to the early buffer while enforcing count and byte limits.
 func (p *earlyNotifications) appendFrame(frame framing.Envelope) error {
-	const maxEarlyCount = 4096
+	const (
+		maxEarlyCount             = 4096
+		maxEarlyNotificationBytes = 16 << 20
+	)
 	p.bytes += len(frame.Params)
-	if p.bytes > framing.MaxRPCFrame || len(p.frames) == maxEarlyCount {
+	if p.bytes > maxEarlyNotificationBytes || len(p.frames) == maxEarlyCount {
 		return errors.New("too much Codex turn output before input acknowledgment")
 	}
 	p.frames = append(p.frames, frame)
 	return nil
+}
+
+// ended reports whether pending already observed turn/completed for thread and turn id.
+func (p *earlyNotifications) ended(thread, id string) bool {
+	for i := range p.frames {
+		frame := &p.frames[i]
+		if frame.Method == framing.TurnCompleted {
+			if n, ok := framing.DecodeNotification(frame.Params); ok && n.ThreadID == thread && n.Turn.ID == id {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Submit commits acceptance before attributing early and subsequent notifications to the new input.

@@ -17,10 +17,6 @@ import (
 // commandSteer queues guidance without starting a turn even if the active run just ended.
 const commandSteer = "steer"
 
-// maxSteerDimension is Pi's default resize boundary on either axis. Resizing
-// changes both the image bytes and the text needed to prove delivery.
-const maxSteerDimension = 2000
-
 // Steer keeps command ownership through native consumption or cleanup, not just insertion.
 func (t *Transport) Steer(ctx context.Context, action chat.Action, images []chat.ImageInput) error {
 	if t.managed.privateWake(action.Text) {
@@ -82,11 +78,6 @@ func (t *Transport) prepareSteer(ctx context.Context, action chat.Action, images
 	if !caps.Steer || action.ID == "" || action.AttemptID <= 0 || action.CapabilityRevision != caps.Revision {
 		return nil, uc.ErrStaleHandle
 	}
-	if slices.ContainsFunc(images, func(part chat.ImageInput) bool {
-		return max(part.Width, part.Height) > maxSteerDimension
-	}) {
-		return nil, fmt.Errorf("image exceeds Pi's %d px steering limit; resize it or use Queue", maxSteerDimension)
-	}
 	skill, err := t.steeringSkill(ctx, action)
 	if err != nil {
 		return nil, err
@@ -106,9 +97,18 @@ func (t *Transport) prepareSteer(ctx context.Context, action chat.Action, images
 	if attachErr := call.attach(images, caps, state.Model); attachErr != nil {
 		return nil, attachErr
 	}
+	dimensions := make([]imageDimensions, len(images))
+	for i, part := range images {
+		dimensions[i] = imageDimensions{
+			Width:  int(part.Width),
+			Height: int(part.Height),
+		}
+	}
 	call.steer = &managedSteer{
-		operation: action.ID,
-		skill:     skill,
+		dimensions: dimensions,
+		omission:   nil,
+		operation:  action.ID,
+		skill:      skill,
 		delivery: steeringDelivery{
 			id:           call.command.ID,
 			attemptID:    action.AttemptID,
@@ -123,10 +123,12 @@ func (t *Transport) prepareSteer(ctx context.Context, action chat.Action, images
 
 // managedSteer joins the ordered queue evidence and RPC disposition without changing turn ownership.
 type managedSteer struct {
-	skill     nativeCommand    // Only a verified skill may change text on insertion.
-	operation string           // Durable action to complete; cleared after resolution.
-	delivery  steeringDelivery // Single insertion and removal observed by the reader.
-	done      chan error       // One result after the ACK, consumed by the command worker.
+	dimensions []imageDimensions // Original dimensions in wire image order.
+	omission   error             // Exact notices from a partially consumed steer.
+	skill      nativeCommand     // Only a verified skill may change text on insertion.
+	operation  string            // Durable action to complete; cleared after resolution.
+	delivery   steeringDelivery  // Single insertion and removal observed by the reader.
+	done       chan error        // One result after the ACK, consumed by the command worker.
 }
 
 // matchesInsertion accepts only a native expansion for a verified skill.
@@ -154,8 +156,13 @@ func (m *managedSteer) observe(ctx context.Context, t *Transport, s *Stream, cal
 	}
 	if d.phase == queueRemoved && (r.Type == framing.EventMessageStart || r.Type == framing.EventMessageEnd) {
 		d.phase = queueAmbiguous
-		if r.Type == framing.EventMessageStart && matchesSteer(r, d.text, call.command.Images) {
-			d.phase = queueDelivered
+		if r.Type == framing.EventMessageStart {
+			matched, omission := matchesSteer(r, d.text, call.command.Images, m.dimensions)
+			if omission != "" {
+				d.phase, m.omission = queueOmitted, errors.New(omission)
+			} else if matched {
+				d.phase = queueDelivered
+			}
 		}
 	}
 	m.resolve(ctx, t)
@@ -191,9 +198,13 @@ func (m *managedSteer) resolve(ctx context.Context, t *Transport) {
 		return
 	}
 	switch m.delivery.phase {
-	case queueDelivered:
-		event := uc.NewBarrierEvent(uc.SteeringDelivered, t.epoch).ForAttempt(m.delivery.attemptID)
-		event.ItemID = m.operation
+	case queueDelivered, queueOmitted:
+		kind := uc.SteeringDelivered
+		if m.delivery.phase == queueOmitted {
+			kind = uc.SteeringUncertain
+		}
+		event := uc.NewBarrierEvent(kind, t.epoch).ForAttempt(m.delivery.attemptID)
+		event.ItemID, event.Cause = m.operation, m.omission
 		m.done <- event.Publish(ctx, t.events)
 	case queueAmbiguous:
 		m.done <- errSteeringAmbiguous
@@ -203,27 +214,75 @@ func (m *managedSteer) resolve(ctx context.Context, t *Transport) {
 	m.operation = ""
 }
 
-// matchesSteer verifies the entire delivered user message, including image order and bytes.
-// A transformed or resized attachment is not proof of the original payload.
-func matchesSteer(record framing.Envelope, text string, images []framing.Image) bool {
+// steerBlock decodes a text or image block in the native user message.
+type steerBlock struct {
+	framing.Image        // Wire content kind, media type, and bytes.
+	Text          string `json:"text"` // Queued user text.
+}
+
+// sameSteerImage checks the unmodified delivery of one wire image.
+func sameSteerImage(got steerBlock, want framing.Image) bool {
+	return got.MIME == want.MIME && bytes.Equal(got.Data, want.Data)
+}
+
+// matchesSteer identifies exact or explained delivery, or returns Pi's notices for partial delivery.
+func matchesSteer(
+	record framing.Envelope, text string, images []framing.Image, dimensions []imageDimensions,
+) (matched bool, omission string) {
 	var message struct {
-		Role    string     `json:"role"` // Native sender.
-		Content []struct { // Pi always supplies a leading text block, even for image-only input.
-			framing.Image
-			Text string `json:"text"` // Queued user text.
-		} `json:"content"`
+		Role    string       `json:"role"`    // Native sender.
+		Content []steerBlock `json:"content"` // Pi supplies a leading text block, even for image-only input.
 	}
 	if json.Unmarshal(record.Message, &message) != nil || message.Role != roleUser ||
-		len(message.Content) != 1+len(images) ||
-		message.Content[0].Type != blockText ||
-		message.Content[0].Text != text {
-		return false
+		len(message.Content) == 0 || message.Content[0].Type != blockText {
+		return false, ""
 	}
-	for i, want := range images {
-		got := message.Content[i+1]
-		if got.Type != imageBlock || got.MIME != want.MIME || !bytes.Equal(got.Data, want.Data) {
-			return false
+	gotText, got := message.Content[0].Text, message.Content[1:]
+	for _, block := range got {
+		if block.Type != imageBlock {
+			return false, ""
 		}
 	}
-	return true
+	if gotText == text {
+		return slices.EqualFunc(got, images, sameSteerImage), ""
+	}
+	body, hints := splitImageNotes(gotText)
+	if body != text || len(hints) == 0 {
+		return false, ""
+	}
+	if len(got) < len(images) {
+		return false, omissionText(hints)
+	}
+	if len(got) != len(images) || len(images) == 0 {
+		return false, ""
+	}
+	return matchesNormalizedSteer(got, images, dimensions, hints), ""
+}
+
+// matchesNormalizedSteer consumes Pi's hints from right to left in image order.
+func matchesNormalizedSteer(
+	got []steerBlock, sent []framing.Image, dimensions []imageDimensions, hints []imageNote,
+) bool {
+	for i, want := range slices.Backward(sent) {
+		if sameSteerImage(got[i], want) {
+			continue
+		}
+		// Pi emits conversion then resize for one slot. Reverse matching lets a later
+		// native image claim its resize before a preceding conversion can consume it.
+		resized := len(hints) > 0 && hints[len(hints)-1].matchesResize(got[i].Image, dimensions[i])
+		if resized {
+			hints = hints[:len(hints)-1]
+		}
+		if nativeImageMIME(want.MIME) {
+			if !resized {
+				return false
+			}
+			continue
+		}
+		if len(hints) == 0 || !hints[len(hints)-1].matchesConversion(want.MIME, got[i].MIME) {
+			return false
+		}
+		hints = hints[:len(hints)-1]
+	}
+	return len(hints) == 0
 }

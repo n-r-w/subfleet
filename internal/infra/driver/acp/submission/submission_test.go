@@ -348,9 +348,10 @@ func TestSteerManagedWithImageAndStepBoundary(t *testing.T) {
 		AttemptID:          7,
 		CapabilityRevision: 1,
 	}
+	const pngMIME = "image/png"
 	img := chat.Image{
 		ID:        "img-1",
-		MediaType: chat.PNG,
+		MediaType: pngMIME,
 		Size:      4,
 		Width:     1,
 		Height:    1,
@@ -364,7 +365,7 @@ func TestSteerManagedWithImageAndStepBoundary(t *testing.T) {
 	require.NoError(t, st.SteerManaged(t.Context(), "s1", action, images))
 	require.Contains(t, out.String(), `"text":"adjust"`)
 	require.Contains(t, out.String(), `"type":"image"`)
-	require.Contains(t, out.String(), `"mimeType":"image/png"`)
+	require.Contains(t, out.String(), `"mimeType":"`+pngMIME+`"`)
 	require.NoError(t, st.HandleStepBoundary(t.Context()))
 	handled, _, err := st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,

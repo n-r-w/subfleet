@@ -38,6 +38,7 @@ var (
 // rpcCall shares one outstanding command with the ordered reader.
 type rpcCall struct {
 	wake             *interruptWake            // Private companion for a qualified managed abort.
+	promptSkill      nativeCommand             // Verified skill for a managed image prompt, if any.
 	steer            *managedSteer             // Reader-owned delivery tracker for a managed steer only.
 	attemptID        int64                     // Caller attempt associated with the command.
 	command          framing.Command           // Wire command sent to Pi.
@@ -228,9 +229,10 @@ func newRPCCall(kind, message, steering, source string) (*rpcCall, error) {
 		text = &message
 	}
 	return &rpcCall{
-		wake:      nil,
-		steer:     nil,
-		attemptID: 0,
+		wake:        nil,
+		steer:       nil,
+		promptSkill: nativeCommand{},
+		attemptID:   0,
 		command: framing.Command{
 			Type:              kind,
 			ID:                id.String(),

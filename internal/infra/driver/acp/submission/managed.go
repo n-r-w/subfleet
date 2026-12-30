@@ -2,7 +2,6 @@ package submission
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -31,19 +30,6 @@ func (s *State) submitManaged(ctx context.Context, sessionID string, input execu
 	params := promptParams{
 		SessionID: sessionID,
 		Prompt:    blocks,
-	}
-	request := framing.Request{
-		Version: framing.RPCVersion,
-		ID:      id,
-		Method:  framing.MethodSessionPrompt,
-		Params:  params,
-	}
-	data, encodeErr := json.Marshal(request)
-	if encodeErr != nil {
-		return encodeErr
-	}
-	if len(data) >= framing.MaxRPCFrame {
-		return executionuc.OverflowError{Cause: fmt.Errorf("ACP prompt exceeds %d bytes", framing.MaxRPCFrame)}
 	}
 	barrier := executionuc.NewBarrierEvent(executionuc.GuidedInputSent, s.Epoch).ForAttempt(input.AttemptID)
 	if err := s.Emit(ctx, barrier); err != nil {

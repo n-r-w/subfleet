@@ -9,7 +9,6 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
-	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -70,13 +69,9 @@ func (r nativeRegistry) verifyWake(wake string) error {
 
 // capabilities converts the discovered native inventory into a versioned chat capability snapshot.
 func (r nativeRegistry) capabilities(state nativeState, revision int64, wake string) chat.Capabilities {
-	// Pi echoes the user message, including base64 blocks, in its bounded output stream.
-	const reservedBytes = 2 << 20
-	const maxImageBytes = (framing.MaxFrameBytes - reservedBytes) / 4 * 3
 	caps := chat.Capabilities{
 		Compact:         true,
-		ImageCounts:     map[string]int{state.Model.name(): state.Model.imageCount()},
-		ImageBytes:      maxImageBytes,
+		Images:          map[string]chat.ImageLimits{state.Model.name(): state.Model.imageLimits()},
 		Revision:        revision,
 		Steer:           false,
 		SteerImages:     false,
@@ -96,12 +91,12 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64, wake str
 			if m.Input == nil {
 				m.Input = state.Model.Input
 			}
-			caps.ImageCounts[name] = min(m.imageCount(), caps.ImageCounts[name])
+			caps.Images[name] = m.imageLimits().Intersect(caps.Images[name])
 			if len(r.Levels) > 0 {
 				thinking = r.Levels
 			}
 		} else {
-			caps.ImageCounts[name] = m.imageCount()
+			caps.Images[name] = m.imageLimits()
 		}
 		caps.Models = append(caps.Models, chat.Model{
 			Name:      name,
@@ -134,17 +129,18 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64, wake str
 	return caps
 }
 
-// checkManagedCommands checks each original message before grouping can hide a slash.
-func (r nativeRegistry) checkManagedCommands(input uc.Input) error {
-	if _, err := r.checkPrompt(input.Text, len(input.Trailing) > 0); err != nil {
-		return err
+// checkManagedCommands verifies the skill, if any, and checks each original message before grouping can hide a slash.
+func (r nativeRegistry) checkManagedCommands(input uc.Input) (nativeCommand, error) {
+	skill, err := r.checkPrompt(input.Text, len(input.Trailing) > 0)
+	if err != nil {
+		return nativeCommand{}, err
 	}
 	for _, m := range input.Trailing {
-		if _, err := r.checkPrompt(m.Text, true); err != nil {
-			return err
+		if _, promptErr := r.checkPrompt(m.Text, true); promptErr != nil {
+			return nativeCommand{}, promptErr
 		}
 	}
-	return nil
+	return skill, nil
 }
 
 // checkPrompt returns the verified native skill, or an empty entry for ordinary text.

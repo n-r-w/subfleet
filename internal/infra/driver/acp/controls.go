@@ -42,16 +42,20 @@ func (p *protocol) capabilities() chat.Capabilities {
 		Commands:        nil,
 		Steer:           steer,
 		SteerImages:     steer && p.caps.Images,
-		ImageCounts:     nil,
-		ImageBytes:      chat.MaxTotalBytes,
+		Images:          nil,
 	}
-	if p.caps.Images {
-		caps.ImageCounts = map[string]int{actual.Model: chat.MaxImages}
+	imageLimits := chat.ImageLimits{
+		Supported:     p.caps.Images,
+		MaxPerMessage: mo.None[int32](),
+		MaxPerRequest: mo.None[int32](),
+	}
+	if imageLimits.Supported {
+		caps.Images = map[string]chat.ImageLimits{actual.Model: imageLimits}
 	}
 	observed := p.thinking.observedFor(p.snapshot)
 	for _, name := range model.Values() {
-		if p.caps.Images {
-			caps.ImageCounts[name] = chat.MaxImages
+		if imageLimits.Supported {
+			caps.Images[name] = imageLimits
 		}
 		// Prefer live ACP options for the active model, then live-observed levels across sessions,
 		// and finally profile-probed thinking levels for models not yet observed.

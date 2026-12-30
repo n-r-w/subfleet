@@ -228,9 +228,10 @@ func classifyTurn(
 
 // buildFailureOutcome enriches a detected upstream failure with private log details and poisoned-session detection.
 func buildFailureOutcome(primary, notice, logPath string, logOffset int64) classifiedTurn {
-	primary = strings.TrimSpace(primary)
-	sources := []string{primary}
-	if trimmed := strings.TrimSpace(notice); trimmed != "" && trimmed != primary {
+	// Normalize only the classification input, not the diagnostic shown to the user.
+	normalized := strings.TrimSpace(primary)
+	sources := []string{normalized}
+	if trimmed := strings.TrimSpace(notice); trimmed != "" && trimmed != normalized {
 		sources = append(sources, trimmed)
 	}
 	needsVerification := isVerificationContext(sources...)

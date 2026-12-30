@@ -61,8 +61,6 @@ const (
 	DispositionHandled = "handled"
 	// AckTimeout bounds writes and acknowledgment waits.
 	AckTimeout = 30 * time.Second
-	// MaxFrameBytes bounds one outbound JSONL request.
-	MaxFrameBytes = 16 * 1024 * 1024
 )
 
 // Command is one correlated JSONL request sent to Pi.

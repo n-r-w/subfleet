@@ -249,6 +249,7 @@ done
 					executionuc.TurnAccepted,
 					executionuc.SteeringQueued,
 					executionuc.SteeringDelivered,
+					executionuc.SteeringUncertain,
 					executionuc.TurnConflict,
 					executionuc.OverlappingStart,
 					executionuc.SubmissionRejected,
