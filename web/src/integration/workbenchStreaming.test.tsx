@@ -585,11 +585,13 @@ describe('Managed workbench', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     let reset = false;
+    let recoveryReads = 0;
     // Once folded, an older fragment should not be read again on a live update.
     const fragment = activity(6, 'text', 'ear', true, 1);
     const readFragment = vi.fn(() => fragment.chat);
     peer((path) => {
       if (path !== 'tasks/orch-alpha') return;
+      if (reset) recoveryReads++;
       const response = Response.json({});
       vi.spyOn(response, 'json').mockResolvedValue({
         ...managed,
@@ -641,11 +643,21 @@ describe('Managed workbench', () => {
     fireEvent.contextMenu(final, { button: 2, clientX: 80, clientY: 60 });
     fireEvent.click(await screen.findByRole('menuitem', { name: /Copy message/ }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(markdown));
-    act(() => {
+    // Act by reopening before the server delivers its reset and registry frames.
+    await act(async () => {
       reset = true;
-      stream?.emitEvent('task_reset', {});
+      stream?.emitError();
+      stream?.emitOpen({ synced: false });
+      stream?.emitEvent('stream_synced', { boot_id: 'boot', task_synced: false });
     });
-    expect(await screen.findByText('Recovered')).toBeVisible();
+    expect(recoveryReads).toBe(0);
+    await act(async () => {
+      stream?.emitEvent('task_reset', {});
+      stream?.emitEvent('workspace_changed', { rev: 2 });
+    });
+    // Assert a single cut and one new viewport, rather than a second workspace-triggered read.
+    await waitFor(() => expect(screen.getByText('Recovered')).toBeVisible());
     await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('after_seq=21'));
+    expect(recoveryReads).toBe(1);
   });
 });

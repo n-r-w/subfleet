@@ -50,7 +50,10 @@ export function invalidateQueryFamily(queryClient: QueryClient, family: FleetQue
 }
 
 /** Coalesces invalidations while keeping unrelated task snapshots fresh. */
-export function createFleetRefreshCoalescer(client: QueryClient) {
+export function createFleetRefreshCoalescer(
+  client: QueryClient,
+  selectedTask?: () => string | undefined,
+) {
   const pendingFamilies = new Set<FleetQueryFamily>();
   const pendingTasks = new Set<string>();
   let disposed = false;
@@ -62,6 +65,17 @@ export function createFleetRefreshCoalescer(client: QueryClient) {
     return true;
   }
 
+  // The selected task is refreshed by its owner, while inactive entries still go stale.
+  function familyFilters(family: FleetQueryFamily): QueryFilters {
+    const id = family === 'task' ? selectedTask?.() : undefined;
+    return id === undefined
+      ? { queryKey: [family] }
+      : {
+          queryKey: [family],
+          predicate: ({ queryKey }) => queryKey[1] !== id,
+        };
+  }
+
   function schedule() {
     if (disposed || scheduled || !workspaceVisible()) return;
     scheduled = true;
@@ -69,7 +83,7 @@ export function createFleetRefreshCoalescer(client: QueryClient) {
       scheduled = false;
       if (disposed || !workspaceVisible()) return;
       for (const family of pendingFamilies) {
-        if (refresh({ queryKey: [family] })) {
+        if (refresh(familyFilters(family))) {
           pendingFamilies.delete(family);
           if (family === 'task') pendingTasks.clear();
         }
@@ -87,7 +101,7 @@ export function createFleetRefreshCoalescer(client: QueryClient) {
     if (!workspaceVisible() || family === 'task') {
       // Even if the active read is busy, an inactive task must not be certified on revisit.
       void client.invalidateQueries({
-        queryKey: [family],
+        ...familyFilters(family),
         type: workspaceVisible() ? 'inactive' : 'all',
         refetchType: 'none',
       });
@@ -107,7 +121,7 @@ export function createFleetRefreshCoalescer(client: QueryClient) {
     if (disposed) return;
     for (const family of signal === 'reconnect' ? trackedFamilies : REFRESH_MATRIX[signal]) {
       if (family === invalidateOnly) {
-        void client.invalidateQueries({ queryKey: [family], refetchType: 'none' });
+        void client.invalidateQueries({ ...familyFilters(family), refetchType: 'none' });
       } else requestFamily(family);
     }
   }

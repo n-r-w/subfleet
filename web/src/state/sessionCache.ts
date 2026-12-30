@@ -5,6 +5,7 @@ import type {
   WebSessionSummary,
 } from '../api/types';
 import { type HistoryWindow, mergeHistoryWindow, readHistoryWindow } from './historyPosition';
+import { nextReadSequence } from './readSequence';
 
 // The session cache retains authoritative history coordinates alongside its loaded rows.
 export type SessionDetailCache = SessionDetailCacheFields & {
@@ -30,6 +31,8 @@ export function createSessionDetailCache(
     session: { ...response.session, transcript_cursor: transcriptCursor },
     subagent_roles: { ...response.subagent_roles },
     windowGen: 0,
+    placementResetGen: 0,
+    toolRevisions: {},
     reconciledCursor: transcriptCursor,
     metadataSeq: seq,
     validatedRanges: [],
@@ -169,12 +172,28 @@ export function reconcileSessionTail(
   const loadedFirst = cache.history[0]?.cursor;
   const last = cache.history.at(-1)?.cursor;
   const observed = readHistoryWindow(page, page.history, seq);
-  if (first !== undefined && last !== undefined && first > last && !following) {
+  const disjoint = last !== undefined && (first === undefined || first > last);
+  if ((disjoint || cache.has_after) && !following) {
+    const toolRevisions = { ...cache.toolRevisions };
+    const revision = nextReadSequence();
+    for (const row of cache.history) {
+      const entry = row.entry;
+      if (
+        entry?.kind !== 'tool' ||
+        entry.hidden ||
+        entry.completed_at ||
+        entry.tool_state !== 'pending'
+      )
+        continue;
+      toolRevisions[sessionEntryKey(row)] = { revision, stale: true };
+    }
     return {
       ...metadata,
       historyWindow: mergeHistoryWindow(cache.historyWindow, observed, cache.history),
-      has_after: true,
-      dirtyBeforeCursor: last + 1,
+      has_after: page.history.some((row) => row.cursor > (last ?? 0)),
+      windowGen: cache.windowGen + 1,
+      toolRevisions,
+      dirtyBeforeCursor: last === undefined ? undefined : last + 1,
       validatedRanges: [],
     };
   }
@@ -191,6 +210,8 @@ export function reconcileSessionTail(
   return {
     ...metadata,
     history,
+    windowGen: cache.windowGen + Number(disjoint),
+    placementResetGen: cache.placementResetGen + Number(disjoint && following),
     historyWindow: prefix.length
       ? mergeHistoryWindow(cache.historyWindow, observed, history, 'right')
       : observed,

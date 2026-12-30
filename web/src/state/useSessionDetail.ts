@@ -16,6 +16,7 @@ import {
   revalidateSessionRange,
   type SessionDetailCache,
 } from './sessionCache';
+import { retireSessionDetails } from './sourceFiles';
 import type { TaskState } from './taskHistory';
 import { sessionDetailQueryKey } from './useWebStream';
 
@@ -32,6 +33,9 @@ interface SessionViewport {
   following: boolean;
 }
 
+// Tail recovery and viewport reads share one selected-session query.
+type SessionReadIntent = 'live' | 'dirty' | 'recovery';
+
 // Read a bounded tail or revalidate a detached/dirty viewport without replacing its window.
 export function useSessionDetail(sessionId?: string, savedFollowing?: boolean) {
   const queryClient = useQueryClient();
@@ -41,7 +45,15 @@ export function useSessionDetail(sessionId?: string, savedFollowing?: boolean) {
   const [landing, setLanding] = useState<HistoryLanding>();
   const viewport = useRef<SessionViewport | undefined>(undefined);
   const checkedViewport = useRef<SessionViewport | undefined>(undefined);
-  const intent = useRef<'live' | 'dirty' | undefined>(undefined);
+  const intent = useRef<SessionReadIntent>(undefined);
+  const following = useRef<{ id: string; sample: () => boolean }>(undefined);
+  const registerFollowing = useCallback((id: string, sample: () => boolean) => {
+    const registration = { id, sample };
+    following.current = registration;
+    return () => {
+      if (following.current === registration) following.current = undefined;
+    };
+  }, []);
   const queryKey = sessionDetailQueryKey(sessionId ?? '');
   const current = () => queryClient.getQueryData<SessionDetailCache>(queryKey);
   useLayoutEffect(() => {
@@ -74,7 +86,7 @@ export function useSessionDetail(sessionId?: string, savedFollowing?: boolean) {
       const left = started?.history[0]?.cursor;
       const right = started?.history.at(-1)?.cursor;
       const end = right === undefined ? undefined : Math.min(right, span?.last ?? right);
-      const inPlace = started && (started.has_after || reason === 'dirty');
+      const inPlace = started && reason !== 'recovery' && (started.has_after || reason === 'dirty');
       const requestedEnd =
         reason === 'dirty' && started && span ? unvalidatedDirtyEnd(started, span) : end;
       if (inPlace && requestedEnd === undefined) return started;
@@ -101,13 +113,20 @@ export function useSessionDetail(sessionId?: string, savedFollowing?: boolean) {
         cached,
         page,
         seq,
-        viewport.current?.following ?? savedFollowing ?? true,
+        (following.current?.id === sessionId ? following.current?.sample() : undefined) ??
+          viewport.current?.following ??
+          savedFollowing ??
+          true,
       );
     },
   });
   const { refetch, isFetching, data: sessionDetail } = sessionDetailQuery;
+  const revisions = sessionDetail?.toolRevisions;
+  useEffect(() => {
+    if (sessionId && revisions) retireSessionDetails(queryClient, sessionId, revisions);
+  }, [queryClient, revisions, sessionId]);
   const request = useCallback(
-    (reason: 'live' | 'dirty', supersede = false) => {
+    (reason: SessionReadIntent, supersede = false) => {
       // A deduplicated refetch will not run queryFn to consume a new intent.
       if (
         supersede ||
@@ -285,6 +304,7 @@ export function useSessionDetail(sessionId?: string, savedFollowing?: boolean) {
     request,
     viewport,
     setViewport,
+    registerFollowing,
     pagingError,
     paging,
     detailNotFound:

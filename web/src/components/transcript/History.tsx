@@ -11,7 +11,13 @@ import {
 } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import type { Activity } from '../../api/types';
-import { type FileRequest, TranscriptGrantContinuity, useTaskFiles } from '../../state/sourceFiles';
+import {
+  type FileRequest,
+  TranscriptGrantContinuity,
+  taskInlineFileSource,
+  useRetainedTaskTool,
+  useTaskFiles,
+} from '../../state/sourceFiles';
 import {
   isFoldableCall,
   isIntermediateSubagent,
@@ -19,7 +25,7 @@ import {
   type Step,
   useStepGroupHeaders,
 } from '../../state/stepGroups';
-import { type HistoryRow, itemKey, type TaskState } from '../../state/taskHistory';
+import { type HistoryRow, hasTaskAnchor, itemKey, type TaskState } from '../../state/taskHistory';
 import type { Attachment } from '../../state/useWorkbench';
 import {
   activityLabel,
@@ -44,8 +50,10 @@ import { type StreamRowCopy, useStreamContextMenu } from '../stream/useStreamCon
 import {
   readingRowIndex,
   type SavedReadingPosition,
+  sameStreamMembers,
   useStreamIndex,
   useStreamInitialTarget,
+  visibleStreamMembers,
 } from '../stream/useStreamIndex';
 import { STREAM_DEFAULT_ITEM_HEIGHT, useStreamScroll } from '../stream/useStreamScroll';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
@@ -55,8 +63,9 @@ import { OperationTiming } from '../ui/Timing';
 import { backgroundToolQualifier, isSuccessfulBackgroundTool } from './backgroundTool';
 import { ChildSettlement, Delegation } from './Delegation';
 import { nativeWait, SubagentCallBody } from './SubagentCallBody';
-import { ToolPayload } from './ToolPayload';
+import { ToolDetailBody, ToolPayload } from './ToolPayload';
 import { Answer } from './TranscriptEntryBody';
+import { useTaskToolDetail } from './useToolDetail';
 import { WaitHeading } from './WaitDetails';
 import { WorkflowCallBody, WorkflowCallHeading } from './WorkflowCallBody';
 import { WorkflowEventBody, WorkflowEventHeading } from './WorkflowEventBody';
@@ -86,9 +95,10 @@ function finishLabel(outcome: Activity['outcome']) {
 }
 
 // Plain tool rows use the native event kind and explicit failures for their execution state.
-function toolCallState({ kind, chat }: HistoryRow): CallIconState | undefined {
+function toolCallState({ kind, chat, completed_at }: HistoryRow): CallIconState | undefined {
   if (!(kind === 'tool_call' || kind === 'tool_result' || chat?.tool)) return undefined;
-  return chat?.tool_failed ? 'failed' : kind === 'tool_call' ? 'pending' : 'succeeded';
+  if (chat?.tool_failed) return 'failed';
+  return kind === 'tool_result' || completed_at ? 'succeeded' : 'pending';
 }
 
 // Structured calls take precedence over plain tool facts when determining timing.
@@ -101,8 +111,19 @@ function activityCallState(row: HistoryRow): CallIconState | undefined {
 }
 
 // Remember native disclosure choices even when virtualization unmounts the row.
-function useActivityDisclosure(openItems: Set<string>, key: string, initiallyOpen = false) {
-  const [open, setOpen] = useState(() => openItems.has(key) || initiallyOpen);
+function useActivityDisclosure(
+  openItems: Set<string>,
+  key: string,
+  openToken?: number,
+  consumed?: { current?: number },
+) {
+  const [open, setOpen] = useState(() => openItems.has(key));
+  useLayoutEffect(() => {
+    if (openToken === undefined || !consumed || consumed.current === openToken) return;
+    consumed.current = openToken;
+    openItems.add(key);
+    setOpen(true);
+  }, [openItems, key, openToken, consumed]);
   return {
     open,
     onToggle: (event: React.ToggleEvent<HTMLDetailsElement>) => {
@@ -139,6 +160,37 @@ function TechnicalDetails({
   );
 }
 
+// A deferred body only reads while its disclosure is mounted.
+function DeferredActivityBody({
+  taskId,
+  row,
+  revision,
+  grantEpoch,
+  onFile,
+  expanded,
+  stale,
+}: {
+  /** Owner of the logical payload. */
+  taskId: string;
+  /** Loaded endpoint and projection state. */
+  row: HistoryRow;
+  /** Logical projection version. */
+  revision: number;
+  /** Continuity epoch for file grants. */
+  grantEpoch: number;
+  /** Opens a grant from the complete payload. */
+  onFile: Props['onFile'];
+  /** Whether to render the payload or only refresh the collapsed projection. */
+  expanded: boolean;
+  /** Whether this read must also repair the retained projection. */
+  stale: boolean;
+}) {
+  const version = { revision, grantEpoch };
+  const detail = useTaskToolDetail(taskId, row, version, true);
+  useRetainedTaskTool(taskId, row, version, stale && !!detail.payload);
+  return expanded ? <ToolDetailBody detail={detail} onOpenFile={onFile} /> : null;
+}
+
 // ActivityItem renders one projected fact without interpreting native tool output.
 const ActivityItem = memo(function ActivityItem({
   row,
@@ -153,6 +205,11 @@ const ActivityItem = memo(function ActivityItem({
   error,
   openItems,
   openOnLanding,
+  consumedLanding,
+  grantEpoch,
+  revision,
+  stale,
+  refreshVisible,
 }: Pick<Props, 'onSelect' | 'onFile'> & {
   /** Projected fact for this row. */
   row: HistoryRow;
@@ -174,6 +231,16 @@ const ActivityItem = memo(function ActivityItem({
   openItems: Set<string>;
   /** Opens the exact disclosed row on a new landing. */
   openOnLanding?: number;
+  /** Most recent jump opened by this virtualized timeline. */
+  consumedLanding: { current?: number };
+  /** Grant epoch of the displayed task. */
+  grantEpoch: number;
+  /** Revision of the logical detail, independent of its endpoint cursor. */
+  revision: number;
+  /** Whether this row straddles an unresolved discontinuity. */
+  stale: boolean;
+  /** Whether the stale logical row is inside the measured viewport. */
+  refreshVisible: boolean;
 }) {
   const { chat, kind } = row;
   const key = itemKey(row);
@@ -184,19 +251,20 @@ const ActivityItem = memo(function ActivityItem({
   const disclosure = useActivityDisclosure(
     openItems,
     key,
-    !row.workflow && openOnLanding !== undefined,
+    row.workflow ? undefined : openOnLanding,
+    consumedLanding,
   );
   const expanded = disclosure.open;
   const steer = kind === 'turn_steered';
   const prompt = chat && (kind === 'input_sent' || kind === 'turn_accepted' || steer);
   const answer = chat && (kind === 'text' || (kind === 'turn_finished' && chat.text));
-  const available = useTaskFiles(taskId, row, expanded || !!prompt || !!answer);
+  const deferred = stale || chat?.tool_payload_deferred === true;
+  const available = useTaskFiles(taskId, row, (expanded && !deferred) || !!prompt || !!answer);
   const links = useMemo(
     () => chat?.file_links?.filter((l) => available.has(l.token)),
     [available, chat?.file_links],
   );
-  const { cursor } = row;
-  const source = useMemo(() => ({ kind: 'task' as const, cursor, item: key }), [cursor, key]);
+  const source = taskInlineFileSource(row);
   const open = onFile;
   const argLinks =
     expanded && chat?.tool_arg_links
@@ -329,7 +397,10 @@ const ActivityItem = memo(function ActivityItem({
     const background = chat?.tool_background;
     const qualifier = backgroundToolQualifier(background, toolState, pending);
     const toolName = toolDisplayName(chat?.tool, chat?.tool_server);
-    const context = tool && !expanded && toolContext(chat?.tool_subject, chat?.tool_args, text);
+    const context =
+      tool &&
+      !expanded &&
+      toolContext(chat?.tool_subject, chat?.tool_args, text, chat?.tool_preview);
     const thinkingTitle = !tool ? singleLine(text) || undefined : undefined;
     return (
       <article {...timingAttrs}>
@@ -360,26 +431,37 @@ const ActivityItem = memo(function ActivityItem({
             {qualifier && <span className="sf-tool-qualifier">{qualifier}</span>}
             {tool && kind !== 'thinking' && (!qualifier || pending) ? callTiming : timestamp}
           </DisclosureSummary>
+          {tool && deferred && (expanded || (stale && refreshVisible)) && (
+            <DeferredActivityBody
+              taskId={taskId}
+              row={row}
+              revision={revision}
+              grantEpoch={grantEpoch}
+              onFile={open}
+              expanded={expanded}
+              stale={stale}
+            />
+          )}
           {expanded &&
-            (tool ? (
-              <ToolPayload
-                subject={chat?.tool_subject}
-                args={chat?.tool_args}
-                links={argLinks}
-                source={source}
-                onOpenFile={open}
-                result={text}
-                error={chat?.error}
-                failed={chat?.tool_failed}
-                showEmptyResult={isSuccessfulBackgroundTool(background, toolState)}
-              />
-            ) : (
-              text && (
-                <pre className="sf-plain-text">
-                  {renderTextWithFileLinks(text, links, source, open)}
-                </pre>
-              )
-            ))}
+            (tool
+              ? !deferred && (
+                  <ToolPayload
+                    subject={chat?.tool_subject}
+                    args={chat?.tool_args}
+                    links={argLinks}
+                    source={source}
+                    onOpenFile={open}
+                    result={text}
+                    error={chat?.error}
+                    failed={chat?.tool_failed}
+                    showEmptyResult={isSuccessfulBackgroundTool(background, toolState)}
+                  />
+                )
+              : text && (
+                  <pre className="sf-plain-text">
+                    {renderTextWithFileLinks(text, links, source, open)}
+                  </pre>
+                ))}
           {expanded && !tool && chat?.error && (
             <BoundedPayloadBlock label="Error" text={chat.error} error />
           )}
@@ -556,6 +638,7 @@ export function History({
   pagingBusy = loadingOlder,
   pagingError,
   setVisibleEnd,
+  registerFollowing,
   pendingMessage,
   progress,
   expandedMembers,
@@ -588,6 +671,8 @@ export function History({
     pagingError?: Error;
     /** Reports the cursor of the newest visible member. */
     setVisibleEnd?: (cursor: number) => void;
+    /** Connects the viewport's current intent to the selected task. */
+    registerFollowing?: (taskId: string, sample: () => boolean) => () => void;
     /** Reading positions retained across view switches. */
     positions: HistoryPositions;
     /** Submitted message not yet in the durable timeline. */
@@ -614,7 +699,19 @@ export function History({
   const openFile = useCallback((request: FileRequest) => actions.current.onFile(request), []);
   const selectSession = useCallback((id: string) => actions.current.onSelect(id), []);
   const [saved] = useState(() => positions.get(id));
+  const savedGeneration = useRef(snapshot.placementResetGen);
+  useLayoutEffect(() => {
+    if (savedGeneration.current === snapshot.placementResetGen) return;
+    savedGeneration.current = snapshot.placementResetGen;
+    positions.delete(id);
+  }, [id, positions, snapshot.placementResetGen]);
   const [openItems] = useState(() => saved?.openItems ?? new Set<string>());
+  const consumedLanding = useRef<number | undefined>(undefined);
+  const [visibleMembers, setVisibleMembers] = useState<ReadonlySet<string>>(() => new Set());
+  const hasStale = useMemo(
+    () => snapshot.toolRevisions.some(({ stale }) => stale === true),
+    [snapshot.toolRevisions],
+  );
   const { rows } = snapshot.history;
   const { timeline, chat, task, sessions, has_after: hasAfter } = snapshot;
   const { status: chatStatus, attempt_id: attemptId, error: currentError } = chat ?? {};
@@ -696,7 +793,15 @@ export function History({
         return undefined;
       const name = toolDisplayName(row.chat?.tool, row.chat?.tool_server) ?? 'Tool';
       const activePreview = pending
-        ? [name, toolContext(row.chat?.tool_subject, row.chat?.tool_args, row.chat?.text)]
+        ? [
+            name,
+            toolContext(
+              row.chat?.tool_subject,
+              row.chat?.tool_args,
+              row.chat?.text,
+              row.chat?.tool_preview,
+            ),
+          ]
             .filter(Boolean)
             .join(' · ')
         : undefined;
@@ -706,7 +811,9 @@ export function History({
   );
   const { rows: rendered, toggle } = useStepGroups(items, classify, expandedMembers);
   const jump = memoryLanding?.jump;
-  const match = jump && items.find(({ row }) => row.firstDisplayCursor === jump.aroundCursor);
+  const match =
+    jump &&
+    items.find(({ row }) => hasTaskAnchor(row, jump.resolvedAnchorCursor ?? jump.aroundCursor));
   const target = useMemoryLanding(rendered, memoryLanding, match?.key, toggle);
   const spans = useMemo(
     () =>
@@ -730,6 +837,14 @@ export function History({
       top: jumpTop,
       latest: jumpLatest,
       onViewportChange: (el, following) => {
+        if (hasStale) {
+          const members = visibleStreamMembers(
+            el,
+            '[data-anchor]',
+            ({ dataset }) => dataset.groupKey ?? dataset.anchor,
+          );
+          setVisibleMembers((old) => (sameStreamMembers(old, members) ? old : members));
+        }
         if (following) {
           positions.delete(id);
           return;
@@ -769,8 +884,22 @@ export function History({
       seek: seekHistory,
       target: target ?? historyTarget,
     },
+    snapshot.placementResetGen,
   );
-  const { placement, virtualKey, seekIndex, listChanged, restoreOffset, scrollerRef } = nav;
+  const {
+    placement,
+    virtualKey,
+    seekIndex,
+    listChanged,
+    restoreOffset,
+    scrollerRef,
+    isFollowing,
+    viewportChanged,
+  } = nav;
+  useLayoutEffect(() => {
+    if (visible && hasStale) viewportChanged();
+  }, [hasStale, viewportChanged, visible]);
+  useLayoutEffect(() => registerFollowing?.(id, isFollowing), [id, isFollowing, registerFollowing]);
   const copyByTarget = useMemo(() => {
     const map = new Map<string, StreamRowCopy>();
     for (const { key, row } of items) {
@@ -797,6 +926,7 @@ export function History({
     return {
       reference: task.memory_ref,
       cursor: row.firstDisplayCursor,
+      referenceCursor: row.chat?.tool_anchor_cursor ?? row.firstDisplayCursor,
       slot: 0,
       tool: !!activityCallState(row) || !!row.action || !!row.workflow,
       revision: `${chat?.attempt_id}:${chat?.status ?? task.status}:${settledAttempts.size}`,
@@ -835,6 +965,10 @@ export function History({
       if (item.kind === 'group-header') {
         const header = groupHeaders.get(item.key);
         if (!header) return null;
+        const stale =
+          visible && !item.expanded && visibleMembers.has(item.key)
+            ? item.members.findLast(({ key }) => snapshot.toolRevisions.get(key)?.stale)
+            : undefined;
         return (
           <div
             className="sf-step-group-header"
@@ -843,6 +977,17 @@ export function History({
             data-timing-target={item.key}
           >
             <StepGroupRow {...header} expanded={item.expanded} live={visible} />
+            {stale && (
+              <DeferredActivityBody
+                taskId={id}
+                row={stale.row}
+                revision={snapshot.toolRevisions.get(stale.key)?.revision ?? 0}
+                grantEpoch={snapshot.grantEpoch}
+                onFile={openFile}
+                expanded={false}
+                stale
+              />
+            )}
           </div>
         );
       }
@@ -875,6 +1020,11 @@ export function History({
             live={visible}
             openItems={openItems}
             openOnLanding={landed ? openToken : undefined}
+            consumedLanding={consumedLanding}
+            grantEpoch={snapshot.grantEpoch}
+            revision={snapshot.toolRevisions.get(item.key)?.revision ?? 0}
+            stale={snapshot.toolRevisions.get(item.key)?.stale === true}
+            refreshVisible={visible && visibleMembers.has(item.key)}
           />
         </div>
       );
@@ -896,6 +1046,9 @@ export function History({
       subagentRoles,
       isPending,
       openItems,
+      snapshot.grantEpoch,
+      snapshot.toolRevisions,
+      visibleMembers,
     ],
   );
 

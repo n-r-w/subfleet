@@ -70,6 +70,86 @@ beforeEach(() => {
   vi.mocked(fetchTask).mockReset();
 });
 
+// A rejected transport cursor is not an authoritative bound on either viewport intent.
+it.each([true, false])(
+  'accepts a rejected cursor cut in one read (following=%s)',
+  async (following) => {
+    // Arrange two separated retained pending tools at an attached edge with a rejected future cursor.
+    const pending = (cursor: number, deferred: boolean): Activity => ({
+      ...fact(cursor),
+      kind: 'tool_call',
+      chat: {
+        attempt_id: 1,
+        item_id: String(cursor),
+        tool_id: String(cursor),
+        tool_payload_deferred: deferred,
+        tool: 'read',
+      },
+    });
+    const rows = [pending(10, false), fact(11), pending(12, true)];
+    const tail = deferred<TaskSnapshot>();
+    vi.mocked(fetchTask)
+      .mockResolvedValueOnce(page(rows, 900))
+      .mockImplementationOnce(() => tail.promise);
+    const { result, current } = harness();
+    await waitFor(() => expect(current()?.transportCursor).toBe(900));
+    let follow = !following;
+    const unregister = result.current.registerFollowing(detail.task.id, () => follow);
+    // Act by switching intent while the bounded tail is held.
+    let recovery!: Promise<boolean>;
+    act(() => {
+      recovery = result.current.onReconnect('reset');
+    });
+    await waitFor(() => expect(fetchTask).toHaveBeenCalledTimes(2));
+    follow = following;
+    await act(async () => {
+      tail.resolve(page([fact(30)], 30, true));
+      expect(await recovery).toBe(true);
+    });
+    unregister();
+    // Assert follower placement or a retained stale passage, with no second tail or gap read.
+    expect(fetchTask).toHaveBeenCalledTimes(2);
+    expect(fetchTask).toHaveBeenLastCalledWith(detail.task.id, {}, expect.any(AbortSignal));
+    expect(current()).toMatchObject({
+      transportCursor: 30,
+      has_after: !following,
+      placementResetGen: Number(following),
+    });
+    expect(current()?.timeline.toArray()).toEqual(following ? [fact(30)] : rows);
+    if (!following)
+      expect([...(current()?.toolRevisions.keys() ?? [])]).toEqual(
+        expect.arrayContaining(['tool:1:10', 'tool:1:12']),
+      );
+  },
+);
+
+// A reconnect that cannot finish its bridge uses its original authoritative tail.
+it('accepts the initial tail when both bounded bridge pages miss the retained edge', async () => {
+  // Arrange a plausible short rank gap whose directional pages find sparse later facts.
+  const initial = page([fact(10)], 10);
+  const tail = { ...page([fact(80)], 80, true), count_before: 5 };
+  vi.mocked(fetchTask)
+    .mockResolvedValueOnce(initial)
+    .mockResolvedValueOnce(tail)
+    .mockResolvedValueOnce({ ...page([fact(70)], 80, true, true), count_before: 4 })
+    .mockResolvedValueOnce({ ...page([fact(60)], 80, true, true), count_before: 3 });
+  const { result, current } = harness();
+  await waitFor(() => expect(current()?.transportCursor).toBe(10));
+  // Act on an attached, positively opened reconnect.
+  await act(async () => {
+    expect(await result.current.onReconnect('reconnect')).toBe(true);
+  });
+  // Assert the incomplete bridge is not retained and there is no duplicate tail GET.
+  expect(
+    vi
+      .mocked(fetchTask)
+      .mock.calls.slice(1)
+      .map(([, params]) => params),
+  ).toEqual([{}, { before: 80, limit: 50 }, { before: 70, limit: 50 }]);
+  expect(current()?.timeline.toArray()).toEqual(tail.timeline);
+  expect(current()?.placementResetGen).toBe(1);
+});
+
 // Only winning post-proof history metadata can replace a discarded confirmation read.
 it.each(['success', 'failure', 'pre-proof', 'child review', 'changed proof'])(
   'reconciles proof across a %s history jump',

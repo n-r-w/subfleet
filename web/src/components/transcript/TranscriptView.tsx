@@ -4,7 +4,7 @@ import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from '
 import { Virtuoso } from 'react-virtuoso';
 import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../../api/types';
 import { sessionEntryKey } from '../../state/sessionCache';
-import { type OpenFile, useSessionFiles } from '../../state/sourceFiles';
+import { type OpenFile, useRetainedSessionTool, useSessionFiles } from '../../state/sourceFiles';
 import {
   isFoldableCall,
   isIntermediateSubagent,
@@ -31,6 +31,7 @@ import { useStepGroups } from '../stream/useStepGroups';
 import { type StreamRowCopy, useStreamContextMenu } from '../stream/useStreamContextMenu';
 import {
   type SavedReadingPosition,
+  sameStreamMembers,
   useStreamIndex,
   useStreamInitialTarget,
 } from '../stream/useStreamIndex';
@@ -45,7 +46,9 @@ import { OperationTiming } from '../ui/Timing';
 import { backgroundToolQualifier, isSuccessfulBackgroundTool } from './backgroundTool';
 import { ChildSettlement, Delegation, verifiedWait } from './Delegation';
 import { nativeWait } from './SubagentCallBody';
+import { ToolDetailBody } from './ToolPayload';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
+import { useSessionToolDetail } from './useToolDetail';
 import { WaitHeading } from './WaitDetails';
 import { WorkflowCallHeading } from './WorkflowCallBody';
 import { WorkflowEventHeading } from './WorkflowEventBody';
@@ -100,6 +103,40 @@ function LinkedEntryBody({
   return <TranscriptEntryBody entry={linked} {...props} />;
 }
 
+// Expanded deferred entries read the complete payload of their exact slot.
+function DeferredEntryBody({
+  taskId,
+  sessionId,
+  entry,
+  revision,
+  grantEpoch,
+  onOpenFile,
+  stale,
+  expanded,
+}: {
+  /** Task that owns the cache entry. */
+  taskId: string;
+  /** Transcript containing the exact entry slot. */
+  sessionId: string;
+  /** Entry associated with the detail. */
+  entry: TranscriptEntry;
+  /** Logical projection version. */
+  revision: number;
+  /** File grant continuity epoch. */
+  grantEpoch: number;
+  /** Opens a grant from the complete payload. */
+  onOpenFile?: OpenFile;
+  /** Whether to repair the retained projection. */
+  stale: boolean;
+  /** Whether to render the resolved payload. */
+  expanded: boolean;
+}) {
+  const version = { revision, grantEpoch };
+  const detail = useSessionToolDetail(taskId, sessionId, entry, version, true);
+  useRetainedSessionTool(taskId, sessionId, entry, version, stale && !!detail.payload);
+  return expanded ? <ToolDetailBody detail={detail} onOpenFile={onOpenFile} /> : null;
+}
+
 // Keeps the final transcript card's bottom border clear of the viewport edge.
 function TranscriptFooter() {
   return <div className="sf-transcript-foot" aria-hidden="true" />;
@@ -114,6 +151,14 @@ export interface TranscriptViewProps extends HistoryNavigation {
   positions?: Map<string, TranscriptPosition>;
   /** Session that owns the transcript and its file grants. */
   sessionId: string;
+  /** Root task owning logical detail cache entries. */
+  taskId?: string;
+  /** Grant epoch of the selected transcript. */
+  grantEpoch?: number;
+  /** Accepted disjoint follower tail generation. */
+  placementResetGen?: number;
+  /** Current logical detail versions by exact slot. */
+  toolRevisions?: SessionDetailCache['toolRevisions'];
   /** Conversation token when memory is available for this session. */
   memoryRef?: string;
   /** Whether native calls can still be running in this session. */
@@ -148,6 +193,8 @@ export interface TranscriptViewProps extends HistoryNavigation {
   notice?: string;
   /** Reports the visible cursor span and current follow intent. */
   setViewport?: (first: number, last: number, following: boolean) => void;
+  /** Registers the active viewport's intent, including before measuring rows. */
+  registerFollowing?: (sessionId: string, sample: () => boolean) => () => void;
 }
 
 // Virtualizes transcript rows while preserving disclosure and reading position across windows.
@@ -155,6 +202,10 @@ export function TranscriptView({
   positions,
   sessions,
   sessionId,
+  taskId = sessionId,
+  grantEpoch = 0,
+  placementResetGen = 0,
+  toolRevisions,
   memoryRef,
   sessionActive = false,
   onOpenFile,
@@ -166,6 +217,7 @@ export function TranscriptView({
   covered,
   pagingError,
   setViewport,
+  registerFollowing,
   activeTurn,
   expandedMembers,
   historyPosition,
@@ -178,6 +230,11 @@ export function TranscriptView({
   const viewportId = useId();
   const [saved] = useState(() => positions?.get(sessionId));
   const [overrides, setOverrides] = useState<Record<string, boolean>>(saved?.overrides ?? {});
+  const [visibleMembers, setVisibleMembers] = useState<ReadonlySet<string>>(() => new Set());
+  const hasStale = useMemo(
+    () => Object.values(toolRevisions ?? {}).some(({ stale }) => stale),
+    [toolRevisions],
+  );
   // Persist explicit folds, not a snapshot of the keys that existed before a live patch.
   const visible = useMemo(
     () =>
@@ -206,6 +263,8 @@ export function TranscriptView({
         entry,
         row,
         expandable:
+          toolRevisions?.[sessionEntryKey({ cursor: entry.index, slot: entry.slot ?? 0 })]
+            ?.stale === true ||
           hasExpandableTranscriptBody(entry) ||
           isSuccessfulBackgroundTool(entry.tool_background, entry.tool_state),
       });
@@ -232,7 +291,7 @@ export function TranscriptView({
     // Include visible entries not referenced by the history snapshot.
     for (const entry of remaining.values()) addEntry(entry);
     return ordered;
-  }, [visible, history]);
+  }, [visible, history, toolRevisions]);
   const isPendingPanel = useCallback(
     ({ entry, row }: TranscriptPanel) => {
       if (!entry) return !!row?.action && row.action.returned === undefined;
@@ -349,6 +408,15 @@ export function TranscriptView({
           const bounds = node.getBoundingClientRect();
           return bounds.bottom > rect.top && bounds.top < rect.bottom;
         });
+        if (hasStale) {
+          const members = new Set(
+            nodes.flatMap(({ dataset }) => {
+              const key = dataset.groupKey ?? dataset.member;
+              return key ? [key] : [];
+            }),
+          );
+          setVisibleMembers((old) => (sameStreamMembers(old, members) ? old : members));
+        }
         const first = nodes[0];
         const last = nodes.at(-1);
         if (!following)
@@ -374,6 +442,7 @@ export function TranscriptView({
       seek: seekHistory,
       target: target ?? historyTarget,
     },
+    placementResetGen,
   );
   const {
     flushReading,
@@ -386,6 +455,13 @@ export function TranscriptView({
     restoreOffset,
     scrollerRef,
   } = nav;
+  useLayoutEffect(() => {
+    if (!covered && hasStale) viewportChanged();
+  }, [covered, hasStale, viewportChanged]);
+  useLayoutEffect(
+    () => registerFollowing?.(sessionId, isFollowing),
+    [sessionId, isFollowing, registerFollowing],
+  );
   const copyByTarget = useMemo(() => {
     const map = new Map<string, StreamRowCopy>();
     for (const item of panels) {
@@ -504,6 +580,14 @@ export function TranscriptView({
         };
       }
       const workflowCall = entry?.workflow_call;
+      const version =
+        entry && toolRevisions?.[sessionEntryKey({ cursor: entry.index, slot: entry.slot ?? 0 })];
+      const stale = version?.stale === true;
+      const deferred =
+        entry?.kind === 'tool' &&
+        !entry.subagent &&
+        !workflowCall &&
+        (stale || entry.tool_payload_deferred === true);
       const wait =
         verified ??
         (entry?.subagent?.op === 'subagent_wait'
@@ -603,6 +687,17 @@ export function TranscriptView({
         className: `sf-entry-panel${entryClass}${waitClass}${expandable ? '' : ' sf-entry-static'}`,
         label: (
           <div className="sf-entry-header" data-entry={key}>
+            {deferred && stale && !expanded && !covered && visibleMembers.has(key) && entry && (
+              <DeferredEntryBody
+                taskId={taskId}
+                sessionId={sessionId}
+                entry={entry}
+                revision={version?.revision ?? 0}
+                grantEpoch={grantEpoch}
+                stale
+                expanded={false}
+              />
+            )}
             {expandable ? (
               <button
                 type="button"
@@ -628,7 +723,18 @@ export function TranscriptView({
         children: wait ? (
           wait.body
         ) : expandable && entry ? (
-          linked ? (
+          deferred ? (
+            <DeferredEntryBody
+              taskId={taskId}
+              sessionId={sessionId}
+              entry={entry}
+              revision={version?.revision ?? 0}
+              grantEpoch={grantEpoch}
+              onOpenFile={onOpenFile}
+              stale={stale}
+              expanded
+            />
+          ) : linked ? (
             <LinkedEntryBody
               sessionId={sessionId}
               onOpenFile={onOpenFile}
@@ -656,6 +762,10 @@ export function TranscriptView({
       sessionId,
       sessions,
       subagentRoles,
+      taskId,
+      grantEpoch,
+      toolRevisions,
+      visibleMembers,
     ],
   );
   const computeItemKey = useCallback(
@@ -672,6 +782,16 @@ export function TranscriptView({
       if (virtual.kind === 'group-header') {
         const header = groupHeaders.get(virtual.key);
         if (!header) return null;
+        const member =
+          !covered && !virtual.expanded && visibleMembers.has(virtual.key)
+            ? virtual.members.findLast(
+                ({ entry }) =>
+                  entry &&
+                  toolRevisions?.[sessionEntryKey({ cursor: entry.index, slot: entry.slot ?? 0 })]
+                    ?.stale,
+              )
+            : undefined;
+        const stale = member?.entry;
         return (
           <div
             className="sf-step-group-header"
@@ -682,6 +802,20 @@ export function TranscriptView({
             data-cursor-end={cursor(virtual.members.at(-1) ?? virtual.item)}
           >
             <StepGroupRow {...header} expanded={virtual.expanded} live={!covered} />
+            {stale && (
+              <DeferredEntryBody
+                taskId={taskId}
+                sessionId={sessionId}
+                entry={stale}
+                revision={
+                  toolRevisions?.[sessionEntryKey({ cursor: stale.index, slot: stale.slot ?? 0 })]
+                    ?.revision ?? 0
+                }
+                grantEpoch={grantEpoch}
+                expanded={false}
+                stale
+              />
+            )}
           </div>
         );
       }
@@ -707,7 +841,21 @@ export function TranscriptView({
         </article>
       );
     },
-    [active, covered, findQuery, groupHeaders, matchKey, origin, panel, rendered],
+    [
+      active,
+      covered,
+      findQuery,
+      groupHeaders,
+      matchKey,
+      origin,
+      panel,
+      rendered,
+      visibleMembers,
+      toolRevisions,
+      taskId,
+      sessionId,
+      grantEpoch,
+    ],
   );
   return (
     <FloatingScrollNav

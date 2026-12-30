@@ -69,6 +69,27 @@ export function readingRowIndex(
   );
 }
 
+// Sample only physical viewport members, not every overscanned virtual row.
+export function visibleStreamMembers(
+  viewport: HTMLElement,
+  selector: string,
+  key: (node: HTMLElement) => string | undefined,
+) {
+  const { top, bottom } = viewport.getBoundingClientRect();
+  const members = new Set<string>();
+  for (const node of viewport.querySelectorAll<HTMLElement>(selector)) {
+    const rect = node.getBoundingClientRect();
+    const member = key(node);
+    if (member && rect.bottom > top && rect.top < bottom) members.add(member);
+  }
+  return members;
+}
+
+// Keep visibility changes local to rows entering or leaving the measured viewport.
+export function sameStreamMembers(previous: ReadonlySet<string>, next: ReadonlySet<string>) {
+  return previous.size === next.size && [...next].every((key) => previous.has(key));
+}
+
 // Align the final row with the viewport bottom on arrival at the live tail.
 const TAIL_ITEM: FlatIndexLocationWithAlign = { index: 'LAST', align: 'end' };
 
@@ -77,6 +98,8 @@ export function useStreamInitialTarget(
   placement: {
     /** Virtual list mount, incremented after a disjoint page jump. */
     version: number;
+    /** External tail replacement generation. */
+    resetGen?: number;
     /** Whether this mount starts at the live tail. */
     atTail: boolean;
   },
@@ -85,6 +108,7 @@ export function useStreamInitialTarget(
   restoreOffset: (offset: number | undefined) => void,
   seekIndex?: number,
 ) {
+  const initialGen = useRef(placement.resetGen);
   const [initialReading] = useState(() => {
     if (placement.atTail || !saved) return undefined;
     const index = readingRowIndex(indices, saved);
@@ -94,7 +118,13 @@ export function useStreamInitialTarget(
   });
 
   // Explicit page jumps choose the head or tail of the replacement window, never saved history.
-  const reading = placement.version === 0 && seekIndex === undefined ? initialReading : undefined;
+  const reading =
+    !placement.atTail &&
+    placement.version === 0 &&
+    placement.resetGen === initialGen.current &&
+    seekIndex === undefined
+      ? initialReading
+      : undefined;
   const fallbackTop = reading?.top;
   useLayoutEffect(() => restoreOffset(fallbackTop), [restoreOffset, fallbackTop]);
   return seekIndex ?? (placement.atTail ? TAIL_ITEM : reading?.item);

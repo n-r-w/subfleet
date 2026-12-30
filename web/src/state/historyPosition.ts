@@ -55,14 +55,15 @@ export function mergeHistoryWindow(
   previous: HistoryWindow,
   observed: HistoryWindow,
   rows: Iterable<{ cursor: number }>,
-  edge?: 'left' | 'right',
+  edge?: 'left' | 'right' | 'both',
 ): HistoryWindow {
   const old = previous.position;
   const next = observed.position;
   const newer = observed.sequence >= previous.sequence;
   const scale = newer ? next : old;
-  const before = edge === 'left' ? next.before : old.before;
-  const end = edge === 'right' ? next.before + next.within : old.before + old.within;
+  const before = edge === 'left' || edge === 'both' ? next.before : old.before;
+  const end =
+    edge === 'right' || edge === 'both' ? next.before + next.within : old.before + old.within;
   const indices = new Map<number, number>();
   for (const { cursor } of rows) {
     const index = newer

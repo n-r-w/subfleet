@@ -4,6 +4,8 @@ import type { WebConversationFindMatch } from '../api/types';
 export interface MemoryJump {
   /** Durable cursor sent to the server. */
   aroundCursor: number;
+  /** Server-resolved display anchor when the requested fact is inside a fold. */
+  resolvedAnchorCursor?: number;
   /** Display slot for delegated rows that share a cursor. */
   anchorSlot: number;
   /** Opens the target tool body when landed. */

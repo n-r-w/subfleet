@@ -187,14 +187,22 @@ export function useStreamScroll(
   items: readonly unknown[],
   error?: Error,
   history?: HistoryScrollOptions,
+  placementResetGen = 0,
 ) {
   const following = useRef(pages.initialFollowing ?? !pages.after);
   const isFollowing = useCallback(() => following.current, []);
   // Initial placement is fixed for this virtualizer mount, even if follow intent later changes.
-  const [placement, setPlacement] = useState(() => ({
+  const [localPlacement, setPlacement] = useState(() => ({
+    resetGen: placementResetGen,
     version: 0,
     atTail: following.current && !pages.after,
   }));
+  const placement =
+    localPlacement.resetGen === placementResetGen
+      ? localPlacement
+      : { resetGen: placementResetGen, version: 0, atTail: true };
+  const edgeKey = `${placementResetGen}:${placement.version}`;
+  const reset = useRef(placementResetGen);
   const viewportRef = useRef<HTMLElement | null>(null);
   const disconnectRef = useRef<() => void>(undefined);
   const pendingOffset = useRef<number>(undefined);
@@ -210,17 +218,29 @@ export function useStreamScroll(
   const edgesRef = useRef(initialEdges);
   const [edges, setEdges] = useState(initialEdges);
   const pending = useRef<object | undefined>(undefined);
+  const retryAction = useRef<(() => void) | undefined>(undefined);
   const budget = useRef(UNDERFILL_CAP);
   const direction = useRef<Direction>(pages.after ? 'newer' : 'older');
   const feedbackAtTop = useRef(!pages.after);
   const input = useRef<ScrollInput | undefined>(undefined);
   // Preserve actual small wheel travel across frames, but not across changes in layout.
   const wheelNudge = useRef<StreamGeometry>(undefined);
+  if (reset.current !== placementResetGen) {
+    // Invalidate the old mount's physical offset and in-flight input before replacement.
+    reset.current = placementResetGen;
+    pendingOffset.current = undefined;
+    pending.current = undefined;
+    retryAction.current = undefined;
+    input.current = undefined;
+    wheelNudge.current = undefined;
+    following.current = true;
+    budget.current = 0;
+  }
   const seek = useHistorySeek(
     history?.target,
     history?.seek,
     history?.spans ?? NO_SPANS,
-    placement.version,
+    edgeKey,
     () => {
       following.current = false;
     },
@@ -234,7 +254,6 @@ export function useStreamScroll(
   const geometryFrame = useRef(0);
   const maintainLayout = useRef(false);
   const readingDirty = useRef(false);
-  const retryAction = useRef<(() => void) | undefined>(undefined);
 
   const getModelSnapshot = useCallback(() => modelRef.current, []);
   const subscribeModel = useCallback((listener: () => void) => {
@@ -472,7 +491,11 @@ export function useStreamScroll(
         // Seeks are placed from the accepted ordinal target, not as edge jumps.
         if ((jump === 'top' || jump === 'latest') && moved === true && pending.current === ticket) {
           following.current = jump === 'latest';
-          setPlacement((old) => ({ version: old.version + 1, atTail: jump === 'latest' }));
+          setPlacement((old) => ({
+            resetGen: reset.current,
+            version: old.version + 1,
+            atTail: jump === 'latest',
+          }));
         }
       } finally {
         if (pending.current === ticket) {
@@ -903,7 +926,7 @@ export function useStreamScroll(
     move,
     scrollBy,
     // Adjacent reads keep the same mount; accepted replacements get a distinct virtual list.
-    virtualKey: `${placement.version}:${seek.landing?.version ?? ''}`,
+    virtualKey: `${edgeKey}:${seek.landing?.version ?? ''}`,
     seekIndex: seek.landing && (seek.landing.row?.index ?? 0),
     feedbackAtTop: feedbackAtTop.current,
     scrollerRef,

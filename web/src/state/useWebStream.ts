@@ -16,7 +16,7 @@ import { appendActivity, type TaskState } from './taskHistory';
 import { detachedActivityRefresh } from './taskWindow';
 import { isWorkspaceFileQuery } from './useFileBrowser';
 import type { useLiveWorkspace } from './useLiveWorkspace';
-import type { TaskStreamProof } from './useTask';
+import type { TaskRecovery, TaskStreamProof } from './useTask';
 import { onWorkspaceVisibility, workspaceVisible } from './workspaceVisibility';
 
 /** Status of the transport, independent of task confirmation. */
@@ -54,14 +54,14 @@ export interface UseWebStreamOptions {
   onDaemonRestart?: () => number;
   /** Installs subscription authority and optionally confirms the exact opening snapshot. */
   onTaskSynced?: (taskId: string, proof?: TaskStreamProof, expectedCut?: TaskState) => boolean;
-  /** Tasks whose next REST read replaces the retained window. */
-  reset?: Set<string>;
   /** Whether a shell surface currently covers the watched timeline. */
   timelineCovered?: boolean;
   /** Advances unread attention without refreshing the outcomes family. */
   onCoveredAttention?: (taskId: string, cursor: number) => void;
-  /** Read an authoritative cut before resuming a detached task. */
-  onReconnect?: () => void | Promise<void>;
+  /** Sends selected-task recovery to its sole generation owner. */
+  onReconnect?: (reason: TaskRecovery) => boolean | Promise<boolean>;
+  /** Coordinates a child read with parent transcript hints. */
+  onSessionReconnect?: (sessionId: string) => unknown;
   /** Changes when a tail read overtakes the old task subscription. */
   resumeVersion?: number;
   /** Reconcile committed deletions without changing the stream subscription. */
@@ -100,10 +100,10 @@ export function useWebStream({
   getGrantEpoch,
   onDaemonRestart,
   onTaskSynced,
-  reset,
   timelineCovered,
   onCoveredAttention,
   onReconnect,
+  onSessionReconnect,
   resumeVersion,
   onTasksDeleted,
   monitor,
@@ -125,11 +125,18 @@ export function useWebStream({
   }>();
 
   const wasDisconnectedRef = useRef<boolean>(false);
+  const rejected = useRef<{ taskId: string; resumeVersion?: number }>(undefined);
   const fleetRefreshRef = useRef<FleetRefreshCoalescer | null>(null);
   const backoffAttemptRef = useRef<number>(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastBootIdRef = useRef<string>(undefined);
   const currentSession = useEffectEvent(() => sessionId);
+  const taskOwner = useRef<string | undefined>(undefined);
+  taskOwner.current = onReconnect ? taskId : undefined;
+  const recoverChild = useEffectEvent((session: string) => {
+    if (onSessionReconnect) onSessionReconnect(session);
+    else void queryClient.refetchQueries({ queryKey: sessionDetailQueryKey(session), exact: true });
+  });
   const acceptedCuts = useEffectEvent(() => ({ fleetCut, outcomesCut }));
   const currentGrantEpoch = useEffectEvent(() => getGrantEpoch?.() ?? 0);
   const restartDaemon = useEffectEvent(() => onDaemonRestart?.() ?? 0);
@@ -151,7 +158,7 @@ export function useWebStream({
 
   useEffect(() => {
     if (monitorOnly) return;
-    const coalescer = createFleetRefreshCoalescer(queryClient);
+    const coalescer = createFleetRefreshCoalescer(queryClient, () => taskOwner.current);
     fleetRefreshRef.current = coalescer;
     return () => {
       coalescer.dispose();
@@ -172,9 +179,19 @@ export function useWebStream({
     clearReconnectTimer();
     backoffAttemptRef.current = 0;
     setConnectionState('connecting');
+    const cut = rejected.current;
+    if (cut?.taskId === taskId && cut?.resumeVersion === resumeVersion && onReconnect) {
+      void Promise.resolve(onReconnect('reset')).then((accepted) => {
+        if (accepted && rejected.current === cut) {
+          rejected.current = undefined;
+          setReconnectNonce((value) => value + 1);
+        }
+      });
+      return;
+    }
     wasDisconnectedRef.current = true;
     setReconnectNonce((value) => value + 1);
-  }, [clearReconnectTimer]);
+  }, [clearReconnectTimer, onReconnect, resumeVersion, taskId]);
 
   useEffect(() => {
     setSyncedSubscription(undefined);
@@ -184,8 +201,12 @@ export function useWebStream({
     if (typeof EventSource === 'undefined' || deferred) return;
     clearReconnectTimer();
     const taskKey = ['task', taskId];
+    const rejectedCut = rejected.current?.taskId === taskId ? rejected.current : undefined;
+    const resumedRejected = rejectedCut && rejectedCut.resumeVersion !== resumeVersion;
+    if (resumedRejected) rejected.current = undefined;
     const detachedReconnect =
       !monitorOnly &&
+      !resumedRejected &&
       wasDisconnectedRef.current &&
       queryClient.getQueryData<TaskState>(taskKey)?.has_after;
     let disposed = false;
@@ -194,31 +215,55 @@ export function useWebStream({
       if (disposed) return;
       detach = subscribe();
     };
-    let deferredReconnect = false;
+    let deferredRecovery: { reason: TaskRecovery; after?: (accepted: boolean) => void } | undefined;
+    let deferredChild = false;
     let proof: TaskStreamProof | undefined;
-    function recover() {
+    function recover(reason: TaskRecovery, after?: (accepted: boolean) => void) {
       if (!workspaceVisible()) {
-        deferredReconnect = true;
+        if (deferredRecovery?.reason !== 'reset') deferredRecovery = { reason, after };
         return;
       }
-      // A hidden reconnect may already have confirmed an attached window or started its fresh read.
-      if (proof && !queryClient.getQueryData<TaskState>(taskKey)?.has_after) return;
-      return onReconnect?.();
+      if (!onReconnect && reason === 'changed' && taskId) {
+        fleetRefreshRef.current?.requestTask(taskId);
+        return;
+      }
+      void Promise.resolve(onReconnect?.(reason)).then(
+        (accepted) => {
+          if (!disposed) after?.(accepted !== false);
+        },
+        () => {
+          if (!disposed) after?.(false);
+        },
+      );
     }
     function reconcileSession() {
       const session = currentSession();
-      if (workspaceVisible() && session)
-        void queryClient.refetchQueries({ queryKey: sessionDetailQueryKey(session), exact: true });
+      if (!session) return;
+      if (!workspaceVisible()) deferredChild = true;
+      else recoverChild(session);
     }
     const unsubscribe = onWorkspaceVisibility(() => {
-      if (!workspaceVisible() || !deferredReconnect) return;
-      deferredReconnect = false;
-      void recover();
-      reconcileSession();
+      if (!workspaceVisible()) return;
+      const pending = deferredRecovery;
+      deferredRecovery = undefined;
+      if (pending) recover(pending.reason, pending.after);
+      if (deferredChild) {
+        deferredChild = false;
+        reconcileSession();
+      }
     });
-    if (detachedReconnect) {
-      void Promise.resolve(recover()).then(open, open);
-    } else open();
+    if (rejectedCut && !resumedRejected) {
+      recover('reset', (accepted) => {
+        if (accepted) {
+          rejected.current = undefined;
+          open();
+        }
+      });
+    } else if (detachedReconnect)
+      recover('detached', (accepted) => {
+        if (accepted) open();
+      });
+    else open();
     return () => {
       disposed = true;
       clearReconnectTimer();
@@ -244,6 +289,13 @@ export function useWebStream({
       let reconciledOpening = false;
       let registryChanged = false;
       let receivedSync = false;
+      let reconnecting = false;
+      let childRequested = false;
+      const recoverSelectedChild = () => {
+        if (childRequested) return;
+        childRequested = true;
+        reconcileSession();
+      };
 
       const scheduleReconnect = () => {
         if (disposed || reconnectTimerRef.current !== null) {
@@ -272,10 +324,12 @@ export function useWebStream({
         if (wasDisconnectedRef.current) {
           setCheckoutRevision((current) => current + 1);
           wasDisconnectedRef.current = false;
-          if (!queryClient.getQueryData<TaskState>(taskKey)?.has_after) void recover();
+          reconnecting = !detachedReconnect;
+          childRequested = false;
+          // HTTP onopen only restores fleet/child demand; the opening protocol decides task recovery.
           fleetRefreshRef.current?.request('reconnect', 'task');
           void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
-          reconcileSession();
+          if (!onReconnect || !taskId || detachedReconnect) recoverSelectedChild();
         }
         if (!reconciledOpening) {
           reconciledOpening = true;
@@ -306,6 +360,10 @@ export function useWebStream({
           queryClient.removeQueries(filters);
         }
 
+        if (resetting) {
+          eventSource.close();
+          return;
+        }
         if (
           eventSource.readyState === EventSource.CLOSED ||
           queryClient.getQueryData<TaskState>(taskKey)?.has_after
@@ -324,13 +382,20 @@ export function useWebStream({
         if (disposed) return;
         registryChanged = true;
         setCheckoutRevision((current) => current + 1);
-        requireTaskRead();
+        if (!resetting) {
+          if (reconnecting) recoverSelectedChild();
+          requireTaskRead();
+          if (onReconnect && taskId) recover(reconnecting ? 'reconnect' : 'changed');
+          reconnecting = false;
+        }
         fleetRefreshRef.current?.request('workspace');
       };
 
       const onTaskChanged = () => {
-        if (!disposed && taskId) {
-          fleetRefreshRef.current?.requestTask(taskId);
+        if (!disposed && taskId && !resetting) {
+          if (reconnecting) recoverSelectedChild();
+          recover(reconnecting ? 'reconnect' : 'changed');
+          reconnecting = false;
           fleetRefreshRef.current?.requestFamily('stopScope');
         }
       };
@@ -360,7 +425,7 @@ export function useWebStream({
         if (restarted) {
           void queryClient.cancelQueries({ queryKey: ['sessionDetail'] });
           void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
-          reconcileSession();
+          reconnecting = true;
         }
         setSyncedSubscription({ taskId, reconnectNonce, resumeVersion });
         proof = { bootId, grantEpoch: epoch, afterRead: nextReadSequence() };
@@ -373,27 +438,34 @@ export function useWebStream({
         const openingWorkspace = [fleetBoot, outcomesBoot].some(
           (id) => id !== undefined && id !== bootId,
         );
-        if (taskSynced && !accepted && !openingWorkspace)
-          fleetRefreshRef.current?.requestTask(taskId);
+        if (taskSynced && !openingWorkspace) {
+          if (reconnecting) recoverSelectedChild();
+          // A quiet hidden subscription has already proved its task cut; reveal needs no REST read.
+          if (!accepted || (reconnecting && workspaceVisible()))
+            recover(reconnecting ? 'reconnect' : 'changed');
+          reconnecting = false;
+        }
       };
 
-      const onTaskReset = async () => {
+      const onTaskReset = () => {
         if (disposed || !taskId || resetting) return;
         // Stop applying the stale task cursor, but keep receiving fleet deletions during the read.
         resetting = true;
+        const cut = { taskId, resumeVersion };
+        rejected.current = cut;
         proof = undefined;
         setSyncedSubscription(undefined);
         acceptTask(taskId);
         setConnectionState('connecting');
-        reset?.add(taskId);
-        queryClient.setQueryData<TaskState>(
-          taskKey,
-          (state) => state && { ...state, windowGen: state.windowGen + 1, handoff: undefined },
-        );
-        // A missed nested action may no longer be present on the latest page.
-        void queryClient.invalidateQueries({ queryKey: ['sessionDetail'] });
-        await queryClient.invalidateQueries({ queryKey: ['task', taskId] });
-        if (!disposed) setReconnectNonce((value) => value + 1);
+        // This is a new cut, even if a previous reconnect already refreshed the child.
+        recover('reset', (accepted) => {
+          if (accepted && rejected.current === cut) {
+            rejected.current = undefined;
+            wasDisconnectedRef.current = false;
+            reconcileSession();
+            setReconnectNonce((value) => value + 1);
+          }
+        });
       };
       const onTaskActivity = (event: Event) => {
         if (disposed || !taskId || resetting) return;
@@ -409,7 +481,7 @@ export function useWebStream({
             next && refresh?.end !== undefined ? { ...next, revalidateEnd: refresh.end } : next,
           );
           if (row.cursor > cached.transportCursor) handleCoveredAttention(taskId, row);
-          if (refresh) fleetRefreshRef.current?.requestTask(taskId);
+          if (refresh) recover('changed');
         } catch {
           void onTaskReset();
         }
@@ -501,7 +573,6 @@ export function useWebStream({
     reconnectNow,
     taskId,
     deferred,
-    reset,
     onReconnect,
     resumeVersion,
     monitor,
@@ -512,7 +583,8 @@ export function useWebStream({
   const refreshWorkspace = useCallback(() => {
     setCheckoutRevision((current) => current + 1);
     fleetRefreshRef.current?.request('workspace');
-  }, []);
+    if (taskId) void onReconnect?.('changed');
+  }, [onReconnect, taskId]);
   return {
     connectionState,
     grantContinuity:

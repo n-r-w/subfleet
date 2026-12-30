@@ -1,5 +1,13 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import {
   fetchSessionDetail,
   fetchSessionEntryDetail,
@@ -14,6 +22,8 @@ import type {
   TranscriptEntry,
   TranscriptFileLink,
 } from '../api/types';
+import { toolContext } from '../utils/format';
+import { sessionEntryKey } from './sessionCache';
 import { type HistoryRow, itemKey, replaceTimeline, type TaskState } from './taskHistory';
 import { useAvailableFiles } from './useAvailableFiles';
 
@@ -61,6 +71,183 @@ export function sessionEntryDetailKey(
     version.revision,
     version.grantEpoch,
   ] as const;
+}
+
+// Retire old cache keys without re-fetching them; current revision hooks own the reads.
+export function retireTaskDetails(
+  client: QueryClient,
+  id: string,
+  versions: TaskState['toolRevisions'],
+) {
+  const filters = {
+    queryKey: [...taskActivityDetailFamily, id],
+    predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+      typeof queryKey[2] === 'string' &&
+      Number(queryKey[6]) < (versions.get(queryKey[2])?.revision ?? 0),
+  };
+  void client.cancelQueries(filters);
+  client.removeQueries({ ...filters, type: 'inactive' });
+}
+
+// Session tools are fenced by slot as well as by session and revision.
+export function retireSessionDetails(
+  client: QueryClient,
+  id: string,
+  versions: SessionDetailCache['toolRevisions'],
+) {
+  const filters = {
+    queryKey: [...sessionEntryDetailFamily, id],
+    predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+      Number(queryKey[6]) <
+      (versions[sessionEntryKey({ cursor: Number(queryKey[2]), slot: Number(queryKey[3]) })]
+        ?.revision ?? 0),
+  };
+  void client.cancelQueries(filters);
+  client.removeQueries({ ...filters, type: 'inactive' });
+}
+
+// Seed an updated key with its ownership before the new observer mounts.
+function seedToolDetail(
+  client: QueryClient,
+  queryKey: readonly unknown[],
+  taskId: string,
+  data: TaskActivityDetail | SessionEntryDetail,
+) {
+  client
+    .getQueryCache()
+    .build(client, { queryKey, meta: { taskId } })
+    .setData(data, { manual: true });
+}
+
+// Publish the small retained-row projection, keeping the complete payload in its query.
+export function useRetainedTaskTool(
+  taskId: string,
+  row: HistoryRow,
+  version: ToolDetailVersion,
+  ready: boolean,
+) {
+  const client = useQueryClient();
+  const { revision, grantEpoch } = version;
+  useEffect(() => {
+    if (!ready) return;
+    const versions = { revision, grantEpoch };
+    const data = client.getQueryData<TaskActivityDetail>(
+      taskActivityDetailKey(taskId, row, versions),
+    );
+    if (!data) return;
+    const taskKey = ['task', taskId];
+    const state = client.getQueryData<TaskState>(taskKey);
+    const key = itemKey(row);
+    const mark = state?.toolRevisions.get(key);
+    if (!state || !mark?.stale || mark.revision !== revision || state.grantEpoch !== grantEpoch)
+      return;
+    const displayedAt = state.history.indices.get(key);
+    const displayed = displayedAt === undefined ? undefined : state.history.rows.get(displayedAt);
+    if (
+      !displayed ||
+      displayed.cursor !== row.cursor ||
+      displayed.kind !== row.kind ||
+      displayed.completed_at !== row.completed_at ||
+      displayed.chat?.tool_failed !== row.chat?.tool_failed
+    )
+      return;
+    const index = state.timeline.findIndex(
+      (fact) => fact.cursor === row.cursor && itemKey(fact) === key,
+    );
+    const current = state.timeline.get(index);
+    if (index < 0 || !current?.chat || current.completed_at !== row.completed_at) return;
+    const patched: Activity = {
+      ...current,
+      completed_at: data.completed_at,
+      chat: {
+        ...current.chat,
+        tool_anchor_cursor:
+          data.resolved_cursor < row.firstDisplayCursor ? data.resolved_cursor : undefined,
+        tool_background: current.chat.tool_background || data.tool_background,
+        tool_failed: data.tool_failed,
+        tool_preview: toolContext(data.tool_subject, data.tool_args, data.text),
+        tool_subject: undefined,
+        tool_args: undefined,
+        tool_arg_links: undefined,
+        text: undefined,
+        tool_payload_deferred: true,
+      },
+    };
+    // Settlement can change the cache key even though it came from this very read.
+    seedToolDetail(client, taskActivityDetailKey(taskId, patched, versions), taskId, data);
+    client.setQueryData(
+      taskKey,
+      replaceTimeline(
+        {
+          ...state,
+          toolRevisions: state.toolRevisions.set(key, { revision }),
+        },
+        state.timeline.set(index, patched),
+        state.loadedBounds,
+      ),
+    );
+  }, [client, grantEpoch, ready, revision, row, taskId]);
+}
+
+// Update one retained slot without extending the visible window or importing its payload.
+export function useRetainedSessionTool(
+  taskId: string,
+  sessionId: string,
+  entry: TranscriptEntry,
+  version: ToolDetailVersion,
+  ready: boolean,
+) {
+  const client = useQueryClient();
+  const { revision, grantEpoch } = version;
+  useEffect(() => {
+    if (!ready) return;
+    const versions = { revision, grantEpoch };
+    const data = client.getQueryData<SessionEntryDetail>(
+      sessionEntryDetailKey(sessionId, entry, versions),
+    );
+    if (!data) return;
+    const sessionKey = ['sessionDetail', sessionId];
+    const state = client.getQueryData<SessionDetailCache>(sessionKey);
+    const slot = entry.slot ?? 0;
+    const key = sessionEntryKey({ cursor: entry.index, slot });
+    const mark = state?.toolRevisions[key];
+    if (!state || !mark?.stale || mark.revision !== revision) return;
+    const current = state.history.find(
+      (row) => row.cursor === entry.index && row.slot === slot,
+    )?.entry;
+    if (
+      !current ||
+      current.completed_at !== entry.completed_at ||
+      current.tool_state !== entry.tool_state
+    )
+      return;
+    const patched = {
+      ...current,
+      completed_at: data.completed_at,
+      tool_state: data.tool_state,
+      tool_background: current.tool_background || data.tool_background,
+      tool_preview: toolContext(data.subject ?? data.detail, data.tool_args, data.result),
+      subject: undefined,
+      detail: undefined,
+      result: undefined,
+      text: undefined,
+      tool_args: undefined,
+      tool_payload_deferred: true,
+    };
+    seedToolDetail(
+      client,
+      sessionEntryDetailKey(sessionId, { ...patched, index: entry.index, slot }, versions),
+      taskId,
+      data,
+    );
+    client.setQueryData(sessionKey, {
+      ...state,
+      toolRevisions: { ...state.toolRevisions, [key]: { revision } },
+      history: state.history.map((row) =>
+        row.cursor === entry.index && row.slot === slot ? { ...row, entry: patched } : row,
+      ),
+    });
+  }, [client, entry, grantEpoch, ready, revision, sessionId, taskId]);
 }
 
 // FileSource combines durable coordinates with an optional exact mounted detail cache key.

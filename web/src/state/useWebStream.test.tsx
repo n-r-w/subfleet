@@ -295,14 +295,14 @@ describe('useWebStream hook', () => {
     let complete!: () => void;
     const onReconnect = vi.fn(
       () =>
-        new Promise<void>((resolve) => {
+        new Promise<boolean>((resolve) => {
           complete = () => {
             queryClient.setQueryData(key, {
               has_after: true,
               transportCursor: 30,
               loadedBounds: { firstCursor: 1, lastCursor: 5 },
             });
-            resolve();
+            resolve(true);
           };
         }),
     );

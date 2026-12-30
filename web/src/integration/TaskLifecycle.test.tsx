@@ -741,6 +741,17 @@ it.each(['monitor_removed', 'tasks_deleted'] as const)(
     const memberFile = file(member, 'session');
     const survivorFile = file(survivor.id);
     client.setQueryData(['stopScope', beta.id], { available: false });
+    // Logical detail ownership survives garbage collection of the child transcript page.
+    const taskDetailKey = ['taskActivityDetail', alpha.id, 'tool:1:deleted'];
+    const childDetailKey = ['sessionEntryDetail', 'unmounted-child', 42, 0];
+    const survivorDetailKey = ['sessionEntryDetail', 'surviving-child', 42, 0];
+    for (const [queryKey, taskId] of [
+      [taskDetailKey, alpha.id],
+      [childDetailKey, alpha.id],
+      [survivorDetailKey, survivor.id],
+    ] as const) {
+      await client.fetchQuery({ queryKey, meta: { taskId }, queryFn: async () => ({}) });
+    }
     await connect();
     expect(await screen.findByRole('textbox', { name: 'Instruction' })).toHaveTextContent(
       draft.text,
@@ -774,6 +785,9 @@ it.each(['monitor_removed', 'tasks_deleted'] as const)(
         expect((await get<Local>(key))?.drafts).toEqual({ [survivor.id]: draft }),
       );
       expect(client.getQueryData(['stopScope', beta.id])).toBeUndefined();
+      expect(client.getQueryData(taskDetailKey)).toBeUndefined();
+      expect(client.getQueryData(childDetailKey)).toBeUndefined();
+      expect(client.getQueryData(survivorDetailKey)).toBeDefined();
       expect(
         screen.getByRole('button', { name: /^(?!Actions for).*Surviving chat/ }),
       ).toHaveAttribute('aria-current', 'page');

@@ -191,6 +191,7 @@ export function Timeline({
   jumpToLatest,
   pagingError,
   setVisibleEnd,
+  registerFollowing,
   busy,
   historyPosition,
   seekHistory,
@@ -219,6 +220,8 @@ export function Timeline({
     jumpToLatest: () => Promise<boolean | undefined>;
     pagingError?: Error;
     setVisibleEnd: (cursor: number) => void;
+    /** Connects the active task viewport to its recovery owner. */
+    registerFollowing: (taskId: string, sample: () => boolean) => () => void;
     busy: boolean;
     /** Accepted exact transcript landing. */
     memoryLanding?: MemoryLanding;
@@ -329,6 +332,7 @@ export function Timeline({
           jumpTop={jumpToTop}
           jumpLatest={jumpToLatest}
           setVisibleEnd={setVisibleEnd}
+          registerFollowing={registerFollowing}
           pagingError={pagingError}
           loadingOlder={busy || !work.live}
           pagingBusy={busy}

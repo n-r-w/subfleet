@@ -469,6 +469,24 @@ it('preserves a concurrent prepend and applies the live response once', async ()
   expect(fetchSessionDetail).toHaveBeenCalledTimes(3);
 });
 
+// A follower receives a fresh virtual placement for a disjoint tail.
+it('accepts a disjoint child tail with one placement reset', async () => {
+  // Arrange an attached window with no parent reset.
+  const initial = page(10, [fact(4), fact(8)]);
+  const tail = page(101, [fact(51), fact(101)], true);
+  vi.mocked(fetchSessionDetail).mockResolvedValueOnce(initial).mockResolvedValueOnce(tail);
+  const { result, rerender } = harness();
+  await waitFor(() => expect(result.current.sessionDetail).toBeDefined());
+  act(() => result.current.setViewport(4, 8, true));
+  // Act on a child-only transcript hint.
+  rerender({ task: summary(tail) });
+  // Assert a single bounded tail replacement with fresh placement.
+  await waitFor(() => expect(result.current.sessionDetail?.reconciledCursor).toBe(101));
+  expect(result.current.sessionDetail?.history).toEqual(tail.history);
+  expect(result.current.sessionDetail?.placementResetGen).toBe(1);
+  expect(fetchSessionDetail).toHaveBeenCalledTimes(2);
+});
+
 // A burst cannot force a reader off a disjoint historical page.
 it('detaches when a fresh tail is disjoint and the reader has paused follow', async () => {
   // Arrange a short historical view and advance the live transcript by more than a page.

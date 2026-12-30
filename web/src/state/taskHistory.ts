@@ -8,6 +8,7 @@ import type {
   WorkflowCall,
 } from '../api/types';
 import { estimateHistoryAppend, type HistoryWindow, readHistoryWindow } from './historyPosition';
+import { nextReadSequence } from './readSequence';
 
 // Display-only attribution leaves the raw timeline and file grants untouched.
 export type HistoryRow = Activity & {
@@ -26,9 +27,11 @@ export function itemKey(row: Activity) {
   if (row.child_settlement) return `child:${row.cursor}`;
   // A bodyless outcome is an independent fact, never a replacement snapshot.
   if (row.kind === 'turn_finished' && !row.chat?.text) return String(row.cursor);
-  if (row.chat?.tool_id && (row.kind === 'tool_call' || row.kind === 'tool_result'))
-    return `tool:${row.chat.attempt_id}:${row.chat.tool_id}`;
   if (row.action) return `action:${row.action.id}`;
+  if (row.kind === 'tool_call' || row.kind === 'tool_result')
+    return row.chat?.tool_id
+      ? `tool:${row.chat.attempt_id}:${row.chat.tool_id}`
+      : String(row.cursor);
   return row.chat?.item_id ? chatKey(row.chat.attempt_id, row.chat.item_id) : String(row.cursor);
 }
 
@@ -98,9 +101,8 @@ function combineChat(
   return {
     ...previous,
     ...row.chat,
-    ...(background
+    ...(background && row.kind === 'tool_call'
       ? {
-          tool_background: background,
           tool_args: previous.tool_args ?? row.chat?.tool_args,
           tool_subject: previous.tool_subject || row.chat?.tool_subject,
           tool_arg_links: previous.tool_arg_links ?? row.chat?.tool_arg_links,
@@ -109,6 +111,7 @@ function combineChat(
           tool_subject: row.chat?.tool_subject,
           tool_arg_links: row.chat?.tool_arg_links,
         }),
+    tool_background: background,
     ...(row.kind !== 'turn_accepted' && !row.chat?.delta && { file_links: row.chat?.file_links }),
   };
 }
@@ -125,6 +128,15 @@ function combine(previous: HistoryRow | undefined, row: Activity): HistoryRow {
   const chat = row.chat;
   if (row.action || !previous?.chat || !chat) return { ...row, firstDisplayCursor };
   const replacedInput = hasReplacementInput(row);
+  const tool = row.kind === 'tool_call' || row.kind === 'tool_result';
+  const anchor = Math.min(
+    firstDisplayCursor,
+    previous.chat.tool_anchor_cursor ?? firstDisplayCursor,
+    chat.tool_anchor_cursor ?? firstDisplayCursor,
+  );
+  // Only a full, non-background replacement result proves no older payload is needed.
+  const completeReplacement =
+    replacedInput && !chat.delta && !chat.tool_background && !previous.chat.tool_background;
   // A result owns its own deltas, not the invocation's text.
   const text =
     row.kind === 'turn_accepted'
@@ -145,6 +157,14 @@ function combine(previous: HistoryRow | undefined, row: Activity): HistoryRow {
     chat: {
       ...combineChat(previous.chat, row, replacedInput),
       text,
+      ...(tool && {
+        tool_anchor_cursor: anchor < firstDisplayCursor ? anchor : undefined,
+        tool_payload_deferred:
+          chat.tool_payload_deferred ||
+          (!completeReplacement && previous.chat.tool_payload_deferred) ||
+          undefined,
+        tool_preview: chat.tool_preview || (replacedInput ? undefined : previous.chat.tool_preview),
+      }),
       tool_failed:
         chat.tool_failed ?? (row.kind === 'tool_result' ? undefined : previous.chat.tool_failed),
     },
@@ -239,6 +259,7 @@ export function taskState(
   previous?: TaskState,
   seq = 0,
   grantEpoch = previous?.grantEpoch ?? 0,
+  replaceTransport = false,
 ): TaskState {
   const { cursor, timeline, task, chat, sessions, workflows, has_before, has_after } = snapshot;
   const facts = List(timeline);
@@ -250,17 +271,22 @@ export function taskState(
     has_before,
     has_after,
     historyWindow: readHistoryWindow(snapshot, timeline, seq),
-    transportCursor: Math.max(cursor, previous?.transportCursor ?? 0),
+    transportCursor: replaceTransport ? cursor : Math.max(cursor, previous?.transportCursor ?? 0),
     snapshotCursor: cursor,
     metadataSeq: seq,
     metadataDigest: snapshot.metadata_digest,
     grantEpoch,
     windowGen: previous?.windowGen ?? 0,
+    placementResetGen: previous?.placementResetGen ?? 0,
+    toolRevisions: previous?.toolRevisions ?? ImmutableMap(),
     loadedBounds: timelineBounds(facts),
     dirty: false,
-    settledAttempts: previous?.settledAttempts ?? new Set(),
+    settledAttempts: (replaceTransport ? undefined : previous?.settledAttempts) ?? new Set(),
     timeline: facts,
-    history: projectHistory(timeline, previous?.history.sessionCursors),
+    history: projectHistory(
+      timeline,
+      replaceTransport ? undefined : previous?.history.sessionCursors,
+    ),
   };
 }
 
@@ -283,6 +309,10 @@ export type TaskState = Omit<
   metadataSeq: number;
   /** Identity of the loaded window, incremented on disjoint navigation. */
   windowGen: number;
+  /** Changes only when a disjoint accepted tail needs a new viewport. */
+  placementResetGen: number;
+  /** Detail versions and the logical tools awaiting post-discontinuity validation. */
+  toolRevisions: ImmutableMap<string, { revision: number; stale?: boolean }>;
   /** First and last raw facts, independent of display filtering. */
   loadedBounds: ReturnType<typeof timelineBounds>;
   /** This detached cut needs revalidation after a reconnect. */
@@ -307,7 +337,19 @@ function projectHistory(rows: Activity[], cursors?: ImmutableMap<string, number>
 
 // Bounds are derived from raw facts, not their collapsed display rows.
 function timelineBounds(timeline: List<Activity>) {
-  return { firstCursor: timeline.first()?.cursor ?? 0, lastCursor: timeline.last()?.cursor ?? 0 };
+  return {
+    firstCursor: timeline.first()?.cursor ?? 0,
+    lastCursor: timeline.reduce((end, row) => Math.max(end, row.end_cursor ?? row.cursor), 0),
+  };
+}
+
+/** Tests ownership by a display anchor or an exact tool endpoint, not by interval. */
+export function hasTaskAnchor(row: HistoryRow, cursor: number) {
+  return (
+    row.firstDisplayCursor === cursor ||
+    row.cursor === cursor ||
+    row.chat?.tool_anchor_cursor === cursor
+  );
 }
 
 // Rebuild display rows after a window change or correction.
@@ -353,6 +395,21 @@ export function settlesDetachedTool(state: TaskState, row: Activity) {
   return state.timeline.some((fact) => fact.kind === 'tool_call' && itemKey(fact) === key);
 }
 
+// A changed fact must not reuse a pending logical detail even at the same endpoint.
+function reviseTool(state: TaskState, row: Activity) {
+  if (
+    (row.kind !== 'tool_call' && row.kind !== 'tool_result') ||
+    row.action ||
+    row.subagent ||
+    row.workflow_call
+  )
+    return state;
+  return {
+    ...state,
+    toolRevisions: state.toolRevisions.set(itemKey(row), { revision: nextReadSequence() }),
+  };
+}
+
 // Apply a raw wire fact without attaching a live tail to a historical window.
 export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
   if (!snapshot) return snapshot;
@@ -381,7 +438,7 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
   ) {
     const timeline = snapshot.timeline.push(row);
     snapshot = {
-      ...snapshot,
+      ...(snapshot.history.indices.has(itemKey(row)) ? reviseTool(snapshot, row) : snapshot),
       historyWindow: estimateHistoryAppend(snapshot.historyWindow, row.cursor),
     };
     // An effect may introduce a call whose invocation predates the loaded page.
@@ -395,7 +452,10 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
     }
     return {
       ...snapshot,
-      loadedBounds: timelineBounds(timeline),
+      loadedBounds: {
+        firstCursor: snapshot.loadedBounds.firstCursor || row.cursor,
+        lastCursor: row.end_cursor ?? row.cursor,
+      },
       timeline,
       history: project(snapshot.history, row),
     };
@@ -404,7 +464,8 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
   // A later result changes the loaded display, but does not expand the historical slice.
   if (isNew && settlesDetachedTool(snapshot, row)) {
     const index = snapshot.history.indices.get(itemKey(row));
-    if (index !== undefined) return { ...snapshot, history: project(snapshot.history, row) };
+    if (index !== undefined)
+      return { ...reviseTool(snapshot, row), history: project(snapshot.history, row) };
   }
 
   // Apply a correction to its original fact, not a newer result with the same tool key.
@@ -418,7 +479,7 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
     if (known) {
       const replacedInput = hasReplacementInput(row);
       return replaceTimeline(
-        snapshot,
+        reviseTool(snapshot, row),
         snapshot.timeline.set(index, {
           ...known,
           ...row,

@@ -185,6 +185,42 @@ it('keeps call and output reference actions visible through settlement', async (
   }
 });
 
+// Summary tools defer the request until opening and use the inline preview in the meantime.
+it('loads the deferred body from the mounted summary disclosure', async () => {
+  // Arrange a result without inline output, and a detail endpoint which can supply it.
+  const fetcher = vi.fn(async () =>
+    Response.json({ resolved_cursor: 9, kind: 'tool_result', text: 'Resolved output' }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  try {
+    const view = history([
+      {
+        cursor: 9,
+        kind: 'tool_result',
+        created_at: '2026-01-01T00:00:00Z',
+        chat: {
+          attempt_id: 1,
+          item_id: 'invoke',
+          tool_id: 'tool',
+          tool: 'read',
+          tool_payload_deferred: true,
+          tool_preview: 'Summary preview',
+        },
+      },
+    ]);
+    const heading = await view.findByText('read', { selector: 'summary span' });
+    expect(fetcher).not.toHaveBeenCalled();
+    // Act by opening the result.
+    fireEvent.click(heading);
+    // Assert the complete body and no loading flash after a fast read.
+    expect(await view.findByText('Resolved output')).toBeInTheDocument();
+    expect(view.queryByText('Loading tool details…')).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 // Managed allowlisted arguments open the exact task source independent of display sorting.
 it('opens a tool argument grant from the timeline instead of inferring tool output paths', async () => {
   // Arrange an allowed path argument and an ungranted textual result.

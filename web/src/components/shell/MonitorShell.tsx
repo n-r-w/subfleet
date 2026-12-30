@@ -31,8 +31,12 @@ import { FileGrantEpoch } from '../../state/fileGrantEpoch';
 import type { MemoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { type SessionDetailCache, visibleTranscriptEntries } from '../../state/sessionCache';
-import { TranscriptGrantContinuity } from '../../state/sourceFiles';
-import type { TaskState } from '../../state/taskHistory';
+import {
+  sessionEntryDetailFamily,
+  TranscriptGrantContinuity,
+  taskActivityDetailFamily,
+} from '../../state/sourceFiles';
+import { hasTaskAnchor, type TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
 import {
@@ -232,6 +236,12 @@ function WorkbenchShell({
     sessionId ? positions.get(sessionId)?.autoFollow : undefined,
   );
   const { sessionDetail, detailNotFound, sessionDetailQuery } = detail;
+  useEffect(() => {
+    if (!sessionId || !detailNotFound) return;
+    const filters = { queryKey: [...sessionEntryDetailFamily, sessionId] };
+    void queryClient.cancelQueries(filters);
+    queryClient.removeQueries(filters);
+  }, [detailNotFound, queryClient, sessionId]);
   const owner = sessionDetail?.session.root_orchestrator_id;
   const id = taskId || owner;
   const memoryJumpToken = (location.state as { memoryJump?: MemoryJump } | null)?.memoryJump?.token;
@@ -257,6 +267,7 @@ function WorkbenchShell({
   const { homePath } = chatList;
   const fileAvailability = useFileAvailabilityStore();
   const [grantEpoch, setGrantEpoch] = useState(() => fileAvailability.epoch);
+  const [historyPositions] = useState<HistoryPositions>(() => new Map());
   const getGrantEpoch = useCallback(() => fileAvailability.epoch, [fileAvailability]);
   const {
     query: task,
@@ -272,7 +283,7 @@ function WorkbenchShell({
     setVisibleEnd,
     olderError,
     resumeVersion,
-    reset,
+    registerFollowing,
     confirmed,
     mounted,
     readError,
@@ -283,6 +294,7 @@ function WorkbenchShell({
     !sessionId,
     !leavingDeleted || visible,
     getGrantEpoch,
+    (taskId) => (historyPositions.has(taskId) ? false : undefined),
   );
   const snapshot = task.data;
   // Prefer the selected list entry over stale detail when reopening an archived chat.
@@ -322,7 +334,6 @@ function WorkbenchShell({
     : snapshot?.task.origin === 'registered'
       ? snapshot.task.physical_cwd
       : undefined;
-  const [historyPositions] = useState<HistoryPositions>(() => new Map());
   const [taskGroups] = useState(() => new Map<string, Set<string>>());
   const [sessionGroups] = useState(() => new Map<string, { root: string; members: Set<string> }>());
   const taskGroupId = snapshot?.task.id;
@@ -393,7 +404,9 @@ function WorkbenchShell({
         ? !!sessionDetail?.history.some(
             (row) => row.cursor === jump.aroundCursor && row.slot === jump.anchorSlot,
           )
-        : !!snapshot?.history.rows.some((row) => row.firstDisplayCursor === jump.aroundCursor),
+        : !!snapshot?.history.rows.some((row) =>
+            hasTaskAnchor(row, jump.resolvedAnchorCursor ?? jump.aroundCursor),
+          ),
     around: sessionId ? detail.loadAround : loadAround,
     latest: sessionId ? detail.jumpToLatest : jumpToLatest,
   });
@@ -442,8 +455,8 @@ function WorkbenchShell({
         return epoch;
       },
       onTaskSynced: (target, proof, cut) => target === streamTask && acceptStream(proof, cut),
-      reset,
       resumeVersion,
+      onSessionReconnect: (session) => session === sessionId && detail.request('recovery'),
       onTasksDeleted,
       monitor,
       onMonitorRemoved,
@@ -496,7 +509,6 @@ function WorkbenchShell({
           for (const link of links) fileAvailability.invalidate(link.token);
         }
       }
-      reset.delete(task);
       historyPositions.delete(task);
       taskGroups.delete(task);
     }
@@ -517,8 +529,19 @@ function WorkbenchShell({
         }
       }
     }
-    const predicate = ({ queryKey }: { queryKey: readonly unknown[] }) => {
+    const predicate = ({
+      queryKey,
+      meta,
+    }: {
+      queryKey: readonly unknown[];
+      meta?: Record<string, unknown>;
+    }) => {
       const [family, key] = queryKey;
+      if (family === taskActivityDetailFamily[0] || family === sessionEntryDetailFamily[0])
+        return (
+          (typeof meta?.taskId === 'string' && deleted.has(meta.taskId)) ||
+          (family === sessionEntryDetailFamily[0] && typeof key === 'string' && sessions.has(key))
+        );
       return (
         typeof key === 'string' &&
         (family === 'sessionDetail' || family === 'sessionPage'
@@ -678,6 +701,9 @@ function WorkbenchShell({
           setHostedReview(undefined);
         deletedTaskIds.push(task_id);
       } else if (item.kind === 'member' && session_id) {
+        const filters = { queryKey: [...sessionEntryDetailFamily, session_id] };
+        void queryClient.cancelQueries(filters);
+        queryClient.removeQueries(filters);
         const matches = (key: string) => matchesRemovedWorkspace(key, item);
         purgeScopedQueries(matches);
         if (hostedReview && matches(workspaceTargetKey(hostedReview.target)))
@@ -1023,6 +1049,10 @@ function WorkbenchShell({
           onSelect={handleSelectSession}
           history={sessionDetail.history}
           sessionId={sessionDetail.session.id}
+          taskId={sessionDetail.session.root_orchestrator_id}
+          grantEpoch={grantEpoch}
+          toolRevisions={sessionDetail.toolRevisions}
+          placementResetGen={sessionDetail.placementResetGen}
           memoryRef={sessionDetail.session.memory_ref}
           sessionActive={sessionDetail.session.status === 'running'}
           expandedMembers={sessionGroup?.members}
@@ -1049,6 +1079,7 @@ function WorkbenchShell({
           find={findBar}
           notice={memory.notice}
           setViewport={detail.setViewport}
+          registerFollowing={detail.registerFollowing}
           sessions={snapshot?.sessions}
           subagentRoles={sessionDetail.subagent_roles}
         />
@@ -1298,6 +1329,7 @@ function WorkbenchShell({
                 findControl={sessionId ? undefined : findControl}
                 pagingError={olderError}
                 setVisibleEnd={setVisibleEnd}
+                registerFollowing={registerFollowing}
               />
             ) : task.isLoading ? (
               <Spin />

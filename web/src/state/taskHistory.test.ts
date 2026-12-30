@@ -2,6 +2,43 @@ import { expect, it } from 'vitest';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { detail } from '../test/fixtures';
 import { appendActivity, taskState } from './taskHistory';
+import { joinTaskPage } from './taskWindow';
+
+// A wide prose fold replaces only its own live prefix and can be followed by a newer delta.
+it.each([false, true])(
+  'merges authoritative prose without dropping interleaved facts (older=%s)',
+  (older) => {
+    // Arrange an interleaved event, a live prefix, and a delta racing the page read.
+    const prose = (cursor: number, text: string, delta = true): Activity => ({
+      cursor,
+      kind: 'text',
+      created_at: '2026-01-01T00:00:00Z',
+      chat: { attempt_id: 1, item_id: 'answer', text, delta },
+    });
+    const tool = { ...prose(2, ''), kind: 'tool_call', chat: { attempt_id: 1, item_id: 'tool' } };
+    const state = cut(7, [prose(1, 'A'), tool, prose(3, 'B'), prose(7, 'D')]);
+    const page = (row: Activity): TaskSnapshot =>
+      ({
+        ...detail,
+        cursor: 7,
+        timeline: [row],
+        has_before: true,
+        has_after: true,
+        count_before: 0,
+        count_within: 4,
+        count_after: 1,
+        history_indices: [0],
+      }) as TaskSnapshot;
+    // Act on the fold, then a later-arriving shorter fold of the same item.
+    const folded = { ...prose(1, 'ABC', false), end_cursor: 6 };
+    const merged = joinTaskPage(state, page(folded), older, 1);
+    const stale = joinTaskPage(merged, page({ ...prose(1, 'AB', false), end_cursor: 3 }), older, 2);
+    // Assert unrelated facts and the overtaking delta survive without duplication.
+    expect(stale.timeline.toArray()).toEqual([folded, tool, prose(7, 'D')]);
+    expect(stale.history.rows.first()?.chat?.text).toBe('ABCD');
+    expect(cut(6, [folded, tool]).loadedBounds.lastCursor).toBe(6);
+  },
+);
 
 // Build a small chronological task cut with a matching rank for each cursor.
 function cut(cursor: number, timeline: Activity[], hasAfter = false) {
@@ -16,6 +53,40 @@ function cut(cursor: number, timeline: Activity[], hasAfter = false) {
     history_indices: timeline.map((_, index) => index),
   } as TaskSnapshot);
 }
+
+// A split background summary remains incomplete when a result arrives without its marker.
+it('preserves background detail deferral and keeps unkeyed occurrences separate', () => {
+  // Arrange a split keyed invocation and an unrelated unkeyed tool that reuses its item ID.
+  const call: Activity = {
+    cursor: 9,
+    kind: 'tool_call',
+    created_at: '2026-01-01T00:00:00Z',
+    chat: {
+      attempt_id: 1,
+      item_id: 'invoke',
+      tool_id: 'one',
+      tool_background: true,
+      tool_payload_deferred: true,
+    },
+  };
+  const unkeyed = { ...call, cursor: 10, chat: { attempt_id: 1, item_id: 'invoke', tool_id: '' } };
+  const state = cut(10, [call, unkeyed]);
+  // Act on the post-gap result and a distinct result that does not carry a native key.
+  const withResult = appendActivity(state, {
+    ...call,
+    cursor: 11,
+    kind: 'tool_result',
+    chat: { attempt_id: 1, item_id: 'invoke', tool_id: 'one', tool_args: {} },
+  });
+  const merged = appendActivity(withResult, { ...unkeyed, cursor: 12, kind: 'tool_result' });
+  // Assert the incomplete logical payload still needs detail, and empty arguments are explicit.
+  expect(merged?.history.rows.first()?.chat).toMatchObject({
+    tool_background: true,
+    tool_payload_deferred: true,
+    tool_args: {},
+  });
+  expect(merged?.history.rows.toArray().map((row) => row.firstDisplayCursor)).toEqual([9, 10, 12]);
+});
 
 // A server correction updates saved activity without changing its resume cursor.
 it('retracts and restores the same visible invocation on live corrections', () => {

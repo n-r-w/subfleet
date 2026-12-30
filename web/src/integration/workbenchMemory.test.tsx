@@ -219,7 +219,14 @@ it('offers local find with memory disabled and leaves the second shortcut to the
         return Response.json({
           ...detail,
           cursor: 76,
-          timeline: [activity(centered || 76, 'text', `trace ${word}`)],
+          resolved_anchor_cursor: centered === 30 ? 25 : undefined,
+          timeline:
+            centered === 30
+              ? [
+                  { ...activity(22, 'thinking', 'Interleaved thought'), end_cursor: 35 },
+                  { ...activity(25, 'text', `trace ${word}`), end_cursor: 34 },
+                ]
+              : [activity(centered || 76, 'text', `trace ${word}`)],
           has_after: Boolean(centered),
           task: { ...detail.task, project: { ...detail.task.project, memory_excluded: true } },
         });
@@ -296,9 +303,22 @@ it.each(['child response', 'tool output'])('reveals a match inside %s', async (k
         },
       }
     : {
-        ...activity(76, 'tool_result', text, false, 1, 'tool'),
-        chat: { ...activity(76, 'tool_result', text, false, 1, 'tool').chat, tool: 'read' },
+        ...activity(80, 'tool_result', '', false, 1, 'tool'),
+        chat: {
+          ...activity(80, 'tool_result', '', false, 1, 'tool').chat,
+          tool: 'read',
+          tool_id: 'read',
+          tool_anchor_cursor: 76,
+          tool_failed: true,
+          tool_payload_deferred: true,
+          tool_preview: 'Summary',
+        },
       };
+  let releaseDetail!: (response: Response) => void;
+  const detailResponse = new Promise<Response>((resolve) => {
+    releaseDetail = resolve;
+  });
+  const readDetail = vi.fn(() => detailResponse);
   const makeRect = (range: Range) =>
     new DOMRect(
       0,
@@ -341,26 +361,51 @@ it.each(['child response', 'tool output'])('reveals a match inside %s', async (k
       if (path.endsWith('/outcomes'))
         return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (path.endsWith('/work-stages')) return Response.json({ stages: [] });
+      if (path.endsWith(`/tasks/${task.id}/activity/80`)) return readDetail();
       if (path.endsWith(`/tasks/${task.id}`))
-        return Response.json({ ...detail, cursor: 76, timeline: [event] });
+        return Response.json({
+          ...detail,
+          cursor: 82,
+          timeline: child
+            ? [event]
+            : [
+                { ...activity(40, 'text', 'First folded item'), end_cursor: 82 },
+                { ...activity(50, 'thinking', 'Second folded item'), end_cursor: 79 },
+                event,
+              ],
+        });
       return Response.json(page);
     }),
   );
   try {
     browse(`/tasks/${task.id}`);
-    // Act by finding the text in the collapsed payload.
+    // Act by finding the text in the collapsed payload, already mounted in the tool case.
+    const heading = child
+      ? undefined
+      : await screen.findByText('read', { selector: 'summary span' });
+    expect(readDetail).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Find in conversation' }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Find in full history' }), {
       target: { value: 'Needle' },
     });
+    if (heading) {
+      await waitFor(() => expect(readDetail).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText(/Needle at the end/)).not.toBeInTheDocument();
+      await act(async () =>
+        releaseDetail(Response.json({ resolved_cursor: 76, kind: 'tool_result', text })),
+      );
+    }
     // Assert the response is rendered and its first match is within the inner viewport.
     const response = await screen.findByText(/Needle at the end/, {
       selector: '.sf-payload-scroll *',
     });
-    expect(response).toBeVisible();
+    await waitFor(() => expect(response).toBeVisible());
     const scroll = response.closest('.sf-payload-scroll');
     if (!scroll) throw new Error('Expected a bounded payload');
     await waitFor(() => expect(scroll.scrollTop).toBeGreaterThanOrEqual(798));
+    expect([...(CSS.highlights.get('sf-conversation-match') ?? [])].map(String)).toEqual([
+      'Needle',
+    ]);
     // Act by manually scrolling and causing a later render mutation in the stream.
     scroll.scrollTop = 42;
     await act(async () => {

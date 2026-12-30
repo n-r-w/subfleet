@@ -29,7 +29,7 @@ interface MemoryView {
   /** Checks the exact target in the current window before requesting it. */
   contains: (jump: MemoryJump) => boolean;
   /** Fetches the target's centered window. */
-  around: (cursor: number, signal?: AbortSignal) => Promise<boolean | undefined>;
+  around: (cursor: number, signal?: AbortSignal) => Promise<boolean | number | undefined>;
   /** Restores the standard live/latest window after an unrenderable target. */
   latest: () => Promise<boolean | undefined>;
 }
@@ -68,7 +68,10 @@ export function useWorkbenchMemory(view: MemoryView) {
   const notice =
     jump &&
     (missing === jump.token ? staleMemoryEntry : (arrival.data?.message ?? arrival.error?.message));
-  const accepted = arrival.data && !notice && jump?.token !== expired ? jump : undefined;
+  const accepted =
+    arrival.data && !notice && jump && jump.token !== expired
+      ? { ...jump, resolvedAnchorCursor: arrival.data.resolvedAnchorCursor }
+      : undefined;
   const availability = useQuery({
     queryKey: [...memoryKey, 'summary'],
     queryFn: ({ signal }) => fetchMemoryAvailability(signal),

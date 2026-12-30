@@ -318,6 +318,10 @@ export type WorkflowStage = components['schemas']['WorkflowStage'];
 export type SessionDetailCache = Omit<SessionDetailResponse, keyof HistoryPageRanks> & {
   /** Identity of the loaded window. */
   windowGen: number;
+  /** Advances only when a follower accepts a disjoint tail. */
+  placementResetGen: number;
+  /** Logical detail revisions and outstanding validation by exact cursor and slot. */
+  toolRevisions: Readonly<Record<string, { revision: number; stale?: boolean }>>;
   /** Highest transcript cursor processed by window reconciliation. */
   reconciledCursor: number;
   /** Rows older than this cursor may still need viewport revalidation. */

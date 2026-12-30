@@ -17,7 +17,7 @@ export function useHistorySeek(
   target: HistoryTarget | null | undefined,
   seek: ((index: number) => Promise<boolean>) | undefined,
   spans: readonly (HistorySpan | undefined)[],
-  edgeVersion: number,
+  edgeVersion: string | number,
   onArrive: () => void,
   onScrollPosition: (viewport: HTMLElement) => void,
 ) {
@@ -32,10 +32,10 @@ export function useHistorySeek(
     pending: boolean;
   }>(undefined);
   if (previous.current.edge !== edgeVersion) {
-    previous.current.edge = edgeVersion;
+    previous.current = { edge: edgeVersion, target: target?.version };
     placement.current = undefined;
-  }
-  if (target && target.version !== previous.current.target) {
+    request.current = undefined;
+  } else if (target && target.version !== previous.current.target) {
     previous.current.target = target.version;
     const row =
       'displayIndex' in target

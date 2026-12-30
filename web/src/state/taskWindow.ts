@@ -1,6 +1,7 @@
 import { List } from 'immutable';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { mergeHistoryWindow, readHistoryWindow } from './historyPosition';
+import { nextReadSequence } from './readSequence';
 import {
   appendActivity,
   isActivityCorrection,
@@ -10,6 +11,51 @@ import {
   type TaskState,
   taskState,
 } from './taskHistory';
+
+/** Keeps the loaded passage while moving the subscription to a new authoritative cut. */
+export function retainTaskCut(
+  state: TaskState,
+  page: TaskSnapshot,
+  seq: number,
+  grantEpoch: number,
+  rejected: boolean,
+) {
+  const { lastCursor } = state.loadedBounds;
+  const { toolRevisions } = state;
+  const revision = nextReadSequence();
+  // Inspect the old display, not metadata which can already describe a terminal attempt.
+  const stale = toolRevisions.withMutations((versions) => {
+    for (const row of state.history.rows) {
+      if (
+        row.kind !== 'tool_call' ||
+        row.completed_at ||
+        row.workflow_call ||
+        row.subagent ||
+        row.action
+      )
+        continue;
+      versions.set(itemKey(row), { revision, stale: true });
+    }
+  });
+  const metadata = overlayTask(
+    rejected ? { ...state, snapshotCursor: 0 } : state,
+    page,
+    seq,
+    grantEpoch,
+  );
+  return {
+    ...overlayTaskPosition(metadata, page, seq),
+    toolRevisions: stale,
+    has_after: page.timeline.some(
+      (row) => !row.hidden && (row.end_cursor ?? row.cursor) > lastCursor,
+    ),
+    transportCursor: rejected ? page.cursor : Math.max(page.cursor, state.transportCursor),
+    windowGen: state.windowGen + 1,
+    handoff: undefined,
+    dirty: false,
+    revalidateEnd: undefined,
+  };
+}
 
 // Native operations whose already-loaded rows can change after their initial observation.
 const MUTABLE_OPERATIONS = new Set([
@@ -115,11 +161,17 @@ export function revalidateTaskWindow(
     firstCursor,
     page.has_before ? (page.timeline[0]?.cursor ?? end) : firstCursor,
   );
-  const fresh = page.timeline.filter((row) => row.cursor >= start && row.cursor <= end);
+  const fresh = page.timeline.filter(
+    (row) => (row.end_cursor ?? row.cursor) >= start && row.cursor <= end,
+  );
   const prefix = state.timeline.filter((row) => row.cursor < start);
   const suffix = state.timeline.filter((row) => row.cursor > end);
   return {
-    ...overlayTaskPosition(replaceTimeline(state, prefix.concat(fresh, suffix)), page, seq),
+    ...overlayTaskPosition(
+      replaceTimeline(state, mergeTaskFacts(prefix.concat(suffix), fresh)),
+      page,
+      seq,
+    ),
     // The logical window still covers its original cut even if either edge was retracted.
     loadedBounds: { firstCursor, lastCursor },
     dirty: false,
@@ -127,23 +179,72 @@ export function revalidateTaskWindow(
   };
 }
 
+// Only managed prose spans replace multiple raw facts; intervening items are independent.
+function proseKey(row: Activity) {
+  return row.chat?.attempt_id &&
+    row.chat.item_id &&
+    (row.kind === 'text' ||
+      row.kind === 'thinking' ||
+      (row.kind === 'turn_finished' && row.chat.text))
+    ? itemKey(row)
+    : undefined;
+}
+
+/** Joins an authoritative page with retained history and live facts outside its folds. */
+export function mergeTaskFacts(retained: Iterable<Activity>, incoming: readonly Activity[]) {
+  const previous = [...retained];
+  const folds = new Map<string, { row: Activity; end: number; restarted: boolean }>();
+  for (const row of previous) {
+    const key = proseKey(row);
+    if (key && row.end_cursor && row.end_cursor > row.cursor)
+      folds.set(key, { row, end: row.end_cursor, restarted: false });
+  }
+  const superseded = new Set<Activity>();
+  for (const row of incoming) {
+    const key = proseKey(row);
+    const end = row.end_cursor ?? row.cursor;
+    if (!key || (end === row.cursor && row.kind !== 'thinking')) continue;
+    const prior = folds.get(key);
+    if (prior && prior.end > end) superseded.add(row);
+    // REST closes the managed span; a later thinking anchor means its blank prefix was dropped.
+    else folds.set(key, { row, end, restarted: row.kind === 'thinking' });
+  }
+  const byCursor = new Map<string, Activity>();
+  for (const row of [...previous, ...incoming]) {
+    if (superseded.has(row)) continue;
+    const key = proseKey(row);
+    const fold = key ? folds.get(key) : undefined;
+    if (
+      fold &&
+      row !== fold.row &&
+      (fold.restarted || row.cursor >= fold.row.cursor) &&
+      row.cursor <= fold.end
+    )
+      continue;
+    byCursor.set(`${row.cursor}:${itemKey(row)}`, row);
+  }
+  return List([...byCursor.values()].toSorted((a, b) => a.cursor - b.cursor));
+}
+
 // Combine separate historical pages without duplicating raw facts.
 export function joinTaskPage(state: TaskState, page: TaskSnapshot, older: boolean, seq: number) {
-  const byKey = new Map<string, Activity>();
-  for (const row of [...state.timeline, ...page.timeline])
-    byKey.set(`${row.cursor}:${itemKey(row)}`, row);
-  const timeline = List([...byKey.values()].toSorted((a, b) => a.cursor - b.cursor));
+  const timeline = mergeTaskFacts(state.timeline, page.timeline);
+  // Mandatory folds can widen across the requested edge; don't regress the opposite rank.
+  const observed = readHistoryWindow(page, page.timeline, seq);
+  const old = state.historyWindow.position;
+  const next = observed.position;
+  const left = older || next.before < old.before;
+  const right = next.before + next.within >= old.before + old.within;
+  const edge = left ? (right ? 'both' : 'left') : right ? 'right' : undefined;
   return replaceTimeline(
     {
       ...state,
-      historyWindow: mergeHistoryWindow(
-        state.historyWindow,
-        readHistoryWindow(page, page.timeline, seq),
-        timeline,
-        older ? 'left' : 'right',
-      ),
-      has_before: older ? page.has_before : state.has_before,
-      has_after: older ? state.has_after : page.has_after,
+      historyWindow: mergeHistoryWindow(state.historyWindow, observed, timeline, edge),
+      has_before: left ? page.has_before : state.has_before,
+      has_after:
+        !older || (right && next.before + next.within > old.before + old.within)
+          ? page.has_after
+          : state.has_after,
     },
     timeline,
   );
@@ -156,24 +257,32 @@ export function attachTask(
   seq: number,
   joined?: TaskState,
   grantEpoch = state.grantEpoch,
+  disjoint = false,
+  rejected = false,
 ) {
-  const installed = joined ?? taskState(page, state, seq, grantEpoch);
+  const installed = joined ?? taskState(page, state, seq, grantEpoch, rejected);
   const pending = state.handoff ?? [];
-  const cursor = Math.max(page.cursor, state.transportCursor);
   const atCut: TaskState = {
-    ...overlayTask(state, page, seq, grantEpoch),
+    ...overlayTask(rejected ? { ...state, snapshotCursor: 0 } : state, page, seq, grantEpoch),
     timeline: installed.timeline,
     history: installed.history,
     historyWindow: installed.historyWindow,
+    settledAttempts: disjoint ? installed.settledAttempts : state.settledAttempts,
     has_before: installed.has_before,
     has_after: false,
     loadedBounds: installed.loadedBounds,
     windowGen: state.windowGen + 1,
+    placementResetGen: state.placementResetGen + Number(disjoint),
     handoff: undefined,
     dirty: false,
     revalidateEnd: undefined,
     transportCursor: page.cursor,
   };
-  const replayed = pending.reduce((acc, row) => appendActivity(acc, row) ?? acc, atCut);
-  return { ...replayed, transportCursor: cursor };
+  const replayed = pending.reduce(
+    (acc, row) => (disjoint && row.cursor <= page.cursor ? acc : (appendActivity(acc, row) ?? acc)),
+    atCut,
+  );
+  return rejected
+    ? replayed
+    : { ...replayed, transportCursor: Math.max(replayed.transportCursor, state.transportCursor) };
 }

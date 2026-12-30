@@ -306,7 +306,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     cursor = 17;
     act(() => {
       stream?.emitError();
-      stream?.emitOpen();
+      stream?.emitOpen({ synced: false });
+      stream?.emitEvent('stream_synced', { boot_id: 'boot', task_synced: true });
     });
     // Assert both reads retain ordered history without duplicating the wait.
     expect(await within(history).findByText('Recovered answer')).toBeVisible();
