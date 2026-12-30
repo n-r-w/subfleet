@@ -1469,3 +1469,106 @@ it('preserves native right-click guards on desktop and opens the same context me
     vi.unstubAllGlobals();
   }
 });
+
+// Normal completed turn_finished rows without a body or error must not render a standalone row.
+it('omits bodyless completed turn_finished rows while keeping non-baseline terminal outcomes and tool settlement', async () => {
+  // Arrange completed and outcome-less bodyless turns after a tool call alongside stopped, failed, bodyful, and errored settlements.
+  const rows: Activity[] = [
+    {
+      cursor: 1,
+      kind: 'tool_call',
+      created_at: '2026-01-01T00:00:00Z',
+      chat: { attempt_id: 1, item_id: 'tool:1', tool: 'read' },
+    },
+    {
+      cursor: 2,
+      kind: 'turn_finished',
+      created_at: '2026-01-01T00:00:05Z',
+      outcome: 'completed',
+      chat: { attempt_id: 1, item_id: 'response' },
+    },
+    {
+      cursor: 3,
+      kind: 'turn_finished',
+      created_at: '2026-01-01T00:01:00Z',
+      outcome: 'stopped',
+      chat: { attempt_id: 2, item_id: 'response' },
+    },
+    {
+      cursor: 4,
+      kind: 'turn_finished',
+      created_at: '2026-01-01T00:02:00Z',
+      outcome: 'failed',
+      chat: { attempt_id: 3, item_id: 'response' },
+    },
+    {
+      cursor: 5,
+      kind: 'turn_finished',
+      created_at: '2026-01-01T00:03:00Z',
+      outcome: 'completed',
+      chat: { attempt_id: 4, item_id: 'text:1', text: 'Final answer' },
+    },
+    {
+      cursor: 6,
+      kind: 'turn_finished',
+      created_at: '2026-01-01T00:04:00Z',
+      outcome: 'completed',
+      chat: { attempt_id: 5, item_id: 'response', error: 'post-turn diagnostic' },
+    },
+    {
+      cursor: 7,
+      kind: 'turn_finished',
+      created_at: '2026-01-01T00:05:00Z',
+      chat: { attempt_id: 6, item_id: 'response' },
+    },
+  ];
+  // Act by rendering the history timeline.
+  const { container } = history(rows);
+  // Assert only the 5 visible rows render (omitting both baseline bodyless settlements), attempt 1 tool is settled, and non-baseline outcomes stay visible.
+  expect(await screen.findByText('Final answer')).toBeInTheDocument();
+  expect(container.querySelectorAll('article')).toHaveLength(5);
+  expect(container.querySelector('span[data-state="completed"]')).toBeNull();
+  expect(container.querySelector('.sf-op-duration')).toBeNull();
+  expect(container.querySelector('span[data-state="stopped"]')).toBeInTheDocument();
+  expect(container.querySelector('span[data-state="failed"]')).toBeInTheDocument();
+  expect(screen.getByText(/post-turn diagnostic/)).toBeInTheDocument();
+});
+
+// Live chat progress flows inside the virtualized stream tail rather than pinning outside the scroller.
+it('renders live progress inside the virtualized stream footer', async () => {
+  // Arrange a history timeline with one message and an active progress indicator.
+  const snapshot = taskState({
+    ...detail,
+    count_within: 1,
+    history_indices: [0],
+    cursor: 1,
+    timeline: [
+      {
+        cursor: 1,
+        kind: 'text',
+        created_at: '2026-01-01T00:00:00Z',
+        chat: { attempt_id: 1, item_id: 'text:1', text: 'Working answer' },
+      },
+    ],
+  } as TaskSnapshot);
+  // Act by rendering History with a live progress footer.
+  const { container } = renderStream(
+    <History
+      snapshot={snapshot}
+      positions={new Map()}
+      hasMore={false}
+      loadingOlder={false}
+      loadOlder={vi.fn()}
+      onSelect={vi.fn()}
+      onFile={vi.fn()}
+      progress={
+        <div className="sf-chat-progress" role="status">
+          <span>Working…</span>
+        </div>
+      }
+    />,
+  );
+  // Assert the progress indicator sits inside the scrollable stream body.
+  const label = await screen.findByText('Working…', { selector: '.sf-chat-progress > span' });
+  expect(label.closest('.sf-timeline')).toBe(container.querySelector('.sf-timeline'));
+});

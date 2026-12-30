@@ -242,10 +242,11 @@ it('keeps Steering and Queue disclosures independent through a correction handof
   sending = true;
   revision++;
   changed();
-  // Assert the timestamp remains and controls are replaced by one persistent non-button pill.
+  // Assert the timestamp remains and controls are replaced by one persistent non-button pill without an empty action wrapper.
   expect(await within(group).findByText('Sending')).toBeVisible();
   expect(within(group).queryByRole('button', { name: 'Sending' })).toBeNull();
   expect(within(group).queryByRole('button', { name: 'Withdraw' })).toBeNull();
+  expect(group.querySelector('.sf-queue-actions')).toBeNull();
   expect(group.querySelector('time')).toHaveAttribute('datetime', PRIOR_DAY_ISO);
   // Act on a placement arriving ahead of refreshed controls.
   act(() =>

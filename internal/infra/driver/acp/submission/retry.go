@@ -94,6 +94,7 @@ func (s *State) tryPlanRetry(ctx context.Context, outcome TurnOutcome) (TurnRetr
 func (s *State) clearTurnState() {
 	s.originalReqID = 0
 	s.originalResponse = mo.None[framing.Envelope]()
+	s.originalFailure = mo.None[TurnOutcome]()
 	s.steerReqID = 0
 	s.steerOperation = ""
 	s.activeID = 0

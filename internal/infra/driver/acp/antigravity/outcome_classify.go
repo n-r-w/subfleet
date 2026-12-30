@@ -6,9 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
-	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
@@ -123,32 +121,26 @@ func isClosingFence(trimmed string, ch byte, minLen int) bool {
 	return strings.TrimSpace(trimmed[n:]) == ""
 }
 
-// newBlockFilter constructs a turn-scoped filter that removes unquoted Antigravity retry and failure notices.
-func newBlockFilter() updates.BlockFilter {
-	var fences fenceTracker
-	return func(kind execution.OutputKind, text string) (string, bool) {
-		if kind != execution.Text {
-			return text, true
-		}
-		lines := strings.Split(text, "\n")
-		kept := make([]string, 0, len(lines))
-		for _, line := range lines {
-			if fences.step(line) {
-				kept = append(kept, line)
-				continue
-			}
-			trimmed := strings.TrimSpace(line)
-			if isRetryNotice(trimmed) || isFailureNoticeLine(trimmed) {
-				continue
-			}
+// filterTextBlock removes unquoted Antigravity retry and failure notices while advancing fences.
+func filterTextBlock(fences *fenceTracker, text string) (string, bool) {
+	lines := strings.Split(text, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if fences.step(line) {
 			kept = append(kept, line)
+			continue
 		}
-		joined := strings.Join(kept, "\n")
-		if strings.TrimSpace(joined) == "" {
-			return "", false
+		trimmed := strings.TrimSpace(line)
+		if isRetryNotice(trimmed) || isFailureNoticeLine(trimmed) {
+			continue
 		}
-		return joined, true
+		kept = append(kept, line)
 	}
+	joined := strings.Join(kept, "\n")
+	if strings.TrimSpace(joined) == "" {
+		return "", false
+	}
+	return joined, true
 }
 
 // classifiedTurn pairs a classified TurnOutcome with profile-internal transient verification metadata.

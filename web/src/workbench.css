@@ -561,9 +561,9 @@
 .sf-chat-progress {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 22px 12px;
-  font-size: 12.5px;
+  gap: 7px;
+  padding: 4px 22px 10px;
+  font-size: 12px;
   color: var(--sf-text-muted);
 }
 /* Flat and expandable step rows align flush left; the chevron sits inline after text. */

@@ -203,6 +203,14 @@ func (c *Coalescer) AccumulatedText() string {
 	return strings.Join(c.answers, "\n")
 }
 
+// PeekOpenText returns unfinished raw assistant text in the active prose buffer without flushing.
+func (c *Coalescer) PeekOpenText() string {
+	if c.bufKind != execution.Text || c.buf.Len() == 0 {
+		return ""
+	}
+	return c.buf.String()
+}
+
 // AccumulatedTextFrom returns emitted assistant text blocks from index start onward, joined by newlines.
 func (c *Coalescer) AccumulatedTextFrom(start int) string {
 	if start <= 0 {

@@ -13,7 +13,7 @@
   flex-direction: column;
 }
 
-/* Jump buttons follow the scroller; the rail spans this body and any live progress below it. */
+/* Jump buttons and the history rail track the scrollable stream body. */
 .sf-stream-body {
   position: relative;
   flex: 1;

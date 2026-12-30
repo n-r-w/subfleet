@@ -18,15 +18,17 @@ import (
 
 // Drain prompts and the FIFO let the test choose native response order independently of HTTP admissions.
 const (
-	agyDrainPrompt       = "hold dual response"
-	agyDrainGate         = "managed-acp-drain"
-	agyOriginalFirst     = "original first"
-	agyCorrectionRefused = "refuse correction first"
-	agyCorrectionUnknown = "acknowledge correction first"
-	agyFinishOriginal    = "finish original"
+	agyDrainPrompt         = "hold dual response"
+	agyDrainGate           = "managed-acp-drain"
+	agyOriginalFirst       = "original first"
+	agyFollowUpSteer       = "follow up after handover"
+	agyCorrectionRefused   = "refuse correction first"
+	agyCorrectionAmbiguous = "ambiguous correction first"
+	agyCorrectionClean     = "acknowledge correction first"
+	agyFinishOriginal      = "finish original"
 )
 
-// drainPrompt scripts one original prompt and concurrent corrections without synthesizing delivery proof.
+// drainPrompt scripts one original prompt and concurrent corrections with controlled response ordering.
 func (w *agyWorkbench) drainPrompt(t *testing.T, send func(any), id jsontext.Value, text string) bool {
 	t.Helper()
 	if text == agyDrainPrompt {
@@ -49,13 +51,18 @@ func (w *agyWorkbench) drainPrompt(t *testing.T, send func(any), id jsontext.Val
 	case agyOriginalFirst:
 		awaitDrainPhase(t, w.drain, 'o')
 		sendEndTurn(send, w.active, submission.StopReasonEndTurn)
-		w.active = nil
-		sendAgyChunk(send, agySessionID, agyAssistantChunk, " after closure")
+		w.active = id.Clone()
+		sendAgyChunk(send, agySessionID, agyAssistantChunk, " after handover")
+	case agyFollowUpSteer:
 		awaitDrainPhase(t, w.drain, 'd')
+		sendEndTurn(send, w.active, submission.StopReasonEndTurn)
+		w.active = nil
 		sendEndTurn(send, id, submission.StopReasonEndTurn)
 	case agyCorrectionRefused:
 		send(map[string]any{"id": id, "error": map[string]any{"code": -32602, "message": "correction refused"}})
-	case agyCorrectionUnknown:
+	case agyCorrectionAmbiguous:
+		send(map[string]any{"id": id, "error": map[string]any{"code": -32603, "message": "ambiguous correction fault"}})
+	case agyCorrectionClean:
 		sendEndTurn(send, id, submission.StopReasonEndTurn)
 	case agyFinishOriginal:
 		sendAgyChunk(send, agySessionID, agyAssistantChunk, " completed")

@@ -288,13 +288,16 @@ func TestOpenSessionBeforePromptBehavior(t *testing.T) {
 
 		// Arrange a launchSession whose open() fails immediately.
 		sess := &launchSession{
-			ctx:                       acp.LaunchContext{},
-			logPath:                   "",
-			logCleanup:                nil,
-			logOffset:                 0,
-			rawTexts:                  nil,
-			keptTexts:                 nil,
-			hasBlockFilter:            false,
+			ctx:        acp.LaunchContext{},
+			logPath:    "",
+			logCleanup: nil,
+			logOffset:  0,
+			rawTexts:   nil,
+			keptTexts:  nil,
+			blockFences: fenceTracker{
+				char:   0,
+				length: 0,
+			},
 			verificationRetry:         defaultVerificationRetry(),
 			lastTransientVerification: false,
 		}
@@ -323,13 +326,16 @@ func TestOpenSessionBeforePromptBehavior(t *testing.T) {
 
 		// Arrange a launchSession without a catalog timeout log line.
 		sess := &launchSession{
-			ctx:                       acp.LaunchContext{},
-			logPath:                   "",
-			logCleanup:                nil,
-			logOffset:                 0,
-			rawTexts:                  nil,
-			keptTexts:                 nil,
-			hasBlockFilter:            false,
+			ctx:        acp.LaunchContext{},
+			logPath:    "",
+			logCleanup: nil,
+			logOffset:  0,
+			rawTexts:   nil,
+			keptTexts:  nil,
+			blockFences: fenceTracker{
+				char:   0,
+				length: 0,
+			},
 			verificationRetry:         defaultVerificationRetry(),
 			lastTransientVerification: false,
 		}
@@ -388,12 +394,15 @@ func TestOpenSessionBeforePromptBehavior(t *testing.T) {
 				SessionID: "",
 				CWD:       "",
 			},
-			logPath:                   "",
-			logCleanup:                nil,
-			logOffset:                 0,
-			rawTexts:                  nil,
-			keptTexts:                 nil,
-			hasBlockFilter:            false,
+			logPath:    "",
+			logCleanup: nil,
+			logOffset:  0,
+			rawTexts:   nil,
+			keptTexts:  nil,
+			blockFences: fenceTracker{
+				char:   0,
+				length: 0,
+			},
 			verificationRetry:         defaultVerificationRetry(),
 			lastTransientVerification: false,
 		}
@@ -524,20 +533,26 @@ func TestVerificationRetrySettingsAndPlanner(t *testing.T) {
 
 		// Arrange a launchSession classified with a transient Verification Required failure.
 		sess := &launchSession{
-			ctx:                       acp.LaunchContext{},
-			logPath:                   "",
-			logCleanup:                nil,
-			logOffset:                 0,
-			rawTexts:                  []string{verificationRequiredNotice},
-			keptTexts:                 nil,
-			hasBlockFilter:            false,
+			ctx:        acp.LaunchContext{},
+			logPath:    "",
+			logCleanup: nil,
+			logOffset:  0,
+			rawTexts:   nil,
+			keptTexts:  nil,
+			blockFences: fenceTracker{
+				char:   0,
+				length: 0,
+			},
 			verificationRetry:         defaultVerificationRetry(),
 			lastTransientVerification: false,
 		}
+		_, kept := sess.NewBlockFilter()(execution.Text, verificationRequiredNotice)
+		require.False(t, kept)
 		outcome := sess.ClassifyTurn(submission.TurnInput{
 			StopReason:      submission.StopReasonEndTurn,
 			RPCError:        nil,
 			AccumulatedText: "",
+			OpenText:        "",
 		})
 		require.Error(t, outcome.Failure)
 
@@ -607,13 +622,16 @@ func TestVerificationRetrySettingsAndPlanner(t *testing.T) {
 
 		// Arrange a launchSession after Attempt 1 text where Attempt 2 resets its block filter and produces zero text.
 		sess := &launchSession{
-			ctx:                       acp.LaunchContext{},
-			logPath:                   "",
-			logCleanup:                nil,
-			logOffset:                 0,
-			rawTexts:                  nil,
-			keptTexts:                 nil,
-			hasBlockFilter:            false,
+			ctx:        acp.LaunchContext{},
+			logPath:    "",
+			logCleanup: nil,
+			logOffset:  0,
+			rawTexts:   nil,
+			keptTexts:  nil,
+			blockFences: fenceTracker{
+				char:   0,
+				length: 0,
+			},
 			verificationRetry:         defaultVerificationRetry(),
 			lastTransientVerification: false,
 		}
@@ -627,6 +645,7 @@ func TestVerificationRetrySettingsAndPlanner(t *testing.T) {
 			StopReason:      submission.StopReasonRefusal,
 			RPCError:        nil,
 			AccumulatedText: "verification required example prose from attempt 1",
+			OpenText:        "",
 		})
 
 		// Assert Attempt 2 refusal uses the default refusal message and is not misclassified as transient verification.
@@ -647,6 +666,7 @@ func TestVerificationRetrySettingsAndPlanner(t *testing.T) {
 			StopReason:      submission.StopReasonEndTurn,
 			RPCError:        nil,
 			AccumulatedText: "```text\npartial code",
+			OpenText:        "",
 		})
 		require.Error(t, outFence.Failure)
 		require.True(t, sess.lastTransientVerification)

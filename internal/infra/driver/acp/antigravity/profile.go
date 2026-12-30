@@ -160,13 +160,16 @@ func (p *profile) PrepareSession(ctx acp.LaunchContext) (acp.Session, error) {
 		return nil, err
 	}
 	return &launchSession{
-		ctx:                       ctx,
-		logPath:                   logPath,
-		logCleanup:                cleanup,
-		logOffset:                 0,
-		rawTexts:                  nil,
-		keptTexts:                 nil,
-		hasBlockFilter:            false,
+		ctx:        ctx,
+		logPath:    logPath,
+		logCleanup: cleanup,
+		logOffset:  0,
+		rawTexts:   nil,
+		keptTexts:  nil,
+		blockFences: fenceTracker{
+			char:   0,
+			length: 0,
+		},
 		verificationRetry:         verificationRetry,
 		lastTransientVerification: false,
 	}, nil

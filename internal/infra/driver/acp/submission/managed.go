@@ -77,10 +77,17 @@ func (s *State) SteerManaged(
 	return nil
 }
 
-// handleManagedResponse keeps the original attempt open until both native requests settle.
+// handleManagedResponse hands active ownership to a concurrent correction on clean original end_turn,
+// or keeps the attempt open until both native requests settle on failure, poison, or Stop drain.
 func (s *State) handleManagedResponse(ctx context.Context, frame framing.Envelope) (bool, error) {
 	switch {
 	case s.originalReqID != 0 && framing.IDMatches(frame.ID, s.originalReqID):
+		if s.steerReqID != 0 {
+			promoted, err := s.handleOriginalWithSteer(ctx, frame)
+			if err != nil || promoted {
+				return true, err
+			}
+		}
 		s.originalReqID = 0
 		s.originalResponse = mo.Some(frame)
 		closed := executionuc.NewBarrierEvent(executionuc.TargetClosed, s.Epoch).ForAttempt(s.activeAttemptID)
@@ -101,19 +108,76 @@ func (s *State) handleManagedResponse(ctx context.Context, frame framing.Envelop
 	return true, nil
 }
 
-// unverifiedCorrection describes a prompt response without attributable consumption evidence.
-const unverifiedCorrection = "ACP did not provide proof that the correction was consumed"
+// handleOriginalWithSteer resolves an original prompt response while a correction RPC is in flight.
+// It confirms delivery and promotes steerReqID on a clean successful end_turn, or captures original
+// failure/poison for drain before late output arrives.
+func (s *State) handleOriginalWithSteer(ctx context.Context, frame framing.Envelope) (bool, error) {
+	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
+	clean := !s.canceling && rpcErr == nil && decodeStopReason(raw) == StopReasonEndTurn
+	// Probe as end_turn when rpcErr == nil so Stop/cancel drain still catches text or log-only session loss
+	// before late drain output arrives, without flushing or splitting the open managed prose block.
+	outcome := s.classifyTurn(TurnInput{
+		StopReason:      StopReasonEndTurn,
+		RPCError:        rpcErr,
+		AccumulatedText: s.Coalescer.AccumulatedText(),
+		OpenText:        s.Coalescer.PeekOpenText(),
+	})
+	if !clean {
+		if outcome.NonResumable {
+			s.originalFailure = mo.Some(outcome)
+		}
+		return false, nil
+	}
+	if blocksHandover(outcome) {
+		s.originalFailure = mo.Some(outcome)
+		return false, nil
+	}
+	delivered := executionuc.NewBarrierEvent(executionuc.SteeringDelivered, s.Epoch).ForAttempt(s.activeAttemptID)
+	delivered.ItemID = s.steerOperation
+	if err := s.Emit(ctx, delivered); err != nil {
+		// Original already ended on the wire; retain its response so steerReqID still drains.
+		s.originalReqID = 0
+		s.originalResponse = mo.Some(frame)
+		return false, err
+	}
+	s.originalReqID = s.steerReqID
+	s.steerReqID, s.steerOperation = 0, ""
+	return true, nil
+}
 
-// observeManagedCorrection reports only evidence attributable to this correction RPC.
+// mergeManagedOriginalFailure preserves a previously classified original failure or session loss across drain.
+func mergeManagedOriginalFailure(saved, final TurnOutcome) TurnOutcome {
+	if saved.NonResumable && (!final.NonResumable || final.Failure == nil) {
+		return saved
+	}
+	if saved.Failure != nil && final.Failure == nil && !final.NonResumable {
+		return saved
+	}
+	return final
+}
+
+// blocksHandover reports whether an original turn outcome is unsuccessful and must prevent steer promotion.
+func blocksHandover(outcome TurnOutcome) bool {
+	return outcome.Failure != nil || outcome.NonResumable || outcome.Stopped
+}
+
+// canceledCorrection diagnoses a concurrent steering RPC canceled before confirmation.
+const canceledCorrection = "ACP prompt canceled while correction was in flight"
+
+// observeManagedCorrection translates a direct correction RPC response into a correlated delivery outcome.
 func (s *State) observeManagedCorrection(ctx context.Context, frame framing.Envelope) error {
 	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
-	kind, cause := executionuc.SteeringUncertain, rpcErr
-	stop := ""
+	var (
+		kind  executionuc.DriverEventKind
+		cause error
+	)
 	if rpcErr != nil {
+		kind, cause = executionuc.SteeringUncertain, rpcErr
 		outcome := s.classifyTurn(TurnInput{
 			StopReason:      "",
 			RPCError:        rpcErr,
 			AccumulatedText: "",
+			OpenText:        "",
 		})
 		if outcome.Failure != nil {
 			cause = outcome.Failure
@@ -121,19 +185,24 @@ func (s *State) observeManagedCorrection(ctx context.Context, frame framing.Enve
 		if outcome.NonResumable {
 			return ManagedSessionLossError{Cause: cause}
 		}
-	} else {
-		stop = decodeStopReason(raw)
-		cause = errors.New(unverifiedCorrection)
-		if stop == StopReasonRefusal {
-			cause = errors.New(steerRefusalDiagnostic)
+		if refused("", rpcErr) {
+			kind = executionuc.SteeringRefused
 		}
-	}
-	if refused(stop, rpcErr) {
-		kind = executionuc.SteeringRefused
+	} else {
+		switch stop := decodeStopReason(raw); stop {
+		case StopReasonEndTurn:
+			kind = executionuc.SteeringDelivered
+		case StopReasonRefusal:
+			kind, cause = executionuc.SteeringRefused, errors.New(steerRefusalDiagnostic)
+		case StopReasonCancelled:
+			kind, cause = executionuc.SteeringUncertain, errors.New(canceledCorrection)
+		default:
+			kind, cause = executionuc.SteeringUncertain, incompleteTurn(stop)
+		}
 	}
 	event := executionuc.NewBarrierEvent(kind, s.Epoch).ForAttempt(s.activeAttemptID)
 	event.ItemID, event.Cause = s.steerOperation, cause
-	// A correlated response clears the provider slot even when it cannot prove consumption.
+	// A correlated response clears the provider slot even when outcome remains uncertain.
 	s.steerReqID, s.steerOperation = 0, ""
 	return s.Emit(ctx, event)
 }
@@ -189,6 +258,7 @@ func (s *State) runNativePrompt(
 		StopReason:      stop,
 		RPCError:        rpcErr,
 		AccumulatedText: s.Coalescer.AccumulatedText(),
+		OpenText:        "",
 	})
 	if outcome.Failure != nil && outcome.NonResumable {
 		return true, outcome.Failure

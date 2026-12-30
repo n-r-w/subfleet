@@ -423,3 +423,37 @@ func TestCoalescerResetForSteerPreservesUnfinishedToolPriorTurns(t *testing.T) {
 	require.Equal(t, int64(1), evInh.PriorTurn(0))
 	require.Empty(t, evCur.Outputs)
 }
+
+// TestCoalescerPeekOpenText verifies reading unfinished raw text without flushing or splitting prose.
+func TestCoalescerPeekOpenText(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a streaming coalescer with one completed block and one still-open text block.
+	c := updates.NewCoalescer(nil, nil, nil)
+	c.StreamChunks = true
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"first"}}}`,
+	), true)
+	c.Flush()
+	require.Empty(t, c.PeekOpenText())
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"hmm"}}}`,
+	), true)
+	require.Empty(t, c.PeekOpenText())
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"open-"}}}`,
+	), true)
+
+	// Act by peeking before streaming the remainder of the open block.
+	peeked := c.PeekOpenText()
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"tail"}}}`,
+	), true)
+	c.Flush()
+
+	// Assert peek saw only the unfinished text without mutating the open buffer or splitting LastAnswer.
+	require.Equal(t, "open-", peeked)
+	require.Empty(t, c.PeekOpenText())
+	require.Equal(t, "open-tail", c.LastAnswer())
+	require.Equal(t, "first\nopen-tail", c.AccumulatedText())
+}

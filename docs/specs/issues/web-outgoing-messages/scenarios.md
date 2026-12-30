@@ -231,7 +231,7 @@ A stopped chat has a possibly sent correction and a held `Write the report` item
 **Shall:** Existing support is preserved. Unsupported configurations explicitly offer Queue. Where supported, only evidence about that correction establishes delivery. Earlier output remains attributed to the original work. Insufficient evidence at the final outcome is not success; ordinary waiting is not an error.
 
 ### How to test
-For Pi, hold consumption after insertion. For Codex, withhold the matching user item after the request response. For Antigravity ACP, replay the [recorded sequence](../acp-antigravity-steering-delivery/problem.md): end the original request, continue its original answer and vary the timing of usage information. Inspect the visible conversation and final outcome with and without conclusive evidence. Compare generic ACP's explicit Queue route. Do not use the absence of a success badge as proof of delivery.
+For Pi, hold consumption after insertion. For Codex, withhold the matching user item after the request response. For Antigravity ACP, verify clean original `end_turn` handover to an in-flight correction (including consecutive steers without splitting contiguous prose across usage notifications), decline handover on Stop/failure/session poison, and verify direct correction refusal, uncertainty, and clean `end_turn` responses. Compare generic ACP's explicit Queue route. Do not use the absence of a success badge as proof of delivery.
 
 ### Examples
 The tail of an existing answer continues after `Focus on the failing job`. It is not labelled as the answer to that correction. If the assistant disconnects before its receipt can be established and it may already have arrived, the correction is uncertain, not confirmed or definitely rejected.

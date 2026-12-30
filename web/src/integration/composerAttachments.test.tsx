@@ -429,9 +429,12 @@ describe('Managed composer', () => {
 
     // Act: open +, verify Attach images, type a draft, paste a PNG, and press Enter while starting.
     expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
-    expect(
-      await screen.findByText('Preparing antigravity…', { selector: '.sf-chat-progress > span' }),
-    ).toBeVisible();
+    const preparing = await screen.findByText('Preparing antigravity…', {
+      selector: '.sf-chat-progress > span',
+    });
+    expect(preparing).toBeVisible();
+    // Assert the empty-live flex container keeps the composer anchored to the bottom while starting.
+    expect(preparing.closest('.sf-history.sf-timeline-empty-live')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() =>
       expect(screen.getByRole('menuitem', { name: 'Attach images' })).toBeVisible(),

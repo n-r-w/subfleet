@@ -336,10 +336,11 @@ export function PendingGroup({
           </div>
         )}
         {!collapsed &&
-          queue.map((item) =>
-            edit?.item === item.id && !inRecovery ? (
-              editCard
-            ) : (
+          queue.map((item) => {
+            if (edit?.item === item.id && !inRecovery) return editCard;
+            const canEdit = !item.correction || item.correction.can_edit;
+            const canWithdraw = !item.correction || item.correction.can_withdraw;
+            return (
               <div
                 key={item.id}
                 className="sf-queue-row"
@@ -360,80 +361,82 @@ export function PendingGroup({
                     </span>
                   )}
                   {item.correction?.sending && <span className="sf-pill">{sendingLabel}</span>}
-                  <span className="sf-queue-actions">
-                    {(!item.correction || item.correction.can_edit) && (
-                      <IntentButton
-                        type="text"
-                        className="sf-icon-btn"
-                        aria-label={!corrections && remoteHold ? takeoverLabel : editLabel}
-                        title={
-                          corrections && edit
-                            ? finishCurrentCorrectionLabel
-                            : !corrections && remoteHold
-                              ? takeoverLabel
-                              : editLabel
-                        }
-                        icon={<EditOutlined />}
-                        intent={`edit:${item.revision}`}
-                        disabled={
-                          disabled ||
-                          item.awaitingControls ||
-                          (corrections && !!edit) ||
-                          (!corrections &&
-                            !!remoteHold &&
-                            item.id !== (controls.edit_item_id ?? queue[0]?.id))
-                        }
-                        onClick={() =>
-                          void work.run(
-                            item.correction
-                              ? {
-                                  kind: 'hold_steer',
-                                  task: id,
-                                  item: item.correction,
-                                  beforeHold: revision,
-                                }
-                              : {
-                                  kind: 'pause',
-                                  task: id,
-                                  item,
-                                  owner: edit && !revoked ? edit.owner : undefined,
-                                  beforePause: queue_revision,
-                                },
-                          )
-                        }
-                      />
-                    )}
-                    {(!item.correction || item.correction.can_withdraw) && (
-                      <IntentButton
-                        type="text"
-                        className="sf-icon-btn"
-                        aria-label={withdrawLabel}
-                        title={withdrawLabel}
-                        icon={<CloseOutlined />}
-                        intent={`remove:${item.revision}`}
-                        disabled={
-                          disabled || item.awaitingControls || (!corrections && !!remoteHold)
-                        }
-                        onClick={() =>
-                          void work.run(
-                            item.correction
-                              ? {
-                                  kind: 'withdraw_steer',
-                                  task: id,
-                                  target: item.operation_id,
-                                  revision: item.revision,
-                                }
-                              : {
-                                  kind: 'withdraw',
-                                  task: id,
-                                  item: item.id,
-                                  body: { revision: item.revision },
-                                },
-                          )
-                        }
-                      />
-                    )}
-                  </span>
+                  {(canEdit || canWithdraw) && (
+                    <span className="sf-queue-actions">
+                      {canEdit && (
+                        <IntentButton
+                          type="text"
+                          className="sf-icon-btn"
+                          aria-label={!corrections && remoteHold ? takeoverLabel : editLabel}
+                          title={
+                            corrections && edit
+                              ? finishCurrentCorrectionLabel
+                              : !corrections && remoteHold
+                                ? takeoverLabel
+                                : editLabel
+                          }
+                          icon={<EditOutlined />}
+                          intent={`edit:${item.revision}`}
+                          disabled={
+                            disabled ||
+                            item.awaitingControls ||
+                            (corrections && !!edit) ||
+                            (!corrections &&
+                              !!remoteHold &&
+                              item.id !== (controls.edit_item_id ?? queue[0]?.id))
+                          }
+                          onClick={() =>
+                            void work.run(
+                              item.correction
+                                ? {
+                                    kind: 'hold_steer',
+                                    task: id,
+                                    item: item.correction,
+                                    beforeHold: revision,
+                                  }
+                                : {
+                                    kind: 'pause',
+                                    task: id,
+                                    item,
+                                    owner: edit && !revoked ? edit.owner : undefined,
+                                    beforePause: queue_revision,
+                                  },
+                            )
+                          }
+                        />
+                      )}
+                      {canWithdraw && (
+                        <IntentButton
+                          type="text"
+                          className="sf-icon-btn"
+                          aria-label={withdrawLabel}
+                          title={withdrawLabel}
+                          icon={<CloseOutlined />}
+                          intent={`remove:${item.revision}`}
+                          disabled={
+                            disabled || item.awaitingControls || (!corrections && !!remoteHold)
+                          }
+                          onClick={() =>
+                            void work.run(
+                              item.correction
+                                ? {
+                                    kind: 'withdraw_steer',
+                                    task: id,
+                                    target: item.operation_id,
+                                    revision: item.revision,
+                                  }
+                                : {
+                                    kind: 'withdraw',
+                                    task: id,
+                                    item: item.id,
+                                    body: { revision: item.revision },
+                                  },
+                            )
+                          }
+                        />
+                      )}
+                    </span>
+                  )}
                   {!item.correction?.exception && <AcceptanceTime at={item.accepted_at} />}
                 </div>
                 {item.correction?.exception && (
@@ -446,8 +449,8 @@ export function PendingGroup({
                   />
                 )}
               </div>
-            ),
-          )}
+            );
+          })}
         {!collapsed && inRecovery && editCard}
         {!collapsed && more && (
           <button type="button" className="sf-outgoing-link" disabled={loadingMore} onClick={more}>

@@ -315,6 +315,7 @@ func TestPrivateLogFileAndTailEnrichment(t *testing.T) {
 			StopReason:      submission.StopReasonEndTurn,
 			RPCError:        nil,
 			AccumulatedText: accumulated,
+			OpenText:        "",
 		})
 	}
 

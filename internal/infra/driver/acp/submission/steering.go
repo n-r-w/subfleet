@@ -117,6 +117,7 @@ func (s *State) handlePendingSteerResponse(ctx context.Context, frame framing.En
 			StopReason:      "",
 			RPCError:        rpcErr,
 			AccumulatedText: "",
+			OpenText:        "",
 		})
 		if steerOutcome.NonResumable {
 			s.steerNonResumable = steerOutcome.Failure
@@ -164,6 +165,7 @@ func (s *State) recordDrainedSteerOutcome(ctx context.Context, stopReason string
 		StopReason:      "",
 		RPCError:        rpcErr,
 		AccumulatedText: "",
+		OpenText:        "",
 	})
 	if !steerOutcome.NonResumable {
 		return s.emitDiagnostic(ctx, rpcErr.Error())
@@ -200,6 +202,7 @@ func (s *State) saveCancelDrainedTurn1(ctx context.Context, stopReason string, r
 		StopReason:      stopReason,
 		RPCError:        rpcErr,
 		AccumulatedText: s.Coalescer.AccumulatedText(),
+		OpenText:        "",
 	})
 	// Check whether Turn 1 text/log already poisoned the session even if Turn 1 ended as canceled.
 	if outcome.Failure == nil && rpcErr == nil {
@@ -207,6 +210,7 @@ func (s *State) saveCancelDrainedTurn1(ctx context.Context, stopReason string, r
 			StopReason:      StopReasonEndTurn,
 			RPCError:        nil,
 			AccumulatedText: s.Coalescer.AccumulatedText(),
+			OpenText:        "",
 		})
 		if poison.NonResumable {
 			outcome = poison
@@ -240,6 +244,7 @@ func (s *State) promoteDelegatedSteerOnTurn1(ctx context.Context) error {
 		StopReason:      StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: s.Coalescer.AccumulatedText(),
+		OpenText:        "",
 	})
 	if turn1Outcome.NonResumable {
 		return s.publishOutcome(ctx, turn1Outcome, StopReasonEndTurn, nil)
@@ -268,6 +273,7 @@ func (s *State) finishTurn1AfterSteerCompleted(ctx context.Context, frame framin
 			StopReason:      stopReason,
 			RPCError:        rpcErr,
 			AccumulatedText: s.Coalescer.AccumulatedText(),
+			OpenText:        "",
 		})
 		return s.publishOutcome(ctx, outcome, stopReason, rpcErr)
 	}
@@ -277,6 +283,7 @@ func (s *State) finishTurn1AfterSteerCompleted(ctx context.Context, frame framin
 			StopReason:      stopReason,
 			RPCError:        nil,
 			AccumulatedText: s.Coalescer.AccumulatedText(),
+			OpenText:        "",
 		})
 		if turn1Outcome.Failure != nil {
 			if err := s.flushOutputs(ctx); err != nil {
@@ -305,6 +312,7 @@ func (s *State) deliverCompletedSteer(ctx context.Context) error {
 		StopReason:      StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: candidateText,
+		OpenText:        "",
 	})
 	return s.publishOutcome(ctx, outcome, StopReasonEndTurn, nil)
 }

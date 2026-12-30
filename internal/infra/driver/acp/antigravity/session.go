@@ -36,8 +36,8 @@ type launchSession struct {
 	rawTexts []string
 	// keptTexts accumulates assistant text chunks retained by the block filter.
 	keptTexts []string
-	// hasBlockFilter reports whether NewBlockFilter was invoked for the current turn.
-	hasBlockFilter bool
+	// blockFences tracks Markdown fenced code block state across completed filtered blocks.
+	blockFences fenceTracker
 	// verificationRetry holds validated in-turn verification retry bounds.
 	verificationRetry verificationRetrySettings
 	// lastTransientVerification records whether the last turn failed with a retryable verification error.
@@ -149,34 +149,50 @@ func (*launchSession) StreamPrefix(text string) int {
 func (s *launchSession) NewBlockFilter() updates.BlockFilter {
 	s.rawTexts = nil
 	s.keptTexts = nil
-	s.hasBlockFilter = true
+	s.blockFences = fenceTracker{
+		char:   0,
+		length: 0,
+	}
 	s.lastTransientVerification = false
-	inner := newBlockFilter()
 	return func(kind execution.OutputKind, text string) (string, bool) {
-		if kind == execution.Text {
-			s.rawTexts = append(s.rawTexts, text)
+		if kind != execution.Text {
+			return text, true
 		}
-		filtered, keep := inner(kind, text)
-		if kind == execution.Text && keep {
+		s.rawTexts = append(s.rawTexts, text)
+		filtered, keep := filterTextBlock(&s.blockFences, text)
+		if keep {
 			s.keptTexts = append(s.keptTexts, filtered)
 		}
 		return filtered, keep
 	}
 }
 
-// ClassifyTurn classifies an Antigravity turn using captured raw assistant text and the private diagnostic log tail.
+// ClassifyTurn classifies an Antigravity turn using captured raw assistant text, any unfinished open prose,
+// and the private diagnostic log tail without mutating filter state.
 func (s *launchSession) ClassifyTurn(in submission.TurnInput) submission.TurnOutcome {
-	rawText := strings.Join(s.rawTexts, "\n")
+	rawText := appendTextBlock(strings.Join(s.rawTexts, "\n"), in.OpenText)
 	attemptText := strings.Join(s.keptTexts, "\n")
-	if !s.hasBlockFilter {
-		if rawText == "" {
-			rawText = in.AccumulatedText
+	if in.OpenText != "" {
+		// Copy fence state by value so peeking open text never alters the active block filter.
+		fences := s.blockFences
+		if keptOpen, keep := filterTextBlock(&fences, in.OpenText); keep {
+			attemptText = appendTextBlock(attemptText, keptOpen)
 		}
-		attemptText = in.AccumulatedText
 	}
 	result := classifyTurn(in, rawText, attemptText, s.logPath, s.logOffset)
 	s.lastTransientVerification = result.transientVerification
 	return result.outcome
+}
+
+// appendTextBlock joins two assistant text segments with a newline when both are non-empty.
+func appendTextBlock(existing, extra string) string {
+	if extra == "" {
+		return existing
+	}
+	if existing == "" {
+		return extra
+	}
+	return existing + "\n" + extra
 }
 
 // ClassifyCompaction classifies a native compaction response.

@@ -323,8 +323,9 @@ func TestManagedGroup(t *testing.T) {
 	require.Regexp(t, `first.*image.*last`, out.String())
 }
 
-// TestSteerManagedWithImageDrainsAfterTargetClosure verifies that an authorized correction drains under its own ID.
-func TestSteerManagedWithImageDrainsAfterTargetClosure(t *testing.T) {
+// TestSteerManagedWithImageHandsOverToCorrection verifies managed steering sends image blocks,
+// confirms delivery on clean handover, and settles once the promoted request completes.
+func TestSteerManagedWithImageHandsOverToCorrection(t *testing.T) {
 	t.Parallel()
 
 	// Arrange an active managed turn on attempt 7 with steering enabled.
@@ -376,16 +377,17 @@ func TestSteerManagedWithImageDrainsAfterTargetClosure(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, handled)
 
-	// Assert the target is closed but the attempt still drains; a late command cannot reach the grant.
+	// Assert the original end_turn hands ownership to the correction and confirms delivery.
 	require.True(t, st.Active())
 	require.Len(t, emitted, 3)
-	require.Equal(t, executionuc.TargetClosed, emitted[2].Kind)
+	require.Equal(t, executionuc.TurnEffect, emitted[1].Kind)
+	require.Equal(t, action.ID, emitted[1].ItemID)
+	require.Equal(t, executionuc.SteeringDelivered, emitted[2].Kind)
+	require.Equal(t, action.ID, emitted[2].ItemID)
 	require.EqualValues(t, 7, emitted[2].AttemptID)
-	var refusal executionuc.RefusalError
-	require.ErrorAs(t, st.SteerManaged(t.Context(), "s1", action, nil), &refusal)
-	require.Len(t, emitted, 3)
+	require.NoError(t, emitted[2].Cause)
 
-	// Act: the already-authorized correction responds.
+	// Act: the promoted correction responds cleanly.
 	handled, _, err = st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("2"),
@@ -398,23 +400,20 @@ func TestSteerManagedWithImageDrainsAfterTargetClosure(t *testing.T) {
 	require.True(t, handled)
 	require.False(t, st.Active())
 
-	// Assert correlated uncertainty precedes the original reply's successful settlement.
+	// Assert target closure precedes the attempt's successful settlement.
 	require.Len(t, emitted, 5)
-	require.Equal(t, executionuc.TurnEffect, emitted[1].Kind)
-	require.Equal(t, action.ID, emitted[1].ItemID)
-	require.Equal(t, executionuc.SteeringUncertain, emitted[3].Kind)
-	require.Equal(t, action.ID, emitted[3].ItemID)
+	require.Equal(t, executionuc.TargetClosed, emitted[3].Kind)
 	require.EqualValues(t, 7, emitted[3].AttemptID)
-	require.Error(t, emitted[3].Cause)
 	require.Equal(t, executionuc.TurnSettled, emitted[4].Kind)
 	require.NoError(t, emitted[4].Result.MustGet().Failure)
 }
 
-// TestManagedOriginalAnswerContinuesAfterTargetClosure verifies remaining output stays with the original reply.
+// TestManagedOriginalAnswerContinuesAfterTargetClosure verifies Stop cancel drain does not promote
+// and keeps remaining output with the original reply.
 func TestManagedOriginalAnswerContinuesAfterTargetClosure(t *testing.T) {
 	t.Parallel()
 
-	// Arrange an active managed turn with a buffered chunk and queued steer.
+	// Arrange an active managed turn with a buffered chunk, queued steer, and active Stop drain.
 	var out bytes.Buffer
 	var emitted []executionuc.DriverEvent
 	st := newManagedSteerTestState(true, &out, &emitted)
@@ -437,8 +436,9 @@ func TestManagedOriginalAnswerContinuesAfterTargetClosure(t *testing.T) {
 		AttemptID:          9,
 		CapabilityRevision: 1,
 	}, nil))
+	st.BeginCancel()
 
-	// Act: first prompt ends with end_turn before any usage_update notification arrives.
+	// Act: first prompt ends with end_turn during Stop drain before any usage_update arrives.
 	handled, _, err := st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("1"),
@@ -451,7 +451,7 @@ func TestManagedOriginalAnswerContinuesAfterTargetClosure(t *testing.T) {
 	require.True(t, handled)
 	require.True(t, st.Active())
 
-	// Assert target closure alone does not flush or settle the original answer.
+	// Assert Stop drain closes the target without promoting or settling yet.
 	require.Len(t, emitted, 3)
 	require.Equal(t, executionuc.TargetClosed, emitted[2].Kind)
 
@@ -459,7 +459,6 @@ func TestManagedOriginalAnswerContinuesAfterTargetClosure(t *testing.T) {
 	st.Coalescer.Handle(jsontext.Value(
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"post"}}}`,
 	), st.InFlight())
-	st.BeginCancel()
 	handled, _, err = st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("2"),
@@ -470,7 +469,7 @@ func TestManagedOriginalAnswerContinuesAfterTargetClosure(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Assert the canceled correction did not take ownership of the original response.
+	// Assert the canceled correction settles uncertain and does not take ownership of the original response.
 	require.True(t, handled)
 	require.False(t, st.Active())
 	require.Len(t, emitted, 6)

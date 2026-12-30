@@ -224,14 +224,14 @@ func checkACPSteer(
 	op, err := client.GetOperationWithResponse(ctx, "steer")
 	require.NoError(t, err)
 	require.NotNil(t, op.JSON200)
-	require.Equal(t, "uncertain", op.JSON200.Disposition)
+	require.Equal(t, "completed", op.JSON200.Disposition)
 	requireACPOutcome(t, v, "completed")
 	var sawSteered, sawFinished bool
 	for _, item := range v.Timeline {
 		if item.Kind == "steer_posted" {
 			require.Equal(t, "steer now", item.Outgoing.Text)
 			require.Len(t, item.Outgoing.Images, 1)
-			require.Equal(t, operator.WebOutgoingExceptionStatusUncertain, item.Outgoing.Exception.Status)
+			require.Nil(t, item.Outgoing.Exception)
 			sawSteered = true
 		}
 		if item.Kind == "text" && item.Chat != nil {
@@ -239,7 +239,7 @@ func checkACPSteer(
 			sawFinished = true
 		}
 	}
-	require.True(t, sawSteered, "expected a placed correction with uncertainty")
+	require.True(t, sawSteered, "expected a placed confirmed correction")
 	require.True(t, sawFinished, "expected one contiguous answer")
 }
 

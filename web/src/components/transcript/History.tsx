@@ -81,11 +81,9 @@ interface Props {
   onFile: (request: FileRequest) => void;
 }
 
-// Labels a standalone turn-finished event when no message carries it.
+// Labels a standalone non-baseline turn-finished event when no message carries it.
 function finishLabel(outcome: Activity['outcome']) {
   switch (outcome) {
-    case 'completed':
-      return 'Done';
     case 'failed':
       return 'Failed';
     case 'stopped':
@@ -94,6 +92,20 @@ function finishLabel(outcome: Activity['outcome']) {
       return 'Finished';
   }
 }
+
+// Context passed to the stable virtualized list footer so progress updates never remount it.
+interface HistoryFooterContext {
+  /** Live progress rendered at the end of the scrollable stream. */
+  progress?: ReactNode;
+}
+
+// Renders live progress inside the scrollable stream tail rather than pinning a bar below it.
+function HistoryFooter({ context }: { context?: HistoryFooterContext }) {
+  return <>{context?.progress ?? null}</>;
+}
+
+// Keep Virtuoso's custom component identity stable so live progress updates pass through context without remounting.
+const historyComponents = { Footer: HistoryFooter };
 
 // Plain tool rows use the native event kind and explicit failures for their execution state.
 function toolCallState({ kind, chat, completed_at }: HistoryRow): CallIconState | undefined {
@@ -634,7 +646,7 @@ export function History({
   notice,
 }: Props &
   HistoryNavigation & {
-    /** Live progress displayed below the scroller and beside its history rail. */
+    /** Live progress displayed at the end of the scrollable stream. */
     progress?: ReactNode;
     /** Whether another older page exists. */
     hasMore: boolean;
@@ -754,6 +766,14 @@ export function History({
         .filter((row) => {
           if (!row.chat || (row.kind !== 'turn_finished' && row.kind !== 'submission_failed'))
             return true;
+          // Baseline completed turns without answer text or diagnostics must not render a standalone row.
+          if (
+            row.kind === 'turn_finished' &&
+            !row.chat.text &&
+            !row.chat.error &&
+            (!row.outcome || row.outcome === 'completed')
+          )
+            return false;
           const exception = deliveryErrors.get(row.chat.attempt_id);
           if (!exception || (row.chat.error && row.chat.error !== exception.diagnostic))
             return true;
@@ -897,6 +917,7 @@ export function History({
     if (visible && hasStale) viewportChanged();
   }, [hasStale, viewportChanged, visible]);
   useLayoutEffect(() => registerFollowing?.(id, isFollowing), [id, isFollowing, registerFollowing]);
+  const virtuosoContext = useMemo<HistoryFooterContext>(() => ({ progress }), [progress]);
   const copyByTarget = useMemo(() => {
     const map = new Map<string, StreamRowCopy>();
     for (const { key, row } of items) {
@@ -1058,7 +1079,6 @@ export function History({
       busy={pagingBusy}
       error={pagingError}
       viewportId={viewportId}
-      footer={progress}
       find={find}
       notice={notice}
     >
@@ -1077,6 +1097,8 @@ export function History({
         itemsRendered={listChanged}
         totalListHeightChanged={listChanged}
         itemContent={itemContent}
+        context={virtuosoContext}
+        components={historyComponents}
       />
       {contextMenu.menuPortal}
     </FloatingScrollNav>

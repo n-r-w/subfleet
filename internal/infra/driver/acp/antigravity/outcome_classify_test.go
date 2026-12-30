@@ -14,7 +14,7 @@ import (
 
 // filterBlock applies a fresh turn-scoped block filter to a single text block.
 func filterBlock(kind execution.OutputKind, text string) (string, bool) {
-	return newBlockFilter()(kind, text)
+	return (&launchSession{}).NewBlockFilter()(kind, text)
 }
 
 // TestFilterBlockAndRetryNotice verifies retry notices are suppressed without failing completed turns.
@@ -51,6 +51,7 @@ func TestFilterBlockAndRetryNotice(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: keptRetry,
+		OpenText:        "",
 	}, withRetry, keptRetry, "", 0).outcome
 	require.NoError(t, resIndented.Failure)
 	require.Equal(t, indented, resIndented.Response)
@@ -60,6 +61,7 @@ func TestFilterBlockAndRetryNotice(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: "Final answer.",
+		OpenText:        "",
 	}, "⚠ Model produced invalid output.\nFinal answer.", "Final answer.", "", 0).outcome
 
 	// Assert the turn settles as completed with the filtered response and no failure.
@@ -100,6 +102,7 @@ func TestClassifyUpstreamFailurePrefixes(t *testing.T) {
 				StopReason:      submission.StopReasonEndTurn,
 				RPCError:        nil,
 				AccumulatedText: "",
+				OpenText:        "",
 			}, notice, "", "", 0)
 			res := classified.outcome
 			require.Error(t, res.Failure)
@@ -137,6 +140,7 @@ func TestClassifyCompaction(t *testing.T) {
 				StopReason:      submission.StopReasonEndTurn,
 				RPCError:        nil,
 				AccumulatedText: kept,
+				OpenText:        "",
 			}
 
 			// Act through the compaction-specific classifier.
@@ -178,6 +182,7 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 				StopReason:      submission.StopReasonEndTurn,
 				RPCError:        nil,
 				AccumulatedText: "",
+				OpenText:        "",
 			},
 			rawText: "⚠ INVALID_ARGUMENT (code 400): INVALID_THINKING_SIGNATURE",
 		},
@@ -187,6 +192,7 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 				StopReason:      submission.StopReasonEndTurn,
 				RPCError:        nil,
 				AccumulatedText: "",
+				OpenText:        "",
 			},
 			rawText: "⚠ agent executor error: corrupted THOUGHT signature detected",
 		},
@@ -196,6 +202,7 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 				StopReason:      submission.StopReasonEndTurn,
 				RPCError:        nil,
 				AccumulatedText: "",
+				OpenText:        "",
 			},
 			rawText: "⚠ agent executor error: Failed to rebuild agent for trajectory",
 		},
@@ -205,6 +212,7 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 				StopReason:      submission.StopReasonEndTurn,
 				RPCError:        nil,
 				AccumulatedText: "",
+				OpenText:        "",
 			},
 			rawText: "⚠ Failed to rebuild agent: trajectory corrupted",
 		},
@@ -214,6 +222,7 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 				StopReason:      submission.StopReasonEndTurn,
 				RPCError:        nil,
 				AccumulatedText: "",
+				OpenText:        "",
 			},
 			rawText: "⚠ INVALID_THINKING_SIGNATURE",
 		},
@@ -223,6 +232,7 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 				StopReason:      "",
 				RPCError:        errors.New("Session not found after rebuild failure"),
 				AccumulatedText: "",
+				OpenText:        "",
 			},
 			rawText: "",
 		},
@@ -252,6 +262,7 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: prose,
+		OpenText:        "",
 	}, prose, prose, "", 0).outcome
 	require.NoError(t, normalRes.Failure)
 	require.False(t, normalRes.NonResumable)
@@ -271,6 +282,7 @@ func TestPlaceholderModelErrorIsResumable(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: "",
+		OpenText:        "",
 	}, rawText, "", "", 0)
 
 	// Assert the turn fails cleanly without poisoning the session.
@@ -326,12 +338,13 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: "",
+		OpenText:        "",
 	}, standalone, "", "", 0).outcome
 	require.Error(t, standaloneRes.Failure)
 	require.True(t, standaloneRes.NonResumable)
 
 	// Act: stream a fenced code block split across two filterBlock flushes within one turn.
-	turnFilter := newBlockFilter()
+	turnFilter := (&launchSession{}).NewBlockFilter()
 	part1, keep1 := turnFilter(execution.Text, "Example:\n```text")
 	part2, keep2 := turnFilter(execution.Text, standalone+"\n```")
 
@@ -346,6 +359,7 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: combined,
+		OpenText:        "",
 	}, combined, combined, "", 0).outcome
 	require.NoError(t, fencedRes.Failure)
 	require.False(t, fencedRes.NonResumable)
@@ -360,6 +374,7 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: tildeBlock,
+		OpenText:        "",
 	}, tildeBlock, tildeBlock, "", 0).outcome
 	require.NoError(t, tildeRes.Failure)
 }
@@ -372,7 +387,10 @@ func TestImageRefusalPreservesPeerDiagnostic(t *testing.T) {
 	const diagnostic = "request ACP session/prompt: JSON-RPC error -32602: Image rejected\n" +
 		"Unsupported media type: image/webp\n"
 	input := submission.TurnInput{
-		StopReason: "", RPCError: errors.New(diagnostic), AccumulatedText: "",
+		StopReason:      "",
+		RPCError:        errors.New(diagnostic),
+		AccumulatedText: "",
+		OpenText:        "",
 	}
 
 	// Act by classifying the failed turn.
@@ -393,6 +411,7 @@ func TestRPCErrorIgnoresExplanatoryAssistantProse(t *testing.T) {
 		StopReason:      "",
 		RPCError:        errors.New("request timed out"),
 		AccumulatedText: prose,
+		OpenText:        "",
 	}, prose, prose, "", 0)
 	res := classified.outcome
 
@@ -412,16 +431,19 @@ func TestClassifyTransientVerificationConditions(t *testing.T) {
 		StopReason:      "",
 		RPCError:        errors.New(`VALIDATION_REQUIRED: {"validation_url":"https://accounts.google.com/v/1"}`),
 		AccumulatedText: "",
+		OpenText:        "",
 	}, verificationRequiredNotice, "", "", 0)
 	poisoned := classifyTurn(submission.TurnInput{
 		StopReason:      "",
 		RPCError:        errors.New("Verification Required: INVALID_THINKING_SIGNATURE"),
 		AccumulatedText: "",
+		OpenText:        "",
 	}, verificationRequiredNotice, "", "", 0)
 	transient := classifyTurn(submission.TurnInput{
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: "",
+		OpenText:        "",
 	}, verificationRequiredNotice, "", "", 0)
 
 	// Assert only resumable verification failure without validation_url is marked transientVerification.

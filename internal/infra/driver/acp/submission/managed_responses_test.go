@@ -28,14 +28,25 @@ func TestManagedCorrectionRespondsFirst(t *testing.T) {
 		want    uc.DriverEventKind
 	}{
 		{
-			name: "refused", result: nil, want: uc.SteeringRefused,
+			name: "refused RPC error", result: nil, want: uc.SteeringRefused,
 			failure: jsontext.Value(`{"code":-32602,"message":"prompt refused"}`),
+		},
+		{
+			name: "refused stop reason", result: jsontext.Value(`{"stopReason":"` + submission.StopReasonRefusal + `"}`),
+			failure: nil, want: uc.SteeringRefused,
 		},
 		{
 			name: "ambiguous RPC error", result: nil, want: uc.SteeringUncertain,
 			failure: jsontext.Value(`{"code":-32603,"message":"internal error"}`),
 		},
-		{name: "clean response", result: jsontext.Value(endTurn), failure: nil, want: uc.SteeringUncertain},
+		{
+			name: "absent stop reason", result: jsontext.Value(`{}`), failure: nil, want: uc.SteeringUncertain,
+		},
+		{
+			name: "limit stop reason", result: jsontext.Value(`{"stopReason":"max_tokens"}`),
+			failure: nil, want: uc.SteeringUncertain,
+		},
+		{name: "clean response", result: jsontext.Value(endTurn), failure: nil, want: uc.SteeringDelivered},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -59,7 +70,11 @@ func TestManagedCorrectionRespondsFirst(t *testing.T) {
 			require.Equal(t, action.ID, event.ItemID)
 			require.Equal(t, action.AttemptID, event.AttemptID)
 			require.Equal(t, st.Epoch, event.HandleEpoch)
-			require.Error(t, event.Cause)
+			if tc.want == uc.SteeringDelivered {
+				require.NoError(t, event.Cause)
+			} else {
+				require.Error(t, event.Cause)
+			}
 
 			// Act by using the newly available slot, then drain both responses.
 			action.ID = "follower"
@@ -76,10 +91,151 @@ func TestManagedCorrectionRespondsFirst(t *testing.T) {
 			// Assert the refusal never becomes the ordinary reply's failure.
 			require.False(t, st.InFlight())
 			require.Len(t, events, 7)
+			require.Equal(t, uc.SteeringDelivered, events[4].Kind)
+			require.NoError(t, events[4].Cause)
+			require.Equal(t, uc.TargetClosed, events[5].Kind)
 			require.Equal(t, uc.TurnSettled, events[6].Kind)
 			require.NoError(t, events[6].Result.MustGet().Failure)
 		})
 	}
+}
+
+// TestManagedSteerHandoverAndConsecutiveSteer verifies original end_turn hands ownership to the correction
+// and keeps the active attempt steerable for subsequent corrections.
+func TestManagedSteerHandoverAndConsecutiveSteer(t *testing.T) {
+	t.Parallel()
+	const endTurn = `{"stopReason":"end_turn"}`
+
+	// Arrange an active managed prompt with buffered pre-handover text and a concurrent steer.
+	var out bytes.Buffer
+	var events []uc.DriverEvent
+	st := newManagedSteerTestState(true, &out, &events)
+	action := sendManagedCorrection(t, &st)
+	st.Coalescer.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"before"}}}`,
+	), true)
+
+	// Act: original request completes cleanly while steerReqID is in flight.
+	handled, _, err := st.HandleResponse(t.Context(), managedPromptResponse("1", jsontext.Value(endTurn), nil))
+	require.NoError(t, err)
+
+	// Assert SteeringDelivered fires without splitting the open text block, and a 2nd steer succeeds.
+	require.True(t, handled)
+	require.True(t, st.InFlight())
+	require.Len(t, events, 3)
+	require.Equal(t, uc.SteeringDelivered, events[2].Kind)
+	require.Equal(t, action.ID, events[2].ItemID)
+	require.Equal(t, action.AttemptID, events[2].AttemptID)
+	require.NoError(t, events[2].Cause)
+
+	// Act: stream continuation, send a second correction against the promoted request, hand over again, and finish.
+	st.Coalescer.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"-after"}}}`,
+	), true)
+	second := action
+	second.ID = "correction-2"
+	second.Text = "adjust again"
+	require.NoError(t, st.SteerManaged(t.Context(), "s1", second, nil))
+	handled, _, err = st.HandleResponse(t.Context(), managedPromptResponse("2", jsontext.Value(endTurn), nil))
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.True(t, st.InFlight())
+	require.Equal(t, uc.SteeringDelivered, events[len(events)-1].Kind)
+	require.Equal(t, second.ID, events[len(events)-1].ItemID)
+
+	handled, _, err = st.HandleResponse(t.Context(), managedPromptResponse("3", jsontext.Value(endTurn), nil))
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.False(t, st.InFlight())
+
+	// Assert TargetClosed precedes TurnSettled and the contiguous text block was preserved across handover.
+	require.Equal(t, uc.TargetClosed, events[len(events)-3].Kind)
+	require.Equal(t, uc.Output, events[len(events)-2].Kind)
+	require.Equal(t, "before-after", events[len(events)-2].Progress.MustGet().Text)
+	require.Equal(t, uc.TurnSettled, events[len(events)-1].Kind)
+	require.Equal(t, "before-after", events[len(events)-1].Result.MustGet().Response)
+	require.NoError(t, events[len(events)-1].Result.MustGet().Failure)
+}
+
+// TestManagedSteerHandoverPreservesPoison verifies non-resumable original failures close the target without promoting.
+func TestManagedSteerHandoverPreservesPoison(t *testing.T) {
+	t.Parallel()
+	const endTurn = `{"stopReason":"end_turn"}`
+
+	// Arrange a classifier flagging the original response as session-wide non-resumable poison.
+	var out bytes.Buffer
+	var events []uc.DriverEvent
+	st := newManagedSteerTestState(true, &out, &events)
+	poison := errors.New("session poisoned")
+	st.Classify = func(in submission.TurnInput) submission.TurnOutcome {
+		if in.RPCError != nil {
+			return submission.StandardClassify(in)
+		}
+		return submission.TurnOutcome{
+			Response:     "",
+			Failure:      poison,
+			Stopped:      false,
+			NonResumable: true,
+			Diagnostics:  nil,
+		}
+	}
+	sendManagedCorrection(t, &st)
+
+	// Act: original responds with end_turn while poisoned, then the correction is canceled during drain.
+	handled, _, err := st.HandleResponse(t.Context(), managedPromptResponse("1", jsontext.Value(endTurn), nil))
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.True(t, st.InFlight())
+	require.Equal(t, uc.TargetClosed, events[len(events)-1].Kind)
+
+	handled, _, err = st.HandleResponse(
+		t.Context(),
+		managedPromptResponse("2", jsontext.Value(`{"stopReason":"`+submission.StopReasonCancelled+`"}`), nil),
+	)
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.False(t, st.InFlight())
+
+	// Assert no SteeringDelivered fired and TurnSettled preserved NonResumable poison.
+	require.Equal(t, uc.SteeringUncertain, events[len(events)-2].Kind)
+	require.Equal(t, uc.TurnSettled, events[len(events)-1].Kind)
+	res := events[len(events)-1].Result.MustGet()
+	require.True(t, res.NonResumable)
+	require.ErrorIs(t, res.Failure, poison)
+}
+
+// TestManagedSteerOriginalErrorDoesNotPromote verifies an original RPC error closes the target and drains the steer.
+func TestManagedSteerOriginalErrorDoesNotPromote(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an active managed prompt with a concurrent correction in flight.
+	var out bytes.Buffer
+	var events []uc.DriverEvent
+	st := newManagedSteerTestState(true, &out, &events)
+	sendManagedCorrection(t, &st)
+
+	// Act: original fails with an RPC error, then the correction returns canceled.
+	handled, _, err := st.HandleResponse(
+		t.Context(),
+		managedPromptResponse("1", nil, jsontext.Value(`{"code":-32603,"message":"turn failed"}`)),
+	)
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.True(t, st.InFlight())
+	require.Equal(t, uc.TargetClosed, events[len(events)-1].Kind)
+
+	handled, _, err = st.HandleResponse(
+		t.Context(),
+		managedPromptResponse("2", jsontext.Value(`{"stopReason":"`+submission.StopReasonCancelled+`"}`), nil),
+	)
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.False(t, st.InFlight())
+
+	// Assert the correction settles uncertain and TurnSettled carries the original failure.
+	require.Equal(t, uc.SteeringUncertain, events[len(events)-2].Kind)
+	require.Equal(t, uc.TurnSettled, events[len(events)-1].Kind)
+	require.ErrorContains(t, events[len(events)-1].Result.MustGet().Failure, "turn failed")
 }
 
 // TestManagedCorrectionSessionPoison verifies correlated poison terminates observation rather than freeing the slot.

@@ -30,8 +30,10 @@ type TurnInput struct {
 	StopReason string
 	// RPCError is the correlated JSON-RPC or completeness error, if any.
 	RPCError error
-	// AccumulatedText is the newline-joined assistant text collected during the turn.
+	// AccumulatedText is the newline-joined completed assistant text collected during the turn.
 	AccumulatedText string
+	// OpenText holds unfinished raw assistant text still buffered in an open prose block, if any.
+	OpenText string
 }
 
 // TurnOutcome is the classified terminal result of an ACP turn.
@@ -160,6 +162,8 @@ type State struct {
 	originalReqID int64
 	// originalResponse retains the managed original response while its correction is still draining.
 	originalResponse mo.Option[framing.Envelope]
+	// originalFailure retains a definitive failure or session loss classified on originalResponse across drain.
+	originalFailure mo.Option[TurnOutcome]
 	// steerReqID identifies the unresolved managed correction RPC.
 	steerReqID int64
 	// steerOperation identifies the authorized correction associated with steerReqID.
@@ -400,7 +404,13 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnR
 		StopReason:      stopReason,
 		RPCError:        rpcErr,
 		AccumulatedText: s.Coalescer.AccumulatedText(),
+		OpenText:        "",
 	})
+	if s.Managed {
+		if saved, ok := s.originalFailure.Get(); ok {
+			outcome = mergeManagedOriginalFailure(saved, outcome)
+		}
+	}
 	if !s.Managed && s.steerNonResumable != nil {
 		// Preserve session-wide poison established by an earlier delegated steer RPC error,
 		// overriding Stopped so domain settlement marks the session non-resumable.

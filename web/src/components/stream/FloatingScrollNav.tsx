@@ -19,7 +19,6 @@ export function FloatingScrollNav({
   viewportId,
   className,
   children,
-  footer,
   find,
   notice,
 }: {
@@ -35,8 +34,6 @@ export function FloatingScrollNav({
   className: string;
   /** Scrollable content and any viewport-specific empty state. */
   children: ReactNode;
-  /** Optional live progress below the scroller and beside the rail. */
-  footer?: ReactNode;
   /** Optional non-modal find controls anchored inside the viewport. */
   find?: ReactNode;
   /** Non-blocking feedback when a search anchor disappeared. */
@@ -92,7 +89,6 @@ export function FloatingScrollNav({
           </div>
         )}
       </div>
-      {footer}
       {nav.hasScrollbar && (
         <HistoryScrollbar
           subscribeModel={nav.subscribeModel}

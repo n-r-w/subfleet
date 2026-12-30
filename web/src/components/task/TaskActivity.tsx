@@ -364,7 +364,9 @@ export function Timeline({
         archived={task.archived}
         removed={Boolean(removed)}
       />
-      {!showHistory && progress}
+      {!showHistory && progress && (
+        <div className="sf-history sf-timeline sf-timeline-empty-live">{progress}</div>
+      )}
       {mounted && visible !== false && showCue && cue.target && jumpToMessage && (
         <div className="sf-outgoing-cue">
           <button
