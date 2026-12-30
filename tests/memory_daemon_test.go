@@ -95,9 +95,11 @@ func launchMemoryChat(t *testing.T, h *runtimeCase, cwd, operation string) strin
 		})
 	require.NotEmpty(t, launch.TaskId)
 	openScriptedPiStream(t, h, memoryTaskStream+launch.TaskId, launch.TaskId, "")
+	// A starting chat accepts Send before its native peer establishes the MCP binding.
+	const readyStatus = "ready"
 	ready := awaitScriptedPiTask(t, h, memoryTaskStream+launch.TaskId, memoryTasks+"/"+launch.TaskId,
 		func(view operator.WebTaskResponse) bool {
-			return view.Chat != nil && (view.Chat.CanSend || view.Chat.Error != nil)
+			return view.Chat != nil && (view.Chat.Status == readyStatus || view.Chat.Error != nil)
 		})
 	require.Nil(t, ready.Chat.Error)
 	return launch.TaskId

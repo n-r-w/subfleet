@@ -467,7 +467,7 @@ A name in the picker does not verify the installation. These integrations have b
    - **New worktree** creates an isolated worktree from the selected **Base branch** (remote branches refresh automatically before creation, and the refresh button discovers newly pushed branches). If fetching fails, you can retry or proceed with cached refs.
    - **Existing worktree** opens a ready managed or imported worktree. Multiple chats can share the same checkout and see one another's changes.
 3. In **New worktree**, enter a **New branch name** or leave it blank to generate one (new branches start independent of the base branch's upstream). To work directly on a non-default branch instead of branching off it, select **Check out `<branch>` directly**. If the project defines a setup script, **Run project setup script** is enabled by default and can be unchecked for that launch.
-4. Optionally select a workflow, then click **Start chat**. Wait for the chat to be ready before sending your first instruction. If launch fails, correct the reported problem and use **Retry launch**.
+4. Optionally select a workflow, then click **Start chat**. You can **Send** your first instruction while the chat is starting. It appears in the conversation as soon as it is accepted, and the assistant receives it when ready. If launch fails, correct the reported problem and use **Retry launch**. An accepted message is not resent automatically; use **Restore draft** on the failed message if you want to send it again.
 
 #### Manage worktrees and setup scripts
 
@@ -486,12 +486,12 @@ By default, managed worktrees are created under `<state_dir>/worktrees` with gen
 
 For Antigravity and other ACP chats, see [ACP v1 and background work](#acp-v1-and-background-work) before relying on an automatic follow-up.
 
-- **Send** starts a turn when idle. While working, **Queue** adds a later turn. Edit or withdraw pending items before dispatch. Normal completion starts the oldest pending item first.
-- **Steer**, when available, targets only the current reply. It does not queue a follow-up. Image input, native commands and **Model** or **Thinking** controls also depend on session support. Setting changes apply to the next turn, not a steer. Check the confirmed values.
+- **Send** starts a turn when idle. **Queue** saves work for a later turn; normal completion starts the oldest queued item first. **Steer**, when offered, targets only the current reply. A correction that has to wait appears under **Steering** and never becomes a follow-up. You can edit or withdraw pending items before sending begins.
+- Image input, native commands and **Model** or **Thinking** controls depend on session support. Setting changes apply to the next turn, not a correction. Check the confirmed values.
 - Use `@` to find workspace files or `/` to see commands. Use `/workflow` while idle to select a workflow.
 - **Stop** in the chat header targets the orchestrator and its active descendants. To stop only one branch, open its session from **Activity** and use **Stop** there. Check the affected descendants before confirming. Watch for remaining work or failed stops and use **Retry stop** if needed. Stopping preserves completed results and does not undo file changes.
 - A failed, interrupted or stopped chat turn pauses remaining messages. A direct correction with **Send** leaves them paused. When idle, choose **Resume queue** to continue in order, or remove the remaining items. Stopping a delegated branch does not pause the parent queue.
-- Closing a tab does not stop work. After a disconnect, check history and pending items before sending again. If offered, use **Retry original request** to resolve a lost response or **Restore draft** to recover unsent text. Do not send a duplicate if delivery is uncertain. **Resume chat** reopens a released conversation, not its paused queue. If continuation is unavailable, inspect the saved history and start a new chat.
+- Closing a tab does not stop work. After a disconnect, check history and pending items before sending again. If offered, use **Retry original request** to resolve a lost response. For a message with a delivery exception, **Restore draft** copies its text and images into an empty composer without sending. If delivery is uncertain, check for possible effects before choosing to send again. **Resume chat** reopens a released conversation, not its paused queue. If continuation is unavailable, inspect the saved history and start a new chat.
 
 #### Review a task
 

@@ -136,14 +136,16 @@ func checkCodexControls(
 	}
 	require.NotNil(t, steer(unproven).JSON202)
 	if strings.HasPrefix(scenario, "controls") {
-		// Act during B against the same handle and current settings, but still targeting A.
-		second := wait(
-			func(v *operator.WebTaskResponse) bool { return v.Chat.Controls.CanSteer && *v.Chat.AttemptId == 2 },
-		)
+		// Arrange the next reply after its settings readback, not its provisional Steering controls.
+		second := wait(func(v *operator.WebTaskResponse) bool {
+			return v.Chat.Controls.CanSteer && *v.Chat.AttemptId == 2 && !v.Chat.Controls.Pending
+		})
+		// Act against the new capabilities, first with the stale reply target, then with the current one.
 		controls = second.Chat.Controls
 		require.NotNil(t, steer("stale-turn").JSON409)
 		a = second.Chat
-		require.NotNil(t, steer("finish").JSON202)
+		finish := steer("finish")
+		require.NotNil(t, finish.JSON202, string(finish.Body))
 	}
 	firstEnd := int64(2)
 	if scenario == "text-only" {
