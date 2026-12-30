@@ -39,6 +39,9 @@ func admitImageMIME(data []byte, claims []string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("invalid image content type: %w", err)
 		}
+		if !strings.Contains(media, "/") {
+			return "", errors.New("invalid image content type: missing subtype")
+		}
 		claimed = media
 	}
 	detected, err := recognizeImageMIME(data)
@@ -83,26 +86,35 @@ func recognizeImageMIME(data []byte) (string, error) {
 	}
 }
 
-// hasSVGRoot recognizes SVG only at the first element, not in a comment or nested under another root.
+// hasSVGRoot recognizes SVG only at the first element after optional XML prolog, not after prose or another root.
 func hasSVGRoot(data []byte) bool {
+	utf8BOM := []byte{0xEF, 0xBB, 0xBF}
+	data = bytes.TrimPrefix(data, utf8BOM)
 	d := xml.NewDecoder(io.LimitReader(bytes.NewReader(data), svgProbeBytes))
 	for {
 		tok, err := d.Token()
 		if err != nil {
 			return false
 		}
-		if element, ok := tok.(xml.StartElement); ok {
-			return element.Name.Local == svgRoot && (element.Name.Space == "" || element.Name.Space == svgNamespace)
+		switch token := tok.(type) {
+		case xml.CharData:
+			if len(bytes.TrimSpace(token)) > 0 {
+				return false
+			}
+		case xml.StartElement:
+			return token.Name.Local == svgRoot && (token.Name.Space == "" || token.Name.Space == svgNamespace)
 		}
 	}
 }
 
 // requiresImageSignature prevents accepting opaque bytes labeled as a reliably recognized format.
 func requiresImageSignature(media string) bool {
+	if known := mimetype.Lookup(media); known != nil {
+		media = known.String()
+	}
 	const (
 		webp         = "image/webp"
 		bmp          = "image/bmp"
-		bmpAlias     = "image/x-ms-bmp"
 		tiff         = "image/tiff"
 		avif         = "image/avif"
 		heic         = "image/heic"
@@ -111,10 +123,11 @@ func requiresImageSignature(media string) bool {
 		heifSequence = "image/heif-sequence"
 		ico          = "image/x-icon"
 		icoAlias     = "image/vnd.microsoft.icon"
+		jxl          = "image/jxl"
 	)
 	switch media {
-	case pngMedia, apngMedia, jpegMedia, gifMedia, svgMedia, webp, bmp, bmpAlias, tiff, avif,
-		heic, heicSequence, heif, heifSequence, ico, icoAlias:
+	case pngMedia, apngMedia, jpegMedia, gifMedia, svgMedia, webp, bmp, tiff, avif,
+		heic, heicSequence, heif, heifSequence, ico, icoAlias, jxl:
 		return true
 	default:
 		return false

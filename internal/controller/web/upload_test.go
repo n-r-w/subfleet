@@ -33,6 +33,7 @@ func TestDecodeImage(t *testing.T) {
 	pngData := uploadPNG(t, 2, 2)
 	apng := slices.Concat(pngData[:33], pngChunk("acTL", []byte{0, 0, 0, 1, 0, 0, 0, 0}), pngData[33:])
 	opaque := []byte{0, 0xff, 0xbe, 0xa2, 0, 0x88}
+	bomSVG := []byte("\xef\xbb\xbf \n<?xml version=\"1.0\"?><!-- demo --><svg/>")
 	for _, tc := range []struct {
 		name, claim, media string
 		data               []byte
@@ -49,17 +50,22 @@ func TestDecodeImage(t *testing.T) {
 		{"HEIC", "", "image/heic", []byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"), 0},
 		{"HEIF", "", "image/heif", []byte("\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00mif1mif1"), 0},
 		{"SVG", "", "image/svg+xml", []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), 0},
-		{"comment-prefixed SVG", "", "image/svg+xml", []byte(`<?xml version="1.0"?><!-- demo --><svg/>`), 0},
+		{"BOM comment-prefixed SVG", "", "image/svg+xml", bomSVG, 0},
 		{"minimal SVG", "", "image/svg+xml", []byte(`<svg/>`), 0},
 		{"non-SVG XML child", "image/svg+xml", "", []byte(`<doc><svg/></doc>`), 0},
 		{"non-SVG XML comment", "image/svg+xml", "", []byte(`<doc><!-- <svg/> --></doc>`), 0},
+		{"prose before SVG", "image/svg+xml", "", []byte(`this note illustrates <svg/>`), 0},
+		{"JPEG XL codestream", "", "image/jxl", []byte{0xff, 0x0a, 0x00, 0x00}, 0},
 		{"opaque declared image", "image/x-camera", "image/x-camera", opaque, 0},
-		{"opaque JPEG XL", "image/jxl", "image/jxl", opaque, 0},
+		{"spoofed JPEG XL", "image/jxl", "", opaque, 0},
+		{"spoofed BMP alias", "image/x-bmp", "", opaque, 0},
+		{"spoofed APNG alias", "image/vnd.mozilla.apng", "", opaque, 0},
 		{"spoofed raster", "image/png", "", opaque, 0},
 		{"spoofed SVG", "image/svg+xml", "", opaque, 0},
 		{"non-image with image claim", "image/x-camera", "", []byte("%PDF-1.7\n"), 0},
 		{"empty", "image/x-camera", "", nil, 0},
 		{"malformed MIME", "image/png; oops", "", pngData, 0},
+		{"bare token MIME", "image", "", pngData, 0},
 		{"truncated PNG", "", "", pngData[:10], 0},
 		{"truncated JPEG", "", "", jpegData.Bytes()[:5], 0},
 		{"truncated GIF", "", "", gifData.Bytes()[:7], 0},
