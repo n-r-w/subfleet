@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -52,12 +53,43 @@ func TestTaskActivityPlans(t *testing.T) {
 		// Assert the settlement arm walks only outcome-bearing events.
 		require.Contains(t, plan, "SCAN m USING INDEX managed_events_outcome")
 	})
-	t.Run("adjacency", func(t *testing.T) {
+	t.Run("activity slices", func(t *testing.T) {
 		t.Parallel()
-		// Act by planning a bounded forward activity slice.
-		plan := explainTaskQuery(t, db, taskSliceQuery(false)+taskSliceFollowing, "orch-1", true, 0, 100, 5)
-		// Assert the effect join uses a single rowid, not a nested scan across the task.
-		require.Contains(t, plan, "SEARCH eff USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN")
+		// Arrange a separate database so ANALYZE does not change the other plan tests' statistics.
+		t.Run("empty", func(t *testing.T) {
+			t.Parallel()
+			slicesDB, err := sqlite.New(t.Context(), t.TempDir())
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, slicesDB.Close()) })
+			assertTaskSlicePlans(t, slicesDB)
+		})
+
+		// Arrange populated join tables and many managed rows with a sparse non-null journal call key.
+		const fixture = `
+ WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<64)
+ INSERT INTO orchestrators(id,initialized_at_ms,physical_cwd) SELECT 'owner-'||i,1,'/project' FROM n;
+ INSERT INTO managed_chats(orchestrator_id,configuration) SELECT id,'Review' FROM orchestrators WHERE id<>'orch-1';
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status)
+ SELECT id,'{}',1,1,'working' FROM orchestrators WHERE id<>'orch-1';
+ INSERT INTO managed_attempts(owner,id,delivery)
+ SELECT id,1,'acknowledged' FROM orchestrators WHERE id<>'orch-1';
+ INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool)
+ SELECT 'call-'||id,id,0,1,'other' FROM orchestrators WHERE id<>'orch-1';
+ WITH RECURSIVE n(i) AS (VALUES(100) UNION ALL SELECT i+1 FROM n WHERE i<1099)
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) SELECT i,'orch-1',1,'text',i,'output' FROM n;
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event)
+ SELECT owner,id,id FROM managed_events WHERE id>=100;
+ ANALYZE;`
+		t.Run("analyzed", func(t *testing.T) {
+			t.Parallel()
+			slicesDB, err := sqlite.New(t.Context(), t.TempDir())
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, slicesDB.Close()) })
+			// Discard the connection opened on startup so the reader loads the persisted statistics.
+			slicesDB.Reader.SetMaxIdleConns(0)
+			seedTaskToolActivity(t, slicesDB, fixture)
+			assertTaskSlicePlans(t, slicesDB)
+		})
 	})
 	t.Run("ranks", func(t *testing.T) {
 		t.Parallel()
@@ -68,6 +100,83 @@ func TestTaskActivityPlans(t *testing.T) {
 		require.NotContains(t, plan, "SEARCH m ")
 		require.NotContains(t, plan, "SCAN m ")
 	})
+}
+
+// assertTaskSlicePlans checks both directions of live and historical reads for indexed lookups.
+func assertTaskSlicePlans(t *testing.T, db *sqlite.Service) {
+	t.Helper()
+	for _, stream := range []bool{false, true} {
+		// Act by planning the bounded backward and forward slices on the production driver.
+		query := taskSliceQuery(stream)
+		previous := explainTaskQuery(t, db, query+taskSlicePrevious, "orch-1", stream, 100, 5)
+		following := explainTaskQuery(t, db, query+taskSliceFollowing, "orch-1", stream, 0, 100, 5)
+		// Assert neither direction scans a table or builds an automatic index.
+		for _, plan := range []string{previous, following} {
+			require.NotContains(t, plan, "SCAN ", "stream=%v", stream)
+			require.NotContains(t, plan, "AUTOMATIC", "stream=%v", stream)
+			require.Regexp(t, `(?m)^SEARCH call_start USING INDEX [^\n]+\(call_id=\? AND phase=\?\)$`, plan)
+			require.Contains(t, plan, "SEARCH eff USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN")
+			if stream {
+				require.Contains(t, plan, "SEARCH k USING INDEX managed_tools")
+			}
+		}
+	}
+}
+
+// TestTaskLiveToolEvidence verifies isolated observations read only background evidence known at their own event.
+func TestTaskLiveToolEvidence(t *testing.T) {
+	t.Parallel()
+	// Arrange an original call, a later background marker, and a completion without its own background flag.
+	db, err := sqlite.New(t.Context(), t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	seedTaskToolActivity(t, db, "")
+	repo := New(db.Reader)
+
+	// Act by reading only the original call from a database that already contains the marker.
+	early, status, err := repo.ReadTaskActivity(t.Context(), "orch-1", 0, 1, 200)
+	// Assert the marker is not visible in an earlier observation.
+	require.NoError(t, err)
+	require.Equal(t, webmonitor.TaskActivityOK, status)
+	require.Equal(t, []int64{10}, activityCursors(early))
+	require.False(t, early.Rows[0].Chat.MustGet().ToolBackground)
+
+	// Act by resuming after the marker and reading a native result and a journaled diagnostic result.
+	live, status, err := repo.ReadTaskActivity(t.Context(), "orch-1", 20, 10, 200)
+	// Assert the native result carries the original anchor and background evidence but keeps its own cursor.
+	require.NoError(t, err)
+	require.Equal(t, webmonitor.TaskActivityOK, status)
+	require.Equal(t, []int64{30, 50}, activityCursors(live))
+	require.EqualValues(t, 10, live.Rows[0].ToolFirstCursor)
+	require.True(t, live.Rows[0].Chat.MustGet().ToolBackground)
+	// Assert the indexed journal lookup still supplies the diagnostic result's duration.
+	result := live.Rows[1]
+	require.Equal(t, "diagnostic", result.Chat.MustGet().Diagnostic)
+	require.Equal(t, time.UnixMilli(4000).UTC(), result.CreatedAt)
+	require.Equal(t, time.Second, result.CompletedAt.MustGet().Sub(result.CreatedAt))
+}
+
+// seedTaskToolActivity inserts the invocation, background, settlement and journal facts shared by the tests.
+func seedTaskToolActivity(t *testing.T, db *sqlite.Service, extra string) {
+	t.Helper()
+	const fixture = `
+ INSERT INTO orchestrators(id,initialized_at_ms,physical_cwd) VALUES ('orch-1',1,'/project');
+ INSERT INTO managed_chats(orchestrator_id,configuration) VALUES ('orch-1','Review');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES ('orch-1','{}',1,1,'working');
+ INSERT INTO managed_attempts(owner,id,delivery) VALUES ('orch-1',1,'acknowledged');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool,tool_background) VALUES
+ (1,'orch-1',1,'tool_call','start','native','shell',0),
+ (2,'orch-1',1,'tool_call','background','native','shell',1),
+ (3,'orch-1',1,'tool_result','completion','native','shell',0);
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES
+ (10,'orch-1',1000,1),(20,'orch-1',2000,2),(30,'orch-1',3000,3);
+ INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool) VALUES ('diagnostic-call','orch-1',0,1,'other');
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,call_id,phase,diagnostic) VALUES
+ (40,'orch-1',4000,'diagnostic-call','tool_call',NULL),(50,'orch-1',5000,'diagnostic-call','tool_result','diagnostic');`
+	require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), fixture+extra)
+		return err
+	}))
 }
 
 // TestTaskActivityCursorParity checks that the REST ranker and both body readers agree on mixed activity.

@@ -83,7 +83,8 @@ func (s *transcriptStream) readTask(ctx context.Context) error {
 		row, fact := &rows[i], &page.Rows[i]
 		row.AttentionEligible = fact.ActiveManagedRoot && row.Kind == execution.EventKind(execution.Text) &&
 			strings.TrimSpace(row.Chat.OrEmpty().Text) != ""
-		s.service.addTaskFileLinks(s.task, fact.ManagedCWD, row)
+		setTaskToolAnchor(row, fact.ToolFirstCursor)
+		s.service.prepareTaskActivityDisplay(s.task, fact.ManagedCWD, row)
 		s.observeTaskTool(row)
 		s.queueTaskActivity(row)
 		s.cursor = row.Cursor

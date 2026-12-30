@@ -449,7 +449,7 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	timeline := make([]web.TaskActivity, 0, len(page.rows))
 	for i := range page.rows {
 		row := &page.rows[i]
-		s.addTaskFileLinks(query.ID, row.cwd, &row.activity)
+		s.prepareTaskActivityDisplay(query.ID, row.cwd, &row.activity)
 		timeline = append(timeline, row.activity)
 	}
 	applyChatFault(&record.Task, s.source.ChatFaults())

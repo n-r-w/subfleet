@@ -27,6 +27,19 @@ it.each([
     ),
     fragments: ['cmd', 'line one\nline two'],
   },
+  ...['1.0', '1e-3', '9007199254740993', '{\n  "id": 9007199254740993,\n  "ratio": 1.0\n}'].map(
+    (value) => ({
+      query: `arg: ${value}`,
+      payload: (
+        <ToolPayload
+          args={JSON.parse(JSON.stringify({ arg: value }))}
+          source={{ kind: 'task', item: 'x', cursor: 1 }}
+        />
+      ),
+      fragments: ['arg', value],
+      crosses: undefined,
+    }),
+  ),
   {
     query: 'arg: ""',
     payload: <ToolPayload args={{ arg: '' }} source={{ kind: 'task', item: 'x', cursor: 1 }} />,
@@ -178,9 +191,9 @@ it('reveals a tool output match in the payload and the transcript once per landi
       { initialProps: {} },
     );
     rerender({ target });
-    // Act by accepting a Find landing before the virtualizer finishes placing the tool row.
-    render(
-      <QueryClientProvider client={new QueryClient()}>
+    const client = new QueryClient();
+    const view = (token: number) => (
+      <QueryClientProvider client={client}>
         <div className="sf-stream-body">
           <section data-virtuoso-scroller="true" aria-label="Transcript">
             <div data-testid="virtuoso-item-list">
@@ -200,15 +213,17 @@ it('reveals a tool output match in the payload and the transcript once per landi
               aroundCursor: 76,
               anchorSlot: 0,
               expandTool: true,
-              token: 1,
+              token,
               findQuery: query,
             }}
             onMatch={vi.fn()}
             onClose={vi.fn()}
           />
         </div>
-      </QueryClientProvider>,
+      </QueryClientProvider>
     );
+    // Act by accepting a Find landing before the virtualizer finishes placing the tool row.
+    const rendered = render(view(1));
     // Assert Find has not moved either scrollport ahead of history placement.
     const transcript = screen.getByRole('region', { name: 'Transcript' });
     const output = screen.getByText(/Needle at the end/);
@@ -235,9 +250,23 @@ it('reveals a tool output match in the payload and the transcript once per landi
     await act(async () => {
       output.classList.add('later-update');
     });
-    // Assert the landing does not override either manual scroll position.
+    // Assert the mutation does not override either manual scroll position.
     expect(transcript.scrollTop).toBe(16);
     expect(inner.scrollTop).toBe(32);
+
+    // Act on a shell rerender that supplies an equivalent but freshly allocated landing.
+    rendered.rerender(view(1));
+    // Assert neither scrollport re-reveals the same landing.
+    expect(transcript.scrollTop).toBe(16);
+    expect(inner.scrollTop).toBe(32);
+
+    // Act on an explicit new landing for the same text.
+    rerender({ target: { ...target, version: 2 } });
+    rendered.rerender(view(2));
+    await act(async () => seek.current.place(transcript));
+    // Assert both scrollports reveal the new landing after placement.
+    expect(inner.scrollTop).toBe(matchOffset + lineHeight - innerHeight);
+    expect(transcript.scrollTop).toBe(outputTop + innerHeight - 40 - outerHeight);
   } finally {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

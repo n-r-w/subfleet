@@ -270,9 +270,13 @@ func taskSliceQuery(streamPhases bool) string {
 	if streamPhases {
 		columns, joins = taskToolLiveColumns, nativeStartJoin
 	}
+	// Probe the unique journal start only for diagnostic results; a join can scan sparse call keys after ANALYZE.
+	diagnosticCallStart := `CASE WHEN a.phase='tool_result' AND a.call_id IS NOT NULL AND t.tool NOT IN ` +
+		verifiedToolsSQL() + ` THEN (SELECT call_start.created_at_ms FROM session_activity call_start
+ WHERE call_start.call_id=a.call_id AND call_start.phase='tool_call') END`
 	return `SELECT a.cursor,a.session_id,a.seq,coalesce(x.prompt_number,a.prompt_number),
  coalesce(a.phase,m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
- coalesce(started_act.created_at_ms,call_start.created_at_ms),
+ coalesce(started_act.created_at_ms,` + diagnosticCallStart + `),
  ` + "coalesce(m.outcome," + settlementOutcome + `),
  case when m.outcome='stopped' then 'user' else json_extract(x.payload_json,'$.stopped_by') end,
  m.id,coalesce(o.physical_cwd,''),coalesce(m.owner=a.task_id AND o.archived_at_ms IS NULL,0),
@@ -298,8 +302,6 @@ func taskSliceQuery(streamPhases bool) string {
  LEFT JOIN managed_operations op ON m.kind='` + string(execution.TurnSteered) + `'
  AND op.id=m.item_id AND op.owner=m.owner
  ` + managedInputMembers + `
- LEFT JOIN session_activity call_start ON call_start.call_id=a.call_id AND call_start.phase='tool_call'
- AND a.phase='tool_result' AND t.tool NOT IN ` + verifiedToolsSQL() + `
  LEFT JOIN session_activity eff ON ` + workflowEffectBeforeEvent + `
  AND a.run_id IS NOT NULL AND eff.phase='tool_effect'
  LEFT JOIN managed_calls w ON w.id=eff.call_id AND w.target_id=a.run_id AND w.owner=a.task_id

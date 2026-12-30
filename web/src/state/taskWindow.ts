@@ -4,10 +4,10 @@ import { mergeHistoryWindow, readHistoryWindow } from './historyPosition';
 import { nextReadSequence } from './readSequence';
 import {
   appendActivity,
+  detachedToolInvocation,
   isActivityCorrection,
   itemKey,
   replaceTimeline,
-  settlesDetachedTool,
   type TaskState,
   taskState,
 } from './taskHistory';
@@ -37,8 +37,21 @@ export function retainTaskCut(
       versions.set(itemKey(row), { revision, stale: true });
     }
   });
+  // REST projects a verified return onto its invocation, not onto a later result row.
+  const actions = new Map(
+    page.timeline.flatMap(({ action }) => (action ? [[action.id, action]] : [])),
+  );
+  const timeline = state.timeline.map((row) => {
+    if (!row.action || (row.action.returned ?? 0) > page.cursor) return row;
+    const action = actions.get(row.action.id);
+    return action ? { ...row, action } : row;
+  });
+  const retained = timeline.equals(state.timeline)
+    ? state
+    : replaceTimeline(state, timeline, state.loadedBounds);
+  const revalidateEnd = timeline.findLast(unresolvedVerifiedAction)?.cursor;
   const metadata = overlayTask(
-    rejected ? { ...state, snapshotCursor: 0 } : state,
+    rejected ? { ...retained, snapshotCursor: 0 } : retained,
     page,
     seq,
     grantEpoch,
@@ -53,8 +66,14 @@ export function retainTaskCut(
     windowGen: state.windowGen + 1,
     handoff: undefined,
     dirty: false,
-    revalidateEnd: undefined,
+    revalidateEnd,
+    revalidatePending: revalidateEnd !== undefined,
   };
+}
+
+/** A visible verified invocation has no authoritative return yet. */
+function unresolvedVerifiedAction(row: Activity) {
+  return !row.hidden && !!row.action && row.action.returned === undefined;
 }
 
 // Native operations whose already-loaded rows can change after their initial observation.
@@ -82,7 +101,7 @@ export function unsettledTaskEdge(state: TaskState) {
     !!summary && (summary.outcome !== undefined || SETTLED_CHAT_STATUSES.has(summary.status));
   return state.timeline.findLast((row) => {
     if (row.hidden) return false;
-    if (row.action) return row.action.returned === undefined;
+    if (row.action) return unresolvedVerifiedAction(row);
     const chat = row.chat;
     return (
       !!chat &&
@@ -103,7 +122,7 @@ export function detachedActivityRefresh(state: TaskState, row: Activity) {
   // Replayed facts can still correct loaded rows locally, but do not invalidate the slice.
   if (!state.has_after || row.cursor <= state.transportCursor) return;
   if (row.action && state.timeline.some((fact) => fact.action?.id === row.action?.id)) return;
-  if (settlesDetachedTool(state, row)) return;
+  if (detachedToolInvocation(state, row) >= 0) return;
   if (row.kind !== 'turn_finished' && !row.action && !isActivityCorrection(row)) return;
   const end = unsettledTaskEdge(state);
   if (end !== undefined || state.dirty) return { end };
@@ -176,6 +195,7 @@ export function revalidateTaskWindow(
     loadedBounds: { firstCursor, lastCursor },
     dirty: false,
     revalidateEnd: undefined,
+    revalidatePending: undefined,
   };
 }
 
@@ -276,6 +296,7 @@ export function attachTask(
     handoff: undefined,
     dirty: false,
     revalidateEnd: undefined,
+    revalidatePending: undefined,
     transportCursor: page.cursor,
   };
   const replayed = pending.reduce(

@@ -134,6 +134,69 @@ it('keeps keyed corrections in the window and advances transport past discarded 
   expect(amended?.transportCursor).toBe(21);
 });
 
+// A detached background confirmation survives a marker-free result and a historical prepend.
+it('keeps the background marker on the retained invocation across an overlapping prepend', () => {
+  // Arrange two attempts that reuse a tool ID in a historical window.
+  const call = {
+    cursor: 2,
+    kind: 'tool_call',
+    created_at: detail.task.created_at,
+    chat: { attempt_id: 1, item_id: 'invoke', tool_id: 'shared' },
+  } satisfies Activity;
+  const other = { ...call, cursor: 3, chat: { ...call.chat, attempt_id: 2 } };
+  const state = cut(4, [call, other], true);
+
+  // Act on confirmation of the original invocation and its marker-free result.
+  const confirmed = appendActivity(state, {
+    ...call,
+    cursor: 5,
+    chat: { ...call.chat, item_id: 'confirmation', tool_background: true },
+  });
+  // Assert the qualifier switches on without moving the invocation or its logical window.
+  expect(confirmed?.timeline.first()?.chat?.tool_background).toBe(true);
+  expect(confirmed?.history.rows.first()).toMatchObject({
+    cursor: 2,
+    firstDisplayCursor: 2,
+    chat: { tool_background: true },
+  });
+  expect(confirmed?.loadedBounds).toEqual(state.loadedBounds);
+  const settled = appendActivity(confirmed, { ...call, cursor: 6, kind: 'tool_result' });
+  if (!settled) throw new Error('Expected retained history');
+  expect(settled.history.rows.first()).toMatchObject({
+    cursor: 6,
+    firstDisplayCursor: 2,
+    chat: { tool_background: true },
+  });
+  expect(settled.loadedBounds).toEqual(state.loadedBounds);
+
+  // Act by prepending an older page that overlaps the original, unmarked invocation.
+  const prepended = joinTaskPage(
+    settled,
+    {
+      ...detail,
+      cursor: 6,
+      has_after: true,
+      timeline: [{ cursor: 1, kind: 'turn_started', created_at: call.created_at }, call],
+      count_before: 0,
+      count_within: 2,
+      count_after: 2,
+      history_indices: [0, 1],
+    } as TaskSnapshot,
+    true,
+    1,
+  );
+  // Assert only the older edge moves; the same-attempt result and its background context survive.
+  expect(prepended.history.rows.find((row) => row.chat?.attempt_id === 1)).toMatchObject({
+    cursor: 6,
+    firstDisplayCursor: 2,
+    chat: { tool_background: true },
+  });
+  const unaffected = prepended.history.rows.find((row) => row.chat?.attempt_id === 2);
+  expect(unaffected).toMatchObject(other);
+  expect(unaffected?.chat?.tool_background).toBeUndefined();
+  expect(prepended.loadedBounds).toEqual({ firstCursor: 1, lastCursor: 3 });
+});
+
 // Identical commands retain distinct invocation rows when their background results arrive in reverse order.
 it('folds background confirmations and out-of-order results into the original tools', () => {
   // Arrange two calls with identical commands but different IDs and start stamps.

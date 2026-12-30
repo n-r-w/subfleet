@@ -159,12 +159,13 @@ function revealPayloadRange(
 
 /** Highlights only the accepted Find landing without rewriting Markdown or tool DOM. */
 function useVisibleFindText(field: RefObject<HTMLInputElement | null>, landing?: MemoryJump) {
+  const query = landing?.findQuery;
+  const token = landing?.token;
   useLayoutEffect(() => {
     const stream = field.current?.closest<HTMLElement>('.sf-stream-body');
     const bar = field.current?.closest('.sf-findbar');
-    const query = landing?.findQuery;
-    if (!query || !stream) return;
-    const token = landing.token;
+    if (!query || token === undefined || !stream) return;
+    const landingToken = token;
     const highlights = globalThis.CSS?.highlights;
     const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
     const name = 'sf-conversation-match';
@@ -183,13 +184,13 @@ function useVisibleFindText(field: RefObject<HTMLInputElement | null>, landing?:
       else highlights?.delete(name);
       const first = ranges[0];
       if (revealed || !first || !stream) return;
-      revealed = revealPayloadRange(first, stream, token, bar);
+      revealed = revealPayloadRange(first, stream, landingToken, bar);
       // A freshly mounted body may not have measured its scrollports yet.
       if (!revealed) {
         const target = stream;
         frame = requestAnimationFrame(() => {
           frame = undefined;
-          revealed = revealPayloadRange(first, target, token, bar);
+          revealed = revealPayloadRange(first, target, landingToken, bar);
         });
       }
     }
@@ -217,7 +218,7 @@ function useVisibleFindText(field: RefObject<HTMLInputElement | null>, landing?:
       if (frame !== undefined) cancelAnimationFrame(frame);
       highlights?.delete(name);
     };
-  }, [field, landing]);
+  }, [field, query, token]);
 }
 
 /** Non-modal controls for finding durable entries beyond the loaded viewport. */

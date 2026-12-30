@@ -319,6 +319,8 @@ export type TaskState = Omit<
   dirty: boolean;
   /** Final settlement can require one more read at the formerly mutable row. */
   revalidateEnd?: number;
+  /** A retained cut has one outstanding bounded refresh for verified actions. */
+  revalidatePending?: boolean;
   /** Settlements observed live, including beyond a detached window. */
   settledAttempts: ReadonlySet<number>;
   /** Ordered live facts arriving during a tail handoff read. */
@@ -358,6 +360,16 @@ export function replaceTimeline(
   timeline: List<Activity>,
   bounds = timelineBounds(timeline),
 ): TaskState {
+  if (state.has_after) {
+    // A historical page can predate a positive marker already seen for this invocation.
+    timeline = timeline.map((row) => {
+      if (row.kind !== 'tool_call' || !row.chat?.tool_id || row.chat.tool_background) return row;
+      const index = state.history.indices.get(itemKey(row));
+      return index !== undefined && state.history.rows.get(index)?.chat?.tool_background
+        ? { ...row, chat: { ...row.chat, tool_background: true } }
+        : row;
+    });
+  }
   let history = projectHistory(timeline.toArray(), state.history.sessionCursors);
   if (state.has_after) {
     // A bounded read cannot supersede a later live result unless its window now includes that fact.
@@ -388,11 +400,16 @@ export function isActivityCorrection(row: Activity) {
   );
 }
 
-/** Identifies results that settle a retained call rather than add a row to the detached window. */
-export function settlesDetachedTool(state: TaskState, row: Activity) {
-  if (!state.has_after || row.kind !== 'tool_result' || !row.chat?.tool_id) return false;
+/** Locates the retained call that a detached result or background marker updates. */
+export function detachedToolInvocation(state: TaskState, row: Activity) {
+  if (
+    !state.has_after ||
+    !row.chat?.tool_id ||
+    !(row.kind === 'tool_result' || (row.kind === 'tool_call' && row.chat.tool_background))
+  )
+    return -1;
   const key = itemKey(row);
-  return state.timeline.some((fact) => fact.kind === 'tool_call' && itemKey(fact) === key);
+  return state.timeline.findIndex((fact) => fact.kind === 'tool_call' && itemKey(fact) === key);
 }
 
 // A changed fact must not reuse a pending logical detail even at the same endpoint.
@@ -461,11 +478,23 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
     };
   }
 
-  // A later result changes the loaded display, but does not expand the historical slice.
-  if (isNew && settlesDetachedTool(snapshot, row)) {
-    const index = snapshot.history.indices.get(itemKey(row));
-    if (index !== undefined)
+  // Later observations change the loaded invocation without expanding the historical slice.
+  const invocationIndex = isNew ? detachedToolInvocation(snapshot, row) : -1;
+  if (invocationIndex >= 0) {
+    if (row.kind === 'tool_call') {
+      const call = snapshot.timeline.get(invocationIndex);
+      if (call?.chat && !call.chat.tool_background)
+        return replaceTimeline(
+          reviseTool(snapshot, row),
+          snapshot.timeline.set(invocationIndex, {
+            ...call,
+            chat: { ...call.chat, tool_background: true },
+          }),
+          snapshot.loadedBounds,
+        );
+    } else if (snapshot.history.indices.has(itemKey(row))) {
       return { ...reviseTool(snapshot, row), history: project(snapshot.history, row) };
+    }
   }
 
   // Apply a correction to its original fact, not a newer result with the same tool key.

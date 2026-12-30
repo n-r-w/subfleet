@@ -407,7 +407,8 @@ func selectTaskRows(
 		Evidence:  cut.evidence,
 	}
 	optionalMin, optionalMax := int64(0), int64(math.MaxInt64)
-	if !clipped {
+	if !clipped || limit == 0 {
+		// Start bounded around the target or edge probe, then widen only if folding or hiding needs another batch.
 		batch.Limit = min(historyPageSize, limit+1)
 	}
 	if clipped && direction == Forward {
@@ -441,6 +442,17 @@ func selectTaskRows(
 			return false, nil
 		}
 		batch.Boundary = projected[len(projected)-1].cursor()
+		batch.Limit = historyPageSize
+	}
+}
+
+// setTaskToolAnchor records the durable invocation cursor on isolated or later tool observations.
+func setTaskToolAnchor(row *web.TaskActivity, firstCursor int64) {
+	if row.Chat.IsNone() || row.Action.IsSome() || firstCursor <= 0 || firstCursor >= row.Cursor {
+		return
+	}
+	if row.Kind == execution.EventKind(execution.ToolCall) || row.Kind == execution.EventKind(execution.ToolResult) {
+		row.ToolAnchorCursor = mo.Some(firstCursor)
 	}
 }
 
@@ -450,9 +462,7 @@ func projectTaskHistory(page ActivityPage) []taskWindowRow {
 	rows := make([]taskWindowRow, len(projected))
 	for i := range projected {
 		row, fact := &projected[i], &page.Rows[i]
-		if genericTaskTool(row) && fact.ToolFirstCursor != 0 && fact.ToolFirstCursor < row.Cursor {
-			row.ToolAnchorCursor = mo.Some(fact.ToolFirstCursor)
-		}
+		setTaskToolAnchor(row, fact.ToolFirstCursor)
 		if item, ok := row.Chat.Get(); ok && fact.ToolCompletedAt.IsSome() && genericTaskTool(row) {
 			row.CompletedAt = fact.ToolCompletedAt
 			item.ToolFailed = fact.ToolResultFailed

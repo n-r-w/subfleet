@@ -44,16 +44,16 @@ func (s *Service) GetTaskActivityDetail(ctx context.Context, id string, cursor i
 	if !addressed {
 		return web.TaskActivityDetail{}, fmt.Errorf("%w: %q", web.ErrUnknownTask, id)
 	}
-	// Grant links on the folded display arguments only, anchored to the invocation's working directory.
+	// Prepare the folded payload using the invocation's working directory for grants.
 	row := taskActivity(&page.Rows[0])
 	row.Kind, row.Chat = folded.Kind, mo.Some(folded.Item)
-	s.addTaskFileLinks(id, cwd, &row)
+	s.prepareTaskActivityDisplay(id, cwd, &row)
 	return web.TaskActivityDetail{
 		ResolvedCursor: folded.Cursor,
 		Kind:           folded.Kind,
 		CompletedAt:    folded.CompletedAt,
 		ToolSubject:    folded.Item.ToolSubject,
-		ToolArgs:       folded.Item.ToolArgs,
+		ToolArgs:       row.Chat.OrEmpty().ToolArgs,
 		ToolArgLinks:   row.ToolArgLinks,
 		Text:           folded.Item.Text,
 		Error:          folded.Item.Diagnostic,

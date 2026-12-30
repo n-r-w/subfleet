@@ -126,6 +126,7 @@ export function useWebStream({
 
   const wasDisconnectedRef = useRef<boolean>(false);
   const rejected = useRef<{ taskId: string; resumeVersion?: number }>(undefined);
+  const previousResume = useRef<{ taskId?: string; version?: number }>(undefined);
   const fleetRefreshRef = useRef<FleetRefreshCoalescer | null>(null);
   const backoffAttemptRef = useRef<number>(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -203,10 +204,16 @@ export function useWebStream({
     const taskKey = ['task', taskId];
     const rejectedCut = rejected.current?.taskId === taskId ? rejected.current : undefined;
     const resumedRejected = rejectedCut && rejectedCut.resumeVersion !== resumeVersion;
+    // A replacement can also settle a detached reconnect before its subscription opens.
+    const previous = previousResume.current;
+    const replacedCut =
+      !!previous && previous.taskId === taskId && previous.version !== resumeVersion;
+    previousResume.current = { taskId, version: resumeVersion };
     if (resumedRejected) rejected.current = undefined;
     const detachedReconnect =
       !monitorOnly &&
       !resumedRejected &&
+      !replacedCut &&
       wasDisconnectedRef.current &&
       queryClient.getQueryData<TaskState>(taskKey)?.has_after;
     let disposed = false;
@@ -324,12 +331,12 @@ export function useWebStream({
         if (wasDisconnectedRef.current) {
           setCheckoutRevision((current) => current + 1);
           wasDisconnectedRef.current = false;
-          reconnecting = !detachedReconnect;
+          reconnecting = !detachedReconnect && !replacedCut;
           childRequested = false;
           // HTTP onopen only restores fleet/child demand; the opening protocol decides task recovery.
           fleetRefreshRef.current?.request('reconnect', 'task');
           void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
-          if (!onReconnect || !taskId || detachedReconnect) recoverSelectedChild();
+          if (!onReconnect || !taskId || !reconnecting) recoverSelectedChild();
         }
         if (!reconciledOpening) {
           reconciledOpening = true;

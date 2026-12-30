@@ -34,6 +34,31 @@ func (s *Service) fileLinks(
 	return links
 }
 
+// prepareTaskActivityDisplay issues grants from raw arguments before formatting the projected row for delivery.
+func (s *Service) prepareTaskActivityDisplay(taskID, cwd string, row *webcontroller.TaskActivity) {
+	s.addTaskFileLinks(taskID, cwd, row)
+	if c, ok := row.Chat.Get(); ok {
+		c.ToolArgs = formatManagedToolArgs(c.ToolArgs)
+		row.Chat = mo.Some(c)
+	}
+}
+
+// formatManagedToolArgs preserves original keys and strings, and renders other values as canonical display text.
+func formatManagedToolArgs(args map[string]any) map[string]any {
+	if len(args) == 0 {
+		return args // Preserve the wire distinction between absent and explicitly empty arguments.
+	}
+	formatted := make(map[string]any, len(args))
+	for key, value := range args {
+		if text, ok := value.(string); ok {
+			formatted[key] = text
+		} else {
+			formatted[key] = transcript.FormatToolArgument(value)
+		}
+	}
+	return formatted
+}
+
 // addTaskFileLinks issues grants for a visible emitted managed row after projection and selection.
 func (s *Service) addTaskFileLinks(taskID, cwd string, row *webcontroller.TaskActivity) {
 	c, ok := row.Chat.Get()

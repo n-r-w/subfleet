@@ -68,10 +68,13 @@ export function useWorkbenchMemory(view: MemoryView) {
   const notice =
     jump &&
     (missing === jump.token ? staleMemoryEntry : (arrival.data?.message ?? arrival.error?.message));
-  const accepted =
-    arrival.data && !notice && jump && jump.token !== expired
-      ? { ...jump, resolvedAnchorCursor: arrival.data.resolvedAnchorCursor }
-      : undefined;
+  const accepted = useMemo(
+    () =>
+      arrival.data && !notice && jump && jump.token !== expired
+        ? { ...jump, resolvedAnchorCursor: arrival.data.resolvedAnchorCursor }
+        : undefined,
+    [arrival.data, notice, jump, expired],
+  );
   const availability = useQuery({
     queryKey: [...memoryKey, 'summary'],
     queryFn: ({ signal }) => fetchMemoryAvailability(signal),

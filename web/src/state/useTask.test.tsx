@@ -123,6 +123,66 @@ it.each([true, false])(
   },
 );
 
+// A retained wait uses the new cut's return or one bounded refresh, even if it is still pending.
+it.each(['tail', 'bounded', 'pending'] as const)(
+  'reconciles a retained wait from %s',
+  async (source) => {
+    // Arrange a wait in the retained passage and a new authoritative cut after an outage.
+    const pending = {
+      ...fact(2),
+      kind: 'tool_call',
+      chat: undefined,
+      action: {
+        id: 'wait',
+        owner: detail.task.id,
+        tool: 'subagent_wait',
+        invoked: 2,
+        invoked_at: fact(2).created_at,
+        targets: [{ local_id: 'child' }],
+        timeout_seconds: 30,
+      },
+    } satisfies Activity;
+    const completed: Activity = {
+      ...pending,
+      action: {
+        ...pending.action,
+        returned: 3,
+        returned_at: '2026-01-01T00:00:05Z',
+        targets: [{ local_id: 'child', outcome: 'completed' }],
+      },
+    };
+    vi.mocked(fetchTask)
+      .mockResolvedValueOnce(page([pending], 2))
+      .mockResolvedValueOnce(
+        page(source === 'tail' ? [completed, fact(302)] : [fact(302)], 302, true),
+      )
+      .mockResolvedValueOnce(page([source === 'pending' ? pending : completed], 302, false, true));
+    const { result, current } = harness();
+    await waitFor(() => expect(current()?.transportCursor).toBe(2));
+    const bounds = current()?.loadedBounds;
+    const unregister = result.current.registerFollowing(detail.task.id, () => false);
+
+    // Act by accepting a reset while preserving the reader's passage.
+    await act(async () => {
+      expect(await result.current.onReconnect('reset')).toBe(true);
+    });
+
+    // Assert only missing returns get a bounded read, without walking the gap or moving either edge.
+    await waitFor(() => {
+      expect(result.current.query.fetchStatus).toBe('idle');
+      expect(current()?.history.rows.first()?.action).toEqual(
+        source === 'pending' ? pending.action : completed.action,
+      );
+      expect(vi.mocked(fetchTask).mock.calls.map(([, params]) => params)).toEqual(
+        source === 'tail' ? [{}, {}] : [{}, {}, { before: 3, limit: 50 }],
+      );
+    });
+    expect(current()?.loadedBounds).toEqual(bounds);
+    expect(current()?.transportCursor).toBe(302);
+    unregister();
+  },
+);
+
 // A reconnect that cannot finish its bridge uses its original authoritative tail.
 it('accepts the initial tail when both bounded bridge pages miss the retained edge', async () => {
   // Arrange a plausible short rank gap whose directional pages find sparse later facts.

@@ -10,7 +10,10 @@ import (
 
 // Tool columns retain one positional layout while live reads only expose observed facts.
 const (
-	taskToolLiveColumns    = `coalesce(m.tool_background,0),0,0,NULL,0`
+	// Live background evidence must already exist at the observation being replayed.
+	taskToolLiveColumns = `coalesce(m.tool_background,0) OR (` + keyedTool + ` AND EXISTS (
+ SELECT 1 FROM managed_events k WHERE ` + toolKey + ` AND k.id<=m.id AND k.tool_background=1)),
+ coalesce(started_act.cursor,0),0,NULL,0`
 	keyedTool              = `m.tool_id IS NOT NULL AND m.tool_id<>'' AND ` + taskByToolKind
 	toolKey                = `k.owner=m.owner AND k.attempt_id=m.attempt_id AND k.tool_id=m.tool_id`
 	taskToolHistoryColumns = `coalesce(m.tool_background,0) OR (` + keyedTool + ` AND EXISTS (

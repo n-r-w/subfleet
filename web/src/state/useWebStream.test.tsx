@@ -323,6 +323,125 @@ describe('useWebStream hook', () => {
     expect(FakeEventSource.instances[1]?.url).toBe('/api/v1/web/stream?task=orch-1&after_seq=30');
   });
 
+  // A losing history replacement hands back the rejected cut; a winner supplies it directly.
+  it.each([
+    ['reset', 'cancel'],
+    ['reset', 'fail'],
+    ['detached', 'cancel'],
+    ['detached', 'win'],
+  ] as const)('resumes %s recovery when a history jump ends in %s', async (reason, outcome) => {
+    // Arrange a held recovery read and a held history replacement on the same task.
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const taskId = detail.task.id;
+    const key = ['task', taskId];
+    const snapshot = (cursor: number, rowCursor: number, hasAfter: boolean): TaskSnapshot =>
+      ({
+        ...detail,
+        cursor,
+        has_after: hasAfter,
+        timeline: [{ cursor: rowCursor, kind: 'text', created_at: detail.task.created_at }],
+        count_before: 0,
+        count_within: 1,
+        count_after: Number(hasAfter),
+        history_indices: [0],
+      }) as TaskSnapshot;
+    client.setQueryData(key, taskState(snapshot(2, 1, reason === 'detached')));
+    let settleRecovery!: (page: TaskSnapshot) => void;
+    let settleJump!: (page: TaskSnapshot) => void;
+    let failJump!: (error: Error) => void;
+    const fetch = vi
+      .spyOn(api, 'fetchTask')
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            settleRecovery = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            settleJump = resolve;
+            failJump = reject;
+          }),
+      )
+      .mockResolvedValue(snapshot(302, 302, false));
+    onTestFinished(() => fetch.mockRestore());
+    const { result, rerender } = renderHook(
+      (historyActive: boolean) => {
+        const task = useTask(taskId, historyActive);
+        const stream = useWebStream({
+          taskId,
+          onReconnect: task.onReconnect,
+          onTaskSynced: (_taskId, proof, cut) => task.acceptStream(proof, cut),
+          resumeVersion: task.resumeVersion,
+        });
+        return { task, stream };
+      },
+      {
+        initialProps: true,
+        wrapper: ({ children }) => (
+          <TestQueryWrapper queryClient={client}>{children}</TestQueryWrapper>
+        ),
+      },
+    );
+    const first = FakeEventSource.instances[0];
+    if (!first) throw new Error('Expected the original subscription');
+
+    // Act by starting recovery, then fencing it with a jump before the read finishes.
+    await act(async () => {
+      first.emitOpen();
+      if (reason === 'reset') first.emitEvent('task_reset', {});
+      else {
+        first.emitError(FakeEventSource.CLOSED);
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    let jump!: Promise<unknown>;
+    act(() => {
+      jump = result.current.task.jumpToTop();
+    });
+    const cancelWhileReading = reason === 'detached' && outcome === 'cancel';
+    if (!cancelWhileReading) await act(async () => settleRecovery(snapshot(301, 301, false)));
+    expect(client.getQueryData<TaskState>(key)?.transportCursor).toBe(2);
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    // Act by letting the jump win, fail, or get canceled on entering a child.
+    if (outcome === 'cancel') {
+      rerender(false);
+      await act(async () => {
+        await jump;
+      });
+      rerender(true);
+      if (cancelWhileReading) await act(async () => settleRecovery(snapshot(301, 301, false)));
+    } else {
+      await act(async () => {
+        if (outcome === 'win') settleJump(snapshot(302, 1, true));
+        else failJump(new Error('History page unavailable'));
+        await jump;
+      });
+    }
+
+    // Assert a single reopened stream uses the settled cut and no extra tail read follows a winner.
+    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
+    const resumed = FakeEventSource.instances[1];
+    expect(resumed?.url).toContain('after_seq=302');
+    await act(async () => {
+      resumed?.emitOpen();
+      resumed?.emitEvent('stream_synced', { boot_id: 'boot', task_synced: true });
+    });
+    expect(result.current.stream.connectionState).toBe('live');
+    expect(result.current.stream.grantContinuity).toBe(true);
+    expect(result.current.task.confirmed).toBe(true);
+    expect(client.getQueryData<TaskState>(key)?.transportCursor).toBe(302);
+    expect(fetch.mock.calls.map(([, options]) => options)).toEqual(
+      outcome === 'win'
+        ? [{}, { after: 0, before: undefined, limit: 50 }]
+        : [{}, { after: 0, before: undefined, limit: 50 }, {}],
+    );
+    expect(FakeEventSource.instances).toHaveLength(2);
+  });
+
   // An unresolved direct session must not subscribe to the prior task or a fleet stream.
   it('defers the stream until the direct session target resolves', () => {
     const queryClient = new QueryClient({
@@ -676,8 +795,8 @@ describe('useWebStream hook', () => {
     );
   });
 
-  // A native result updates the detached display without fetching or moving its invocation.
-  it('settles only the matching detached tool and retains the result across bounded reads', async () => {
+  // Native background and result events update a detached invocation without fetching or moving it.
+  it('updates only the matching detached tool and retains its result across bounded reads', async () => {
     vi.useRealTimers();
     // Arrange two attempts that reuse a tool ID and an independent mutable workflow call.
     const client = new QueryClient();
@@ -714,7 +833,7 @@ describe('useWebStream hook', () => {
       const timeline = wire.timeline.filter((row) => row.cursor < (options?.before ?? Infinity));
       return {
         ...wire,
-        cursor: detail.cursor + 1,
+        cursor: detail.cursor + 2,
         timeline,
         history_indices: wire.history_indices.slice(0, timeline.length),
         count_within: timeline.length,
@@ -737,12 +856,28 @@ describe('useWebStream hook', () => {
     const current = () => client.getQueryData<TaskState>(key);
     const completed = '2026-01-01T00:01:00Z';
 
+    // Act on a live background confirmation while the window is detached.
+    await act(async () =>
+      FakeEventSource.instances[0]?.emitEvent('task_activity', {
+        ...call,
+        cursor: detail.cursor + 1,
+        chat: { ...call.chat, tool_server: 'shell', tool_background: true },
+      }),
+    );
+    // Assert the retained invocation updates locally, without a metadata or bounded read.
+    expect(current()?.history.rows.first()).toMatchObject({
+      cursor: call.cursor,
+      firstDisplayCursor: call.cursor,
+      chat: { tool_background: true },
+    });
+    expect(fetch).not.toHaveBeenCalled();
+
     // Act on the later failed result while the window is detached.
     await act(async () =>
       FakeEventSource.instances[0]?.emitEvent('task_activity', {
         ...call,
         kind: 'tool_result',
-        cursor: detail.cursor + 1,
+        cursor: detail.cursor + 2,
         created_at: completed,
         chat: { ...call.chat, tool_failed: true, text: 'Command failed' },
       }),
@@ -753,7 +888,7 @@ describe('useWebStream hook', () => {
       kind: 'tool_result',
       firstDisplayCursor: call.cursor,
       completed_at: completed,
-      chat: { tool_failed: true, text: 'Command failed' },
+      chat: { tool_failed: true, text: 'Command failed', tool_background: true },
     };
     expect(current()?.history.rows.first()).toMatchObject(settlement);
     expect(current()?.history.rows.last()).toMatchObject(otherAttempt);

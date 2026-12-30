@@ -44,7 +44,7 @@ interface RecoveryRead {
   accepted: boolean;
   /** One coalesced metadata signal that arrived during the read. */
   trailing?: { after: number; result: Promise<boolean> };
-  /** Whether a reset or selection change retired this read. */
+  /** Whether a reset, selection change, or history replacement retired this read. */
   superseded?: boolean;
 }
 
@@ -114,6 +114,8 @@ export function useTask(
         generation: number;
         /** A proof-bearing refresh displaced while this replacement was in flight. */
         discardedProof?: TaskStreamProof;
+        /** A rejected or disconnected cut for which this replacement owns recovery. */
+        discardedRecovery?: TaskRecovery;
       }
     | undefined
   >(undefined);
@@ -212,27 +214,21 @@ export function useTask(
     },
     [client, id],
   );
-  useLayoutEffect(() => {
-    if (historyActive) return;
-    setLanding(undefined);
-    const request = activePage.current;
-    if (!request?.replacement) return;
-    void client.cancelQueries({
-      queryKey: ['taskPage', id, request.generation, request.replacement],
-    });
-    reconcileDiscardedProof(request.discardedProof);
-    activePage.current = undefined;
-    setLoading(undefined);
-  }, [client, id, historyActive, reconcileDiscardedProof]);
   const onReconnect = useCallback(
-    function request(reason: TaskRecovery = 'detached'): Promise<boolean> {
+    function request(reason: TaskRecovery = 'detached', resumeDisplaced = false): Promise<boolean> {
       if (!id || recoveryOwner.current !== id) return Promise.resolve(false);
       const prior = recovery.current;
       const queryKey = ['task', id];
       // A positively classified reconnect supersedes metadata requested under the old stream.
       const supersedes =
         reason === 'reset' || (reason === 'reconnect' && prior?.reason === 'changed');
-      if (prior?.id === id && prior.result && (!supersedes || prior.reason === 'reset')) {
+      if (
+        !resumeDisplaced &&
+        prior?.id === id &&
+        !prior.superseded &&
+        prior.result &&
+        (!supersedes || prior.reason === 'reset')
+      ) {
         if (reason !== 'changed' || prior.reason === 'reset') return prior.result;
         // Metadata committed after the in-flight cut may need one trailing read.
         const after = nextReadSequence();
@@ -257,25 +253,32 @@ export function useTask(
           if (reason !== 'changed') {
             // Cancel without reverting live data, then record only activity overtaking this read.
             await client.cancelQueries({ queryKey, exact: true }, { revert: false, silent: true });
-            if (recovery.current !== job) return false;
+            if (recovery.current !== job || job.superseded) return false;
             client.setQueryData<TaskState>(
               queryKey,
               (cached) => cached && { ...cached, handoff: [] },
             );
           }
           await client.refetchQueries({ queryKey, exact: true }, { throwOnError: true });
-          if (job.accepted && recovery.current === job) {
+          if (job.accepted && recovery.current === job && !job.superseded) {
             lastFailure.current = undefined;
+            // No stream callback owns this retry, so publish the accepted cut through its version.
+            if (resumeDisplaced) setResumeVersion((value) => value + 1);
             return true;
           }
         } catch (error) {
           // The task query owns the original error and its retry UI.
-          if (!isCancelledError(error) && recovery.current === job && reason !== 'changed')
+          if (
+            !isCancelledError(error) &&
+            recovery.current === job &&
+            !job.superseded &&
+            reason !== 'changed'
+          )
             lastFailure.current = reason;
         } finally {
           if (recovery.current === job) {
             recovery.current = undefined;
-            if (!job.accepted && reason !== 'changed')
+            if (!job.accepted && !job.superseded && reason !== 'changed')
               client.setQueryData<TaskState>(queryKey, (cached) =>
                 cached?.handoff ? { ...cached, handoff: undefined } : cached,
               );
@@ -287,6 +290,28 @@ export function useTask(
     },
     [client, id],
   );
+
+  // Only the current ticket may hand an unwon cut back to the same task's reader.
+  const finishPage = useCallback(
+    (ticket: NonNullable<typeof activePage.current>) => {
+      if (activePage.current !== ticket || recoveryOwner.current !== id) return;
+      activePage.current = undefined;
+      setLoading(undefined);
+      if (ticket.discardedRecovery) void onReconnect(ticket.discardedRecovery, true);
+      else reconcileDiscardedProof(ticket.discardedProof);
+    },
+    [id, onReconnect, reconcileDiscardedProof],
+  );
+  useLayoutEffect(() => {
+    if (historyActive) return;
+    setLanding(undefined);
+    const request = activePage.current;
+    if (!request?.replacement) return;
+    void client.cancelQueries({
+      queryKey: ['taskPage', id, request.generation, request.replacement],
+    });
+    finishPage(request);
+  }, [client, id, historyActive, finishPage]);
 
   const current = () => client.getQueryData<TaskState>(key);
   // Preserve a fresh metadata sample when no replacement is pending, but never merge its rows.
@@ -352,6 +377,7 @@ export function useTask(
       const valid = () =>
         !signal.aborted &&
         grantEpoch === getGrantEpoch() &&
+        !job?.superseded &&
         recovery.current === job &&
         current()?.windowGen === started?.windowGen;
       if (reason === 'reconnect' && !started?.has_after && rankGap <= MAX_GAP_PAGES * PAGE_SIZE) {
@@ -416,6 +442,27 @@ export function useTask(
   useEffect(() => {
     if (id && revisions?.size) retireTaskDetails(client, id, revisions);
   }, [client, id, revisions]);
+  const { fetchStatus } = query;
+  const revalidatePending = query.data?.revalidatePending;
+  useEffect(() => {
+    if (
+      !revalidatePending ||
+      !id ||
+      !readEnabled ||
+      loading === id ||
+      fetchStatus !== 'idle' ||
+      recovery.current
+    )
+      return;
+    const queryKey = ['task', id];
+    const cached = client.getQueryData<TaskState>(queryKey);
+    if (!cached?.has_after || !cached.revalidatePending || cached.revalidateEnd === undefined)
+      return;
+    // Consume this cut's request before fetching, even if the authoritative action is still pending.
+    client.setQueryData<TaskState>(queryKey, { ...cached, revalidatePending: undefined });
+    void onReconnect('changed');
+  }, [client, fetchStatus, id, loading, onReconnect, readEnabled, revalidatePending]);
+
   // Explicit jumps supersede other page reads; adjacent reads must still match their original edge.
   async function navigate(mode: TaskPageMode, index?: number, intent?: AbortSignal) {
     const started = current();
@@ -424,9 +471,15 @@ export function useTask(
     const older = mode === 'older';
     const newer = mode === 'newer';
     const jumping = !older && !newer;
-    const interrupted = jumping ? (recovery.current?.reason ?? lastFailure.current) : undefined;
-    const rejected = interrupted === 'reset';
-    const replacingCut = rejected || interrupted === 'detached';
+    const job = recovery.current;
+    const interrupted = job?.reason ?? lastFailure.current;
+    const discardedRecovery = jumping
+      ? interrupted === 'reset' || interrupted === 'detached'
+        ? interrupted
+        : activePage.current?.discardedRecovery
+      : undefined;
+    const rejected = discardedRecovery === 'reset';
+    const replacingCut = discardedRecovery !== undefined;
     const gen = started.windowGen + Number(jumping);
     if (
       (jumping && !historyActive) ||
@@ -439,7 +492,11 @@ export function useTask(
       replacement: jumping ? mode : undefined,
       generation: gen,
       discardedProof: activePage.current?.discardedProof,
+      discardedRecovery,
     };
+    // Even a recovery whose GET hasn't started yet must leave acceptance to the jump.
+    if (job && (job.reason === 'reset' || job.reason === 'detached') && replacingCut)
+      job.superseded = true;
     activePage.current = ticket;
     setLoading(id);
     setFailure(undefined);
@@ -534,6 +591,7 @@ export function useTask(
           handoff: undefined,
           dirty: false,
           revalidateEnd: undefined,
+          revalidatePending: undefined,
         });
         if (replacingCut) setResumeVersion((value) => value + 1);
       } else {
@@ -542,7 +600,10 @@ export function useTask(
           handoff: recovery.current ? cached.handoff : undefined,
         });
       }
-      if (replacingCut) lastFailure.current = undefined;
+      if (replacingCut) {
+        lastFailure.current = undefined;
+        ticket.discardedRecovery = undefined;
+      }
       // Only a replacement that won metadata can prove a manual cache write.
       if (
         jumping &&
@@ -562,11 +623,7 @@ export function useTask(
       );
       if (applicable && mode === 'around') throw error;
     } finally {
-      if (activePage.current === ticket) {
-        activePage.current = undefined;
-        setLoading(undefined);
-        reconcileDiscardedProof(ticket.discardedProof);
-      }
+      finishPage(ticket);
     }
   }
   return {

@@ -185,6 +185,73 @@ it('keeps call and output reference actions visible through settlement', async (
   }
 });
 
+// An isolated live background result keeps its durable reference separate from its paging cursor.
+it('uses the invocation anchor for a live background result outside its call window', async () => {
+  // Arrange a loaded tail without the invocation and a reference resolver.
+  const fetchRefs = vi.fn(async (_url: string) => Response.json([]));
+  vi.stubGlobal('fetch', fetchRefs);
+  try {
+    const tail: Activity = {
+      cursor: 15,
+      kind: 'text',
+      created_at: detail.task.created_at,
+      chat: { attempt_id: 1, item_id: 'text', text: 'Current tail' },
+    };
+    const snapshot = taskState({
+      ...detail,
+      cursor: tail.cursor,
+      task: { ...detail.task, memory_ref: 'mref_task' },
+      timeline: [tail],
+      count_within: 1,
+      history_indices: [0],
+    } as TaskSnapshot);
+
+    // Act on the isolated result and open its context menu and output disclosure.
+    const updated = appendActivity(snapshot, {
+      cursor: 18,
+      kind: 'tool_result',
+      created_at: tail.created_at,
+      chat: {
+        attempt_id: 1,
+        item_id: 'result',
+        tool_id: 'tool',
+        tool: 'execute',
+        tool_anchor_cursor: 6,
+        tool_background: true,
+      },
+    });
+    if (!updated) throw new Error('Expected the live result');
+    renderStream(
+      <History
+        snapshot={updated}
+        positions={new Map()}
+        onSelect={vi.fn()}
+        onFile={vi.fn()}
+        hasMore={false}
+        loadingOlder={false}
+        loadOlder={vi.fn()}
+      />,
+    );
+    const heading = await screen.findByText('execute');
+    fireEvent.contextMenu(heading);
+
+    // Assert the reference lookup uses the invocation while the loaded tail ends at the result.
+    await waitFor(() => expect(fetchRefs).toHaveBeenCalled());
+    const [referenceRequest] = fetchRefs.mock.calls;
+    if (!referenceRequest) throw new Error('Expected the block reference lookup');
+    const url = new URL(referenceRequest[0], window.location.origin);
+    expect(url.searchParams.get('anchor_cursor')).toBe('6');
+    expect(updated.loadedBounds).toEqual({ firstCursor: 15, lastCursor: 18 });
+    expect(updated.history.rows.last()).toMatchObject({ cursor: 18, firstDisplayCursor: 18 });
+
+    // Act on the disclosure; a successful background result exposes even an empty output.
+    fireEvent.click(heading);
+    expect(await screen.findByText('(no output)')).toBeInTheDocument();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 // Summary tools defer the request until opening and use the inline preview in the meantime.
 it('loads the deferred body from the mounted summary disclosure', async () => {
   // Arrange a result without inline output, and a detail endpoint which can supply it.
