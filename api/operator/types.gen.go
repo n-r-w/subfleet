@@ -528,6 +528,84 @@ func (e WebDiffContentsPreview) Valid() bool {
 	}
 }
 
+// Defines values for WebFileBlameErrorCode.
+const (
+	WebFileBlameErrorCommandFailed       WebFileBlameErrorCode = "command_failed"
+	WebFileBlameErrorFileNotFound        WebFileBlameErrorCode = "file_not_found"
+	WebFileBlameErrorGitUnavailable      WebFileBlameErrorCode = "git_unavailable"
+	WebFileBlameErrorGrantInvalid        WebFileBlameErrorCode = "grant_invalid"
+	WebFileBlameErrorIncompatibleContent WebFileBlameErrorCode = "incompatible_content"
+	WebFileBlameErrorInternalError       WebFileBlameErrorCode = "internal_error"
+	WebFileBlameErrorNoCommits           WebFileBlameErrorCode = "no_commits"
+	WebFileBlameErrorNonRegularFile      WebFileBlameErrorCode = "non_regular_file"
+	WebFileBlameErrorNotInRepository     WebFileBlameErrorCode = "not_in_repository"
+	WebFileBlameErrorPermissionDenied    WebFileBlameErrorCode = "permission_denied"
+	WebFileBlameErrorTimeout             WebFileBlameErrorCode = "timeout"
+	WebFileBlameErrorUnsupportedFile     WebFileBlameErrorCode = "unsupported_file"
+	WebFileBlameErrorUntracked           WebFileBlameErrorCode = "untracked"
+)
+
+// Valid indicates whether the value is a known member of the WebFileBlameErrorCode enum.
+func (e WebFileBlameErrorCode) Valid() bool {
+	switch e {
+	case WebFileBlameErrorCommandFailed:
+		return true
+	case WebFileBlameErrorFileNotFound:
+		return true
+	case WebFileBlameErrorGitUnavailable:
+		return true
+	case WebFileBlameErrorGrantInvalid:
+		return true
+	case WebFileBlameErrorIncompatibleContent:
+		return true
+	case WebFileBlameErrorInternalError:
+		return true
+	case WebFileBlameErrorNoCommits:
+		return true
+	case WebFileBlameErrorNonRegularFile:
+		return true
+	case WebFileBlameErrorNotInRepository:
+		return true
+	case WebFileBlameErrorPermissionDenied:
+		return true
+	case WebFileBlameErrorTimeout:
+		return true
+	case WebFileBlameErrorUnsupportedFile:
+		return true
+	case WebFileBlameErrorUntracked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebFileBlameStatus.
+const (
+	WebFileBlameAvailable       WebFileBlameStatus = "available"
+	WebFileBlameGitUnavailable  WebFileBlameStatus = "git_unavailable"
+	WebFileBlameNoCommits       WebFileBlameStatus = "no_commits"
+	WebFileBlameNotInRepository WebFileBlameStatus = "not_in_repository"
+	WebFileBlameUntracked       WebFileBlameStatus = "untracked"
+)
+
+// Valid indicates whether the value is a known member of the WebFileBlameStatus enum.
+func (e WebFileBlameStatus) Valid() bool {
+	switch e {
+	case WebFileBlameAvailable:
+		return true
+	case WebFileBlameGitUnavailable:
+		return true
+	case WebFileBlameNoCommits:
+		return true
+	case WebFileBlameNotInRepository:
+		return true
+	case WebFileBlameUntracked:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFileBrowserErrorCode.
 const (
 	WebFileBrowserErrorInternalError      WebFileBrowserErrorCode = "internal_error"
@@ -2946,6 +3024,59 @@ type WebFileAvailability struct {
 	Expired []string `json:"expired"`
 }
 
+// WebFileBlameBlock Contiguous run-length-encoded line attribution range.
+type WebFileBlameBlock struct {
+	CommitOid *string `json:"commit_oid,omitempty"`
+	EndLine   int32   `json:"end_line"`
+	StartLine int32   `json:"start_line"`
+}
+
+// WebFileBlameCommit Deduplicated commit metadata referenced by blame blocks.
+type WebFileBlameCommit struct {
+	Author       string  `json:"author"`
+	AuthoredAt   string  `json:"authored_at"`
+	Oid          string  `json:"oid"`
+	PreviousPath *string `json:"previous_path,omitempty"`
+	ShortOid     string  `json:"short_oid"`
+	Subject      string  `json:"subject"`
+}
+
+// WebFileBlameErrorCode Machine-readable error code for Web Monitor file blame failures.
+type WebFileBlameErrorCode string
+
+// WebFileBlameErrorDetail Structured error payload returned by Web Monitor file blame endpoints.
+type WebFileBlameErrorDetail struct {
+	// Code Machine-readable error code for Web Monitor file blame failures.
+	Code  WebFileBlameErrorCode `json:"code"`
+	Error string                `json:"error"`
+
+	// Origin Return destination for a valid grant. Omitted on grant_invalid.
+	Origin *WebFileOrigin `json:"origin,omitempty"`
+
+	// Path Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid.
+	Path *string `json:"path,omitempty"`
+}
+
+// WebFileBlameResponse Complete line attribution response for a granted source file.
+type WebFileBlameResponse struct {
+	Blocks      []WebFileBlameBlock  `json:"blocks"`
+	Commits     []WebFileBlameCommit `json:"commits"`
+	ContentHash string               `json:"content_hash"`
+	LineCount   int32                `json:"line_count"`
+}
+
+// WebFileBlameStatus Blame eligibility status for a granted source file.
+type WebFileBlameStatus string
+
+// WebFileBlameStatusResponse Lightweight Git blame eligibility status for a granted source file.
+type WebFileBlameStatusResponse struct {
+	// HeadOid Always populated with the resolved full HEAD commit OID when status is available; omitted otherwise.
+	HeadOid *string `json:"head_oid,omitempty"`
+
+	// Status Blame eligibility status for a granted source file.
+	Status WebFileBlameStatus `json:"status"`
+}
+
 // WebFileBrowserEntry File or directory returned by a browser listing or search.
 type WebFileBrowserEntry struct {
 	// AbsPath Absolute host path used to build file references.
@@ -3037,6 +3168,9 @@ type WebFilePreviewKind string
 
 // WebFileResponse Metadata and optional inline text for a transcript-linked or browser-opened file grant.
 type WebFileResponse struct {
+	// ContentHash Lowercase hex SHA-256 of the exact inline UTF-8 text bytes; always populated whenever text is present (including 0-byte empty text) and omitted for non-source previews.
+	ContentHash *string `json:"content_hash,omitempty"`
+
 	// FileLinks Direct file and image grants for this Markdown preview, resolved beside the opened file.
 	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
 	HomePath  *string               `json:"home_path,omitempty"`

@@ -4063,6 +4063,8 @@ model WebFileResponse {
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
   text?: string;
+  /** Lowercase hex SHA-256 of the exact inline UTF-8 text bytes; always populated whenever text is present (including 0-byte empty text) and omitted for non-source previews. */
+  content_hash?: string;
   /** Direct file and image grants for this Markdown preview, resolved beside the opened file. */
   file_links?: TranscriptFileLink[];
   /** Preview byte cap reported when preview_kind is oversized. */
@@ -4149,6 +4151,136 @@ op getWebFilePreview(
   | { @statusCode status: 415; @body detail: ErrorDetail; }
   | { @statusCode status: 422; @body detail: WebFileErrorDetail; }
   | { @statusCode status: 500; @body detail: WebFileErrorDetail; };
+
+/** Blame eligibility status for a granted source file. */
+@extension(
+  "x-enum-varnames",
+  #[
+    "WebFileBlameAvailable",
+    "WebFileBlameNotInRepository",
+    "WebFileBlameUntracked",
+    "WebFileBlameNoCommits",
+    "WebFileBlameGitUnavailable"
+  ]
+)
+enum WebFileBlameStatus {
+  available,
+  not_in_repository,
+  untracked,
+  no_commits,
+  git_unavailable,
+}
+
+/** Lightweight Git blame eligibility status for a granted source file. */
+model WebFileBlameStatusResponse {
+  status: WebFileBlameStatus;
+  /** Always populated with the resolved full HEAD commit OID when status is available; omitted otherwise. */
+  head_oid?: string;
+}
+
+/** Machine-readable error code for Web Monitor file blame failures. */
+@extension(
+  "x-enum-varnames",
+  #[
+    "WebFileBlameErrorGrantInvalid",
+    "WebFileBlameErrorFileNotFound",
+    "WebFileBlameErrorPermissionDenied",
+    "WebFileBlameErrorNonRegularFile",
+    "WebFileBlameErrorUnsupportedFile",
+    "WebFileBlameErrorIncompatibleContent",
+    "WebFileBlameErrorNotInRepository",
+    "WebFileBlameErrorUntracked",
+    "WebFileBlameErrorNoCommits",
+    "WebFileBlameErrorGitUnavailable",
+    "WebFileBlameErrorTimeout",
+    "WebFileBlameErrorCommandFailed",
+    "WebFileBlameErrorInternalError"
+  ]
+)
+enum WebFileBlameErrorCode {
+  grant_invalid,
+  file_not_found,
+  permission_denied,
+  non_regular_file,
+  unsupported_file,
+  incompatible_content,
+  not_in_repository,
+  untracked,
+  no_commits,
+  git_unavailable,
+  timeout,
+  command_failed,
+  internal_error,
+}
+
+/** Structured error payload returned by Web Monitor file blame endpoints. */
+model WebFileBlameErrorDetail {
+  code: WebFileBlameErrorCode;
+  error: string;
+  /** Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid. */
+  path?: string;
+  /** Return destination for a valid grant. Omitted on grant_invalid. */
+  origin?: WebFileOrigin;
+}
+
+/** Deduplicated commit metadata referenced by blame blocks. */
+model WebFileBlameCommit {
+  oid: string;
+  short_oid: string;
+  author: string;
+  authored_at: string;
+  subject: string;
+  previous_path?: string;
+}
+
+/** Contiguous run-length-encoded line attribution range. */
+model WebFileBlameBlock {
+  @minValue(1)
+  start_line: int32;
+  @minValue(1)
+  end_line: int32;
+  commit_oid?: string;
+}
+
+/** Complete line attribution response for a granted source file. */
+model WebFileBlameResponse {
+  content_hash: string;
+  @minValue(0)
+  line_count: int32;
+  commits: WebFileBlameCommit[];
+  blocks: WebFileBlameBlock[];
+}
+
+@get
+@route("/api/v1/web/files/{token}/blame/status")
+@operationId("GetWebFileBlameStatus")
+@tag("web")
+@doc("Check Git blame eligibility and current HEAD commit OID for a granted source file.")
+op getWebFileBlameStatus(
+  @path token: string,
+): WebFileBlameStatusResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebFileBlameErrorDetail; }
+  | { @statusCode status: 404; @body detail: WebFileBlameErrorDetail; }
+  | { @statusCode status: 422; @body detail: WebFileBlameErrorDetail; }
+  | { @statusCode status: 504; @body detail: WebFileBlameErrorDetail; }
+  | { @statusCode status: 500; @body detail: WebFileBlameErrorDetail; };
+
+@get
+@route("/api/v1/web/files/{token}/blame")
+@operationId("GetWebFileBlame")
+@tag("web")
+@doc("Compute Git blame line attribution for a granted source file.")
+op getWebFileBlame(
+  @path token: string,
+): WebFileBlameResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebFileBlameErrorDetail; }
+  | { @statusCode status: 404; @body detail: WebFileBlameErrorDetail; }
+  | { @statusCode status: 422; @body detail: WebFileBlameErrorDetail; }
+  | { @statusCode status: 503; @body detail: WebFileBlameErrorDetail; }
+  | { @statusCode status: 504; @body detail: WebFileBlameErrorDetail; }
+  | { @statusCode status: 500; @body detail: WebFileBlameErrorDetail; };
 
 /** Lifecycle of a daemon-owned terminal. */
 enum WebTerminalStatus {
