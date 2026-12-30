@@ -380,7 +380,8 @@ describe('Managed composer', () => {
       new File(['image'], 'photo.heic', { type: 'image/heic' }),
     ];
 
-    // Act: use the general image picker and simulate the browser failing to decode HEIC.
+    // Act: wait for journal restore, use the general image picker, and simulate HEIC decode failure.
+    await screen.findByLabelText('Instruction');
     const picker = await screen.findByLabelText('Attach images');
     expect(picker).toHaveAttribute('accept', 'image/*');
     fireEvent.change(picker, { target: { files } });
