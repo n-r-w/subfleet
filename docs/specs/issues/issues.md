@@ -23,3 +23,4 @@
 | ISS.55 | Fixed | Reopening a suspended chat after new messages causes prolonged automatic scrolling through missed history (consolidated into `RM63`) | [problem](web-chat-reconnect-scroll/problem.md), [solution](../features/web-workbench-chat-performance/solution.md) |
 | ISS.56 | Open | Changes tree nests interactive action buttons inside `<summary>` disclosure elements | [problem](web-changes-tree-interactive-summary/problem.md) |
 | ISS.57 | Fixed | Dense tool history and overlapping tool spans inflate chat pages and stall history scrolling (consolidated into `RM63`) | [problem](web-history-span-and-payload-density/problem.md), [solution](../features/web-workbench-chat-performance/solution.md) |
+| ISS.58 | Open | Antigravity ACP startup retries lack observability, waste attempts on negative cache, and leak bridge processes | [problem](acp-antigravity-startup-retries/problem.md), [analysis](acp-antigravity-startup-retries/analysis.md) |
