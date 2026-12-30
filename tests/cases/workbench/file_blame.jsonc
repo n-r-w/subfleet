@@ -25,40 +25,58 @@
     {"id":"register","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{"cwd":"{{steps.linked.response.cwd}}"}}},
     {"id":"visible","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.register.response.structured.orchestrator_token}}","subagent":"missing","cwd":"{{steps.linked.response.cwd}}","description":"Make the root visible","prompt":"probe:File blame"}},"expect_mode":"partial","expect":{"is_error":true}},
 
-    // Act on a tracked file using both routes and then edit its backing bytes. Assert exact snapshot reconciliation and local attribution.
+    // Act by opening and blaming the tracked file on the linked checkout.
+    // Assert the probe's HEAD owns the committed line and blame matches the inspected hash.
     {"id":"open","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"project","path":"app.go"}},"expect_mode":"partial","expect":{"status":200,"body":{"token":{"$not_empty":true},"text":"package demo\n","content_hash":{"$matches":"^[a-f0-9]{64}$"}}}},
     {"id":"available","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame/status","path_params":{"token":"{{steps.open.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"available","head_oid":{"$matches":"^[a-f0-9]{40,64}$"}}}},
     {"id":"blame-initial","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"content_hash":"{{steps.open.response.body.content_hash}}","line_count":1,"commits":[{"oid":"{{steps.available.response.body.head_oid}}","author":"Git Fixture","authored_at":{"$rfc3339":true}}],"blocks":[{"start_line":1,"end_line":1,"commit_oid":"{{steps.available.response.body.head_oid}}"}]}}},
+    // Act by editing, reinspecting, and blaming the same grant.
+    // Assert the new hash matches the edited snapshot and only the added line is local.
     {"id":"edit","kind":"prepare","handler":"WriteReloadFile","request":{"path":"repo-linked/app.go","content":"package demo\n// local\n"}},
     {"id":"reinspect","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}","path_params":{"token":"{{steps.open.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"text":"package demo\n// local\n","content_hash":{"$matches":"^[a-f0-9]{64}$"}}}},
     {"id":"blame-edited","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"content_hash":"{{steps.reinspect.response.body.content_hash}}","line_count":2,"commits":[{"oid":"{{steps.available.response.body.head_oid}}"}],"blocks":[{"start_line":1,"end_line":1,"commit_oid":"{{steps.available.response.body.head_oid}}"},{"start_line":2,"end_line":2,"commit_oid":{"$absent":true}}]}}},
     {"id":"changed-hash","kind":"verify","handler":"Verify","request":{"actual":"{{steps.blame-edited.response.body.content_hash}}","expected":{"$matches":"^[a-f0-9]{64}$"},"not_contains":["{{steps.open.response.body.content_hash}}"]}},
 
-    // Act on readable but Git-ineligible sources. Assert semantic status and structured blame errors.
+    // Act on a readable untracked file.
+    // Assert both routes classify it as untracked.
     {"id":"open-untracked","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"project","path":"new.txt"}},"expect_mode":"partial","expect":{"status":200,"body":{"token":{"$not_empty":true},"preview_kind":"text"}}},
     {"id":"untracked","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame/status","path_params":{"token":"{{steps.open-untracked.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"untracked","head_oid":{"$absent":true}}}},
     {"id":"blame-untracked","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open-untracked.response.body.token}}"}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"untracked"}}},
+    // Act by staging the file and probing its existing grant again.
+    // Assert availability updates once the path is tracked.
     {"id":"start-tracking","kind":"prepare","handler":"StageGitFile","request":{"root":"{{steps.linked.response.cwd}}","path":"new.txt"}},
     {"id":"newly-tracked","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame/status","path_params":{"token":"{{steps.open-untracked.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"available","head_oid":{"$matches":"^[a-f0-9]{40,64}$"}}}},
+    // Act on a readable file outside Git.
+    // Assert both routes classify it as outside a repository.
     {"id":"open-nongit","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"host","path":"{{steps.outside.response.cwd}}/plain.txt"}},"expect_mode":"partial","expect":{"status":200,"body":{"token":{"$not_empty":true},"preview_kind":"text"}}},
     {"id":"nongit","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame/status","path_params":{"token":"{{steps.open-nongit.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"not_in_repository","head_oid":{"$absent":true}}}},
     {"id":"blame-nongit","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open-nongit.response.body.token}}"}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"not_in_repository"}}},
+    // Act on a staged file in a repository with no commits.
+    // Assert staging alone does not make blame available.
     {"id":"open-unborn","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"host","path":"{{steps.unborn.response.cwd}}/staged.txt"}},"expect_mode":"partial","expect":{"status":200,"body":{"token":{"$not_empty":true},"preview_kind":"text"}}},
     {"id":"unborn-status","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame/status","path_params":{"token":"{{steps.open-unborn.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"no_commits","head_oid":{"$absent":true}}}},
     {"id":"blame-unborn","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open-unborn.response.body.token}}"}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"no_commits"}}},
 
-    // Act on empty and unsupported files. Assert array shape and that only inline source carries a hash.
+    // Act on a tracked empty file.
+    // Assert the empty snapshot has a hash and returns zero rows with empty arrays.
     {"id":"open-empty","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"project","path":"empty.txt"}},"expect_mode":"partial","expect":{"status":200,"body":{"token":{"$not_empty":true},"text":"","content_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}}},
     {"id":"blame-empty","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open-empty.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"content_hash":"{{steps.open-empty.response.body.content_hash}}","line_count":0,"commits":[],"blocks":[]}}},
+    // Act on binary and oversized files.
+    // Assert unsupported files have no source hash and are rejected by the Git routes.
     {"id":"open-binary","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"project","path":"binary.txt"}},"expect_mode":"partial","expect":{"status":200,"body":{"token":{"$not_empty":true},"preview_kind":"binary","content_hash":{"$absent":true}}}},
     {"id":"binary-status","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame/status","path_params":{"token":"{{steps.open-binary.response.body.token}}"}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"unsupported_file"}}},
     {"id":"open-large","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"project","path":"large.txt"}},"expect_mode":"partial","expect":{"status":200,"body":{"token":{"$not_empty":true},"preview_kind":"oversized","content_hash":{"$absent":true}}}},
     {"id":"blame-large","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open-large.response.body.token}}"}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"unsupported_file"}}},
 
-    // Act with an unknown grant, delete a granted file, and deny a previously open Host path. Assert access classification and redaction.
+    // Act by probing an unknown grant.
+    // Assert invalid grants expose neither path nor origin.
     {"id":"unknown","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame/status","path_params":{"token":"invalid-token"}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"grant_invalid","path":{"$absent":true},"origin":{"$absent":true}}}},
+    // Act by deleting a file and blaming its existing grant.
+    // Assert a missing file retains the authorized path and origin.
     {"id":"remove-file","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.linked.response.cwd}}","name":"app.go","remove":true}},
     {"id":"missing","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open.response.body.token}}"}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"file_not_found","path":"{{steps.linked.response.cwd}}/app.go","origin":{"kind":"task","id":"orch-1"}}}},
+    // Act by protecting a previously granted host path and reloading policy.
+    // Assert that access denial invalidates the grant without exposing path or origin.
     {"id":"deny-path","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: tmux, profile: antigravity, data_dir: outside}\n"}},
     {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200}},
     {"id":"denied","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open-nongit.response.body.token}}"}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"grant_invalid","path":{"$absent":true},"origin":{"$absent":true}}}}

@@ -55,6 +55,9 @@ func (s *Service) BlameFile(ctx context.Context, physicalPath string, content []
 	if unavailable := target.availability.Status.UnavailableError(); unavailable != nil {
 		return webfile.BlameResult{}, unavailable
 	}
+	if len(content) == 0 {
+		return webfile.BlameResult{}, nil
+	}
 	return runBlame(ctx, target, content, func(path string) bool { return s.pathError(target.root, path) == nil })
 }
 
@@ -84,8 +87,8 @@ func (s *Service) resolveBlameTarget(ctx context.Context, physicalPath string) (
 		}
 		return blameTargetFailure(errors.Join(err, ctx.Err()))
 	}
-	const lsFiles, nul = "ls-files", "\x00"
-	raw, err := output(ctx, info.Root, read|literal, lsFiles, zero, endOptions, path)
+	const nul = "\x00"
+	raw, err := output(ctx, info.Root, read|literal, listFiles, zero, endOptions, path)
 	if err != nil {
 		return blameTargetFailure(err)
 	}

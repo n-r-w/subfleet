@@ -3,6 +3,8 @@
 package webfile
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -51,6 +53,35 @@ func TestFileBlameUsesPhysicalSnapshot(t *testing.T) {
 	require.NotEmpty(t, inspected.ContentHash.OrEmpty())
 	require.Equal(t, inspected.ContentHash.OrEmpty(), blamed.ContentHash)
 	require.Equal(t, []web.FileBlameBlockView{{StartLine: 1, EndLine: 1, CommitOID: mo.None[string]()}}, blamed.Blocks)
+}
+
+// TestFileBlamePreservesCommandDiagnostic classifies a command failure without changing its diagnostic.
+func TestFileBlamePreservesCommandDiagnostic(t *testing.T) {
+	t.Parallel()
+	// Arrange a granted source and a classified Git failure with multiline stderr.
+	ctrl := gomock.NewController(t)
+	reader, blame := NewMockHostFileReader(ctrl), NewMockFileBlameReader(ctrl)
+	svc := New(reader, time.Now, "", mo.None[string](), nil, nil, blame)
+	const path, source = "/repo/app.go", "source\n"
+	reader.EXPECT().IsDenied(path).Return(false)
+	token := svc.IssueGrant(sessionOrigin("s"), path)
+	reader.EXPECT().Open(gomock.Any(), path).Return(HostFile{
+		Path:    path,
+		Size:    int64(len(source)),
+		Content: seekable(source),
+	}, nil)
+	stderr := errors.New("fatal: failed to read commit\nerror: invalid object")
+	cause := fmt.Errorf("git blame: %w\n%w", ErrBlameCommandFailed, stderr)
+	blame.EXPECT().BlameFile(gomock.Any(), path, []byte(source)).Return(BlameResult{}, cause)
+
+	// Act by blaming the valid grant.
+	_, err := svc.BlameFile(t.Context(), token)
+
+	// Assert the API-facing error preserves the complete adapter cause and its classification.
+	require.EqualError(t, err, cause.Error())
+	require.ErrorIs(t, err, web.ErrBlameCommandFailed)
+	require.ErrorIs(t, err, cause)
+	require.ErrorIs(t, err, stderr)
 }
 
 // TestBlameRejectsLoneCarriageReturn rejects an incompatible trailing separator before executing Git.

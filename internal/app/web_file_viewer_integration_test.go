@@ -206,7 +206,7 @@ agents:
 						func(t *testing.T) { checkViewerArtifact(t, endpoint, id, cwd, links[a.target], a) },
 					)
 				}
-				// Act and assert Git eligibility is decoupled from readable transcript grants on both listeners.
+				// Act by checking Git eligibility on the readable transcript grant.
 				_, statusBody := viewerRequest(
 					t,
 					endpoint,
@@ -215,6 +215,7 @@ agents:
 					nil,
 					http.StatusOK,
 				)
+				// Assert the non-Git status is independent of file access.
 				var availabilityStatus operator.WebFileBlameStatusResponse
 				require.NoError(t, json.Unmarshal(statusBody, &availabilityStatus))
 				require.Equal(t, operator.WebFileBlameNotInRepository, availabilityStatus.Status)
@@ -228,9 +229,9 @@ agents:
 					nil,
 					http.StatusUnprocessableEntity,
 				)
+				// Assert the source kind failed without invalidating the grant context.
 				var blameError operator.WebFileBlameErrorDetail
 				require.NoError(t, json.Unmarshal(blameBody, &blameError))
-				// Assert the source kind failed without invalidating the grant context.
 				require.Equal(t, operator.WebFileBlameErrorUnsupportedFile, blameError.Code)
 				require.Equal(t, new(filepath.Join(cwd, "large.txt")), blameError.Path)
 				// Act and assert browser admission, literal dot segments, and file type rejections on the listener.
@@ -299,9 +300,11 @@ agents:
 			daemon, stop := startConfiguredWebMonitorDaemon(t, ctx, path)
 			defer stop()
 			endpoint := viewerAddress(t, daemon, mode)
-			// Assert the old capability fails and a fresh snapshot restores access.
+			// Assert the old source and HTML grants fail after the restart.
 			checkViewerError(t, endpoint, old, 404, "grant_invalid", "", "")
 			checkViewerError(t, endpoint, oldHTML, 404, "grant_invalid", "", "")
+
+			// Act by probing Git eligibility with the old source grant.
 			_, oldBlame := viewerRequest(
 				t,
 				endpoint,
@@ -310,13 +313,16 @@ agents:
 				nil,
 				http.StatusNotFound,
 			)
+			// Assert the invalid grant exposes neither path nor origin.
 			var blameError operator.WebFileBlameErrorDetail
 			require.NoError(t, json.Unmarshal(oldBlame, &blameError))
 			require.Equal(t, operator.WebFileBlameErrorGrantInvalid, blameError.Code)
 			require.Nil(t, blameError.Path)
 			require.Nil(t, blameError.Origin)
+			// Act by obtaining fresh grants from the persisted history.
 			detail := viewerSnapshot(t, endpoint, id)
 			fresh := viewerLinks(t, sessionViewerEntries(detail.History), promptURI, targets)
+			// Assert the new grants restore access to the original files.
 			require.NotEqual(t, old, fresh[viewerSource])
 			checkViewerArtifact(t, endpoint, id, cwd, fresh[viewerSource], artifacts[0])
 			require.NotEqual(t, oldHTML, fresh[active.target])

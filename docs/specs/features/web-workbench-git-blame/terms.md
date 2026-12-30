@@ -1,6 +1,6 @@
 # Web Workbench File Viewer Git Blame Terminology
 
-- **Blame availability (`blame_status`)**: Eligibility of a visible source-capable file for Git blame (`available`, `not_in_repository`, `untracked`, `no_commits`, or `git_unavailable`), resolved asynchronously so opening or refreshing a document never waits on Git.
+- **Blame availability (`status`)**: Eligibility of a visible source-capable file for Git blame (`available`, `not_in_repository`, `untracked`, `no_commits`, or `git_unavailable`), resolved asynchronously so opening or refreshing a document never waits on Git.
 - **Blame block**: A maximal contiguous range of 1-based source lines (`start_line`..`end_line`) sharing the same attribution (either one commit OID or uncommitted local changes).
 - **Blame gutter**: The optional column rendered immediately to the left of the line-number column in `CodeViewer` while Git blame is enabled, displaying the commit author and date (or `Uncommitted`) on the first visible line of each blame block.
 - **Commit details popover**: The interactive overlay opened by clicking a blame gutter cell, presenting the commit subject, author, timestamp, short SHA with full-OID copy action, and optional previous path for renamed files (or a local-change explanation for uncommitted lines).

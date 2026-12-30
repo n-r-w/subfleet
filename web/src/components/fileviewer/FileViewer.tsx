@@ -56,10 +56,8 @@ type ViewerProps = ViewerSource & {
   presentation: ViewerPresentation;
   /** Independent position identity for this preview stack entry. */
   scrollKey?: string;
-  /** Owner of the checkout shown by Files, independent of the Changes selection. */
-  filesTarget?: WorkspaceTarget;
-  /** Whether Files is backed by a known Git checkout. */
-  filesGitAvailable?: boolean;
+  /** Git-capable Files checkout, independent of the Changes selection. */
+  gitFilesTarget?: WorkspaceTarget;
   /** Checkout directory enabling relative-path copy controls. */
   registeredBase?: string;
   /** Reports the loaded absolute path for Files row highlighting. */
@@ -120,8 +118,7 @@ export function FileViewer({
   presentation,
   browserRequest,
   scrollKey,
-  filesTarget,
-  filesGitAvailable,
+  gitFilesTarget,
   registeredBase,
   onLoadedPath,
   onClose,
@@ -265,8 +262,7 @@ export function FileViewer({
     stale,
     active,
     revokedToken,
-    filesTarget,
-    filesGitAvailable,
+    gitFilesTarget,
     inspecting: fetchStatus !== 'idle',
     registeredBase,
     browserScope: browserRequest?.scope,

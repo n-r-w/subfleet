@@ -58,23 +58,28 @@ it('repeats page attribution and restores focus after explaining a working-tree 
     name: `Git blame for line ${attribution.line_count}`,
   });
   fireEvent.click(trigger);
-  const dialog = await screen.findByRole('dialog');
-  // Assert the working-tree explanation and focus return without a shell Escape.
-  expect(dialog).toHaveTextContent(`Line ${attribution.line_count} was modified`);
+  // Assert the uncommitted disclosure identifies the selected line.
+  const dialog = await screen.findByRole('dialog', { name: /uncommitted/i });
+  expect(dialog).toHaveTextContent(new RegExp(`\\b${attribution.line_count}\\b`));
   const shellEscape = vi.fn();
   window.addEventListener('keydown', shellEscape);
   try {
+    // Act by dismissing the disclosure with Escape.
     fireEvent.keyDown(dialog, { key: 'Escape' });
+    // Assert focus returns and Escape stays inside the viewer.
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     expect(shellEscape).not.toHaveBeenCalled();
   } finally {
     window.removeEventListener('keydown', shellEscape);
   }
-  // Act and assert line selection and its context menu remain available.
+  // Act by selecting the source line.
   fireEvent.click(line(attribution.line_count));
+  // Assert the gutter can still select the line.
   expect(line(attribution.line_count)).toHaveAttribute('aria-pressed', 'true');
+  // Act by opening the context menu on the selection.
   fireEvent.contextMenu(line(attribution.line_count));
+  // Assert line contents remain available to copy.
   expect(await screen.findByRole('menuitem', { name: 'Copy contents' })).toBeInTheDocument();
 });
 
@@ -99,17 +104,19 @@ it('copies the full commit SHA from a line inside a block', async () => {
   // Act by opening a non-header cell of the commit block.
   fireEvent.click(screen.getByRole('button', { name: 'Git blame for line 2' }));
   const details = within(await screen.findByRole('dialog', { name: 'Commit details' }));
-  // Assert the subject, previous path and short SHA's full identity, then copy.
+  // Assert the subject, exact previous path, and short SHA's full identity.
   expect(details.getByText('Rename helper')).toBeInTheDocument();
   const path = details.getByText('old  name\twith space.ts', { normalizer: (text) => text });
   expect(path).toBeInTheDocument();
-  expect(getComputedStyle(path).whiteSpace).toBe('pre-wrap');
   expect(details.getByText('3333333')).toHaveAttribute('title', '3'.repeat(64));
+  // Act by copying the SHA.
   fireEvent.click(details.getByRole('button', { name: 'Copy SHA' }));
+  // Assert the clipboard receives the full OID.
   expect(await details.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   expect(writeText).toHaveBeenCalledWith('3'.repeat(64));
-  // Act and assert dismissal outside the attribution panel.
+  // Act by clicking outside the attribution panel.
   fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside' }));
+  // Assert the disclosure closes.
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 

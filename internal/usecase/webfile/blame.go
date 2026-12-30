@@ -17,7 +17,7 @@ func (s *Service) CheckFileBlameStatus(ctx context.Context, token string) (web.F
 	}
 	status, err := s.blame.CheckBlameAvailability(ctx, source.path)
 	if err != nil {
-		return web.FileBlameStatusView{}, key.blameError(err)
+		return web.FileBlameStatusView{}, key.hostError(mapBlameError(err))
 	}
 	return web.FileBlameStatusView{
 		Status:  string(status.Status),
@@ -34,9 +34,9 @@ func (s *Service) BlameFile(ctx context.Context, token string) (web.FileBlameVie
 	if hasLoneCR(source.data) {
 		return web.FileBlameView{}, key.hostError(web.ErrBlameIncompatibleContent)
 	}
-	result, err := s.blameSource(ctx, source)
+	result, err := s.blame.BlameFile(ctx, source.path, source.data)
 	if err != nil {
-		return web.FileBlameView{}, key.blameError(err)
+		return web.FileBlameView{}, key.hostError(mapBlameError(err))
 	}
 	return blameView(sha256Hex(source.data), result), nil
 }
@@ -51,18 +51,6 @@ func (s *Service) openBlameSource(ctx context.Context, token string) (grantKey, 
 		return grantKey{}, sourceSnapshot{}, key.hostError(web.ErrBlameUnsupportedFile)
 	}
 	return key, source, nil
-}
-
-// blameSource checks eligibility even when there are no rows for Git to attribute.
-func (s *Service) blameSource(ctx context.Context, source sourceSnapshot) (BlameResult, error) {
-	if len(source.data) != 0 {
-		return s.blame.BlameFile(ctx, source.path, source.data)
-	}
-	status, err := s.blame.CheckBlameAvailability(ctx, source.path)
-	if err != nil {
-		return BlameResult{}, err
-	}
-	return BlameResult{}, status.Status.UnavailableError()
 }
 
 // sha256Hex identifies the exact inline source bytes used by inspection and attribution.
@@ -99,24 +87,41 @@ func blameView(hash string, result BlameResult) web.FileBlameView {
 	}
 }
 
-// blameError preserves the adapter diagnostic while classifying failures for the authorized grant.
-func (k grantKey) blameError(err error) error {
+// mappedBlameError adds a controller classification without rewriting the adapter diagnostic.
+type mappedBlameError struct {
+	kind  error // Controller classification.
+	cause error // Complete adapter error.
+}
+
+// Error reports the original diagnostic.
+func (e mappedBlameError) Error() string { return e.cause.Error() }
+
+// Unwrap exposes the classification and the original cause.
+func (e mappedBlameError) Unwrap() []error { return []error{e.kind, e.cause} }
+
+// mapBlameError classifies adapter failures for the controller.
+func mapBlameError(err error) error {
+	var kind error
 	switch {
-	case errors.Is(err, ErrBlameNotInRepository):
-		return k.hostError(web.ErrBlameNotInRepository)
-	case errors.Is(err, ErrBlameUntracked):
-		return k.hostError(web.ErrBlameUntracked)
-	case errors.Is(err, ErrBlameNoCommits):
-		return k.hostError(web.ErrBlameNoCommits)
+	case errors.Is(err, errBlameNotInRepository):
+		kind = web.ErrBlameNotInRepository
+	case errors.Is(err, errBlameUntracked):
+		kind = web.ErrBlameUntracked
+	case errors.Is(err, errBlameNoCommits):
+		kind = web.ErrBlameNoCommits
 	case errors.Is(err, ErrBlameGitUnavailable):
-		return k.hostError(errors.Join(web.ErrBlameGitUnavailable, err))
+		kind = web.ErrBlameGitUnavailable
 	case errors.Is(err, ErrBlameIncompatibleContent):
-		return k.hostError(errors.Join(web.ErrBlameIncompatibleContent, err))
+		kind = web.ErrBlameIncompatibleContent
 	case errors.Is(err, ErrBlameTimeout), errors.Is(err, context.DeadlineExceeded):
-		return k.hostError(errors.Join(web.ErrBlameTimeout, err))
+		kind = web.ErrBlameTimeout
 	case errors.Is(err, ErrBlameCommandFailed):
-		return k.hostError(errors.Join(web.ErrBlameCommandFailed, err))
+		kind = web.ErrBlameCommandFailed
 	default:
-		return k.hostError(err)
+		return err
+	}
+	return mappedBlameError{
+		kind:  kind,
+		cause: err,
 	}
 }

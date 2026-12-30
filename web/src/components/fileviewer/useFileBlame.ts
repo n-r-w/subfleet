@@ -29,10 +29,8 @@ interface FileBlameOptions {
   active: boolean;
   /** Grant explicitly retired by monitoring. */
   revokedToken?: string;
-  /** Owner of the checkout shown by Files. */
-  filesTarget?: WorkspaceTarget;
-  /** Whether Files is backed by a known Git checkout. */
-  filesGitAvailable?: boolean;
+  /** Git-capable Files checkout to observe. */
+  gitFilesTarget?: WorkspaceTarget;
   /** Whether the owning file inspection is still reading. */
   inspecting: boolean;
   /** Path resolution rules for a browser open. */
@@ -53,8 +51,7 @@ export function useFileBlame({
   stale,
   active,
   revokedToken,
-  filesTarget,
-  filesGitAvailable,
+  gitFilesTarget,
   inspecting,
   browserScope,
   registeredBase,
@@ -155,20 +152,24 @@ export function useFileBlame({
     },
   });
 
-  const observeGit =
+  const gitInterest =
     canProbe &&
-    !!filesGitAvailable &&
-    !!filesTarget &&
-    belongsToFilesCheckout({ filesTarget, browserScope, filePath: file?.path, registeredBase });
-  const { tick } = useMonitorInterest(
-    observeGit && filesTarget ? { ...monitorOwner(filesTarget), kind: 'git' } : undefined,
-  );
+    gitFilesTarget &&
+    belongsToFilesCheckout({
+      filesTarget: gitFilesTarget,
+      browserScope,
+      filePath: file?.path,
+      registeredBase,
+    })
+      ? { ...monitorOwner(gitFilesTarget), kind: 'git' as const }
+      : undefined;
+  const { tick } = useMonitorInterest(gitInterest);
   useMonitorRead(
     token,
     tick,
     status.fetchStatus,
     () => void status.refetch({ cancelRefetch: false }),
-    observeGit,
+    !!gitInterest,
   );
 
   // Keep the last confirmed HEAD across transient probe failures and only refresh a previously requested snapshot.

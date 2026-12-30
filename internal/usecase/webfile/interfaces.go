@@ -25,9 +25,9 @@ var (
 // Blame adapter failures distinguish eligibility, incompatible rows and failed Git operations.
 var (
 	ErrBlameIncompatibleContent = errors.New("source rows do not match Git blame")
-	ErrBlameNotInRepository     = errors.New("file is not in a Git repository")
-	ErrBlameUntracked           = errors.New("file is not tracked by Git")
-	ErrBlameNoCommits           = errors.New("repository has no commits yet")
+	errBlameNotInRepository     = errors.New("file is not in a Git repository")
+	errBlameUntracked           = errors.New("file is not tracked by Git")
+	errBlameNoCommits           = errors.New("repository has no commits yet")
 	ErrBlameGitUnavailable      = errors.New("host Git executable is unavailable")
 	ErrBlameTimeout             = errors.New("timed out while checking Git blame")
 	ErrBlameCommandFailed       = errors.New("could not compute Git blame")
@@ -59,11 +59,11 @@ func (s BlameStatus) UnavailableError() error {
 	case BlameAvailable:
 		return nil
 	case BlameNotInRepository:
-		return ErrBlameNotInRepository
+		return errBlameNotInRepository
 	case BlameUntracked:
-		return ErrBlameUntracked
+		return errBlameUntracked
 	case BlameNoCommits:
-		return ErrBlameNoCommits
+		return errBlameNoCommits
 	case BlameGitUnavailable:
 		return ErrBlameGitUnavailable
 	default:

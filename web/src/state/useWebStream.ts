@@ -149,6 +149,7 @@ export function useWebStream({
   const handleDeleted = useEffectEvent((event: TasksDeleted) => onTasksDeleted?.(event));
   const handleRemoved = useEffectEvent((items: MonitorRemoval[]) => onMonitorRemoved?.(items));
   const handleGrant = useEffectEvent((token: string) => {
+    // Let the surface inspect navigation and replacement grants before evicting token-keyed reads.
     onGrantInvalid?.(token);
     purgeFileGrantQueries(queryClient, token);
   });

@@ -27,7 +27,7 @@ import {
   FileAvailabilityProvider,
   useFileAvailabilityStore,
 } from '../../state/fileAvailabilityStore';
-import { isFileGrantQuery } from '../../state/fileQueries';
+import { isFileGrantQuery, purgeFileGrantQueries } from '../../state/fileQueries';
 import type { MemoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { type SessionDetailCache, visibleTranscriptEntries } from '../../state/sessionCache';
@@ -618,7 +618,7 @@ function WorkbenchShell({
   function onTasksDeleted(event: TasksDeleted) {
     reconcileStreamDeleted(event.task_ids, 'fleet');
   }
-  // Revoked content is discarded even when no automatic read is allowed.
+  // Clear navigation and cached replacement grants outside the token-keyed purge.
   function onGrantInvalid(token: string) {
     fileAvailability.invalidate(token);
     fileBrowser.purgeToken(token);
@@ -630,11 +630,11 @@ function WorkbenchShell({
         queryKey: readonly unknown[];
         state: { data: unknown };
       }) =>
-        isFileGrantQuery(queryKey, token) ||
-        ((queryKey[0] === 'browserFile' ||
+        !isFileGrantQuery(queryKey, token) &&
+        (queryKey[0] === 'browserFile' ||
           queryKey[0] === 'webFile' ||
           queryKey[0] === 'fileLocation') &&
-          (state.data as { token?: string } | undefined)?.token === token),
+        (state.data as { token?: string } | undefined)?.token === token,
     };
     const queries = queryClient.getQueryCache().findAll(filters);
     if (
@@ -674,7 +674,10 @@ function WorkbenchShell({
       )
         revoked.add(file.token);
     }
-    for (const token of revoked) onGrantInvalid(token);
+    for (const token of revoked) {
+      onGrantInvalid(token);
+      purgeFileGrantQueries(queryClient, token);
+    }
     const deletedTaskIds: string[] = [];
     for (const item of items) {
       const { project_key, worktree_id, task_id, session_id } = item;
@@ -867,8 +870,7 @@ function WorkbenchShell({
       review={route}
       taskId={id}
       sessionId={sessionId}
-      filesTarget={filesTarget}
-      filesGitAvailable={filesGitAvailable}
+      gitFilesTarget={filesGitAvailable ? filesTarget : undefined}
       registeredBase={registeredBase}
       onLoadedPath={reportPreviewPath}
       browser={browserPreview}

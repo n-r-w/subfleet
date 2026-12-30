@@ -30,12 +30,6 @@ const (
 // errBlameShortOutput allows a natural failing Git exit to explain incomplete stdout.
 var errBlameShortOutput = errors.New("blame output ended before all source rows were verified")
 
-// blameOrigin tracks the first path Git reported for a commit and its position in deduplicated metadata.
-type blameOrigin struct {
-	index int    // Index in the commit table.
-	path  string // First decoded filename, regardless of whether policy admits it.
-}
-
 // blameRow contains the header and optional metadata associated with one echoed source row.
 type blameRow struct {
 	oid        mo.Option[string] // Full commit OID, absent for uncommitted content.
@@ -86,9 +80,9 @@ type blameDecoder struct {
 	reader            *bufio.Reader // Porcelain stream with a bounded header buffer.
 	path              string        // Current repository-relative path.
 	allowPreviousPath func(string) bool
-	metadataBytes     int                    // Cumulative metadata consumed in the stream.
-	origins           map[string]blameOrigin // First historical origin for each seen commit.
-	result            webfile.BlameResult    // Complete result being constructed, published only at EOF.
+	metadataBytes     int                 // Cumulative metadata consumed in the stream.
+	commitIndexes     map[string]int      // Commit table index for each seen OID.
+	result            webfile.BlameResult // Complete result being constructed, published only at EOF.
 }
 
 // parseBlamePorcelain decodes attribution while verifying each echoed row.
@@ -100,7 +94,7 @@ func parseBlamePorcelain(
 		path:              path,
 		allowPreviousPath: allowPreviousPath,
 		metadataBytes:     0,
-		origins:           make(map[string]blameOrigin),
+		commitIndexes:     make(map[string]int),
 		result:            webfile.BlameResult{},
 	}
 	for {
@@ -255,10 +249,11 @@ func (d *blameDecoder) recordCommit(row blameRow) error {
 	if !committed {
 		return nil
 	}
-	if origin, seen := d.origins[oid]; seen {
-		// Porcelain re-emits filenames when attribution for one commit spans several paths.
-		if row.filename != "" && row.filename != origin.path {
-			d.result.Commits[origin.index].PreviousPath = mo.None[string]()
+	if index, seen := d.commitIndexes[oid]; seen {
+		// A conflicting filename permanently clears the hint; omitted filenames do not.
+		commit := &d.result.Commits[index]
+		if previous, ok := commit.PreviousPath.Get(); ok && row.filename != "" && row.filename != previous {
+			commit.PreviousPath = mo.None[string]()
 		}
 		return nil
 	}
@@ -269,10 +264,7 @@ func (d *blameDecoder) recordCommit(row blameRow) error {
 	if row.filename != d.path && d.allowPreviousPath != nil && d.allowPreviousPath(row.filename) {
 		previous = mo.Some(row.filename)
 	}
-	d.origins[oid] = blameOrigin{
-		index: len(d.result.Commits),
-		path:  row.filename,
-	}
+	d.commitIndexes[oid] = len(d.result.Commits)
 	d.result.Commits = append(d.result.Commits, webfile.BlameCommit{
 		OID:          oid,
 		ShortOID:     oid[:min(blameShortOID, len(oid))],

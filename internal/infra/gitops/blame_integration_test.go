@@ -72,7 +72,7 @@ func TestBlameEligibility(t *testing.T) {
 	put(t, root, "empty", "")
 	fixtureGit(t, root, "add", "empty")
 	denied := adapter(t, hostfile.PathDenier(func(path string) bool { return path == filepath.Join(root, ".git") }))
-	// Act and assert each path's semantic eligibility without inferring membership from a directory prefix.
+	// Check eligibility independently of whether a path shares a tracked directory prefix.
 	for _, tc := range []struct {
 		adapter *Service
 		path    string
@@ -85,17 +85,50 @@ func TestBlameEligibility(t *testing.T) {
 		{s, filepath.Join(root, "dir"), webfile.BlameUntracked},
 		{s, filepath.Join(root, "empty"), webfile.BlameAvailable},
 	} {
+		// Act on the fixture path.
 		status, err := tc.adapter.CheckBlameAvailability(t.Context(), tc.path)
+		// Assert its semantic eligibility.
 		require.NoError(t, err, "%s", tc.path)
 		require.Equal(t, tc.want, status.Status, "%s", tc.path)
 	}
-	// Act on a damaged branch through both availability and shared history discovery.
+	// Arrange the original Git diagnostic for the damaged branch.
+	_, gitErr := gitCommand(
+		t.Context(),
+		corrupt,
+		read,
+		"rev-parse",
+		"--verify",
+		"--end-of-options",
+		"HEAD^{commit}",
+	).Output()
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, gitErr, &exitErr)
+	diagnostic := strings.TrimSpace(string(exitErr.Stderr))
+	require.NotEmpty(t, diagnostic)
+
+	// Act on the damaged branch through availability.
 	_, err := s.CheckBlameAvailability(t.Context(), filepath.Join(corrupt, "app"))
-	_, historyErr := s.RecentCommits(t.Context(), corrupt, 1)
-	// Assert errors retain Git's diagnostic rather than simulating a repository with no history.
+	// Assert a classified failure retains Git's diagnostic rather than reporting no commits.
 	require.ErrorIs(t, err, webfile.ErrBlameCommandFailed)
-	require.ErrorContains(t, err, "Needed a single revision")
-	require.ErrorContains(t, historyErr, "Needed a single revision")
+	require.ErrorContains(t, err, diagnostic)
+
+	// Act on the same branch through history discovery.
+	_, historyErr := s.RecentCommits(t.Context(), corrupt, 1)
+	// Assert history also retains Git's diagnostic.
+	require.ErrorContains(t, historyErr, diagnostic)
+
+	// Act by blaming the tracked empty snapshot.
+	emptyPath := filepath.Join(root, "empty")
+	result, err := s.BlameFile(t.Context(), emptyPath, nil)
+	// Assert eligible empty content yields no attribution.
+	require.NoError(t, err)
+	require.Empty(t, result)
+
+	// Act by removing the empty file from the index and blaming it again.
+	fixtureGit(t, root, "rm", "--cached", "empty")
+	_, err = s.BlameFile(t.Context(), emptyPath, nil)
+	// Assert empty content still requires a tracked path.
+	require.ErrorIs(t, err, webfile.BlameUntracked.UnavailableError())
 }
 
 // TestBlameMergeConflict preserves native Git attribution for committed sides and uncommitted markers.
