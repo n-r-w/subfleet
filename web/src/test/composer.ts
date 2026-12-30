@@ -1,6 +1,6 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { vi } from 'vitest';
-import type { MentionItem, Mentions } from '../api/types';
+import type { ImageLimits, MentionItem, Mentions } from '../api/types';
 import { StubEventSource } from './shell';
 import { ready } from './workbench';
 
@@ -11,13 +11,7 @@ export const image = { id: 'a/b', size: 50, width: 10, height: 20, media_type: '
 export const item = { id: 5, revision: 7, text: 'Review', images: [image] };
 
 // Upload limits advertised by the managed session.
-export const limits = {
-  max_count: 2,
-  max_bytes: 1024,
-  max_total_bytes: 1536,
-  max_pixels: 1000,
-  media_types: ['image/png'],
-};
+export const limits = { max_per_message: 2 } satisfies ImageLimits;
 
 // Managed controls with queued messages, models and commands.
 export const controls = {
@@ -41,15 +35,6 @@ export const controls = {
   images: limits,
 };
 
-// Host limits available before a session reports capabilities.
-const hostImages = {
-  max_count: 4,
-  max_bytes: 5 * 1024 * 1024,
-  max_total_bytes: 12 * 1024 * 1024,
-  max_pixels: 24_000_000,
-  media_types: ['image/png', 'image/jpeg'],
-};
-
 // Starting chat before native controls are ready.
 export const starting = {
   ...ready,
@@ -66,34 +51,38 @@ export const starting = {
     models: [],
     effective: undefined,
     commands: [],
-    images: hostImages,
+    images: {},
   },
 };
 
 // Working chat with queue and steer controls.
 export const working = { ...ready, status: 'working', can_send: false, attempt_id: 11, controls };
 
-// Paste a PNG and let the preview report its dimensions as it would in the browser.
-export async function pasteScreenshot(
-  field: HTMLElement,
-  scope: Pick<typeof screen, 'findByRole'> = screen,
-  index = 1,
-) {
-  // jsdom cannot give its Blob bytes to the native object URL implementation.
+// jsdom cannot give its File bytes to the native object URL implementation.
+export function stubAttachmentUrls() {
   vi.stubGlobal(
     'URL',
     class extends URL {
       static createObjectURL() {
         return 'blob:screenshot';
       }
+      static revokeObjectURL() {}
     },
   );
+}
+
+// Paste a screenshot and report a successful thumbnail load.
+export async function pasteScreenshot(
+  field: HTMLElement,
+  scope: Pick<typeof screen, 'findByRole'> = screen,
+  index = 1,
+) {
+  stubAttachmentUrls();
   const file = new File([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10)], 'shot.png', {
     type: 'image/png',
   });
   fireEvent.paste(field, { clipboardData: { files: [file] } });
   const preview = await scope.findByRole('img', { name: `Attachment ${index}` });
-  Object.defineProperties(preview, { naturalWidth: { value: 10 }, naturalHeight: { value: 10 } });
   fireEvent.load(preview);
 }
 

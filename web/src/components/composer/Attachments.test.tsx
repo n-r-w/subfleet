@@ -7,6 +7,7 @@ describe('Attachments lightbox', () => {
     vi.restoreAllMocks();
   });
 
+  // Loaded stored images can be opened, navigated, downloaded, or opened separately.
   it('opens persisted images in an in-page modal with navigation, download, new-tab, and Escape dismiss', async () => {
     // Arrange two persisted image attachments.
     const images = [
@@ -15,7 +16,8 @@ describe('Attachments lightbox', () => {
     ];
     render(<Attachments task="task-1" images={images} />);
 
-    // Assert thumbnails are buttons rather than external _blank links.
+    // Act: finish loading the thumbnails and open the first image.
+    for (const thumbnail of screen.getAllByRole('img')) fireEvent.load(thumbnail);
     expect(screen.queryByRole('link')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Preview Attachment 1' }));
 
@@ -51,12 +53,12 @@ describe('Attachments lightbox', () => {
   // Unsupported local files can be identified and removed without opening a preview.
   it('offers a named remove control beside an unsupported filename', () => {
     // Arrange an unsupported draft file.
-    const file = new File(['GIF'], 'anim.gif', { type: 'image/gif' });
+    const file = new File(['text'], 'notes.txt', { type: 'text/plain' });
     const remove = vi.fn();
-    render(<Attachments task="task-1" images={[{ id: 'gif', file }]} remove={remove} />);
+    render(<Attachments task="task-1" images={[{ id: 'notes', file }]} remove={remove} />);
 
     // Assert a readable filename and a distinct removal action remain available.
-    expect(screen.getByText('anim.gif')).toBeVisible();
+    expect(screen.getByText('notes.txt')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Preview/ })).not.toBeInTheDocument();
     const button = screen.getByRole('button', { name: 'Remove image 1' });
     expect(button).toHaveAttribute('title', 'Remove image 1');
@@ -67,32 +69,63 @@ describe('Attachments lightbox', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('previews a draft File attachment in-page with its filename and blob URL', async () => {
-    // Arrange a valid PNG draft file with mocked object URL lifecycle.
-    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);
-    const file = new File([pngBytes], 'diagram.png', { type: 'image/png' });
+  // Only local blobs with passive raster MIME types can open as top-level documents.
+  it.each([
+    ['diagram.webp', 'image/webp', true],
+    ['diagram.png', 'application/octet-stream', false],
+    ['diagram.svg', 'image/svg+xml;charset=utf-8', false],
+  ] as const)('previews and downloads %s without unsafe navigation', async (name, type, newTab) => {
+    // Arrange a draft attachment with mocked object URL lifecycle.
+    const file = new File(['image'], name, { type });
     const createURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock/diagram');
     const revokeURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     const { unmount } = render(<Attachments task="task-1" images={[{ id: 'draft-1', file }]} />);
 
-    // Act: open the preview trigger for the draft file.
-    const trigger = await screen.findByRole('button', { name: 'Preview diagram.png' });
-    fireEvent.click(trigger);
+    // Act: finish decoding the thumbnail and open it.
+    const thumbnail = await screen.findByRole('img', { name: 'Attachment 1' });
+    fireEvent.load(thumbnail);
+    fireEvent.click(screen.getByRole('button', { name: `Preview ${name}` }));
 
     // Assert modal uses the blob URL and filename without navigation or prev/next controls.
     const dialog = await screen.findByRole('dialog');
     expect(createURL).toHaveBeenCalledWith(file);
-    expect(within(dialog).getByText('diagram.png')).toBeInTheDocument();
+    expect(within(dialog).getByText(name)).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Next image' })).toBeNull();
     expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute(
       'download',
-      'diagram.png',
+      name,
     );
-    expect(within(dialog).getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
-      'href',
-      'blob:mock/diagram',
-    );
+    const open = within(dialog).queryByRole('link', { name: 'Open in new tab' });
+    if (newTab) expect(open).toHaveAttribute('href', 'blob:mock/diagram');
+    else expect(open).toBeNull();
     unmount();
     expect(revokeURL).toHaveBeenCalledWith('blob:mock/diagram');
+  });
+
+  // A stored image must decode before it joins the lightbox; failed bytes stay downloadable.
+  it('excludes a pending or failed stored HEIC and offers direct download after failure', async () => {
+    // Arrange a stored WebP and HEIC pair.
+    const webp = { id: 'webp', media_type: 'image/webp', size: 100, width: 10, height: 10 };
+    const heic = { ...webp, id: 'heic', media_type: 'image/heic' };
+    render(<Attachments task="task-1" images={[webp, heic]} />);
+    const pending = screen.getByRole('img', { name: 'Attachment 2' });
+
+    // Act: finish only the WebP and open it while the HEIC is still pending.
+    fireEvent.load(screen.getByRole('img', { name: 'Attachment 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Attachment 1' }));
+
+    // Assert the pending HEIC is not a slide.
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryByRole('button', { name: 'Next image' })).toBeNull();
+
+    // Act: decoding fails for the HEIC.
+    fireEvent.error(pending);
+
+    // Assert it stays out of the viewer, with download available on the tile.
+    expect(dialog.queryByRole('button', { name: 'Next image' })).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    const download = await screen.findByRole('link', { name: 'Download Attachment 2' });
+    expect(download).toHaveAttribute('download');
+    expect(download).toHaveAttribute('href', '/api/v1/web/tasks/task-1/images/heic');
   });
 });

@@ -14,7 +14,7 @@ import { type Edit, queueEdit, type Workbench } from '../../state/useWorkbench';
 import { useQueueEdit } from '../../state/workbenchJournalStore';
 import { IntentButton } from '../ui/IntentButton';
 import { IconButton } from '../ui/ViewHeader';
-import { useImages } from './Attachments';
+import { imagePickerAccept, useImages } from './Attachments';
 import { commandIntent, hasCompactPrefix, promptBinding, skillIssue } from './commands';
 import { DraftEditor, insertTrigger } from './DraftEditor';
 
@@ -154,7 +154,7 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
             type="file"
             multiple
             aria-label={attachLabel}
-            accept={controls.images.media_types.join(',')}
+            accept={imagePickerAccept}
             onChange={(event) => {
               images.attach(Array.from(event.target.files ?? []));
               event.target.value = '';

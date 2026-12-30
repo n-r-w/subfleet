@@ -7,7 +7,7 @@ import type { Draft, Workbench } from '../../state/useWorkbench';
 import { useDraft } from '../../state/workbenchJournalStore';
 import { IntentButton } from '../ui/IntentButton';
 import { IconButton } from '../ui/ViewHeader';
-import { useImages } from './Attachments';
+import { imagePickerAccept, useImages } from './Attachments';
 import { ContextUsageRing } from './ContextUsageRing';
 import {
   commandIntent,
@@ -251,7 +251,7 @@ export function Composer({
               ref={input}
               multiple
               aria-label="Attach images"
-              accept={limits.media_types.join(',')}
+              accept={imagePickerAccept}
               onChange={(event) => {
                 images.attach(Array.from(event.target.files ?? []));
                 event.target.value = '';

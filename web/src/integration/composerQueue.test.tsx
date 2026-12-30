@@ -1,7 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { changed, controls, item, limits, working } from '../test/composer';
+import { changed, controls, item, limits, stubAttachmentUrls, working } from '../test/composer';
 import { browse, task } from '../test/shell';
 import { connect, managed, peer, ready, typeText } from '../test/workbench';
 
@@ -147,6 +147,7 @@ describe('Managed composer', () => {
   // Exercise edit conflicts, empty messages and retained image IDs across capability loss.
   it('keeps queue edits inline and versioned, rejecting a stale edit from another tab', async () => {
     // Arrange a recovery hold that requires an independent edit owner.
+    stubAttachmentUrls();
     let owner = '';
     let version = 7;
     let stopped = false;

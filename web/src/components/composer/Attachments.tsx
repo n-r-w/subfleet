@@ -12,23 +12,48 @@ import { imageUrl } from '../../api/client';
 import type { ImageLimits } from '../../api/types';
 import type { Attachment } from '../../state/useWorkbench';
 
-// Image media types are unchanged on upload; these names are for validation copy only.
-const formatNames: Readonly<Record<string, string>> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG' };
+// The file picker offers every image format.
+export const imagePickerAccept = 'image/*';
 
-// A preview's decoded pixel dimensions.
-type Dimensions = { width: number; height: number };
+// Local formats allowed to open as a top-level blob document.
+const passiveRasterTypes = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/bmp',
+  'image/avif',
+  'image/x-icon',
+]);
+
+// Attachment action labels and validation messages shared across the tiles and composer.
+const downloadLabel = 'Download';
+const openInNewTabLabel = 'Open in new tab';
+const genericImageLabel = 'Image';
+const previewFailedLabel = 'preview failed';
+const unavailableImages = 'Images unavailable. Remove images or change the model.';
+const emptyFile = 'Remove empty image file.';
+const nonImageFile = 'Replace unsupported file. Choose an image.';
+
+// Properties shared by the attachment strip and its tiles.
 type Props = {
+  // Task owning any stored images.
   task: string;
+  // Attachments in message order.
   images: Attachment[];
+  // Removes the attachment at the given position, when editable.
   remove?: (index: number) => void;
-  measured?: (id: string, size: Dimensions) => void;
 };
 
-// Browsers can preview other formats even when a file claims to be PNG.
-async function matchesType(file: File) {
-  const signature = file.type === 'image/png' ? [137, 80, 78, 71, 13, 10, 26, 10] : [255, 216, 255];
-  const bytes = new Uint8Array(await file.slice(0, signature.length).arrayBuffer());
-  return signature.every((v, i) => bytes[i] === v);
+// Extracts the lower-case media type without parameters from a local File.type.
+function baseMediaType(type: string) {
+  return type.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+}
+
+// Empty and generic MIME labels do not establish that the bytes are non-image data.
+function knownNonImage(file: File) {
+  const type = baseMediaType(file.type);
+  return !!type && type !== 'application/octet-stream' && !type.startsWith('image/');
 }
 
 // Shows the tile and keeps its remove control independent from the preview trigger.
@@ -37,75 +62,79 @@ function Preview({
   image,
   index,
   remove,
-  measured,
+  ready,
   onOpen,
   onReady,
 }: Omit<Props, 'images'> & {
+  // Local file or stored image shown on this tile.
   image: Attachment;
+  // Zero-based position in the attachment strip.
   index: number;
+  // Whether this tile has a decoded slide in the viewer.
+  ready: boolean;
+  // Opens the decoded slide.
   onOpen: (id: string) => void;
+  // Registers a decoded URL or removes it from the viewer.
   onReady: (id: string, src: string | undefined) => void;
 }) {
   const file = 'file' in image ? image.file : undefined;
   const [url, setUrl] = useState<string>();
-  const [error, setError] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string>();
   useEffect(() => {
-    if (!file || !['image/png', 'image/jpeg'].includes(file.type)) return;
-    let active = true;
-    let src: string | undefined;
-    void matchesType(file)
-      .catch(() => false)
-      .then((valid) => {
-        if (!active) return;
-        if (!valid) {
-          setError(true);
-          measured?.(image.id, { width: 0, height: 0 });
-          return;
-        }
-        src = URL.createObjectURL(file);
-        setUrl(src);
-      });
-    return () => {
-      active = false;
-      if (src) URL.revokeObjectURL(src);
-    };
-  }, [file, image.id, measured]);
+    const previewableCandidate = file && !knownNonImage(file);
+    if (!previewableCandidate) return;
+    const localUrl = URL.createObjectURL(file);
+    setUrl(localUrl);
+    return () => URL.revokeObjectURL(localUrl);
+  }, [file]);
   const src = file ? url : imageUrl(task, image.id);
   useEffect(() => {
-    onReady(image.id, src && !error ? src : undefined);
+    if (!src) return;
     return () => onReady(image.id, undefined);
-  }, [image.id, src, error, onReady]);
+  }, [image.id, src, onReady]);
+  const error = !!src && failedSrc === src;
   const removeLabel = `Remove image ${index + 1}`;
-  const unavailable = file?.name ?? 'Image';
+  const attachmentLabel = `Attachment ${index + 1}`;
+  const unavailable = file?.name ?? genericImageLabel;
   return (
     <div className="sf-preview">
       {src && !error ? (
         <button
           type="button"
           className="sf-preview-trigger"
-          aria-label={`Preview ${file?.name ?? `Attachment ${index + 1}`}`}
+          aria-label={`Preview ${file?.name ?? attachmentLabel}`}
+          disabled={!ready}
           onClick={() => onOpen(image.id)}
         >
           <img
             src={src}
-            alt={`Attachment ${index + 1}`}
+            alt={attachmentLabel}
             title={file?.name}
-            onLoad={({ currentTarget: el }) => {
-              if (file) measured?.(image.id, { width: el.naturalWidth, height: el.naturalHeight });
-            }}
+            onLoad={() => onReady(image.id, src)}
             onError={() => {
-              setError(true);
-              if (file) measured?.(image.id, { width: 0, height: 0 });
+              setFailedSrc(src);
+              onReady(image.id, undefined);
             }}
           />
         </button>
       ) : (
         <span
           className="sf-preview-unavailable"
-          title={error ? `${unavailable} · preview failed` : unavailable}
+          title={error ? `${unavailable} · ${previewFailedLabel}` : unavailable}
         >
           <WarningOutlined aria-hidden="true" />
-          <span>{unavailable}</span>
+          {!file && error ? (
+            <a
+              className="sf-action-link"
+              href={src}
+              download
+              aria-label={`${downloadLabel} ${attachmentLabel}`}
+            >
+              {downloadLabel}
+            </a>
+          ) : (
+            <span>{unavailable}</span>
+          )}
         </span>
       )}
       {remove && (
@@ -123,6 +152,7 @@ function Preview({
   );
 }
 
+// Shows attachment tiles and opens decoded images in the lightbox.
 export function Attachments({ images, ...props }: Props) {
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -142,7 +172,7 @@ export function Attachments({ images, ...props }: Props) {
     () =>
       images.flatMap((image, index) => {
         const file = 'file' in image ? image.file : undefined;
-        const src = urls[image.id] ?? (file ? undefined : imageUrl(props.task, image.id));
+        const src = urls[image.id];
         if (!src) return [];
         return [
           {
@@ -151,10 +181,12 @@ export function Attachments({ images, ...props }: Props) {
             alt: `Attachment ${index + 1}`,
             title: file?.name ?? `Attachment ${index + 1}`,
             downloadName: file?.name ?? `attachment-${index + 1}`,
+            // Stored URLs are sandboxed; local blobs must have a passive raster type.
+            canOpenInNewTab: !file || passiveRasterTypes.has(baseMediaType(file.type)),
           },
         ];
       }),
-    [images, urls, props.task],
+    [images, urls],
   );
   const activePos = activeId ? viewable.findIndex((item) => item.id === activeId) : -1;
   const current = activePos >= 0 ? viewable[activePos] : undefined;
@@ -188,6 +220,7 @@ export function Attachments({ images, ...props }: Props) {
             key={image.id}
             image={image}
             index={index}
+            ready={!!urls[image.id]}
             onOpen={setActiveId}
             onReady={handleReady}
             {...props}
@@ -234,18 +267,20 @@ export function Attachments({ images, ...props }: Props) {
                   icon={<DownloadOutlined />}
                   href={current.src}
                   download={current.downloadName}
-                  aria-label="Download"
-                  title="Download"
+                  aria-label={downloadLabel}
+                  title={downloadLabel}
                 />
-                <Button
-                  size="small"
-                  icon={<ExportOutlined />}
-                  href={current.src}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Open in new tab"
-                  title="Open in new tab"
-                />
+                {current.canOpenInNewTab && (
+                  <Button
+                    size="small"
+                    icon={<ExportOutlined />}
+                    href={current.src}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={openInNewTabLabel}
+                    title={openInNewTabLabel}
+                  />
+                )}
                 <Button
                   size="small"
                   icon={<CloseOutlined />}
@@ -268,43 +303,33 @@ export function Attachments({ images, ...props }: Props) {
   ) : null;
 }
 
+// Extracts only new uploads, excluding stored attachments retained by ID.
 export function uploads(images: Attachment[]) {
   return images.flatMap((part) => ('file' in part ? [part.file] : []));
 }
 
-// Measure through the actual preview. A late decode can only report on
-// its own immutable attachment, never the item replacing it in the editor.
+// Explains which published count must be met before submitting.
+function countProblem(max: number, scope: 'message' | 'request') {
+  return `Remove extra images (maximum ${max} per ${scope}).`;
+}
+
+// Edits attachments and validates the message against the selected operation's budget.
 export function useImages(
   task: string,
   images: Attachment[],
   update: (next: Attachment[]) => void,
 ) {
-  const [sizes, setSizes] = useState<Record<string, Dimensions>>({});
-  const measured = useCallback(
-    (id: string, size: Dimensions) => setSizes((old) => ({ ...old, [id]: size })),
-    [],
-  );
   function problem(limits?: ImageLimits) {
     if (!images.length) return;
-    if (!limits) return 'Images unavailable. Remove images or change the model.';
-    if (images.length > limits.max_count)
-      return `Remove extra images (maximum ${limits.max_count}).`;
-    let total = 0;
+    if (!limits) return unavailableImages;
+    if (limits.max_per_message !== undefined && images.length > limits.max_per_message)
+      return countProblem(limits.max_per_message, 'message');
+    if (limits.max_per_request !== undefined && images.length > limits.max_per_request)
+      return countProblem(limits.max_per_request, 'request');
     for (const part of images) {
-      const size = 'file' in part ? part.file.size : part.size;
-      const type = 'file' in part ? part.file.type : part.media_type;
-      if (!limits.media_types.includes(type))
-        return `Replace unsupported image. Choose ${limits.media_types.map((type) => formatNames[type] ?? type).join(' or ')}.`;
-      if (size > limits.max_bytes) return `Choose an image under ${limits.max_bytes} bytes.`;
-      total += size;
-      if (total > limits.max_total_bytes)
-        return `Remove images to stay within ${limits.max_total_bytes} bytes.`;
-      const dimensions = 'file' in part ? sizes[part.id] : part;
-      if (!dimensions) return 'Checking image…';
-      const pixels = dimensions.width * dimensions.height;
-      if (!pixels) return 'Cannot read image. Remove or replace it.';
-      if (pixels > limits.max_pixels)
-        return `Choose a smaller image (maximum ${limits.max_pixels} pixels).`;
+      if (!('file' in part)) continue;
+      if (part.file.size === 0) return emptyFile;
+      if (knownNonImage(part.file)) return nonImageFile;
     }
   }
   function attach(files: File[]) {
@@ -321,7 +346,6 @@ export function useImages(
         task={task}
         images={images}
         remove={(i) => update(images.filter((_, index) => index !== i))}
-        measured={measured}
       />
     ),
   };

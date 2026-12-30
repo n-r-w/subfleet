@@ -2,7 +2,7 @@ import { EditorView } from '@codemirror/view';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Controls } from '../api/types';
-import { changed, chooseMode, controls, working } from '../test/composer';
+import { changed, chooseMode, controls, pasteScreenshot, working } from '../test/composer';
 import { browse, task } from '../test/shell';
 import {
   chooseOption,
@@ -333,9 +333,7 @@ describe('Managed composer', () => {
       ]),
     );
     expect(screen.getByText('low', { selector: '.ant-select-content' })).toBeVisible();
-    fireEvent.paste(field, {
-      clipboardData: { files: [new File(['bad'], 'bad.gif', { type: 'image/gif' })] },
-    });
+    await pasteScreenshot(field);
     typeText(field, 'Unsent text');
     expect(screen.getByRole('button', { name: 'Choose workflow' })).toBeDisabled();
     active = false;

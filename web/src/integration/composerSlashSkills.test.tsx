@@ -2,7 +2,7 @@ import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { set } from 'idb-keyval';
 import { describe, expect, it, vi } from 'vitest';
-import { changed, controls, image, working } from '../test/composer';
+import { changed, controls, image, pasteScreenshot, working } from '../test/composer';
 import { browse, task } from '../test/shell';
 import { chooseOption, connect, managed, peer, ready, typeText } from '../test/workbench';
 
@@ -138,16 +138,7 @@ describe('Managed composer', () => {
       await waitFor(() => expect(field.textContent).toBe('/review '));
       expect(field.querySelector('.sf-skill-token')?.textContent).toBe('/review');
       typeText(field, '/review check');
-      const file = new File([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10)], 'a.png', {
-        type: 'image/png',
-      });
-      fireEvent.paste(field, { clipboardData: { files: [file] } });
-      const preview = await screen.findByRole('img', { name: 'Attachment 1' });
-      Object.defineProperties(preview, {
-        naturalWidth: { value: 10 },
-        naturalHeight: { value: 10 },
-      });
-      fireEvent.load(preview);
+      await pasteScreenshot(field);
       await waitFor(() => expect(screen.getByRole('button', { name: /Send ↵/ })).toBeEnabled());
       // Assert a removed entry cannot silently fall back to ordinary text.
       if (removed) {

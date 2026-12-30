@@ -1,7 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { changed, controls, working } from '../test/composer';
+import { changed, controls, pasteScreenshot, working } from '../test/composer';
 import { browse, task } from '../test/shell';
 import { connect, managed, peer, typeText } from '../test/workbench';
 
@@ -109,9 +109,7 @@ describe('Managed composer', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent(/Plan migration.*2 active/);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(stops).toHaveLength(0);
-    fireEvent.paste(field, {
-      clipboardData: { files: [new File(['bad'], 'bad.gif', { type: 'image/gif' })] },
-    });
+    await pasteScreenshot(field);
     typeText(field, 'Keep draft');
     fireEvent.click(stop);
     fireEvent.click(await screen.findByRole('button', { name: 'Stop chat' }));

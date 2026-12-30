@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   changed,
   controls,
@@ -9,12 +9,14 @@ import {
   mentionResults,
   pasteScreenshot,
   starting,
+  stubAttachmentUrls,
   working,
 } from '../test/composer';
 import { browse, PRIOR_DAY_ISO, task } from '../test/shell';
 import { connect, managed, managedTask, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed composer', () => {
+  beforeEach(stubAttachmentUrls);
   // A pending save blocks switching and cancelling until its receipt arrives.
   it('blocks switching during a slow image upload and releases the saved preview', async () => {
     // Arrange a delayed upload and track local preview cleanup.
@@ -54,14 +56,11 @@ describe('Managed composer', () => {
     fireEvent.click(edit());
     const field = await screen.findByLabelText('Queued message');
     typeText(field, 'Replace');
-    // Act: attach an image and submit after measurement.
-    const pngHeader = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
-    const file = new File([pngHeader], 'test.png', { type: 'image/png' });
+    // Act: attach an image and save without waiting for the preview.
+    expect(screen.getAllByLabelText('Attach images')[0]).toHaveAttribute('accept', 'image/*');
+    const file = new File(['image'], 'test.webp', { type: 'image/webp' });
     fireEvent.paste(field, { clipboardData: { files: [file] } });
-    const preview = await screen.findByRole('img', { name: 'Attachment 2' });
-    expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
-    Object.defineProperties(preview, { naturalWidth: { value: 10 }, naturalHeight: { value: 10 } });
-    fireEvent.load(preview);
+    expect(screen.getByRole('button', { name: /Save/ })).toBeEnabled();
     fireEvent.keyDown(field, { key: 'Enter' });
     await waitFor(() =>
       expect(sent[0]).toEqual({
@@ -85,7 +84,9 @@ describe('Managed composer', () => {
     expect(screen.queryByRole('img', { name: 'Attachment 2' })).toBeNull();
   });
 
-  it('previews accepted images and gates unsupported images, runs only advertised commands as such', async () => {
+  // Standalone commands do not allow attachments, even if ordinary messages allow them.
+  it('runs an advertised standalone command after removing its attachment', async () => {
+    // Arrange a ready chat with a standalone command and a saved timeline image.
     const sent: unknown[] = [];
     peer((path, body) => {
       if (path === 'tasks/orch-alpha')
@@ -118,6 +119,7 @@ describe('Managed composer', () => {
       '/api/v1/web/tasks/orch-alpha/images/a%2Fb',
     );
     expect(screen.queryByLabelText('Copy message')).toBeNull();
+    // Act: draft a command with an image, then remove the attachment.
     typeText(field, '/explain details');
     fireEvent.paste(field, {
       clipboardData: { files: [new File(['bad'], 'bad.gif', { type: 'image/gif' })] },
@@ -126,6 +128,8 @@ describe('Managed composer', () => {
     fireEvent.click(screen.getByLabelText('Remove image 1'));
     await waitFor(() => expect(screen.getByRole('button', { name: /Run command/ })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /Run command/ }));
+
+    // Assert the advertised command is dispatched with its capability revision.
     await waitFor(() =>
       expect(sent).toEqual([
         {
@@ -175,7 +179,16 @@ describe('Managed composer', () => {
   it('queues and edits follow-up images during startup even when Steer is preferred', async () => {
     // Arrange a pending first turn without discovered capabilities.
     let queued = false;
-    const queuedImage = { ...image, id: 'queued-image' };
+    const files = Array.from(
+      { length: 5 },
+      (_, i) => new File(['image'], `${i}.webp`, { type: 'image/webp' }),
+    );
+    const queuedImages = files.map((file, i) => ({
+      ...image,
+      id: `queued-image-${i}`,
+      size: file.size,
+      media_type: file.type,
+    }));
     const mutations: unknown[] = [];
     peer((path, body) => {
       if (path === 'tasks/orch-alpha')
@@ -193,7 +206,7 @@ describe('Managed composer', () => {
                 ? [
                     { ...item, id: 1, text: 'First queued message', images: [] },
                     { ...item, id: 2, text: 'Second queued message', images: [] },
-                    { ...item, text: 'Follow-up', images: [queuedImage] },
+                    { ...item, text: 'Follow-up', images: queuedImages },
                     { ...item, id: 6, text: 'Fourth queued message', images: [] },
                     { ...item, id: 7, text: 'Fifth queued message', images: [] },
                     { ...item, id: 8, text: 'Last queued message', images: [] },
@@ -215,9 +228,9 @@ describe('Managed composer', () => {
     await connect();
     const field = await screen.findByLabelText('Instruction');
 
-    // Act: submit a follow-up with an image.
+    // Act: queue more than four images while capabilities are still unknown.
     typeText(field, 'Follow-up');
-    await pasteScreenshot(field);
+    fireEvent.paste(field, { clipboardData: { files } });
     const queueButton = screen.getByRole('button', { name: 'Queue ↵' });
     await waitFor(() => expect(queueButton).toBeEnabled());
     expect(screen.queryByRole('button', { name: 'Steer ↵' })).toBeNull();
@@ -229,13 +242,13 @@ describe('Managed composer', () => {
     const request = fetch.mock.calls.find(([url]) => String(url).endsWith('/queue'))?.[1];
     expect(request?.method).toBe('POST');
     const upload = request?.body;
-    expect(upload instanceof FormData && upload.getAll('images')).toEqual([expect.any(File)]);
+    expect(upload instanceof FormData && upload.getAll('images')).toEqual(files);
 
     // Act: keep an independent main draft and open the third queue item for editing.
     typeText(field, 'Unsent main draft');
     await pasteScreenshot(field);
     const toggle = within(queue).getByRole('button', { name: 'Queue 6' });
-    expect(within(queue).getByRole('img', { name: 'Images: 1' })).toBeVisible();
+    expect(within(queue).getByRole('img', { name: 'Images: 5' })).toBeVisible();
     fireEvent.click(within(queue).getAllByRole('button', { name: 'Edit' })[2] as HTMLElement);
     const edit = await within(queue).findByLabelText('Queued message');
     const card = within(edit.closest('.sf-queue-edit') as HTMLElement);
@@ -264,32 +277,32 @@ describe('Managed composer', () => {
     typeText(edit, 'Again src/invoice.ts with more text');
     expect(reveal.mock.contexts).not.toContain(edit.closest('.sf-queue-edit'));
 
-    // Act: add an unsupported image and verify the editor alone reports it.
+    // Act: add a clearly non-image file and verify the editor alone reports it.
     reveal.mockClear();
     const save = within(queue).getByRole('button', { name: 'Save ↵' });
     fireEvent.paste(edit, {
-      clipboardData: { files: [new File(['GIF'], 'anim.gif', { type: 'image/gif' })] },
+      clipboardData: { files: [new File(['PDF'], 'notes.pdf', { type: 'application/pdf' })] },
     });
-    expect(card.getByRole('alert')).toHaveTextContent('Choose PNG or JPEG');
+    expect(card.getByRole('alert')).toHaveTextContent('Replace unsupported file. Choose an image.');
     expect(screen.getAllByRole('alert')).toEqual([card.getByRole('alert')]);
-    expect(within(queue).getByText('anim.gif')).toBeVisible();
+    expect(within(queue).getByText('notes.pdf')).toBeVisible();
     expect(save).toBeDisabled();
     const editCard = edit.closest('.sf-queue-edit');
     expect(reveal.mock.contexts).toContain(editCard);
-    fireEvent.click(within(queue).getByRole('button', { name: 'Remove image 2' }));
+    fireEvent.click(within(queue).getByRole('button', { name: 'Remove image 6' }));
     reveal.mockClear();
-    await pasteScreenshot(edit, within(queue), 2);
+    await pasteScreenshot(edit, within(queue), 6);
     await waitFor(() => expect(save).toBeEnabled());
     expect(reveal.mock.contexts).toContain(editCard);
     expect(within(queue).getByLabelText('Queued message')).toBe(edit);
     reveal.mockRestore();
     fireEvent.click(save);
 
-    // Assert save retains the first attachment and uploads the second.
+    // Assert save retains the stored attachments in order and uploads the new file.
     await waitFor(() =>
       expect(mutations).toContainEqual([
         'tasks/orch-alpha/queue/5',
-        expect.objectContaining({ image_ids: ['queued-image', ''] }),
+        expect.objectContaining({ image_ids: [...queuedImages.map(({ id }) => id), ''] }),
       ]),
     );
     expect(within(queue).queryByText(/Images unavailable/)).toBeNull();
@@ -308,29 +321,84 @@ describe('Managed composer', () => {
     expect(screen.getByLabelText('Instruction')).toHaveTextContent('Unsent main draft');
   });
 
-  // Host limit violations block direct sends before capability discovery.
-  it('rejects excess images in the starting composer before posting', async () => {
-    // Arrange an idle starting chat and five pasted PNGs.
+  // Published counts and invalid local files are reported before submission.
+  it.each([
+    [{ max_per_message: 1 }, ['image/webp', 'image/webp'], 'maximum 1 per message'],
+    [{ max_per_request: 1 }, ['image/webp', 'image/webp'], 'maximum 1 per request'],
+    [{}, ['image/png'], 'Remove empty image file.'],
+    [{}, ['text/plain'], 'Replace unsupported file. Choose an image.'],
+  ] as const)('reports an attachment constraint: %s %s', async (images, types, warning) => {
+    // Arrange a ready chat with the advertised image budget.
     peer((path) =>
-      path === 'tasks/orch-alpha' ? Response.json({ ...managed, chat: starting }) : undefined,
+      path === 'tasks/orch-alpha'
+        ? Response.json({
+            ...managed,
+            chat: { ...ready, controls: { ...controls, can_queue: false, images } },
+          })
+        : undefined,
     );
-    const fetch = vi.mocked(globalThis.fetch);
     browse('/tasks/orch-alpha');
     await connect();
     const field = await screen.findByLabelText('Instruction');
-    const files = Array.from(
-      { length: 5 },
-      (_, i) => new File(['image'], `${i}.png`, { type: 'image/png' }),
+    const files = types.map(
+      (type, i) => new File(type === 'image/png' ? [] : ['content'], `file-${i}`, { type }),
     );
 
-    // Act: paste over the count limit and try submitting with the shortcut.
+    // Act: paste the invalid set and try submitting with the shortcut.
     fireEvent.paste(field, { clipboardData: { files } });
     fireEvent.keyDown(field, { key: 'Enter' });
 
-    // Assert the host limit, not a model warning, prevents submission.
-    expect(screen.getByRole('alert')).toHaveTextContent('Remove extra images (maximum 4).');
+    // Assert the model constraint or invalid file is explained before submission.
+    expect(screen.getByRole('alert')).toHaveTextContent(warning);
     expect(screen.getByRole('button', { name: 'Send ↵' })).toBeDisabled();
-    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/messages'))).toBe(false);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/messages'))).toBe(
+      false,
+    );
+  });
+
+  // Local preview success is not a condition of sending image files.
+  it('submits a generic PNG, parameterized SVG and HEIC even when the HEIC cannot preview', async () => {
+    // Arrange a ready chat that supports images without a published ceiling.
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: { ...ready, controls: { ...controls, can_queue: false, images: {} } },
+        });
+      if (path === 'tasks/orch-alpha/messages')
+        return Response.json({ task_id: task.id, disposition: 'completed' });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const files = [
+      new File([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10)], 'diagram.png', {
+        type: 'application/octet-stream',
+      }),
+      new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], 'diagram.svg', {
+        type: 'image/svg+xml;charset=utf-8',
+      }),
+      new File(['image'], 'photo.heic', { type: 'image/heic' }),
+    ];
+
+    // Act: use the general image picker and simulate the browser failing to decode HEIC.
+    const picker = await screen.findByLabelText('Attach images');
+    expect(picker).toHaveAttribute('accept', 'image/*');
+    fireEvent.change(picker, { target: { files } });
+    fireEvent.error(await screen.findByRole('img', { name: 'Attachment 3' }));
+
+    // Assert the failed preview remains removable and all original files are submitted.
+    expect(screen.getByText('photo.heic')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Remove image 3' })).toBeEnabled();
+    const send = screen.getByRole('button', { name: 'Send ↵' });
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
+    await waitFor(() => {
+      const request = vi
+        .mocked(fetch)
+        .mock.calls.find(([url]) => String(url).endsWith('/messages'))?.[1];
+      const upload = request?.body;
+      expect(upload instanceof FormData && upload.getAll('images')).toEqual(files);
+    });
   });
 
   // A new starting chat allows drafting and pasting images while keeping Send disabled until models load.

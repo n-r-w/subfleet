@@ -451,7 +451,7 @@ describe('Managed workbench', () => {
       can_select_workflow: true,
       paused: true,
       can_resume: true,
-      images: { media_types: ['image/png'] },
+      images: {},
       commands: [
         { name: '/explain', source: 'peer' },
         { name: '/skill:review', kind: 'prompt_bound' },
