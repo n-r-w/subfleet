@@ -209,6 +209,9 @@ func TestWorkbenchPi(t *testing.T) {
 	}
 }
 
+// piImageOmission is the native notice emitted when the peer drops an attachment.
+const piImageOmission = "[Image omitted: could not be converted to a supported inline image format.]"
+
 // checkPiSteering exercises successive actions during a tool call and a settlement racing the last insertion.
 func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientWithResponses, id string,
 	snapshot func() *operator.WebTaskResponse,
@@ -230,9 +233,9 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 		{"refuse", "refuse", "failed", nil},
 		{"handled", "handled", "failed", nil},
 		{"text", "correction", "completed", nil},
-		// The peer checks the exact seven writes: neither oversized input may reach it.
-		{"wide", "check", "failed", [][]byte{wideSteeringScreenshot}},
-		{"tall", "", "failed", [][]byte{tallSteeringScreenshot}},
+		{"wide", "check", "completed", [][]byte{wideSteeringScreenshot}},
+		{"converted", "convert", "completed", [][]byte{[]byte(fixtureSVG)}},
+		{"omitted", "inspect", "uncertain", [][]byte{tallSteeringScreenshot, []byte(fixtureSVG)}},
 		{"wrong", "same", "uncertain", small},
 		{"both", "same", "completed", small},
 		{"image", "", "completed", small},
@@ -256,6 +259,9 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 			require.NoError(check, e)
 			require.NotNil(check, result.JSON200)
 			require.Equal(check, step.want, result.JSON200.Disposition)
+			if step.op == "omitted" {
+				require.Equal(check, new(piImageOmission), result.JSON200.Error)
+			}
 		}, 20*time.Second, 10*time.Millisecond)
 	}
 	// Act with a stale attempt after settlement and before the next ordinary turn.
@@ -271,24 +277,42 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 	// Assert a stale request cannot become an ordinary prompt.
 	require.NoError(t, err)
 	require.NotNil(t, stale.JSON409, string(stale.Body))
-	// Act by submitting another ordinary turn on the same live peer.
+	// Act by submitting a skill with images on the same live peer.
 	next, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
-		Binding:            nil,
+		Binding: &operator.WebPromptBinding{
+			Epoch:              view.Chat.Epoch,
+			CapabilityRevision: view.Chat.Controls.CapabilityRevision,
+			Token:              "/skill:review",
+			Kind:               operator.WebPromptBindingKindPromptBound,
+		},
 		OperationId:        "next",
-		Text:               "next",
+		Text:               "/skill:review inspect",
 		Command:            nil,
 		Epoch:              nil,
 		CapabilityRevision: nil,
 		SteerAttempt:       nil,
-	})
+	}, small[0], []byte(fixtureSVG))
 	require.NoError(t, err)
 	require.NotNil(t, next.JSON202, string(next.Body))
-	// Assert the native queue is usable and persisted deliveries belong only to the first turn.
+	// Assert the same peer completed the skill and both attempts persisted their own diagnostics.
 	final := snapshot()
+	if final.Chat.Error != nil {
+		t.Fatal(*final.Chat.Error)
+	}
 	require.Equal(t, "completed", string(*final.Chat.Outcome))
 	require.EqualValues(t, 2, *final.Chat.AttemptId)
+	require.Equal(t, view.Chat.Epoch, final.Chat.Epoch)
 	var counts []int
+	var omissions []int64
+	var firstImages *[]operator.WebImage
 	for _, item := range final.Timeline {
+		if item.Chat != nil && item.Kind == "input_sent" && item.Chat.AttemptId == *view.Chat.AttemptId {
+			firstImages = item.Chat.Images
+		}
+		if item.Kind == "diagnostic" && item.Chat != nil && item.Chat.Text != nil &&
+			*item.Chat.Text == piImageOmission {
+			omissions = append(omissions, item.Chat.AttemptId)
+		}
 		if item.Kind == "turn_steered" {
 			require.NotNil(t, item.Chat)
 			require.Equal(t, *view.Chat.AttemptId, item.Chat.AttemptId)
@@ -299,7 +323,15 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 			counts = append(counts, n)
 		}
 	}
-	require.Equal(t, []int{0, 1, 1}, counts)
+	require.Equal(t, []int{0, 1, 1, 1, 1}, counts)
+	require.Equal(t, []int64{1, 2}, omissions)
+	first, err := client.GetOperationWithResponse(ctx, "send")
+	require.NoError(t, err)
+	require.NotNil(t, first.JSON200)
+	require.Equal(t, "completed", first.JSON200.Disposition)
+	require.NotNil(t, firstImages)
+	require.Len(t, *firstImages, 5)
+	verifyPart(t, ctx, client, id, (*firstImages)[4].Id, []byte(fixtureSVG))
 }
 
 // checkWorkbenchPi runs a Pi scenario against an isolated daemon and peer.
@@ -508,7 +540,8 @@ orchestrator:
 		next := snapshot().Chat.Controls
 		require.True(t, next.Pending)
 		require.NotNil(t, next.Images)
-		require.Equal(t, int32(1), next.Images.MaxCount)
+		require.Equal(t, new(int32(20)), next.Images.MaxPerMessage)
+		require.Equal(t, new(int32(1)), next.Images.MaxPerRequest)
 	}
 	// Act with a single ordinary attempt. No preflight or command may have produced a user message.
 	var images [][]byte
@@ -521,7 +554,13 @@ orchestrator:
 		CapabilityRevision: nil,
 		SteerAttempt:       nil,
 	}
-	if scenario == "image-limit" {
+	if scenario == "steering" {
+		// Assert the live image caps before sending more than four attachments.
+		require.Equal(t, new(int32(20)), c.Images.MaxPerMessage)
+		require.Equal(t, new(int32(30)), c.Images.MaxPerRequest)
+		pngFile := screenshot(t, "png")
+		images = [][]byte{pngFile, pngFile, pngFile, pngFile, []byte(fixtureSVG)}
+	} else if scenario == "image-limit" {
 		images = append(images, screenshot(t, "png"), screenshot(t, "jpeg"))
 	} else if scenario == "resume" {
 		// Act with two valid images, then retry with one using the same operation ID.
@@ -634,7 +673,7 @@ orchestrator:
 			// Assert a count-only change at preflight is published and the whole message stays unsent.
 			require.Greater(t, view.Chat.Controls.CapabilityRevision, c.CapabilityRevision)
 			require.NotNil(t, view.Chat.Controls.Images)
-			require.Equal(t, int32(1), view.Chat.Controls.Images.MaxCount)
+			require.Equal(t, new(int32(1)), view.Chat.Controls.Images.MaxPerMessage)
 		}
 		require.Equal(t, "refused", *view.Chat.Delivery)
 		require.True(t, view.Chat.CanSend)

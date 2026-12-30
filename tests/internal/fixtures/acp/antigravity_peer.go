@@ -100,7 +100,7 @@ func RunAntigravityPeer(t *testing.T) {
 	}
 
 	scanner := bufio.NewScanner(os.Stdin)
-	scanner.Buffer(nil, framing.MaxRPCFrame)
+	scanner.Buffer(nil, fixtureFrameBuffer)
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		if len(line) == 0 {

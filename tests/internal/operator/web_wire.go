@@ -28,6 +28,8 @@ const (
 	wireContentType     = "Content-Type"
 	wireVary            = "Vary"
 	wireCacheControl    = "Cache-Control"
+	wireContentOptions  = "X-Content-Type-Options"
+	wireContentPolicy   = "Content-Security-Policy"
 	wireGzip            = "gzip"
 	wireZstd            = "zstd"
 	wireEventStream     = "text/event-stream"
@@ -92,6 +94,10 @@ func ProbeWebWire(ctx context.Context, endpoint string, in Request) (_ map[strin
 	result := map[string]any{
 		"status": resp.StatusCode, "media_type": media, "encoding": coding,
 		"vary": resp.Header.Get(wireVary), "cache_control": resp.Header.Get(wireCacheControl),
+	}
+	if strings.HasPrefix(media, "image/") {
+		result["content_type_options"] = resp.Header.Get(wireContentOptions)
+		result["content_security_policy"] = resp.Header.Get(wireContentPolicy)
 	}
 	if media == wireEventStream {
 		// Read a flushed frame without waiting for the open stream to finish.

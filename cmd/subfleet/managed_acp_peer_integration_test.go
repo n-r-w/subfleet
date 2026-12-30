@@ -163,7 +163,7 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				},
 				"promptCapabilities": map[string]bool{
 					"image": scenario == "controls" || scenario == "clamp" || scenario == "fixed" ||
-						scenario == "steer",
+						scenario == "steer" || scenario == "image-refusal",
 				},
 			}
 			if scenario == "unsupported" {
@@ -296,6 +296,20 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			// Assert native command isolation and the exact ordinary text and image, once per attempt.
 			require.Equal(t, "native", p["sessionId"])
 			parts := p["prompt"].([]any)
+			if scenario == "image-refusal" {
+				var imageCount int
+				for _, part := range parts {
+					block := part.(map[string]any)
+					if block["type"] == "image" {
+						require.Equal(t, "image/svg+xml", block["mimeType"])
+						require.Equal(t, base64.StdEncoding.EncodeToString([]byte(fixtureSVG)), block["data"])
+						imageCount++
+					}
+				}
+				require.Equal(t, 5, imageCount)
+				write(map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": acpImageRefusal}})
+				continue
+			}
 			standaloneReview := len(parts) == 1 && parts[0].(map[string]any)["text"] == "/review"
 			promptBoundReview := len(parts) == 2 &&
 				parts[0].(map[string]any)["text"] == "/review" &&

@@ -136,16 +136,26 @@ func checkReleasedControls(
 	require.Equal(t, new(int64(1)), saved.JSON202.Revision)
 }
 
-// publishModel reports a model catalog independently of the tool-listing readiness barrier.
-func publishModel(t *testing.T, ctx context.Context, open fixtureOpen, revision int64, model string, count int) {
+// publishModel reports image support before readiness: zero is unsupported, and a negative count is unbounded.
+func publishModel(t *testing.T, ctx context.Context, open fixtureOpen, revision int64, model string, count int32) {
 	t.Helper()
+	limits := chat.ImageLimits{}
+	if count != 0 {
+		limits = chat.ImageLimits{
+			Supported:     true,
+			MaxPerMessage: mo.None[int32](),
+			MaxPerRequest: mo.None[int32](),
+		}
+		if count > 0 {
+			limits.MaxPerMessage = mo.Some(count)
+		}
+	}
 	changed := uc.NewBarrierEvent(uc.CapabilitiesChanged, open.request.Request.Epoch)
 	changed.Capabilities = chat.Capabilities{
 		Compact:     false,
 		Revision:    revision,
 		SteerImages: false,
-		ImageCounts: map[string]int{model: count},
-		ImageBytes:  chat.MaxTotalBytes,
+		Images:      map[string]chat.ImageLimits{model: limits},
 		Steer:       false,
 		Effective: mo.Some(chat.Selection{
 			Model:    model,
@@ -165,9 +175,10 @@ func advertiseCommands(t *testing.T, ctx context.Context, open fixtureOpen) uc.D
 		Compact:     true,
 		Revision:    2,
 		SteerImages: false,
-		ImageCounts: map[string]int{"unavailable": chat.MaxImages},
-		ImageBytes:  chat.MaxTotalBytes,
-		Steer:       true,
+		Images: map[string]chat.ImageLimits{
+			"unavailable": {Supported: true, MaxPerMessage: mo.None[int32](), MaxPerRequest: mo.None[int32]()},
+		},
+		Steer: true,
 		Effective: mo.Some(chat.Selection{
 			Model:    "unavailable",
 			Thinking: "",

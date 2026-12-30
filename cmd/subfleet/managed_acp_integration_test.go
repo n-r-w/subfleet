@@ -23,6 +23,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
 )
 
+// acpImageRefusal is the generic peer's native rejection diagnostic.
+const acpImageRefusal = "This model rejects SVG attachments: use a raster image instead."
+
 // TestWorkbenchACP drives a real managed launch, tool evidence and native continuation through the public API.
 func TestWorkbenchACP(t *testing.T) {
 	t.Parallel()
@@ -31,11 +34,39 @@ func TestWorkbenchACP(t *testing.T) {
 		"tool", "discovery", "disconnect", "refusal", "late-tool", "controls", "clamp", "load", "wrong-id",
 		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored",
 		"generic-command-failure", "echo", "switch",
-		"fixed", "generic-controls", "generic-approval", "generic-ignored", "generic-load",
+		"fixed", "generic-controls", "generic-approval", "generic-ignored", "generic-load", "generic-image-refusal",
 		"steer", "startup-retry", "startup-late", "startup-listed", "startup-cancel",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario) })
 	}
+}
+
+// checkGenericACPImageRefusal verifies a native rejection preserves the uploaded images and original diagnostic.
+func checkGenericACPImageRefusal(
+	t *testing.T, ctx context.Context, client *operator.ClientWithResponses, id string,
+	controls *operator.WebControls, msg operator.WebMessage, settled func() *operator.WebTaskResponse,
+) {
+	t.Helper()
+	// Arrange five SVGs using the generic peer's image support without published limits.
+	require.Equal(t, &operator.WebImageLimits{}, controls.Images)
+	svg := []byte(fixtureSVG)
+	// Act by sending the unchanged attachments to the native peer.
+	sent, err := upload.SendMessage(ctx, t, client, id, msg, svg, svg, svg, svg, svg)
+	require.NoError(t, err)
+	require.NotNil(t, sent.JSON202, string(sent.Body))
+	// Assert the native refusal is durable and does not discard the original attachments.
+	v := settled()
+	require.Equal(t, new("refused"), v.Chat.Delivery)
+	require.True(t, v.Chat.CanSend)
+	receipt, err := client.GetOperationWithResponse(ctx, msg.OperationId)
+	require.NoError(t, err)
+	require.NotNil(t, receipt.JSON200)
+	require.Equal(t, "failed", receipt.JSON200.Disposition)
+	require.NotNil(t, receipt.JSON200.Error)
+	require.Contains(t, *receipt.JSON200.Error, acpImageRefusal)
+	require.NotNil(t, receipt.JSON200.Images)
+	require.Len(t, *receipt.JSON200.Images, 5)
+	verifyPart(t, ctx, client, id, (*receipt.JSON200.Images)[0].Id, svg)
 }
 
 // requireACPOutcome asserts the settled turn outcome while surfacing chat error and delivery details on failure.
@@ -477,6 +508,18 @@ orchestrator:
 		require.NoError(t, err)
 		require.NotNil(t, sent.JSON202, string(sent.Body))
 		checkACPSteer(t, ctx, client, id, wait, settled)
+		return
+	}
+	if scenario == "image-refusal" {
+		checkGenericACPImageRefusal(
+			t,
+			ctx,
+			client,
+			id,
+			c,
+			msg,
+			func() *operator.WebTaskResponse { return wait(settled) },
+		)
 		return
 	}
 	var images [][]byte

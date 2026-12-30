@@ -253,13 +253,20 @@ async function discover() {
 if (resume) await discover();
 const models = ['fixture', 'next'].map(id => ({provider:'local', id, reasoning:true, input:['text','image']}));
 if (scenario === 'interrupt') models[0].inputLimits = {images:{maxPerMessage:1}};
+if (scenario === 'steering') models[0].inputLimits = {images:{maxPerMessage:20,maxPerRequest:30}};
 if (scenario === 'inline-switch') models[1].provider = 'other';
-if (['resume','inline-switch','clamp'].includes(scenario)) models[1].inputLimits = {images:{maxPerMessage:3,maxPerRequest:1}};
+if (['resume','inline-switch','clamp'].includes(scenario)) models[1].inputLimits = {images:{maxPerMessage:20,maxPerRequest:1}};
 // An explicit CLI model wins over Pi's native restoration.
 let model = resume && !selectors['--model'] ? models.find(m => m.id === saved.model) : models[0];
 let thinkingLevel = resume ? saved.thinkingLevel : 'high', queries = 0, cleared = false;
 // Track native queue occupancy independently of the daemon's pending messages.
 let active = false, pending = 0, steerIndex = 0;
+const omission = '[Image omitted: could not be converted to a supported inline image format.]';
+const normalized = {type:'image', mimeType:'image/png',
+    data:'iVBORw0KGgoAAAANSUhEUgAAAIAAAABIAQAAAAAW/sC/AAAAEklEQVR4nGNgGAWjYBSMgqENAATIAAHrOz7hAAAAAElFTkSuQmCC'};
+function userEcho(text, images) {
+    line({type:'message_start',message:{role:'user',content:[{type:'text',text},...images]}});
+}
 for await (const input of createInterface({input:process.stdin})) {
     const req = JSON.parse(input);
     const reply = (data, error) => line({type:'response', id:req.id, command:req.type, success:!error, data, error});
@@ -298,31 +305,45 @@ for await (const input of createInterface({input:process.stdin})) {
                 break;
             }
             const index = steerIndex++;
-            assert.equal(req.message, ['refuse','handled','correction','same','same','','late'][index]);
+            assert.equal(req.message, ['refuse','handled','correction','check','convert','inspect','same','same','','late'][index]);
             assert(!req.streamingBehavior);
-            if (index >= 3 && index <= 5) {
-                assert.equal(req.images.length, 1);
-                assert.equal(req.images[0].mimeType, 'image/png');
-                assert(Buffer.from(req.images[0].data,'base64').subarray(1,4).equals(Buffer.from('PNG')));
-            } else assert(!req.images);
+            const expectedTypes = [[],[],[],['image/png'],['image/svg+xml'],['image/png','image/svg+xml'],
+                ['image/png'],['image/png'],['image/png'],[]];
+            assert.deepEqual((req.images ?? []).map(image => image.mimeType), expectedTypes[index]);
             if (index === 0) { reply(undefined,'denied'); break; }
             if (index === 1) { reply({disposition:'handled'}); break; }
             // Simulate an input handler finishing only after the target turn settles.
-            if (index === 6) {
+            if (index === 9) {
                 active = false;
                 line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],stopReason:'stop'}});
                 line({type:'agent_settled',aborted:false});
             }
             pending = 1;
             line({type:'queue_update',steering:[req.message],followUp:[]});
-            if (index !== 5) reply({disposition:'queued'});
+            if (index !== 8) reply({disposition:'queued'});
             if (!active) break;
             pending = 0;
             line({type:'queue_update',steering:[],followUp:[]});
-            if (index === 3) req.images[0].data = 'AA==';
-            const message = {role:'user',content:[{type:'text',text:req.message},...(req.images ?? [])]};
+            let text = req.message, delivered = req.images ?? [];
+            if (index === 3) {
+                const png = Buffer.from(req.images[0].data, 'base64');
+                assert.equal(png.readUInt32BE(16), 2560);
+                assert.equal(png.readUInt32BE(20), 1440);
+                text += '\n\n[Image: original 2560x1440, displayed at 128x72. Multiply coordinates by 20 to map to original image.]';
+                delivered = [normalized];
+            } else if (index === 4) {
+                text += '\n\n[Image converted from image/svg+xml to image/png.]';
+                delivered = [normalized];
+            } else if (index === 5) {
+                text += '\n\n' + omission;
+                delivered = delivered.slice(0, 1);
+            } else if (index === 6) {
+                assert(!cleared);
+                delivered[0].data = 'AA==';
+            }
+            const message = {role:'user',content:[{type:'text',text},...delivered]};
             line({type:'message_start',message});
-            if (index === 5) reply({disposition:'queued'});
+            if (index === 8) reply({disposition:'queued'});
             line({type:'message_end',message});
             break;
         }
@@ -342,9 +363,15 @@ for await (const input of createInterface({input:process.stdin})) {
                 break;
             }
             if (resume || scenario === 'steering' && steerIndex) {
-                if (!resume) { assert.equal(steerIndex,7); assert.equal(pending,0); }
-                assert.equal(req.message, 'next');
+                if (resume) assert.equal(req.message, 'next');
+                else {
+                    assert.equal(steerIndex,10); assert.equal(pending,0);
+                    assert.equal(req.message, '/skill:review inspect');
+                    assert.deepEqual(req.images.map(image => image.mimeType), ['image/png','image/svg+xml']);
+                }
                 reply({disposition:'started'});
+                if (!resume) userEcho('<skill name="review" location="/fixture/review.md">\nReview.\n</skill>\n\ninspect\n\n' + omission,
+                    req.images.slice(0, 1));
                 await discover();
                 line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'continued'}],stopReason:'stop'}});
                 line({type:'agent_settled',aborted:false});
@@ -370,7 +397,12 @@ for await (const input of createInterface({input:process.stdin})) {
             }));
             await discover();
             line({type:'tool_execution_start', toolCallId:'tool',toolName:'read',args:{path:'one'}});
-            if (scenario === 'steering') { active = true; break; }
+            if (scenario === 'steering') {
+                assert.deepEqual(req.images.map(image => image.mimeType), [...Array(4).fill('image/png'),'image/svg+xml']);
+                userEcho(req.message + '\n\n' + omission, req.images.slice(0, 4));
+                active = true;
+                break;
+            }
             line({type:'tool_execution_end',toolCallId:'tool',toolName:'read',result:{content:[{type:'text',text:'result'}]}});
             line({type:'message_update',assistantMessageEvent:{type:'text_delta',contentIndex:0,delta:'part'}});
             const failed = ['failed','aborted'].includes(scenario);

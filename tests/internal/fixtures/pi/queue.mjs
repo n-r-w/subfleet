@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A managed RPC peer with separate raw and encoded budgets and a gated first reply.
+// A managed RPC peer with published image counts, a provider byte budget and a gated first reply.
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync, readFileSync, writeFileSync, watch} from 'node:fs';
@@ -38,7 +38,7 @@ line({type:'extension_ui_request',method:'notify',id:'ready',notifyType:'info',
 const sessionId = process.argv[process.argv.indexOf('--session-id')+1];
 const attachments = existsSync('workbench-attachments');
 const model = {contextWindow:32000,provider:'local',id:'fixture',input:['text','image'],
-  inputLimits:{images:{maxPerMessage:attachments ? 2 : 1},maxRequestBytes:attachments ? 4096 : 350}};
+  inputLimits:{images:attachments ? {maxPerMessage:2} : {maxPerRequest:1},maxRequestBytes:attachments ? 4096 : 350}};
 const resumed = existsSync('history');
 const writes = [];
 const manualCompaction = existsSync('manual-compact');

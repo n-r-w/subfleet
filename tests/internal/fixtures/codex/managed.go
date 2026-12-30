@@ -164,6 +164,8 @@ func RunManagedPeer(t *testing.T) {
 	sdk := mcp.NewClient(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
 	var client *mcp.ClientSession
 	scanner := bufio.NewScanner(os.Stdin)
+	const fixtureFrameBuffer = 18 << 20 // The lifecycle case sends an image data URI larger than 16 MiB.
+	scanner.Buffer(nil, fixtureFrameBuffer)
 	thread := managedNativeThread
 	home := os.Getenv("CODEX_HOME")
 	_, traceErr := os.Stat(filepath.Join(home, managedLifecycleFile))

@@ -29,7 +29,7 @@ func checkCodexControls(
 	controls := a.Controls
 	require.Len(t, controls.Models, 2)
 	require.Equal(t, "fixture", controls.Effective.Model)
-	require.NotNil(t, controls.Images)
+	require.Equal(t, &operator.WebImageLimits{}, controls.Images)
 	checkImageEdit(t, ctx, c, id)
 	q, e := c.GetOperationWithResponse(ctx, "images")
 	require.NoError(t, e)

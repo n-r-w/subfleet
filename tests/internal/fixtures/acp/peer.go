@@ -23,6 +23,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 )
 
+// fixtureFrameBuffer bounds only the scripted peers' stdin readers.
+const fixtureFrameBuffer = 16 << 20
+
 // RunPeer executes the fake standard ACP JSON-RPC 2.0 peer on stdin/stdout.
 func RunPeer(t *testing.T) {
 	t.Helper()
@@ -46,7 +49,7 @@ func RunPeer(t *testing.T) {
 	permReplyCh := make(chan framing.Envelope, 4)
 
 	scanner := bufio.NewScanner(os.Stdin)
-	scanner.Buffer(nil, framing.MaxRPCFrame)
+	scanner.Buffer(nil, fixtureFrameBuffer)
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		if len(line) == 0 {

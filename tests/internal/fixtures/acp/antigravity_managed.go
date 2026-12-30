@@ -37,26 +37,28 @@ const managedCompactionScenario = "managed-compaction"
 
 // Workbench scenario identifiers and advertised ACP values.
 const (
-	agyWorkbenchScenario = "managed-workbench"
-	agyDefaultModel      = "default-model"
-	agyAlternateModel    = "agy-model-2"
-	agyLowThinking       = "low"
-	agyHighThinking      = "high"
-	agyModelOption       = "model"
-	agyThinkingOption    = "thinking_level"
-	agyWorkbenchImage    = "image-and-steer"
-	agyWorkbenchSkill    = "/fixture check skill"
-	agyWorkbenchHold     = "hold"
-	agyWorkbenchQueued   = "/fixture keep this paused"
-	agyCompactPrompt     = "/compact"
-	agyCompactSetup      = "begin workflow"
-	agyCompactFollow     = "after idle compaction"
-	agyCompactBusy       = "busy reply"
-	agyCompactQueued     = "after busy compaction"
-	agyCompactLimit      = 100000
-	agyCompactPrior      = 72000
-	agyCompactStale      = 81000
-	agyCompactFresh      = 39000
+	agyWorkbenchScenario  = "managed-workbench"
+	agyDefaultModel       = "default-model"
+	agyAlternateModel     = "agy-model-2"
+	agyLowThinking        = "low"
+	agyHighThinking       = "high"
+	agyModelOption        = "model"
+	agyThinkingOption     = "thinking_level"
+	agyWorkbenchImage     = "image-and-steer"
+	agyImageRefusalPrompt = "reject attachment"
+	agyImageRefusal       = "Attachment rejected: SVG input is not supported by this model."
+	agyWorkbenchSkill     = "/fixture check skill"
+	agyWorkbenchHold      = "hold"
+	agyWorkbenchQueued    = "/fixture keep this paused"
+	agyCompactPrompt      = "/compact"
+	agyCompactSetup       = "begin workflow"
+	agyCompactFollow      = "after idle compaction"
+	agyCompactBusy        = "busy reply"
+	agyCompactQueued      = "after busy compaction"
+	agyCompactLimit       = 100000
+	agyCompactPrior       = 72000
+	agyCompactStale       = 81000
+	agyCompactFresh       = 39000
 )
 
 // agyWorkbench scripts startup retries and prompts on a single managed peer process.
@@ -235,6 +237,10 @@ func (w *agyWorkbench) prompt(t *testing.T, send func(any), req framing.Envelope
 		return
 	}
 	switch text {
+	case agyImageRefusalPrompt:
+		require.Len(t, images, 1)
+		require.Equal(t, "image/svg+xml", images[0].MediaType)
+		send(map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": agyImageRefusal}})
 	case agyWorkbenchSkill:
 		const (
 			skillAnswer = "skill: "

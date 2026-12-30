@@ -18,6 +18,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
 )
 
+// fixtureSVG is a vector attachment that native peers can convert or reject.
+const fixtureSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="72"/>`
+
 // wideSteeringScreenshot crosses Pi's resize boundary on the width axis (2560 × 1440).
 //
 //go:embed testdata/steering-wide.png

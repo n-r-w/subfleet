@@ -978,7 +978,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 			stop = nil
 			daemon, client, stop = start()
 		}
-		publishModel(t, ctx, open, 2, "vision", chat.MaxImages)
+		publishModel(t, ctx, open, 2, "vision", -1)
 		finish()
 		known := snapshot().Chat.Controls
 		restart()

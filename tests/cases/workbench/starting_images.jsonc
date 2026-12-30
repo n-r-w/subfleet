@@ -8,10 +8,10 @@
     {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
     // Act by creating a chat before the first catalog is available.
     {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},
-      // Assert idle startup disables Send and workflow selection while exposing host image limits for drafting.
+      // Assert idle startup disables Send and workflow selection while exposing provisional image support for drafting.
       "expect_mode":"partial","expect":{"status":202,"body":{"task_id":{"$not_empty":true}}}},
     {"id":"initial","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},
-      "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"starting","can_send":false,"controls":{"can_queue":false,"can_select_workflow":false,"can_steer":false,"steer":false,"models":[],"commands":[],"images":{"max_count":4,"max_bytes":5242880,"max_total_bytes":12582912,"max_pixels":24000000,"media_types":["image/png","image/jpeg"]}}}}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"starting","can_send":false,"controls":{"can_queue":false,"can_select_workflow":false,"can_steer":false,"steer":false,"models":[],"commands":[],"images":{"max_per_message":{"$absent":true},"max_per_request":{"$absent":true}},"steer_images":{"$absent":true}}}}}},
 
     // Act by attempting to send before models initialize.
     {"id":"blocked-send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"blocked-initial","text":"Too early"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":["first.png"],"image_width":1},
@@ -28,7 +28,7 @@
 
     // Act by cold-sending a first PNG from the released chat while the resumed catalog is gated.
     {"id":"send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"first-image","text":"First screenshot"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":["first.png"],"image_width":1},
-      // Assert cold-send enters starting/preparing with host image limits, cleared prior capabilities, and Queue enabled.
+      // Assert cold-send enters starting/preparing with provisional image support, cleared prior capabilities, and Queue enabled.
       "expect_mode":"partial","expect":{"status":202,"body":{"operation_id":"first-image","delivery":"preparing","attempt_id":{"$present":true}}}},
     {"id":"pending","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},
       "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"starting","delivery":"preparing","attempt_id":"{{steps.send.response.body.attempt_id}}","can_send":false,"controls":{"can_queue":true,"can_steer":false,"steer":false,"models":[],"images":"{{steps.initial.response.body.chat.controls.images}}"}}}}},
@@ -68,5 +68,5 @@
     {"id":"publish-vision-catalog","kind":"publish","handler":"ReleaseManagedCodexCatalog","request":{"vision":true}},
     {"id":"ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"new-fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","epoch":"{{steps.open.response.body.epoch}}"}}},"timeout_ms":20000}}
   ],
-  "assert":{"code":"OK","response_from_step":"ready","response_mode":"partial","response":{"status":200,"body":{"chat":{"can_send":true,"controls":{"steer":true,"can_steer":false,"models":[{"model":"fixture","thinking":["high"],"images":true}],"images":{"$not_empty":true}}}}}}
+  "assert":{"code":"OK","response_from_step":"ready","response_mode":"partial","response":{"status":200,"body":{"chat":{"can_send":true,"controls":{"steer":true,"can_steer":false,"models":[{"model":"fixture","thinking":["high"],"images":true}],"images":{"max_per_message":{"$absent":true},"max_per_request":{"$absent":true}}}}}}}
 }

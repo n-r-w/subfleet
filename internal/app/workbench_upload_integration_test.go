@@ -5,10 +5,8 @@ package app
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json/v2"
 	"errors"
-	"hash/crc32"
 	"image"
 	"image/png"
 	"net/http"
@@ -20,7 +18,6 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator"
-	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
@@ -34,7 +31,7 @@ func checkReleasedEdit(
 ) {
 	t.Helper()
 	// Arrange three pending images on a capable handle, then release the handle.
-	publishModel(t, ctx, open, 1, "vision", chat.MaxImages)
+	publishModel(t, ctx, open, 1, "vision", -1)
 	var data bytes.Buffer
 	require.NoError(t, png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	queued, err := upload.QueueMessage(ctx, t, c, id, operator.WebQueuedMessage{
@@ -61,7 +58,10 @@ func checkReleasedEdit(
 	require.True(t, released.CanSend)
 	require.False(t, released.Controls.CanResume)
 	require.NotNil(t, released.Controls.Overflow)
-	require.EqualValues(t, 1, released.Controls.Images.MaxCount)
+	require.Equal(t, &operator.WebImageLimits{
+		MaxPerMessage: new(int32(1)),
+		MaxPerRequest: nil,
+	}, released.Controls.Images)
 	sent, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
 		Binding:            nil,
 		OperationId:        "image-send",
@@ -158,7 +158,10 @@ func checkReleasedEdit(
 	watch(0, "ready")
 	require.EqualValues(t, 1, snapshot().Chat.Controls.CapabilityRevision)
 	require.Equal(t, "limited", snapshot().Chat.Controls.Effective.Model)
-	require.EqualValues(t, 1, snapshot().Chat.Controls.Images.MaxCount)
+	require.Equal(t, &operator.WebImageLimits{
+		MaxPerMessage: new(int32(1)),
+		MaxPerRequest: nil,
+	}, snapshot().Chat.Controls.Images)
 	// Assert the claim is held intact and no Submit ran.
 	controls = snapshot().Chat.Controls
 	require.True(t, controls.Paused)
@@ -315,9 +318,7 @@ func assertStartingControls(t *testing.T, current *operator.WebChat, pending boo
 	require.Empty(t, current.Controls.Models)
 	require.Empty(t, current.Controls.Commands)
 	require.Zero(t, current.Controls.CapabilityRevision)
-	require.NotNil(t, current.Controls.Images)
-	require.EqualValues(t, chat.MaxImages, current.Controls.Images.MaxCount)
-	require.EqualValues(t, chat.MaxTotalBytes, current.Controls.Images.MaxTotalBytes)
+	require.Equal(t, &operator.WebImageLimits{}, current.Controls.Images)
 }
 
 // checkStartingUpload exercises idle-starting send blocking and cold-send starting durability.
@@ -414,7 +415,7 @@ func checkStartingUpload(
 	}
 
 	// Act by advertising capabilities while tools are still unlisted.
-	count := 1
+	count := int32(1)
 	if scenario == "starting-refusal" {
 		count = 0
 	}
@@ -449,7 +450,7 @@ func checkStartingUpload(
 		require.Equal(t, new(true), current.Editing)
 		require.NotNil(t, current.Overflow)
 		require.Len(t, current.Queue, 1)
-		require.Len(t, current.Queue[0].Images, chat.MaxImages)
+		require.Len(t, current.Queue[0].Images, 5)
 		// Act with the editor that held the item before readiness.
 		item := current.Queue[0]
 		corrected, e := upload.EditQueuedMessage(ctx, t, client(), id, item.Id, operator.WebEditMessage{
@@ -611,32 +612,25 @@ func assertStartingRefusal(
 	require.Equal(t, image, stored.Body)
 }
 
-// checkStartingQueueEdit verifies host admission for both fresh and retained image parts.
+// checkStartingQueueEdit verifies provisional admission for uploads and retained parts.
 func checkStartingQueueEdit(
 	t *testing.T, ctx context.Context, c *operator.ClientWithResponses, id string, small []byte,
 	snapshot func() *operator.WebTaskResponse,
 ) {
 	t.Helper()
-	// Arrange three images that fit host limits together but cannot fit a fourth of the same size.
-	var large bytes.Buffer
-	encoder := png.Encoder{
-		CompressionLevel: png.NoCompression,
-		BufferPool:       nil,
-	}
-	require.NoError(t, encoder.Encode(&large, image.NewRGBA(image.Rect(0, 0, 960, 960))))
-	require.LessOrEqual(t, 3*large.Len()+len(small), chat.MaxTotalBytes)
-	require.Greater(t, 4*large.Len(), chat.MaxTotalBytes)
-	// Act by queueing the three images while the first turn is pending.
+	// Arrange an SVG to add to four PNGs while the backend is still discovering capabilities.
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>`)
+	// Act by queueing four PNGs while the first turn is pending.
 	queued, err := upload.QueueMessage(ctx, t, c, id, operator.WebQueuedMessage{
 		Binding:     nil,
 		OperationId: "queue-starting",
 		Text:        "later",
-	}, large.Bytes(), large.Bytes(), large.Bytes())
+	}, small, small, small, small)
 	// Assert the follow-up retains its inputs while the first turn is pending.
 	require.NoError(t, err)
 	require.NotNil(t, queued.JSON202, string(queued.Body))
 	item := snapshot().Chat.Controls.Queue[0]
-	require.Len(t, item.Images, 3)
+	require.Len(t, item.Images, 4)
 
 	// Arrange ownership of the exact item revision.
 	hold, err := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
@@ -647,33 +641,32 @@ func checkStartingQueueEdit(
 	})
 	require.NoError(t, err)
 	require.NotNil(t, hold.JSON202)
-	kept := []string{item.Images[0].Id, item.Images[1].Id, item.Images[2].Id}
+	kept := []string{item.Images[0].Id, item.Images[1].Id, item.Images[2].Id, item.Images[3].Id}
 	edit := operator.WebEditMessage{
 		Binding:     nil,
 		EditOwner:   "tab",
-		OperationId: "too-many",
+		OperationId: "edit-starting",
 		Text:        "edited",
 		ImageIds:    append(kept, ""),
 		Revision:    item.Revision,
 	}
-	// Act with a valid multipart upload whose resolved edit exceeds host limits.
-	rejected, err := upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit, large.Bytes())
-	// Assert the combined cap rejects the edit without mutating the item.
-	require.NoError(t, err)
-	require.NotNil(t, rejected.JSON409, string(rejected.Body))
-	require.Equal(t, item, snapshot().Chat.Controls.Queue[0])
-
-	// Act with just one new image alongside the three retained parts.
-	edit.ImageIds, edit.OperationId = append(kept, ""), "edit-starting"
-	saved, err := upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit, small)
-	// Assert the same item now has four images and remains queued.
+	// Act by adding the SVG alongside the four retained PNGs.
+	saved, err := upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit, svg)
+	// Assert all five images remain queued and the new part is served as sandboxed SVG.
 	require.NoError(t, err)
 	require.NotNil(t, saved.JSON202, string(saved.Body))
 	current := snapshot().Chat.Controls.Queue[0]
 	require.Equal(t, item.Id, current.Id)
 	require.Equal(t, edit.Text, current.Text)
-	require.Len(t, current.Images, chat.MaxImages)
+	require.Len(t, current.Images, 5)
 	require.Equal(t, item.Images, current.Images[:len(item.Images)])
+	stored, err := c.GetMessageImageWithResponse(ctx, id, current.Images[4].Id)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, stored.StatusCode())
+	require.Equal(t, svg, stored.Body)
+	require.Equal(t, "image/svg+xml", stored.HTTPResponse.Header.Get("Content-Type"))
+	require.Equal(t, "nosniff", stored.HTTPResponse.Header.Get("X-Content-Type-Options"))
+	require.Contains(t, stored.HTTPResponse.Header.Get("Content-Security-Policy"), "sandbox")
 
 	// Arrange an active editor that spans capability discovery.
 	hold, err = c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
@@ -689,7 +682,7 @@ func checkStartingQueueEdit(
 // TestWorkbenchUploadValidation rejects invalid content before attempting task admission.
 func TestWorkbenchUploadValidation(t *testing.T) {
 	t.Parallel()
-	// Arrange a valid PNG, a truncated body and an oversized IHDR with a correct checksum.
+	// Arrange a non-image, an empty upload, and a PNG truncated inside its header.
 	ctx := t.Context()
 	daemon, stop := startWebMonitorDaemon(t, ctx, "server: {port: 0, state_dir: state}\n")
 	defer stop()
@@ -697,34 +690,17 @@ func TestWorkbenchUploadValidation(t *testing.T) {
 	require.NoError(t, err)
 	var data bytes.Buffer
 	require.NoError(t, png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))))
-	good := data.Bytes()
-	large := bytes.Clone(good)
-	binary.BigEndian.PutUint32(large[16:], 24000001)
-	binary.BigEndian.PutUint32(large[29:], crc32.ChecksumIEEE(large[12:29]))
-	tooBig := make([]byte, (5<<20)+1)
-	file := tooBig[:5<<20]
-	copy(file, good)
-	for _, tc := range []struct {
-		text, field string
-		files       [][]byte
-	}{
-		{"text", "images", [][]byte{[]byte("<svg/>")}},
-		{"text", "images", [][]byte{good[:len(good)-5]}},
-		{"text", "images", [][]byte{large}},
-		{"text", "images", [][]byte{good, good, good, good, good}},
-		{"text", "images", [][]byte{tooBig}},
-		{"text", "images", [][]byte{file, file, file[:(2<<20)+1]}},
-	} {
+	for _, data := range [][]byte{[]byte("plain text"), {}, data.Bytes()[:16]} {
 		// Act through the public operation, not a decoder helper.
 		r, e := upload.QueueMessage(ctx, t, c, "absent", operator.WebQueuedMessage{
 			Binding:     nil,
 			OperationId: "invalid",
-			Text:        tc.text,
-		}, tc.files...)
+			Text:        "text",
+		}, data)
 		// Assert the whole message is rejected and the appropriate field is identified.
 		require.NoError(t, e)
 		require.NotNil(t, r.JSON400, string(r.Body))
-		require.Equal(t, &tc.field, r.JSON400.Field)
+		require.Equal(t, new("images"), r.JSON400.Field)
 	}
 }
 

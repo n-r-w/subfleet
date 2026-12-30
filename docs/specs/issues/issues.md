@@ -11,7 +11,7 @@
 
 | ID | Status | Summary | Docs |
 | --- | --- | --- | --- |
-| ISS.41 | Open | Artificial host image limits (visual attachment and queue-editor UI defects consolidated into `RM21`) | [problem](web-image-limits-and-attachment-ux/problem.md) |
+| ISS.41 | Open | Artificial host image limits (visual attachment and queue-editor UI defects consolidated into `RM21`) | [problem](web-image-limits-and-attachment-ux/problem.md), [terms](web-image-limits-and-attachment-ux/terms.md), [requirements](web-image-limits-and-attachment-ux/prd.md), [solution](web-image-limits-and-attachment-ux/solution.md) |
 | ISS.44 | Canceled | Inconsistent icons and verbose status and badge labels in `subfleet watch` (removed in `RM27`) | [problem](watch-tui-icons-and-labels/problem.md) |
 | ISS.46 | Superseded | Main Chat mixes child subagent workflow transitions into the parent stream, overloads entity icons, and formats delegation and wait rows inconsistently (consolidated into `RM21`) | [problem](../features/web-workbench-visual-rebuild/problem.md) |
 | ISS.48 | Fixed | Unread chat indicator triggers on internal subagent and workflow activity during active work | [problem](web-chat-unread-indicator/problem.md), [terms](web-chat-unread-indicator/terms.md), [requirements](web-chat-unread-indicator/prd.md), [solution](web-chat-unread-indicator/solution.md) |
