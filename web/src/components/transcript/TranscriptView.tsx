@@ -132,7 +132,7 @@ function DeferredEntryBody({
   expanded: boolean;
 }) {
   const version = { revision, grantEpoch };
-  const detail = useSessionToolDetail(taskId, sessionId, entry, version, true);
+  const detail = useSessionToolDetail(taskId, sessionId, entry, version);
   useRetainedSessionTool(taskId, sessionId, entry, version, stale && !!detail.payload);
   return expanded ? <ToolDetailBody detail={detail} onOpenFile={onOpenFile} /> : null;
 }

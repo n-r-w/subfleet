@@ -379,7 +379,7 @@ func computeTaskMetadataDigest(
 // formatTaskDigest prefixes the digest with its producing daemon boot ID so the browser can
 // distinguish mixed-boot handoffs from same-boot metadata changes without a separate wire field.
 func formatTaskDigest(bootID string, digest [32]byte) string {
-	return bootID + ":" + hex.EncodeToString(digest[:])
+	return bootID + cutSeparator + hex.EncodeToString(digest[:])
 }
 
 // compareCheckoutOrigins orders project checkout origins deterministically for digest hashing.

@@ -37,20 +37,3 @@ func (s *readSnapshot) ReadTaskItemSpans(ctx context.Context, task string) (_ []
 	}
 	return spans, rows.Err()
 }
-
-// TaskItemSpan locates the endpoints of a managed logical item without decoding bodies.
-func (s *readSnapshot) TaskItemSpan(
-	ctx context.Context, task string, attempt int64, item string, tool bool,
-) (span webmonitor.CursorSpan, err error) {
-	const base = `SELECT coalesce(min(a.cursor),0),coalesce(max(a.cursor),0)
- FROM managed_events m JOIN session_activity a ON a.managed_event=m.id
- WHERE m.owner=? AND m.attempt_id=? AND `
-	const byItem = `m.item_id=? AND ` + taskByItemKind
-	const byTool = `m.tool_id IS NOT NULL AND m.tool_id=? AND ` + taskByToolKind
-	filter := byItem
-	if tool {
-		filter = byTool
-	}
-	err = s.tx.QueryRowContext(ctx, base+filter, task, attempt, item).Scan(&span.First, &span.Last)
-	return span, err
-}

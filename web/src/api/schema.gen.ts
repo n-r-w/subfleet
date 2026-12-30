@@ -3780,6 +3780,8 @@ export interface components {
             /** Format: date-time */
             completed_at?: string;
             subject?: string;
+            /** @description Canonical history preview, bounded to 200 Unicode code points. */
+            tool_preview?: string;
             tool_args?: components["schemas"]["TranscriptToolArgument"][];
             result?: string;
             detail?: string;
@@ -4039,6 +4041,8 @@ export interface components {
             /** Format: date-time */
             completed_at?: string;
             tool_subject?: string;
+            /** @description Canonical history preview, bounded to 200 Unicode code points. */
+            tool_preview?: string;
             tool_args?: {
                 [key: string]: unknown;
             };

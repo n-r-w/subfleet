@@ -8,7 +8,6 @@ import {
   useState,
 } from 'react';
 import { fetchAvailableFiles } from '../api/client';
-import { FileGrantEpoch } from './fileGrantEpoch';
 import { onWorkspaceVisibility, workspaceVisible } from './workspaceVisibility';
 
 // The maximum age for reusing a checked grant.
@@ -31,8 +30,6 @@ type Entry = {
   state: Status;
   /** Probe completion time, not the last time the row was visited. */
   checkedAt: number;
-  /** Grant epoch that owns this entry. */
-  epoch: number;
   /** Last subscription or release, for idle eviction. */
   lastAccessed: number;
 };
@@ -111,7 +108,6 @@ export class FileAvailabilityStore {
       const introduced = count > (previous?.get(token) ?? 0);
       if (
         !entry ||
-        entry.epoch !== this.epoch ||
         (entry.state !== 'pending' && now - entry.checkedAt >= AVAILABILITY_TTL_MS) ||
         introduced
       ) {
@@ -192,7 +188,6 @@ export class FileAvailabilityStore {
     this.entries.set(token, {
       state: 'pending',
       checkedAt: 0,
-      epoch: this.epoch,
       lastAccessed: this.now(),
     });
     this.queued.add(token);
@@ -341,16 +336,12 @@ export function FileAvailabilityProvider({ children }: { children: ReactNode }) 
 /** Returns the workspace cache, or an isolated cache for standalone consumers. */
 export function useFileAvailabilityStore() {
   const shared = useContext(StoreContext);
-  const epoch = useContext(FileGrantEpoch);
   const fallback = useRef<FileAvailabilityStore | undefined>(undefined);
   let store = shared ?? fallback.current;
   if (!store) {
     store = new FileAvailabilityStore();
     fallback.current = store;
   }
-  useEffect(() => {
-    if (!shared) store.setEpoch(epoch);
-  }, [epoch, shared, store]);
   useEffect(() => {
     if (!shared) return () => store.dispose();
   }, [shared, store]);

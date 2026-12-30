@@ -52,7 +52,6 @@ func stubContinuityCuts(source *MockSessionSource) {
 		BootID:      continuityBoot,
 		OutcomesRev: 0,
 	}).AnyTimes()
-	source.EXPECT().BootID().Return(continuityBoot).AnyTimes()
 }
 
 // requireStreamOpening consumes and verifies the opening confirmation common to non-monitor-only streams.

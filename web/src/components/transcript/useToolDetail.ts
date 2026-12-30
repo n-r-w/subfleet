@@ -17,20 +17,14 @@ function detailQueryPolicy(taskId: string) {
 }
 
 // A managed disclosure reads one logical tool from the currently loaded endpoint cursor.
-export function useTaskToolDetail(
-  taskId: string,
-  row: Activity,
-  version: ToolDetailVersion,
-  enabled = row.chat?.tool_payload_deferred === true,
-) {
+export function useTaskToolDetail(taskId: string, row: Activity, version: ToolDetailVersion) {
   const queryKey = taskActivityDetailKey(taskId, row, version);
   const query = useQuery({
     ...detailQueryPolicy(taskId),
     queryKey,
     queryFn: ({ signal }) => fetchTaskActivityDetail(taskId, row.cursor, signal),
-    enabled,
   });
-  const data = enabled ? query.data : undefined;
+  const { data } = query;
   const { source, links } = useTaskToolDetailFiles(taskId, row, queryKey, data);
   const showEmptyResult = isSuccessfulBackgroundTool(
     data?.tool_background,
@@ -39,7 +33,7 @@ export function useTaskToolDetail(
       : undefined,
   );
   return {
-    isPending: enabled && query.isPending,
+    isPending: query.isPending,
     isFetching: query.isFetching,
     error: query.error,
     refetch: query.refetch,
@@ -63,7 +57,6 @@ export function useSessionToolDetail(
   sessionId: string,
   entry: TranscriptEntry,
   version: ToolDetailVersion,
-  enabled = entry.tool_payload_deferred === true,
 ) {
   const queryKey = sessionEntryDetailKey(sessionId, entry, version);
   const query = useQuery({
@@ -71,12 +64,11 @@ export function useSessionToolDetail(
     queryKey,
     queryFn: ({ signal }) =>
       fetchSessionEntryDetail(sessionId, entry.index, entry.slot ?? 0, signal),
-    enabled,
   });
-  const data = enabled ? query.data : undefined;
+  const { data } = query;
   const { source, args } = useSessionToolDetailFiles(sessionId, queryKey, data);
   return {
-    isPending: enabled && query.isPending,
+    isPending: query.isPending,
     isFetching: query.isFetching,
     error: query.error,
     refetch: query.refetch,

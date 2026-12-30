@@ -22,7 +22,6 @@ import type {
   TranscriptEntry,
   TranscriptFileLink,
 } from '../api/types';
-import { toolContext } from '../utils/format';
 import { sessionEntryKey } from './sessionCache';
 import { type HistoryRow, itemKey, replaceTimeline, type TaskState } from './taskHistory';
 import { useAvailableFiles } from './useAvailableFiles';
@@ -165,7 +164,7 @@ export function useRetainedTaskTool(
           data.resolved_cursor < row.firstDisplayCursor ? data.resolved_cursor : undefined,
         tool_background: current.chat.tool_background || data.tool_background,
         tool_failed: data.tool_failed,
-        tool_preview: toolContext(data.tool_subject, data.tool_args, data.text),
+        tool_preview: data.tool_preview ?? row.chat?.tool_preview,
         tool_subject: undefined,
         tool_args: undefined,
         tool_arg_links: undefined,
@@ -226,7 +225,7 @@ export function useRetainedSessionTool(
       completed_at: data.completed_at,
       tool_state: data.tool_state,
       tool_background: current.tool_background || data.tool_background,
-      tool_preview: toolContext(data.subject ?? data.detail, data.tool_args, data.result),
+      tool_preview: data.tool_preview ?? entry.tool_preview,
       subject: undefined,
       detail: undefined,
       result: undefined,

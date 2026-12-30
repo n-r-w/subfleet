@@ -2442,6 +2442,8 @@ model WebTaskActivityDetail {
   kind: string;
   completed_at?: utcDateTime;
   tool_subject?: string;
+  /** Canonical history preview, bounded to 200 Unicode code points. */
+  tool_preview?: string;
   @extension("x-go-type-skip-optional-pointer", true)
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
@@ -3567,6 +3569,8 @@ model WebSessionEntryDetail {
   tool_state?: TranscriptToolState;
   completed_at?: utcDateTime;
   subject?: string;
+  /** Canonical history preview, bounded to 200 Unicode code points. */
+  tool_preview?: string;
   tool_args?: TranscriptToolArgument[];
   result?: string;
   detail?: string;

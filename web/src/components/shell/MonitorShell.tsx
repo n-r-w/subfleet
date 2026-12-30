@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
 import {
   lazy,
@@ -27,7 +27,6 @@ import {
   FileAvailabilityProvider,
   useFileAvailabilityStore,
 } from '../../state/fileAvailabilityStore';
-import { FileGrantEpoch } from '../../state/fileGrantEpoch';
 import type { MemoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { type SessionDetailCache, visibleTranscriptEntries } from '../../state/sessionCache';
@@ -59,7 +58,6 @@ import { useTask } from '../../state/useTask';
 import { useWebStream } from '../../state/useWebStream';
 import type { LaunchPreset, Workbench } from '../../state/useWorkbench';
 import { useWorkbench } from '../../state/useWorkbench';
-import { WorkbenchJournalProvider } from '../../state/workbenchJournalStore';
 import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import type { CheckoutWork } from '../changes/ChangesPanel';
 import type { TreeScope } from '../changes/ChangesToolbar';
@@ -184,6 +182,13 @@ export interface MonitorShellProps {
   onToggleTheme: () => void;
 }
 
+/** Cancels and removes cached tool payloads belonging to a removed session. */
+function purgeSessionEntryDetails(client: QueryClient, sessionId: string) {
+  const filters = { queryKey: [...sessionEntryDetailFamily, sessionId] };
+  void client.cancelQueries(filters);
+  client.removeQueries(filters);
+}
+
 /** Hosts the combined stream and all Workbench demand consumers in one scope. */
 export function MonitorShell(props: MonitorShellProps) {
   const monitor = useLiveWorkspace();
@@ -238,9 +243,7 @@ function WorkbenchShell({
   const { sessionDetail, detailNotFound, sessionDetailQuery } = detail;
   useEffect(() => {
     if (!sessionId || !detailNotFound) return;
-    const filters = { queryKey: [...sessionEntryDetailFamily, sessionId] };
-    void queryClient.cancelQueries(filters);
-    queryClient.removeQueries(filters);
+    purgeSessionEntryDetails(queryClient, sessionId);
   }, [detailNotFound, queryClient, sessionId]);
   const owner = sessionDetail?.session.root_orchestrator_id;
   const id = taskId || owner;
@@ -701,9 +704,7 @@ function WorkbenchShell({
           setHostedReview(undefined);
         deletedTaskIds.push(task_id);
       } else if (item.kind === 'member' && session_id) {
-        const filters = { queryKey: [...sessionEntryDetailFamily, session_id] };
-        void queryClient.cancelQueries(filters);
-        queryClient.removeQueries(filters);
+        purgeSessionEntryDetails(queryClient, session_id);
         const matches = (key: string) => matchesRemovedWorkspace(key, item);
         purgeScopedQueries(matches);
         if (hostedReview && matches(workspaceTargetKey(hostedReview.target)))
@@ -1549,14 +1550,12 @@ function WorkbenchShell({
     </div>
   );
   return (
-    <FileGrantEpoch.Provider value={grantEpoch}>
-      <ExternalEditorProvider
-        hostUser={chatList.hostUser ?? sessionDetail?.host_user ?? checkout.data?.host_user}
-      >
-        <TranscriptGrantContinuity.Provider value={grantContinuity}>
-          <WorkbenchJournalProvider store={work.store}>{shell}</WorkbenchJournalProvider>
-        </TranscriptGrantContinuity.Provider>
-      </ExternalEditorProvider>
-    </FileGrantEpoch.Provider>
+    <ExternalEditorProvider
+      hostUser={chatList.hostUser ?? sessionDetail?.host_user ?? checkout.data?.host_user}
+    >
+      <TranscriptGrantContinuity.Provider value={grantContinuity}>
+        {shell}
+      </TranscriptGrantContinuity.Provider>
+    </ExternalEditorProvider>
   );
 }

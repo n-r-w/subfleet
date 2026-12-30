@@ -247,21 +247,6 @@ func (mr *MockSessionReadSnapshotMockRecorder) ReadWebEventPage(arg0, arg1 any) 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadWebEventPage", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadWebEventPage), arg0, arg1)
 }
 
-// TaskItemSpan mocks base method.
-func (m *MockSessionReadSnapshot) TaskItemSpan(ctx context.Context, task string, attempt int64, item string, tool bool) (CursorSpan, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "TaskItemSpan", ctx, task, attempt, item, tool)
-	ret0, _ := ret[0].(CursorSpan)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// TaskItemSpan indicates an expected call of TaskItemSpan.
-func (mr *MockSessionReadSnapshotMockRecorder) TaskItemSpan(ctx, task, attempt, item, tool any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TaskItemSpan", reflect.TypeOf((*MockSessionReadSnapshot)(nil).TaskItemSpan), ctx, task, attempt, item, tool)
-}
-
 // MockSessionQueryRepository is a mock of SessionQueryRepository interface.
 type MockSessionQueryRepository struct {
 	ctrl     *gomock.Controller
@@ -520,20 +505,6 @@ func (m *MockSessionSource) BackgroundProgress(owner string, epoch, attemptID in
 func (mr *MockSessionSourceMockRecorder) BackgroundProgress(owner, epoch, attemptID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BackgroundProgress", reflect.TypeOf((*MockSessionSource)(nil).BackgroundProgress), owner, epoch, attemptID)
-}
-
-// BootID mocks base method.
-func (m *MockSessionSource) BootID() string {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "BootID")
-	ret0, _ := ret[0].(string)
-	return ret0
-}
-
-// BootID indicates an expected call of BootID.
-func (mr *MockSessionSourceMockRecorder) BootID() *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BootID", reflect.TypeOf((*MockSessionSource)(nil).BootID))
 }
 
 // ChatFaults mocks base method.

@@ -309,6 +309,8 @@ type TaskActivityDetail struct {
 	CompletedAt mo.Option[time.Time]
 	// ToolSubject identifies the invocation's subject.
 	ToolSubject string
+	// ToolPreview is the bounded label used for history summaries.
+	ToolPreview string
 	// ToolArgs contains the input; nil is absent and an empty map is explicit.
 	ToolArgs map[string]any
 	// ToolArgLinks groups file grants by original argument key.

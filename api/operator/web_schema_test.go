@@ -1015,6 +1015,8 @@ func assertLogicalToolDetail(t *testing.T, schemas map[string]webSchema, task, s
 		},
 		"SessionTranscriptEntry": {"tool_preview": "string", "tool_payload_deferred": "boolean"},
 		"TranscriptEntry":        {"tool_preview": "string", "tool_payload_deferred": "boolean"},
+		"WebTaskActivityDetail":  {"tool_preview": "string"},
+		"WebSessionEntryDetail":  {"tool_preview": "string"},
 	} {
 		for field, fieldType := range fields {
 			schema := schemas[name]
@@ -1031,7 +1033,7 @@ func assertLogicalToolDetail(t *testing.T, schemas map[string]webSchema, task, s
 	taskModel := schemas["WebTaskActivityDetail"]
 	require.ElementsMatch(t, []string{"resolved_cursor", "kind"}, taskModel.Required)
 	require.ElementsMatch(t, []string{
-		"resolved_cursor", "kind", "completed_at", "tool_subject", "tool_args",
+		"resolved_cursor", "kind", "completed_at", "tool_subject", "tool_preview", "tool_args",
 		"tool_arg_links", "text", "error", "tool_failed", "tool_background",
 	}, slices.Collect(maps.Keys(taskModel.Properties)))
 	require.Equal(t, "int64", taskModel.Properties["resolved_cursor"].Format)
@@ -1047,7 +1049,7 @@ func assertLogicalToolDetail(t *testing.T, schemas map[string]webSchema, task, s
 	sessionModel := schemas["WebSessionEntryDetail"]
 	require.Empty(t, sessionModel.Required)
 	require.ElementsMatch(t, []string{
-		"tool_state", "completed_at", "subject", "tool_args", "result", "detail",
+		"tool_state", "completed_at", "subject", "tool_preview", "tool_args", "result", "detail",
 		"tool_background",
 	}, slices.Collect(maps.Keys(sessionModel.Properties)))
 	require.Equal(t, "#/components/schemas/TranscriptToolState", sessionModel.Properties["tool_state"].Ref)

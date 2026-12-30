@@ -4126,6 +4126,9 @@ type WebSessionEntryDetail struct {
 	ToolArgs       *[]TranscriptToolArgument `json:"tool_args,omitempty"`
 	ToolBackground *bool                     `json:"tool_background,omitempty"`
 
+	// ToolPreview Canonical history preview, bounded to 200 Unicode code points.
+	ToolPreview *string `json:"tool_preview,omitempty"`
+
 	// ToolState Execution lifecycle state of a projected generic tool entry.
 	ToolState *TranscriptToolState `json:"tool_state,omitempty"`
 }
@@ -4433,7 +4436,10 @@ type WebTaskActivityDetail struct {
 	ToolArgs       map[string]any                   `json:"tool_args,omitzero"`
 	ToolBackground *bool                            `json:"tool_background,omitempty"`
 	ToolFailed     *bool                            `json:"tool_failed,omitempty"`
-	ToolSubject    *string                          `json:"tool_subject,omitempty"`
+
+	// ToolPreview Canonical history preview, bounded to 200 Unicode code points.
+	ToolPreview *string `json:"tool_preview,omitempty"`
+	ToolSubject *string `json:"tool_subject,omitempty"`
 }
 
 // WebTaskBackground Pending direct work for a managed Pi task.

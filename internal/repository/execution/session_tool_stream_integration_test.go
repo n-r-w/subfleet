@@ -117,7 +117,7 @@ func TestDirectSessionStreamVerifiedAction(t *testing.T) {
 	// Assert the cursor-free opening precedes reconciliation of the delivered entry at the same sequence.
 	require.NoError(t, err)
 	require.Equal(t, web.StreamEventStreamSynced, sync.Kind)
-	require.Equal(t, source.BootID(), sync.Sync.MustGet().BootID)
+	require.Equal(t, source.FleetCut().BootID, sync.Sync.MustGet().BootID)
 	require.True(t, sync.Sync.MustGet().TaskSynced.IsNone())
 	require.Equal(t, web.StreamEventTranscriptPatches, replay.Kind)
 	require.Equal(t, update, replay.TranscriptPatches.MustGet())

@@ -44,6 +44,13 @@ func (s *Service) GetTaskActivityDetail(ctx context.Context, id string, cursor i
 	if !addressed {
 		return web.TaskActivityDetail{}, fmt.Errorf("%w: %q", web.ErrUnknownTask, id)
 	}
+	// Build the label from raw arguments before preparing display values and grants.
+	preview := transcript.BuildToolPreview(
+		folded.Item.ToolSubject,
+		transcript.FormatToolArguments(folded.Item.ToolArgs),
+		folded.Item.Text,
+		toolPreviewMaxRunes,
+	)
 	// Prepare the folded payload using the invocation's working directory for grants.
 	row := taskActivity(&page.Rows[0])
 	row.Kind, row.Chat = folded.Kind, mo.Some(folded.Item)
@@ -53,6 +60,7 @@ func (s *Service) GetTaskActivityDetail(ctx context.Context, id string, cursor i
 		Kind:           folded.Kind,
 		CompletedAt:    folded.CompletedAt,
 		ToolSubject:    folded.Item.ToolSubject,
+		ToolPreview:    preview,
 		ToolArgs:       row.Chat.OrEmpty().ToolArgs,
 		ToolArgLinks:   row.ToolArgLinks,
 		Text:           folded.Item.Text,
@@ -93,6 +101,7 @@ func (s *Service) GetSessionEntryDetail(
 		ToolState:      mapped.ToolState,
 		CompletedAt:    mapped.CompletedAt,
 		Subject:        mapped.Subject,
+		ToolPreview:    transcriptToolPreview(&entry),
 		ToolArgs:       mapped.ToolArgs,
 		Result:         mapped.Result,
 		Detail:         detail,

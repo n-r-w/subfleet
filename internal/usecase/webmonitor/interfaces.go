@@ -278,7 +278,6 @@ type SessionReadSnapshot interface {
 	ReadTaskItemSpans(context.Context, string) ([]TaskItemSpan, error)
 	// ReadTaskActivityDetail loads all facts of the managed tool at an exact task cursor.
 	ReadTaskActivityDetail(context.Context, string, int64) (ActivityPage, bool, error)
-	TaskItemSpan(ctx context.Context, task string, attempt int64, item string, tool bool) (CursorSpan, error)
 	ReadSessionWindow(context.Context, string) (SessionWindow, bool, error)
 	ReadWebEventPage(context.Context, WebEventQuery) ([]execution.HistoryEvent, error)
 	ReadCheckoutRegistry(context.Context, string) (CheckoutRegistry, error)
@@ -330,8 +329,6 @@ type BranchObservationStore interface {
 
 // SessionSource exposes live write faults and fleet/session notification subscriptions.
 type SessionSource interface {
-	// BootID identifies the daemon serving these observations.
-	BootID() string
 	// FleetCut samples the fleet and registry revisions together.
 	FleetCut() FleetCut
 	// OutcomesCut samples the outcome and attention revision.

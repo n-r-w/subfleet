@@ -205,12 +205,12 @@ func (s *transcriptStream) queueOpeningSync(ctx context.Context, req webcontroll
 		s.lastTaskDigest = digest
 		value, found := digest.Get()
 		taskSynced = mo.Some(
-			found && req.TaskDigest.IsSome() && formatTaskDigest(source.BootID(), value) == req.TaskDigest.OrEmpty(),
+			found && req.TaskDigest.IsSome() && formatTaskDigest(fleet.BootID, value) == req.TaskDigest.OrEmpty(),
 		)
 	}
 	synced := taskSignal(webcontroller.StreamEventStreamSynced)
 	synced.Sync = mo.Some(webcontroller.StreamSync{
-		BootID:     source.BootID(),
+		BootID:     fleet.BootID,
 		TaskSynced: taskSynced,
 	})
 	s.pending = append(s.pending, synced)

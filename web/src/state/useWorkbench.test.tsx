@@ -6,7 +6,7 @@ import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useWorkbench } from './useWorkbench';
 import { blobKey, journalKey, type Local, type StoredLocal } from './workbenchJournal';
-import { useDraft, useQueueEdit, WorkbenchJournalProvider } from './workbenchJournalStore';
+import { useDraft, useQueueEdit, type WorkbenchJournalStore } from './workbenchJournalStore';
 
 vi.mock('idb-keyval', { spy: true });
 
@@ -72,21 +72,31 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// Identifies and records a single editor subscription to the shared test journal.
+type EditorProbeProps = {
+  /** Task whose editor is observed. */
+  id: string;
+  /** Journal owned by the work hook under test. */
+  store: WorkbenchJournalStore;
+  /** Records each render and its selected text. */
+  observe: (text: string | undefined) => void;
+};
+
 // Observes one draft render without lifting its subscription into the test shell.
-function DraftView({ id, observe }: { id: string; observe: (text: string | undefined) => void }) {
-  const draft = useDraft(id);
+function DraftView({ id, store, observe }: EditorProbeProps) {
+  const draft = useDraft(id, store);
   observe(draft?.text);
   return null;
 }
 
 // Observes the held queue editor independently of the corresponding draft.
-function EditView({ id, observe }: { id: string; observe: (text: string | undefined) => void }) {
-  const edit = useQueueEdit(id);
+function EditView({ id, store, observe }: EditorProbeProps) {
+  const edit = useQueueEdit(id, store);
   observe(edit?.text);
   return null;
 }
 
-// Draft and queue typing stay within the matching provider subscriber, not the shell.
+// Draft and queue typing stay within the matching editor subscriber, not the shell.
 it('keeps shell and other editor subscriptions cold during typing', async () => {
   // Arrange a cold subscriber and three editor consumers, with a held queue row.
   const tab = 'cold-subscription';
@@ -99,11 +109,11 @@ it('keeps shell and other editor subscriptions cold during typing', async () => 
   const unrelated = vi.fn();
   const heldEdit = vi.fn();
   render(
-    <WorkbenchJournalProvider store={cold.store}>
-      <DraftView id="chat" observe={updated} />
-      <DraftView id="other" observe={unrelated} />
-      <EditView id="chat" observe={heldEdit} />
-    </WorkbenchJournalProvider>,
+    <>
+      <DraftView id="chat" store={cold.store} observe={updated} />
+      <DraftView id="other" store={cold.store} observe={unrelated} />
+      <EditView id="chat" store={cold.store} observe={heldEdit} />
+    </>,
   );
 
   // Act by typing 35 times before the first write settles.

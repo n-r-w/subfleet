@@ -14,7 +14,6 @@ const DETAIL_LABEL = 'Details';
 const detailLoadingLabel = 'Loading tool details…';
 const detailRetryLabel = 'Retry';
 const detailShowDelayMs = 150;
-const detailMinVisibleMs = 300;
 
 // State shared by task and session detail bodies without exposing their query cache internals.
 type ToolDetailView = {
@@ -37,14 +36,15 @@ export function ToolDetailBody({
   detail,
   onOpenFile,
 }: {
+  /** Current read, retry and payload state for the mounted tool. */
   detail: ToolDetailView;
+  /** Opens a file grant from the loaded tool arguments. */
   onOpenFile?: OpenFile;
 }) {
   const pending = detail.isPending && !detail.error;
   const showLoading = useDelayedValue(pending ? true : undefined, {
     delayInitial: true,
     showDelayMs: detailShowDelayMs,
-    minVisibleMs: detailMinVisibleMs,
     immediateHide: !pending,
     resetKey: detail.resetKey,
   });

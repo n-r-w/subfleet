@@ -11802,6 +11802,9 @@ components:
           format: date-time
         subject:
           type: string
+        tool_preview:
+          type: string
+          description: Canonical history preview, bounded to 200 Unicode code points.
         tool_args:
           type: array
           items:
@@ -12351,6 +12354,9 @@ components:
           format: date-time
         tool_subject:
           type: string
+        tool_preview:
+          type: string
+          description: Canonical history preview, bounded to 200 Unicode code points.
         tool_args:
           type: object
           additionalProperties: {}

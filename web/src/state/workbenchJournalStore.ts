@@ -1,12 +1,5 @@
 import { delMany, set, setMany } from 'idb-keyval';
-import {
-  createContext,
-  createElement,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useSyncExternalStore,
-} from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import {
   applyTyping,
   blobKey,
@@ -495,27 +488,6 @@ export class WorkbenchJournalStore {
   }
 }
 
-// Optional during the shell handoff: existing consumers may pass the same store as a prop.
-export const WorkbenchJournalContext = createContext<WorkbenchJournalStore | undefined>(undefined);
-
-// Provides the shell-owned store without moving typing subscriptions up the tree.
-export function WorkbenchJournalProvider({
-  store,
-  children,
-}: {
-  store: WorkbenchJournalStore;
-  children: ReactNode;
-}) {
-  return createElement(WorkbenchJournalContext.Provider, { value: store }, children);
-}
-
-// Reads the provider or the temporary shell prop, without subscribing to editor updates.
-function useJournal(fallback?: WorkbenchJournalStore) {
-  const store = useContext(WorkbenchJournalContext) ?? fallback;
-  if (!store) throw new Error('Workbench journal provider is missing.');
-  return store;
-}
-
 // Subscribes to stops, creates, pending operations, and storage readiness, not typing.
 export function useWorkbenchCold(store: WorkbenchJournalStore) {
   return useSyncExternalStore(store.subscribeCold, store.getCold);
@@ -525,10 +497,9 @@ export function useWorkbenchCold(store: WorkbenchJournalStore) {
 function useEditor<T>(
   kind: EditorKind,
   key: string,
-  fallback: WorkbenchJournalStore | undefined,
+  store: WorkbenchJournalStore,
   select: (local: Local) => T,
 ) {
-  const store = useJournal(fallback);
   const subscribe = useCallback(
     (listener: Listener) => store.subscribeEditor(kind, key, listener),
     [store, kind, key],
@@ -536,14 +507,14 @@ function useEditor<T>(
   return useSyncExternalStore(subscribe, () => select(store.getLocal()));
 }
 
-// Reads the current draft for one task, from context or the same store passed as a prop.
-export function useDraft(key: string, fallback?: WorkbenchJournalStore) {
-  return useEditor('drafts', key, fallback, (local) => local.drafts[key]);
+// Reads the current draft for one task without subscribing to other editors.
+export function useDraft(key: string, store: WorkbenchJournalStore) {
+  return useEditor('drafts', key, store, (local) => local.drafts[key]);
 }
 
-// Reads the current held edit for one task, from context or the same store passed as a prop.
-export function useQueueEdit(key: string, fallback?: WorkbenchJournalStore) {
-  return useEditor('edits', key, fallback, (local) => local.edits[key]);
+// Reads the current held edit for one task without subscribing to other editors.
+export function useQueueEdit(key: string, store: WorkbenchJournalStore) {
+  return useEditor('edits', key, store, (local) => local.edits[key]);
 }
 
 // Recovery cards only need to know whether the editor is empty, the same source, or newer work.
@@ -551,10 +522,10 @@ export function useRecoverySource(
   key: string,
   edit: boolean,
   source: Draft | undefined,
-  fallback?: WorkbenchJournalStore,
+  store: WorkbenchJournalStore,
 ) {
   const kind = edit ? 'edits' : 'drafts';
-  return useEditor(kind, key, fallback, (local) => {
+  return useEditor(kind, key, store, (local) => {
     if (!source) return 'same';
     const editor = local[kind][key];
     return editor === source ? 'same' : editor ? 'different' : 'empty';

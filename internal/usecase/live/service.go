@@ -129,9 +129,6 @@ func New() *Service {
 	}
 }
 
-// BootID identifies the daemon serving this live state.
-func (s *Service) BootID() string { return s.bootID }
-
 // FleetCut samples the task and registry revisions under a single lock.
 func (s *Service) FleetCut() webmonitor.FleetCut {
 	s.mu.Lock()

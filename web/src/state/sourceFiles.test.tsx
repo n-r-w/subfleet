@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../api/types';
+import { detail } from '../test/fixtures';
+import { transcriptHistory } from '../test/transcript';
 import { AVAILABILITY_TTL_MS } from './fileAvailabilityStore';
 import {
   cachedFileGrant,
@@ -9,8 +11,63 @@ import {
   sessionEntryDetailKey,
   taskActivityDetailKey,
   taskInlineFileSource,
+  useRetainedSessionTool,
   useSessionFiles,
 } from './sourceFiles';
+
+// A session repair uses the server preview, retaining the existing preview only if the server omitted it.
+it.each([true, false])('keeps session tool bodies separate (server preview=%s)', (hasPreview) => {
+  // Arrange a stale retained slot and a settled detail with distinct subject, arguments and result.
+  const client = new QueryClient();
+  const sessionId = 'session';
+  const sessionKey = ['sessionDetail', sessionId];
+  const version = { revision: 1, grantEpoch: 0 };
+  const entry: TranscriptEntry = {
+    index: 8,
+    slot: 2,
+    kind: 'tool',
+    hidden: false,
+    turn_number: 1,
+    created_at: detail.task.created_at,
+    status: 'info',
+    tool_preview: 'Original compact preview',
+  };
+  const state = {
+    history: transcriptHistory([entry]),
+    toolRevisions: { '8:2': { revision: 1, stale: true } },
+  };
+  client.setQueryData(sessionKey, state);
+  const payload = {
+    tool_state: 'succeeded' as const,
+    subject: 'Command '.repeat(200),
+    detail: 'Details from the read',
+    tool_args: [{ key: 'cmd', value: 'command' }],
+    result: 'Long output '.repeat(200),
+    tool_preview: hasPreview ? 'Server compact preview' : undefined,
+  };
+  client.setQueryData(sessionEntryDetailKey(sessionId, entry, version), payload);
+
+  // Act when the retained slot's read becomes ready while its disclosure is closed.
+  renderHook(() => useRetainedSessionTool(detail.task.id, sessionId, entry, version, true), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+
+  // Assert the row contains only compact data and the settled slot's detail still has the full body.
+  expect(client.getQueryData<typeof state>(sessionKey)?.history[0]?.entry).toMatchObject({
+    tool_state: payload.tool_state,
+    tool_preview: payload.tool_preview ?? entry.tool_preview,
+    subject: undefined,
+    detail: undefined,
+    result: undefined,
+    text: undefined,
+    tool_args: undefined,
+    tool_payload_deferred: true,
+  });
+  const settled = { ...entry, tool_state: payload.tool_state };
+  expect(client.getQueryData(sessionEntryDetailKey(sessionId, settled, version))).toEqual(payload);
+});
 
 // Both wire projections resolve and renew only the requested spelling in the exact detail cache.
 it.each(['task', 'session'] as const)(

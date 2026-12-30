@@ -1,10 +1,18 @@
+import { QueryClient, QueryClientProvider, skipToken, useQuery } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import * as api from '../../api/client';
 import type { Activity, TaskSnapshot } from '../../api/types';
-import { appendActivity, replaceTimeline, taskState } from '../../state/taskHistory';
+import {
+  appendActivity,
+  itemKey,
+  replaceTimeline,
+  type TaskState,
+  taskState,
+} from '../../state/taskHistory';
 import baseStyles from '../../styles.css?inline';
 import { detail } from '../../test/fixtures';
-import { renderStream } from '../../test/virtual';
+import { MeasuredStream, renderStream } from '../../test/virtual';
 import styles from '../../workbench.css?inline';
 import { COPY_CALL_REFERENCE, COPY_RESULT_REFERENCE } from '../memory/referenceLabels';
 import * as streamScroll from '../stream/useStreamScroll';
@@ -286,6 +294,99 @@ it('loads the deferred body from the mounted summary disclosure', async () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+// Reflects task cache updates into the real timeline, as the shell does for its selected task.
+function CachedHistory({ taskId, positions }: { taskId: string; positions: HistoryPositions }) {
+  const { data } = useQuery<TaskState>({ queryKey: ['task', taskId], queryFn: skipToken });
+  if (!data) return null;
+  return (
+    <History
+      snapshot={data}
+      positions={positions}
+      onSelect={vi.fn()}
+      onFile={vi.fn()}
+      hasMore={false}
+      loadingOlder={false}
+      loadOlder={vi.fn()}
+    />
+  );
+}
+
+// A collapsed retained task tool keeps the server preview and leaves the full output in its detail query.
+it('repairs a retained task tool without copying its payload into the timeline', async () => {
+  // Arrange a pending inline tool and a result-only detail with a bounded preview.
+  const client = new QueryClient();
+  const taskId = detail.task.id;
+  const taskKey = ['task', taskId];
+  const call: Activity = {
+    cursor: 9,
+    kind: 'tool_call',
+    created_at: detail.task.created_at,
+    chat: {
+      attempt_id: 1,
+      item_id: 'invoke',
+      tool_id: 'tool',
+      tool: 'read',
+      tool_subject: 'Old inline subject',
+      tool_args: { cmd: 'old' },
+    },
+  };
+  const state = taskState({ ...detail, timeline: [call] } as TaskSnapshot);
+  client.setQueryData(taskKey, {
+    ...state,
+    toolRevisions: state.toolRevisions.set(itemKey(call), { revision: 1, stale: true }),
+  });
+  const output = '🔧'.repeat(1000);
+  const toolPreview = `${'🔧'.repeat(199)}…`;
+  const payload = {
+    resolved_cursor: 9,
+    kind: 'tool_result',
+    completed_at: '2026-01-01T00:01:00Z',
+    text: output,
+    tool_preview: toolPreview,
+  };
+  const fetch = vi.spyOn(api, 'fetchTaskActivityDetail').mockResolvedValue(payload);
+  onTestFinished(() => fetch.mockRestore());
+  const positions: HistoryPositions = new Map();
+
+  // Act by rendering the retained window with the stale tool visible but closed.
+  render(
+    <QueryClientProvider client={client}>
+      <MeasuredStream>
+        <CachedHistory taskId={taskId} positions={positions} />
+      </MeasuredStream>
+    </QueryClientProvider>,
+  );
+  // Supply physical bounds for the production visibility check in jsdom.
+  const originalHeading = await screen.findByTitle('Old inline subject');
+  const row = originalHeading.closest('article');
+  if (!row) throw new Error('Missing retained tool row');
+  const scroller = screen.getByTestId('virtuoso-scroller');
+  vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 50));
+  vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 600));
+  fireEvent.scroll(scroller);
+
+  // Assert the collapsed heading and timeline use the bounded preview, not the result.
+  const heading = await screen.findByTitle(toolPreview);
+  expect(heading.closest('details')).not.toHaveAttribute('open');
+  expect(screen.queryByText(output)).not.toBeInTheDocument();
+  const repaired = client.getQueryData<typeof state>(taskKey)?.timeline.first();
+  expect(repaired?.chat).toMatchObject({
+    tool_preview: toolPreview,
+    tool_subject: undefined,
+    tool_args: undefined,
+    text: undefined,
+    tool_payload_deferred: true,
+  });
+  // Act by expanding the repaired row.
+  const summary = heading.closest('summary');
+  if (!summary) throw new Error('Missing tool summary');
+  fireEvent.click(summary);
+
+  // Assert the full payload is ready from the settled detail cache without a second read.
+  expect(await screen.findByText(output)).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledOnce();
 });
 
 // Managed allowlisted arguments open the exact task source independent of display sorting.

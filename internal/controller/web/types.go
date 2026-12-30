@@ -325,6 +325,8 @@ type SessionEntryDetail struct {
 	CompletedAt mo.Option[time.Time]
 	// Subject identifies the invocation's subject.
 	Subject string
+	// ToolPreview is the bounded label used for history summaries.
+	ToolPreview string
 	// ToolArgs contains formatted arguments and their nested file grants.
 	ToolArgs []TranscriptToolArgument
 	// Result is the canonical tool output.

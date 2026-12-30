@@ -134,10 +134,7 @@ export function useWebStream({
   const currentSession = useEffectEvent(() => sessionId);
   const taskOwner = useRef<string | undefined>(undefined);
   taskOwner.current = onReconnect ? taskId : undefined;
-  const recoverChild = useEffectEvent((session: string) => {
-    if (onSessionReconnect) onSessionReconnect(session);
-    else void queryClient.refetchQueries({ queryKey: sessionDetailQueryKey(session), exact: true });
-  });
+  const recoverChild = useEffectEvent((session: string) => onSessionReconnect?.(session));
   const acceptedCuts = useEffectEvent(() => ({ fleetCut, outcomesCut }));
   const currentGrantEpoch = useEffectEvent(() => getGrantEpoch?.() ?? 0);
   const restartDaemon = useEffectEvent(() => onDaemonRestart?.() ?? 0);
@@ -226,15 +223,12 @@ export function useWebStream({
     let deferredChild = false;
     let proof: TaskStreamProof | undefined;
     function recover(reason: TaskRecovery, after?: (accepted: boolean) => void) {
+      if (!onReconnect) return;
       if (!workspaceVisible()) {
         if (deferredRecovery?.reason !== 'reset') deferredRecovery = { reason, after };
         return;
       }
-      if (!onReconnect && reason === 'changed' && taskId) {
-        fleetRefreshRef.current?.requestTask(taskId);
-        return;
-      }
-      void Promise.resolve(onReconnect?.(reason)).then(
+      void Promise.resolve(onReconnect(reason)).then(
         (accepted) => {
           if (!disposed) after?.(accepted !== false);
         },

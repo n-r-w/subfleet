@@ -24,6 +24,7 @@ import {
   visibleTranscriptEntries,
 } from './sessionCache';
 import { type TaskState, taskState } from './taskHistory';
+import { useSessionDetail } from './useSessionDetail';
 import { useTask } from './useTask';
 import { sessionDetailQueryKey, useWebStream } from './useWebStream';
 
@@ -148,6 +149,13 @@ function makeDetailResponse(
   };
 }
 
+// A watched task whose history stays unchanged across metadata reads.
+const watchedSnapshot: TaskSnapshot = {
+  ...detail,
+  task: { ...detail.task, kind: 'external', origin: 'observed', status: 'external' },
+  timeline: [{ cursor: detail.cursor, kind: 'text', created_at: detail.task.created_at }],
+};
+
 describe('sessionCache pure reconciliation', () => {
   it('filters hidden entries and rejects stale detail snapshots', () => {
     // Arrange hidden and unordered entries.
@@ -204,6 +212,7 @@ describe('useWebStream hook', () => {
     });
   });
 
+  // Reopening a task stream resumes its cursor but sends child recovery only to the current session.
   it('resumes the task cursor and refreshes only the current session after a switch', async () => {
     // Arrange two sessions with native sequences distinct from the task cursor.
     const queryClient = new QueryClient({
@@ -218,11 +227,14 @@ describe('useWebStream hook', () => {
       createSessionDetailCache(makeDetailResponse('sf-2', 3, [makeEntry(0)])),
     );
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
-    const refetchSpy = vi.spyOn(queryClient, 'refetchQueries');
-
+    const onReconnect = vi.fn(() => true);
+    const onSessionReconnect = vi.fn();
     queryClient.setQueryData(['task', 'orch-1'], { transportCursor: 20 });
+
+    // Act by subscribing to the task from the first session.
     const { result, rerender } = renderHook(
-      (sessionId: string) => useWebStream({ sessionId, taskId: 'orch-1' }),
+      (sessionId: string) =>
+        useWebStream({ sessionId, taskId: 'orch-1', onReconnect, onSessionReconnect }),
       {
         initialProps: 'sf-1',
         wrapper: ({ children }) => (
@@ -235,10 +247,11 @@ describe('useWebStream hook', () => {
     expect(FakeEventSource.instances).toHaveLength(1);
     expect(FakeEventSource.instances[0]?.url).toBe('/api/v1/web/stream?task=orch-1&after_seq=20');
 
-    // Act open connection after an outcome could have been missed.
+    // Act by opening the connection without an accepted outcome cut.
     await act(async () => {
       FakeEventSource.instances[0]?.emitOpen();
     });
+    // Assert opening establishes a live connection and reconciles outcomes.
     expect(result.current.connectionState).toBe('live');
     expect(invalidateSpy).toHaveBeenCalledWith(
       { queryKey: ['outcomes'] },
@@ -246,27 +259,43 @@ describe('useWebStream hook', () => {
     );
     invalidateSpy.mockClear();
 
-    // Act switch sessions in the same task and disconnect after a newer snapshot.
+    // Act by switching sessions in the same task.
     rerender('sf-2');
+    // Assert the switch does not replace the task subscription.
     expect(FakeEventSource.instances).toHaveLength(1);
+
+    // Act by disconnecting after a newer task snapshot.
     queryClient.setQueryData(['task', 'orch-1'], { transportCursor: 25 });
     act(() => {
       FakeEventSource.instances[0]?.emitError(FakeEventSource.CLOSED);
     });
+    // Assert the outage is visible before the backoff elapses.
     expect(result.current.connectionState).toBe('disconnected');
 
+    // Act by advancing through the reconnect backoff.
     act(() => {
       vi.advanceTimersByTime(1100);
     });
+    // Assert the replacement resumes from the newer task cursor.
     expect(FakeEventSource.instances).toHaveLength(2);
     expect(FakeEventSource.instances[1]?.url).toBe('/api/v1/web/stream?task=orch-1&after_seq=25');
 
-    // Act reopen after disconnect -> refreshes active grants, leaving inactive sessions stale.
+    // Act by reopening and receiving confirmation of the resumed stream.
     await act(async () => {
       FakeEventSource.instances[1]?.emitOpen();
+      FakeEventSource.instances[1]?.emitEvent('stream_synced', {
+        boot_id: 'boot',
+        task_synced: true,
+      });
     });
+    // Assert the selected owners recover independently and inactive sessions remain stale.
     expect(result.current.connectionState).toBe('live');
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['task'], refetchType: 'none' });
+    expect(onReconnect).toHaveBeenCalledExactlyOnceWith('reconnect');
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ['task'],
+      predicate: expect.any(Function),
+      refetchType: 'none',
+    });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['tasks'] }, { cancelRefetch: false });
     expect(invalidateSpy).toHaveBeenCalledWith(
       { queryKey: ['outcomes'] },
@@ -277,9 +306,7 @@ describe('useWebStream hook', () => {
       refetchType: 'none',
     });
     expect(queryClient.getQueryState(sessionDetailQueryKey('sf-1'))?.isInvalidated).toBe(true);
-    expect(
-      refetchSpy.mock.calls.filter(([filters]) => filters?.queryKey?.[0] === 'sessionDetail'),
-    ).toEqual([[{ queryKey: sessionDetailQueryKey('sf-2'), exact: true }]]);
+    expect(onSessionReconnect).toHaveBeenCalledExactlyOnceWith('sf-2');
   });
 
   // A fresh historical connection waits for a new snapshot cut; its loaded page never becomes a resume watermark.
@@ -464,11 +491,13 @@ describe('useWebStream hook', () => {
 
   // An unresolved direct session must not subscribe to the prior task or a fleet stream.
   it('defers the stream until the direct session target resolves', () => {
+    // Arrange an unresolved session route and observe fleet invalidation.
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
+    // Act by mounting the stream before the session owner is known.
     renderHook(() => useWebStream({ sessionId: 'sf-pending', deferred: true }), {
       wrapper: ({ children }) => (
         <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
@@ -586,36 +615,43 @@ describe('useWebStream hook', () => {
     }
   });
 
-  // Verifies reconnect refetches sessionDetail also when its query is currently in error state.
-  it('refetches errored sessionDetail on reconnect after outage', async () => {
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    // Arrange a failed sessionDetail query in the cache.
-    await queryClient
-      .fetchQuery({
-        queryKey: sessionDetailQueryKey('sf-err'),
-        queryFn: () => Promise.reject(new Error('offline')),
-      })
-      .catch(() => {});
-    const refetchSpy = vi.spyOn(queryClient, 'refetchQueries');
+  // The selected session owner retries a failed detail read when the stream reconnects.
+  it('recovers errored session detail on reconnect after an outage', async () => {
+    // Arrange a session whose initial request and retry both fail.
+    const queryClient = new QueryClient();
+    const sessionId = 'sf-err';
+    const fetch = vi.spyOn(api, 'fetchSessionDetail').mockRejectedValue(new Error('offline'));
+    onTestFinished(() => fetch.mockRestore());
+    renderHook(
+      () => {
+        const session = useSessionDetail(sessionId);
+        useWebStream({
+          sessionId,
+          onSessionReconnect: (id) => id === sessionId && session.request('recovery'),
+        });
+      },
+      {
+        wrapper: ({ children }) => (
+          <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+        ),
+      },
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(queryClient.getQueryState(sessionDetailQueryKey(sessionId))?.status).toBe('error');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    fetch.mockResolvedValueOnce(makeDetailResponse(sessionId, 5, [makeEntry(5)]));
 
-    renderHook(() => useWebStream({ sessionId: 'sf-err' }), {
-      wrapper: ({ children }) => (
-        <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
-      ),
-    });
-
-    // Act disconnect then reconnect.
-    act(() => {
+    // Act by disconnecting and reopening the stream after the session endpoint recovers.
+    await act(async () => {
       FakeEventSource.instances[0]?.emitError(FakeEventSource.CONNECTING);
       FakeEventSource.instances[0]?.emitOpen();
     });
 
-    // Assert errored sessionDetail query is refetched.
-    expect(refetchSpy).toHaveBeenCalledWith({
-      queryKey: sessionDetailQueryKey('sf-err'),
-      exact: true,
+    // Assert the session owner made one recovery read and installed its response.
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(queryClient.getQueryState(sessionDetailQueryKey(sessionId))).toMatchObject({
+      status: 'success',
+      data: { session: { id: sessionId, transcript_cursor: 5 } },
     });
   });
 
@@ -723,31 +759,30 @@ describe('useWebStream hook', () => {
   });
 
   // A task event racing an active read requires one trailing read of that exact task.
-  it('triggers one trailing refresh for a targeted task_changed during an initial read', async () => {
+  // Task changes that overtake an in-flight watched refresh coalesce into one trailing read.
+  it('triggers one trailing refresh for task_changed during a watched task read', async () => {
     vi.useRealTimers();
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-
-    let resolveInitial!: (value: string[]) => void;
-    let callCount = 0;
-
+    // Arrange a watched task with a loaded snapshot and a controlled metadata refresh.
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const taskId = watchedSnapshot.task.id;
+    const latestDigest = 'boot:latest';
+    let resolveRefresh!: (value: TaskSnapshot) => void;
+    const fetch = vi
+      .spyOn(api, 'fetchTask')
+      .mockResolvedValueOnce(watchedSnapshot)
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveRefresh = resolve)))
+      .mockResolvedValue({ ...watchedSnapshot, metadata_digest: latestDigest });
+    onTestFinished(() => fetch.mockRestore());
     const { result } = renderHook(
       () => {
-        const stream = useWebStream({ taskId: 'orch-1' });
-        const task = useQuery<string[]>({
-          queryKey: ['task', 'orch-1'],
-          queryFn: () => {
-            callCount += 1;
-            if (callCount === 1) {
-              return new Promise<string[]>((resolve) => {
-                resolveInitial = resolve;
-              });
-            }
-            return Promise.resolve(['p_new']);
-          },
+        const task = useTask(taskId);
+        useWebStream({
+          taskId,
+          deferred: !task.query.data,
+          onReconnect: task.onReconnect,
+          resumeVersion: task.resumeVersion,
         });
-        return { stream, task };
+        return task;
       },
       {
         wrapper: ({ children }) => (
@@ -755,24 +790,25 @@ describe('useWebStream hook', () => {
         ),
       },
     );
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+    const stream = FakeEventSource.instances[0];
 
-    // Arrange initial task fetch is pending with data === undefined.
-    expect(callCount).toBe(1);
-    expect(result.current.task.data).toBeUndefined();
-
-    // Act: SSE delivers task_changed before the initial GET resolves.
-    await act(async () => FakeEventSource.instances[0]?.emitEvent('task_changed', {}));
-
-    // Act initial GET resolves with stale empty list [].
-    act(() => {
-      resolveInitial([]);
+    // Act by starting a targeted read and delivering two more changes while it is pending.
+    await act(async () => {
+      stream?.emitOpen();
+      stream?.emitEvent('task_changed', {});
+      stream?.emitEvent('task_changed', {});
+      stream?.emitEvent('task_changed', {});
     });
+    // Assert that no concurrent reads were started.
+    expect(fetch).toHaveBeenCalledTimes(2);
 
-    // Assert a trailing refresh runs automatically and loads ['p_new'].
-    await waitFor(() => {
-      expect(result.current.task.data).toEqual(['p_new']);
-    });
-    expect(callCount).toBe(2);
+    // Act by completing the older read.
+    await act(async () => resolveRefresh({ ...watchedSnapshot, metadata_digest: 'boot:older' }));
+
+    // Assert exactly one trailing read installs the latest metadata.
+    await waitFor(() => expect(result.current.query.data?.metadataDigest).toBe(latestDigest));
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   // A task replacement carrying accepted family cuts needs no fleet or session reads.
@@ -785,12 +821,20 @@ describe('useWebStream hook', () => {
       createSessionDetailCache(makeDetailResponse('sf-1', 4, [makeEntry(0)])),
     );
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
-    const refetchSpy = vi.spyOn(queryClient, 'refetchQueries');
+    const onReconnect = vi.fn(() => true);
+    const onSessionReconnect = vi.fn();
 
     // Arrange a direct session route before its task is resolved.
     const { rerender } = renderHook(
       (taskId: string | undefined) =>
-        useWebStream({ sessionId: 'sf-1', taskId, fleetCut: 'boot:1:1', outcomesCut: 'boot:1' }),
+        useWebStream({
+          sessionId: 'sf-1',
+          taskId,
+          fleetCut: 'boot:1:1',
+          outcomesCut: 'boot:1',
+          onReconnect,
+          onSessionReconnect,
+        }),
       {
         initialProps: undefined as string | undefined,
         wrapper: ({ children }) => (
@@ -810,9 +854,8 @@ describe('useWebStream hook', () => {
 
     // Assert neither the clean fleet nor session cache needs a reconciliation read.
     expect(invalidateSpy).not.toHaveBeenCalled();
-    expect(refetchSpy).not.toHaveBeenCalledWith(
-      expect.objectContaining({ queryKey: sessionDetailQueryKey('sf-1') }),
-    );
+    expect(onReconnect).not.toHaveBeenCalled();
+    expect(onSessionReconnect).not.toHaveBeenCalled();
   });
 
   // Native background and result events update a detached invocation without fetching or moving it.
@@ -864,8 +907,12 @@ describe('useWebStream hook', () => {
     });
     renderHook(
       () => {
-        useTask(detail.task.id);
-        useWebStream({ taskId: detail.task.id });
+        const task = useTask(detail.task.id);
+        useWebStream({
+          taskId: detail.task.id,
+          onReconnect: task.onReconnect,
+          resumeVersion: task.resumeVersion,
+        });
       },
       {
         wrapper: ({ children }) => (
@@ -949,16 +996,27 @@ describe('useWebStream hook', () => {
         cursor: 2,
         chat: { ...chat, tool_id: 'two', tool: 'workflow_transition', tool_server: 'subfleet' },
       };
-      const detached = {
-        ...taskState({ ...detail, timeline: [call, mutable], has_after: true } as TaskSnapshot),
-        dirty: true,
-      };
+      const page = {
+        ...detail,
+        timeline: [call, mutable],
+        history_indices: [0, 1],
+        count_within: 2,
+        has_after: true,
+      } as TaskSnapshot;
+      const detached = { ...taskState(page), dirty: true };
       client.setQueryData(key, detached);
-      const read = vi.fn(async () => client.getQueryData<TaskState>(key));
+      const read = vi.spyOn(api, 'fetchTask').mockResolvedValue(page);
+      onTestFinished(() => read.mockRestore());
       renderHook(
         () => {
-          useQuery({ queryKey: key, queryFn: read });
-          useWebStream({ taskId: detail.task.id, fleetCut: 'boot:1:1', outcomesCut: 'boot:1' });
+          const task = useTask(detail.task.id);
+          useWebStream({
+            taskId: detail.task.id,
+            onReconnect: task.onReconnect,
+            resumeVersion: task.resumeVersion,
+            fleetCut: 'boot:1:1',
+            outcomesCut: 'boot:1',
+          });
         },
         {
           wrapper: ({ children }) => (
@@ -1013,7 +1071,11 @@ describe('useWebStream hook', () => {
         return;
       }
       // Assert other settlement evidence still triggers the retained mutable-edge read.
-      expect(read).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledExactlyOnceWith(
+        detail.task.id,
+        expect.objectContaining({ before: mutable.cursor + 1 }),
+        expect.any(AbortSignal),
+      );
       expect(client.getQueryData<TaskState>(key)?.revalidateEnd).toBe(2);
     },
   );
@@ -1025,17 +1087,31 @@ describe('useWebStream hook', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
-    queryClient.setQueryData(['task', 'orch-2'], { transportCursor: 4, has_after: false });
-    const fetchTask = vi.fn(async () => ({ transportCursor: 10, has_after: false }));
+    const taskId = watchedSnapshot.task.id;
+    const inactiveId = `${taskId}-inactive`;
+    const inactiveKey = ['task', inactiveId];
+    queryClient.setQueryData(
+      inactiveKey,
+      taskState({ ...watchedSnapshot, task: { ...watchedSnapshot.task, id: inactiveId } }),
+    );
+    const fetchTask = vi.spyOn(api, 'fetchTask').mockResolvedValue(watchedSnapshot);
+    onTestFinished(() => fetchTask.mockRestore());
     const fetchTasks = vi.fn(async () => []);
     const fetchStopScope = vi.fn(async () => ({ available: true }));
 
     renderHook(
       () => {
-        useQuery({ queryKey: ['task', 'orch-1'], queryFn: fetchTask });
+        const task = useTask(taskId);
         useQuery({ queryKey: ['tasks'], queryFn: fetchTasks });
-        useQuery({ queryKey: ['stopScope', 'orch-1'], queryFn: fetchStopScope });
-        return useWebStream({ taskId: 'orch-1', fleetCut: 'boot:1:1', outcomesCut: 'boot:1' });
+        useQuery({ queryKey: ['stopScope', taskId], queryFn: fetchStopScope });
+        return useWebStream({
+          taskId,
+          deferred: !task.query.data,
+          onReconnect: task.onReconnect,
+          resumeVersion: task.resumeVersion,
+          fleetCut: 'boot:1:1',
+          outcomesCut: 'boot:1',
+        });
       },
       {
         wrapper: ({ children }) => (
@@ -1047,6 +1123,7 @@ describe('useWebStream hook', () => {
       expect(fetchTask).toHaveBeenCalledTimes(1);
       expect(fetchTasks).toHaveBeenCalledTimes(1);
       expect(fetchStopScope).toHaveBeenCalledTimes(1);
+      expect(FakeEventSource.instances).toHaveLength(1);
     });
     await act(async () => FakeEventSource.instances[0]?.emitOpen());
     fetchTask.mockClear();
@@ -1062,20 +1139,24 @@ describe('useWebStream hook', () => {
       expect(fetchStopScope).toHaveBeenCalledTimes(1);
     });
     expect(fetchTask).not.toHaveBeenCalled();
-    expect(queryClient.getQueryState(['task', 'orch-2'])?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(inactiveKey)?.isInvalidated).toBe(false);
 
     // Act by emitting task_changed when the watched task actually changes.
-    act(() => FakeEventSource.instances[0]?.emitEvent('task_changed', {}));
+    fetchStopScope.mockClear();
+    await act(async () => FakeEventSource.instances[0]?.emitEvent('task_changed', {}));
 
-    // Assert task_changed triggers only the watched task refetch.
-    await waitFor(() => expect(fetchTask).toHaveBeenCalledTimes(1));
-    expect(queryClient.getQueryState(['task', 'orch-2'])?.isInvalidated).toBe(false);
+    // Assert task_changed refreshes the watched task and stop scope, not the sidebar or inactive task.
+    expect(fetchTask).toHaveBeenCalledExactlyOnceWith(taskId, {}, expect.any(AbortSignal));
+    expect(fetchStopScope).toHaveBeenCalledTimes(1);
+    expect(fetchTasks).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryState(inactiveKey)?.isInvalidated).toBe(false);
 
-    // Act by emitting workspace_changed once (server no longer pairs it with a duplicate task_changed).
+    // Act by emitting workspace_changed once without a duplicate task_changed.
     fetchTask.mockClear();
-    act(() => FakeEventSource.instances[0]?.emitEvent('workspace_changed', { rev: 2 }));
+    await act(async () => FakeEventSource.instances[0]?.emitEvent('workspace_changed', { rev: 2 }));
 
-    // Assert workspace_changed refetches the active task exactly once.
-    await waitFor(() => expect(fetchTask).toHaveBeenCalledTimes(1));
+    // Assert the selected owner reads exactly once and the inactive task is marked stale.
+    expect(fetchTask).toHaveBeenCalledExactlyOnceWith(taskId, {}, expect.any(AbortSignal));
+    expect(queryClient.getQueryState(inactiveKey)?.isInvalidated).toBe(true);
   });
 });

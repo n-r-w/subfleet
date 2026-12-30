@@ -35,6 +35,7 @@ interface ActivityProps {
   onSelect: (id: string) => void;
 }
 
+// Supplies the selected chat's subagent and workflow inventory to the Inspector.
 interface InspectorProps extends ActivityProps {
   /** Canonical working directory for the selected chat. */
   workspace?: string;

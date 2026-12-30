@@ -93,7 +93,6 @@ export function useTask(
   const recovery = useRef<RecoveryRead>(undefined);
   const recoveryOwner = useRef<string | undefined>(undefined);
   const follower = useRef<{ id: string; sample: () => boolean }>(undefined);
-  const [readRevision, setReadRevision] = useState(0);
   const lastFailure = useRef<TaskRecovery>(undefined);
   const registerFollowing = useCallback((taskId: string, sample: () => boolean) => {
     const registration = { id: taskId, sample };
@@ -440,7 +439,7 @@ export function useTask(
       if (job) job.accepted = true;
       if (!job && lastFailure.current) {
         lastFailure.current = undefined;
-        setReadRevision((old) => old + 1);
+        setResumeVersion((value) => value + 1);
       }
       return accepted;
     },
@@ -639,7 +638,7 @@ export function useTask(
     query,
     onReconnect,
     acceptStream,
-    resumeVersion: resumeVersion + readRevision,
+    resumeVersion,
     registerFollowing,
     confirmed: read?.result === 'ready',
     mounted: read?.mounted ?? false,

@@ -16,9 +16,9 @@ func TestWorkspaceInvalidation(t *testing.T) {
 	rev, wake := service.WorkspaceState()
 	fleet := service.SubscribeChanges()
 	fleetStart, outcomesStart := service.FleetCut(), service.OutcomesCut()
-	require.Equal(t, service.BootID(), fleetStart.BootID)
+	require.NotEmpty(t, fleetStart.BootID)
 	require.Equal(t, fleetStart.BootID, outcomesStart.BootID)
-	require.NotEqual(t, fleetStart.BootID, New().BootID())
+	require.NotEqual(t, fleetStart.BootID, New().FleetCut().BootID)
 	require.Zero(t, rev)
 	require.NotNil(t, wake)
 

@@ -113,15 +113,28 @@ func TestBuildToolPreview(t *testing.T) {
 	args := FormatToolArguments(map[string]any{"z": "one\r\ntwo", "a": ""})
 	result := strings.Repeat("界", 201)
 
-	// Act and assert each fallback and the exact boundary, including the ellipsis.
-	require.Equal(t, "subject first", BuildToolPreview(" subject\tfirst ", args, result, 200))
-	require.Equal(t, `a: "", z: one two`, BuildToolPreview(" \r\n", args, result, 200))
-	require.Equal(t, "space:", BuildToolPreview("", FormatToolArguments(map[string]any{"space": " \n"}), result, 200))
-	require.Equal(t, "output only", BuildToolPreview("", nil, " output\n only  ", 200))
+	// Act by building a preview from each input source.
+	subjectPreview := BuildToolPreview(" subject\tfirst ", args, result, 200)
+	argsPreview := BuildToolPreview(" \r\n", args, result, 200)
+	blankValuePreview := BuildToolPreview("", FormatToolArguments(map[string]any{"space": " \n"}), result, 200)
+	resultPreview := BuildToolPreview("", nil, " output\n only  ", 200)
+
+	// Assert each fallback respects precedence and normalizes whitespace.
+	require.Equal(t, "subject first", subjectPreview)
+	require.Equal(t, `a: "", z: one two`, argsPreview)
+	require.Equal(t, "space:", blankValuePreview)
+	require.Equal(t, "output only", resultPreview)
+
+	// Act by varying the rune budget around the truncation boundary.
 	preview := BuildToolPreview("", nil, result, 200)
+	exact := BuildToolPreview("", nil, result, 201)
+	oneRune := BuildToolPreview("", nil, result, 1)
+	zeroRunes := BuildToolPreview("", nil, result, 0)
+
+	// Assert the ellipsis counts toward the limit and exact fits stay intact.
 	require.Equal(t, 200, utf8.RuneCountInString(preview))
 	require.Equal(t, strings.Repeat("界", 199)+"…", preview)
-	require.Equal(t, result, BuildToolPreview("", nil, result, 201))
-	require.Equal(t, "…", BuildToolPreview("", nil, result, 1))
-	require.Empty(t, BuildToolPreview("", nil, result, 0))
+	require.Equal(t, result, exact)
+	require.Equal(t, "…", oneRune)
+	require.Empty(t, zeroRunes)
 }

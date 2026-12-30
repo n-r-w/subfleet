@@ -60,25 +60,33 @@ func summarizeTaskRows(rows []taskWindowRow, span CursorSpan) {
 			tools[row.toolFirst] = mergeTaskTool(&previous, &row.activity)
 		}
 	}
+	// The combined payload size is shared by every observation of the keyed tool.
+	oversizedGroup := make(map[int64]bool, len(tools))
+	for first := range tools {
+		item := tools[first].Item
+		oversizedGroup[first] = toolPayloadBytes(
+			item.ToolSubject,
+			"",
+			item.Text,
+			transcript.FormatToolArguments(item.ToolArgs),
+		) > summaryInlinePayloadBytes
+	}
 	for i := range rows {
 		row := &rows[i]
-		tool := tools[row.toolFirst].Item
-		split := row.toolFirst != 0 && (row.toolFirst < span.First || row.toolLast > span.Last)
-		oversized := toolPayloadBytes(
-			tool.ToolSubject,
-			"",
-			tool.Text,
-			transcript.FormatToolArguments(tool.ToolArgs),
-		) > summaryInlinePayloadBytes
+		if !genericTaskTool(&row.activity) {
+			continue
+		}
+		var split, oversized bool
+		if row.toolFirst != 0 {
+			split = row.toolFirst < span.First || row.toolLast > span.Last
+			oversized = oversizedGroup[row.toolFirst]
+		}
 		summarizeTaskActivity(&row.activity, split, oversized)
 	}
 }
 
-// summarizeTaskActivity keeps a collapsed label and omits oversized payload before grants are issued.
+// summarizeTaskActivity keeps a collapsed label and omits oversized payload for a generic tool.
 func summarizeTaskActivity(row *web.TaskActivity, split, oversized bool) {
-	if !genericTaskTool(row) {
-		return
-	}
 	item := row.Chat.OrEmpty()
 	args := transcript.FormatToolArguments(item.ToolArgs)
 	row.ToolPreview = transcript.BuildToolPreview(item.ToolSubject, args, item.Text, toolPreviewMaxRunes)
@@ -102,18 +110,23 @@ func displayTranscriptResult(entry *transcript.Entry) string {
 	return entry.Result
 }
 
+// transcriptToolPreview supplies the same compact label to session history and detail reads.
+func transcriptToolPreview(entry *transcript.Entry) string {
+	return transcript.BuildToolPreview(
+		entry.Subject,
+		entry.ToolArgs,
+		cmp.Or(displayTranscriptResult(entry), entry.Detail),
+		toolPreviewMaxRunes,
+	)
+}
+
 // summarizeTranscriptEntry measures display output before session argument grants or wire mapping.
 func summarizeTranscriptEntry(entry *transcript.Entry) (string, bool) {
 	if entry.Kind != transcript.Tool || entry.WorkflowCall.IsSome() || entry.Subagent.IsSome() {
 		return "", false
 	}
 	result := displayTranscriptResult(entry)
-	preview := transcript.BuildToolPreview(
-		entry.Subject,
-		entry.ToolArgs,
-		cmp.Or(result, entry.Detail),
-		toolPreviewMaxRunes,
-	)
+	preview := transcriptToolPreview(entry)
 	if toolPayloadBytes(entry.Subject, entry.Detail, result, entry.ToolArgs) <= summaryInlinePayloadBytes {
 		return preview, false
 	}

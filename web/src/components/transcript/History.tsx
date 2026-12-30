@@ -186,7 +186,7 @@ function DeferredActivityBody({
   stale: boolean;
 }) {
   const version = { revision, grantEpoch };
-  const detail = useTaskToolDetail(taskId, row, version, true);
+  const detail = useTaskToolDetail(taskId, row, version);
   useRetainedTaskTool(taskId, row, version, stale && !!detail.payload);
   return expanded ? <ToolDetailBody detail={detail} onOpenFile={onFile} /> : null;
 }

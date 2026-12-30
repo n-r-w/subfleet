@@ -55,7 +55,6 @@ export function createFleetRefreshCoalescer(
   selectedTask?: () => string | undefined,
 ) {
   const pendingFamilies = new Set<FleetQueryFamily>();
-  const pendingTasks = new Set<string>();
   let disposed = false;
   let scheduled = false;
 
@@ -83,14 +82,7 @@ export function createFleetRefreshCoalescer(
       scheduled = false;
       if (disposed || !workspaceVisible()) return;
       for (const family of pendingFamilies) {
-        if (refresh(familyFilters(family))) {
-          pendingFamilies.delete(family);
-          if (family === 'task') pendingTasks.clear();
-        }
-      }
-      if (!pendingFamilies.has('task')) {
-        for (const id of pendingTasks)
-          if (refresh({ queryKey: ['task', id], exact: true })) pendingTasks.delete(id);
+        if (refresh(familyFilters(family))) pendingFamilies.delete(family);
       }
     });
   }
@@ -106,14 +98,6 @@ export function createFleetRefreshCoalescer(
         refetchType: 'none',
       });
     }
-    schedule();
-  }
-
-  function requestTask(id: string) {
-    if (disposed) return;
-    pendingTasks.add(id);
-    if (!workspaceVisible())
-      void client.invalidateQueries({ queryKey: ['task', id], exact: true, refetchType: 'none' });
     schedule();
   }
 
@@ -141,11 +125,7 @@ export function createFleetRefreshCoalescer(
       workspaceVisible()
     )
       pendingFamilies.delete('outcomes');
-    if (
-      (pendingFamilies.size || pendingTasks.size) &&
-      (event.type === 'updated' || event.type === 'removed')
-    )
-      schedule();
+    if (pendingFamilies.size && (event.type === 'updated' || event.type === 'removed')) schedule();
   });
   const unwatch = onWorkspaceVisibility(() => {
     if (workspaceVisible()) schedule();
@@ -154,7 +134,6 @@ export function createFleetRefreshCoalescer(
 
   return {
     requestFamily,
-    requestTask,
     request,
     reconcileUnproven,
     dispose: () => {
