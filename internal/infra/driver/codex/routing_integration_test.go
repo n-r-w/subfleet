@@ -486,7 +486,7 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 	// Arrange a runnable Codex fixture, prepare a launch, and then remove the executable before Launch.
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "codex-ephemeral")
-	require.NoError(t, testfs.WriteExecutable(bin, []byte("#!/bin/sh\necho 'codex-cli 0.172.0'\n")))
+	require.NoError(t, testfs.WriteExecutable(bin, []byte("#!/bin/sh\necho 'codex-cli 0.179.0'\n")))
 	svc := New("test")
 	prepared, err := svc.PrepareLaunch(t.Context(), executionuc.LaunchSettings{
 		Initiator: "default",

@@ -3,7 +3,7 @@
   "name": "ACP Antigravity private logs and tmux managed-agent coexistence",
   "steps": [
     // Arrange a stale log file in state/acp-logs before daemon startup and a config combining ACP and tmux Antigravity sharing agents_dir.
-    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
     {"id":"seed-stale","kind":"prepare","handler":"SeedACPStaleLog","request":{"name":"stale-previous-daemon.log"}},
     {"id":"cfg-both","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, max_depth: 2}\nbackends:\n  agy_acp:\n    type: acp\n    profile: antigravity\n    bin: ./no-tmux-bin/agy\n    agents_dir: agents\n    env:\n      PATH: /nonexistent\n  agy_tmux:\n    type: tmux\n    profile: antigravity\n    agents_dir: agents\n    data_dir: data\nagents:\n  acp_restricted:\n    backend: agy_acp\n    description: ACP restricted\n    tools: [read_file]\n  tmux_restricted:\n    backend: agy_tmux\n    description: tmux restricted\n    tools: [read_file]\norchestrator: {agents: [acp_restricted, tmux_restricted]}\n"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},

@@ -4,7 +4,7 @@
   "steps": [
     // Arrange an Antigravity ACP daemon and four deterministic steering scenario workspaces.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
-    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.4"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},

@@ -141,7 +141,7 @@ func (h *Fixture) Prepare(
 set -eu
 [ "$AGY_FIXTURE_DIR" = %s ]
 if [ "$#" = 1 ] && [ "$1" = --version ]; then
-  printf 'agy version 1.5.22\n'
+  printf 'agy version 1.6.6\n'
   exit
 fi
 [ "$SUBFLEET_CALLER" = worker ] && [ "$SUBFLEET_DEPTH" = 1 ] && [ -n "$SUBFLEET_SESSION_ID" ]

@@ -3,7 +3,7 @@
   "steps": [
     // Arrange a managed Antigravity chat and a fake peer with a separate model catalog, found via the backend PATH.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
-    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25","model_catalog":"alternate-model-high\tAlternate model (High)\nalternate-model-low\tAlternate model (Low)\n"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6","model_catalog":"alternate-model-high\tAlternate model (High)\nalternate-model-low\tAlternate model (Low)\n"}},
     {"id":"workdir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"managed-stop-resume"}},
     {"id":"configure","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [instructed, restricted, native_agent, override_env]}","to":"orchestrator:\n  agents: [instructed]\n  managed: {coding: {backend: agy_acp_override}}"}},
     {"id":"bridge","kind":"prepare","handler":"PrepareManagedACPBridge","request":{}},

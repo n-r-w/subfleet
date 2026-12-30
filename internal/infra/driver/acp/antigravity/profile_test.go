@@ -32,29 +32,29 @@ func TestCompatibilityVersionRouting(t *testing.T) {
 	}{
 		{
 			name:        "minimum version accepted",
-			output:      "antigravity CLI version: 1.5.15",
-			wantVersion: "1.5.15",
+			output:      "antigravity CLI version: 1.6.6",
+			wantVersion: "1.6.6",
 			wantHandler: HandlerID,
 			wantErr:     false,
 		},
 		{
 			name:        "verified version accepted without warning",
-			output:      "agy version: 1.5.25",
-			wantVersion: "1.5.25",
+			output:      "agy version: 1.6.6",
+			wantVersion: "1.6.6",
 			wantHandler: HandlerID,
 			wantErr:     false,
 		},
 		{
 			name:        "newer version accepted",
-			output:      "antigravity 1.6.0",
-			wantVersion: "1.6.0",
+			output:      "antigravity 1.7.0",
+			wantVersion: "1.7.0",
 			wantHandler: HandlerID,
 			wantErr:     false,
 		},
 		{
 			name:        "below minimum rejected",
-			output:      "antigravity CLI version: 1.5.14",
-			wantVersion: "1.5.14",
+			output:      "antigravity CLI version: 1.6.5",
+			wantVersion: "1.6.5",
 			wantHandler: "",
 			wantErr:     true,
 		},
@@ -128,10 +128,10 @@ func TestRegistrationAndCapabilities(t *testing.T) {
 	require.True(t, p.ReapplyOptionsOnResume())
 
 	// Assert ValidateBinding validates handler, version, and forbidden extra_args.
-	require.NoError(t, p.ValidateBinding(HandlerID, "1.5.25", []string{"--add-dir", "/tmp"}))
-	require.Error(t, p.ValidateBinding("other-handler", "1.5.25", nil))
-	require.Error(t, p.ValidateBinding(HandlerID, "1.5.14", nil))
-	require.Error(t, p.ValidateBinding(HandlerID, "1.5.25", []string{"--stdio"}))
+	require.NoError(t, p.ValidateBinding(HandlerID, "1.6.6", []string{"--add-dir", "/tmp"}))
+	require.Error(t, p.ValidateBinding("other-handler", "1.6.6", nil))
+	require.Error(t, p.ValidateBinding(HandlerID, "1.6.5", nil))
+	require.Error(t, p.ValidateBinding(HandlerID, "1.6.6", []string{"--stdio"}))
 }
 
 // TestExtraArgsValidation verifies transport-conflicting and TUI-only flags are rejected.

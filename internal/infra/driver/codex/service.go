@@ -97,9 +97,9 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 // defaultCompatibility returns the production Codex CLI version-routing table.
 func defaultCompatibility(clientVersion string) compat.Compatibility[operations] {
 	const (
-		minimum  = "0.136.0"
+		minimum  = "0.179.0"
 		handler  = "app-server-rpc"
-		verified = "0.172.0"
+		verified = "0.179.0"
 	)
 	return compat.MustNewCompatibility(
 		minimum,

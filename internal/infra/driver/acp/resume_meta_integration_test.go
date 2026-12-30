@@ -30,7 +30,7 @@ func TestResumeSessionMetaPolicy(t *testing.T) {
 	const script = `#!/bin/sh
 set -eu
 if [ "$#" -ge 1 ] && [ "$1" = "--version" ]; then
-  echo "antigravity CLI version: 1.5.25"
+  echo "antigravity CLI version: 1.6.6"
   exit 0
 fi
 while IFS= read -r line; do
@@ -130,7 +130,7 @@ done
 	hAgy, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
 		Driver:           driver.ACP,
 		HandlerID:        antigravity.HandlerID,
-		InstalledVersion: "1.5.25",
+		InstalledVersion: "1.6.6",
 		Snapshot:         agySnap,
 		ManagedAgent:     "",
 	}, agyReq, acp.AllowPreparation(t))

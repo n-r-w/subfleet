@@ -133,7 +133,7 @@ func (f *Fixture) InstallAntigravity(_ context.Context, in struct {
 ) (any, error) {
 	version := strings.TrimSpace(in.Version)
 	if version == "" {
-		version = "1.5.25"
+		version = "1.6.6"
 	}
 	exe, err := os.Executable()
 	if err != nil {

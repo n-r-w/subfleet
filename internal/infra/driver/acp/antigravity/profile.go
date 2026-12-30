@@ -31,8 +31,8 @@ const (
 	profileLabel             = "ACP Antigravity"
 	antigravityMetaKey       = "antigravity"
 	fallbackThinkingID       = "thinking_level"
-	minimumCLIVersion        = "1.5.15"
-	verifiedCLIVersion       = "1.5.25"
+	minimumCLIVersion        = "1.6.6"
+	verifiedCLIVersion       = "1.6.6"
 	// compactCommand is the exact native prompt recognized by Antigravity.
 	compactCommand = "/compact"
 )

@@ -45,8 +45,8 @@ func Install(dir string) error {
 	for name, script := range map[string]string{
 		"pi":        `test "$#:$1" = '1:--version' || exit 99; : > "$MARKERS/$RELEASE"; printf '%s\n' "$RELEASE"`,
 		"codex":     `test "$CODEX_HOME" = "$EXPECTED_HOME" || exit 99; printf 'codex-cli %s\n' "$RELEASE"`,
-		"agy":       `printf 'Antigravity CLI version 1.5.22\n'`,
-		"agy-colon": `printf 'Antigravity CLI version: 1.5.22\n'`,
+		"agy":       `printf 'Antigravity CLI version 1.6.6\n'`,
+		"agy-colon": `printf 'Antigravity CLI version: 1.6.6\n'`,
 		"tmux":      `exit 99`,
 		"broken":    `printf 'original failure: (detail)!\nsecond line\n' >&2; exit 23`,
 		"malformed": `printf 'no version here\n'; printf 'diagnostic!\n' >&2`,

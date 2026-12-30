@@ -47,7 +47,7 @@
       "expect":{"is_error":false,"structured":{"outcome":"completed"}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     // Arrange a newer Codex installation and changed instructions for restart.
-    {"id":"version","kind":"prepare","handler":"CodexVersion","request":{"version":"codex-cli 0.173.0"}},
+    {"id":"version","kind":"prepare","handler":"CodexVersion","request":{"version":"codex-cli 0.180.0"}},
     // The restarted daemon reads valid YAML and a changed file, but the saved launch must retain the old text.
     {"id":"updated-instructions","kind":"prepare","handler":"SetCodexInstructions","request":{"text":"Fixture replacement C42.\n"}},
     // Act by restarting and waiting with the original owner token before sending new work.
@@ -85,7 +85,7 @@
     {"id":"beta-probes","kind":"verify","handler":"ObserveCodexProbes","request":{"cwd":"{{steps.b.response.cwd}}"},"expect":{"paths":["{{steps.b.response.cwd}}"]}},
     {"id":"binding","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT handler_id||':'||installed_version FROM sessions ORDER BY id","format":"column"},
       // Assert that the resumed session records the new installed version and retains all three turns in order.
-      "expect":{"values":["app-server-rpc:0.173.0","app-server-rpc:0.172.0"]}},
+      "expect":{"values":["app-server-rpc:0.180.0","app-server-rpc:0.179.0"]}},
     {"id":"history","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, kind FROM session_events WHERE session_id='sf-1' AND kind IN ('input_sent','turn_accepted','output','turn_finished') ORDER BY seq"},
       "expect":{"rows":[{"prompt_number":1,"kind":"input_sent"},{"prompt_number":1,"kind":"turn_accepted"},{"prompt_number":1,"kind":"output"},{"prompt_number":1,"kind":"turn_finished"},{"prompt_number":2,"kind":"input_sent"},{"prompt_number":2,"kind":"turn_accepted"},{"prompt_number":2,"kind":"output"},{"prompt_number":2,"kind":"turn_finished"},{"prompt_number":3,"kind":"input_sent"},{"prompt_number":3,"kind":"turn_accepted"},{"prompt_number":3,"kind":"output"},{"prompt_number":3,"kind":"turn_finished"}]}},
     {"id":"results","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT response FROM turn_results WHERE session_id='sf-1' ORDER BY prompt_number","format":"column"},"expect":{"values":["alpha","warm","cold after warm"]}}

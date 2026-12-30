@@ -32,7 +32,8 @@ func TestRegistrationAndDefinitionRendering(t *testing.T) {
 	}
 
 	// Act by selecting a verified version with prefix, decoding defaults, and rendering a managed definition.
-	avail, prof := reg.Compatibility.Select(t.Context(), "antigravity CLI version: 1.5.22")
+	avail, prof := reg.Compatibility.Select(t.Context(), "antigravity CLI version: 1.6.6")
+	belowMin, _ := reg.Compatibility.Select(t.Context(), "antigravity CLI version: 1.6.5")
 	mdp, hasManaged := prof.(tmux.ManagedDefinitionProfile)
 	require.True(t, hasManaged)
 	rendered, err := mdp.RenderDefinition(input)
@@ -59,6 +60,7 @@ func TestRegistrationAndDefinitionRendering(t *testing.T) {
 	require.NoError(t, avail.Failure)
 	require.Empty(t, avail.Warning)
 	require.Equal(t, "interactive-transcript-sqlite", avail.HandlerID)
+	require.ErrorContains(t, belowMin.Failure, "below the minimum supported version 1.6.6")
 	require.Equal(t, ".md", mdp.DefinitionExtension())
 	require.NoError(t, err)
 	require.Contains(t, rendered, "mainAgent: true")

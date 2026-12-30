@@ -3,7 +3,7 @@
   "steps": [
     // Arrange a managed ACP session with a real Subfleet bridge, workflow and delegated worker.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
-    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
     {"id":"workdir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"managed-tools"}},
     {"id":"folder","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"catalog"}},
     {"id":"workflow","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/sample.yaml","content":"description: Managed correlation\nstages:\n - {id: plan, initial: true, goal: Plan work, prompt: Plan}\n - {id: done, final: true, goal: Done, prompt: Finish}\ntransitions: [{from: plan, to: done, type: advance}]\n"}},

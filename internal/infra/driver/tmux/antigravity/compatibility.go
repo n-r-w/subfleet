@@ -9,9 +9,7 @@ import (
 func compatibility(logsDir string) compat.Compatibility[tmux.Profile] {
 	const (
 		handler = "interactive-transcript-sqlite"
-		first   = "1.5.20"
-		second  = "1.5.21"
-		third   = "1.5.22"
+		minimum = "1.6.6"
 
 		fullName           = "antigravity CLI"
 		name               = "antigravity"
@@ -20,16 +18,16 @@ func compatibility(logsDir string) compat.Compatibility[tmux.Profile] {
 		versionColonSuffix = versionSuffix + ":"
 	)
 	return compat.MustNewCompatibility(
-		"",
+		minimum,
 		[]string{
 			fullName + versionColonSuffix, fullName + versionSuffix, fullName,
 			name + versionColonSuffix, name + versionSuffix, name,
 			shortName + versionColonSuffix, shortName + versionSuffix, shortName,
 		},
 		[]compat.Route[tmux.Profile]{{
-			Since:      first,
+			Since:      minimum,
 			HandlerID:  handler,
-			Verified:   []string{first, second, third},
+			Verified:   []string{minimum},
 			Operations: defaultProfile(logsDir),
 		}},
 	)

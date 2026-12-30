@@ -73,7 +73,7 @@ func TestCodexForwardingHealth(t *testing.T) {
 	parseErr := toml.Unmarshal([]byte(malformed), &settings)
 	require.Error(t, parseErr)
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "unreadable", "config.toml"), 0o700))
-	t.Setenv("RELEASE", "0.172.0")
+	t.Setenv("RELEASE", "0.179.0")
 	const script = "#!/bin/sh\necho codex-cli \"$RELEASE\"\n"
 	require.NoError(t, testfs.WriteExecutable(filepath.Join(dir, "probe"), []byte(script)))
 	const yaml = `backends:
@@ -81,7 +81,7 @@ func TestCodexForwardingHealth(t *testing.T) {
   physicalMissing: {type: codex, bin: ./probe, env: {CODEX_HOME: %q}}
   physicalAllowed: {type: codex, bin: ./probe, env: {CODEX_HOME: %q}}
   notDir: {type: codex, bin: ./probe, env: {CODEX_HOME: %q}}
-  mixedSources: {type: codex, bin: ./probe, codex_home: mixedSources, env: {RELEASE: '0.177.4'}}
+  mixedSources: {type: codex, bin: ./probe, codex_home: mixedSources, env: {RELEASE: '0.180.0'}}
   relative: {type: codex, bin: ./probe, env: {CODEX_HOME: allowed}}
   relativeMissing: {type: codex, bin: ./probe, env: {CODEX_HOME: missing}}
   override: {type: codex, bin: ./probe, codex_home: allowed, env: {CODEX_HOME: missing}}
@@ -92,7 +92,7 @@ func TestCodexForwardingHealth(t *testing.T) {
   badserver: {type: codex, bin: ./probe, codex_home: badserver}
   badentry: {type: codex, bin: ./probe, codex_home: badentry}
   badenv: {type: codex, bin: ./probe, codex_home: badenv}
-  failed: {type: codex, bin: ./probe, codex_home: missing, env: {RELEASE: '0.135.0'}}
+  failed: {type: codex, bin: ./probe, codex_home: missing, env: {RELEASE: '0.178.0'}}
   absent: {type: codex, bin: ./probe, env: {CODEX_HOME: %q}}
   other: {type: codex, bin: ./probe, codex_home: other}
   disabled: {type: codex, bin: ./probe, codex_home: disabled}
@@ -101,7 +101,7 @@ func TestCodexForwardingHealth(t *testing.T) {
   named: {type: codex, bin: ./probe, codex_home: named}
   local: {type: codex, bin: ./probe, codex_home: local}
   remote: {type: codex, bin: ./probe, codex_home: remote}
-  missing: {type: codex, bin: ./probe, codex_home: missing, env: {CODEX_HOME: %q, RELEASE: '0.177.4'}}
+  missing: {type: codex, bin: ./probe, codex_home: missing, env: {CODEX_HOME: %q, RELEASE: '0.180.0'}}
   malformed: {type: codex, bin: ./probe, codex_home: malformed}
   unreadable: {type: codex, bin: ./probe, codex_home: unreadable}
 `
@@ -140,7 +140,7 @@ func TestCodexForwardingHealth(t *testing.T) {
 		if name == "failed" {
 			require.False(t, status.Available)
 			require.NotNil(t, status.Reason)
-			require.Contains(t, *status.Reason, "0.135.0")
+			require.Contains(t, *status.Reason, "0.178.0")
 		} else {
 			require.True(t, status.Available, name)
 			require.Nil(t, status.Reason, name)
@@ -171,7 +171,7 @@ func TestCodexForwardingHealth(t *testing.T) {
 	// Assert an unverified release retains version evidence but adds nothing to either forwarding warning.
 	for name, verified := range map[string]string{"missing": "explicit", "mixedSources": "remote"} {
 		status := health.Backends[name]
-		require.Equal(t, new("0.177.4"), status.InstalledVersion)
+		require.Equal(t, new("0.180.0"), status.InstalledVersion)
 		require.Equal(t, health.Backends[verified].Warning, status.Warning)
 	}
 	require.Contains(t, *health.Backends["notDir"].Warning, statErr.Error())

@@ -46,7 +46,7 @@ func (h *Fixture) InstallManaged(client string, withWorker, gateCatalog bool) (a
 		return nil, err
 	}
 	const wrapper = `#!/bin/sh
-if [ "$1" = --version ]; then echo 'codex-cli 0.178.0'; exit; fi
+if [ "$1" = --version ]; then echo 'codex-cli 0.179.0'; exit; fi
 printf '%%s\n' "$$" > %q
 if [ %t = true ]; then (umask 077; printf '%%s' "$%s" > %q); fi
 GORACE=atexit_sleep_ms=0 CODEX_FIXTURE_PEER=1 exec %q -test.run='^TestCodexFixturePeer$' -- "$@"

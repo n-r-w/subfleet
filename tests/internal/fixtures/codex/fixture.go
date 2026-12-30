@@ -45,7 +45,7 @@ func (h *Fixture) Install(_ context.Context, _ struct{}) (any, error) {
 	if err := os.Mkdir(native, 0o700); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(native, "version"), []byte("codex-cli 0.172.0\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(native, "version"), []byte("codex-cli 0.179.0\n"), 0o600); err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(h.dir, codexInstructionFile), nil, 0o600); err != nil {

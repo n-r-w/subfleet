@@ -441,7 +441,7 @@ func TestAutoUpdateEnvDefaultAndOverride(t *testing.T) {
 	const body = `#!/bin/sh
 set -eu
 printf '%s' "${AGY_CLI_DISABLE_AUTO_UPDATE:-unset}" > "$MARKER_FILE"
-echo "antigravity CLI version: 1.5.25"
+echo "antigravity CLI version: 1.6.6"
 `
 	require.NoError(t, testfs.WriteExecutable(script, []byte(body)))
 
@@ -461,7 +461,7 @@ echo "antigravity CLI version: 1.5.25"
 
 	// Assert availability succeeds with verified version and AGY_CLI_DISABLE_AUTO_UPDATE=true.
 	require.NoError(t, avail.Failure)
-	require.Equal(t, "1.5.25", avail.Version)
+	require.Equal(t, "1.6.6", avail.Version)
 	require.Equal(t, HandlerID, avail.HandlerID)
 	gotEnv, err := os.ReadFile(marker)
 	require.NoError(t, err)
