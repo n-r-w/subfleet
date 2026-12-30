@@ -165,13 +165,16 @@ function TreeDisclosure({
   /** Non-interactive disclosure contents. */ heading: ReactNode;
   /** Sibling controls scoped to this group. */ actions?: ReactNode;
   /** Disclosed rows. */ children: ReactNode;
-  /** Spacing class for the enclosing group. */ className?: string;
+  /** Spacing or behavior class for the enclosing group. */ className?: string;
   /** Layout class for the summary row. */ rowClass: string;
   /** Indentation depth for a directory. */ depth?: number;
 }) {
   const Row = actions ? ActionRow : 'div';
   return (
-    <Row className={`sf-git-disclosure ${className ?? ''}`} data-actions={!!actions}>
+    <Row
+      className={className ? `sf-git-disclosure ${className}` : 'sf-git-disclosure'}
+      data-actions={!!actions}
+    >
       <details open>
         <summary
           className={`sf-tree-row sf-git-tree-line ${rowClass}`}
@@ -295,6 +298,7 @@ function TreeLevel(props: TreeLevelProps) {
           <TreeDisclosure
             key={path}
             depth={depth}
+            className="sf-git-folder-disclosure"
             rowClass="sf-git-directory"
             actions={
               <TreeActions
@@ -321,6 +325,7 @@ function TreeLevel(props: TreeLevelProps) {
       })}
       {rootGroup ? (
         <TreeDisclosure
+          className="sf-git-folder-disclosure"
           rowClass="sf-git-directory"
           depth={0}
           actions={
