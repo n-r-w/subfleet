@@ -49,6 +49,7 @@ type Service struct {
 	monitorDemand MonitorDemandUsecase
 	memory        MemoryUsecase
 	settings      SettingsUsecase
+	quota         QuotaUsecase
 	workbench     WorkbenchUsecase
 	lifecycle     LifecycleUsecase
 	projects      ProjectUsecase
@@ -88,6 +89,7 @@ func New(
 	gitOps GitOpsUsecase,
 	terminals TerminalUsecase,
 	monitorDemand MonitorDemandUsecase,
+	quota QuotaUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
@@ -110,6 +112,7 @@ func New(
 		sub,
 		terminals,
 		monitorDemand,
+		quota,
 	)
 }
 
@@ -130,6 +133,7 @@ func newWithAssets(
 	assets fs.FS,
 	terminals TerminalUsecase,
 	monitorDemand MonitorDemandUsecase,
+	quota QuotaUsecase,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
 	if err != nil {
@@ -145,6 +149,7 @@ func newWithAssets(
 		monitorDemand:     monitorDemand,
 		memory:            memory,
 		settings:          settings,
+		quota:             quota,
 		gitOps:            gitOps,
 		workbench:         workbench,
 		lifecycle:         lifecycle,
@@ -165,7 +170,11 @@ func newWithAssets(
 	apiMux.HandleFunc(terminalSocketPattern, s.serveTerminalSocket)
 	apiMux.HandleFunc(worktreeOperationOutputPattern, s.serveWorktreeOperationOutput)
 	// The generated message and correction routes share multipart validation before strict decoding.
-	webapi.HandlerWithOptions(webapi.NewStrictHandler(s, nil), webapi.StdHTTPServerOptions{
+	strict := webapi.NewStrictHandlerWithOptions(s, nil, webapi.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc:  writeBindingError,
+		ResponseErrorHandlerFunc: nil,
+	})
+	webapi.HandlerWithOptions(strict, webapi.StdHTTPServerOptions{
 		BaseURL:          "",
 		BaseRouter:       apiMux,
 		Middlewares:      []webapi.MiddlewareFunc{newJSONCompressor(), validateMultipart, limitMonitorDemand},

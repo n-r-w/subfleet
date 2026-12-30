@@ -185,8 +185,30 @@ func decodeValue(kind settings.ValueKind, raw jsontext.Value) (settings.Value, e
 		if raw.Kind() == jsontext.KindTrue || raw.Kind() == jsontext.KindFalse {
 			return settings.BoolValue(raw.Kind() == jsontext.KindTrue), nil
 		}
+	case settings.KindStringList:
+		if raw.Kind() == jsontext.KindBeginArray {
+			return decodeStringList(raw)
+		}
 	}
 	return settings.Value{}, fmt.Errorf("expected %s, got JSON %s", kind, raw.Kind())
+}
+
+// decodeStringList rejects non-string elements before they can become zero values.
+func decodeStringList(raw jsontext.Value) (settings.Value, error) {
+	var elements []jsontext.Value
+	if err := json.Unmarshal(raw, &elements); err != nil {
+		return settings.Value{}, err
+	}
+	values := make([]string, len(elements))
+	for i, element := range elements {
+		if element.Kind() != jsontext.KindString {
+			return settings.Value{}, fmt.Errorf("expected string at index %d, got JSON %s", i, element.Kind())
+		}
+		if err := json.Unmarshal(element, &values[i]); err != nil {
+			return settings.Value{}, err
+		}
+	}
+	return settings.StringListValue(values), nil
 }
 
 // encodeValue writes only the active arm, with no wire-envelope metadata.
@@ -196,6 +218,8 @@ func encodeValue(value settings.Value) (jsontext.Value, error) {
 		return json.Marshal(value.String)
 	case settings.KindBool:
 		return json.Marshal(value.Bool)
+	case settings.KindStringList:
+		return json.Marshal(value.StringList)
 	default:
 		return nil, fmt.Errorf("unsupported settings kind %q", value.Kind)
 	}

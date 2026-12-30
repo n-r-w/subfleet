@@ -527,9 +527,11 @@ const (
 	StreamEventTaskActivity StreamEventKind = "task_activity"
 	StreamEventFleetChanged StreamEventKind = "fleet_changed"
 	// StreamEventOutcomesChanged invalidates unread attention without changing fleet metadata.
-	StreamEventOutcomesChanged   StreamEventKind = "outcomes_changed"
-	StreamEventStreamSynced      StreamEventKind = "stream_synced"
-	StreamEventWorkspaceChanged  StreamEventKind = "workspace_changed"
+	StreamEventOutcomesChanged  StreamEventKind = "outcomes_changed"
+	StreamEventStreamSynced     StreamEventKind = "stream_synced"
+	StreamEventWorkspaceChanged StreamEventKind = "workspace_changed"
+	// StreamEventQuotaChanged announces a change to cached subscription quota.
+	StreamEventQuotaChanged      StreamEventKind = "quota_changed"
 	StreamEventSessionUpdated    StreamEventKind = "session_updated"
 	StreamEventSessionMissing    StreamEventKind = "session_missing"
 	StreamEventTranscriptPatches StreamEventKind = "transcript_patches"
@@ -578,6 +580,8 @@ type StreamEvent struct {
 	Sync mo.Option[StreamSync]
 	// WorkspaceRev carries the independent revision for workspace_changed.
 	WorkspaceRev mo.Option[int64]
+	// QuotaRev carries the independent revision for quota_changed.
+	QuotaRev mo.Option[int64]
 	// Session carries the updated header for session_updated.
 	Session mo.Option[SessionDetail]
 	// MissingSessionID identifies the absent session for session_missing.

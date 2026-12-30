@@ -513,6 +513,12 @@ type ClientInterface interface {
 	// ForgetExternalWorktree performs a POST /api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget (the `ForgetExternalWorktree` operationId) request.
 	ForgetExternalWorktree(ctx context.Context, projectKey string, worktreeId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetWebQuota performs a GET /api/v1/web/quota (the `GetWebQuota` operationId) request.
+	GetWebQuota(ctx context.Context, params *GetWebQuotaParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RefreshWebQuota performs a POST /api/v1/web/quota/refresh (the `RefreshWebQuota` operationId) request.
+	RefreshWebQuota(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetWebSettings performs a GET /api/v1/web/settings (the `GetWebSettings` operationId) request.
 	GetWebSettings(ctx context.Context, params *GetWebSettingsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -537,7 +543,7 @@ type ClientInterface interface {
 
 	// GetWebStream performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
-	// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
+	// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), quota_changed (WebStreamQuotaChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
 	GetWebStream(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetTasks performs a GET /api/v1/web/tasks (the `GetTasks` operationId) request.
@@ -2396,6 +2402,32 @@ func (c *Client) ForgetExternalWorktree(ctx context.Context, projectKey string, 
 	return c.Client.Do(req)
 }
 
+// GetWebQuota performs a GET /api/v1/web/quota (the `GetWebQuota` operationId) request.
+func (c *Client) GetWebQuota(ctx context.Context, params *GetWebQuotaParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWebQuotaRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RefreshWebQuota performs a POST /api/v1/web/quota/refresh (the `RefreshWebQuota` operationId) request.
+func (c *Client) RefreshWebQuota(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRefreshWebQuotaRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetWebSettings performs a GET /api/v1/web/settings (the `GetWebSettings` operationId) request.
 func (c *Client) GetWebSettings(ctx context.Context, params *GetWebSettingsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetWebSettingsRequest(c.Server, params)
@@ -2480,7 +2512,7 @@ func (c *Client) StopWork(ctx context.Context, body StopWorkJSONRequestBody, req
 
 // GetWebStream performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 //
-// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
+// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), quota_changed (WebStreamQuotaChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
 func (c *Client) GetWebStream(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetWebStreamRequest(c.Server, params)
 	if err != nil {
@@ -8132,6 +8164,87 @@ func NewForgetExternalWorktreeRequest(server string, projectKey string, worktree
 	return req, nil
 }
 
+// NewGetWebQuotaRequest constructs an http.Request for the GetWebQuota method
+func NewGetWebQuotaRequest(server string, params *GetWebQuotaParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/quota"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Detail != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "detail", *params.Detail, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRefreshWebQuotaRequest constructs an http.Request for the RefreshWebQuota method
+func NewRefreshWebQuotaRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/quota/refresh"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetWebSettingsRequest constructs an http.Request for the GetWebSettings method
 func NewGetWebSettingsRequest(server string, params *GetWebSettingsParams) (*http.Request, error) {
 	var err error
@@ -12848,6 +12961,16 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ForgetExternalWorktreeWithResponse(ctx context.Context, projectKey string, worktreeId string, reqEditors ...RequestEditorFn) (*ForgetExternalWorktreeResponse, error)
 
+	// GetWebQuotaWithResponse performs a GET /api/v1/web/quota (the `GetWebQuota` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWebQuotaWithResponse(ctx context.Context, params *GetWebQuotaParams, reqEditors ...RequestEditorFn) (*GetWebQuotaResponse, error)
+
+	// RefreshWebQuotaWithResponse performs a POST /api/v1/web/quota/refresh (the `RefreshWebQuota` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RefreshWebQuotaWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RefreshWebQuotaResponse, error)
+
 	// GetWebSettingsWithResponse performs a GET /api/v1/web/settings (the `GetWebSettings` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -12880,7 +13003,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
-	// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
+	// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), quota_changed (WebStreamQuotaChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetWebStreamWithResponse(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*GetWebStreamResponse, error)
@@ -18787,6 +18910,102 @@ func (r ForgetExternalWorktreeResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ForgetExternalWorktreeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWebQuotaResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebQuotaResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWebQuotaResponse) GetJSON200() *WebQuotaResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWebQuotaResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetWebQuotaResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWebQuotaResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWebQuotaResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWebQuotaResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWebQuotaResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RefreshWebQuotaResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r RefreshWebQuotaResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r RefreshWebQuotaResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RefreshWebQuotaResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RefreshWebQuotaResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RefreshWebQuotaResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -24979,6 +25198,28 @@ func (c *ClientWithResponses) ForgetExternalWorktreeWithResponse(ctx context.Con
 	return ParseForgetExternalWorktreeResponse(rsp)
 }
 
+// GetWebQuotaWithResponse performs a GET /api/v1/web/quota (the `GetWebQuota` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWebQuotaWithResponse(ctx context.Context, params *GetWebQuotaParams, reqEditors ...RequestEditorFn) (*GetWebQuotaResponse, error) {
+	rsp, err := c.GetWebQuota(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWebQuotaResponse(rsp)
+}
+
+// RefreshWebQuotaWithResponse performs a POST /api/v1/web/quota/refresh (the `RefreshWebQuota` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RefreshWebQuotaWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RefreshWebQuotaResponse, error) {
+	rsp, err := c.RefreshWebQuota(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRefreshWebQuotaResponse(rsp)
+}
+
 // GetWebSettingsWithResponse performs a GET /api/v1/web/settings (the `GetWebSettings` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -25047,7 +25288,7 @@ func (c *ClientWithResponses) StopWorkWithResponse(ctx context.Context, body Sto
 
 // GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 //
-// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
+// Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), quota_changed (WebStreamQuotaChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetWebStreamWithResponse(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*GetWebStreamResponse, error) {
@@ -30448,6 +30689,75 @@ func ParseForgetExternalWorktreeResponse(rsp *http.Response) (*ForgetExternalWor
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWebQuotaResponse parses an HTTP response from a GetWebQuotaWithResponse call
+func ParseGetWebQuotaResponse(rsp *http.Response) (*GetWebQuotaResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWebQuotaResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebQuotaResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRefreshWebQuotaResponse parses an HTTP response from a RefreshWebQuotaWithResponse call
+func ParseRefreshWebQuotaResponse(rsp *http.Response) (*RefreshWebQuotaResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RefreshWebQuotaResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 202:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

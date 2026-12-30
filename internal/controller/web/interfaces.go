@@ -5,14 +5,64 @@ import (
 	"context"
 	"errors"
 	"io"
+	"time"
 
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/quota"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
+
+// QuotaSubscriptionView projects one subscription and its optional details.
+type QuotaSubscriptionView struct {
+	// ID identifies the subscription in operator preferences.
+	ID string
+	// Name is the full display name.
+	Name string
+	// ShortName labels the compact summary.
+	ShortName string
+	// Enabled reports whether the subscription is monitored.
+	Enabled bool
+	// Plan is the reported subscription plan.
+	Plan mo.Option[string]
+	// UpdatedAt is the time of the last successful snapshot.
+	UpdatedAt mo.Option[time.Time]
+	// HasError signals a failed probe even in a summary.
+	HasError bool
+	// SummaryWindows contains the selected bottleneck windows.
+	SummaryWindows []quota.Window
+	// Credits contains reported credits when detail was requested.
+	Credits mo.Option[quota.Credits]
+	// Error contains the complete probe diagnostic when detail was requested.
+	Error mo.Option[string]
+	// Groups contains the full quota breakdown when detail was requested.
+	Groups []quota.Group
+}
+
+// QuotaView combines quota preferences and cached subscription data.
+type QuotaView struct {
+	// DisplayMode specifies the orientation of quota indicators.
+	DisplayMode quota.DisplayMode
+	// UpdatedAt is the newest successful snapshot across enabled subscriptions.
+	UpdatedAt mo.Option[time.Time]
+	// Refreshing reports whether an enabled subscription has a probe in progress.
+	Refreshing bool
+	// DisabledSubscriptions contains all saved disabled subscription IDs.
+	DisabledSubscriptions []string
+	// Subscriptions contains the visible subscription entries.
+	Subscriptions []QuotaSubscriptionView
+}
+
+// QuotaUsecase supplies cached quota and accepts asynchronous refresh requests.
+type QuotaUsecase interface {
+	// GetQuota reads a summary or full details without probing providers.
+	GetQuota(ctx context.Context, detail bool) (QuotaView, error)
+	// RefreshQuota schedules a refresh without waiting for probes.
+	RefreshQuota(ctx context.Context) error
+}
 
 // WorkStageUsecase manages the catalog and active task assignments.
 type WorkStageUsecase interface {

@@ -2359,14 +2359,84 @@ model WebBoardResponse {
   has_more_lanes: boolean;
 }
 
+/** Orientation used to display subscription quota. */
+enum WebQuotaDisplayMode { remaining, used }
+
+/** A measurement for one quota window. */
+model WebQuotaWindow {
+  key: string;
+  label: string;
+  duration_seconds?: int64;
+  @minValue(0) @maxValue(100) remaining_percent: int32;
+  reset_at?: string;
+}
+
+/** A group of windows sharing a provider quota bucket. */
+model WebQuotaGroup {
+  name: string;
+  description?: string;
+  windows: WebQuotaWindow[];
+}
+
+/** Optional subscription credits without an implied currency. */
+model WebQuotaCredits {
+  unlimited: boolean;
+  balance?: string;
+}
+
+/** A subscription summary with optional detail. */
+model WebQuotaSubscription {
+  id: string;
+  name: string;
+  short_name: string;
+  enabled: boolean;
+  plan?: string;
+  updated_at?: string;
+  has_error: boolean;
+  summary_windows: WebQuotaWindow[];
+  /** Present only when detail is requested and credits were reported. */
+  credits?: WebQuotaCredits;
+  /** Present only when detail is requested and a probe failed. */
+  error?: string;
+  /** Present only when detail is requested. */
+  groups?: WebQuotaGroup[];
+}
+
+/** Cached quota and display preferences for the Workbench. */
+model WebQuotaResponse {
+  display_mode: WebQuotaDisplayMode;
+  updated_at?: string;
+  refreshing: boolean;
+  disabled_subscriptions: string[];
+  subscriptions: WebQuotaSubscription[];
+}
+
+@get
+@route("/api/v1/web/quota")
+@operationId("GetWebQuota")
+@tag("web")
+op getWebQuota(@query detail?: boolean = false):
+  WebQuotaResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@post
+@route("/api/v1/web/quota/refresh")
+@operationId("RefreshWebQuota")
+@tag("web")
+op refreshWebQuota():
+  { @statusCode status: 202; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
 enum WebSettingSource { `default`, global, project }
-enum WebSettingValueKind { string, bool }
+enum WebSettingValueKind { string, bool, string_list }
 
 /** A typed preference. Exactly the value arm matching kind must be supplied. */
 model WebSettingValue {
   kind: WebSettingValueKind;
   string_value?: string;
   bool_value?: boolean;
+  string_list_value?: string[];
 }
 
 /** A preference as resolved for the requested scope. */
@@ -3707,6 +3777,11 @@ model WebStreamWorkspaceChanged {
   rev: int64;
 }
 
+/** Cursor-free SSE invalidation for subscription quota changes. */
+model WebStreamQuotaChanged {
+  quota_rev: int64;
+}
+
 /** SSE payload for tasks_deleted events, carrying committed deletions to all connected tabs. */
 model WebStreamTasksDeleted {
   task_ids: string[];
@@ -3776,7 +3851,7 @@ op getSessionEntryDetail(
 @operationId("GetWebStream")
 @tag("web")
 @tag("streaming")
-@doc("Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.")
+@doc("Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), quota_changed (WebStreamQuotaChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.")
 op getWebStream(
   @query task?: string,
   @query session?: string,

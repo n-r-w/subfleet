@@ -41,8 +41,9 @@ type ValueKind string
 
 // Supported preference kinds.
 const (
-	KindString ValueKind = "string"
-	KindBool   ValueKind = "bool"
+	KindString     ValueKind = "string"
+	KindBool       ValueKind = "bool"
+	KindStringList ValueKind = "string_list"
 )
 
 // Value holds one typed preference, including meaningful zero values.
@@ -53,23 +54,40 @@ type Value struct {
 	String string
 	// Bool holds a boolean preference.
 	Bool bool
+	// StringList holds an ordered list of strings.
+	StringList []string
 }
 
 // StringValue constructs a string preference.
 func StringValue(value string) Value {
 	return Value{
-		Kind:   KindString,
-		String: value,
-		Bool:   false,
+		Kind:       KindString,
+		String:     value,
+		Bool:       false,
+		StringList: nil,
 	}
 }
 
 // BoolValue constructs a boolean preference.
 func BoolValue(value bool) Value {
 	return Value{
-		Kind:   KindBool,
-		String: "",
-		Bool:   value,
+		Kind:       KindBool,
+		String:     "",
+		Bool:       value,
+		StringList: nil,
+	}
+}
+
+// StringListValue constructs an owned list preference.
+func StringListValue(values []string) Value {
+	if values == nil {
+		values = []string{}
+	}
+	return Value{
+		Kind:       KindStringList,
+		String:     "",
+		Bool:       false,
+		StringList: slices.Clone(values),
 	}
 }
 
@@ -83,9 +101,9 @@ type FieldSpec struct {
 	Default Value
 	// AllowProjectOverride permits project-specific values.
 	AllowProjectOverride bool
-	// AllowEmpty permits explicit empty strings.
+	// AllowEmpty permits an explicit empty string or list.
 	AllowEmpty bool
-	// MaxLength limits string length in characters; zero means unlimited.
+	// MaxLength limits characters per string, including each list element; zero means unlimited.
 	MaxLength int
 }
 
@@ -115,7 +133,7 @@ type ResolvedField struct {
 	DefaultValue Value
 	// AllowProjectOverride permits project-specific values.
 	AllowProjectOverride bool
-	// AllowEmpty permits explicit empty strings.
+	// AllowEmpty permits an explicit empty string or list.
 	AllowEmpty bool
 }
 
@@ -151,6 +169,15 @@ func (n ResolvedNamespace) String(key string) (string, bool) {
 func (n ResolvedNamespace) Bool(key string) (value, found bool) {
 	field, ok := n.Field(key)
 	return field.Value.Bool, ok && field.Kind == KindBool
+}
+
+// StringList retrieves an owned copy of a list field.
+func (n ResolvedNamespace) StringList(key string) []string {
+	field, ok := n.Field(key)
+	if !ok || field.Kind != KindStringList {
+		return nil
+	}
+	return slices.Clone(field.Value.StringList)
 }
 
 // ResolveNamespace resolves each field independently from the supplied explicit values.
@@ -259,6 +286,18 @@ func validateSetValue(field FieldSpec, value Value) string {
 		return emptyField
 	case value.Kind == KindString && field.MaxLength > 0 && utf8.RuneCountInString(value.String) > field.MaxLength:
 		return fmt.Sprintf(longField, field.MaxLength)
+	case value.Kind == KindStringList:
+		if len(value.StringList) == 0 && !field.AllowEmpty {
+			return emptyField
+		}
+		if field.MaxLength > 0 {
+			for _, element := range value.StringList {
+				if utf8.RuneCountInString(element) > field.MaxLength {
+					return fmt.Sprintf(longField, field.MaxLength)
+				}
+			}
+		}
+		return ""
 	default:
 		return ""
 	}

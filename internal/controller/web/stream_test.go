@@ -41,6 +41,7 @@ func taskWorkspaceEventFixture() StreamEvent {
 		Monitor:           mo.None[MonitorEvent](),
 		Kind:              StreamEventWorkspaceChanged,
 		WorkspaceRev:      mo.Some(int64(12)),
+		QuotaRev:          mo.None[int64](),
 		Sync:              mo.None[StreamSync](),
 		Activity:          mo.None[TaskActivity](),
 		DeletedTaskIDs:    nil,
@@ -48,6 +49,23 @@ func taskWorkspaceEventFixture() StreamEvent {
 		MissingSessionID:  "",
 		TranscriptPatches: mo.None[TranscriptPatchesEvent](),
 	}
+}
+
+// TestQuotaChangedEventFrame verifies quota revisions never advance the SSE resume cursor.
+func TestQuotaChangedEventFrame(t *testing.T) {
+	t.Parallel()
+	// Arrange a quota invalidation with an independent revision.
+	event := taskWorkspaceEventFixture()
+	event.Kind = StreamEventQuotaChanged
+	event.WorkspaceRev = mo.None[int64]()
+	event.QuotaRev = mo.Some(int64(27))
+
+	// Act by framing the event for a Workbench stream.
+	frame, err := encodeStreamEvent(&event, false)
+
+	// Assert the named payload and absence of an SSE id line.
+	require.NoError(t, err)
+	require.Equal(t, "event: quota_changed\ndata: {\"quota_rev\":27}\n\n", string(frame))
 }
 
 // TestOutcomesChangedEventFrame verifies attention invalidation is cursor-free and uses an empty object.
@@ -60,6 +78,7 @@ func TestOutcomesChangedEventFrame(t *testing.T) {
 		DeletedTaskIDs:    nil,
 		Sync:              mo.None[StreamSync](),
 		WorkspaceRev:      mo.None[int64](),
+		QuotaRev:          mo.None[int64](),
 		Session:           mo.None[SessionDetail](),
 		MissingSessionID:  "",
 		TranscriptPatches: mo.None[TranscriptPatchesEvent](),
@@ -85,6 +104,7 @@ func TestTasksDeletedEventFrame(t *testing.T) {
 		Activity:          mo.None[TaskActivity](),
 		Sync:              mo.None[StreamSync](),
 		WorkspaceRev:      mo.None[int64](),
+		QuotaRev:          mo.None[int64](),
 		Session:           mo.None[SessionDetail](),
 		MissingSessionID:  "",
 		TranscriptPatches: mo.None[TranscriptPatchesEvent](),
@@ -140,6 +160,7 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 		DeletedTaskIDs:    nil,
 		Sync:              mo.None[StreamSync](),
 		WorkspaceRev:      mo.None[int64](),
+		QuotaRev:          mo.None[int64](),
 		Session:           mo.None[SessionDetail](),
 		MissingSessionID:  "",
 		TranscriptPatches: mo.None[TranscriptPatchesEvent](),
@@ -212,7 +233,7 @@ func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 		AfterSeq:    0,
 	}).Return(nil, errors.New("stream open failed"))
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	// Act & Assert 406 on unsupported or q=0 Accept headers.
 	for _, accept := range []string{
@@ -337,6 +358,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Kind:             StreamEventTranscriptPatches,
 			Sync:             mo.None[StreamSync](),
 			WorkspaceRev:     mo.None[int64](),
+			QuotaRev:         mo.None[int64](),
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
@@ -360,6 +382,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Kind:           StreamEventSessionUpdated,
 			Sync:           mo.None[StreamSync](),
 			WorkspaceRev:   mo.None[int64](),
+			QuotaRev:       mo.None[int64](),
 			Session: mo.Some(SessionDetail{
 				Summary:       makeSessionSummary("sf-1", now),
 				Backend:       "local",
@@ -382,6 +405,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Kind:              StreamEventFleetChanged,
 			Sync:              mo.None[StreamSync](),
 			WorkspaceRev:      mo.None[int64](),
+			QuotaRev:          mo.None[int64](),
 			Session:           mo.None[SessionDetail](),
 			MissingSessionID:  "",
 			TranscriptPatches: mo.None[TranscriptPatchesEvent](),
@@ -394,6 +418,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Kind:              StreamEventSessionMissing,
 			Sync:              mo.None[StreamSync](),
 			WorkspaceRev:      mo.None[int64](),
+			QuotaRev:          mo.None[int64](),
 			Session:           mo.None[SessionDetail](),
 			MissingSessionID:  "sf-1",
 			TranscriptPatches: mo.None[TranscriptPatchesEvent](),
@@ -406,6 +431,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Kind:             StreamEventTranscriptPatches,
 			Sync:             mo.None[StreamSync](),
 			WorkspaceRev:     mo.None[int64](),
+			QuotaRev:         mo.None[int64](),
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
@@ -422,6 +448,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Kind:             StreamEventTranscriptPatches,
 			Sync:             mo.None[StreamSync](),
 			WorkspaceRev:     mo.None[int64](),
+			QuotaRev:         mo.None[int64](),
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
@@ -439,7 +466,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	)
 	stream.EXPECT().Close()
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	svc.keepAliveInterval = 20 * time.Millisecond
 
 	req := httptest.NewRequestWithContext(

@@ -1132,6 +1132,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/quota": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetWebQuota"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/quota/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RefreshWebQuota"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/settings": {
         parameters: {
             query?: never;
@@ -1187,7 +1219,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state. */
+        /** @description Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), quota_changed (WebStreamQuotaChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state. */
         get: operations["GetWebStream"];
         put?: never;
         post?: never;
@@ -3857,6 +3889,57 @@ export interface components {
             binding?: components["schemas"]["WebPromptBinding"];
             text: string;
         } & components["schemas"]["WebIntent"];
+        /** @description Optional subscription credits without an implied currency. */
+        WebQuotaCredits: {
+            unlimited: boolean;
+            balance?: string;
+        };
+        /**
+         * @description Orientation used to display subscription quota.
+         * @enum {string}
+         */
+        WebQuotaDisplayMode: "remaining" | "used";
+        /** @description A group of windows sharing a provider quota bucket. */
+        WebQuotaGroup: {
+            name: string;
+            description?: string;
+            windows: components["schemas"]["WebQuotaWindow"][];
+        };
+        /** @description Cached quota and display preferences for the Workbench. */
+        WebQuotaResponse: {
+            display_mode: components["schemas"]["WebQuotaDisplayMode"];
+            updated_at?: string;
+            refreshing: boolean;
+            disabled_subscriptions: string[];
+            subscriptions: components["schemas"]["WebQuotaSubscription"][];
+        };
+        /** @description A subscription summary with optional detail. */
+        WebQuotaSubscription: {
+            id: string;
+            name: string;
+            short_name: string;
+            enabled: boolean;
+            plan?: string;
+            updated_at?: string;
+            has_error: boolean;
+            summary_windows: components["schemas"]["WebQuotaWindow"][];
+            /** @description Present only when detail is requested and credits were reported. */
+            credits?: components["schemas"]["WebQuotaCredits"];
+            /** @description Present only when detail is requested and a probe failed. */
+            error?: string;
+            /** @description Present only when detail is requested. */
+            groups?: components["schemas"]["WebQuotaGroup"][];
+        };
+        /** @description A measurement for one quota window. */
+        WebQuotaWindow: {
+            key: string;
+            label: string;
+            /** Format: int64 */
+            duration_seconds?: number;
+            /** Format: int32 */
+            remaining_percent: number;
+            reset_at?: string;
+        };
         /** @description Admission is not evidence that an assistant accepted input. */
         WebReceipt: {
             /** Format: int64 */
@@ -4091,9 +4174,10 @@ export interface components {
             kind: components["schemas"]["WebSettingValueKind"];
             string_value?: string;
             bool_value?: boolean;
+            string_list_value?: string[];
         };
         /** @enum {string} */
-        WebSettingValueKind: "string" | "bool";
+        WebSettingValueKind: "string" | "bool" | "string_list";
         WebSettings: {
             /** Format: int64 */
             epoch: number;
@@ -4209,6 +4293,11 @@ export interface components {
         };
         /** @description A background chat advanced unread attention without changing fleet metadata. */
         WebStreamOutcomesChanged: Record<string, never>;
+        /** @description Cursor-free SSE invalidation for subscription quota changes. */
+        WebStreamQuotaChanged: {
+            /** Format: int64 */
+            quota_rev: number;
+        };
         /** @description SSE payload for session_missing events when the watched session does not exist. */
         WebStreamSessionMissing: {
             session_id: string;
@@ -9755,6 +9844,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    GetWebQuota: {
+        parameters: {
+            query?: {
+                detail?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebQuotaResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    RefreshWebQuota: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };

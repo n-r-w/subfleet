@@ -38,7 +38,16 @@ func TestSettingsSparseOverrides(t *testing.T) {
 		}
 	})
 	repo := store.New(db)
-	kinds := map[string]settings.ValueKind{"text": settings.KindString, "flag": settings.KindBool}
+	kinds := map[string]settings.ValueKind{
+		"text":   settings.KindString,
+		"flag":   settings.KindBool,
+		"labels": settings.KindStringList,
+		"empty":  settings.KindStringList,
+	}
+	explicit := map[string]settings.Value{
+		"text": settings.StringValue(""), "flag": settings.BoolValue(false),
+		"labels": settings.StringListValue([]string{"saved"}), "empty": settings.StringListValue(nil),
+	}
 	require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(
 			t.Context(),
@@ -52,7 +61,7 @@ func TestSettingsSparseOverrides(t *testing.T) {
 		Scope:       settings.ScopeGlobal,
 		ProjectKey:  "",
 		Namespace:   ns,
-		Set:         map[string]settings.Value{"text": settings.StringValue(""), "flag": settings.BoolValue(false)},
+		Set:         explicit,
 		Reset:       nil,
 		UpdatedAtMs: 2,
 	}))
@@ -63,14 +72,10 @@ func TestSettingsSparseOverrides(t *testing.T) {
 	// Assert typed reads hide unknown keys and explicit zeros survive the restart.
 	values, err := repo.Get(t.Context(), settings.ScopeGlobal, "", ns, kinds)
 	require.NoError(t, err)
-	require.Equal(
-		t,
-		map[string]settings.Value{"text": settings.StringValue(""), "flag": settings.BoolValue(false)},
-		values,
-	)
+	require.Equal(t, explicit, values)
 	var payload string
 	require.NoError(t, db.Reader.QueryRowContext(t.Context(), query).Scan(&payload))
-	require.JSONEq(t, `{"text":"","flag":false,"future":{"labels":[true,null]}}`, payload)
+	require.JSONEq(t, `{"text":"","flag":false,"labels":["saved"],"empty":[],"future":{"labels":[true,null]}}`, payload)
 
 	// Act by resetting one known field before resetting the namespace.
 	require.NoError(t, repo.ApplyPatch(t.Context(), settingsuc.PatchMutation{
@@ -78,7 +83,7 @@ func TestSettingsSparseOverrides(t *testing.T) {
 		ProjectKey:  "",
 		Namespace:   ns,
 		Set:         nil,
-		Reset:       []string{"text"},
+		Reset:       []string{"text", "labels", "empty"},
 		UpdatedAtMs: 3,
 	}))
 	// Assert the remaining override and future key were not affected.
@@ -111,6 +116,35 @@ func TestSettingsSparseOverrides(t *testing.T) {
 	}))
 	// Assert empty rows are not stored.
 	require.ErrorIs(t, db.Reader.QueryRowContext(t.Context(), query).Scan(&payload), sql.ErrNoRows)
+}
+
+// TestSettingsRejectsMalformedStringLists rejects persisted JSON that is not an array of strings.
+func TestSettingsRejectsMalformedStringLists(t *testing.T) {
+	t.Parallel()
+	// Arrange malformed persisted values independently of the repository encoder.
+	const ns = "example"
+	db := openSettingsDB(t, t.TempDir())
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	repo := store.New(db)
+	for _, payload := range []string{`{"labels":null}`, `{"labels":[null]}`, `{"labels":[42]}`} {
+		require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(t.Context(), `INSERT OR REPLACE INTO shared_settings
+				(scope, namespace, payload_json, updated_at_ms) VALUES('global', 'example', ?, 1)`, payload)
+			return err
+		}))
+
+		// Act by reading the field as a registered list preference.
+		_, err := repo.Get(
+			t.Context(),
+			settings.ScopeGlobal,
+			"",
+			ns,
+			map[string]settings.ValueKind{"labels": settings.KindStringList},
+		)
+
+		// Assert malformed data cannot be silently interpreted as an explicit override.
+		require.Error(t, err)
+	}
 }
 
 // TestSettingsProjectLifecycle verifies project admission and cleanup leave no orphan rows.

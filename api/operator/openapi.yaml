@@ -4140,6 +4140,53 @@ paths:
                 $ref: '#/components/schemas/WebWorkspaceError'
       tags:
         - web
+  /api/v1/web/quota:
+    get:
+      operationId: GetWebQuota
+      parameters:
+        - name: detail
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebQuotaResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+  /api/v1/web/quota/refresh:
+    post:
+      operationId: RefreshWebQuota
+      parameters: []
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
   /api/v1/web/settings:
     get:
       operationId: GetWebSettings
@@ -4264,7 +4311,7 @@ paths:
   /api/v1/web/stream:
     get:
       operationId: GetWebStream
-      description: Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
+      description: Cursor-free stream_synced (WebStreamSynced) confirms continuity except in monitor-only mode. Cursor-free fleet_changed (WebStreamFleetChanged), outcomes_changed (WebStreamOutcomesChanged), workspace_changed (WebStreamWorkspaceChanged), quota_changed (WebStreamQuotaChanged), and tasks_deleted (WebStreamTasksDeleted) report changes; session patches or task_activity (WebTaskActivity with cursor ID) deliver history, with cursor-free task_changed and task_reset invalidating selected state.
       parameters:
         - name: task
           in: query
@@ -12137,6 +12184,123 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebIntent'
+    WebQuotaCredits:
+      type: object
+      required:
+        - unlimited
+      properties:
+        unlimited:
+          type: boolean
+        balance:
+          type: string
+      description: Optional subscription credits without an implied currency.
+    WebQuotaDisplayMode:
+      type: string
+      enum:
+        - remaining
+        - used
+      description: Orientation used to display subscription quota.
+    WebQuotaGroup:
+      type: object
+      required:
+        - name
+        - windows
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        windows:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebQuotaWindow'
+      description: A group of windows sharing a provider quota bucket.
+    WebQuotaResponse:
+      type: object
+      required:
+        - display_mode
+        - refreshing
+        - disabled_subscriptions
+        - subscriptions
+      properties:
+        display_mode:
+          $ref: '#/components/schemas/WebQuotaDisplayMode'
+        updated_at:
+          type: string
+        refreshing:
+          type: boolean
+        disabled_subscriptions:
+          type: array
+          items:
+            type: string
+        subscriptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebQuotaSubscription'
+      description: Cached quota and display preferences for the Workbench.
+    WebQuotaSubscription:
+      type: object
+      required:
+        - id
+        - name
+        - short_name
+        - enabled
+        - has_error
+        - summary_windows
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        short_name:
+          type: string
+        enabled:
+          type: boolean
+        plan:
+          type: string
+        updated_at:
+          type: string
+        has_error:
+          type: boolean
+        summary_windows:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebQuotaWindow'
+        credits:
+          allOf:
+            - $ref: '#/components/schemas/WebQuotaCredits'
+          description: Present only when detail is requested and credits were reported.
+        error:
+          type: string
+          description: Present only when detail is requested and a probe failed.
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebQuotaGroup'
+          description: Present only when detail is requested.
+      description: A subscription summary with optional detail.
+    WebQuotaWindow:
+      type: object
+      required:
+        - key
+        - label
+        - remaining_percent
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        duration_seconds:
+          type: integer
+          format: int64
+        remaining_percent:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 100
+        reset_at:
+          type: string
+      description: A measurement for one quota window.
     WebReceipt:
       type: object
       required:
@@ -12659,12 +12823,17 @@ components:
           type: string
         bool_value:
           type: boolean
+        string_list_value:
+          type: array
+          items:
+            type: string
       description: A typed preference. Exactly the value arm matching kind must be supplied.
     WebSettingValueKind:
       type: string
       enum:
         - string
         - bool
+        - string_list
     WebSettings:
       type: object
       required:
@@ -12946,6 +13115,15 @@ components:
     WebStreamOutcomesChanged:
       type: object
       description: A background chat advanced unread attention without changing fleet metadata.
+    WebStreamQuotaChanged:
+      type: object
+      required:
+        - quota_rev
+      properties:
+        quota_rev:
+          type: integer
+          format: int64
+      description: Cursor-free SSE invalidation for subscription quota changes.
     WebStreamSessionMissing:
       type: object
       required:

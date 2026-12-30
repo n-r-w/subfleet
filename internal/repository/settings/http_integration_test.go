@@ -47,7 +47,7 @@ func TestSettingsHTTPCommitSignal(t *testing.T) {
 		},
 	}
 	uc := settingsuc.New(store.New(db), observations, []settingsuc.NamespaceRegistration{{Spec: spec, Validate: nil}})
-	handler := web.New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil)
+	handler := web.New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil)
 	const url = "/api/v1/web/projects/p/settings/test"
 	revision, wake := observations.WorkspaceState()
 

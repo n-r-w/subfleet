@@ -198,6 +198,8 @@ func encodeStreamEvent(event *StreamEvent, memoryEnabled bool) ([]byte, error) {
 
 	case StreamEventWorkspaceChanged:
 		return encodeWorkspaceChange(event.WorkspaceRev)
+	case StreamEventQuotaChanged:
+		return encodeQuotaChange(event.QuotaRev)
 
 	case StreamEventMonitorReady, StreamEventMonitorUpdate, StreamEventMonitorRemoved:
 		return encodeMonitorEvent(event.Kind, event.Monitor.OrEmpty())
@@ -262,6 +264,15 @@ func encodeWorkspaceChange(value mo.Option[int64]) ([]byte, error) {
 		return nil, errors.New("workspace_changed event missing revision")
 	}
 	return formatSSEFrame("", string(StreamEventWorkspaceChanged), webapi.WebStreamWorkspaceChanged{Rev: rev})
+}
+
+// encodeQuotaChange writes a quota invalidation without a resume cursor.
+func encodeQuotaChange(value mo.Option[int64]) ([]byte, error) {
+	rev, ok := value.Get()
+	if !ok {
+		return nil, errors.New("quota_changed event missing revision")
+	}
+	return formatSSEFrame("", string(StreamEventQuotaChanged), webapi.WebStreamQuotaChanged{QuotaRev: rev})
 }
 
 // formatSSEFrame serializes body as JSON inside an SSE event frame with optional id.

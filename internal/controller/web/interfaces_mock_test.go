@@ -24,6 +24,59 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
+// MockQuotaUsecase is a mock of QuotaUsecase interface.
+type MockQuotaUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockQuotaUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockQuotaUsecaseMockRecorder is the mock recorder for MockQuotaUsecase.
+type MockQuotaUsecaseMockRecorder struct {
+	mock *MockQuotaUsecase
+}
+
+// NewMockQuotaUsecase creates a new mock instance.
+func NewMockQuotaUsecase(ctrl *gomock.Controller) *MockQuotaUsecase {
+	mock := &MockQuotaUsecase{ctrl: ctrl}
+	mock.recorder = &MockQuotaUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockQuotaUsecase) EXPECT() *MockQuotaUsecaseMockRecorder {
+	return m.recorder
+}
+
+// GetQuota mocks base method.
+func (m *MockQuotaUsecase) GetQuota(ctx context.Context, detail bool) (QuotaView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetQuota", ctx, detail)
+	ret0, _ := ret[0].(QuotaView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetQuota indicates an expected call of GetQuota.
+func (mr *MockQuotaUsecaseMockRecorder) GetQuota(ctx, detail any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetQuota", reflect.TypeOf((*MockQuotaUsecase)(nil).GetQuota), ctx, detail)
+}
+
+// RefreshQuota mocks base method.
+func (m *MockQuotaUsecase) RefreshQuota(ctx context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RefreshQuota", ctx)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RefreshQuota indicates an expected call of RefreshQuota.
+func (mr *MockQuotaUsecaseMockRecorder) RefreshQuota(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RefreshQuota", reflect.TypeOf((*MockQuotaUsecase)(nil).RefreshQuota), ctx)
+}
+
 // MockWorkStageUsecase is a mock of WorkStageUsecase interface.
 type MockWorkStageUsecase struct {
 	ctrl     *gomock.Controller

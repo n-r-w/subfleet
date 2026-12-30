@@ -141,7 +141,8 @@ func settingsFilter(value *string) mo.Option[settings.Namespace] {
 const (
 	invalidStringArm   = "kind string requires only string_value"
 	invalidBoolArm     = "kind bool requires only bool_value"
-	invalidSettingKind = "kind must be string or bool"
+	invalidListArm     = "kind string_list requires only string_list_value"
+	invalidSettingKind = "kind must be string, bool, or string_list"
 )
 
 // decodeSettingsPatch accepts exactly one matching, non-null value arm per field.
@@ -160,37 +161,43 @@ func decodeSettingsPatch(body *webapi.WebSettingsPatchRequest) (settings.Patch, 
 	patch.Values = make(map[string]settings.Value, len(values))
 	var errs []settings.FieldError
 	for _, key := range slices.Sorted(maps.Keys(values)) {
-		value := values[key]
-		switch value.Kind {
-		case webapi.String:
-			if value.StringValue == nil || value.BoolValue != nil {
-				errs = append(errs, settings.FieldError{
-					Field:   key,
-					Message: invalidStringArm,
-				})
-				continue
-			}
-			patch.Values[key] = settings.StringValue(*value.StringValue)
-		case webapi.Bool:
-			if value.BoolValue == nil || value.StringValue != nil {
-				errs = append(errs, settings.FieldError{
-					Field:   key,
-					Message: invalidBoolArm,
-				})
-				continue
-			}
-			patch.Values[key] = settings.BoolValue(*value.BoolValue)
-		default:
+		value, diagnostic := decodeSettingValue(values[key])
+		if diagnostic != "" {
 			errs = append(errs, settings.FieldError{
 				Field:   key,
-				Message: invalidSettingKind,
+				Message: diagnostic,
 			})
+			continue
 		}
+		patch.Values[key] = value
 	}
 	if len(errs) != 0 {
 		return settings.Patch{}, &settings.ValidationError{Errors: errs}
 	}
 	return patch, nil
+}
+
+// decodeSettingValue converts an envelope only when exactly its declared arm is present.
+func decodeSettingValue(value webapi.WebSettingValue) (decoded settings.Value, diagnostic string) {
+	switch value.Kind {
+	case webapi.String:
+		if value.StringValue != nil && value.BoolValue == nil && value.StringListValue == nil {
+			return settings.StringValue(*value.StringValue), ""
+		}
+		return settings.Value{}, invalidStringArm
+	case webapi.Bool:
+		if value.BoolValue != nil && value.StringValue == nil && value.StringListValue == nil {
+			return settings.BoolValue(*value.BoolValue), ""
+		}
+		return settings.Value{}, invalidBoolArm
+	case webapi.StringList:
+		if value.StringListValue != nil && value.StringValue == nil && value.BoolValue == nil {
+			return settings.StringListValue(*value.StringListValue), ""
+		}
+		return settings.Value{}, invalidListArm
+	default:
+		return settings.Value{}, invalidSettingKind
+	}
 }
 
 // mapSettingsError identifies domain failures covered by the settings HTTP contract.
@@ -260,27 +267,26 @@ func mapSettingsNamespace(namespace settings.ResolvedNamespace) webapi.WebResolv
 	}
 }
 
-// mapSettingValue keeps the active arm present even if it is an empty string or false.
+// mapSettingValue preserves the active arm even when it represents a zero or empty value.
 func mapSettingValue(value settings.Value) webapi.WebSettingValue {
 	kind := webapi.WebSettingValueKind(value.Kind)
+	result := webapi.WebSettingValue{
+		Kind:            kind,
+		StringValue:     nil,
+		BoolValue:       nil,
+		StringListValue: nil,
+	}
 	switch value.Kind {
 	case settings.KindString:
-		return webapi.WebSettingValue{
-			Kind:        kind,
-			StringValue: &value.String,
-			BoolValue:   nil,
-		}
+		result.StringValue = &value.String
 	case settings.KindBool:
-		return webapi.WebSettingValue{
-			Kind:        kind,
-			StringValue: nil,
-			BoolValue:   &value.Bool,
+		result.BoolValue = &value.Bool
+	case settings.KindStringList:
+		list := value.StringList
+		if list == nil {
+			list = []string{}
 		}
-	default:
-		return webapi.WebSettingValue{
-			Kind:        kind,
-			StringValue: nil,
-			BoolValue:   nil,
-		}
+		result.StringListValue = &list
 	}
+	return result
 }

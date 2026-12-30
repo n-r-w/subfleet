@@ -591,6 +591,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 			DeletedTaskIDs:   nil,
 			Sync:             mo.None[webcontroller.StreamSync](),
 			WorkspaceRev:     mo.None[int64](),
+			QuotaRev:         mo.None[int64](),
 			Session:          mo.None[webcontroller.SessionDetail](),
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(webcontroller.TranscriptPatchesEvent{
@@ -734,6 +735,7 @@ func (s *transcriptStream) refreshWatchedSession(
 		DeletedTaskIDs:    nil,
 		Sync:              mo.None[webcontroller.StreamSync](),
 		WorkspaceRev:      mo.None[int64](),
+		QuotaRev:          mo.None[int64](),
 		Session:           mo.Some(detail),
 		MissingSessionID:  "",
 		TranscriptPatches: mo.None[webcontroller.TranscriptPatchesEvent](),
@@ -749,6 +751,7 @@ func missingSessionEvent(sessionID string) webcontroller.StreamEvent {
 		DeletedTaskIDs:    nil,
 		Sync:              mo.None[webcontroller.StreamSync](),
 		WorkspaceRev:      mo.None[int64](),
+		QuotaRev:          mo.None[int64](),
 		Session:           mo.None[webcontroller.SessionDetail](),
 		MissingSessionID:  sessionID,
 		TranscriptPatches: mo.None[webcontroller.TranscriptPatchesEvent](),

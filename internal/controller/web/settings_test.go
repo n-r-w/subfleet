@@ -30,7 +30,7 @@ func TestSettingsRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange a registered namespace and a controller that expects typed preferences.
 	uc := NewMockSettingsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil)
 	global := settings.ResolvedNamespace{
 		Namespace:  "test",
 		Scope:      settings.ScopeGlobal,
@@ -142,11 +142,15 @@ func TestSettingsRejectsInvalidArms(t *testing.T) {
 	t.Parallel()
 	// Arrange both settings scopes and a use case that must not receive invalid values.
 	uc := NewMockSettingsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil)
 	for _, envelope := range []string{
 		`{"kind":"string"}`, `{"kind":"string","bool_value":false}`, `{"kind":"string","string_value":"","bool_value":false}`,
 		`{"kind":"bool"}`, `{"kind":"bool","string_value":""}`, `{"kind":"bool","bool_value":false,"string_value":""}`,
 		`{"kind":"unknown","string_value":"x"}`, `{"kind":"bool","bool_value":null}`,
+		`{"kind":"string_list"}`, `{"kind":"string_list","string_list_value":[],"bool_value":false}`,
+		`{"kind":"string_list","string_list_value":[],"string_value":""}`,
+		`{"kind":"bool","bool_value":false,"string_list_value":[]}`,
+		`{"kind":"string","string_value":"","string_list_value":[]}`,
 	} {
 		for _, prefix := range []string{globalSettingsURL, projectSettingsURL} {
 			// Act by sending the invalid envelope with an unrelated valid field.
@@ -163,12 +167,71 @@ func TestSettingsRejectsInvalidArms(t *testing.T) {
 	}
 }
 
+// TestSettingsStringList preserves an explicit empty array through a settings update.
+func TestSettingsStringList(t *testing.T) {
+	t.Parallel()
+	// Arrange list preferences whose inherited value is not empty.
+	const namespace settings.Namespace = "test"
+	const key = "labels"
+	uc := NewMockSettingsUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil)
+	value := settings.StringListValue(nil)
+	inherited := settings.StringListValue([]string{"inherited"})
+	uc.EXPECT().UpdateGlobal(gomock.Any(), namespace, settings.Patch{
+		Values: map[string]settings.Value{key: value},
+		Reset:  nil,
+	}).Return(settings.ResolvedNamespace{
+		Namespace:  namespace,
+		Scope:      settings.ScopeGlobal,
+		ProjectKey: mo.None[string](),
+		Fields: []settings.ResolvedField{{
+			Key: key, Kind: settings.KindStringList, Value: value, Source: settings.SourceGlobal, Explicit: true,
+			InheritedValue: inherited, DefaultValue: inherited, AllowProjectOverride: false, AllowEmpty: true,
+		}},
+	}, nil)
+
+	// Act by overriding the inherited list with an empty list.
+	response := settingsRequest(t, svc, http.MethodPatch, globalSettingsURL+"/"+string(namespace),
+		`{"values":{"labels":{"kind":"string_list","string_list_value":[]}}}`)
+
+	// Assert the active array arm is present even when empty.
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var result webapi.WebResolvedSettingsNamespace
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+	require.Len(t, result.Fields, 1)
+	field := result.Fields[0]
+	require.Equal(t, webapi.StringList, field.Value.Kind)
+	require.NotNil(t, field.Value.StringListValue)
+	require.Equal(t, []string{}, *field.Value.StringListValue)
+	require.Nil(t, field.Value.StringValue)
+	require.Nil(t, field.Value.BoolValue)
+	require.NotNil(t, field.InheritedValue.StringListValue)
+	require.Equal(t, []string{"inherited"}, *field.InheritedValue.StringListValue)
+}
+
+// TestSettingsMalformedStringList verifies decoding failures use the Web error envelope.
+func TestSettingsMalformedStringList(t *testing.T) {
+	t.Parallel()
+	// Arrange an HTTP handler without a settings dependency.
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+
+	// Act by sending a numeric list element.
+	response := settingsRequest(t, svc, http.MethodPatch, globalSettingsURL+"/test",
+		`{"values":{"labels":{"kind":"string_list","string_list_value":[42]}}}`)
+
+	// Assert the request is rejected before use-case invocation.
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	var detail webapi.ErrorDetail
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &detail))
+	require.NotEmpty(t, detail.Error)
+}
+
 // TestSettingsCodedErrors maps use-case errors to their documented route status and code.
 func TestSettingsCodedErrors(t *testing.T) {
 	t.Parallel()
 	// Arrange typed failures on all affected routes.
 	uc := NewMockSettingsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil)
 	unknown := fmt.Errorf("lookup: %w", settings.ErrUnknownNamespace)
 	missing := fmt.Errorf("write: %w", workspace.ErrProjectNotFound)
 	deleting := fmt.Errorf("write: %w", workspace.ErrProjectDeleting)

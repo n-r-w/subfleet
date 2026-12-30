@@ -1461,6 +1461,24 @@ func (e WebPromptBindingKind) Valid() bool {
 	}
 }
 
+// Defines values for WebQuotaDisplayMode.
+const (
+	Remaining WebQuotaDisplayMode = "remaining"
+	Used      WebQuotaDisplayMode = "used"
+)
+
+// Valid indicates whether the value is a known member of the WebQuotaDisplayMode enum.
+func (e WebQuotaDisplayMode) Valid() bool {
+	switch e {
+	case Remaining:
+		return true
+	case Used:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebResolvedSettingsNamespaceScope.
 const (
 	WebResolvedSettingsNamespaceScopeGlobal  WebResolvedSettingsNamespaceScope = "global"
@@ -1640,8 +1658,9 @@ func (e WebSettingSource) Valid() bool {
 
 // Defines values for WebSettingValueKind.
 const (
-	Bool   WebSettingValueKind = "bool"
-	String WebSettingValueKind = "string"
+	Bool       WebSettingValueKind = "bool"
+	String     WebSettingValueKind = "string"
+	StringList WebSettingValueKind = "string_list"
 )
 
 // Valid indicates whether the value is a known member of the WebSettingValueKind enum.
@@ -1650,6 +1669,8 @@ func (e WebSettingValueKind) Valid() bool {
 	case Bool:
 		return true
 	case String:
+		return true
+	case StringList:
 		return true
 	default:
 		return false
@@ -4219,6 +4240,62 @@ type WebQueuedMessage struct {
 	Text        string            `json:"text"`
 }
 
+// WebQuotaCredits Optional subscription credits without an implied currency.
+type WebQuotaCredits struct {
+	Balance   *string `json:"balance,omitempty"`
+	Unlimited bool    `json:"unlimited"`
+}
+
+// WebQuotaDisplayMode Orientation used to display subscription quota.
+type WebQuotaDisplayMode string
+
+// WebQuotaGroup A group of windows sharing a provider quota bucket.
+type WebQuotaGroup struct {
+	Description *string          `json:"description,omitempty"`
+	Name        string           `json:"name"`
+	Windows     []WebQuotaWindow `json:"windows"`
+}
+
+// WebQuotaResponse Cached quota and display preferences for the Workbench.
+type WebQuotaResponse struct {
+	DisabledSubscriptions []string `json:"disabled_subscriptions"`
+
+	// DisplayMode Orientation used to display subscription quota.
+	DisplayMode   WebQuotaDisplayMode    `json:"display_mode"`
+	Refreshing    bool                   `json:"refreshing"`
+	Subscriptions []WebQuotaSubscription `json:"subscriptions"`
+	UpdatedAt     *string                `json:"updated_at,omitempty"`
+}
+
+// WebQuotaSubscription A subscription summary with optional detail.
+type WebQuotaSubscription struct {
+	// Credits Present only when detail is requested and credits were reported.
+	Credits *WebQuotaCredits `json:"credits,omitempty"`
+	Enabled bool             `json:"enabled"`
+
+	// Error Present only when detail is requested and a probe failed.
+	Error *string `json:"error,omitempty"`
+
+	// Groups Present only when detail is requested.
+	Groups         *[]WebQuotaGroup `json:"groups,omitempty"`
+	HasError       bool             `json:"has_error"`
+	Id             string           `json:"id"`
+	Name           string           `json:"name"`
+	Plan           *string          `json:"plan,omitempty"`
+	ShortName      string           `json:"short_name"`
+	SummaryWindows []WebQuotaWindow `json:"summary_windows"`
+	UpdatedAt      *string          `json:"updated_at,omitempty"`
+}
+
+// WebQuotaWindow A measurement for one quota window.
+type WebQuotaWindow struct {
+	DurationSeconds  *int64  `json:"duration_seconds,omitempty"`
+	Key              string  `json:"key"`
+	Label            string  `json:"label"`
+	RemainingPercent int32   `json:"remaining_percent"`
+	ResetAt          *string `json:"reset_at,omitempty"`
+}
+
 // WebReceipt Admission is not evidence that an assistant accepted input.
 type WebReceipt struct {
 	AcceptedAt      *time.Time `json:"accepted_at,omitempty"`
@@ -4493,9 +4570,10 @@ type WebSettingSource string
 
 // WebSettingValue A typed preference. Exactly the value arm matching kind must be supplied.
 type WebSettingValue struct {
-	BoolValue   *bool               `json:"bool_value,omitempty"`
-	Kind        WebSettingValueKind `json:"kind"`
-	StringValue *string             `json:"string_value,omitempty"`
+	BoolValue       *bool               `json:"bool_value,omitempty"`
+	Kind            WebSettingValueKind `json:"kind"`
+	StringListValue *[]string           `json:"string_list_value,omitempty"`
+	StringValue     *string             `json:"string_value,omitempty"`
 }
 
 // WebSettingValueKind defines model for WebSettingValueKind.
@@ -4647,6 +4725,11 @@ type WebStreamMonitorUpdate struct {
 
 // WebStreamOutcomesChanged A background chat advanced unread attention without changing fleet metadata.
 type WebStreamOutcomesChanged = map[string]any
+
+// WebStreamQuotaChanged Cursor-free SSE invalidation for subscription quota changes.
+type WebStreamQuotaChanged struct {
+	QuotaRev int64 `json:"quota_rev"`
+}
 
 // WebStreamSessionMissing SSE payload for session_missing events when the watched session does not exist.
 type WebStreamSessionMissing struct {
@@ -5587,6 +5670,11 @@ type RemoveManagedWorktreeParams struct {
 	ForceDiscardUncommitted *bool   `form:"force_discard_uncommitted,omitempty" json:"force_discard_uncommitted,omitempty"`
 	DeleteBranchName        *string `form:"delete_branch_name,omitempty" json:"delete_branch_name,omitempty"`
 	ExpectedBranchOid       *string `form:"expected_branch_oid,omitempty" json:"expected_branch_oid,omitempty"`
+}
+
+// GetWebQuotaParams defines parameters for GetWebQuota.
+type GetWebQuotaParams struct {
+	Detail *bool `form:"detail,omitempty" json:"detail,omitempty"`
 }
 
 // GetWebSettingsParams defines parameters for GetWebSettings.
@@ -6956,6 +7044,12 @@ type ServerInterface interface {
 
 	// (POST /api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget)
 	ForgetExternalWorktree(w http.ResponseWriter, r *http.Request, projectKey string, worktreeId string)
+
+	// (GET /api/v1/web/quota)
+	GetWebQuota(w http.ResponseWriter, r *http.Request, params GetWebQuotaParams)
+
+	// (POST /api/v1/web/quota/refresh)
+	RefreshWebQuota(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/v1/web/settings)
 	GetWebSettings(w http.ResponseWriter, r *http.Request, params GetWebSettingsParams)
@@ -9936,6 +10030,53 @@ func (siw *ServerInterfaceWrapper) ForgetExternalWorktree(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// GetWebQuota operation middleware
+func (siw *ServerInterfaceWrapper) GetWebQuota(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetWebQuotaParams
+
+	// ------------- Optional query parameter "detail" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "detail", r.URL.Query(), &params.Detail, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "detail"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "detail", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWebQuota(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RefreshWebQuota operation middleware
+func (siw *ServerInterfaceWrapper) RefreshWebQuota(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RefreshWebQuota(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetWebSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetWebSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -12670,6 +12811,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/import", wrapper.ImportExternalWorktree)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}", wrapper.RemoveManagedWorktree)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget", wrapper.ForgetExternalWorktree)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/quota", wrapper.GetWebQuota)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/quota/refresh", wrapper.RefreshWebQuota)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/settings", wrapper.GetWebSettings)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/settings/{namespace}", wrapper.DeleteWebSettings)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/settings/{namespace}", wrapper.PatchWebSettings)
@@ -18654,6 +18797,85 @@ func (response ForgetExternalWorktree500JSONResponse) VisitForgetExternalWorktre
 	return err
 }
 
+type GetWebQuotaRequestObject struct {
+	Params GetWebQuotaParams
+}
+
+type GetWebQuotaResponseObject interface {
+	VisitGetWebQuotaResponse(w http.ResponseWriter) error
+}
+
+type GetWebQuota200JSONResponse WebQuotaResponse
+
+func (response GetWebQuota200JSONResponse) VisitGetWebQuotaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebQuota400JSONResponse ErrorDetail
+
+func (response GetWebQuota400JSONResponse) VisitGetWebQuotaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebQuota500JSONResponse ErrorDetail
+
+func (response GetWebQuota500JSONResponse) VisitGetWebQuotaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshWebQuotaRequestObject struct {
+}
+
+type RefreshWebQuotaResponseObject interface {
+	VisitRefreshWebQuotaResponse(w http.ResponseWriter) error
+}
+
+type RefreshWebQuota202Response struct {
+}
+
+func (response RefreshWebQuota202Response) VisitRefreshWebQuotaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type RefreshWebQuota500JSONResponse ErrorDetail
+
+func (response RefreshWebQuota500JSONResponse) VisitRefreshWebQuotaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetWebSettingsRequestObject struct {
 	Params GetWebSettingsParams
 }
@@ -24332,6 +24554,12 @@ type StrictServerInterface interface {
 	// (POST /api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget)
 	ForgetExternalWorktree(ctx context.Context, request ForgetExternalWorktreeRequestObject) (ForgetExternalWorktreeResponseObject, error)
 
+	// (GET /api/v1/web/quota)
+	GetWebQuota(ctx context.Context, request GetWebQuotaRequestObject) (GetWebQuotaResponseObject, error)
+
+	// (POST /api/v1/web/quota/refresh)
+	RefreshWebQuota(ctx context.Context, request RefreshWebQuotaRequestObject) (RefreshWebQuotaResponseObject, error)
+
 	// (GET /api/v1/web/settings)
 	GetWebSettings(ctx context.Context, request GetWebSettingsRequestObject) (GetWebSettingsResponseObject, error)
 
@@ -26505,6 +26733,56 @@ func (sh *strictHandler) ForgetExternalWorktree(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ForgetExternalWorktreeResponseObject); ok {
 		if err := validResponse.VisitForgetExternalWorktreeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWebQuota operation middleware
+func (sh *strictHandler) GetWebQuota(w http.ResponseWriter, r *http.Request, params GetWebQuotaParams) {
+	var request GetWebQuotaRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWebQuota(ctx, request.(GetWebQuotaRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWebQuota")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWebQuotaResponseObject); ok {
+		if err := validResponse.VisitGetWebQuotaResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RefreshWebQuota operation middleware
+func (sh *strictHandler) RefreshWebQuota(w http.ResponseWriter, r *http.Request) {
+	var request RefreshWebQuotaRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RefreshWebQuota(ctx, request.(RefreshWebQuotaRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RefreshWebQuota")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RefreshWebQuotaResponseObject); ok {
+		if err := validResponse.VisitRefreshWebQuotaResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

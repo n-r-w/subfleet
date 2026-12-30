@@ -331,6 +331,7 @@ func New(
 		gitOps,
 		terminals,
 		liveWorkspace,
+		nil,
 	)
 	var webHandler http.Handler
 	if webListener != nil {

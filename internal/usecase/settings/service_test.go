@@ -85,9 +85,11 @@ func TestSettingsPatchAndReset(t *testing.T) {
 		require.Equal(t, t.Context(), ctx)
 		require.Equal(t, settings.ScopeProject, scope)
 		validated++
-		if effective["enabled"] != settings.BoolValue(false) {
+		if validated == 2 {
+			require.Equal(t, settings.BoolValue(true), effective["enabled"])
 			return []settings.FieldError{{Field: "enabled", Message: "feature requires disabling"}}
 		}
+		require.Equal(t, settings.BoolValue(false), effective["enabled"])
 		require.Equal(t, settings.BoolValue(false), explicit["enabled"])
 		return nil
 	}}})

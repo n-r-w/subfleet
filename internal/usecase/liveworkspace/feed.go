@@ -139,6 +139,7 @@ func monitorEvent(kind web.StreamEventKind, payload web.MonitorEvent) web.Stream
 		DeletedTaskIDs:    nil,
 		Sync:              mo.None[web.StreamSync](),
 		WorkspaceRev:      mo.None[int64](),
+		QuotaRev:          mo.None[int64](),
 		Session:           mo.None[web.SessionDetail](),
 		MissingSessionID:  "",
 		TranscriptPatches: mo.None[web.TranscriptPatchesEvent](),

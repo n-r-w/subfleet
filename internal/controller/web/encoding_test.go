@@ -33,7 +33,7 @@ func TestStaticEncodingNegotiation(t *testing.T) {
 			Sys:     nil,
 		}
 	}
-	svc := newWithAssets(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, assets, nil, nil)
+	svc := newWithAssets(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, assets, nil, nil, nil)
 	for _, tc := range []struct {
 		name   string
 		path   string
