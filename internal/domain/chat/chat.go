@@ -2,6 +2,8 @@
 package chat
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"unicode"
@@ -94,6 +96,8 @@ type State struct {
 	Diagnostic string
 	// Blocked reports that continuity is lost and the conversation cannot resume or accept sends.
 	Blocked bool
+	// ClosedToCorrections fences new corrections while the original target drains.
+	ClosedToCorrections bool
 	// Controls holds queued messages, pause state, capabilities, and desired model selection.
 	Controls Controls
 	// Queue holds pending messages awaiting dispatch in FIFO order.
@@ -122,10 +126,16 @@ func (s State) ReadyForCompaction() bool {
 // pendingStart identifies an admitted direct turn waiting for its handle to become ready.
 func (s State) pendingStart() bool { return s.Status == Starting && s.Delivery == execution.Preparing }
 
-// CanSend permits a direct turn once the handle is ready or a released chat can reopen.
+// CanSend permits a direct turn between replies or reserves the first input of an opening chat.
 func (s State) CanSend() bool {
-	return !s.Stopping && s.Active.IsNone() && s.Compaction.IsNone() &&
-		(s.Status == Ready || !s.Blocked && s.Status == Released)
+	return s.releasableIdle() || !s.Blocked && s.Status == Starting && !s.pendingStart() &&
+		!s.Stopping && s.Active.IsNone() && s.Compaction.IsNone()
+}
+
+// releasableIdle permits work that requires a live idle handle or a released chat that can reopen.
+func (s State) releasableIdle() bool {
+	return s.ReadyIdle() || !s.Stopping && !s.Blocked && s.Status == Released &&
+		s.Active.IsNone() && s.Compaction.IsNone()
 }
 
 // ReadyIdle requires a live idle handle, not just a recoverable chat.
@@ -184,10 +194,32 @@ type Intent struct {
 	Digest string
 }
 
+// ForCorrection binds the mutation digest to its target without changing the submitting operation ID.
+func (i Intent) ForCorrection(id string) Intent {
+	if id != "" {
+		const targetSeparator = "\x00correction\x00"
+		digest := sha256.Sum256([]byte(i.Digest + targetSeparator + id))
+		i.Digest = hex.EncodeToString(digest[:])
+	}
+	return i
+}
+
 // Receipt identifies admission independently of native acceptance.
 type Receipt struct {
 	// Members holds per-member outcomes for stop receipts.
 	Members []branch.Result
+	// Binding is the resolved invocation for an initial commit or versioned Steer hydration.
+	Binding mo.Option[PromptBinding]
+	// AcceptedAtMS is the original server acceptance time, absent for legacy submissions.
+	AcceptedAtMS mo.Option[int64]
+	// EditRevision identifies the saved Steer content when the receipt hydrates it.
+	EditRevision mo.Option[int64]
+	// AdmissionCursor and PlacementCursor locate a submission independently of transport progress.
+	AdmissionCursor, PlacementCursor int64
+	// QueueRevision accompanies an initial pending Queue commit.
+	QueueRevision int64
+	// CommittedSteeringRevision identifies writer-side changes for execution publication.
+	CommittedSteeringRevision int64
 	// Images holds metadata for accepted image attachments.
 	Images []Image
 	// Delivery reports the attempt's acceptance state.

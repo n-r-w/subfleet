@@ -102,6 +102,7 @@ func (s *Service) releaseCheckoutChat(ctx context.Context, id string) error {
 		ctx,
 		id,
 		mo.None[chat.Intent](),
+		mo.None[string](),
 		func(r ManagedRecord) (ManagedChange, error) {
 			if r.State.HasWork() || r.State.Stopping {
 				return ManagedChange{}, workspace.ErrWorktreeBusy

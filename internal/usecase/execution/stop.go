@@ -143,6 +143,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 		ctx,
 		n.ID,
 		mo.None[chat.Intent](),
+		mo.None[string](),
 		func(record ManagedRecord) (ManagedChange, error) {
 			return settleManagedStop(record, n, r, forceClose, unsettled)
 		},
@@ -342,7 +343,7 @@ func stopChat(r ManagedRecord, cause error, interruptedAnswerID mo.Option[string
 	if !r.State.HasWork() {
 		return releaseChat(r)
 	}
-	if cause != nil {
+	if cause != nil && r.State.Delivery != execution.Preparing {
 		return failChat(r, cause)
 	}
 	input := r.resolveTerminalInput()
@@ -354,8 +355,15 @@ func stopChat(r ManagedRecord, cause error, interruptedAnswerID mo.Option[string
 	}
 	if input {
 		c.holdQueue()
+		v.Delivery = chat.FinalizeDelivery(v.Delivery, true, false)
+		v.ClosedToCorrections = true
+		const stoppedBeforeDelivery = "operator stopped the reply before delivery was confirmed"
 		if v.Delivery != execution.Acknowledged {
-			v.Delivery = execution.Canceled
+			v.Diagnostic = stoppedBeforeDelivery
+			if cause != nil {
+				v.Diagnostic = cause.Error()
+			}
+			c.Item.Diagnostic = v.Diagnostic
 		}
 		v.Outcome = mo.Some(execution.Stopped)
 		c.Event = execution.TurnFinished

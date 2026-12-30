@@ -101,25 +101,29 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 // change constructs a no-op ManagedChange initialized with the current record snapshot.
 func change(r ManagedRecord) ManagedChange {
 	return ManagedChange{
-		OutputOnly:       false,
-		Record:           r,
-		Uploads:          nil,
-		Bind:             "",
-		Title:            "",
-		Revoke:           false,
-		Event:            "",
-		Item:             chat.Item{},
-		FinishOpen:       "",
-		FinishInput:      "",
-		Following:        mo.None[ManagedRecord](),
-		Pending:          mo.None[chat.Message](),
-		Restored:         nil,
-		Remove:           false,
-		ActionResult:     "",
-		ActionError:      "",
-		CompactionResult: "",
-		CompactionError:  "",
-		Workflow:         mo.None[workflow.Run](),
+		OutputOnly:          false,
+		Record:              r,
+		Uploads:             nil,
+		Bind:                "",
+		Title:               "",
+		Revoke:              false,
+		Event:               "",
+		Item:                chat.Item{},
+		FinishOpen:          "",
+		FinishInput:         "",
+		Following:           mo.None[ManagedRecord](),
+		Pending:             mo.None[chat.Message](),
+		Restored:            nil,
+		Remove:              false,
+		ActionResult:        "",
+		ActionError:         "",
+		CompactionResult:    "",
+		CompactionError:     "",
+		Workflow:            mo.None[workflow.Run](),
+		NewCorrection:       mo.None[chat.Correction](),
+		UpdatedCorrection:   mo.None[chat.Correction](),
+		AuthorizeCorrection: "",
+		PlaceCorrections:    false,
 	}
 }
 
@@ -141,7 +145,8 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 	receipt, replayed, err := m.services.Store.ChangeChat(
 		ctx,
 		i.Target,
-		mo.Some(i),
+		mo.Some(i.ForCorrection(req.CorrectionID)),
+		mo.EmptyableToOption(req.CorrectionID),
 		func(r ManagedRecord) (ManagedChange, error) {
 			v := r.State
 			if err := m.checkCommand(v, i.Kind); err != nil {
@@ -220,7 +225,8 @@ func wakeChat(a *chatActor, r chat.Receipt, prepared bool) {
 
 // needsDispatch reports whether a committed receipt requires the actor to wake and execute work.
 func needsDispatch(r chat.Receipt) bool {
-	if r.Kind == chat.Settings {
+	switch r.Kind {
+	case chat.Settings, chat.SteerHold, chat.SteerSave, chat.SteerCancel, chat.SteerWithdraw:
 		return true
 	}
 	return r.Disposition == chat.Admitted &&
@@ -248,6 +254,8 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 		fault:             nil,
 		jobs:              make(chan chatJob, 1),
 		busy:              false,
+		steering:          steeringJob{},
+		openBlocks:        nil,
 		pendingCaps:       mo.None[chat.Capabilities](),
 		skillDeadline:     nil,
 		backgroundAttempt: 0,
@@ -277,8 +285,10 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 
 // Generation identifies the same managed work for Stop review and deferred recovery.
 func (r ManagedRecord) Generation() branch.Generation {
-	action := r.State.Active.OrEmpty().ID
-	if action == "" && r.State.Compacting() {
+	var action string
+	if active, ok := r.State.Active.Get(); ok && active.Kind == chat.Native {
+		action = active.ID
+	} else if r.State.Compacting() {
 		action = r.State.Compaction.OrEmpty()
 	}
 	return branch.Generation{
@@ -315,6 +325,7 @@ func (s *Service) restoreChats(ctx context.Context) error {
 			ctx,
 			id,
 			mo.None[chat.Intent](),
+			mo.None[string](),
 			func(r ManagedRecord) (ManagedChange, error) {
 				return m.recoverChat(r, removed)
 			},
@@ -327,23 +338,22 @@ func (s *Service) restoreChats(ctx context.Context) error {
 }
 
 // recoverChat reconciles interrupted work or schedules a safe reopen for the restored chat.
-func (m *managedRuntime) recoverChat(r ManagedRecord, removed bool) (ManagedChange, error) {
-	if removed && r.State.Compaction.IsNone() {
-		return ManagedChange{}, nil
+func (m *managedRuntime) recoverChat(r ManagedRecord, removal error) (ManagedChange, error) {
+	if removal != nil {
+		if !r.State.HasWork() {
+			return ManagedChange{}, nil
+		}
+		return releaseUnavailableChat(r, removal)
 	}
 	if r.State.Stopping && r.State.HasWork() {
 		return stopChat(r, nil, mo.None[string]()), nil
 	}
-	if !removed && r.canRecover() {
+	if r.canRecover() {
 		m.pending = append(m.pending, r.Generation())
 		return ManagedChange{}, nil
 	}
-	// A missing checkout prevents reopening but does not undo earlier native delivery.
-	if r.State.InFlight() && (!removed || r.State.Delivery != execution.Preparing) {
+	if r.State.InFlight() {
 		return failChat(r, errors.New(stdioLost)), nil
-	}
-	if removed {
-		return releaseUnavailableChat(r)
 	}
 	c := releaseChat(r)
 	abandonCompaction(&c, r.State, true)
@@ -351,19 +361,23 @@ func (m *managedRuntime) recoverChat(r ManagedRecord, removed bool) (ManagedChan
 }
 
 // removedDuringRecovery checks filesystem liveness outside the writer transaction.
-func (s *Service) removedDuringRecovery(ctx context.Context, id string) (bool, error) {
+func (s *Service) removedDuringRecovery(ctx context.Context, id string) (removal, readErr error) {
 	var record ManagedRecord
 	_, _, err := s.managed.services.Store.ChangeChat(ctx, id, mo.None[chat.Intent](),
+		mo.None[string](),
 		func(r ManagedRecord) (ManagedChange, error) {
 			record = r
 			return ManagedChange{}, nil
 		})
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	_, err = s.chatCheckout(ctx, record)
 	// Preserve existing recovery behavior for non-removal filesystem errors.
-	return errors.Is(err, workspace.ErrWorktreeRemoved), nil
+	if errors.Is(err, workspace.ErrWorktreeRemoved) {
+		return err, nil
+	}
+	return nil, nil
 }
 
 // ResumeChats runs after the primary MCP listener is serving, never during Restore.
@@ -377,6 +391,7 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 			ctx,
 			pending.ID,
 			mo.None[chat.Intent](),
+			mo.None[string](),
 			func(r ManagedRecord) (ManagedChange, error) {
 				if r.Generation() != pending || !r.canRecover() {
 					return ManagedChange{}, nil

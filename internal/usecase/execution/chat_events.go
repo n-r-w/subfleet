@@ -36,20 +36,31 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 		a.backgroundAttempt = e.AttemptID
 		return nil
 	}
+	wasAcknowledged := a.record.State.Delivery == execution.Acknowledged
 	err := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
 		return a.eventChange(r, e)
 	})
 	if err != nil {
 		return err
 	}
-	if e.Kind == TurnSettled &&
-		(a.record.State.Delivery == execution.Preparing || a.record.State.ReadyForCompaction()) {
-		a.wake()
-	}
+	a.wakeAfterObservation(e.Kind, wasAcknowledged)
 	if e.Kind == RetryInput {
 		return errRetryDenied
 	}
 	return nil
+}
+
+// wakeAfterObservation reconsiders work after evidence or readiness changes, not on unrelated prose deltas.
+func (a *chatActor) wakeAfterObservation(kind DriverEventKind, wasAcknowledged bool) {
+	state := a.record.State
+	switch {
+	case kind == TurnSettled && (state.Delivery == execution.Preparing || state.ReadyForCompaction()):
+		a.wake()
+	case steeringOutcome(kind) || kind == TargetClosed || kind == CapabilitiesChanged && a.record.HeadCorrection.IsSome():
+		a.wake()
+	case !wasAcknowledged && state.Delivery == execution.Acknowledged && a.record.HeadCorrection.IsSome():
+		a.wake()
+	}
 }
 
 // eventChange routes a single driver observation to handle or attempt state transitions.
@@ -66,7 +77,75 @@ func (a *chatActor) eventChange(r ManagedRecord, e DriverEvent) (ManagedChange, 
 	if !r.State.InFlight() || e.AttemptID != r.State.Version.AttemptID {
 		return ManagedChange{}, ErrStaleHandle
 	}
-	return inputEvent(r, e)
+	return a.attemptEventChange(r, e)
+}
+
+// attemptEventChange processes ordered placement and effect boundaries for the matched attempt.
+func (a *chatActor) attemptEventChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
+	switch {
+	case e.Kind == TurnEffect && e.ItemID != "":
+		return a.grantSteering(r, e)
+	case e.Kind == BlockClosed:
+		return a.closeAssistantBlock(r, e)
+	case e.Kind == TargetClosed:
+		if r.State.ClosedToCorrections {
+			return ManagedChange{}, nil
+		}
+		c := change(r)
+		c.Record.State.ClosedToCorrections = true
+		c.PlaceCorrections = len(a.openBlocks) == 0
+		return c, nil
+	}
+	c, err := inputEvent(r, e)
+	if err != nil {
+		return c, err
+	}
+	if e.Kind == Output && assistantProse(c.Event) {
+		if a.openBlocks == nil {
+			a.openBlocks = make(map[string]struct{})
+		}
+		a.openBlocks[c.Item.ID] = struct{}{}
+	}
+	if steeringOutcome(e.Kind) {
+		c.PlaceCorrections = c.Record.State.ID != "" && len(a.openBlocks) == 0
+	}
+	return c, nil
+}
+
+// assistantProse identifies ordered output that remains open until its matching block boundary.
+func assistantProse(kind execution.EventKind) bool {
+	return kind == execution.EventKind(execution.Text) || kind == execution.EventKind(execution.Thinking)
+}
+
+// steeringOutcome reports whether an observation resolves one authorized correction.
+func steeringOutcome(kind DriverEventKind) bool {
+	return kind == SteeringDelivered || kind == SteeringRefused || kind == SteeringUncertain
+}
+
+// closeAssistantBlock commits final replacement output before the newly available placement boundary.
+func (a *chatActor) closeAssistantBlock(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
+	c := change(r)
+	c.OutputOnly = true
+	id := e.ItemID
+	_, identified := a.openBlocks[id]
+	if e.Progress.IsSome() {
+		if r.State.Delivery != execution.Dispatching && r.State.Delivery != execution.Acknowledged {
+			return ManagedChange{}, ErrStaleHandle
+		}
+		e.Delta = false
+		var err error
+		c, err = outputChange(r, e)
+		if err != nil {
+			return c, err
+		}
+		id, identified = c.Item.ID, true
+	}
+	if !identified {
+		return ManagedChange{}, nil
+	}
+	delete(a.openBlocks, id)
+	c.PlaceCorrections = len(a.openBlocks) == 0
+	return c, nil
 }
 
 // backgroundActive excludes new, stopped, and retired attempts from live telemetry.
@@ -95,7 +174,8 @@ func (e DriverEvent) handleEvent() bool {
 // drainable permits observations but not a fresh effect after Stop.
 func (e DriverEvent) drainable() bool {
 	return e.Kind == ContextUsageUpdated || e.Kind == TurnSettled || e.Kind == Output || e.Kind == TurnAccepted ||
-		e.Kind == SteeringDelivered || e.Kind == SteeringUncertain
+		e.Kind == SteeringDelivered || e.Kind == SteeringUncertain || e.Kind == SteeringRefused ||
+		e.Kind == TargetClosed || e.Kind == BlockClosed
 }
 
 // updateUsage skips duplicate writes and never revives a retired handle.
@@ -177,14 +257,16 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		InterruptIntent,
 		SteeringQueued,
 		TurnConflict,
-		OverlappingStart:
+		OverlappingStart,
+		TargetClosed,
+		BlockClosed:
 		return ManagedChange{}, ErrStaleHandle
-	case SteeringDelivered, SteeringUncertain:
+	case SteeringDelivered, SteeringRefused, SteeringUncertain:
 		return resolveSteering(r, e)
 	case RetryInput:
 		return evidenceChat(r)
 	case DispatchEffect, TurnEffect:
-		return checkEffect(r, e)
+		return ManagedChange{}, nil
 	case SubmissionRejected:
 		cause := e.Cause
 		if cause == nil {
@@ -263,17 +345,15 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	c := acceptedChat(r)
 	turn := execution.Reserve(r.State.ID).BeginTurn().Settle(result)
 	c.Record.State.Status = chat.Ready
+	c.Record.State.ClosedToCorrections = true
 	c.Record.State.Outcome = turn.Outcome
 	c.Event = execution.TurnFinished
 	c.FinishInput = chat.Done
 	c.Item.AttemptID = id
 	c.Item.ID = cmp.Or(e.ItemID, responseItem)
 	c.Item.Text = result.Response
-	if r.State.Active.IsSome() {
-		c.Record.State.Active = mo.None[chat.Action]()
-		c.ActionResult = chat.Failed
-		c.ActionError = "turn ended before delivery"
-	}
+	c.Record.State.Active = mo.None[chat.Action]()
+	c.Record.HeadCorrection = mo.None[chat.Correction]()
 	// The completed turn still proves this compaction had not started when Stop fenced it.
 	if r.State.Stopping && r.State.Compaction.IsSome() {
 		finishCompaction(&c, chat.Failed, "conversation stopped before compaction started", true)
@@ -388,15 +468,10 @@ func failChat(r ManagedRecord, cause error) ManagedChange {
 	}
 	c.Event = execution.ObservationLost
 	if input {
-		if v.Delivery != execution.Acknowledged {
-			_, refused := errors.AsType[RefusalError](cause)
-			_, unsent := errors.AsType[InputNotSentError](cause)
-			if v.Delivery == execution.Preparing || refused || unsent {
-				v.Delivery = execution.Refused
-			} else {
-				v.Delivery = execution.Uncertain
-			}
-		}
+		_, refused := errors.AsType[RefusalError](cause)
+		_, unsent := errors.AsType[InputNotSentError](cause)
+		v.Delivery = chat.FinalizeDelivery(v.Delivery, false, refused || unsent)
+		v.ClosedToCorrections = true
 		v.Outcome = mo.Some(execution.Failed)
 		c.FinishInput = chat.Failed
 		c.Event = execution.TurnFinished
@@ -474,27 +549,19 @@ func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, err
 
 // resolveSteering records the native observation for the matching action only.
 func resolveSteering(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
-	action, ok := r.State.Active.Get()
-	if !ok || action.ID != e.ItemID || action.Kind != chat.Steer {
+	head, ok := r.HeadCorrection.Get()
+	if !ok || head.ID != e.ItemID || !head.WriteAuthorized || head.AttemptID != e.AttemptID {
 		return ManagedChange{}, ErrStaleHandle
 	}
-	if e.Kind == SteeringUncertain {
-		diagnostic := ""
-		if e.Cause != nil {
-			diagnostic = e.Cause.Error()
-		}
-		return finishAction(r, chat.Uncertain, diagnostic), nil
-	}
-	return finishAction(r, chat.Done, ""), nil
-}
-
-// checkEffect verifies that an active turn effect still matches the current action and capabilities.
-func checkEffect(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
-	if e.Kind == TurnEffect && e.ItemID != "" {
-		a, ok := r.State.Active.Get()
-		if !ok || a.ID != e.ItemID || a.CapabilityRevision != r.State.Controls.Capabilities.Revision {
-			return ManagedChange{}, ErrStaleHandle
+	result, diagnostic := chat.Done, ""
+	if e.Kind != SteeringDelivered {
+		result = chat.Failed
+		if e.Kind == SteeringUncertain {
+			result = chat.Uncertain
 		}
 	}
-	return ManagedChange{}, nil
+	if e.Cause != nil {
+		diagnostic = e.Cause.Error()
+	}
+	return finishAction(r, result, diagnostic), nil
 }

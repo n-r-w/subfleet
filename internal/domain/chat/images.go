@@ -123,20 +123,9 @@ func (s State) ResolveImages(kind string, r Request) ([]Image, error) {
 			}
 		}
 	}
-	hasUploads := false
-	parts := make([]Image, 0, len(r.Images))
-	for _, input := range r.Images {
-		part := input.Image
-		if input.Data == nil {
-			i := slices.IndexFunc(prior, func(v Image) bool { return v.ID == input.ID })
-			if i < 0 || slices.Contains(parts, prior[i]) {
-				return nil, errors.New("invalid or duplicate queued image reference")
-			}
-			part = prior[i]
-		} else {
-			hasUploads = true
-		}
-		parts = append(parts, part)
+	parts, hasUploads, err := resolveImageParts(prior, r.Images)
+	if err != nil {
+		return nil, err
 	}
 	// A subset of the original parts needs no upload approval. Dispatch checks the live model.
 	if kind == Edit && !hasUploads {
@@ -146,4 +135,23 @@ func (s State) ResolveImages(kind string, r Request) ([]Image, error) {
 		return nil, errors.New("native commands do not accept images")
 	}
 	return parts, s.ImageBudget(kind == Steer).Check(len(parts))
+}
+
+// resolveImageParts limits retained references to the original input being replaced.
+func resolveImageParts(prior []Image, inputs []ImageInput) (parts []Image, hasUploads bool, err error) {
+	parts = make([]Image, 0, len(inputs))
+	for _, input := range inputs {
+		part := input.Image
+		if input.Data == nil {
+			i := slices.IndexFunc(prior, func(v Image) bool { return v.ID == input.ID })
+			if i < 0 || slices.Contains(parts, prior[i]) {
+				return nil, false, errors.New("invalid or duplicate saved image reference")
+			}
+			part = prior[i]
+		} else {
+			hasUploads = true
+		}
+		parts = append(parts, part)
+	}
+	return parts, hasUploads, nil
 }

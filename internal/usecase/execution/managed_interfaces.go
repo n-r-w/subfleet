@@ -83,20 +83,22 @@ type ManagedWorkflow interface {
 
 // ManagedRecord is read on the writer at decision time, including tool effects.
 type ManagedRecord struct {
-	State           chat.State              // Current durable chat state snapshot.
-	CWD, NativeID   string                  // Canonical workspace directory and bound native conversation ID.
-	ProvisionalID   mo.Option[string]       // Input target, not a resume target until execution is proven.
-	Messages        []chat.Message          // Ordered, frozen attempt membership.
-	Queued          bool                    // True when the attempt was claimed from the pending queue.
-	Selection       NextSettings            // Settings override frozen when the attempt began.
-	Run             mo.Option[workflow.Run] // Active workflow run attached to the conversation.
-	GitCommonDir    mo.Option[string]       // Shared Git common directory, if inside a repository.
-	Settings        ManagedSettings         // Frozen managed launch settings.
-	Prepared        PreparedLaunch          // Saved driver preparation binding.
-	WorktreeID      mo.Option[string]       // Durable checkout binding, when selected at creation.
-	WorktreePath    string                  // Registered root of the bound worktree.
-	WorktreeRemoved bool                    // Durable removal marker for the bound checkout.
-	Evidence        bool                    // True when a committed tool effect proves input execution.
+	State            chat.State                 // Current durable chat state snapshot.
+	CWD, NativeID    string                     // Canonical workspace directory and bound native conversation ID.
+	ProvisionalID    mo.Option[string]          // Input target, not a resume target until execution is proven.
+	Messages         []chat.Message             // Ordered, frozen attempt membership.
+	Queued           bool                       // True when the attempt was claimed from the pending queue.
+	Selection        NextSettings               // Settings override frozen when the attempt began.
+	Run              mo.Option[workflow.Run]    // Active workflow run attached to the conversation.
+	GitCommonDir     mo.Option[string]          // Shared Git common directory, if inside a repository.
+	Settings         ManagedSettings            // Frozen managed launch settings.
+	Prepared         PreparedLaunch             // Saved driver preparation binding.
+	WorktreeID       mo.Option[string]          // Durable checkout binding, when selected at creation.
+	WorktreePath     string                     // Registered root of the bound worktree.
+	WorktreeRemoved  bool                       // Durable removal marker for the bound checkout.
+	Evidence         bool                       // True when a committed tool effect proves input execution.
+	HeadCorrection   mo.Option[chat.Correction] // Oldest admitted correction for this attempt.
+	TargetCorrection mo.Option[chat.Correction] // Correction specifically selected by the command.
 }
 
 // NextSettings freezes the desired pair at the claim boundary.
@@ -118,22 +120,26 @@ type Reservation struct {
 // ManagedChange describes one ordered execution commit. Mutating a borrowed
 // record without returning a successful change cannot advance durable state.
 type ManagedChange struct {
-	OutputOnly                bool                     // True when output is the only change to publish.
-	Uploads                   []chat.ImageInput        // New image bytes persisted alongside the change.
-	Record                    ManagedRecord            // Updated conversation record to commit.
-	Bind, Title               string                   // New proof verifier to bind, or updated conversation title.
-	Revoke                    bool                     // True to revoke the active bridge binding on release.
-	Event                     execution.EventKind      // Journal event kind recorded by this change.
-	Item                      chat.Item                // History item payload emitted with Event.
-	FinishOpen, FinishInput   string                   // Terminal dispositions for pending open or input receipts.
-	Following                 mo.Option[ManagedRecord] // Immediately claimed queued record committed in order.
-	Pending                   mo.Option[chat.Message]  // Touched item for receipt and blob reconciliation.
-	Restored                  []chat.Message           // Definitely unsent members returned to pending.
-	Remove                    bool                     // True to delete Pending from the queue.
-	CompactionResult          string                   // Terminal disposition for the admitted compaction.
-	CompactionError           string                   // Diagnostic for an unsuccessful compaction.
-	ActionResult, ActionError string                   // Disposition and diagnostic for the active steer/command.
-	Workflow                  mo.Option[workflow.Run]  // Workflow run replacement committed with the change.
+	OutputOnly                bool                       // True when output is the only change to publish.
+	Uploads                   []chat.ImageInput          // New image bytes persisted alongside the change.
+	Record                    ManagedRecord              // Updated conversation record to commit.
+	Bind, Title               string                     // New proof verifier to bind, or updated conversation title.
+	Revoke                    bool                       // True to revoke the active bridge binding on release.
+	Event                     execution.EventKind        // Journal event kind recorded by this change.
+	Item                      chat.Item                  // History item payload emitted with Event.
+	FinishOpen, FinishInput   string                     // Terminal dispositions for pending open or input receipts.
+	Following                 mo.Option[ManagedRecord]   // Immediately claimed queued record committed in order.
+	Pending                   mo.Option[chat.Message]    // Touched item for receipt and blob reconciliation.
+	Restored                  []chat.Message             // Definitely unsent members returned to pending.
+	Remove                    bool                       // True to delete Pending from the queue.
+	CompactionResult          string                     // Terminal disposition for the admitted compaction.
+	CompactionError           string                     // Diagnostic for an unsuccessful compaction.
+	ActionResult, ActionError string                     // Disposition and diagnostic for the active steer/command.
+	Workflow                  mo.Option[workflow.Run]    // Workflow run replacement committed with the change.
+	NewCorrection             mo.Option[chat.Correction] // Newly admitted correction, independent of the selected head.
+	UpdatedCorrection         mo.Option[chat.Correction] // Revision-fenced change to a selected correction.
+	AuthorizeCorrection       string                     // ID of the admitted head to grant exactly once.
+	PlaceCorrections          bool                       // True when the observed stream is between assistant blocks.
 }
 type (
 
@@ -148,7 +154,14 @@ type (
 			Reservation,
 			string,
 		) (receipt chat.Receipt, replayed, registered bool, err error)
-		ChangeChat(context.Context, string, mo.Option[chat.Intent], ChatDecision) (chat.Receipt, bool, error)
+		// ChangeChat loads the optional correction target in the writer snapshot before deciding.
+		ChangeChat(
+			context.Context,
+			string,
+			mo.Option[chat.Intent],
+			mo.Option[string],
+			ChatDecision,
+		) (chat.Receipt, bool, error)
 		ReadImage(context.Context, string, string) ([]byte, error)
 		ActiveChats(context.Context) ([]string, error)
 	}

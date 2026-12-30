@@ -34,7 +34,8 @@ func review(ctx context.Context, tx *sql.Tx, target branch.Target) (branch.Scope
 	var root branch.Node
 	root.Generation = r.Generation()
 	root.Preparing = state.Status == chat.Starting
-	root.Active = state.HasWork()
+	root.Active = state.HasWork() &&
+		(!root.Preparing || state.Delivery == execution.Preparing || state.Compaction.IsSome())
 	const title = "SELECT coalesce(title,configuration) FROM managed_chats WHERE orchestrator_id=?"
 	if readErr := tx.QueryRowContext(ctx, title, state.ID).Scan(&root.Name); readErr != nil {
 		return branch.Scope{}, state, readErr
@@ -174,6 +175,7 @@ func fenceScope(
 	if holdQueue {
 		prev := state
 		state.Hold(nil)
+		state.Controls.SteeringRevision++
 		if writeErr := storeControls(ctx, tx, uc.ManagedChange{}, prev, state); writeErr != nil {
 			return branch.Scope{}, chat.State{}, writeErr
 		}

@@ -9,7 +9,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
@@ -43,6 +42,8 @@ type chatActor struct {
 	fault             error               // Pinned storage fault terminating the actor pump.
 	jobs              chan chatJob        // Completion channel for the single background worker job.
 	busy              bool                // True while a background open, submit, action, or setting job runs.
+	steering          steeringJob         // Frozen preconditions of the single running Steer job.
+	openBlocks        map[string]struct{} // Assistant blocks still open on the current reply's ordered stream.
 	backgroundAttempt int64               // Attempt with a published snapshot, if any.
 	appliedSettings   int64               // Settings revision already applied or skipped for this handle generation.
 
@@ -88,25 +89,27 @@ func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
 // apply reads current tool evidence in the same writer decision as the
 // transition. Signal readers only after commit, never from a driver goroutine.
 func (a *chatActor) apply(ctx context.Context, decide ChatDecision) error {
-	var committed, outputOnly, hasRootText bool
-	var committedRecord ManagedRecord
-	_, _, err := a.manager.managed.services.Store.ChangeChat(
+	return a.applyTarget(ctx, mo.None[string](), decide)
+}
+
+// applyTarget optionally loads a specific correction as part of the same serialized decision.
+func (a *chatActor) applyTarget(ctx context.Context, target mo.Option[string], decide ChatDecision) error {
+	var committed ManagedChange
+	var priorSteering int64
+	receipt, _, err := a.manager.managed.services.Store.ChangeChat(
 		ctx,
 		a.id,
 		mo.None[chat.Intent](),
+		target,
 		func(r ManagedRecord) (ManagedChange, error) {
 			if r.State.Epoch != a.epoch {
 				return ManagedChange{}, ErrStaleHandle
 			}
 			a.record = r
+			priorSteering = r.State.Controls.SteeringRevision
 			c, e := decide(r)
-			if e == nil && c.Record.State.ID != "" {
-				committed = true
-				outputOnly = c.OutputOnly && c.Title == "" && c.Following.IsNone()
-				hasRootText = c.Event == execution.EventKind(execution.Text) &&
-					strings.TrimSpace(c.Item.Text) != ""
-				committedRecord = c.Following.OrElse(c.Record)
-				committedRecord.State.Version.Revision++
+			if e == nil {
+				committed = c
 			}
 			return c, e
 		},
@@ -115,16 +118,30 @@ func (a *chatActor) apply(ctx context.Context, decide ChatDecision) error {
 		!errors.Is(err, errSelectionChanged) && !errors.Is(err, chat.ErrStalePrompt) {
 		a.storageFault(ctx, err)
 	}
-	if err == nil && committed {
-		a.record = committedRecord
-		if outputOnly {
-			a.manager.live.OutputCommitted(a.id, hasRootText)
-		} else {
-			a.manager.live.ExecutionCommitted(a.id)
-		}
+	if err == nil && committed.Record.State.ID != "" {
+		a.publishCommit(committed, receipt, priorSteering)
 	}
 	a.reconcileBackground()
 	return err
+}
+
+// publishCommit keeps prose notifications separate from execution and writer-side placements.
+func (a *chatActor) publishCommit(c ManagedChange, receipt chat.Receipt, priorSteering int64) {
+	a.record = c.Following.OrElse(c.Record)
+	a.record.State.Version.Revision++
+	if c.FinishInput != "" {
+		clear(a.openBlocks)
+	}
+	steeringChanged := receipt.CommittedSteeringRevision > priorSteering
+	if steeringChanged {
+		a.record.State.Controls.SteeringRevision = receipt.CommittedSteeringRevision
+	}
+	if !c.OutputOnly || c.Title != "" || c.Following.IsSome() || steeringChanged {
+		a.manager.live.ExecutionCommitted(a.id)
+	} else if c.Event != "" {
+		text := c.Event == execution.EventKind(execution.Text) && strings.TrimSpace(c.Item.Text) != ""
+		a.manager.live.OutputCommitted(a.id, text)
+	}
 }
 
 // reconcileBackground retires telemetry when a committed transition ends or replaces the input scope.
@@ -225,7 +242,11 @@ func (a *chatActor) pumpStep(
 	case <-listing:
 		return nil, true
 	case <-a.nextInput():
-		a.dispatch(lifetime)
+		if a.busy {
+			a.refreshSteering(ctx)
+		} else {
+			a.dispatch(lifetime)
+		}
 	case job := <-a.jobs:
 		return listing, a.finishJob(ctx, job)
 	case <-wake:
@@ -266,7 +287,10 @@ func (a *chatActor) checkReady(ctx context.Context, listing <-chan struct{}) err
 // observeEvidence checks whether a committed tool effect promoted a dispatching turn.
 func (a *chatActor) observeEvidence(ctx context.Context) {
 	if a.record.State.Status == chat.Working && a.record.State.Delivery == execution.Dispatching {
-		_ = a.apply(ctx, evidenceChat)
+		if err := a.apply(ctx, evidenceChat); err == nil && a.record.State.Delivery == execution.Acknowledged &&
+			a.record.HeadCorrection.IsSome() {
+			a.wake()
+		}
 	}
 }
 
@@ -284,7 +308,7 @@ func (a *chatActor) respond(ctx context.Context, event DriverEvent) {
 
 // nextInput enables command dispatch only while no background job is in flight.
 func (a *chatActor) nextInput() <-chan struct{} {
-	if a.busy || a.skillDeadline != nil {
+	if a.skillDeadline != nil || a.busy && (a.steering.operationID == "" || a.cancelWork == nil) {
 		return nil
 	}
 	return a.input
@@ -315,7 +339,8 @@ func (a *chatActor) dispatch(ctx context.Context) {
 	if err := a.apply(ctx, observeChat); err != nil {
 		return
 	}
-	if a.record.State.Stopping {
+	state := a.record.State
+	if state.Stopping || state.Status == chat.Starting {
 		return
 	}
 	if a.waitForSkills() {
@@ -323,8 +348,20 @@ func (a *chatActor) dispatch(ctx context.Context) {
 		a.skillDeadline = time.After(discoveryTimeout)
 		return
 	}
+	preparing := state.Status == chat.Working && state.Delivery == execution.Preparing
+	if head, ok := a.record.HeadCorrection.Get(); !preparing && ok && head.CanPreflight(state) {
+		ctx, a.cancelWork = context.WithCancel(ctx)
+		a.startSteering(ctx, head)
+		return
+	}
 	ctx, a.cancelWork = context.WithCancel(ctx)
-	if action, ok := a.record.State.Active.Get(); ok {
+	defer func() {
+		if !a.busy {
+			a.cancelWork()
+			a.cancelWork = nil
+		}
+	}()
+	if action, ok := state.Active.Get(); ok && action.Kind == chat.Native {
 		a.busy = true
 		go func(r ManagedRecord, h AgentHandle) {
 			a.jobs <- chatJob{
@@ -354,7 +391,7 @@ func (a *chatActor) dispatch(ctx context.Context) {
 		}(a.record, a.handle)
 		return
 	}
-	if a.record.State.Status != chat.Working || a.record.State.Delivery != execution.Preparing {
+	if !preparing {
 		a.dispatchIdleSettings(ctx)
 		return
 	}
@@ -411,6 +448,15 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) bool {
 		a.cancelWork()
 		a.cancelWork = nil
 	}
+	if a.steering.operationID != "" {
+		steering := a.steering
+		a.steering = steeringJob{}
+		if a.flush(ctx) == nil {
+			a.settleSteeringJob(ctx, steering, job.err)
+			a.wake()
+		}
+		return true
+	}
 	if job.checkoutUnavailable() {
 		a.retireUnavailableJob(ctx, job)
 		return false
@@ -456,22 +502,29 @@ func (a *chatActor) failInputJob(ctx context.Context, job chatJob) {
 	_ = a.apply(ctx, job.failedSubmission)
 }
 
-// retireUnavailableJob settles an admitted operation before retiring its handle.
+// retireUnavailableJob settles any work reserved during the job before retiring its handle.
 func (a *chatActor) retireUnavailableJob(ctx context.Context, job chatJob) {
-	if job.attempt != 0 || job.action != "" || job.compact != "" || a.record.State.Compaction.IsSome() {
-		_ = a.apply(ctx, releaseUnavailableChat)
-	}
+	_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
+		return releaseUnavailableChat(r, job.err)
+	})
 }
 
-// releaseUnavailableChat restores any undispatched claim without emitting a fabricated assistant turn.
-func releaseUnavailableChat(r ManagedRecord) (ManagedChange, error) {
-	c := releaseChat(r)
-	abandonCompaction(&c, r.State, false)
-	c.holdQueue()
-	if r.State.Delivery == execution.Preparing {
-		c.Record.State.Delivery = execution.Canceled
-		c.Record.State.Outcome = mo.Some(execution.Stopped)
-		c.FinishInput = branch.Stopped
+// releaseUnavailableChat reconciles accepted work using the original checkout failure.
+func releaseUnavailableChat(r ManagedRecord, cause error) (ManagedChange, error) {
+	var c ManagedChange
+	if r.State.Stopping {
+		c = stopChat(r, cause, mo.None[string]())
+	} else {
+		c = failChat(r, cause)
+	}
+	c.Record.State.Status = chat.Released
+	c.Record.State.Diagnostic = cause.Error()
+	if len(c.Restored) > 0 {
+		// Safe return explains the outcome without a terminal assistant row for an undispatched reply.
+		c.Event = ""
+	}
+	if c.CompactionResult != "" {
+		c.CompactionError = cause.Error()
 	}
 	return c, nil
 }

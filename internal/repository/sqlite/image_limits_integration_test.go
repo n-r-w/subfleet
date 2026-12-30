@@ -93,13 +93,25 @@ func TestManagedImageLimitsMigration(t *testing.T) {
 	var status, body string
 	var pending bool
 	var imagesJSON string
-	const queued = `SELECT status,body,pending,images
+	var acceptedAt sql.NullInt64
+	const queued = `SELECT status,body,pending,images,accepted_at_ms
  FROM managed_conversations JOIN managed_messages USING(owner) WHERE owner='vision-owner'`
-	err = db.Reader.QueryRowContext(ctx, queued).Scan(&status, &body, &pending, &imagesJSON)
+	err = db.Reader.QueryRowContext(ctx, queued).Scan(&status, &body, &pending, &imagesJSON, &acceptedAt)
 	require.NoError(t, err)
 	require.Equal(t, chat.Released, status)
 	require.Equal(t, "queued", body)
 	require.True(t, pending)
+	require.False(t, acceptedAt.Valid)
+	require.Zero(t, controls.EditItemID)
+
+	// Act by evaluating Queue recovery with an otherwise eligible text-only item.
+	var held chat.State
+	held.Status, held.Controls = chat.Released, controls
+	held.Queue = []chat.Message{held.NewMessage(body, nil)}
+	_, resumed := held.Claim(true)
+	// Assert the migrated owner with no known target still fences the entire Queue.
+	require.False(t, resumed)
+
 	var images []chat.Image
 	require.NoError(t, json.Unmarshal([]byte(imagesJSON), &images))
 	require.Len(t, images, 2)

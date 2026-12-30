@@ -59,6 +59,39 @@ func TestOpenRemovedCheckout(t *testing.T) {
 	require.Nil(t, handle)
 }
 
+// TestIdleRecoveryAfterCheckoutLoss leaves a removed idle chat untouched when no work needs settlement.
+func TestIdleRecoveryAfterCheckoutLoss(t *testing.T) {
+	t.Parallel()
+	// Arrange a recovered Ready chat whose previous turn was already settled.
+	var record ManagedRecord
+	record.State.ID, record.State.Status, record.State.Delivery = "idle", chat.Ready, execution.Acknowledged
+	record.State.Outcome = mo.Some(execution.Completed)
+	var runtime managedRuntime
+
+	// Act by reconciling its removed checkout.
+	result, err := runtime.recoverChat(record, workspace.ErrWorktreeRemoved)
+	// Assert recovery requests no writer transition on its settled reply.
+	require.NoError(t, err)
+	require.Empty(t, result.Record.State.ID)
+}
+
+// TestStopBeforeCheckoutLoss keeps an already fenced, definitely unsent input canceled during recovery.
+func TestStopBeforeCheckoutLoss(t *testing.T) {
+	t.Parallel()
+	// Arrange a first Send reserved on an opening actor before the checkout disappeared.
+	var record ManagedRecord
+	record.State.ID, record.State.Status, record.State.Delivery = "opening", chat.Starting, execution.Preparing
+	record.State.Version.AttemptID, record.State.Stopping = 1, true
+	var runtime managedRuntime
+
+	// Act by reconciling the recorded Stop and checkout loss.
+	result, err := runtime.recoverChat(record, workspace.ErrWorktreeRemoved)
+	// Assert the dispatch never happened and the original checkout cause is still available.
+	require.NoError(t, err)
+	require.Equal(t, execution.Canceled, result.Record.State.Delivery)
+	require.Equal(t, workspace.ErrWorktreeRemoved.Error(), result.Record.State.Diagnostic)
+}
+
 // TestQueuedDispatchAfterCheckoutLoss preserves the settled answer and returns the unsent claim to the held queue.
 func TestQueuedDispatchAfterCheckoutLoss(t *testing.T) {
 	t.Parallel()
@@ -93,8 +126,10 @@ func TestQueuedDispatchAfterCheckoutLoss(t *testing.T) {
 	claimed := settled.Following.MustGet()
 	dirs.EXPECT().ResolveWorkingDirectory(claimed.CWD).Return("", fs.ErrNotExist)
 	var held ManagedChange
-	store.EXPECT().ChangeChat(ctx, a.id, mo.None[chat.Intent](), gomock.Any()).DoAndReturn(
-		func(_ context.Context, _ string, _ mo.Option[chat.Intent], decide ChatDecision) (chat.Receipt, bool, error) {
+	store.EXPECT().ChangeChat(ctx, a.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
+		func(
+			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+		) (chat.Receipt, bool, error) {
 			var err error
 			held, err = decide(claimed)
 			return chat.Receipt{}, false, err
@@ -292,19 +327,40 @@ func TestManagedSteerAfterCheckoutLoss(t *testing.T) {
 	a.record.State.Version.AttemptID = 1
 	a.record.State.Delivery = execution.Acknowledged
 	const steerID = "steer"
-	a.record.State.Active = mo.Some(chat.Action{
+	a.epoch, a.record.State.Epoch = 1, 1
+	steer := chat.Action{
 		ID:                 steerID,
 		Kind:               chat.Steer,
 		AttemptID:          1,
 		Text:               "steer",
 		Binding:            mo.None[chat.PromptBinding](),
 		Images:             nil,
-		CapabilityRevision: 0,
-	})
+		CapabilityRevision: 1,
+	}
+	head := chat.Correction{
+		Action:          steer,
+		EditOwner:       "",
+		EditRevision:    0,
+		WriteAuthorized: false,
+		Disposition:     chat.Admitted,
+		Diagnostic:      "",
+	}
+	a.record.State.Active, a.record.HeadCorrection = mo.Some(steer), mo.Some(head)
+	a.record.State.Controls.Capabilities.Revision = 1
+	a.record.State.Controls.Capabilities.Steer = true
+	a.steering = steeringJob{
+		operationID:        steerID,
+		epoch:              a.epoch,
+		attemptID:          1,
+		editRevision:       0,
+		capabilityRevision: 1,
+	}
 	dirs.EXPECT().ResolveWorkingDirectory("/lost").Return("", fs.ErrNotExist)
 	var changed ManagedChange
-	store.EXPECT().ChangeChat(ctx, a.id, mo.None[chat.Intent](), gomock.Any()).DoAndReturn(
-		func(_ context.Context, _ string, _ mo.Option[chat.Intent], decide ChatDecision) (chat.Receipt, bool, error) {
+	store.EXPECT().ChangeChat(ctx, a.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
+		func(
+			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+		) (chat.Receipt, bool, error) {
 			var err error
 			changed, err = decide(a.record)
 			return chat.Receipt{}, false, err
@@ -312,7 +368,7 @@ func TestManagedSteerAfterCheckoutLoss(t *testing.T) {
 	)
 
 	// Act on the steer after the directory disappears.
-	err := a.runAction(ctx, a.record, a.handle, a.record.State.Active.MustGet())
+	err := a.runSteering(ctx, a.record, a.handle, head)
 	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
 	keep := a.finishJob(ctx, chatJob{
 		handle:   nil,
@@ -358,15 +414,20 @@ func TestReleaseCheckoutClosesOnlyAdmittedHandle(t *testing.T) {
 	state := owned.record
 	owned.handle.(*MockAgentHandle).EXPECT().Close().Return(nil)
 	publisher.EXPECT().ExecutionCommitted(owned.id)
-	store.EXPECT().ChangeChat(gomock.Any(), owned.id, mo.None[chat.Intent](), gomock.Any()).DoAndReturn(
-		func(_ context.Context, _ string, _ mo.Option[chat.Intent], decide ChatDecision) (chat.Receipt, bool, error) {
-			c, err := decide(state)
-			if c.Record.State.ID != "" {
-				state = c.Record
-			}
-			return chat.Receipt{}, false, err
-		},
-	).Times(4)
+	store.EXPECT().
+		ChangeChat(gomock.Any(), owned.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
+		DoAndReturn(
+			func(
+				_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+			) (chat.Receipt, bool, error) {
+				c, err := decide(state)
+				if c.Record.State.ID != "" {
+					state = c.Record
+				}
+				return chat.Receipt{}, false, err
+			},
+		).
+		Times(4)
 	go func() {
 		defer close(owned.done)
 		timer := time.NewTimer(time.Hour)

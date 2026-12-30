@@ -59,14 +59,26 @@ func TestManagedBackgroundProgress(t *testing.T) {
 
 	// Arrange the next native steer delivery and settlement on the same attempt.
 	var steer chat.Action
-	steer.Kind, steer.ID = chat.Steer, "steer"
+	steer.Kind, steer.ID, steer.AttemptID = chat.Steer, "steer", 3
+	actor.record.State.Delivery = execution.Acknowledged
 	actor.record.State.Active = mo.Some(steer)
-	store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), gomock.Any()).DoAndReturn(
-		func(_ context.Context, _ string, _ mo.Option[chat.Intent], decide ChatDecision) (chat.Receipt, bool, error) {
+	actor.record.HeadCorrection = mo.Some(chat.Correction{
+		Action:          steer,
+		EditOwner:       "",
+		EditRevision:    0,
+		WriteAuthorized: true,
+		Disposition:     chat.Admitted,
+		Diagnostic:      "",
+	})
+	store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
+		func(
+			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+		) (chat.Receipt, bool, error) {
 			c, err := decide(actor.record)
 			return chat.Receipt{}, c.Record.State.ID != "", err
 		},
-	).Times(2)
+	).
+		Times(2)
 	publisher.EXPECT().ExecutionCommitted(actor.id).Times(2)
 
 	// Act by observing the steer delivery and assert it leaves the existing snapshot scoped to the same attempt.
@@ -123,12 +135,12 @@ func TestBackgroundProgressRetirement(t *testing.T) {
 					actor.record.State.Stopping = true
 				}
 				apply := func(
-					_ context.Context, _ string, _ mo.Option[chat.Intent], decide ChatDecision,
+					_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
 				) (chat.Receipt, bool, error) {
 					c, err := decide(actor.record)
 					return chat.Receipt{}, c.Record.State.ID != "", err
 				}
-				store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), gomock.Any()).
+				store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 					DoAndReturn(apply).Times(reads)
 				publisher.EXPECT().ExecutionCommitted(actor.id)
 			}
@@ -288,6 +300,54 @@ func TestReopenedCapabilities(t *testing.T) {
 	require.Equal(t, execution.Preparing, ready.Record.State.Delivery)
 }
 
+// TestStartingSend reserves one attempt on the opening actor without allowing an early native write.
+func TestStartingSend(t *testing.T) {
+	t.Parallel()
+	// Arrange an already opening actor with no discovered capabilities.
+	var r ManagedRecord
+	var a chatActor
+	a.epoch, r.State.Epoch = 2, 2
+	r.State.ID, r.State.Status = "task", chat.Starting
+	var runtime managedRuntime
+	signals := NewMockChatSignals(gomock.NewController(t))
+	runtime.services.Signals = signals
+	signals.EXPECT().ChatFaults().Return(nil).Times(2)
+	var proof ManagedProof
+	intent := chat.Intent{
+		ID:     "send",
+		Kind:   chat.Send,
+		Target: r.State.ID,
+		Digest: "draft",
+	}
+	var req chat.Request
+	req.Text = "first prompt"
+
+	// Act during startup and before the actor has published readiness.
+	admitted, err := runtime.admit(r, &a, intent, req, &proof)
+	// Assert the same epoch and status remain in place with a single frozen input and no new proof.
+	require.NoError(t, err)
+	require.Equal(t, chat.Starting, admitted.Record.State.Status)
+	require.Equal(t, execution.Preparing, admitted.Record.State.Delivery)
+	require.Equal(t, r.State.Epoch, admitted.Record.State.Epoch)
+	require.Len(t, admitted.Record.Messages, 1)
+	require.Empty(t, admitted.Bind)
+	intent.ID = "competing"
+	_, err = runtime.admit(admitted.Record, &a, intent, req, &proof)
+	require.ErrorIs(t, err, chat.ErrUnavailable)
+	effect := NewBarrierEvent(GuidedInputSent, uint64(a.epoch)).ForAttempt(admitted.Record.State.Version.AttemptID)
+	_, err = a.eventChange(admitted.Record, effect)
+	require.ErrorIs(t, err, ErrStaleHandle)
+
+	// Act by completing readiness before attempting the same write barrier.
+	ready, err := a.readyChat(admitted.Record)
+	require.NoError(t, err)
+	sent, err := a.eventChange(ready.Record, effect)
+	// Assert only the reserved attempt can advance to dispatch after readiness.
+	require.NoError(t, err)
+	require.Equal(t, execution.Dispatching, sent.Record.State.Delivery)
+	require.Equal(t, admitted.Record.State.Version.AttemptID, sent.Record.State.Version.AttemptID)
+}
+
 // TestReadinessQueueOverflow pauses the intact FIFO head even when it cannot be claimed.
 func TestReadinessQueueOverflow(t *testing.T) {
 	t.Parallel()
@@ -305,6 +365,9 @@ func TestReadinessQueueOverflow(t *testing.T) {
 		})
 		tail := r.State.NewMessage("tail", nil)
 		r.State.Queue = []chat.Message{head, tail}
+		if editing {
+			r.State.Controls.EditItemID = head.ID
+		}
 		a := &chatActor{}
 		var caps chat.Capabilities
 		caps.Revision = 1
@@ -314,36 +377,29 @@ func TestReadinessQueueOverflow(t *testing.T) {
 
 		// Act when the handle is ready with no image support.
 		result, err := a.readyChat(r)
-		// Assert the recovery pause leaves every item and the editor intact.
+		// Assert the budget covers only the eligible prefix without consuming any Queue items.
 		require.NoError(t, err)
 		s := result.Record.State
-		require.True(t, s.Controls.Paused)
-		require.Equal(t, r.State.Controls.QueueRevision+1, s.Controls.QueueRevision)
+		require.Equal(t, !editing, s.Controls.Paused)
 		require.Equal(t, r.State.Controls.EditOwner, s.Controls.EditOwner)
 		require.Equal(t, r.State.Queue, s.Queue)
-		require.NotEmpty(t, s.Overflow())
 		require.False(t, s.CanResume())
 		if !editing {
+			require.Equal(t, r.State.Controls.QueueRevision+1, s.Controls.QueueRevision)
+			require.NotEmpty(t, s.Overflow())
 			require.Equal(t, chat.Working, s.Status)
 			require.Equal(t, r.Messages, result.Record.Messages)
 			continue
 		}
 
-		// Act by removing the incompatible image with the original editor guard.
+		// Act by removing the incompatible image from the held head.
 		var edit chat.Request
 		edit.ItemID, edit.Revision, edit.EditOwner, edit.Text = head.ID, head.Revision, "tab", "corrected"
 		mutated, ok := s.MutateQueue(chat.Edit, edit, nil)
-		// Assert correcting the item does not clear the recovery pause or auto-dispatch.
+		// Assert both members now claim together, without a recovery pause for the previously held prefix.
 		require.True(t, ok)
-		require.Empty(t, mutated.Claimed)
-		require.True(t, s.Controls.Paused)
-		require.True(t, s.CanResume())
-
-		// Act by explicitly resuming the corrected queue.
-		group, ok := s.Claim(true)
-		// Assert both members are still grouped in FIFO order.
-		require.True(t, ok)
-		require.Equal(t, []chat.Message{mutated.Item, tail}, group)
+		require.Equal(t, []chat.Message{mutated.Item, tail}, mutated.Claimed)
+		require.False(t, s.Controls.Paused)
 	}
 }
 
@@ -444,8 +500,8 @@ func TestStopAfterDispatchKeepsProvisionalChatResumable(t *testing.T) {
 	// Act before acknowledgment.
 	stopped := stopChat(sent.Record, nil, mo.None[string]()).Record
 
-	// Assert cancellation keeps the chat openable and sendable with ProvisionalID preserved.
-	require.Equal(t, execution.Canceled, stopped.State.Delivery)
+	// Assert possible delivery is uncertain while the provisional chat stays openable and sendable.
+	require.Equal(t, execution.Uncertain, stopped.State.Delivery)
 	require.False(t, stopped.State.Blocked)
 	require.True(t, stopped.State.CanOpen())
 	require.True(t, stopped.State.CanSend())
@@ -742,7 +798,7 @@ func TestPromptAdmission(t *testing.T) {
 	actor.manager.managed.services.Signals = signals
 	actor.epoch = 1
 	store.EXPECT().
-		ChangeChat(t.Context(), actor.id, mo.None[chat.Intent](), gomock.Any()).
+		ChangeChat(t.Context(), actor.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 		Return(chat.Receipt{}, false, err)
 	barrier := NewBarrierEvent(GuidedInputSent, 1).ForAttempt(1)
 	// Act through the same acknowledgement channel used by the waiting driver.

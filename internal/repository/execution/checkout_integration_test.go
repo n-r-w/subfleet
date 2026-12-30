@@ -189,25 +189,29 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 	decide := func(r execuc.ManagedRecord) (execuc.ManagedChange, error) {
 		r.State.Version.AttemptID++
 		return execuc.ManagedChange{
-			OutputOnly:       false,
-			Record:           r,
-			Uploads:          nil,
-			Bind:             "",
-			Title:            "",
-			Revoke:           false,
-			Event:            "",
-			Item:             chat.Item{},
-			FinishOpen:       "",
-			FinishInput:      "",
-			Following:        mo.None[execuc.ManagedRecord](),
-			Pending:          mo.None[chat.Message](),
-			Restored:         nil,
-			Remove:           false,
-			ActionResult:     "",
-			ActionError:      "",
-			CompactionResult: "",
-			CompactionError:  "",
-			Workflow:         mo.None[workflow.Run](),
+			OutputOnly:          false,
+			Record:              r,
+			Uploads:             nil,
+			Bind:                "",
+			Title:               "",
+			Revoke:              false,
+			Event:               "",
+			Item:                chat.Item{},
+			FinishOpen:          "",
+			FinishInput:         "",
+			Following:           mo.None[execuc.ManagedRecord](),
+			Pending:             mo.None[chat.Message](),
+			Restored:            nil,
+			Remove:              false,
+			ActionResult:        "",
+			ActionError:         "",
+			CompactionResult:    "",
+			CompactionError:     "",
+			Workflow:            mo.None[workflow.Run](),
+			NewCorrection:       mo.None[chat.Correction](),
+			UpdatedCorrection:   mo.None[chat.Correction](),
+			AuthorizeCorrection: "",
+			PlaceCorrections:    false,
 		}, nil
 	}
 
@@ -219,7 +223,7 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 			Target: created.TaskID,
 			Digest: kind,
 		}
-		_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(request), decide)
+		_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(request), mo.None[string](), decide)
 		require.ErrorIs(t, err, workspace.ErrWorktreeBusy)
 	}
 
@@ -235,7 +239,7 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 		Target: created.TaskID,
 		Digest: chat.CancelEdit,
 	}
-	_, replay, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(cancel), noChange)
+	_, replay, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(cancel), mo.None[string](), noChange)
 	require.NoError(t, err)
 	require.False(t, replay)
 
@@ -248,9 +252,9 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 		Target: created.TaskID,
 		Digest: "open",
 	}
-	_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(open), noChange)
+	_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(open), mo.None[string](), noChange)
 	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
-	_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.None[chat.Intent](), noChange)
+	_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.None[chat.Intent](), mo.None[string](), noChange)
 	require.NoError(t, err)
 }
 

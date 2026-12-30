@@ -44,6 +44,12 @@ const (
 	BackgroundProgressChanged
 	// SteeringUncertain reports partial native delivery of an action identified by ItemID, with Cause.
 	SteeringUncertain
+	// SteeringRefused records a definitive refusal for the authorized operation identified by ItemID.
+	SteeringRefused
+	// TargetClosed fences new writes to the original native target while ordered observation drains.
+	TargetClosed
+	// BlockClosed closes the identified assistant block, optionally carrying its final replacement.
+	BlockClosed
 )
 
 // ErrStaleHandle denies an effect or observation outside its eligible handle, attempt or phase.
@@ -72,7 +78,7 @@ type DriverEvent struct {
 	Ack           chan error                      // Optional barrier awaited by Publish.
 	BackendID     mo.Option[string]               // Native backend conversation identifier when bound.
 	Binding       PreparedLaunch                  // Driver binding saved on LaunchBound events.
-	Progress      mo.Option[execution.Progress]   // Single normalized progress item for Output events.
+	Progress      mo.Option[execution.Progress]   // Normalized Output or optional final replacement on BlockClosed.
 	ProgressBatch []execution.Progress            // ProgressBatch shares the checkpoint or outcome of one observation.
 	PriorTurns    int64                           // PriorTurns attributes delayed output to an earlier prompt.
 	Result        mo.Option[execution.Settlement] // Terminal outcome payload for TurnSettled events.
@@ -152,6 +158,18 @@ func NewLaunchBoundEvent(epoch uint64, binding PreparedLaunch) DriverEvent {
 func NewOutputEvent(epoch uint64, progress execution.Progress) DriverEvent {
 	event := newObservation(Output, epoch)
 	event.Progress = mo.Some(progress)
+	return event
+}
+
+// NewBlockClosedEvent closes one assistant item after persisting any supplied final replacement.
+func NewBlockClosedEvent(
+	epoch uint64,
+	attemptID int64,
+	itemID string,
+	final mo.Option[execution.Progress],
+) DriverEvent {
+	event := newObservation(BlockClosed, epoch).ForAttempt(attemptID)
+	event.ItemID, event.Progress = itemID, final
 	return event
 }
 

@@ -99,7 +99,9 @@ func visibleTaskRow(row *web.TaskActivity) bool {
 		execution.ObservationLost,
 		execution.RuntimeBound,
 		execution.RuntimeReleased,
-		execution.SessionSuspended:
+		execution.SessionSuspended,
+		execution.SteerAdmitted,
+		execution.OutgoingChange:
 		return false
 	case execution.SessionCreated,
 		execution.InputSent,
@@ -109,6 +111,8 @@ func visibleTaskRow(row *web.TaskActivity) bool {
 		execution.SteeringFailed,
 		execution.InputQueued,
 		execution.TurnSteered,
+		execution.OrdinaryPosted,
+		execution.SteerPosted,
 		execution.ProcessExited,
 		execution.SubmissionFailed,
 		execution.RuntimeCleanupBlocked,

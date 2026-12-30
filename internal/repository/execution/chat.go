@@ -68,15 +68,16 @@ func (s *Service) ReserveChat(
 				Revision:  1,
 				AttemptID: 0,
 			},
-			Status:     chat.Starting,
-			Delivery:   "",
-			Outcome:    mo.None[execution.Outcome](),
-			Diagnostic: "",
-			Blocked:    false,
-			Controls:   chat.Controls{},
-			Queue:      nil,
-			Compaction: mo.None[string](),
-			Active:     mo.None[chat.Action](),
+			Status:              chat.Starting,
+			Delivery:            "",
+			Outcome:             mo.None[execution.Outcome](),
+			Diagnostic:          "",
+			Blocked:             false,
+			ClosedToCorrections: false,
+			Controls:            chat.Controls{},
+			Queue:               nil,
+			Compaction:          mo.None[string](),
+			Active:              mo.None[chat.Action](),
 		}, bindErr
 	})
 	return receipt, replayed, err == nil && registered, err
@@ -130,6 +131,7 @@ func (s *Service) ChangeChat(
 	ctx context.Context,
 	id string,
 	i mo.Option[chat.Intent],
+	target mo.Option[string],
 	decide uc.ChatDecision,
 ) (chat.Receipt, bool, error) {
 	return s.change(ctx, i, func(tx *sql.Tx, receipt *chat.Receipt) (chat.State, error) {
@@ -137,23 +139,10 @@ func (s *Service) ChangeChat(
 		if err != nil {
 			return chat.State{}, err
 		}
-		if i.IsSome() {
-			if guardErr := taskroot.CheckGuard(ctx, tx, id); guardErr != nil {
-				return chat.State{}, guardErr
-			}
+		if inputErr := s.loadDecisionInputs(ctx, tx, i, target, &r); inputErr != nil {
+			return chat.State{}, inputErr
 		}
 		kind := i.OrEmpty().Kind
-		if chat.MayExecute(kind) && kind != chat.Edit {
-			if checkoutErr := checkExecutionCheckout(ctx, tx, r.CWD, r.WorktreeID); checkoutErr != nil {
-				return chat.State{}, checkoutErr
-			}
-		}
-		if kind == chat.Workflow {
-			r.Run, err = s.assignments.ActiveStandalone(ctx, tx, id)
-			if err != nil {
-				return chat.State{}, err
-			}
-		}
 		c, err := decide(r)
 		if err != nil {
 			return chat.State{}, err
@@ -174,11 +163,47 @@ func (s *Service) ChangeChat(
 			receipt.ItemID = pending.ID
 			receipt.Revision = pending.Revision
 		}
-		return storeChat(ctx, tx, r, c)
+		stamp := time.Now().UnixMilli()
+		state, err := storeChat(ctx, tx, r, c, stamp)
+		if err != nil {
+			return state, err
+		}
+		return state, commitCoordinates(ctx, tx, receipt, c, state, kind, stamp)
 	})
 }
 
-// checkManagedEffectCheckout catches internal claims and edits that release an input hold.
+// loadDecisionInputs verifies admission guards and loads the requested target in the same writer snapshot.
+func (s *Service) loadDecisionInputs(
+	ctx context.Context, tx *sql.Tx, i mo.Option[chat.Intent], target mo.Option[string], r *uc.ManagedRecord,
+) error {
+	if i.IsSome() {
+		if err := taskroot.CheckGuard(ctx, tx, r.State.ID); err != nil {
+			return err
+		}
+	}
+	kind := i.OrEmpty().Kind
+	if chat.MayExecute(kind) && kind != chat.Edit {
+		if err := checkExecutionCheckout(ctx, tx, r.CWD, r.WorktreeID); err != nil {
+			return err
+		}
+	}
+	if id, found := target.Get(); found {
+		r.TargetCorrection = r.HeadCorrection
+		if r.HeadCorrection.OrEmpty().ID != id {
+			var err error
+			r.TargetCorrection, err = viewrow.TargetCorrection(ctx, tx, r.State.ID, id)
+			return err
+		}
+	}
+	if kind == chat.Workflow {
+		var err error
+		r.Run, err = s.assignments.ActiveStandalone(ctx, tx, r.State.ID)
+		return err
+	}
+	return nil
+}
+
+// checkManagedEffectCheckout catches internal claims, edit releases, and same-attempt Steer grants.
 func checkManagedEffectCheckout(
 	ctx context.Context, tx *sql.Tx, kind string, prev uc.ManagedRecord, change uc.ManagedChange,
 ) error {
@@ -186,6 +211,11 @@ func checkManagedEffectCheckout(
 		return nil // These commands were checked before the writer decision.
 	}
 	next := change.Record.State
+	if change.AuthorizeCorrection != "" {
+		if err := checkExecutionCheckout(ctx, tx, prev.CWD, prev.WorktreeID); err != nil {
+			return errors.Join(uc.ErrStaleHandle, err)
+		}
+	}
 	if change.Bind != "" || change.Following.IsSome() || next.Version.AttemptID > prev.State.Version.AttemptID ||
 		(prev.State.Controls.EditOwner != "" && next.Controls.EditOwner == "" && change.Pending.IsSome() && !change.Remove) {
 		return checkExecutionCheckout(ctx, tx, prev.CWD, prev.WorktreeID)
@@ -273,7 +303,7 @@ func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived 
 	if decodeErr := json.Unmarshal(selection, &r.Selection); decodeErr != nil {
 		return r, decodeErr
 	}
-	if readErr := viewrow.Controls(ctx, tx, v); readErr != nil {
+	if readErr := readChatControls(ctx, tx, &r); readErr != nil {
 		return r, readErr
 	}
 	if len(prepared) > 0 {
@@ -282,26 +312,38 @@ func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived 
 	return r, err
 }
 
-// storeChat applies binding updates, title edits, attempts, controls, and conversation revision changes.
-func storeChat(ctx context.Context, tx *sql.Tx, prev uc.ManagedRecord, c uc.ManagedChange) (chat.State, error) {
+// readChatControls loads Queue controls and the ordered correction head for execution.
+func readChatControls(ctx context.Context, tx *sql.Tx, r *uc.ManagedRecord) error {
+	v := &r.State
+	if err := viewrow.Controls(ctx, tx, v); err != nil {
+		return err
+	}
+	if v.Version.AttemptID > 0 && (v.InFlight() || v.Delivery == execution.Preparing) {
+		var err error
+		r.HeadCorrection, err = viewrow.HeadCorrection(ctx, tx, v.ID, v.Version.AttemptID)
+		if err != nil {
+			return err
+		}
+		if head, ok := r.HeadCorrection.Get(); ok {
+			v.Active = mo.Some(head.Action)
+		}
+	}
+	return nil
+}
+
+// storeChat orders prior outcomes and placements before posting any successor's positions.
+func storeChat(
+	ctx context.Context,
+	tx *sql.Tx,
+	prev uc.ManagedRecord,
+	c uc.ManagedChange,
+	stamp int64,
+) (chat.State, error) {
 	r := c.Record
 	v := r.State
 	id := v.ID
-	if c.Bind != "" {
-		binding, err := registration.BindManaged(ctx, tx, id, c.Bind)
-		if err != nil {
-			return v, err
-		}
-		v.Epoch = binding.Epoch
-	}
-	if c.Revoke {
-		if err := registration.RevokeManaged(ctx, tx, delegation.ManagedBinding{
-			Owner:             id,
-			Epoch:             v.Epoch,
-			AutomaticDelivery: false,
-		}); err != nil {
-			return v, err
-		}
+	if err := storeChatBinding(ctx, tx, &v, c); err != nil {
+		return v, err
 	}
 	if c.Title != "" {
 		const rename = `UPDATE managed_chats SET title=? WHERE orchestrator_id=?`
@@ -318,10 +360,75 @@ func storeChat(ctx context.Context, tx *sql.Tx, prev uc.ManagedRecord, c uc.Mana
 		}
 		v = following.State
 	}
-	if err := storeControls(ctx, tx, c, prev.State, v); err != nil {
+	if err := finishControlReceipts(ctx, tx, c, prev.State); err != nil {
 		return v, err
 	}
-	return updateConversation(ctx, tx, prev.State, c, v)
+	v, err := storeChatActivity(ctx, tx, prev, c, v, stamp)
+	if err != nil {
+		return v, err
+	}
+	return v, storeControls(ctx, tx, c, prev.State, v)
+}
+
+// storeChatBinding updates the bridge owner without changing conversation identity.
+func storeChatBinding(ctx context.Context, tx *sql.Tx, v *chat.State, c uc.ManagedChange) error {
+	if c.Bind != "" {
+		binding, err := registration.BindManaged(ctx, tx, v.ID, c.Bind)
+		if err != nil {
+			return err
+		}
+		v.Epoch = binding.Epoch
+	}
+	if c.Revoke {
+		return registration.RevokeManaged(ctx, tx, delegation.ManagedBinding{
+			Owner:             v.ID,
+			Epoch:             v.Epoch,
+			AutomaticDelivery: false,
+		})
+	}
+	return nil
+}
+
+// storeChatActivity publishes terminal and correction facts before a successor's conversation positions.
+func storeChatActivity(
+	ctx context.Context, tx *sql.Tx, prev uc.ManagedRecord, c uc.ManagedChange, v chat.State, stamp int64,
+) (chat.State, error) {
+	r := c.Record
+	if c.FinishInput == "" {
+		// Write the last output replacement before publishing the following safe break.
+		var err error
+		v, err = updateConversation(ctx, tx, prev.State, c, v)
+		if err != nil {
+			return v, err
+		}
+	}
+	steeringChanged, err := storeSteering(ctx, tx, prev, c, stamp)
+	if err != nil {
+		return v, err
+	}
+	if c.FinishInput != "" {
+		if writeErr := ordinaryTerminal(ctx, tx, c, v.Controls.QueueRevision, stamp); writeErr != nil {
+			return v, writeErr
+		}
+		v, err = updateConversation(ctx, tx, prev.State, c, v)
+		if err != nil {
+			return v, err
+		}
+	}
+	if r.State.Version.AttemptID > prev.State.Version.AttemptID {
+		if writeErr := postOrdinary(ctx, tx, r, stamp); writeErr != nil {
+			return v, writeErr
+		}
+	}
+	if following, ok := c.Following.Get(); ok {
+		if writeErr := postOrdinary(ctx, tx, following, stamp); writeErr != nil {
+			return v, writeErr
+		}
+	}
+	if steeringChanged {
+		v.Controls.SteeringRevision++
+	}
+	return v, nil
 }
 
 // persistAttempt sets the initial title only when native delivery first becomes
@@ -366,9 +473,17 @@ func persistAttempt(ctx context.Context, tx *sql.Tx, prev chat.State, r uc.Manag
 		}
 		return nil
 	}
-	if v.Delivery != prev.Delivery || v.Outcome != prev.Outcome {
-		const update = `UPDATE managed_attempts SET delivery=?,outcome=? WHERE owner=? AND id=?`
-		if _, err := tx.ExecContext(ctx, update, v.Delivery, v.Outcome, id, v.Version.AttemptID); err != nil {
+	if v.Delivery != prev.Delivery || v.Outcome != prev.Outcome || v.ClosedToCorrections != prev.ClosedToCorrections {
+		const update = `UPDATE managed_attempts SET delivery=?,outcome=?,closed_to_corrections=? WHERE owner=? AND id=?`
+		if _, err := tx.ExecContext(
+			ctx,
+			update,
+			v.Delivery,
+			v.Outcome,
+			v.ClosedToCorrections,
+			id,
+			v.Version.AttemptID,
+		); err != nil {
 			return err
 		}
 	}

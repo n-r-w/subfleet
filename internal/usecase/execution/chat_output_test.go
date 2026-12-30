@@ -89,13 +89,17 @@ func TestChatApplyPublication(t *testing.T) {
 			r.State.ID, r.State.Epoch, r.State.Delivery = a.id, a.epoch, execution.Acknowledged
 			var p execution.Progress
 			p.Kind, p.Text = tc.kind, tc.body
-			store.EXPECT().ChangeChat(t.Context(), a.id, mo.None[chat.Intent](), gomock.Any()).DoAndReturn(
-				func(_ context.Context, _ string, _ mo.Option[chat.Intent], decide ChatDecision) (chat.Receipt, bool, error) {
-					_, err := decide(r)
-					require.NoError(t, err)
-					return chat.Receipt{}, false, tc.result
-				},
-			)
+			store.EXPECT().
+				ChangeChat(t.Context(), a.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
+				DoAndReturn(
+					func(
+						_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+					) (chat.Receipt, bool, error) {
+						_, err := decide(r)
+						require.NoError(t, err)
+						return chat.Receipt{}, false, tc.result
+					},
+				)
 			// Assert the expected lane, with no publication for a rejected write.
 			if tc.result == nil {
 				if tc.title != "" || tc.following {

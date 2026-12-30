@@ -10,7 +10,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
-	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -56,6 +55,10 @@ func (m *managedRuntime) admit(
 	if requiresActor(i.Kind, v.Status) && (a == nil || a.epoch != v.Epoch) {
 		return ManagedChange{}, unavailable(v)
 	}
+	switch i.Kind {
+	case chat.SteerHold, chat.SteerSave, chat.SteerCancel, chat.SteerWithdraw:
+		return mutateCorrection(r, i.Kind, req)
+	}
 	images, err := v.ResolveImages(i.Kind, req)
 	if err != nil {
 		return rejected(v, "images", err)
@@ -80,7 +83,11 @@ func (m *managedRuntime) admitControl(
 	switch i.Kind {
 	case chat.Send:
 		msg := r.State.NewMessage(req.Text, images)
-		return change(begin(r, []chat.Message{msg}, false)), nil
+		started := begin(r, []chat.Message{msg}, false)
+		if r.State.Status == chat.Starting {
+			started.State.Status = chat.Starting
+		}
+		return change(started), nil
 	case chat.Queue, chat.Withdraw, chat.Edit, chat.CancelEdit, chat.Pause, chat.Resume:
 		return queueCommand(r, i, req, images)
 	case chat.Settings:
@@ -148,6 +155,7 @@ func begin(r ManagedRecord, msg []chat.Message, queued bool) ManagedRecord {
 	v.Status = chat.Working
 	v.Version.AttemptID++
 	v.Delivery = execution.Preparing
+	v.ClosedToCorrections = false
 	v.Outcome = mo.None[execution.Outcome]()
 	v.Diagnostic = ""
 	r.Messages = msg
@@ -172,13 +180,14 @@ func (a *chatActor) wake() {
 	}
 }
 
-// abandonAction clears an unconfirmed active steer or command as uncertain on session loss.
+// abandonAction closes the standalone command slot on session loss; the writer expires corrections separately.
 func abandonAction(c *ManagedChange) {
-	if c.Record.State.Active.IsSome() {
-		c.Record.State.Active = mo.None[chat.Action]()
+	if c.Record.State.Active.OrEmpty().Kind == chat.Native {
 		c.ActionResult = chat.Uncertain
 		c.ActionError = "lost session before native delivery was confirmed"
 	}
+	c.Record.State.Active = mo.None[chat.Action]()
+	c.Record.HeadCorrection = mo.None[chat.Correction]()
 }
 
 // finishAction clears the active action with its disposition and emits TurnSteered on delivered steers.
@@ -188,70 +197,55 @@ func finishAction(r ManagedRecord, disposition, diagnostic string) ManagedChange
 	c.Record.State.Active = mo.None[chat.Action]()
 	c.ActionResult = disposition
 	c.ActionError = diagnostic
-	if action.Kind == chat.Native {
+	switch action.Kind {
+	case chat.Native:
 		// A completed edit may have released the queue while the command occupied the handle.
 		if disposition != chat.Done {
 			c.Record.State.Hold(nil)
 		} else if group, ok := c.Record.State.Claim(false); ok {
 			c.Record = begin(c.Record, group, true)
 		}
-	} else if disposition == chat.Done && action.Kind == chat.Steer {
-		c.Event = execution.TurnSteered
-		c.Item.AttemptID = action.AttemptID
-		c.Item.ID = action.ID
-		c.Item.Text = action.Text
+	case chat.Steer:
+		c.Record.HeadCorrection = mo.None[chat.Correction]()
+		if disposition == chat.Done {
+			c.Event = execution.TurnSteered
+			c.Item.AttemptID = action.AttemptID
+			c.Item.ID = action.ID
+		}
 	}
 	return c
 }
 
-// runAction executes a steer or standalone native command against the live handle.
+// runAction executes a standalone native command against the live handle.
 func (a *chatActor) runAction(ctx context.Context, r ManagedRecord, h AgentHandle, action chat.Action) error {
 	if _, err := a.manager.chatCheckout(ctx, r); err != nil {
-		if action.Kind == chat.Steer && errors.Is(err, workspace.ErrWorktreeRemoved) {
-			// A checkout refusal affects this action, not the turn already using the handle.
-			return RefusalError{Cause: err}
-		}
 		return err
 	}
 	if action.CapabilityRevision != r.State.Controls.Capabilities.Revision {
 		return RefusalError{Cause: ErrStaleHandle}
 	}
-	if action.Kind == chat.Steer && r.State.Prompt(action.Text) != action.Binding {
-		return RefusalError{Cause: chat.ErrStalePrompt}
-	}
-	if action.Kind == chat.Steer {
-		if steer, ok := h.(ManagedSteerer); ok {
-			images, err := a.loadImages(ctx, action.Images)
-			if err != nil {
-				return RefusalError{Cause: err}
-			}
-			return steer.Steer(ctx, action, images)
-		}
-	} else if native, ok := h.(ManagedCommander); ok {
+	if native, ok := h.(ManagedCommander); ok {
 		return native.Command(ctx, action)
 	}
 	return RefusalError{Cause: errors.New("native operation unavailable")}
 }
 
-// settleAction records the outcome of a completed or failed steer or native command.
+// settleAction records the outcome of a completed or failed standalone native command.
 func (a *chatActor) settleAction(ctx context.Context, id string, err error) {
 	var prepared bool
 	commitErr := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
 		action, ok := r.State.Active.Get()
-		if !ok || action.ID != id {
+		if !ok || action.ID != id || action.Kind != chat.Native {
 			return ManagedChange{}, nil
 		}
-		if err == nil && action.Kind == chat.Native {
+		if err == nil {
 			c := finishAction(r, chat.Done, "")
 			prepared = c.Record.State.Delivery == execution.Preparing
 			return c, nil
 		}
-		if err == nil {
-			return ManagedChange{}, nil
-		}
 		_, refused := errors.AsType[RefusalError](err)
 		// During Stop only a definitive command refusal settles independently of the drain.
-		if r.State.Stopping && (action.Kind != chat.Native || !refused) {
+		if r.State.Stopping && !refused {
 			return ManagedChange{}, nil
 		}
 		if refused {
@@ -328,6 +322,24 @@ func abandonCompaction(c *ManagedChange, prev chat.State, hold bool) {
 	}
 }
 
+// mutateCorrection validates a revision-fenced change to the selected saved correction.
+func mutateCorrection(r ManagedRecord, kind string, req chat.Request) (ManagedChange, error) {
+	prior, ok := r.TargetCorrection.Get()
+	if !ok {
+		return rejected(r.State, correctionField, chat.ErrUnavailable)
+	}
+	next, err := prior.Mutate(r.State, kind, req)
+	if err != nil {
+		return rejected(r.State, correctionField, err)
+	}
+	c := change(r)
+	c.UpdatedCorrection = mo.Some(next)
+	return c, nil
+}
+
+// correctionField identifies the stale or unavailable mutation target.
+const correctionField = "correction"
+
 // admitAction validates and installs a steer or standalone native command on the current revision.
 func admitAction(r ManagedRecord, i chat.Intent, req chat.Request, images []chat.Image) (ManagedChange, error) {
 	c := change(r)
@@ -342,7 +354,7 @@ func admitAction(r ManagedRecord, i chat.Intent, req chat.Request, images []chat
 	} else if !v.ReadyIdle() || !v.Controls.Capabilities.Advertises(req.Text, req.Command) {
 		return rejected(*v, "command", chat.ErrUnavailable)
 	}
-	v.Active = mo.Some(chat.Action{
+	action := chat.Action{
 		Binding:            req.Binding,
 		ID:                 i.ID,
 		Images:             images,
@@ -350,7 +362,19 @@ func admitAction(r ManagedRecord, i chat.Intent, req chat.Request, images []chat
 		Text:               req.Text,
 		AttemptID:          req.AttemptID,
 		CapabilityRevision: req.CapabilityRevision,
-	})
+	}
+	if i.Kind == chat.Steer {
+		c.NewCorrection = mo.Some(chat.Correction{
+			Action:          action,
+			EditOwner:       "",
+			EditRevision:    0,
+			WriteAuthorized: false,
+			Disposition:     chat.Admitted,
+			Diagnostic:      "",
+		})
+	} else {
+		v.Active = mo.Some(action)
+	}
 	return c, nil
 }
 

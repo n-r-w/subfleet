@@ -14,11 +14,13 @@ import (
 // Controls reads pending work on the same snapshot as the conversation.
 func Controls(ctx context.Context, tx *sql.Tx, state *chat.State) (err error) {
 	const query = `SELECT controls,c.context_used_tokens,c.context_limit_tokens,
- EXISTS(SELECT 1 FROM stop_exclusions WHERE id=orchestrator_id)
- FROM managed_chats JOIN managed_conversations c ON c.owner=orchestrator_id WHERE orchestrator_id=?`
+ EXISTS(SELECT 1 FROM stop_exclusions WHERE id=orchestrator_id),coalesce(a.closed_to_corrections,0)
+ FROM managed_chats JOIN managed_conversations c ON c.owner=orchestrator_id
+ LEFT JOIN managed_attempts a ON a.owner=c.owner AND a.id=c.attempt_id WHERE orchestrator_id=?`
 	var raw []byte
 	var used, limit mo.Option[int64]
-	if readErr := tx.QueryRowContext(ctx, query, state.ID).Scan(&raw, &used, &limit, &state.Stopping); readErr != nil {
+	if readErr := tx.QueryRowContext(ctx, query, state.ID).
+		Scan(&raw, &used, &limit, &state.Stopping, &state.ClosedToCorrections); readErr != nil {
 		return readErr
 	}
 	u := chat.ContextUsage{
@@ -29,22 +31,13 @@ func Controls(ctx context.Context, tx *sql.Tx, state *chat.State) (err error) {
 	if readErr := json.Unmarshal(raw, &state.Controls); readErr != nil {
 		return readErr
 	}
-	const action = `SELECT id,kind,input,coalesce(attempt_id,0),capability_revision,images,binding FROM managed_operations
- WHERE owner=? AND disposition=? AND input IS NOT NULL`
-	var a chat.Action
-	var images, binding []byte
-	err = tx.QueryRowContext(ctx, action, state.ID, chat.Admitted).
-		Scan(&a.ID, &a.Kind, &a.Text, &a.AttemptID, &a.CapabilityRevision, &images, &binding)
-	if err == nil {
-		if decodeErr := json.Unmarshal(images, &a.Images); decodeErr != nil {
-			return decodeErr
-		}
-		if decodeErr := json.Unmarshal(binding, &a.Binding); decodeErr != nil {
-			return decodeErr
-		}
-		state.Active = mo.Some(a)
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	const action = correctionFields + ` WHERE op.owner=? AND op.disposition=? AND op.kind=? LIMIT 1`
+	native, err := scanCorrection(tx.QueryRowContext(ctx, action, state.ID, chat.Admitted, chat.Native))
+	if err != nil {
 		return err
+	}
+	if c, ok := native.Get(); ok {
+		state.Active = mo.Some(c.Action)
 	}
 	const compact = `SELECT id FROM managed_operations WHERE owner=? AND disposition=? AND kind=? LIMIT 1`
 	var compactID string

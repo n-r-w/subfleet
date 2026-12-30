@@ -379,9 +379,9 @@ func (mr *MockManagedRepositoryMockRecorder) ActiveChats(arg0 any) *gomock.Call 
 }
 
 // ChangeChat mocks base method.
-func (m *MockManagedRepository) ChangeChat(arg0 context.Context, arg1 string, arg2 mo.Option[chat.Intent], arg3 ChatDecision) (chat.Receipt, bool, error) {
+func (m *MockManagedRepository) ChangeChat(arg0 context.Context, arg1 string, arg2 mo.Option[chat.Intent], arg3 mo.Option[string], arg4 ChatDecision) (chat.Receipt, bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ChangeChat", arg0, arg1, arg2, arg3)
+	ret := m.ctrl.Call(m, "ChangeChat", arg0, arg1, arg2, arg3, arg4)
 	ret0, _ := ret[0].(chat.Receipt)
 	ret1, _ := ret[1].(bool)
 	ret2, _ := ret[2].(error)
@@ -389,9 +389,9 @@ func (m *MockManagedRepository) ChangeChat(arg0 context.Context, arg1 string, ar
 }
 
 // ChangeChat indicates an expected call of ChangeChat.
-func (mr *MockManagedRepositoryMockRecorder) ChangeChat(arg0, arg1, arg2, arg3 any) *gomock.Call {
+func (mr *MockManagedRepositoryMockRecorder) ChangeChat(arg0, arg1, arg2, arg3, arg4 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ChangeChat", reflect.TypeOf((*MockManagedRepository)(nil).ChangeChat), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ChangeChat", reflect.TypeOf((*MockManagedRepository)(nil).ChangeChat), arg0, arg1, arg2, arg3, arg4)
 }
 
 // ReadImage mocks base method.

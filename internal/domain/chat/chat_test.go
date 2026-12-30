@@ -36,7 +36,7 @@ func TestPauseQueue(t *testing.T) {
 			_, ok = s.MutateQueue(Pause, req, nil)
 			// Assert each hold invalidates prior resume decisions, not the edit target.
 			require.True(t, ok)
-			require.True(t, s.Controls.Held())
+			require.Equal(t, item.ID, s.Controls.EditItemID)
 			require.Equal(t, rev, s.Controls.QueueRevision)
 			require.Equal(t, []Message{item}, s.Queue)
 		}
@@ -118,7 +118,7 @@ func TestSkillEdits(t *testing.T) {
 // TestEditClaim checks ownership, recovery precedence and strict partitioning.
 func TestEditClaim(t *testing.T) {
 	t.Parallel()
-	for _, stop := range []bool{false, true} {
+	for _, paused := range []bool{false, true} {
 		// Arrange an edit during a turn.
 		var s State
 		s.Status = Working
@@ -140,25 +140,67 @@ func TestEditClaim(t *testing.T) {
 		_, ok = s.MutateQueue(Pause, other, nil)
 		// Assert the second tab cannot take over.
 		require.False(t, ok)
-		if stop {
+		if paused {
 			s.Hold(nil)
 		}
 		s.Status = Ready
 		// Act by canceling after settlement.
 		result, ok := s.MutateQueue(CancelEdit, req, nil)
-		// Assert Stop fences the old owner; otherwise only A starts.
-		require.Equal(t, !stop, ok)
-		if stop {
-			require.True(t, s.CanResume())
-			continue
+		// Assert a recovery pause survives cancel; otherwise only A starts.
+		require.True(t, ok)
+		if paused {
+			require.Empty(t, result.Claimed)
+			group, resumed := s.Claim(true)
+			require.True(t, resumed)
+			require.Equal(t, []Message{a}, group)
+		} else {
+			require.Equal(t, []Message{a}, result.Claimed)
 		}
-		require.Equal(t, []Message{a}, result.Claimed)
 		for _, want := range []Message{skill, b} {
 			group, claimed := s.Claim(false)
 			require.True(t, claimed)
 			require.Equal(t, []Message{want}, group)
 		}
 	}
+}
+
+// TestClaimBeforeEdit preserves the held boundary through a claim, a stale switch, and safe return.
+func TestClaimBeforeEdit(t *testing.T) {
+	t.Parallel()
+	// Arrange an active chat with an edit on the second Queue item.
+	var s State
+	s.Status = Working
+	a, b := s.NewMessage("first", nil), s.NewMessage("second", nil)
+	s.Queue = []Message{a, b}
+	var edit Request
+	edit.ItemID, edit.Revision, edit.EditOwner = b.ID, b.Revision, "editor"
+	_, held := s.MutateQueue(Pause, edit, nil)
+	require.True(t, held)
+
+	// Act by claiming the eligible prefix at settlement and attempting to switch onto the claimed item.
+	s.Status = Ready
+	group, claimed := s.Claim(false)
+	stale := edit
+	stale.ItemID, stale.Revision = a.ID, a.Revision
+	_, switched := s.MutateQueue(Pause, stale, nil)
+
+	// Assert the stale switch leaves the held item and ownership in place.
+	require.True(t, claimed)
+	require.Equal(t, []Message{a}, group)
+	require.False(t, switched)
+	require.Equal(t, b.ID, s.Controls.EditItemID)
+	require.Equal(t, edit.EditOwner, s.Controls.EditOwner)
+
+	// Act by returning the undispatched prefix and explicitly resuming.
+	returned := s.Hold(group)
+	group, resumed := s.Claim(true)
+
+	// Assert resume advances the returned prefix, but not the held item.
+	require.True(t, resumed)
+	require.Equal(t, returned, group)
+	require.Equal(t, a.Revision+1, group[0].Revision)
+	require.Equal(t, b.ID, s.Controls.EditItemID)
+	require.Equal(t, []Message{b}, s.Queue)
 }
 
 // TestReleasedEdit covers idle expiry between queue pause and Save.
@@ -194,7 +236,7 @@ func TestSendReadiness(t *testing.T) {
 		{Released, false, false, false, true, false},
 		{Released, true, false, false, false, false},
 		{Failed, false, false, false, false, false},
-		{Starting, false, false, false, false, false},
+		{Starting, false, false, false, true, false},
 		{Starting, true, false, false, false, false},
 		{Working, false, false, false, false, false},
 		{Working, false, true, false, false, false},
@@ -208,19 +250,20 @@ func TestSendReadiness(t *testing.T) {
 		s := State{
 			ContextUsage: mo.None[ContextUsage](),
 
-			Status:     tc.status,
-			Blocked:    tc.blocked,
-			Stopping:   tc.stopping,
-			Compaction: mo.None[string](),
-			Active:     mo.TupleToOption(Action{}, tc.active),
-			ID:         "chat",
-			Epoch:      1,
-			Version:    execution.Version{},
-			Delivery:   "",
-			Outcome:    mo.None[execution.Outcome](),
-			Diagnostic: "",
-			Controls:   Controls{},
-			Queue:      []Message{{}},
+			Status:              tc.status,
+			Blocked:             tc.blocked,
+			ClosedToCorrections: false,
+			Stopping:            tc.stopping,
+			Compaction:          mo.None[string](),
+			Active:              mo.TupleToOption(Action{}, tc.active),
+			ID:                  "chat",
+			Epoch:               1,
+			Version:             execution.Version{},
+			Delivery:            "",
+			Outcome:             mo.None[execution.Outcome](),
+			Diagnostic:          "",
+			Controls:            Controls{},
+			Queue:               []Message{{}},
 		}
 		s.Controls.Paused = true
 		s.Controls.Capabilities.Models = []Model{{Name: "model", Thinking: nil, ModelOnly: true}}
@@ -233,14 +276,15 @@ func TestSendReadiness(t *testing.T) {
 		selected := s.Select(req)
 		_, claimed := s.Claim(true)
 
-		// Assert an explicit resume can reopen, but an active turn or startup must finish before claiming.
+		// Assert cold-start Send does not open the idle gates for other operations.
+		idleOrReleased := tc.send && tc.status != Starting
 		require.Equal(t, tc.send, send, tc)
-		require.Equal(t, tc.send, s.CanSelectWorkflow(), tc)
+		require.Equal(t, idleOrReleased, s.CanSelectWorkflow(), tc)
 		require.Equal(t, tc.idle, idle, tc)
-		require.Equal(t, tc.send, resume, tc)
+		require.Equal(t, idleOrReleased, resume, tc)
 		require.Equal(t, tc.status == Working && !tc.stopping, s.CanQueue(), tc)
-		require.Equal(t, tc.send || tc.status == Working && !tc.stopping, selected, tc)
-		require.Equal(t, tc.send, claimed, tc)
+		require.Equal(t, idleOrReleased || tc.status == Working && !tc.stopping, selected, tc)
+		require.Equal(t, idleOrReleased, claimed, tc)
 	}
 }
 

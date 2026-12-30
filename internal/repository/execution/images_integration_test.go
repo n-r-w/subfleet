@@ -43,34 +43,42 @@ func TestManagedImagePersistence(t *testing.T) {
 		Width:     0,
 		Height:    0,
 	}
-	input := chat.ImageInput{Image: metadata, Data: data}
+	input := chat.ImageInput{
+		Image: metadata,
+		Data:  data,
+	}
 	// Act by committing the upload with its pending message and reading it from both repositories.
 	_, _, err = repo.ChangeChat(
 		ctx,
 		"owner",
 		mo.None[chat.Intent](),
+		mo.None[string](),
 		func(r uc.ManagedRecord) (uc.ManagedChange, error) {
 			message := r.State.NewMessage("look", []chat.Image{input.Image})
 			return uc.ManagedChange{
-				OutputOnly:       false,
-				Uploads:          []chat.ImageInput{input},
-				Record:           r,
-				Bind:             "",
-				Title:            "",
-				Revoke:           false,
-				Event:            "",
-				Item:             chat.Item{},
-				FinishOpen:       "",
-				FinishInput:      "",
-				Following:        mo.None[uc.ManagedRecord](),
-				Pending:          mo.Some(message),
-				Restored:         nil,
-				Remove:           false,
-				CompactionResult: "",
-				CompactionError:  "",
-				ActionResult:     "",
-				ActionError:      "",
-				Workflow:         mo.None[workflow.Run](),
+				OutputOnly:          false,
+				Uploads:             []chat.ImageInput{input},
+				Record:              r,
+				Bind:                "",
+				Title:               "",
+				Revoke:              false,
+				Event:               "",
+				Item:                chat.Item{},
+				FinishOpen:          "",
+				FinishInput:         "",
+				Following:           mo.None[uc.ManagedRecord](),
+				Pending:             mo.Some(message),
+				Restored:            nil,
+				Remove:              false,
+				CompactionResult:    "",
+				CompactionError:     "",
+				ActionResult:        "",
+				ActionError:         "",
+				Workflow:            mo.None[workflow.Run](),
+				NewCorrection:       mo.None[chat.Correction](),
+				UpdatedCorrection:   mo.None[chat.Correction](),
+				AuthorizeCorrection: "",
+				PlaceCorrections:    false,
 			}, nil
 		},
 	)

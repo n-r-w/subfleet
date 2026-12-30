@@ -97,9 +97,6 @@ func storeControls(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev, v 
 	if err := storePending(ctx, tx, c, v); err != nil {
 		return err
 	}
-	if err := finishControlReceipts(ctx, tx, c, prev); err != nil {
-		return err
-	}
 	if reflect.DeepEqual(prev.Controls, v.Controls) {
 		return nil
 	}
@@ -115,7 +112,7 @@ func storeControls(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev, v 
 // finishControlReceipts settles independent operation slots in the same writer transaction.
 func finishControlReceipts(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev chat.State) error {
 	const finish = `UPDATE managed_operations SET disposition=?,diagnostic=nullif(?,'') WHERE id=? AND owner=?`
-	if c.ActionResult != "" {
+	if c.ActionResult != "" && prev.Active.OrEmpty().Kind == chat.Native {
 		if _, err := tx.ExecContext(ctx, finish, c.ActionResult, c.ActionError, prev.Active.OrEmpty().ID,
 			prev.ID); err != nil {
 			return err

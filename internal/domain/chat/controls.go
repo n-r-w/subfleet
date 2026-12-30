@@ -31,6 +31,8 @@ type Request struct {
 	Binding mo.Option[PromptBinding]
 	// EditOwner guards a single editing session across tab-local item switches.
 	EditOwner string
+	// CorrectionID identifies the Steer submission targeted by a separate mutation.
+	CorrectionID string
 	// Images holds uploaded or retained image parts for the request.
 	Images []ImageInput
 	// Text, Command, Workflow, RunID, and CatalogRevision carry operation-specific input and catalog guards.
@@ -157,6 +159,10 @@ func (c Capabilities) ImageBudget(choice Selection, steer bool) ImageLimits {
 type Controls struct {
 	// LastID allocates chat-local message IDs; QueueRevision increments on queue state changes.
 	LastID, QueueRevision int64
+	// SteeringRevision advances on committed Steering content, visibility, or availability changes.
+	SteeringRevision int64
+	// EditItemID identifies the Queue boundary; zero with an owner holds the full Queue.
+	EditItemID int64
 	// EditOwner authorizes only release of the temporary edit hold.
 	EditOwner string
 	// EncodedOverflow records a definitely-unsent rejection until the request changes.
@@ -178,23 +184,29 @@ func (c *Controls) clearEncodedOverflow() {
 	c.EncodedOverflow, c.EncodedOverflowModel = "", ""
 }
 
-// Held includes both recovery and temporary edit holds.
-func (c Controls) Held() bool { return c.Paused || c.EditOwner != "" }
+// Held reports a full Queue hold; item-specific holds only bound the claim prefix.
+func (c Controls) Held() bool { return c.Paused || c.legacyEditHold() }
 
-// guardEdit validates ownership before granting or consuming release authority.
-func (c *Controls) guardEdit(kind, owner string) bool {
+// legacyEditHold reports a persisted edit hold without a known Queue boundary.
+func (c Controls) legacyEditHold() bool { return c.EditOwner != "" && c.EditItemID == 0 }
+
+// guardEdit validates ownership and target before granting or consuming release authority.
+func (c *Controls) guardEdit(kind, owner string, itemID int64) bool {
 	switch kind {
 	case Pause:
 		if strings.TrimSpace(owner) == "" || c.EditOwner != "" && c.EditOwner != owner {
 			return false
 		}
-		c.EditOwner = owner
+		c.EditOwner, c.EditItemID = owner, itemID
 	case Edit, CancelEdit:
-		if c.EditOwner == "" || c.EditOwner != owner {
+		if c.EditOwner == "" || c.EditOwner != owner || c.EditItemID != 0 && c.EditItemID != itemID {
 			return false
 		}
-		c.EditOwner = ""
+		c.EditOwner, c.EditItemID = "", 0
 	case Withdraw:
+		if c.EditItemID == itemID {
+			c.EditOwner, c.EditItemID = "", 0
+		}
 	default:
 		return false
 	}
@@ -321,18 +333,25 @@ func (s State) CanQueue() bool {
 	return !s.Stopping && (s.InFlight() || s.pendingStart() || s.Compaction.IsSome())
 }
 
-// CanSteer requires an acknowledged running turn with no other native action in progress.
+// CanSteer admits corrections only against an identified reply with established support.
 func (s State) CanSteer() bool {
-	return !s.Stopping && s.InFlight() && s.Delivery == execution.Acknowledged &&
-		s.Controls.Capabilities.Steer && s.Active.IsNone()
+	caps := s.Controls.Capabilities
+	return s.correctionTarget() && caps.Revision > 0 && caps.Steer
+}
+
+// correctionTarget reports whether the original ordinary reply remains live for corrections.
+func (s State) correctionTarget() bool {
+	return !s.Stopping && !s.Blocked && !s.ClosedToCorrections && s.InFlight() && s.Epoch > 0 &&
+		s.Version.AttemptID > 0 &&
+		(s.Delivery == execution.Preparing || s.Delivery == execution.Dispatching || s.Delivery == execution.Acknowledged)
 }
 
 // CanSelectWorkflow permits a durable workflow change between turns.
-func (s State) CanSelectWorkflow() bool { return s.CanSend() }
+func (s State) CanSelectWorkflow() bool { return s.releasableIdle() }
 
 // CanResume permits explicit queue recovery between turns once startup is no longer pending.
 func (s State) CanResume() bool {
-	return !s.Blocked && s.CanSend() && s.Controls.Held() && len(s.Queue) > 0 && s.Overflow() == ""
+	return !s.Blocked && s.releasableIdle() && s.Controls.Paused && len(s.prefix()) > 0 && s.Overflow() == ""
 }
 
 // Current binds a selection to its originating snapshot.
@@ -343,7 +362,7 @@ func (s State) Current(r Request) bool {
 // Select changes only the desired pair for the next ordinary turn.
 func (s *State) Select(r Request) bool {
 	c := &s.Controls
-	if !s.CanSend() && !s.CanQueue() || !s.Current(r) || r.Revision != c.SettingsRevision ||
+	if !s.releasableIdle() && !s.CanQueue() || !s.Current(r) || r.Revision != c.SettingsRevision ||
 		!c.Capabilities.Supports(r.Choice) {
 		return false
 	}
@@ -383,8 +402,12 @@ func (s *State) MutateQueue(kind string, r Request, images []Image) (QueueChange
 		if !s.CanQueue() {
 			return result, false
 		}
+		prior := s.prefix()
 		result.Item = s.NewMessage(r.Text, images)
 		s.Queue = append(slices.Clone(s.Queue), result.Item)
+		if len(prior) != len(s.prefix()) {
+			c.clearEncodedOverflow()
+		}
 		c.QueueRevision++
 		return result, true
 	}
@@ -392,7 +415,8 @@ func (s *State) MutateQueue(kind string, r Request, images []Image) (QueueChange
 		if m.ID != r.ItemID || m.Revision != r.Revision {
 			continue
 		}
-		if !c.guardEdit(kind, r.EditOwner) {
+		prior := s.prefix()
+		if !c.guardEdit(kind, r.EditOwner, r.ItemID) {
 			return result, false
 		}
 		c.QueueRevision++
@@ -400,27 +424,30 @@ func (s *State) MutateQueue(kind string, r Request, images []Image) (QueueChange
 			m = s.updatePending(n, kind, r, images)
 		}
 		result.Item = m
-		if kind == Edit || kind == CancelEdit {
-			result.Claimed, _ = s.Claim(false)
+		if !slices.EqualFunc(prior, s.prefix(), sameQueueInput) {
+			c.clearEncodedOverflow()
 		}
+		result.Claimed, _ = s.Claim(false)
 		return result, true
 	}
 	return result, false
 }
 
-// updatePending invalidates encoded rejection evidence only for a changed head group.
+// sameQueueInput compares the saved inputs that contribute to encoded overflow evidence.
+func sameQueueInput(a, b Message) bool {
+	return a.ID == b.ID && a.Text == b.Text && a.Binding == b.Binding && slices.Equal(a.Images, b.Images)
+}
+
+// updatePending replaces or removes a Queue item without modifying the original slice.
 func (s *State) updatePending(n int, kind string, r Request, images []Image) Message {
 	m := s.Queue[n]
-	if n < len(s.prefix()) && (kind == Withdraw || m.Text != r.Text || !slices.Equal(m.Images, images)) {
-		s.Controls.clearEncodedOverflow()
-	}
 	m.Revision++
 	s.Queue = slices.Clone(s.Queue)
 	if kind == Withdraw {
 		s.Queue = slices.Delete(s.Queue, n, n+1)
 		if len(s.Queue) == 0 {
 			s.Controls.Paused = false
-			s.Controls.EditOwner = ""
+			s.Controls.EditOwner, s.Controls.EditItemID = "", 0
 		}
 	} else {
 		m.Text, m.Images, m.Binding = r.Text, images, s.Prompt(r.Text)
@@ -429,9 +456,15 @@ func (s *State) updatePending(n int, kind string, r Request, images []Image) Mes
 	return m
 }
 
-// prefix stops at the first prompt boundary, including when it is the head.
+// prefix stops at the earlier of the edit boundary and the first isolated prompt.
 func (s State) prefix() []Message {
+	if s.Controls.legacyEditHold() {
+		return nil
+	}
 	for i, m := range s.Queue {
+		if m.ID != 0 && m.ID == s.Controls.EditItemID {
+			return s.Queue[:i]
+		}
 		if m.Binding.IsSome() {
 			return s.Queue[:max(i, 1)]
 		}
@@ -463,7 +496,11 @@ func (s *State) ApplyCapabilities(caps Capabilities) {
 
 // Overflow combines the current image budget with native pre-write evidence for the head group.
 func (s State) Overflow() string {
-	if err := s.ImageBudget(false).CheckGroup(s.prefix()); err != nil {
+	group := s.prefix()
+	if len(group) == 0 {
+		return ""
+	}
+	if err := s.ImageBudget(false).CheckGroup(group); err != nil {
 		return err.Error()
 	}
 	return s.Controls.EncodedOverflow
@@ -484,7 +521,7 @@ func (s *State) Claim(resume bool) ([]Message, bool) {
 			return nil, false
 		}
 	} else {
-		if !s.CanSend() || s.Controls.Held() || len(s.Queue) == 0 {
+		if !s.releasableIdle() || s.Controls.Held() || len(s.prefix()) == 0 {
 			return nil, false
 		}
 		s.PauseOnOverflow()
@@ -495,12 +532,11 @@ func (s *State) Claim(resume bool) ([]Message, bool) {
 	group := s.prefix()
 	s.Queue = s.Queue[len(group):]
 	s.Controls.QueueRevision++
-	s.Controls.EditOwner = ""
 	s.Controls.Paused = false
 	return slices.Clip(group), true
 }
 
-// Hold fences old editors and restores only definitely unsubmitted work.
+// Hold pauses Queue recovery and restores only definitely unsubmitted work.
 func (s *State) Hold(unsent []Message) []Message {
 	returned := slices.Clone(unsent)
 	for i := range returned {
@@ -508,11 +544,11 @@ func (s *State) Hold(unsent []Message) []Message {
 	}
 	if len(returned) > 0 {
 		s.Queue = slices.Concat(returned, s.Queue)
+		s.Controls.clearEncodedOverflow()
 	}
 	if len(s.Queue) > 0 {
 		s.Controls.QueueRevision++
 	}
-	s.Controls.EditOwner = ""
 	s.Controls.Paused = len(s.Queue) > 0
 	return returned
 }

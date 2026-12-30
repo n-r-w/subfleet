@@ -154,12 +154,15 @@ func TestManagedThinkingDeadlines(t *testing.T) {
 	r.State.Version.AttemptID = 1
 	r.State.Delivery = execution.Acknowledged
 	var saved []string
-	store.EXPECT().ChangeChat(t.Context(), a.id, mo.None[chat.Intent](), gomock.Any()).DoAndReturn(
-		func(_ context.Context, _ string, _ mo.Option[chat.Intent], decide ChatDecision) (chat.Receipt, bool, error) {
+	store.EXPECT().ChangeChat(t.Context(), a.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
+		func(
+			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+		) (chat.Receipt, bool, error) {
 			change, err := decide(r)
 			saved = append(saved, change.Item.ID+":"+change.Item.Text)
 			return chat.Receipt{}, false, err
-		}).AnyTimes()
+		}).
+		AnyTimes()
 	var p execution.Progress
 	p.Kind = execution.Thinking
 	delta := func(id, text string) {

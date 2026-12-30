@@ -3,7 +3,6 @@ package execution
 import (
 	"database/sql"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 
 	"github.com/samber/mo"
@@ -112,8 +111,12 @@ func encodeEvent(update executionuc.TurnUpdate) (string, error) {
 			record := viewrow.NewFailure(failure)
 			row.Failure = &record
 		}
-	case execution.WorkflowEvent:
-		return "", errors.New("workflow events are not execution updates")
+	case execution.WorkflowEvent,
+		execution.OrdinaryPosted,
+		execution.SteerAdmitted,
+		execution.SteerPosted,
+		execution.OutgoingChange:
+		return "", fmt.Errorf("%s is not a delegated execution update", update.Event)
 	case execution.SessionCreated,
 		execution.InputSent,
 		execution.InterruptIntent,

@@ -110,6 +110,10 @@ const (
 	SteeringFailed   EventKind = "steering_failed"       // SteeringFailed settles queued input with unverified delivery.
 	InputQueued      EventKind = "input_queued"          // InputQueued records native queue insertion before delivery.
 	TurnSteered      EventKind = "turn_steered"          // TurnSteered records input accepted into an active run.
+	OrdinaryPosted   EventKind = "ordinary_posted"       // OrdinaryPosted locates an admitted member.
+	SteerAdmitted    EventKind = "steer_admitted"        // SteerAdmitted orders accepted corrections before posting.
+	SteerPosted      EventKind = "steer_posted"          // SteerPosted gives a resolved correction its visible position.
+	OutgoingChange   EventKind = "outgoing_change"       // OutgoingChange references an exception or return.
 	ObservationLost  EventKind = "observation_lost"      // ObservationLost records stream loss without proof of exit.
 	ProcessExited    EventKind = "process_exit"          // ProcessExited records exit after settlement.
 	SessionSuspended EventKind = "session_suspended"     // SessionSuspended records release of the conversation handle.

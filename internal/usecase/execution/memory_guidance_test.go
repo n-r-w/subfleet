@@ -36,6 +36,8 @@ func testChatActor(svc *Service, id string) *chatActor {
 		fault:             nil,
 		jobs:              nil,
 		busy:              false,
+		steering:          steeringJob{},
+		openBlocks:        nil,
 		pendingCaps:       mo.None[chat.Capabilities](),
 		skillDeadline:     nil,
 		backgroundAttempt: 0,

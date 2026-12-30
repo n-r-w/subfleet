@@ -40,9 +40,7 @@ func TestRetainedStop(t *testing.T) {
 		ctx,
 		`UPDATE orchestrators SET physical_cwd='/project',managed_epoch=1 WHERE id='orch-1';
  INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','Review');
- INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,0,'released');
- CREATE TRIGGER unchanged_controls BEFORE UPDATE OF controls ON managed_chats
- BEGIN SELECT RAISE(ABORT, 'unexpected rewrite of empty queue controls'); END`,
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,0,'released');`,
 	)
 	require.NoError(t, err)
 	target := branch.Target{
@@ -55,6 +53,7 @@ func TestRetainedStop(t *testing.T) {
 		require.NoError(t, e)
 		return scope
 	}
+	var steeringRevision int64
 	for _, mode := range []string{"retry", "unverified", "recovery"} {
 		session := reserveSession(t, repo)
 		intent := chat.Intent{
@@ -67,6 +66,14 @@ func TestRetainedStop(t *testing.T) {
 		require.NoError(t, e)
 		require.Len(t, admitted.Members, 1)
 		require.True(t, preview().Stopping)
+		// The Stop fence advances Steering without changing empty Queue membership.
+		var nextSteering, queueRevision int64
+		const revisions = `SELECT json_extract(controls,'$.SteeringRevision'),json_extract(controls,'$.QueueRevision')
+ FROM managed_chats WHERE orchestrator_id='orch-1'`
+		require.NoError(t, db.Reader.QueryRowContext(ctx, revisions).Scan(&nextSteering, &queueRevision))
+		require.Greater(t, nextSteering, steeringRevision)
+		require.Zero(t, queueRevision)
+		steeringRevision = nextSteering
 		member := admitted.Members[0]
 		stopped := inputUpdate(session)
 		stopped.Event = execution.TurnFinished

@@ -85,12 +85,7 @@ func (a *chatActor) observe(ctx context.Context, e DriverEvent) error {
 		}
 	}
 	if !delta {
-		if e.Kind == Output && ok && p.Kind == execution.Thinking {
-			p.Text = normalizeThinking(p.Text)
-			a.thinking = thinkingStream{}
-			e.Progress = mo.Some(p)
-		}
-		return a.event(ctx, e)
+		return a.event(ctx, a.normalizeReplacement(e))
 	}
 	if b.deadline == nil {
 		const window = 50 * time.Millisecond
@@ -99,6 +94,17 @@ func (a *chatActor) observe(ctx context.Context, e DriverEvent) error {
 	}
 	b.text.WriteString(p.Text)
 	return nil
+}
+
+// normalizeReplacement gives final thinking on BlockClosed the same treatment as ordinary output.
+func (a *chatActor) normalizeReplacement(e DriverEvent) DriverEvent {
+	p, ok := e.Progress.Get()
+	if (e.Kind == Output || e.Kind == BlockClosed) && ok && p.Kind == execution.Thinking {
+		p.Text = normalizeThinking(p.Text)
+		a.thinking = thinkingStream{}
+		e.Progress = mo.Some(p)
+	}
+	return e
 }
 
 // matches reports whether an incoming delta belongs to the currently buffered output item.
