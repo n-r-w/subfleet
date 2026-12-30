@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -116,7 +117,13 @@ func checkCodexControls(
 	// Act on an explicit refusal. The user input stays recoverable and A remains steerable.
 	require.NotNil(t, steer("decline").JSON202)
 	declined := wait(func(v *operator.WebTaskResponse) bool {
-		return v.Chat.Controls.CanSteer && read("decline").Disposition == "failed"
+		if !v.Chat.Controls.CanSteer {
+			return false
+		}
+		hasException := slices.ContainsFunc(v.Chat.Controls.Steering, func(correction operator.WebSteeringItem) bool {
+			return correction.OperationId == "decline" && correction.Exception != nil
+		})
+		return hasException && read("decline").Disposition == "failed"
 	})
 	var refused []string
 	for _, correction := range declined.Chat.Controls.Steering {

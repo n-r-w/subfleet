@@ -31,7 +31,10 @@ func TestPiGroup(t *testing.T) {
 		Width:     3000,
 		Height:    100,
 	}
-	part := chat.ImageInput{Image: metadata, Data: []byte{1}}
+	part := chat.ImageInput{
+		Image: metadata,
+		Data:  []byte{1},
+	}
 	var input uc.Input
 	input.Text = "first"
 	input.Images = []chat.ImageInput{part, part}

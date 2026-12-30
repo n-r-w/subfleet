@@ -138,7 +138,11 @@ func TestThinkingCacheObservedAndCapabilitiesPrecedence(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	profile := NewMockProfile(ctrl)
 	agentCaps := handshake.AgentCapabilities{
-		Images: true, LoadSession: false, SupportsResume: false, NativeSystemPrompt: false, Meta: nil,
+		Images:             true,
+		LoadSession:        false,
+		SupportsResume:     false,
+		NativeSystemPrompt: false,
+		Meta:               nil,
 	}
 	profile.EXPECT().SupportsSteering(agentCaps).Return(false)
 

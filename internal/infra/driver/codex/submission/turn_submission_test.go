@@ -21,8 +21,12 @@ func TestEarlyNotificationsRetainByteBudget(t *testing.T) {
 	// Arrange two same-sized assistant deltas that together fill the inbound backlog.
 	const backlogBytes = 16 << 20
 	delta := framing.Envelope{
-		Version: framing.RPCVersion, ID: nil, Method: framing.AgentDelta,
-		Params: make(jsontext.Value, backlogBytes/2), Result: nil, Error: nil,
+		Version: framing.RPCVersion,
+		ID:      nil,
+		Method:  framing.AgentDelta,
+		Params:  make(jsontext.Value, backlogBytes/2),
+		Result:  nil,
+		Error:   nil,
 	}
 	var pending earlyNotifications
 

@@ -19,26 +19,46 @@ const (
 
 // Git arguments initialize a private repository and create or remove a detached worktree.
 const (
-	gitInit           = "init"
-	gitInitialBranch  = "--initial-branch"
-	gitAdd            = "add"
-	gitEndOptions     = "--"
-	gitCommit         = "commit"
-	gitWorktree       = "worktree"
-	gitWorktreeAdd    = "add"
-	gitWorktreeRemove = "remove"
-	fixtureGitName    = "user.name=Git Fixture"
-	fixtureGitEmail   = "user.email=fixture@example.test"
-	fixtureGitCommit  = "Initialize Git fixture"
+	gitInit             = "init"
+	gitInitialBranch    = "--initial-branch"
+	gitConfig           = "config"
+	gitAdd              = "add"
+	gitEndOptions       = "--"
+	gitCommit           = "commit"
+	gitWorktree         = "worktree"
+	gitWorktreeAdd      = "add"
+	gitWorktreeRemove   = "remove"
+	gitUserNameKey      = "user.name"
+	gitUserEmailKey     = "user.email"
+	gitCommitGPGSignKey = "commit.gpgsign"
+	gitFalse            = "false"
+	fixtureGitAuthor    = "Git Fixture"
+	fixtureGitAddress   = "fixture@example.test"
+	fixtureGitName      = gitUserNameKey + "=" + fixtureGitAuthor
+	fixtureGitEmail     = gitUserEmailKey + "=" + fixtureGitAddress
+	fixtureGitCommit    = "Initialize Git fixture"
 )
 
-// InitCheckout initializes a private Git checkout without reading user Git settings.
+// InitCheckout initializes a private Git checkout with deterministic local author settings.
 func InitCheckout(ctx context.Context, root, branch string) error {
 	args := []string{gitInit, "--quiet", "--template="}
 	if branch != "" {
 		args = append(args, gitInitialBranch, branch)
 	}
-	return runGit(ctx, root, args...)
+	if err := runGit(ctx, root, args...); err != nil {
+		return err
+	}
+	// Persist author identity and disable signing in the fixture repo so daemon Git commits do not depend on host config.
+	for _, setting := range [][2]string{
+		{gitUserNameKey, fixtureGitAuthor},
+		{gitUserEmailKey, fixtureGitAddress},
+		{gitCommitGPGSignKey, gitFalse},
+	} {
+		if err := runGit(ctx, root, gitConfig, setting[0], setting[1]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // StageFile adds a path from the private checkout to its index.
