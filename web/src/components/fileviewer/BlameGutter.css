@@ -1,0 +1,253 @@
+.sf-source th {
+  z-index: 1;
+}
+
+.sf-source .sf-blame-cell {
+  position: relative;
+  width: 188px;
+  min-width: 188px;
+  max-width: 188px;
+  padding: 0;
+  border-right: 1px solid var(--sf-border);
+  background: var(--sf-surface);
+  font: 11.5px / 1 var(--sf-font-sans);
+  white-space: normal;
+  vertical-align: middle;
+  user-select: none;
+}
+
+.sf-source tr:not(:first-child) .sf-blame-cell.block-start {
+  box-shadow: inset 0 1px color-mix(in srgb, var(--sf-border) 65%, transparent);
+}
+
+.sf-blame-btn {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0 8px 0 9px;
+  border: 0;
+  background: none;
+  color: var(--sf-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sf-blame-btn:focus-visible {
+  outline: 1px solid var(--sf-accent);
+  outline-offset: -2px;
+}
+
+.sf-blame-cell::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--blame-bar, transparent);
+  pointer-events: none;
+  content: "";
+}
+
+.sf-blame-cell[data-age="recent"] {
+  --blame-bar: color-mix(in srgb, var(--sf-accent) 62%, transparent);
+}
+.sf-blame-cell[data-age="mid"] {
+  --blame-bar: color-mix(in srgb, var(--sf-accent) 28%, transparent);
+}
+.sf-blame-cell[data-age="old"] {
+  --blame-bar: color-mix(in srgb, var(--sf-text-muted) 22%, transparent);
+}
+
+.sf-source .sf-blame-cell.group-hover {
+  background: var(--sf-surface-hover);
+}
+.sf-source .sf-blame-cell.group-active {
+  background: var(--sf-surface-active);
+}
+:root:not([data-theme="light"]) .sf-source .sf-blame-cell.group-hover:not(.is-uncommitted) {
+  background: color-mix(in srgb, var(--sf-text) 7%, var(--sf-surface));
+}
+:root:not([data-theme="light"]) .sf-source .sf-blame-cell.group-active:not(.is-uncommitted) {
+  background: color-mix(in srgb, var(--sf-accent) 16%, var(--sf-surface));
+}
+.sf-blame-cell:is(.group-hover, .group-active) .sf-blame-btn {
+  color: var(--sf-text);
+}
+
+.sf-source .sf-blame-cell.is-uncommitted {
+  --blame-bar: var(--sf-hl-warning);
+  background: color-mix(in srgb, var(--sf-hl-warning) 9%, var(--sf-surface));
+}
+
+.sf-source .sf-blame-cell.is-uncommitted.group-hover {
+  background: color-mix(in srgb, var(--sf-hl-warning) 16%, var(--sf-surface));
+}
+
+.sf-source .sf-blame-cell.is-uncommitted.group-active {
+  background: color-mix(in srgb, var(--sf-hl-warning) 22%, var(--sf-surface));
+}
+
+.sf-blame-cell.is-uncommitted .sf-blame-btn {
+  color: var(--sf-hl-warning);
+  font-style: italic;
+}
+
+:root[data-theme="light"] .sf-blame-cell.is-uncommitted .sf-blame-btn {
+  color: color-mix(in srgb, var(--sf-hl-warning) 62%, var(--sf-text));
+}
+
+.sf-blame-author {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-blame-date {
+  flex: none;
+  color: var(--sf-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sf-blame-pop-anchor {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 1px;
+  pointer-events: none;
+}
+
+@container (max-width: 640px) {
+  .sf-source .sf-blame-cell {
+    width: 108px;
+    min-width: 108px;
+    max-width: 108px;
+  }
+  .sf-blame-date {
+    display: none;
+  }
+  .sf-blame-pop-anchor {
+    inset: 0 auto 0 8px;
+  }
+}
+
+.sf-blame-popover {
+  box-sizing: border-box;
+  width: min(314px, calc(100vw - 48px));
+  color: var(--sf-text);
+  font: 12px / 1.4 var(--sf-font-sans);
+  overflow-wrap: anywhere;
+}
+
+.sf-blame-pop-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+
+.sf-blame-pop-top .sf-icon-btn {
+  --sf-icon-btn-size: 20px;
+}
+
+.sf-blame-pop-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--sf-text-muted);
+  font-size: 11.5px;
+}
+
+.sf-blame-pop-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--sf-border);
+}
+
+.sf-blame-sha {
+  padding: 1px 6px;
+  border: 1px solid var(--sf-border);
+  border-radius: 4px;
+  background: var(--sf-bg);
+  color: var(--sf-hl-value);
+  font: 500 11.5px / 1.4 var(--sf-font-mono);
+}
+
+.sf-blame-copy.ant-btn {
+  height: 22px;
+  font-size: 11.5px;
+}
+.sf-blame-copy.ant-btn.copied {
+  color: var(--sf-hl-addition);
+}
+
+.sf-blame-rename {
+  margin-top: 6px;
+  color: var(--sf-text-muted);
+  font: 11px / 1.35 var(--sf-font-mono);
+}
+
+/* Keep the inline diagnostic identical inside and outside the Workbench's generic alerts. */
+.sf-blame-error[role="alert"],
+.sf-work .sf-viewer-body .sf-blame-error[role="alert"] {
+  padding: 0;
+  color: var(--sf-text);
+}
+
+.sf-blame-error-bar,
+.sf-blame-error-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sf-blame-error-bar {
+  justify-content: space-between;
+  padding: 7px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--sf-hl-warning) 38%, var(--sf-border));
+  background: color-mix(in srgb, var(--sf-hl-warning) 10%, var(--sf-surface));
+  font-size: 12px;
+}
+
+.sf-blame-error-main {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.sf-blame-error-icon {
+  color: var(--sf-hl-warning);
+  flex: none;
+}
+.sf-blame-error-bar .ant-btn {
+  flex: none;
+  font-size: 11.5px;
+}
+
+.sf-blame-error-disclosure {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sf-link);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: var(--sf-link-underline-offset);
+  cursor: pointer;
+}
+
+.sf-blame-error-details {
+  padding: 4px 12px 7px 34px;
+  border-bottom: 1px solid var(--sf-border);
+  background: color-mix(in srgb, var(--sf-hl-warning) 6%, var(--sf-surface));
+  color: var(--sf-text-muted);
+  font: 11.5px / 1.45 var(--sf-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

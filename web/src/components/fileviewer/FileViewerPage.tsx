@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { buildFileViewerRoute } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
+import { purgeFileGrantQueries } from '../../state/fileQueries';
 import { isWorkspaceFileQuery, matchesRemovedWorkspace } from '../../state/useFileBrowser';
 import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
 import { useWebStream } from '../../state/useWebStream';
@@ -55,8 +56,10 @@ function MonitoredFile({
         items.some((item) =>
           isWorkspaceFileQuery(key, (owner) => matchesRemovedWorkspace(owner, item), file.origin),
         )
-      )
-        setRevoked(target.token);
+      ) {
+        setRevoked(file.token);
+        purgeFileGrantQueries(client, file.token);
+      }
     },
   });
   return (

@@ -243,6 +243,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/files/{token}/blame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Compute Git blame line attribution for a granted source file. */
+        get: operations["GetWebFileBlame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/files/{token}/blame/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Check Git blame eligibility and current HEAD commit OID for a granted source file. */
+        get: operations["GetWebFileBlameStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/files/{token}/content": {
         parameters: {
             query?: never;
@@ -2954,6 +2988,56 @@ export interface components {
             /** @description Requested tokens whose grant is unknown, expired, or evicted and may be renewed. */
             expired: string[];
         };
+        /** @description Contiguous run-length-encoded line attribution range. */
+        WebFileBlameBlock: {
+            /** Format: int32 */
+            start_line: number;
+            /** Format: int32 */
+            end_line: number;
+            commit_oid?: string;
+        };
+        /** @description Deduplicated commit metadata referenced by blame blocks. */
+        WebFileBlameCommit: {
+            oid: string;
+            short_oid: string;
+            author: string;
+            authored_at: string;
+            subject: string;
+            previous_path?: string;
+        };
+        /**
+         * @description Machine-readable error code for Web Monitor file blame failures.
+         * @enum {string}
+         */
+        WebFileBlameErrorCode: "grant_invalid" | "file_not_found" | "permission_denied" | "non_regular_file" | "unsupported_file" | "incompatible_content" | "not_in_repository" | "untracked" | "no_commits" | "git_unavailable" | "timeout" | "command_failed" | "internal_error";
+        /** @description Structured error payload returned by Web Monitor file blame endpoints. */
+        WebFileBlameErrorDetail: {
+            code: components["schemas"]["WebFileBlameErrorCode"];
+            error: string;
+            /** @description Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid. */
+            path?: string;
+            /** @description Return destination for a valid grant. Omitted on grant_invalid. */
+            origin?: components["schemas"]["WebFileOrigin"];
+        };
+        /** @description Complete line attribution response for a granted source file. */
+        WebFileBlameResponse: {
+            content_hash: string;
+            /** Format: int32 */
+            line_count: number;
+            commits: components["schemas"]["WebFileBlameCommit"][];
+            blocks: components["schemas"]["WebFileBlameBlock"][];
+        };
+        /**
+         * @description Blame eligibility status for a granted source file.
+         * @enum {string}
+         */
+        WebFileBlameStatus: "available" | "not_in_repository" | "untracked" | "no_commits" | "git_unavailable";
+        /** @description Lightweight Git blame eligibility status for a granted source file. */
+        WebFileBlameStatusResponse: {
+            status: components["schemas"]["WebFileBlameStatus"];
+            /** @description Always populated with the resolved full HEAD commit OID when status is available; omitted otherwise. */
+            head_oid?: string;
+        };
         /** @description File or directory returned by a browser listing or search. */
         WebFileBrowserEntry: {
             /** @description Entry name without parent directories. */
@@ -3055,6 +3139,8 @@ export interface components {
             language?: string;
             /** @description UTF-8 file contents when preview_kind is markdown, html, or text (empty string preserved for 0-byte files). */
             text?: string;
+            /** @description Lowercase hex SHA-256 of the exact inline UTF-8 text bytes; always populated whenever text is present (including 0-byte empty text) and omitted for non-source previews. */
+            content_hash?: string;
             /** @description Direct file and image grants for this Markdown preview, resolved beside the opened file. */
             file_links?: components["schemas"]["TranscriptFileLink"][];
             /**
@@ -5425,6 +5511,167 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+        };
+    };
+    GetWebFileBlame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameErrorDetail"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameErrorDetail"];
+                };
+            };
+        };
+    };
+    GetWebFileBlameStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameStatusResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBlameErrorDetail"];
                 };
             };
         };

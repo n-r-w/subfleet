@@ -48,8 +48,8 @@ func sanitizedEnv(env, overrides []string) []string {
 	}), overrides...)
 }
 
-// killProcessGroupOnCancel sends cancellation to the command and its ordinary descendants.
-func killProcessGroupOnCancel(cmd *exec.Cmd) {
+// KillProcessGroupOnCancel sends cancellation to the command and its ordinary descendants.
+func KillProcessGroupOnCancel(cmd *exec.Cmd) {
 	//nolint:exhaustruct_v5 // The process deliberately inherits all OS defaults except its process group.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -99,7 +99,7 @@ func runGitCommand(
 	}
 	cmd.Env = sanitizedEnv(cmd.Environ(), overrides)
 	cmd.Stdin = input
-	killProcessGroupOnCancel(cmd)
+	KillProcessGroupOnCancel(cmd)
 	var diagnostic bytes.Buffer
 	cmd.Stderr = &diagnostic
 	out, err := cmd.Output()

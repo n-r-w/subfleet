@@ -437,6 +437,18 @@ var (
 	ErrUnknownSession = errors.New("unknown session")
 )
 
+// File blame failures recognized by the Web Monitor API.
+var (
+	ErrBlameUnsupportedFile     = errors.New("file is not a bounded source preview")
+	ErrBlameIncompatibleContent = errors.New("source rows do not match Git blame")
+	ErrBlameNotInRepository     = errors.New("file is not in a Git repository")
+	ErrBlameUntracked           = errors.New("file is not tracked by Git")
+	ErrBlameNoCommits           = errors.New("repository has no commits yet")
+	ErrBlameGitUnavailable      = errors.New("host Git executable is unavailable")
+	ErrBlameTimeout             = errors.New("timed out while checking Git blame")
+	ErrBlameCommandFailed       = errors.New("could not compute Git blame")
+)
+
 // MonitorUsecase serves read-only fleet monitoring views and unified live streams.
 type MonitorUsecase interface {
 	// GetSteering reads a pinned continuation of unposted corrections.

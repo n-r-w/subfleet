@@ -132,3 +132,20 @@ it('keeps the session and Inspector while replacing a link and paging diffs', ()
   act(() => void result.current.navigate(-1));
   expect(result.current.review).toMatchObject({ panel: 'files', path: null, files: [] });
 });
+
+// Closing a diff directly to Files clears diff parameters and selects the Files tab together.
+it('closes an open diff and switches to Files together', () => {
+  // Arrange a task route displaying a diff while Changes is active.
+  const wrapper = ({ children }: PropsWithChildren) =>
+    createElement(MemoryRouter, {
+      initialEntries: ['/tasks/t?panel=changes&root=%2Frepo&diff=src%2Fapp.ts&layer=unstaged'],
+      children,
+    });
+  const { result } = renderHook(() => useReview('t'), { wrapper });
+
+  // Act by closing the diff straight into Files.
+  act(() => result.current.closeDiff('files'));
+
+  // Assert the diff parameters are cleared and Files is selected.
+  expect(result.current).toMatchObject({ panel: 'files', path: null, diffSelection: undefined });
+});

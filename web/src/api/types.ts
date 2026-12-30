@@ -310,6 +310,19 @@ export type OpenFileRequest = components['schemas']['WebOpenFileRequest'];
 export type FileBrowserErrorCode = components['schemas']['WebFileBrowserErrorCode'];
 /** Classification of requested file grant tokens into available files and expired grants. */
 export type WebFileAvailability = components['schemas']['WebFileAvailability'];
+/** Availability reported by the lightweight Git probe. */
+export type WebFileBlameStatus = components['schemas']['WebFileBlameStatus'];
+/** Git eligibility and the resolved HEAD, when available. */
+export type WebFileBlameStatusResponse = components['schemas']['WebFileBlameStatusResponse'];
+/** Attribution for an exact snapshot of a granted file. */
+export type WebFileBlameResponse = components['schemas']['WebFileBlameResponse'];
+/** Metadata shared by all blocks attributed to one commit. */
+export type WebFileBlameCommit = components['schemas']['WebFileBlameCommit'];
+/** Stable diagnostic category for a blame request. */
+export type WebFileBlameErrorCode = components['schemas']['WebFileBlameErrorCode'];
+/** Diagnostic envelope returned by the blame routes. */
+export type WebFileBlameErrorDetail = components['schemas']['WebFileBlameErrorDetail'];
+
 /** Inspected file and its grant. */
 export type WebFileResponse = components['schemas']['WebFileResponse'];
 export type WebFilePreviewKind = components['schemas']['WebFilePreviewKind'];

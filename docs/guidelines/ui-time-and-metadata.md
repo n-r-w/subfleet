@@ -13,7 +13,7 @@ Every human-facing timestamp or duration in the UI is composed from three fixed 
 
 | Token | Format | Examples | Notes |
 | --- | --- | --- | --- |
-| **Date** | `<Mon> <D>` | `Jan 5`, `Dec 21`, `Dec 22` | Always English 3-letter month (`Jan`-`Dec`) + numeric day without leading zero. Never numeric dates (`22/12/26`, `02.01.2006`) and never locale-dependent month names. |
+| **Date** | `<Mon> <D>` (or `<Mon> <D>, YYYY` for historical cross-year dates) | `Jan 5`, `Dec 21`, `Nov 14, 2025` | Always English 3-letter month (`Jan`-`Dec`) + numeric day without leading zero. Historical views spanning prior calendar years (such as File Viewer Git blame) append `, YYYY` whenever the timestamp falls outside the current local calendar year. Never numeric dates (`22/12/26`, `02.01.2006`) and never locale-dependent month names. |
 | **Time** | `HH:MM` | `00:54`, `01:21`, `18:40` | Always 24-hour zero-padded hours and minutes. Seconds are omitted from visible UI text and preserved in hover tooltips (`Dec 22, 01:21:38`). |
 | **Duration** | `<s>s` / `<m>m` / `<h>h:<mm>m` | `0s`, `10s`, `4m`, `1h:00m`, `5h:10m` | Under 60 seconds: whole seconds (`10s`). Under 60 minutes: whole minutes (`4m`). 60 minutes or longer: hours and zero-padded minutes separated by `:` (`5h:10m`, `1h:05m`, `1h:00m`). Never space-separated (`1h 12m`) or mixed minute-second forms (`4m 05s`). |
 

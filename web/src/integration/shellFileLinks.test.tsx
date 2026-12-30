@@ -309,6 +309,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = String(input);
       if (url.includes('/memory/status')) return Response.json({ enabled: false });
       if (url.includes('/file-availability?')) return availableResponse(url);
+      if (url.endsWith('/blame/status')) return Response.json({ status: 'not_in_repository' });
       if (url.endsWith('/sessions/sf-cached-1') && !requests.length)
         return Response.json({ ...snapshot, history: transcriptHistory([entry('old')]) });
       requests.push(`${init?.method ?? 'GET'} ${url}`);
@@ -355,6 +356,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         const url = String(input);
         if (url.includes('/memory/status')) return Response.json({ enabled: false });
         if (url.includes('/file-availability?')) return availableResponse(url);
+        if (url.endsWith('/blame/status')) return Response.json({ status: 'not_in_repository' });
         requests.push(url);
         if (url.includes('/api/v1/sessions/')) {
           if (requests.length === 1) return Response.json(snapshot);

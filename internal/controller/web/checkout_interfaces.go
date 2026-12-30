@@ -109,6 +109,10 @@ type FileUsecase interface {
 	AvailableFiles(ctx context.Context, tokens []string) FileAvailability
 	// InspectFile reads metadata and a bounded preview for a grant.
 	InspectFile(ctx context.Context, token string) (FileInspectView, error)
+	// CheckFileBlameStatus checks Git eligibility for a granted source file.
+	CheckFileBlameStatus(ctx context.Context, token string) (FileBlameStatusView, error)
+	// BlameFile attributes the current source rows of a granted file.
+	BlameFile(ctx context.Context, token string) (FileBlameView, error)
 	// OpenFile opens the host file authorized by a grant.
 	OpenFile(ctx context.Context, token string) (OpenedFile, error)
 	// OpenHTMLPreview returns the validated source for a sandboxed HTML response.

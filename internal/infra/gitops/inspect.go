@@ -219,9 +219,13 @@ func (s *Service) resolvePair(ctx context.Context, root, baseRef, headRef string
 
 // unbornHEAD distinguishes a missing first commit from other failures resolving HEAD.
 func unbornHEAD(ctx context.Context, root string) bool {
-	const symbolicRef, quiet = "symbolic-ref", "--quiet"
+	const symbolicRef, showRef, verify, quiet = "symbolic-ref", "show-ref", "--verify", "--quiet"
 	ref, err := output(ctx, root, read, symbolicRef, quiet, head)
-	return err == nil && strings.HasPrefix(ref, heads)
+	if err != nil || !strings.HasPrefix(ref, heads) {
+		return false
+	}
+	_, err = output(ctx, root, read, showRef, verify, quiet, endOptions, gitLine(ref))
+	return exited(err, 1)
 }
 
 // countCommits counts the two-dot range between vetted object IDs.

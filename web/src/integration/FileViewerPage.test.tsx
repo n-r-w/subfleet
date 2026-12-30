@@ -40,7 +40,11 @@ function open(response: Response, hash = '', token = file.token) {
         ? Response.json({ available: ['next', 'img'], expired: [] })
         : response.clone(),
     );
-  vi.stubGlobal('fetch', fetcher);
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+    input.endsWith('/blame/status')
+      ? Promise.resolve(Response.json({ status: 'not_in_repository' }))
+      : fetcher(input, init),
+  );
   // jsdom does not finish CSS animations, including the manual copy dialog's opening motion.
   const { rerender } = render(<App />, {
     wrapper: ({ children }) => (

@@ -170,15 +170,44 @@ function ProjectRows({
     <>
       {entries.map((entry) => {
         const expanded = entry.kind === 'dir' ? project.state.expanded.has(entry.path) : undefined;
+        const active = project.state.selectedPath
+          ? project.state.selectedPath === entry.path
+          : project.activePath === entry.abs_path;
+        const pending =
+          project.state.pendingReveal?.path === entry.path
+            ? project.state.pendingReveal
+            : undefined;
         return (
-          <div key={entry.path}>
+          <div
+            key={entry.path}
+            ref={
+              pending
+                ? (node) => {
+                    if (!node) return;
+                    node.scrollIntoView?.({ block: 'center' });
+                    const scroller = node.closest('.sf-files-scroll');
+                    const scrollTop =
+                      scroller instanceof HTMLElement ? scroller.scrollTop : undefined;
+                    project.update((old) =>
+                      old.pendingReveal === pending
+                        ? {
+                            ...old,
+                            pendingReveal: undefined,
+                            treeScrollTop: scrollTop ?? old.treeScrollTop,
+                          }
+                        : old,
+                    );
+                  }
+                : undefined
+            }
+          >
             <FileRow
               entry={entry}
               decoration={decorations?.get(entry.path)}
               decorationSlot={project.git}
               depth={depth}
               expanded={expanded}
-              active={project.activePath === entry.abs_path}
+              active={active}
               registeredBase={project.registeredBase}
               onActivate={() => {
                 if (entry.kind === 'file') {
@@ -189,7 +218,7 @@ function ProjectRows({
                   const next = new Set(old.expanded);
                   if (next.has(entry.path)) next.delete(entry.path);
                   else next.add(entry.path);
-                  return { ...old, expanded: next };
+                  return { ...old, expanded: next, pendingReveal: undefined };
                 });
               }}
             />
@@ -250,7 +279,7 @@ export function ProjectTree(project: ProjectProps) {
       const next = new Set(old.expanded);
       const parts = entry.path.split('/');
       for (let i = 1; i <= parts.length; i++) next.add(parts.slice(0, i).join('/'));
-      return { ...old, expanded: next, searchQuery: '' };
+      return { ...old, expanded: next, searchQuery: '', pendingReveal: undefined };
     });
   }
   const navigation = useFileNavigation(
@@ -287,9 +316,22 @@ export function ProjectTree(project: ProjectProps) {
           navigation={navigation}
           label={labels.search}
           value={state.searchQuery}
-          onChange={(searchQuery) => update((old) => ({ ...old, searchQuery, searchScrollTop: 0 }))}
+          onChange={(searchQuery) =>
+            update((old) => ({
+              ...old,
+              searchQuery,
+              searchScrollTop: 0,
+              pendingReveal: undefined,
+            }))
+          }
           onClose={() =>
-            update((old) => ({ ...old, searchOpen: false, searchQuery: '', searchScrollTop: 0 }))
+            update((old) => ({
+              ...old,
+              searchOpen: false,
+              searchQuery: '',
+              searchScrollTop: 0,
+              pendingReveal: undefined,
+            }))
           }
         />
       )}
@@ -300,6 +342,7 @@ export function ProjectTree(project: ProjectProps) {
         identity={input ? `search:${query}` : 'tree'}
         ready={!error && (input ? searchReady : treeReady)}
         position={input ? state.searchScrollTop : state.treeScrollTop}
+        suspendRestore={!input && !!state.pendingReveal}
         onScroll={(position) =>
           update((old) =>
             input ? { ...old, searchScrollTop: position } : { ...old, treeScrollTop: position },

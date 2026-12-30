@@ -173,6 +173,16 @@ type ClientInterface interface {
 	// Inspect metadata and bounded text, Markdown, or HTML source for a transcript-linked or browser-opened file grant.
 	GetWebFile(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetWebFileBlame performs a GET /api/v1/web/files/{token}/blame (the `GetWebFileBlame` operationId) request.
+	//
+	// Compute Git blame line attribution for a granted source file.
+	GetWebFileBlame(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWebFileBlameStatus performs a GET /api/v1/web/files/{token}/blame/status (the `GetWebFileBlameStatus` operationId) request.
+	//
+	// Check Git blame eligibility and current HEAD commit OID for a granted source file.
+	GetWebFileBlameStatus(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetWebFileContent performs a GET /api/v1/web/files/{token}/content (the `GetWebFileContent` operationId) request.
 	//
 	// Stream raw bytes for an image, separate-tab PDF, or attachment download using a file grant.
@@ -1156,6 +1166,36 @@ func (c *Client) OpenWebFile(ctx context.Context, body OpenWebFileJSONRequestBod
 // Inspect metadata and bounded text, Markdown, or HTML source for a transcript-linked or browser-opened file grant.
 func (c *Client) GetWebFile(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetWebFileRequest(c.Server, token)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWebFileBlame performs a GET /api/v1/web/files/{token}/blame (the `GetWebFileBlame` operationId) request.
+//
+// Compute Git blame line attribution for a granted source file.
+func (c *Client) GetWebFileBlame(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWebFileBlameRequest(c.Server, token)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWebFileBlameStatus performs a GET /api/v1/web/files/{token}/blame/status (the `GetWebFileBlameStatus` operationId) request.
+//
+// Check Git blame eligibility and current HEAD commit OID for a granted source file.
+func (c *Client) GetWebFileBlameStatus(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWebFileBlameStatusRequest(c.Server, token)
 	if err != nil {
 		return nil, err
 	}
@@ -4662,6 +4702,74 @@ func NewGetWebFileRequest(server string, token string) (*http.Request, error) {
 	}
 
 	operationPath := "/api/v1/web/files/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetWebFileBlameRequest constructs an http.Request for the GetWebFileBlame method
+func NewGetWebFileBlameRequest(server string, token string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "token", token, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/files/" + pathParam0 + "/blame"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetWebFileBlameStatusRequest constructs an http.Request for the GetWebFileBlameStatus method
+func NewGetWebFileBlameStatusRequest(server string, token string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "token", token, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/files/" + pathParam0 + "/blame/status"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -12280,6 +12388,20 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetWebFileWithResponse(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*GetWebFileResponse, error)
 
+	// GetWebFileBlameWithResponse performs a GET /api/v1/web/files/{token}/blame (the `GetWebFileBlame` operationId) request.
+	//
+	// Compute Git blame line attribution for a granted source file.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWebFileBlameWithResponse(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*GetWebFileBlameResponse, error)
+
+	// GetWebFileBlameStatusWithResponse performs a GET /api/v1/web/files/{token}/blame/status (the `GetWebFileBlameStatus` operationId) request.
+	//
+	// Check Git blame eligibility and current HEAD commit OID for a granted source file.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWebFileBlameStatusWithResponse(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*GetWebFileBlameStatusResponse, error)
+
 	// GetWebFileContentWithResponse performs a GET /api/v1/web/files/{token}/content (the `GetWebFileContent` operationId) request.
 	//
 	// Stream raw bytes for an image, separate-tab PDF, or attachment download using a file grant.
@@ -14119,6 +14241,179 @@ func (r GetWebFileResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetWebFileResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWebFileBlameResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebFileBlameResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebFileBlameErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebFileBlameErrorDetail
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebFileBlameErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebFileBlameErrorDetail
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebFileBlameErrorDetail
+	// JSON504 the response for an HTTP 504 `application/json` response
+	JSON504 *WebFileBlameErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWebFileBlameResponse) GetJSON200() *WebFileBlameResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWebFileBlameResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetWebFileBlameResponse) GetJSON403() *WebFileBlameErrorDetail {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWebFileBlameResponse) GetJSON404() *WebFileBlameErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetWebFileBlameResponse) GetJSON422() *WebFileBlameErrorDetail {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetWebFileBlameResponse) GetJSON500() *WebFileBlameErrorDetail {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetWebFileBlameResponse) GetJSON503() *WebFileBlameErrorDetail {
+	return r.JSON503
+}
+
+// GetJSON504 returns the response for an HTTP 504 `application/json` response
+func (r GetWebFileBlameResponse) GetJSON504() *WebFileBlameErrorDetail {
+	return r.JSON504
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWebFileBlameResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWebFileBlameResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWebFileBlameResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWebFileBlameResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWebFileBlameStatusResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebFileBlameStatusResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebFileBlameErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebFileBlameErrorDetail
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebFileBlameErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebFileBlameErrorDetail
+	// JSON504 the response for an HTTP 504 `application/json` response
+	JSON504 *WebFileBlameErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWebFileBlameStatusResponse) GetJSON200() *WebFileBlameStatusResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWebFileBlameStatusResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetWebFileBlameStatusResponse) GetJSON403() *WebFileBlameErrorDetail {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWebFileBlameStatusResponse) GetJSON404() *WebFileBlameErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetWebFileBlameStatusResponse) GetJSON422() *WebFileBlameErrorDetail {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetWebFileBlameStatusResponse) GetJSON500() *WebFileBlameErrorDetail {
+	return r.JSON500
+}
+
+// GetJSON504 returns the response for an HTTP 504 `application/json` response
+func (r GetWebFileBlameStatusResponse) GetJSON504() *WebFileBlameErrorDetail {
+	return r.JSON504
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWebFileBlameStatusResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWebFileBlameStatusResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWebFileBlameStatusResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWebFileBlameStatusResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -23696,6 +23991,32 @@ func (c *ClientWithResponses) GetWebFileWithResponse(ctx context.Context, token 
 	return ParseGetWebFileResponse(rsp)
 }
 
+// GetWebFileBlameWithResponse performs a GET /api/v1/web/files/{token}/blame (the `GetWebFileBlame` operationId) request.
+//
+// Compute Git blame line attribution for a granted source file.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWebFileBlameWithResponse(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*GetWebFileBlameResponse, error) {
+	rsp, err := c.GetWebFileBlame(ctx, token, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWebFileBlameResponse(rsp)
+}
+
+// GetWebFileBlameStatusWithResponse performs a GET /api/v1/web/files/{token}/blame/status (the `GetWebFileBlameStatus` operationId) request.
+//
+// Check Git blame eligibility and current HEAD commit OID for a granted source file.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWebFileBlameStatusWithResponse(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*GetWebFileBlameStatusResponse, error) {
+	rsp, err := c.GetWebFileBlameStatus(ctx, token, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWebFileBlameStatusResponse(rsp)
+}
+
 // GetWebFileContentWithResponse performs a GET /api/v1/web/files/{token}/content (the `GetWebFileContent` operationId) request.
 //
 // Stream raw bytes for an image, separate-tab PDF, or attachment download using a file grant.
@@ -26476,6 +26797,149 @@ func ParseGetWebFileResponse(rsp *http.Response) (*GetWebFileResponse, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWebFileBlameResponse parses an HTTP response from a GetWebFileBlameWithResponse call
+func ParseGetWebFileBlameResponse(rsp *http.Response) (*GetWebFileBlameResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWebFileBlameResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebFileBlameResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebFileBlameErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebFileBlameErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebFileBlameErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebFileBlameErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebFileBlameErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest WebFileBlameErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWebFileBlameStatusResponse parses an HTTP response from a GetWebFileBlameStatusWithResponse call
+func ParseGetWebFileBlameStatusResponse(rsp *http.Response) (*GetWebFileBlameStatusResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWebFileBlameStatusResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebFileBlameStatusResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebFileBlameErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebFileBlameErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebFileBlameErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebFileBlameErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest WebFileBlameErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
 
 	}
 

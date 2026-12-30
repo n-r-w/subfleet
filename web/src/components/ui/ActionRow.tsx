@@ -73,20 +73,15 @@ const RowMenu = createContext<{
 } | null>(null);
 
 /** Only row chrome handles secondary clicks, never portal content or native editing targets. */
-export function ActionRow({
-  as: Row = 'div',
-  ...props
-}: ComponentPropsWithoutRef<'div'> & {
-  /** Use a native summary when the row itself toggles a disclosure. */
-  as?: 'div' | 'summary';
-}) {
+export function ActionRow(props: ComponentPropsWithoutRef<'div'>) {
   const [anchor, setAnchor] = useState<Anchor>(null);
   useDismissPointMenuOnScroll(anchor && anchor !== 'button' ? anchor.origin : undefined, () =>
     setAnchor(null),
   );
   return (
     <RowMenu.Provider value={{ anchor, setAnchor }}>
-      <Row
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Row container intercepts context menu and Escape focus return for its child controls. */}
+      <div
         {...props}
         onKeyDownCapture={(event: KeyboardEvent<HTMLElement>) => {
           if (event.key === 'Escape' && anchor && anchor !== 'button')
@@ -105,10 +100,9 @@ export function ActionRow({
             return;
           event.preventDefault();
           const origin =
-            target.closest('button') ??
-            (Row === 'summary'
-              ? event.currentTarget
-              : (event.currentTarget.querySelector('button') ?? event.currentTarget));
+            target.closest<HTMLElement>('button, summary') ??
+            event.currentTarget.querySelector<HTMLElement>('button, summary') ??
+            event.currentTarget;
           setAnchor({ left: event.clientX, top: event.clientY, origin });
         }}
       />

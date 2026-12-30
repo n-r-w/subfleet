@@ -76,6 +76,7 @@ export function FileScroll({
   label,
   ready,
   position,
+  suspendRestore,
   onScroll,
   children,
 }: {
@@ -89,6 +90,8 @@ export function FileScroll({
   ready: boolean;
   /** Task-local scroll offset of this view. */
   position: number;
+  /** Leaves scrolling to a pending reveal target instead of restoring a prior offset. */
+  suspendRestore?: boolean;
   onScroll: (position: number) => void;
   /** Current list content and notices. */
   children: ReactNode;
@@ -96,8 +99,11 @@ export function FileScroll({
   const scroller = useRef<HTMLElement>(null);
   const positionRef = useRef(position);
   positionRef.current = position;
+  // Track reveal suspension via ref so ending suspension never triggers a stale scroll restoration.
+  const suspendRestoreRef = useRef(suspendRestore);
+  suspendRestoreRef.current = suspendRestore;
   useLayoutEffect(() => {
-    if (ready && scroller.current?.dataset.view === identity)
+    if (ready && !suspendRestoreRef.current && scroller.current?.dataset.view === identity)
       scroller.current.scrollTop = positionRef.current;
   }, [identity, ready]);
   return (

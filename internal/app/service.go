@@ -237,8 +237,8 @@ func New(
 	hostUser := projectdir.HostUser()
 	browser := projectdir.NewBrowser(hostFiles, homeDir)
 	fileBrowser := filebrowser.New(checkouts, browser)
-	webFiles := webfile.New(hostFiles, time.Now, homeDir, hostUser, fileBrowser, observations)
 	gitOpsAdapter := gitopsinfra.New(hostFiles, git)
+	webFiles := webfile.New(hostFiles, time.Now, homeDir, hostUser, fileBrowser, observations, gitOpsAdapter)
 	writers := []gitopsuc.TextGeneratorRegistration{
 		{Driver: driver.PiRPC, Generator: piAdapter},
 		{Driver: driver.CodexAppServer, Generator: codexAdapter},

@@ -81,6 +81,8 @@ export function openWorkbench({
     const url = new URL(input, location.origin);
     const response = override?.(url, init);
     if (response) return response;
+    if (url.pathname.endsWith('/blame/status'))
+      return Response.json({ status: 'not_in_repository' });
     if (url.pathname.endsWith('/files/tree')) {
       if (missing)
         return Response.json(

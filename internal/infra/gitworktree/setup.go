@@ -38,7 +38,7 @@ func (s *Service) RunSetupScript(
 		setupRootEnv + params.RootPath, setupWorktreeEnv + params.WorktreePath,
 		setupBranchEnv + params.Branch, setupProjectEnv + params.ProjectName,
 	})
-	killProcessGroupOnCancel(cmd)
+	KillProcessGroupOnCancel(cmd)
 	// A shared writer makes os/exec combine both streams without concurrent writes.
 	cmd.Stdout, cmd.Stderr = params.Output, params.Output
 	if err := errors.Join(cmd.Run(), ctx.Err()); err != nil {

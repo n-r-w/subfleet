@@ -669,6 +669,122 @@ paths:
                 $ref: '#/components/schemas/WebFileErrorDetail'
       tags:
         - web
+  /api/v1/web/files/{token}/blame:
+    get:
+      operationId: GetWebFileBlame
+      description: Compute Git blame line attribution for a granted source file.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameErrorDetail'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameErrorDetail'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameErrorDetail'
+        '504':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameErrorDetail'
+      tags:
+        - web
+  /api/v1/web/files/{token}/blame/status:
+    get:
+      operationId: GetWebFileBlameStatus
+      description: Check Git blame eligibility and current HEAD commit OID for a granted source file.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameStatusResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameErrorDetail'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameErrorDetail'
+        '504':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileBlameErrorDetail'
+      tags:
+        - web
   /api/v1/web/files/{token}/content:
     get:
       operationId: GetWebFileContent
@@ -9863,6 +9979,143 @@ components:
           items:
             type: string
           description: Requested tokens whose grant is unknown, expired, or evicted and may be renewed.
+    WebFileBlameBlock:
+      type: object
+      required:
+        - start_line
+        - end_line
+      properties:
+        start_line:
+          type: integer
+          format: int32
+          minimum: 1
+        end_line:
+          type: integer
+          format: int32
+          minimum: 1
+        commit_oid:
+          type: string
+      description: Contiguous run-length-encoded line attribution range.
+    WebFileBlameCommit:
+      type: object
+      required:
+        - oid
+        - short_oid
+        - author
+        - authored_at
+        - subject
+      properties:
+        oid:
+          type: string
+        short_oid:
+          type: string
+        author:
+          type: string
+        authored_at:
+          type: string
+        subject:
+          type: string
+        previous_path:
+          type: string
+      description: Deduplicated commit metadata referenced by blame blocks.
+    WebFileBlameErrorCode:
+      type: string
+      enum:
+        - grant_invalid
+        - file_not_found
+        - permission_denied
+        - non_regular_file
+        - unsupported_file
+        - incompatible_content
+        - not_in_repository
+        - untracked
+        - no_commits
+        - git_unavailable
+        - timeout
+        - command_failed
+        - internal_error
+      description: Machine-readable error code for Web Monitor file blame failures.
+      x-enum-varnames:
+        - WebFileBlameErrorGrantInvalid
+        - WebFileBlameErrorFileNotFound
+        - WebFileBlameErrorPermissionDenied
+        - WebFileBlameErrorNonRegularFile
+        - WebFileBlameErrorUnsupportedFile
+        - WebFileBlameErrorIncompatibleContent
+        - WebFileBlameErrorNotInRepository
+        - WebFileBlameErrorUntracked
+        - WebFileBlameErrorNoCommits
+        - WebFileBlameErrorGitUnavailable
+        - WebFileBlameErrorTimeout
+        - WebFileBlameErrorCommandFailed
+        - WebFileBlameErrorInternalError
+    WebFileBlameErrorDetail:
+      type: object
+      required:
+        - code
+        - error
+      properties:
+        code:
+          $ref: '#/components/schemas/WebFileBlameErrorCode'
+        error:
+          type: string
+        path:
+          type: string
+          description: Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid.
+        origin:
+          allOf:
+            - $ref: '#/components/schemas/WebFileOrigin'
+          description: Return destination for a valid grant. Omitted on grant_invalid.
+      description: Structured error payload returned by Web Monitor file blame endpoints.
+    WebFileBlameResponse:
+      type: object
+      required:
+        - content_hash
+        - line_count
+        - commits
+        - blocks
+      properties:
+        content_hash:
+          type: string
+        line_count:
+          type: integer
+          format: int32
+          minimum: 0
+        commits:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebFileBlameCommit'
+        blocks:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebFileBlameBlock'
+      description: Complete line attribution response for a granted source file.
+    WebFileBlameStatus:
+      type: string
+      enum:
+        - available
+        - not_in_repository
+        - untracked
+        - no_commits
+        - git_unavailable
+      description: Blame eligibility status for a granted source file.
+      x-enum-varnames:
+        - WebFileBlameAvailable
+        - WebFileBlameNotInRepository
+        - WebFileBlameUntracked
+        - WebFileBlameNoCommits
+        - WebFileBlameGitUnavailable
+    WebFileBlameStatusResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: '#/components/schemas/WebFileBlameStatus'
+        head_oid:
+          type: string
+          description: Always populated with the resolved full HEAD commit OID when status is available; omitted otherwise.
+      description: Lightweight Git blame eligibility status for a granted source file.
     WebFileBrowserEntry:
       type: object
       required:
@@ -10112,6 +10365,9 @@ components:
           description: UTF-8 file contents when preview_kind is markdown, html, or text (empty string preserved for 0-byte files).
           x-omitzero: true
           x-omitempty: false
+        content_hash:
+          type: string
+          description: Lowercase hex SHA-256 of the exact inline UTF-8 text bytes; always populated whenever text is present (including 0-byte empty text) and omitted for non-source previews.
         file_links:
           type: array
           items:

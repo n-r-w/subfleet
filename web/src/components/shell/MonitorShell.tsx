@@ -27,6 +27,7 @@ import {
   FileAvailabilityProvider,
   useFileAvailabilityStore,
 } from '../../state/fileAvailabilityStore';
+import { isFileGrantQuery, purgeFileGrantQueries } from '../../state/fileQueries';
 import type { MemoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { type SessionDetailCache, visibleTranscriptEntries } from '../../state/sessionCache';
@@ -301,6 +302,7 @@ function WorkbenchShell({
     (taskId) => (historyPositions.has(taskId) ? false : undefined),
   );
   const snapshot = task.data;
+  const filesGitAvailable = project?.is_git ?? snapshot?.task.project.is_git ?? false;
   // Prefer the selected list entry over stale detail when reopening an archived chat.
   const selectedTask = mounted ? snapshot?.task : (chatList.selectedCard ?? snapshot?.task);
   const syncedSidebar = useRef<{ target: string; archived: boolean } | undefined>(undefined);
@@ -617,7 +619,7 @@ function WorkbenchShell({
   function onTasksDeleted(event: TasksDeleted) {
     reconcileStreamDeleted(event.task_ids, 'fleet');
   }
-  // Revoked content is discarded even when no automatic read is allowed.
+  // Clear navigation and cached replacement grants outside the token-keyed purge.
   function onGrantInvalid(token: string) {
     fileAvailability.invalidate(token);
     fileBrowser.purgeToken(token);
@@ -629,6 +631,7 @@ function WorkbenchShell({
         queryKey: readonly unknown[];
         state: { data: unknown };
       }) =>
+        !isFileGrantQuery(queryKey, token) &&
         (queryKey[0] === 'browserFile' ||
           queryKey[0] === 'webFile' ||
           queryKey[0] === 'fileLocation') &&
@@ -660,7 +663,7 @@ function WorkbenchShell({
   function onMonitorRemoved(items: MonitorRemoval[]) {
     const revoked = new Set<string>();
     for (const [queryKey, file] of queryClient.getQueriesData<WebFileResponse>({
-      queryKey: ['webFile'],
+      predicate: ({ queryKey }) => queryKey[0] === 'webFile' || queryKey[0] === 'browserFile',
     })) {
       if (
         file &&
@@ -672,7 +675,10 @@ function WorkbenchShell({
       )
         revoked.add(file.token);
     }
-    for (const token of revoked) onGrantInvalid(token);
+    for (const token of revoked) {
+      onGrantInvalid(token);
+      purgeFileGrantQueries(queryClient, token);
+    }
     const deletedTaskIds: string[] = [];
     for (const item of items) {
       const { project_key, worktree_id, task_id, session_id } = item;
@@ -836,6 +842,17 @@ function WorkbenchShell({
           onOpenNested: fileBrowser.openNested,
         }
       : undefined;
+  function showInFiles(path: string, closeOpenDiff: boolean) {
+    fileBrowser.revealProjectFile(path);
+    if (closeOpenDiff) {
+      setFocusMode('none');
+      route.closeDiff('files');
+    } else {
+      route.tab('files');
+    }
+    activity.open();
+  }
+
   const diff = checkoutTarget
     ? {
         target: checkoutTarget,
@@ -845,6 +862,7 @@ function WorkbenchShell({
         uncommitted: scope.uncommitted,
         search: scope.search,
         listBase,
+        onShowInFiles: (path: string) => showInFiles(path, true),
       }
     : undefined;
 
@@ -853,6 +871,7 @@ function WorkbenchShell({
       review={route}
       taskId={id}
       sessionId={sessionId}
+      gitFilesTarget={filesGitAvailable ? filesTarget : undefined}
       registeredBase={registeredBase}
       onLoadedPath={reportPreviewPath}
       browser={browserPreview}
@@ -909,6 +928,7 @@ function WorkbenchShell({
 
   function openTranscriptFile(request: Parameters<typeof route.openFile>[0]) {
     clearLocalInspection();
+    fileBrowser.clearProjectSelection();
     if (!panels.desktop) dismiss(true);
     route.openFile(request);
   }
@@ -1444,7 +1464,7 @@ function WorkbenchShell({
                   key={workspaceTargetKey(filesTarget)}
                   target={filesTarget}
                   exposed={filesExposed}
-                  git={project?.is_git ?? snapshot?.task.project.is_git ?? false}
+                  git={filesGitAvailable}
                   registeredBase={registeredBase}
                   state={fileBrowser.state}
                   update={fileBrowser.update}
@@ -1506,6 +1526,7 @@ function WorkbenchShell({
                     clearLocalInspection();
                     route.selectWorktree(target);
                   }}
+                  onShowInFiles={(path) => showInFiles(path, false)}
                 />
               </Suspense>
             </ChunkErrorBoundary>

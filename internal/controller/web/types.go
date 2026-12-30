@@ -164,10 +164,43 @@ type FileInspectView struct {
 	Language mo.Option[string]
 	// Text carries the bounded source for text, Markdown, and HTML files.
 	Text mo.Option[string]
+	// ContentHash identifies the exact inline source snapshot when text is present.
+	ContentHash mo.Option[string]
 	// PreviewLimitBytes is the byte truncation limit when preview text was capped.
 	PreviewLimitBytes mo.Option[int64]
 	// FileLinks holds nested file links resolved from Markdown previews.
 	FileLinks []TranscriptFileLink
+}
+
+// FileBlameStatusView describes eligibility and, when available, the current HEAD.
+type FileBlameStatusView struct {
+	Status  string            // Semantic availability status.
+	HeadOID mo.Option[string] // Full commit OID when blame is available.
+}
+
+// FileBlameView attributes the rows of one bounded file snapshot.
+type FileBlameView struct {
+	ContentHash string                // SHA-256 of the source bytes.
+	LineCount   int                   // Number of verified source rows.
+	Commits     []FileBlameCommitView // Deduplicated commit metadata.
+	Blocks      []FileBlameBlockView  // Contiguous line attributions in source order.
+}
+
+// FileBlameCommitView describes a commit referenced by an attribution block.
+type FileBlameCommitView struct {
+	OID          string            // Full Git object ID.
+	ShortOID     string            // Display abbreviation.
+	Author       string            // Author name.
+	AuthoredAt   time.Time         // Authored instant.
+	Subject      string            // Commit subject.
+	PreviousPath mo.Option[string] // Admitted historical path, if different and unambiguous.
+}
+
+// FileBlameBlockView describes an inclusive, one-based range of equal attribution.
+type FileBlameBlockView struct {
+	StartLine int               // First row in the range.
+	EndLine   int               // Last row in the range.
+	CommitOID mo.Option[string] // Attributing commit; absent for uncommitted lines.
 }
 
 // HTMLPreviewMediaType is the media type shared by HTML inspection and preview responses.

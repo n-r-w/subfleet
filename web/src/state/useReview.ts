@@ -236,9 +236,10 @@ function createReviewRoute(
     if (fileDepth && fileDepth >= files.length) void navigate(-fileDepth);
     else visit(location.pathname, inspector(), true);
   }
-  function closeDiff() {
+  function closeDiff(nextPanel?: 'files') {
     const params = new URLSearchParams(query);
     for (const key of diffParams) params.delete(key);
+    if (nextPanel) params.set('panel', nextPanel);
     visit(location.pathname, params, true);
   }
   function clearInspection() {

@@ -5,20 +5,25 @@ import {
   DownloadOutlined,
   ExpandOutlined,
   ExportOutlined,
+  HistoryOutlined,
+  LoadingOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
-import { App as AntApp, Button, Segmented } from 'antd';
+import { App as AntApp, Button, Segmented, Tooltip } from 'antd';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
+import { useDelayedValue } from '../../state/useDelayedValue';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { useCopyText } from '../ui/useCopyText';
 import { focusWidthLabels, IconButton, ViewHeader } from '../ui/ViewHeader';
+import type { BlameButtonState } from './blame';
 import type { LineRange } from './CodeViewer';
 import { buildFilePreviewUrl } from './HtmlPreview';
 import './FileViewerHeader.css';
 import { isPlainClick } from './linkText';
+import type { PreviewMode } from './sourceMode';
 
 // Labels shared by file utilities and lightweight viewer states.
 const downloadLabel = 'Download';
@@ -34,8 +39,9 @@ const jumpLabel = 'Jump to line';
 const clearLineLabel = 'Clear line selection';
 const fileTitle = 'File viewer';
 
-// Presentation modes for files with both rendered and raw views.
-export type PreviewMode = 'preview' | 'raw';
+/** Blame toggle labels and delayed loading affordance. */
+const blameLabels = { toggle: 'Git blame', show: 'Show Git blame', hide: 'Hide Git blame' };
+const blameSpinnerDelayMs = 150;
 
 /** Whether the viewer owns a page or is embedded in the Workbench. */
 export type ViewerPresentation = 'standalone' | 'embedded';
@@ -46,6 +52,14 @@ interface HeaderProps {
   file?: WebFileResponse;
   /** Whether external actions would target a missing file. */
   stale?: boolean;
+  /** Visibility or disabled explanation for the blame toggle. */
+  blameButton: BlameButtonState;
+  /** Whether attribution was requested for this file. */
+  blameEnabled: boolean;
+  /** Whether the viewer is still waiting for its initial attribution. */
+  blameLoading: boolean;
+  /** Enables or disables attribution for this file. */
+  onToggleBlame: () => void;
   /** Keeps the Raw control available when the loaded HTML outlives its source. */
   frameMounted?: boolean;
   // Failed inspection details used to retain the file's context.
@@ -134,6 +148,10 @@ export function Download({ token, compact = false, onFailure }: DownloadProps) {
 export function FileViewerHeader({
   file,
   stale,
+  blameButton,
+  blameEnabled,
+  blameLoading,
+  onToggleBlame,
   frameMounted,
   error,
   lineStart,
@@ -156,6 +174,12 @@ export function FileViewerHeader({
   onToggleFocus,
 }: HeaderProps) {
   const { message } = AntApp.useApp();
+  const blameSpinner = useDelayedValue(blameLoading ? true : undefined, {
+    delayInitial: true,
+    showDelayMs: blameSpinnerDelayMs,
+    resetKey: file?.path,
+    immediateHide: !blameEnabled || blameButton === 'hidden' || blameButton.kind === 'disabled',
+  });
   const { copy, manualDialog } = useCopyText();
   const handleCopyContents = async (value: string) => {
     message.destroy(copyNotice);
@@ -230,6 +254,27 @@ export function FileViewerHeader({
               {!stale && (
                 <OpenInEditorButton absPath={file.path} isDir={false} line={editorLine} compact />
               )}
+              {blameButton !== 'hidden' &&
+                (blameButton.kind === 'disabled' ? (
+                  <Tooltip title={blameButton.reason} trigger={['hover', 'focus']}>
+                    <IconButton
+                      label={blameLabels.toggle}
+                      title=""
+                      aria-disabled="true"
+                      icon={<HistoryOutlined />}
+                    />
+                  </Tooltip>
+                ) : (
+                  <IconButton
+                    label={blameLabels.toggle}
+                    title={blameEnabled ? blameLabels.hide : blameLabels.show}
+                    aria-pressed={blameEnabled}
+                    aria-busy={blameSpinner || undefined}
+                    className="sf-blame-toggle"
+                    icon={blameSpinner ? <LoadingOutlined spin /> : <HistoryOutlined />}
+                    onClick={onToggleBlame}
+                  />
+                ))}
               {switchable || frameMounted ? (
                 <Segmented<PreviewMode>
                   className="sf-viewer-mode"

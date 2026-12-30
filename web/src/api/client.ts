@@ -46,6 +46,10 @@ import type {
   UpdateWorkStageRequest,
   WebConversationFindResponse,
   WebFileAvailability,
+  WebFileBlameErrorCode,
+  WebFileBlameErrorDetail,
+  WebFileBlameResponse,
+  WebFileBlameStatusResponse,
   WebFileErrorCode,
   WebFileResponse,
   WebMemoryRebuildResponse,
@@ -940,6 +944,48 @@ async function readWebFile(url: string, init: RequestInit): Promise<WebFileRespo
   }
   if (!response.ok) throw new WebFileApiError(response.status, parseErrorDetail(response, body));
   return JSON.parse(body) as WebFileResponse;
+}
+
+/** HTTP failure reported by the grant-based Git blame routes. */
+export class WebFileBlameApiError extends ApiError {
+  /** Stable blame category when supplied by the daemon. */
+  readonly code?: WebFileBlameErrorCode;
+  /** Authorized path associated with the failure. */
+  readonly path?: WebFileBlameErrorDetail['path'];
+  /** Authorized origin associated with the failure. */
+  readonly origin?: WebFileBlameErrorDetail['origin'];
+
+  /** Preserves the original diagnostic and optional grant context. */
+  constructor(status: number, detail: ParsedError) {
+    super(status, detail.error);
+    this.name = 'WebFileBlameApiError';
+    this.code = detail.code as WebFileBlameErrorCode | undefined;
+    this.path = detail.path;
+    this.origin = detail.origin;
+  }
+}
+
+/** Decodes errors on both Git blame routes without normalizing diagnostic text. */
+function blameError(status: number, detail: ParsedError) {
+  return new WebFileBlameApiError(status, detail);
+}
+
+/** Checks a granted file's availability without computing attribution. */
+export function fetchWebFileBlameStatus(token: string, signal?: AbortSignal) {
+  return requestJson<WebFileBlameStatusResponse>(
+    `${fileUrl(token)}/blame/status`,
+    { signal, cache: 'no-store' },
+    blameError,
+  );
+}
+
+/** Reads attribution for the current bytes of a granted file. */
+export function fetchWebFileBlame(token: string, signal?: AbortSignal) {
+  return requestJson<WebFileBlameResponse>(
+    `${fileUrl(token)}/blame`,
+    { signal, cache: 'no-store' },
+    blameError,
+  );
 }
 
 export function postReload(): Promise<ReloadResult> {

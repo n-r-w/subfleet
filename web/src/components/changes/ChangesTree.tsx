@@ -1,5 +1,6 @@
 import {
   DeleteOutlined,
+  FolderOpenOutlined,
   MinusOutlined,
   MoreOutlined,
   PlusOutlined,
@@ -10,6 +11,7 @@ import { type ReactNode, useState } from 'react';
 import type { DiffOptions } from '../../api/client';
 import type { Changes } from '../../api/types';
 import type { DiffSelection } from '../../state/diffRoute';
+import { isEditorMenuKey } from '../editor/OpenInEditorMenuItem';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { useReferenceActions } from '../files/ReferenceActions';
 import { ActionRow, RowDropdown, treeDepthStyle, useRowMenu } from '../ui/ActionRow';
@@ -24,6 +26,9 @@ import {
   type Layer,
   type Leaf,
   matchesPath,
+  type ProjectFileTarget,
+  projectFileTarget,
+  showInFilesLabels,
   splitLevel,
 } from './changeFiles';
 
@@ -47,6 +52,7 @@ export function ChangesTree({
   commit,
   registeredBase,
   open,
+  onShowInFiles,
   mutations,
 }: {
   /** Current checkout projection. */ data: Changes;
@@ -61,6 +67,8 @@ export function ChangesTree({
     path: string,
     scope?: DiffOptions,
   ) => void;
+  /** Reveals a file in Project Files without opening a preview; omitted in standalone views. */
+  onShowInFiles?: (path: string) => void;
 }) {
   const [confirm, setConfirm] = useState<{
     action: 'discard' | 'deleteUntracked';
@@ -117,6 +125,7 @@ export function ChangesTree({
             registeredBase={registeredBase}
             selected={selected}
             open={open}
+            onShowInFiles={onShowInFiles}
             mutations={mutations}
             ask={ask}
           />
@@ -165,13 +174,16 @@ function TreeDisclosure({
   /** Non-interactive disclosure contents. */ heading: ReactNode;
   /** Sibling controls scoped to this group. */ actions?: ReactNode;
   /** Disclosed rows. */ children: ReactNode;
-  /** Spacing class for the enclosing group. */ className?: string;
+  /** Spacing or behavior class for the enclosing group. */ className?: string;
   /** Layout class for the summary row. */ rowClass: string;
   /** Indentation depth for a directory. */ depth?: number;
 }) {
   const Row = actions ? ActionRow : 'div';
   return (
-    <Row className={`sf-git-disclosure ${className ?? ''}`} data-actions={!!actions}>
+    <Row
+      className={className ? `sf-git-disclosure ${className}` : 'sf-git-disclosure'}
+      data-actions={!!actions}
+    >
       <details open>
         <summary
           className={`sf-tree-row sf-git-tree-line ${rowClass}`}
@@ -202,6 +214,8 @@ interface TreeLevelProps {
     path: string,
     scope: DiffOptions,
   ) => void;
+  /** Reveals a file in Project Files without opening a preview. */
+  onShowInFiles?: (path: string) => void;
   /** Optional checkout mutations. */ mutations?: TreeMutations;
   /** Freezes a destructive scope for confirmation. */ ask: (
     action: 'discard' | 'deleteUntracked',
@@ -222,6 +236,7 @@ function TreeLevel(props: TreeLevelProps) {
     registeredBase,
     selected,
     open,
+    onShowInFiles,
     ...actions
   } = props;
   const { directories, local } = splitLevel(files, prefix);
@@ -232,6 +247,11 @@ function TreeLevel(props: TreeLevelProps) {
       .map((file) => {
         const name = file.path.split('/').at(-1) ?? file.path;
         const active = !!selected && matchesDiffSelection(selected, root, file.path, scope, true);
+        const deleted = deletedPaths.has(file.path);
+        const reference = checkoutReference(root, file.path, registeredBase);
+        const showTarget = onShowInFiles
+          ? projectFileTarget({ absPath: reference.absPath, baseDir: registeredBase, deleted })
+          : undefined;
         return (
           <ActionRow
             key={file.path}
@@ -271,8 +291,10 @@ function TreeLevel(props: TreeLevelProps) {
                 layer={scope.layer}
                 level="file"
                 files={[file]}
-                omitEditor={deletedPaths.has(file.path)}
-                reference={checkoutReference(root, file.path, registeredBase)}
+                omitEditor={deleted}
+                showTarget={showTarget}
+                onShowInFiles={onShowInFiles}
+                reference={reference}
               />
             </div>
           </ActionRow>
@@ -295,6 +317,7 @@ function TreeLevel(props: TreeLevelProps) {
           <TreeDisclosure
             key={path}
             depth={depth}
+            className="sf-git-folder-disclosure"
             rowClass="sf-git-directory"
             actions={
               <TreeActions
@@ -321,6 +344,7 @@ function TreeLevel(props: TreeLevelProps) {
       })}
       {rootGroup ? (
         <TreeDisclosure
+          className="sf-git-folder-disclosure"
           rowClass="sf-git-directory"
           depth={0}
           actions={
@@ -355,6 +379,8 @@ function TreeActions({
   files,
   reference,
   omitEditor,
+  showTarget,
+  onShowInFiles,
   mutations,
   ask,
 }: {
@@ -363,6 +389,9 @@ function TreeActions({
   /** Complete selection, including filtered-out paths. */ files: Leaf[];
   /** Reference copy target when applicable. */ reference?: ReturnType<typeof checkoutReference>;
   /** The file path is known to be absent on disk. */ omitEditor?: boolean;
+  /** Resolved Project Files reveal state for a file row. */ showTarget?: ProjectFileTarget;
+  /** Reveals a file in Project Files when hosted inside the Workbench. */
+  onShowInFiles?: (path: string) => void;
   /** Mutations are absent on the standalone page. */ mutations?: TreeMutations;
   /** Opens a frozen bulk confirmation. */ ask: TreeLevelProps['ask'];
 }) {
@@ -383,6 +412,31 @@ function TreeActions({
     ? files.filter(({ status }) => status === '?').map(({ path }) => path)
     : [];
   const menu: NonNullable<MenuProps['items']> = [...items];
+  if (level === 'file' && onShowInFiles && showTarget) {
+    const showPath = showTarget.path;
+    const showItem: NonNullable<MenuProps['items']>[number] = {
+      key: 'show-in-files',
+      icon: <FolderOpenOutlined aria-hidden />,
+      disabled: !showPath,
+      title: showTarget.disabledReason,
+      label: showTarget.shortReason ? (
+        <span className="sf-menu-item-reason" title={showTarget.disabledReason}>
+          <span>{showInFilesLabels.action}</span>
+          <small>{showTarget.shortReason}</small>
+        </span>
+      ) : (
+        showInFilesLabels.action
+      ),
+      onClick: ({ domEvent }) => {
+        domEvent.stopPropagation();
+        if (showPath) onShowInFiles(showPath);
+      },
+    };
+    const first = menu[0];
+    const hasEditorFirst = !!first && 'key' in first && isEditorMenuKey(String(first.key));
+    if (hasEditorFirst || !menu.length) menu.unshift(showItem);
+    else menu.unshift(showItem, { type: 'divider' });
+  }
   if (untracked.length) {
     if (menu.length) menu.push({ type: 'divider' });
     menu.push({

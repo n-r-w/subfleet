@@ -46,10 +46,12 @@ it.each([
     expect(first).toHaveAttribute('aria-current', 'true');
     expect(changes.queryByRole('button', { name: /stage|discard|delete/i })).toBeNull();
     expect(screen.getByText('1/2')).toBeVisible();
-    // Act and assert: both the header and read-only tree reuse confirmed daemon metadata.
+    // Act and assert: both the header and read-only tree reuse confirmed daemon metadata and omit Show in Files.
+    expect(screen.queryByRole('button', { name: 'Show in Files' })).toBeNull();
     const launch = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     fireEvent.click(screen.getByRole('button', { name: 'Open in VS Code' }));
     fireEvent.contextMenu(first, { button: 2 });
+    expect(screen.queryByRole('menuitem', { name: /Show in Files/ })).toBeNull();
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in VS Code' }));
     expect(
       launch.mock.contexts.map((link) => (link as HTMLAnchorElement).getAttribute('href')),

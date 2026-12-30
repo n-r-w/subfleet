@@ -19,14 +19,12 @@ import { useMonitorRead } from '../../state/useMonitorRead';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { CoverageNotice } from '../files/CoverageNotice';
 import type { LineRange } from './CodeViewer';
-import { FileViewerBody, showsSource } from './FileViewerBody';
-import {
-  FileViewerHeader,
-  type PreviewMode,
-  startNativeDownload,
-  type ViewerPresentation,
-} from './FileViewerHeader';
+import { FileViewerBody } from './FileViewerBody';
+import { FileViewerHeader, startNativeDownload, type ViewerPresentation } from './FileViewerHeader';
 import { countSourceLines } from './highlight';
+import { deniesSnapshot } from './snapshotAccess';
+import { type PreviewMode, showsSource } from './sourceMode';
+import { useFileBlame } from './useFileBlame';
 
 /** Identifies a browser open whose POST response is already a complete inspection. */
 export interface BrowserRequest {
@@ -58,6 +56,8 @@ type ViewerProps = ViewerSource & {
   presentation: ViewerPresentation;
   /** Independent position identity for this preview stack entry. */
   scrollKey?: string;
+  /** Git-capable Files checkout, independent of the Changes selection. */
+  gitFilesTarget?: WorkspaceTarget;
   /** Checkout directory enabling relative-path copy controls. */
   registeredBase?: string;
   /** Reports the loaded absolute path for Files row highlighting. */
@@ -95,16 +95,6 @@ interface SourceSelection {
 /** Message shown once a file grant is revoked. */
 const revokedLinkMessage = 'The file link is no longer available.';
 
-/** A missing file can retain its bytes, but a denied or revoked binding cannot. */
-function deniesSnapshot(error: unknown) {
-  return (
-    error instanceof WebFileApiError &&
-    (error.status === 403 ||
-      error.code === 'grant_invalid' ||
-      (error.status === 404 && error.code !== 'file_not_found'))
-  );
-}
-
 /** Converts an incoming locator to an initial range only for real source lines. */
 function initialSourceRange(
   file: WebFileResponse,
@@ -128,6 +118,7 @@ export function FileViewer({
   presentation,
   browserRequest,
   scrollKey,
+  gitFilesTarget,
   registeredBase,
   onLoadedPath,
   onClose,
@@ -231,8 +222,12 @@ export function FileViewer({
           error: revokedLinkMessage,
         })
       : inspectionError;
-  if (deniesSnapshot(error) && data !== deniedSnapshot) setDeniedSnapshot(data);
-  else if (!error && fetchStatus === 'idle' && deniedSnapshot) setDeniedSnapshot(undefined);
+  if (error instanceof WebFileApiError && deniesSnapshot(error) && data !== deniedSnapshot)
+    setDeniedSnapshot(data);
+  useLayoutEffect(() => {
+    // Only a new successful inspection can release a denial, even if its bytes are unchanged.
+    if (dataUpdatedAt) setDeniedSnapshot(undefined);
+  }, [dataUpdatedAt]);
   const stale =
     !!error &&
     !!data &&
@@ -243,7 +238,7 @@ export function FileViewer({
       (data.preview_kind === 'html' && (error.status === 0 || error.status >= 500)));
   const [firstRead, setFirstRead] = useState(0);
   if (!firstRead && dataUpdatedAt) setFirstRead(dataUpdatedAt);
-  const inspected = error && !stale ? undefined : data;
+  const inspected = (error && !stale) || data === deniedSnapshot ? undefined : data;
   // Keep grant retirement subscribed separately from a browser selector's file changes.
   const grant = useMonitorInterest(
     exposed && (inspected?.token || token)
@@ -260,6 +255,26 @@ export function FileViewer({
   const browserCoverage = useMonitorInterest(exposed ? selector : undefined);
   const { tick, reason } = browserRequest ? browserCoverage : grant;
   const active = exposed && visible;
+  const blame = useFileBlame({
+    file: inspected,
+    token: data?.token ?? token,
+    mode,
+    stale,
+    active,
+    revokedToken,
+    gitFilesTarget,
+    inspecting: fetchStatus !== 'idle',
+    registeredBase,
+    browserScope: browserRequest?.scope,
+    deny: (deniedToken) => {
+      const current = queryClient.getQueryData<WebFileResponse>(queryKey);
+      if (current?.token === deniedToken) setDeniedSnapshot(current);
+    },
+    reinspect: async (cancelRefetch) => {
+      const result = await refetch({ cancelRefetch });
+      return result.isSuccess ? result.data : undefined;
+    },
+  });
   const connected = useMonitorConnected() && reason !== 'interest_limit';
   const [observed, setObserved] = useState({ tick, active, reconcile: false, generation: 0 });
   const dirty = tick > 0 && tick !== observed.tick;
@@ -433,6 +448,10 @@ export function FileViewer({
           copyNotice={copyNotice}
           file={inspected}
           stale={stale}
+          blameButton={blame.button}
+          blameEnabled={blame.enabled}
+          blameLoading={blame.loading}
+          onToggleBlame={blame.toggleBlame}
           frameMounted={showFrame}
           onDownloadFailure={recoverDownload}
           error={error instanceof WebFileApiError ? error : undefined}
@@ -474,6 +493,9 @@ export function FileViewer({
             file={inspected}
             frameMounted={showFrame}
             stale={stale}
+            blame={blame.blame}
+            blameDiagnostic={blame.diagnostic}
+            onRetryBlame={blame.retryBlame}
             generation={observed.generation}
             mediaRevision={dataUpdatedAt === firstRead ? undefined : dataUpdatedAt}
             inspectFrame={inspectFrame}

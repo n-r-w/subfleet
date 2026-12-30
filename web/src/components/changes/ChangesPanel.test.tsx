@@ -891,3 +891,30 @@ it('keeps expanded error details open while Changes refreshes in place', async (
   expect(screen.getByText('Technical details').closest('details')).toBe(details);
   expect(details.open).toBe(true);
 });
+
+// Changes group and directory disclosures keep interactive controls outside summary and restore summary focus on Escape.
+it('keeps Changes disclosure summaries free of interactive controls and restores folder focus on Escape', async () => {
+  // Arrange a Changes tree with top-level groups and a nested directory containing file rows.
+  installCheckout(mixedChanges);
+  browse('/tasks/orch-alpha?panel=changes');
+  const [folderLabel] = await screen.findAllByText('src');
+  const folderSummary = folderLabel?.closest('summary') as HTMLElement;
+
+  // Assert no disclosure summary in Changes nests interactive controls.
+  const summaries = Array.from(document.querySelectorAll('.sf-git-disclosure > details > summary'));
+  expect(summaries.length).toBeGreaterThanOrEqual(2);
+  for (const summary of summaries) {
+    expect(
+      summary.querySelector('button, a[href], input, select, textarea, [tabindex]'),
+    ).toBeNull();
+  }
+
+  // Act by opening the folder context menu from its summary and dismissing it with Escape.
+  expect(fireEvent.contextMenu(folderSummary, { button: 2 })).toBe(false);
+  const menu = await screen.findByRole('menu');
+  fireEvent.keyDown(menu, { key: 'Escape', keyCode: 27 });
+
+  // Assert the menu closes and keyboard focus returns to the folder summary, not a child file button.
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  expect(folderSummary).toHaveFocus();
+});

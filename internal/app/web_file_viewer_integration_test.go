@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -33,9 +34,11 @@ const (
 	viewerSVG     = "default-src 'none'; img-src 'none'; style-src 'unsafe-inline'; sandbox"
 	viewerPDF     = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; " +
 		"object-src 'self'; frame-ancestors 'none'"
-	viewerBinary = "application/octet-stream"
-	viewerLimit  = 2 << 20
-	viewerSource = "source.go#L2-L3"
+	viewerBinary      = "application/octet-stream"
+	viewerLimit       = 2 << 20
+	viewerSource      = "source.go#L2-L3"
+	viewerBlameStatus = "/blame/status"
+	viewerBlame       = "/blame"
 )
 
 type viewerArtifact struct {
@@ -203,6 +206,34 @@ agents:
 						func(t *testing.T) { checkViewerArtifact(t, endpoint, id, cwd, links[a.target], a) },
 					)
 				}
+				// Act by checking Git eligibility on the readable transcript grant.
+				_, statusBody := viewerRequest(
+					t,
+					endpoint,
+					http.MethodGet,
+					viewerAPI+old+viewerBlameStatus,
+					nil,
+					http.StatusOK,
+				)
+				// Assert the non-Git status is independent of file access.
+				var availabilityStatus operator.WebFileBlameStatusResponse
+				require.NoError(t, json.Unmarshal(statusBody, &availabilityStatus))
+				require.Equal(t, operator.WebFileBlameNotInRepository, availabilityStatus.Status)
+				require.Nil(t, availabilityStatus.HeadOid)
+				// Act on an unsupported artifact with a legitimate transcript grant.
+				_, blameBody := viewerRequest(
+					t,
+					endpoint,
+					http.MethodGet,
+					viewerAPI+links["large.txt"]+viewerBlame,
+					nil,
+					http.StatusUnprocessableEntity,
+				)
+				// Assert the source kind failed without invalidating the grant context.
+				var blameError operator.WebFileBlameErrorDetail
+				require.NoError(t, json.Unmarshal(blameBody, &blameError))
+				require.Equal(t, operator.WebFileBlameErrorUnsupportedFile, blameError.Code)
+				require.Equal(t, new(filepath.Join(cwd, "large.txt")), blameError.Path)
 				// Act and assert browser admission, literal dot segments, and file type rejections on the listener.
 				viewerRequest(
 					t,
@@ -269,11 +300,29 @@ agents:
 			daemon, stop := startConfiguredWebMonitorDaemon(t, ctx, path)
 			defer stop()
 			endpoint := viewerAddress(t, daemon, mode)
-			// Assert the old capability fails and a fresh snapshot restores access.
+			// Assert the old source and HTML grants fail after the restart.
 			checkViewerError(t, endpoint, old, 404, "grant_invalid", "", "")
 			checkViewerError(t, endpoint, oldHTML, 404, "grant_invalid", "", "")
+
+			// Act by probing Git eligibility with the old source grant.
+			_, oldBlame := viewerRequest(
+				t,
+				endpoint,
+				http.MethodGet,
+				viewerAPI+old+viewerBlameStatus,
+				nil,
+				http.StatusNotFound,
+			)
+			// Assert the invalid grant exposes neither path nor origin.
+			var blameError operator.WebFileBlameErrorDetail
+			require.NoError(t, json.Unmarshal(oldBlame, &blameError))
+			require.Equal(t, operator.WebFileBlameErrorGrantInvalid, blameError.Code)
+			require.Nil(t, blameError.Path)
+			require.Nil(t, blameError.Origin)
+			// Act by obtaining fresh grants from the persisted history.
 			detail := viewerSnapshot(t, endpoint, id)
 			fresh := viewerLinks(t, sessionViewerEntries(detail.History), promptURI, targets)
+			// Assert the new grants restore access to the original files.
 			require.NotEqual(t, old, fresh[viewerSource])
 			checkViewerArtifact(t, endpoint, id, cwd, fresh[viewerSource], artifacts[0])
 			require.NotEqual(t, oldHTML, fresh[active.target])
@@ -558,8 +607,10 @@ func checkViewerArtifact(t *testing.T, e viewerEndpoint, id, cwd, token string, 
 	if a.kind == operator.WebFilePreviewText || a.kind == operator.WebFilePreviewMarkdown ||
 		a.kind == operator.WebFilePreviewHTML {
 		require.Equal(t, &a.body, preview.Text)
+		require.Equal(t, new(fmt.Sprintf("%x", sha256.Sum256([]byte(a.body)))), preview.ContentHash)
 	} else {
 		require.Nil(t, preview.Text)
+		require.Nil(t, preview.ContentHash)
 	}
 	if a.kind == operator.WebFilePreviewOversized {
 		require.Equal(t, new(int64(viewerLimit)), preview.PreviewLimitBytes)

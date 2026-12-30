@@ -18,6 +18,60 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
+// MockFileBlameReader is a mock of FileBlameReader interface.
+type MockFileBlameReader struct {
+	ctrl     *gomock.Controller
+	recorder *MockFileBlameReaderMockRecorder
+	isgomock struct{}
+}
+
+// MockFileBlameReaderMockRecorder is the mock recorder for MockFileBlameReader.
+type MockFileBlameReaderMockRecorder struct {
+	mock *MockFileBlameReader
+}
+
+// NewMockFileBlameReader creates a new mock instance.
+func NewMockFileBlameReader(ctrl *gomock.Controller) *MockFileBlameReader {
+	mock := &MockFileBlameReader{ctrl: ctrl}
+	mock.recorder = &MockFileBlameReaderMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockFileBlameReader) EXPECT() *MockFileBlameReaderMockRecorder {
+	return m.recorder
+}
+
+// BlameFile mocks base method.
+func (m *MockFileBlameReader) BlameFile(ctx context.Context, physicalPath string, content []byte) (BlameResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BlameFile", ctx, physicalPath, content)
+	ret0, _ := ret[0].(BlameResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// BlameFile indicates an expected call of BlameFile.
+func (mr *MockFileBlameReaderMockRecorder) BlameFile(ctx, physicalPath, content any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BlameFile", reflect.TypeOf((*MockFileBlameReader)(nil).BlameFile), ctx, physicalPath, content)
+}
+
+// CheckBlameAvailability mocks base method.
+func (m *MockFileBlameReader) CheckBlameAvailability(ctx context.Context, physicalPath string) (BlameAvailability, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CheckBlameAvailability", ctx, physicalPath)
+	ret0, _ := ret[0].(BlameAvailability)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CheckBlameAvailability indicates an expected call of CheckBlameAvailability.
+func (mr *MockFileBlameReaderMockRecorder) CheckBlameAvailability(ctx, physicalPath any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckBlameAvailability", reflect.TypeOf((*MockFileBlameReader)(nil).CheckBlameAvailability), ctx, physicalPath)
+}
+
 // MockGrantInvalidationPublisher is a mock of GrantInvalidationPublisher interface.
 type MockGrantInvalidationPublisher struct {
 	ctrl     *gomock.Controller

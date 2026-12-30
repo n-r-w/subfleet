@@ -216,30 +216,14 @@
   align-items: center;
   flex: none;
 }
-.sf-git-tree-line .sf-git-overflow.ant-btn {
+:is(.sf-git-tree-line, .sf-git-disclosure-actions)
+  .sf-git-overflow.ant-btn.ant-btn-sm.ant-btn-text:not(:disabled, [aria-disabled="true"]) {
   color: var(--sf-text);
 }
-:root:not([data-theme="light"]) .sf-git-tree-line .sf-git-overflow.ant-btn {
+:root:not([data-theme="light"])
+  :is(.sf-git-tree-line, .sf-git-disclosure-actions)
+  .sf-git-overflow.ant-btn.ant-btn-sm.ant-btn-text:not(:disabled, [aria-disabled="true"]) {
   color: color-mix(in srgb, var(--sf-text) 80%, white);
-}
-@media (hover: hover) {
-  :is(.sf-changes-file-row, .sf-git-directory) .sf-changes-row-actions {
-    width: 0;
-    overflow: hidden;
-    opacity: 0;
-    pointer-events: none;
-  }
-  :is(.sf-changes-file-row, .sf-git-directory):is(
-      :hover,
-      :has(:focus-visible),
-      :has([data-open="true"])
-    )
-    .sf-changes-row-actions {
-    width: auto;
-    overflow: visible;
-    opacity: 1;
-    pointer-events: auto;
-  }
 }
 .sf-git-disclosure {
   position: relative;
@@ -249,7 +233,43 @@
   inset: 0 0 auto auto;
 }
 .sf-git-disclosure[data-actions="true"] > details > summary {
-  padding-inline-end: 78px;
+  padding-inline-end: calc(var(--sf-tree-row-height) * 3 + 8px);
+}
+@media (hover: hover) {
+  .sf-changes-file-row .sf-changes-row-actions,
+  .sf-git-folder-disclosure > .sf-git-disclosure-actions .sf-changes-row-actions {
+    width: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sf-changes-file-row:is(:hover, :has(:focus-visible), :has([data-open="true"]))
+    .sf-changes-row-actions {
+    width: auto;
+    overflow: visible;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sf-git-folder-disclosure[data-actions="true"] > details > summary {
+    padding-inline-end: var(--sf-tree-padding-x);
+  }
+  .sf-git-folder-disclosure:has(
+    > details > summary:is(:hover, :focus-visible),
+    > .sf-git-disclosure-actions:hover,
+    > .sf-git-disclosure-actions :focus-visible,
+    > .sf-git-disclosure-actions [data-open="true"]
+  ) {
+    > .sf-git-disclosure-actions .sf-changes-row-actions {
+      width: auto;
+      overflow: visible;
+      opacity: 1;
+      pointer-events: auto;
+    }
+    &[data-actions="true"] > details > summary {
+      background: var(--sf-surface-hover);
+      padding-inline-end: calc(var(--sf-tree-row-height) * 3 + 8px);
+    }
+  }
 }
 .sf-diff .sf-diff-stale[role="alert"] {
   display: flex;
@@ -287,6 +307,18 @@
 .sf-diff-head .sf-icon-btn.ant-btn.ant-btn-text[aria-pressed="true"]:not(:disabled) {
   color: var(--sf-text);
   background: var(--sf-surface-hover);
+}
+.sf-menu-item-reason {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+.sf-menu-item-reason small {
+  color: inherit;
+  opacity: 0.78;
+  font-size: 11px;
 }
 /* Keep the path and its copy menu readable when the full tool group needs its own row. */
 .sf-diff {

@@ -67,6 +67,7 @@ func TestFileInspection(t *testing.T) {
 		PreviewKind:       PreviewText,
 		Language:          mo.Some("go"),
 		Text:              mo.Some(""),
+		ContentHash:       mo.Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
 		FileLinks:         nil,
 		PreviewLimitBytes: mo.None[int64](),
 	}, nil)
@@ -77,7 +78,8 @@ func TestFileInspection(t *testing.T) {
 	require.JSONEq(
 		t,
 		`{"token":"tok","origin":{"kind":"session","id":"s"},"name":"a.go","path":"/a.go","size":0,
- "media_type":"text/plain","preview_kind":"text","language":"go","text":""}`,
+ "media_type":"text/plain","preview_kind":"text","language":"go","text":"",
+ "content_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}`,
 		rec.Body.String(),
 	)
 
@@ -97,6 +99,7 @@ func TestFileInspection(t *testing.T) {
 		PreviewKind:       PreviewMarkdown,
 		Language:          mo.None[string](),
 		Text:              mo.Some("a.go:2"),
+		ContentHash:       mo.None[string](),
 		PreviewLimitBytes: mo.None[int64](),
 		FileLinks: []TranscriptFileLink{
 			{RawTarget: "a.go:2", Token: "child", LineStart: mo.Some(2), LineEnd: mo.None[int]()},
