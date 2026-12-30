@@ -60,6 +60,8 @@ type GitExecutor interface {
 	ResolveRefOID(ctx context.Context, root, ref string) (string, error)
 	// CommitCountBetween counts commits reachable from head but not base using full commit OIDs.
 	CommitCountBetween(ctx context.Context, root, baseOID, headOID string) (int, error)
+	// IsAncestor reports whether ancestorOID is reachable from descendantOID in local history.
+	IsAncestor(ctx context.Context, root, ancestorOID, descendantOID string) (bool, error)
 	// Stage adds the selected paths, or all changes, to the index.
 	Stage(ctx context.Context, root string, paths []string, all bool) error
 	// Unstage removes the selected changes from the index without changing working files.
@@ -94,9 +96,10 @@ type GitExecutor interface {
 
 // ReviewInspectRequest selects a hosted repository and branch pair for lookup.
 type ReviewInspectRequest struct {
-	RemoteURL    string // Configured URL identifying the hosted repository.
-	SourceBranch string // Source branch to match.
-	TargetBranch string // Target branch to match.
+	RemoteURL    string            // Configured URL identifying the hosted repository.
+	SourceBranch string            // Source branch to match.
+	TargetBranch string            // Target branch to match.
+	SourceTipOID mo.Option[string] // Local source tip used to prefer an exact merged head match.
 }
 
 // ReviewCreateRequest supplies the hosted target and user-approved content.
@@ -111,7 +114,7 @@ type ReviewCreateRequest struct {
 
 // HostedReviewer looks up and submits reviews independently of local Git writes.
 type HostedReviewer interface {
-	// InspectReview checks CLI readiness and searches for an open review of the pair.
+	// InspectReview checks CLI readiness and searches for an open or merged review candidate of the pair.
 	InspectReview(ctx context.Context, req ReviewInspectRequest) (gitops.ReviewStatus, error)
 	// CreateReview submits the explicitly approved review.
 	CreateReview(ctx context.Context, req ReviewCreateRequest) (gitops.CreateReviewResult, error)

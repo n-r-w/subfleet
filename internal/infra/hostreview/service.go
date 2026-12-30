@@ -21,23 +21,25 @@ import (
 
 // Limits and shared CLI options for hosted review operations.
 const (
-	reviewTimeout     = 30 * time.Second
-	reviewStdoutLimit = 1 << 20
-	repoFlag          = "--repo"
-	titleFlag         = "--title"
-	draftFlag         = "--draft"
-	listCommand       = "list"
-	createCommand     = "create"
-	resultLimit       = "10"
-	bodyFromStdin     = "-"
-	schemeHTTP        = "http"
-	schemeHTTPS       = "https"
-	schemeSSH         = "ssh"
-	noPromptEnv       = "NO_PROMPT=1"
-	noGitPromptEnv    = "GIT_TERMINAL_PROMPT=0"
-	noRemoteReason    = "No Git remote is configured for this review."
-	unsupportedReason = "This Git host is not supported. You can still generate and copy both fields."
-	recheckMessage    = "check for an open review before retrying"
+	reviewTimeout      = 30 * time.Second
+	reviewStdoutLimit  = 1 << 20
+	repoFlag           = "--repo"
+	titleFlag          = "--title"
+	draftFlag          = "--draft"
+	listCommand        = "list"
+	createCommand      = "create"
+	openResultLimitStr = "10"
+	allResultLimit     = 20
+	allResultLimitStr  = "20"
+	bodyFromStdin      = "-"
+	schemeHTTP         = "http"
+	schemeHTTPS        = "https"
+	schemeSSH          = "ssh"
+	noPromptEnv        = "NO_PROMPT=1"
+	noGitPromptEnv     = "GIT_TERMINAL_PROMPT=0"
+	noRemoteReason     = "No Git remote is configured for this review."
+	unsupportedReason  = "This Git host is not supported. You can still generate and copy both fields."
+	recheckMessage     = "check for an open review before retrying"
 )
 
 // unauthenticatedCode matches a standalone HTTP status code in a CLI diagnostic.
@@ -52,7 +54,7 @@ var _ gitopsuc.HostedReviewer = (*Service)(nil)
 // New constructs a hosted review adapter.
 func New() *Service { return &Service{} }
 
-// InspectReview checks for an open review of the selected branch pair.
+// InspectReview checks CLI readiness and looks up an open or merged review candidate for the branch pair.
 func (*Service) InspectReview(ctx context.Context, req gitopsuc.ReviewInspectRequest) (gitops.ReviewStatus, error) {
 	r := parseRemote(req.RemoteURL)
 	name, missingReason := r.cli()
@@ -93,7 +95,7 @@ func (*Service) InspectReview(ctx context.Context, req gitopsuc.ReviewInspectReq
 	}
 	ctx, cancel := context.WithTimeout(ctx, reviewTimeout)
 	defer cancel()
-	review, err := r.lookup(ctx, binary, req)
+	review, err := r.inspectLookup(ctx, binary, req)
 	if err != nil {
 		var cliErr *gitops.CommandError
 		if errors.As(err, &cliErr) && authFailure(r.provider, cliErr.Stderr) {
@@ -143,19 +145,22 @@ func (*Service) CreateReview(ctx context.Context, req gitopsuc.ReviewCreateReque
 	number, webURL := createdReviewLink(stdout, marker)
 	if number > 0 {
 		return gitops.CreateReviewResult{Review: gitops.HostedReview{
-			Number: number,
-			Title:  req.Title,
-			URL:    webURL,
-			Draft:  req.Draft,
+			Number:  number,
+			Title:   req.Title,
+			URL:     webURL,
+			Draft:   req.Draft,
+			State:   gitops.ReviewStateOpen,
+			HeadOID: mo.None[string](),
 		}}, nil
 	}
 
 	// A successful CLI exit is not safe to retry even if its output does not identify the new review.
-	review, err := r.lookup(ctx, binary, gitopsuc.ReviewInspectRequest{
+	review, _, err := r.lookup(ctx, binary, gitopsuc.ReviewInspectRequest{
 		RemoteURL:    req.RemoteURL,
 		SourceBranch: req.SourceBranch,
 		TargetBranch: req.TargetBranch,
-	})
+		SourceTipOID: mo.None[string](),
+	}, true)
 	if err != nil {
 		return gitops.CreateReviewResult{}, fmt.Errorf("%s: %w", recheckMessage, err)
 	}
@@ -256,27 +261,120 @@ func (r remote) run(
 	return proc.RunWithStdinStdout(ctx, name, binary, "", args, env, input, reviewStdoutLimit)
 }
 
+// inspectLookup reads all states and falls back to an open-only query when a full page hides active reviews.
+func (r remote) inspectLookup(
+	ctx context.Context,
+	binary string,
+	req gitopsuc.ReviewInspectRequest,
+) (gitops.HostedReview, error) {
+	review, pageLen, err := r.lookup(ctx, binary, req, false)
+	if err != nil || review.State == gitops.ReviewStateOpen || pageLen < allResultLimit {
+		return review, err
+	}
+	openReview, _, err := r.lookup(ctx, binary, req, true)
+	if err != nil {
+		return gitops.HostedReview{}, err
+	}
+	if openReview.Number > 0 {
+		return openReview, nil
+	}
+	return review, nil
+}
+
 // lookup routes to the provider-specific command and checks the requested branch pair and repository.
 func (r remote) lookup(
 	ctx context.Context,
 	binary string,
 	req gitopsuc.ReviewInspectRequest,
-) (gitops.HostedReview, error) {
-	args := githubListArgs(r, req)
+	openOnly bool,
+) (gitops.HostedReview, int, error) {
+	args := githubListArgs(r, req, openOnly)
 	if r.provider == gitops.ProviderGitLab {
-		args = gitlabListArgs(req)
+		args = gitlabListArgs(req, openOnly)
 	}
 	stdout, stderr, err := r.run(ctx, binary, args, "")
 	if err != nil {
-		return gitops.HostedReview{}, &gitops.CommandError{
+		return gitops.HostedReview{}, 0, &gitops.CommandError{
 			Cause:  err,
 			Stderr: stderr,
 		}
 	}
+	var review gitops.HostedReview
+	var pageLen int
 	if r.provider == gitops.ProviderGitLab {
-		return gitlabReview(stdout, req.SourceBranch, req.TargetBranch)
+		review, pageLen, err = parseGitLabReviews(stdout, req.SourceBranch, req.TargetBranch, req.SourceTipOID)
+	} else {
+		review, pageLen, err = parseGitHubReviews(stdout, r, req.SourceBranch, req.TargetBranch, req.SourceTipOID)
 	}
-	return githubReview(stdout, r, req.SourceBranch, req.TargetBranch)
+	if err != nil {
+		return gitops.HostedReview{}, 0, err
+	}
+	if openOnly && review.State != gitops.ReviewStateOpen {
+		return gitops.HostedReview{}, pageLen, nil
+	}
+	return review, pageLen, nil
+}
+
+// reviewCandidate pairs a normalized hosted review with its activity timestamp for selection.
+type reviewCandidate struct {
+	review    gitops.HostedReview // Normalized review details.
+	updatedAt time.Time           // Most recent update or merge timestamp, zero if absent.
+}
+
+// selectHostedReview prefers an open review, then a merged review matching SourceTipOID, then the newest merged review.
+func selectHostedReview(candidates []reviewCandidate, sourceTipOID mo.Option[string]) gitops.HostedReview {
+	const (
+		rankMerged      = 1
+		rankMergedExact = 2
+		rankOpen        = 3
+	)
+	tip := strings.TrimSpace(sourceTipOID.OrEmpty())
+	var best reviewCandidate
+	bestRank := 0
+	for _, candidate := range candidates {
+		rank := 0
+		switch candidate.review.State {
+		case gitops.ReviewStateOpen:
+			rank = rankOpen
+		case gitops.ReviewStateMerged:
+			rank = rankMerged
+			if tip != "" && strings.EqualFold(candidate.review.HeadOID.OrEmpty(), tip) {
+				rank = rankMergedExact
+			}
+		}
+		if rank == 0 {
+			continue
+		}
+		if rank > bestRank || (rank == bestRank && candidatePreferred(candidate, best)) {
+			best, bestRank = candidate, rank
+		}
+	}
+	return best.review
+}
+
+// candidatePreferred orders candidates by descending timestamp and then descending review number.
+func candidatePreferred(candidate, current reviewCandidate) bool {
+	if candidate.updatedAt.After(current.updatedAt) {
+		return true
+	}
+	if !current.updatedAt.IsZero() && candidate.updatedAt.Equal(current.updatedAt) {
+		return candidate.review.Number > current.review.Number
+	}
+	return false
+}
+
+// parseReviewTime returns the first valid RFC3339 timestamp among candidates.
+func parseReviewTime(values ...string) time.Time {
+	for _, raw := range values {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		if parsed, err := time.Parse(time.RFC3339Nano, trimmed); err == nil {
+			return parsed
+		}
+	}
+	return time.Time{}
 }
 
 // authFailure recognizes CLI authentication diagnostics without changing the displayed stderr.

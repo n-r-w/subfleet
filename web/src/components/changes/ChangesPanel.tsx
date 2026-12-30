@@ -19,7 +19,7 @@ import { ChangesTree, type TreeAction } from './ChangesTree';
 import { CheckoutIdentity } from './CheckoutIdentity';
 import { CommitComposer, type CommitDraft } from './CommitComposer';
 import { formatRefLabel } from './changeFiles';
-import { type GitAction, gitDecision } from './gitDecision';
+import { type GitAction, gitDecision, hasConfiguredRemoteUpstream } from './gitDecision';
 import { type ReviewContext, useReviewStatus } from './reviewPair';
 import { type CheckoutProps, isNotRepository } from './useCheckout';
 import { useDraftRequest } from './useDraftRequest';
@@ -222,6 +222,7 @@ function CheckoutChanges({
     running: !!current.running,
     partial: synchronized || partial?.fetched ? undefined : partial?.result,
     review: hosted.data,
+    checkingReview: !!context && hosted.isFetching,
   });
   const blocked = !!current.running || !verified || !!state?.has_conflicts;
   const refresh = async () => {
@@ -265,6 +266,7 @@ function CheckoutChanges({
   const runAction = (action: GitAction) => {
     if (action === 'refresh') {
       void refresh();
+      void hosted.refetch({ cancelRefetch: true });
       return;
     }
     if (action === 'branch') {
@@ -280,9 +282,13 @@ function CheckoutChanges({
       runTree('stage');
       return;
     }
-    const publishing = action === 'publish' || (action === 'commitPush' && !state.upstream);
-    const remote = publishing ? state.remote : state.upstream_remote;
-    const destination = publishing ? state.branch : state.upstream_branch;
+    const publishing =
+      action === 'publish' || (action === 'commitPush' && (!state.upstream || state.upstream_gone));
+    const [remote, destination] = publishing
+      ? hasConfiguredRemoteUpstream(state)
+        ? [state.upstream_remote, state.upstream_branch || state.branch]
+        : [state.remote, state.branch]
+      : [state.upstream_remote, state.upstream_branch];
     const push =
       remote && destination
         ? { remote, destination_branch: destination, set_upstream: publishing }
@@ -350,10 +356,7 @@ function CheckoutChanges({
   return (
     <CheckoutIdentity
       {...props}
-      onRefresh={() => {
-        void refresh();
-        void hosted.refetch({ cancelRefetch: true });
-      }}
+      onRefresh={() => runAction('refresh')}
       header={
         state && (
           <>
@@ -382,7 +385,13 @@ function CheckoutChanges({
                 <>
                   {state.upstream}{' '}
                   <span>
-                    ↑{state.ahead} ↓{state.behind}
+                    {state.upstream_gone
+                      ? state.upstream_remote && state.upstream_remote !== '.'
+                        ? 'deleted on remote'
+                        : 'upstream deleted'
+                      : state.upstream_unknown
+                        ? 'tracking unknown'
+                        : `↑${state.ahead} ↓${state.behind}`}
                   </span>
                 </>
               ) : (
@@ -418,7 +427,13 @@ function CheckoutChanges({
               confirmation={confirmation}
               cancel={() => setConfirmation(undefined)}
               confirm={() => {
-                if (!blocked && confirmation?.branch === state.branch) confirmation?.execute();
+                const action = confirmation?.action;
+                const allowed =
+                  !!action &&
+                  ((action === decision.primary && !decision.disabled) ||
+                    decision.alternatives.includes(action));
+                if (!blocked && allowed && confirmation?.branch === state.branch)
+                  confirmation.execute();
                 else if (confirmation)
                   update({ error: 'The checkout changed. Choose the Git action again.' });
                 setConfirmation(undefined);
@@ -447,12 +462,19 @@ function CheckoutChanges({
                   {current.error}
                 </div>
               )}
-              {hosted.error && (
+              {(hosted.error || hosted.data?.lookup_status === 'error') && (
                 <div role="alert" className="sf-git-error">
-                  {hosted.error.message}{' '}
-                  <Button size="small" onClick={() => hosted.refetch()}>
-                    Recheck review
-                  </Button>
+                  {hosted.error?.message ??
+                    hosted.data?.lookup_error ??
+                    'Hosted review lookup failed.'}
+                  {decision.primary !== 'refresh' && (
+                    <>
+                      {' '}
+                      <Button size="small" onClick={() => hosted.refetch({ cancelRefetch: true })}>
+                        Recheck review
+                      </Button>
+                    </>
+                  )}
                 </div>
               )}
               {state.history_error && (

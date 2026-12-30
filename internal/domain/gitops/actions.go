@@ -77,7 +77,7 @@ const (
 	CLIError           ReviewCLIStatus = "error"
 )
 
-// ReviewLookupStatus reports whether a search established the existence of an open review.
+// ReviewLookupStatus reports whether a search found an active or matching merged review.
 type ReviewLookupStatus string
 
 // Lookup states distinguish confirmed absence from unavailable or failed searches.
@@ -88,12 +88,23 @@ const (
 	LookupError       ReviewLookupStatus = "error"
 )
 
+// HostedReviewState classifies the lifecycle state reported by the hosting service.
+type HostedReviewState string
+
+// Hosted review states distinguish active open reviews from already merged ones.
+const (
+	ReviewStateOpen   HostedReviewState = "open"
+	ReviewStateMerged HostedReviewState = "merged"
+)
+
 // HostedReview identifies a pull request or merge request on the selected remote.
 type HostedReview struct {
-	Number int    // Review number within the repository.
-	Title  string // Title reported by the host.
-	URL    string // Browser URL for the review.
-	Draft  bool   // Whether the review was opened as a draft.
+	Number  int               // Review number within the repository.
+	Title   string            // Title reported by the host.
+	URL     string            // Browser URL for the review.
+	Draft   bool              // Whether the review was opened as a draft.
+	State   HostedReviewState // Lifecycle state reported by the host.
+	HeadOID mo.Option[string] // Head commit ID reported by the host, when available.
 }
 
 // ReviewStatus describes the review target, Git readiness, and hosted lookup outcome.
@@ -114,9 +125,9 @@ type ReviewStatus struct {
 	SourceBehind    int                     // Remote source commits not present on the local source branch.
 	SameBranch      bool                    // Source and target name the same branch.
 	CommitCount     int                     // Source commits not reachable from the target.
-	LookupStatus    ReviewLookupStatus      // Outcome of the open-review search.
+	LookupStatus    ReviewLookupStatus      // Outcome of the hosted review search.
 	LookupError     mo.Option[string]       // Diagnostic from a failed search.
-	Existing        mo.Option[HostedReview] // Existing open review for the selected pair, if found.
+	Existing        mo.Option[HostedReview] // Open review, or a merged review matching the source tip, if found.
 	SourceBranches  []string                // Candidate source branches.
 	TargetBranches  []string                // Candidate target branches.
 }

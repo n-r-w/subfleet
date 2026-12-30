@@ -1898,6 +1898,14 @@ body .ant-message .ant-message-notice-title {
 .sf-launch-feedback .sf-inline-action.ant-btn.ant-btn-sm.ant-btn-text {
   padding-inline: 0;
 }
+.sf-git-merged-link.ant-btn.ant-btn-sm.ant-btn-default,
+.sf-git-merged-link.ant-btn.ant-btn-sm.ant-btn-default:is(:hover, :focus-visible) {
+  color: var(--sf-link);
+}
+.sf-git-merged-link.ant-btn.ant-btn-sm.ant-btn-default:is(:hover, :focus-visible) .sf-link-text {
+  text-decoration: underline;
+  text-underline-offset: var(--sf-link-underline-offset);
+}
 .sf-inline-action.ant-btn.ant-btn-sm.ant-btn-text:enabled {
   color: var(--sf-link);
 }

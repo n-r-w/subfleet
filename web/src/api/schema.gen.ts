@@ -3199,7 +3199,10 @@ export interface components {
             title: string;
             url: string;
             draft: boolean;
+            state: components["schemas"]["WebGitHostedReviewState"];
         };
+        /** @enum {string} */
+        WebGitHostedReviewState: "open" | "merged";
         WebGitPathSelection: {
             paths?: string[];
             all?: boolean;

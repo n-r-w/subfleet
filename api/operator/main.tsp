@@ -3008,11 +3008,17 @@ union WebGitReviewLookupStatus {
   error: "error",
 }
 
+union WebGitHostedReviewState {
+  open: "open",
+  merged: "merged",
+}
+
 model WebGitHostedReview {
   number: int32;
   title: string;
   url: string;
   draft: boolean;
+  state: WebGitHostedReviewState;
 }
 
 model WebGitReviewStatus {

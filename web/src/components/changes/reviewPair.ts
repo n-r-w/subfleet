@@ -61,12 +61,24 @@ export function reviewKind(provider?: GitSchemas['WebGitReviewProvider']) {
   return provider === 'gitlab' ? 'MR' : provider === 'github' ? 'PR' : 'review';
 }
 
-/** Review CTA reflects lookup and CLI readiness without offering duplicate creation. */
+/** Compact host-native review identifier (for example, `MR !708` or `PR #12`). */
+export function reviewReference(
+  provider: GitSchemas['WebGitReviewProvider'] | undefined,
+  number: number,
+) {
+  const kind = reviewKind(provider);
+  return `${kind} ${kind === 'MR' ? '!' : '#'}${number}`;
+}
+
+/** Review CTA reflects lookup, merged state, and CLI readiness without offering duplicate creation. */
 export function reviewLabel(
   status?: Partial<Pick<GitSchemas['WebGitReviewStatus'], 'provider' | 'cli_status' | 'existing'>>,
 ) {
   const kind = reviewKind(status?.provider);
-  if (status?.existing) return `Open ${kind} ${kind === 'MR' ? '!' : '#'}${status.existing.number}`;
+  if (status?.existing) {
+    const ref = reviewReference(status.provider, status.existing.number);
+    return status.existing.state === 'merged' ? `${ref} · Merged` : `Open ${ref}`;
+  }
   if (status?.cli_status === 'ready') return `Create ${kind}`;
   return kind === 'review' ? 'Prepare review text' : `Prepare ${kind} text`;
 }
@@ -90,6 +102,7 @@ export function useReviewStatus(context: ReviewContext | undefined, pair?: Revie
       context?.state.head_oid,
       context?.state.upstream,
       context?.state.upstream_oid,
+      context?.state.upstream_gone,
       context?.state.ahead,
       context?.state.behind,
       sourcePublishedOnRemote,

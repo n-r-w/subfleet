@@ -31,6 +31,8 @@ interface Facts {
   partial?: components['schemas']['WebGitCommitResult'];
   /** Hosted status for the current source and comparison base. */
   review?: components['schemas']['WebGitReviewStatus'];
+  /** Hosted status lookup is currently in flight. */
+  checkingReview?: boolean;
 }
 
 /** One recommendation, alternate commands and the separate hosted review shortcut. */
@@ -47,6 +49,15 @@ interface Decision {
   notice?: string;
 }
 
+/** True when the configured upstream points to a known non-local remote. */
+export function hasConfiguredRemoteUpstream(state: components['schemas']['WebGitCheckoutState']) {
+  return (
+    !!state.upstream_remote &&
+    state.upstream_remote !== '.' &&
+    state.remotes.includes(state.upstream_remote)
+  );
+}
+
 /** Recommends a command without starting it or changing its target. */
 export function gitDecision({
   state,
@@ -56,6 +67,7 @@ export function gitDecision({
   running,
   partial,
   review,
+  checkingReview,
 }: Facts): Decision {
   if (!state || running || state.has_conflicts) {
     return {
@@ -77,15 +89,38 @@ export function gitDecision({
     upstream_unknown,
   } = state;
   const remote = state.remotes.length > 0;
+  // A confirmed merged review suppresses outgoing push/publish/pull actions while keeping local editing and Fetch.
+  if (review?.existing?.state === 'merged') {
+    const mergedCommands: GitAction[] = remote ? ['fetch'] : [];
+    const chooseMerged = (primary: GitAction, disabled = false, notice?: string): Decision => ({
+      primary,
+      disabled,
+      notice,
+      alternatives: mergedCommands.filter((command) => command !== primary),
+      shortcut: primary !== 'review' && (staged > 0 || unstaged > 0),
+    });
+    if (staged) return chooseMerged('commit', !messageReady);
+    if (unstaged) return chooseMerged('stageAll');
+    if (detached) return chooseMerged('branch');
+    if (unborn) return chooseMerged('current', true, 'No commits yet.');
+    return chooseMerged('review');
+  }
   const tracking =
-    !!upstream &&
-    state.remotes.includes(state.upstream_remote ?? '') &&
-    !upstream_gone &&
-    !upstream_unknown;
+    !!upstream && hasConfiguredRemoteUpstream(state) && !upstream_gone && !upstream_unknown;
+  const remoteUpstreamGone =
+    upstream_gone && !!state.upstream_remote && state.upstream_remote !== '.';
+  const awaitingGoneReview = remoteUpstreamGone && !!checkingReview;
+  const failedGoneReview = remoteUpstreamGone && review?.lookup_status === 'error';
   // A remote rejection is newer evidence than the locally cached tracking ref.
   const requiresFetch = partial?.push_error_kind === 'non_fast_forward';
   const push = tracking && !detached && !unborn && ahead > 0 && !behind && !requiresFetch;
-  const publish = remote && !upstream && !detached && !unborn && !requiresFetch;
+  const publish =
+    remote &&
+    (!upstream || upstream_gone) &&
+    !detached &&
+    !unborn &&
+    !requiresFetch &&
+    !awaitingGoneReview;
   const pull = tracking && behind > 0 && !ahead;
   const force = tracking && !!upstream_oid && ahead > 0 && !unborn && !detached;
   const reviewable =
@@ -118,7 +153,7 @@ export function gitDecision({
     alternatives: commands.filter((command) => command !== primary),
     shortcut: reviewable && primary !== 'review' && (staged > 0 || unstaged > 0),
   });
-  const out = push ? 'push' : publish ? 'publish' : undefined;
+  const out = push ? 'push' : publish && !failedGoneReview ? 'publish' : undefined;
   if (staged) return choose('commit', !messageReady);
   if (requiresFetch) {
     return choose('fetch', !remote);
@@ -134,9 +169,10 @@ export function gitDecision({
   if (detached) return choose('branch');
   if (unborn) return choose('current', true, 'No commits yet.');
   if (!remote && !reviewable) return choose('current', true, 'No remote configured.');
+  if (awaitingGoneReview) return choose('current', true);
+  if (failedGoneReview) return choose('refresh', false);
   if (publish) return choose('publish');
-  if (upstream_gone || upstream_unknown)
-    return choose('fetch', !remote, 'Refresh tracking information with Fetch.');
+  if (upstream_unknown) return choose('fetch', !remote, 'Refresh tracking information with Fetch.');
   if (pull) return choose('pull');
   if (out) return choose(out);
   if (reviewable) return choose('review');

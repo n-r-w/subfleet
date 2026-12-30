@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
@@ -188,6 +189,22 @@ func (*Service) CommitCountBetween(ctx context.Context, root, baseOID, headOID s
 		return 0, gitops.ErrInvalidRef
 	}
 	return countCommits(ctx, root, baseOID, headOID)
+}
+
+// IsAncestor reports whether ancestorOID is reachable from descendantOID in local Git history.
+func (*Service) IsAncestor(ctx context.Context, root, ancestorOID, descendantOID string) (bool, error) {
+	if !fullOID(ancestorOID) || !fullOID(descendantOID) {
+		return false, nil
+	}
+	const mergeBase, isAncestor = "merge-base", "--is-ancestor"
+	err := run(ctx, root, read, nil, io.Discard, mergeBase, isAncestor, ancestorOID, descendantOID)
+	if err == nil {
+		return true, nil
+	}
+	if exited(err, 1) || exited(err, gitFatal) {
+		return false, nil
+	}
+	return false, err
 }
 
 // resolvePair pins both revisions before passing them to a range-accepting command.

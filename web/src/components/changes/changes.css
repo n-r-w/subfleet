@@ -35,7 +35,7 @@
   max-width: 100%;
 }
 .sf-git-command.ant-btn {
-  width: 12em;
+  width: 13.5em;
   min-width: 0;
 }
 .sf-git-split-trigger.ant-btn {
@@ -115,7 +115,7 @@
 .sf-git-scope-button {
   min-width: 0;
 }
-.sf-git-command > span:last-child,
+.sf-git-command > span:not(.ant-btn-icon),
 .sf-git-scope-button > span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;

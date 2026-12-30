@@ -56,7 +56,13 @@ describe('checkout command recommendations', () => {
         review: {
           ...ready,
           lookup_status: 'found',
-          existing: { number: 2, title: 'Review', url: 'https://example.test/2', draft: false },
+          existing: {
+            number: 2,
+            title: 'Review',
+            url: 'https://example.test/2',
+            draft: false,
+            state: 'open',
+          },
         },
       },
       'review',
@@ -144,5 +150,127 @@ describe('checkout command recommendations', () => {
     expect(running.alternatives).toEqual([]);
     expect(overlap).toMatchObject({ primary: 'commit', disabled: true, shortcut: true });
     expect(overlap.alternatives).not.toContain('review');
+  });
+
+  // Merged reviews suppress Create MR, Publish Branch, and Fetch loops before and after pruning.
+  it('recommends the merged review without offering publish or fetch loops', () => {
+    // Arrange a merged review both before Fetch (stale tracking) and after Fetch (upstream gone).
+    const merged: components['schemas']['WebGitReviewStatus'] = {
+      ...ready,
+      lookup_status: 'found',
+      existing: {
+        number: 708,
+        title: 'Merged MR',
+        url: 'https://example.test/708',
+        draft: false,
+        state: 'merged',
+      },
+    };
+    const gone = { ...tracked, upstream_gone: true, upstream_oid: undefined };
+    const unpublished = {
+      ...tracked,
+      upstream: undefined,
+      upstream_remote: undefined,
+      upstream_branch: undefined,
+      upstream_oid: undefined,
+    };
+
+    // Act and Assert clean merged states stay primary (even if tracking lagged, diverged, or pruned) and never offer Publish or Commit & Push.
+    const cleanExpected = {
+      primary: 'review',
+      disabled: false,
+      alternatives: ['fetch'],
+      shortcut: false,
+    };
+    for (const facts of [
+      { ...base, review: merged },
+      { ...base, state: { ...tracked, behind: 1 }, review: merged },
+      { ...base, state: { ...tracked, ahead: 1, behind: 1 }, review: merged },
+      {
+        ...base,
+        partial: { ...partial, push_error_kind: 'non_fast_forward' as const },
+        review: merged,
+      },
+      { ...base, state: gone, review: merged },
+      { ...base, state: unpublished, review: merged },
+    ]) {
+      expect(gitDecision(facts)).toMatchObject(cleanExpected);
+    }
+
+    // Act and Assert locally edited merged branches allow staging and committing with the merged review shortcut.
+    expect(gitDecision({ ...base, state: gone, unstaged: 1, review: merged })).toMatchObject({
+      primary: 'stageAll',
+      shortcut: true,
+      alternatives: ['fetch'],
+    });
+    expect(
+      gitDecision({ ...base, state: gone, staged: 1, messageReady: true, review: merged }),
+    ).toMatchObject({
+      primary: 'commit',
+      disabled: false,
+      shortcut: true,
+      alternatives: ['fetch'],
+    });
+  });
+
+  // Gone tracking refs wait for in-flight or failed review checks and otherwise offer republishing.
+  it('holds republication during checks or lookup errors and republishes confirmed unmerged branches', () => {
+    // Arrange a pruned remote tracking ref across cold loading, cached refresh, error, and confirmed unmerged states.
+    const gone = { ...tracked, upstream_gone: true, upstream_oid: undefined };
+    const unmergedStatus = { ...ready, source_published: false };
+
+    // Act across each lookup lifecycle state.
+    const loadingCold = gitDecision({ ...base, state: gone, checkingReview: true });
+    const loadingCached = gitDecision({
+      ...base,
+      state: gone,
+      review: unmergedStatus,
+      checkingReview: true,
+    });
+    const failedLookup = gitDecision({
+      ...base,
+      state: gone,
+      review: {
+        ...unmergedStatus,
+        lookup_status: 'error',
+        lookup_error: 'glab timed out',
+      },
+    });
+    const unmerged = gitDecision({ ...base, state: gone, review: unmergedStatus });
+    const stagedReady = gitDecision({
+      ...base,
+      state: gone,
+      staged: 1,
+      messageReady: true,
+      review: unmergedStatus,
+    });
+
+    // Assert checks hold the slot, lookup errors offer Refresh with Publish as an explicit alternative, and unmerged offers Publish.
+    expect(loadingCold).toMatchObject({
+      primary: 'current',
+      disabled: true,
+      alternatives: ['fetch'],
+    });
+    expect(loadingCached).toMatchObject({
+      primary: 'current',
+      disabled: true,
+      alternatives: ['fetch'],
+    });
+    expect(failedLookup).toMatchObject({
+      primary: 'refresh',
+      disabled: false,
+      alternatives: ['publish', 'fetch'],
+    });
+    expect(unmerged).toMatchObject({
+      primary: 'publish',
+      disabled: false,
+      alternatives: ['fetch'],
+      notice: undefined,
+    });
+    expect(stagedReady).toMatchObject({
+      primary: 'commit',
+      disabled: false,
+      alternatives: ['commitPush', 'publish', 'fetch'],
+    });
   });
 });

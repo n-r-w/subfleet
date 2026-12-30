@@ -10493,6 +10493,7 @@ components:
         - title
         - url
         - draft
+        - state
       properties:
         number:
           type: integer
@@ -10503,6 +10504,13 @@ components:
           type: string
         draft:
           type: boolean
+        state:
+          $ref: '#/components/schemas/WebGitHostedReviewState'
+    WebGitHostedReviewState:
+      type: string
+      enum:
+        - open
+        - merged
     WebGitPathSelection:
       type: object
       properties:

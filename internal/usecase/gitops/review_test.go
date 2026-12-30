@@ -74,10 +74,12 @@ func TestReviewStatus(t *testing.T) {
 			case "existing":
 				status.Existing = mo.Some(
 					gitops.HostedReview{
-						Number: 7,
-						Title:  "Improve checkout",
-						URL:    remoteURL + "/pull/7",
-						Draft:  true,
+						Number:  7,
+						Title:   "Improve checkout",
+						URL:     remoteURL + "/pull/7",
+						Draft:   true,
+						State:   gitops.ReviewStateOpen,
+						HeadOID: mo.None[string](),
 					},
 				)
 			case "missing-cli":
@@ -102,6 +104,7 @@ func TestReviewStatus(t *testing.T) {
 					RemoteURL:    remoteURL,
 					SourceBranch: sourceBranch,
 					TargetBranch: targetBranch,
+					SourceTipOID: mo.Some("local-tip"),
 				}).Return(status, nil)
 			}
 
@@ -156,6 +159,7 @@ func TestReviewTargetRoundTrip(t *testing.T) {
 		RemoteURL:    remoteURL,
 		SourceBranch: sourceBranch,
 		TargetBranch: targetBranch,
+		SourceTipOID: mo.Some("local-tip"),
 	}).Return(gitops.ReviewStatus{}, nil)
 
 	// Act by inspecting the default source and target names.
@@ -189,10 +193,12 @@ func TestReviewTargetRoundTrip(t *testing.T) {
 
 	// Arrange a successful submission of the drafted review to the same project.
 	review := gitops.HostedReview{
-		Number: 1,
-		Title:  draft.Title,
-		URL:    remoteURL + "/pull/1",
-		Draft:  true,
+		Number:  1,
+		Title:   draft.Title,
+		URL:     remoteURL + "/pull/1",
+		Draft:   true,
+		State:   gitops.ReviewStateOpen,
+		HeadOID: mo.None[string](),
 	}
 	created := f.reviews.EXPECT().CreateReview(ctx, ReviewCreateRequest{
 		RemoteURL:    remoteURL,
@@ -267,6 +273,7 @@ func TestReviewStatusSelectedSource(t *testing.T) {
 		RemoteURL:    remoteURL,
 		SourceBranch: "topic/selected",
 		TargetBranch: "stable",
+		SourceTipOID: mo.Some("local-tip"),
 	}).Return(gitops.ReviewStatus{}, nil)
 	query := reviewQuery()
 	query.Remote, query.Source, query.Target = mo.Some(
@@ -308,6 +315,7 @@ func TestReviewStatusLocalUpstream(t *testing.T) {
 		RemoteURL:    remoteURL,
 		SourceBranch: sourceBranch,
 		TargetBranch: targetBranch,
+		SourceTipOID: mo.Some("local-tip"),
 	}).Return(gitops.ReviewStatus{}, nil)
 
 	// Act by looking up the review without an explicit remote or target.
@@ -344,10 +352,12 @@ func TestCreateReview(t *testing.T) {
 				Draft:        true,
 			}
 			review := gitops.HostedReview{
-				Number: 1,
-				Title:  "A review",
-				URL:    remoteURL + "/pull/1",
-				Draft:  true,
+				Number:  1,
+				Title:   "A review",
+				URL:     remoteURL + "/pull/1",
+				Draft:   true,
+				State:   gitops.ReviewStateOpen,
+				HeadOID: mo.None[string](),
 			}
 			var wantErr error
 			switch name {
@@ -428,4 +438,176 @@ func TestReviewStatusPropagatesRemoteFailure(t *testing.T) {
 
 	// Assert the original error is not mislabeled as absence.
 	require.ErrorIs(t, err, failure)
+}
+
+// TestReviewStatusMergedMatching keeps only merged reviews that still describe the source tip.
+func TestReviewStatusMergedMatching(t *testing.T) {
+	t.Parallel()
+	const (
+		tipA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		tipB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
+	cases := []struct {
+		name           string
+		sourceTip      string
+		mergedHead     mo.Option[string]
+		commitCount    int
+		sameBranch     bool
+		expectAncestor bool
+		ancestorResult bool
+		wantFound      bool
+	}{
+		{
+			name:           "exact head match before fetch",
+			sourceTip:      tipA,
+			mergedHead:     mo.Some(tipA),
+			commitCount:    1,
+			sameBranch:     false,
+			expectAncestor: false,
+			ancestorResult: false,
+			wantFound:      true,
+		},
+		{
+			name:           "exact head match after fetch with zero commits",
+			sourceTip:      tipA,
+			mergedHead:     mo.Some(tipA),
+			commitCount:    0,
+			sameBranch:     false,
+			expectAncestor: false,
+			ancestorResult: false,
+			wantFound:      true,
+		},
+		{
+			name:           "local tip is ancestor of merged head",
+			sourceTip:      tipA,
+			mergedHead:     mo.Some(tipB),
+			commitCount:    1,
+			sameBranch:     false,
+			expectAncestor: true,
+			ancestorResult: true,
+			wantFound:      true,
+		},
+		{
+			name:           "new commit after merge clears stale merged review",
+			sourceTip:      tipB,
+			mergedHead:     mo.Some(tipA),
+			commitCount:    2,
+			sameBranch:     false,
+			expectAncestor: true,
+			ancestorResult: false,
+			wantFound:      false,
+		},
+		{
+			name:           "zero commits at base with different head clears merged review",
+			sourceTip:      tipA,
+			mergedHead:     mo.Some(tipB),
+			commitCount:    0,
+			sameBranch:     false,
+			expectAncestor: false,
+			ancestorResult: false,
+			wantFound:      false,
+		},
+		{
+			name:           "missing merged head clears merged review",
+			sourceTip:      tipA,
+			mergedHead:     mo.None[string](),
+			commitCount:    1,
+			sameBranch:     false,
+			expectAncestor: false,
+			ancestorResult: false,
+			wantFound:      false,
+		},
+		{
+			name:           "same branch clears merged review",
+			sourceTip:      tipA,
+			mergedHead:     mo.Some(tipA),
+			commitCount:    0,
+			sameBranch:     true,
+			expectAncestor: false,
+			ancestorResult: false,
+			wantFound:      false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange a checkout and a hosted merged review for the requested pair.
+			f := setup(t)
+			ctx := t.Context()
+			expectAuthorization(t, f)
+			state := checkoutState()
+			expectState(t, f, state)
+			query := reviewQuery()
+			target := targetRef
+			targetName := targetBranch
+			if tc.sameBranch {
+				query.Target = mo.Some(sourceBranch)
+				target = publishedRef
+				targetName = sourceBranch
+			}
+			f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, sourceRef).Return(tc.sourceTip, nil)
+			f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, target).Return("base-tip", nil)
+			if !tc.sameBranch {
+				f.git.EXPECT().
+					CommitCountBetween(ctx, canonicalRoot, "base-tip", tc.sourceTip).
+					Return(tc.commitCount, nil)
+			}
+			f.git.EXPECT().RemoteURL(ctx, canonicalRoot, remote).Return(remoteURL, nil)
+			merged := gitops.HostedReview{
+				Number:  708,
+				Title:   "Merged MR",
+				URL:     remoteURL + "/-/merge_requests/708",
+				Draft:   false,
+				State:   gitops.ReviewStateMerged,
+				HeadOID: tc.mergedHead,
+			}
+			f.reviews.EXPECT().InspectReview(ctx, ReviewInspectRequest{
+				RemoteURL:    remoteURL,
+				SourceBranch: sourceBranch,
+				TargetBranch: targetName,
+				SourceTipOID: mo.Some(tc.sourceTip),
+			}).Return(gitops.ReviewStatus{
+				Provider:        gitops.ProviderGitLab,
+				Host:            mo.Some("gitlab.example"),
+				Repo:            mo.Some("team/repo"),
+				Remote:          mo.None[string](),
+				CLIName:         mo.Some("glab"),
+				CLIStatus:       gitops.CLIReady,
+				CLIReason:       mo.None[string](),
+				SourceBranch:    sourceBranch,
+				TargetBranch:    targetName,
+				SourceTipOID:    mo.None[string](),
+				TargetTipOID:    mo.None[string](),
+				SourcePublished: false,
+				SourceAhead:     0,
+				SourceBehind:    0,
+				SameBranch:      false,
+				CommitCount:     0,
+				LookupStatus:    gitops.LookupFound,
+				LookupError:     mo.None[string](),
+				Existing:        mo.Some(merged),
+				SourceBranches:  nil,
+				TargetBranches:  nil,
+			}, nil)
+			if tc.expectAncestor {
+				f.git.EXPECT().IsAncestor(ctx, canonicalRoot, tc.sourceTip, tc.mergedHead.OrEmpty()).
+					Return(tc.ancestorResult, nil)
+			}
+
+			// Act by reading the combined review status.
+			got, err := f.s.ReviewStatus(ctx, query)
+
+			// Assert only a merged review matching the branch tip is surfaced.
+			require.NoError(t, err)
+			if tc.wantFound {
+				assert.Equal(t, gitops.LookupFound, got.LookupStatus)
+				assert.Equal(t, mo.Some(merged), got.Existing)
+			} else {
+				assert.Equal(t, gitops.LookupNotFound, got.LookupStatus)
+				assert.True(t, got.Existing.IsNone())
+			}
+		})
+	}
 }

@@ -1,4 +1,4 @@
-import { CopyOutlined, StopOutlined } from '@ant-design/icons';
+import { CopyOutlined, ExportOutlined, StopOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Input, Select, Spin } from 'antd';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { type GitSchemas, git } from '../../api/git';
@@ -12,6 +12,7 @@ import {
   reviewKind,
   reviewLabel,
   reviewPairKey,
+  reviewReference,
   useReviewStatus,
 } from './reviewPair';
 import { useDraftRequest } from './useDraftRequest';
@@ -161,18 +162,24 @@ export default function HostedReviewView({
   const canGenerate =
     !!status?.commit_count &&
     (!status.source_published || (!status.source_ahead && !status.source_behind));
+  const existingRef = existing
+    ? reviewReference((status ?? initial)?.provider, existing.number)
+    : undefined;
+  const headingLabel =
+    existingRef ??
+    reviewLabel({
+      ...(status ?? initial),
+      existing: undefined,
+    });
+  const mergedExisting = existing?.state === 'merged';
+  const existingLabel = existing ? reviewLabel({ ...(status ?? initial), existing }) : '';
   return (
     <section className="sf-hosted-review" aria-label="Hosted review">
       <ViewHeader
         className="sf-viewer-header"
         heading={
           <>
-            <strong>
-              {reviewLabel({
-                ...(status ?? initial),
-                existing: undefined,
-              })}
-            </strong>
+            <strong>{headingLabel}</strong>
             <span className="sf-pill" title={source}>
               {source}
             </span>
@@ -227,20 +234,26 @@ export default function HostedReviewView({
             <p>
               {createdReview
                 ? `${kind} created.`
-                : `An open ${kind} already exists for these branches.`}
+                : existing.state === 'merged'
+                  ? `${existingRef} is already merged for these branches.`
+                  : `An open ${kind} already exists for these branches.`}
             </p>
             <Button
               size="small"
-              type="primary"
+              type={mergedExisting ? 'default' : 'primary'}
+              className={mergedExisting ? 'sf-git-merged-link' : undefined}
+              icon={mergedExisting ? <ExportOutlined aria-hidden /> : undefined}
+              iconPlacement={mergedExisting ? 'end' : undefined}
               href={existing.url}
               target="_blank"
               rel="noopener noreferrer"
               title="Open in browser"
             >
-              {reviewLabel({
-                ...(status ?? initial),
-                existing,
-              })}
+              {mergedExisting ? (
+                <span className="sf-link-text">{existingLabel}</span>
+              ) : (
+                existingLabel
+              )}
             </Button>
           </>
         ) : status?.same_branch ? (

@@ -222,6 +222,7 @@ func mapHostedReview(result gitops.HostedReview) webapi.WebGitHostedReview {
 		Title:  result.Title,
 		Url:    result.URL,
 		Draft:  result.Draft,
+		State:  webapi.WebGitHostedReviewState(result.State),
 	}
 }
 

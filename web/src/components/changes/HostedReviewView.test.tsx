@@ -126,6 +126,7 @@ it('ignores a late creation receipt after an in-place host change', async () => 
           title: 'Host B MR',
           url: 'https://gitlab.b.example/77',
           draft: false,
+          state: 'open',
         },
       };
       return Promise.resolve(Response.json({ review: status.existing }));
@@ -167,6 +168,7 @@ it('ignores a late creation receipt after an in-place host change', async () => 
           title: 'Host A MR',
           url: 'https://gitlab.a.example/55',
           draft: false,
+          state: 'open',
         },
       }),
     );
@@ -191,7 +193,13 @@ it('opens an existing MR instead of creating a duplicate', async () => {
       Response.json({
         ...reviewStatus,
         lookup_status: 'found',
-        existing: { number: 42, title: 'Review', url: 'https://example.test/42', draft: false },
+        existing: {
+          number: 42,
+          title: 'Review',
+          url: 'https://example.test/42',
+          draft: false,
+          state: 'open',
+        },
       }),
     ),
   );
@@ -204,11 +212,70 @@ it('opens an existing MR instead of creating a duplicate', async () => {
   expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
 });
 
+/** Selects an option from the Ant Design Target branch combobox. */
+async function pickTargetBranch(target: string) {
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Target branch' }));
+  const option = (await screen.findAllByText(target)).find(
+    (element) => !element.closest('[role="listbox"]') && element.closest('.ant-select-item-option'),
+  );
+  if (!option) throw Error(`Target ${target} not rendered`);
+  fireEvent.click(option);
+}
+
+// A merged request replaces creation fields and heading with merged status and a neutral browser link.
+it('shows merged status instead of the creation form when the pair is already merged', async () => {
+  // Arrange a host where main is already merged and release is still creatable.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input) => {
+      const target = new URL(String(input), location.origin).searchParams.get('target') ?? 'main';
+      if (target === 'release') {
+        return Response.json({ ...reviewStatus, target_branch: 'release' });
+      }
+      return Response.json({
+        ...reviewStatus,
+        target_branch: 'main',
+        lookup_status: 'found',
+        existing: {
+          number: 708,
+          title: 'Merged MR',
+          url: 'https://example.test/708',
+          draft: false,
+          state: 'merged',
+        },
+      });
+    }),
+  );
+  // Act
+  openReview();
+  // Assert the header reflects the existing MR rather than advertising Create MR.
+  expect(await screen.findByText('MR !708 is already merged for these branches.')).toBeVisible();
+  expect(screen.getByText('MR !708')).toBeVisible();
+  expect(screen.queryByText('Create MR')).toBeNull();
+  const link = screen.getByRole('link', { name: /MR !708.*Merged/ });
+  expect(link).toHaveAttribute('href', 'https://example.test/708');
+  expect(link).not.toHaveClass('ant-btn-primary');
+  expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+
+  // Act by switching to an unmerged target branch.
+  await pickTargetBranch('release');
+
+  // Assert the creation heading and form return for the unmerged target.
+  expect(await screen.findByRole('textbox', { name: 'Title' })).toBeEnabled();
+  expect(screen.getAllByText('Create MR').length).toBeGreaterThanOrEqual(1);
+});
+
 // Uncertain submission keeps the draft and blocks retry until an explicit lookup succeeds.
 it('requires a recheck after an uncertain submission and then creates a draft', async () => {
   // Arrange
   let attempt = 0;
-  const created = { number: 43, title: 'Example', url: 'https://example.test/43', draft: true };
+  const created = {
+    number: 43,
+    title: 'Example',
+    url: 'https://example.test/43',
+    draft: true,
+    state: 'open' as const,
+  };
   const create = vi.fn();
   vi.stubGlobal(
     'fetch',
@@ -266,7 +333,13 @@ it('requires a recheck after an uncertain submission and then creates a draft', 
 // Reopening the form after the hosted review closes shows the editable draft, not the receipt.
 it('discards the creation receipt on close and trusts a fresh lookup on reopen', async () => {
   // Arrange an open review only after creation, then let it be closed externally.
-  const created = { number: 44, title: 'Example', url: 'https://example.test/44', draft: false };
+  const created = {
+    number: 44,
+    title: 'Example',
+    url: 'https://example.test/44',
+    draft: false,
+    state: 'open' as const,
+  };
   let lookup = reviewStatus;
   const fetch = vi.fn(async (_input, options) => {
     if (options?.method === 'POST') {
@@ -315,18 +388,9 @@ it('keeps canonical pair drafts when selecting another target and returning', as
   });
 
   // Act by moving to release and explicitly choosing main again.
-  const pick = async (target: string) => {
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Target branch' }));
-    const option = (await screen.findAllByText(target)).find(
-      (element) =>
-        !element.closest('[role="listbox"]') && element.closest('.ant-select-item-option'),
-    );
-    if (!option) throw Error(`Target ${target} not rendered`);
-    fireEvent.click(option);
-  };
-  await pick('release');
+  await pickTargetBranch('release');
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue(''));
-  await pick('main');
+  await pickTargetBranch('main');
 
   // Assert explicit and inferred selection address the same draft.
   expect(await screen.findByDisplayValue('For main')).toBeVisible();

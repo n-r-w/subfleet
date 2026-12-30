@@ -189,6 +189,21 @@ func (mr *MockGitExecutorMockRecorder) InspectState(ctx, root, requestedBase, wo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectState", reflect.TypeOf((*MockGitExecutor)(nil).InspectState), ctx, root, requestedBase, worktreeBase)
 }
 
+// IsAncestor mocks base method.
+func (m *MockGitExecutor) IsAncestor(ctx context.Context, root, ancestorOID, descendantOID string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IsAncestor", ctx, root, ancestorOID, descendantOID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IsAncestor indicates an expected call of IsAncestor.
+func (mr *MockGitExecutorMockRecorder) IsAncestor(ctx, root, ancestorOID, descendantOID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsAncestor", reflect.TypeOf((*MockGitExecutor)(nil).IsAncestor), ctx, root, ancestorOID, descendantOID)
+}
+
 // PullFFOnly mocks base method.
 func (m *MockGitExecutor) PullFFOnly(ctx context.Context, root string) (gitops.PullResult, error) {
 	m.ctrl.T.Helper()

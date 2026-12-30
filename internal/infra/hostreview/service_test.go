@@ -5,6 +5,7 @@ package hostreview
 import (
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
@@ -83,19 +84,21 @@ func TestGitHubLookupRejectsFork(t *testing.T) {
 	}
 
 	// Act on a response containing both entries.
-	got, err := githubReview("["+fork+","+same+"]", r, "topic", "main")
+	got, _, err := parseGitHubReviews("["+fork+","+same+"]", r, "topic", "main", mo.None[string]())
 
 	// Assert only the same repository matches.
 	require.NoError(t, err)
 	require.Equal(t, gitops.HostedReview{
-		Number: 2,
-		Title:  "Title",
-		URL:    "https://github.com/team/repo/pull/2",
-		Draft:  true,
+		Number:  2,
+		Title:   "Title",
+		URL:     "https://github.com/team/repo/pull/2",
+		Draft:   true,
+		State:   gitops.ReviewStateOpen,
+		HeadOID: mo.None[string](),
 	}, got)
 
 	// Act on an otherwise identical response with only the fork.
-	got, err = githubReview("["+fork+"]", r, "topic", "main")
+	got, _, err = parseGitHubReviews("["+fork+"]", r, "topic", "main", mo.None[string]())
 
 	// Assert lookup returns no review rather than the fork.
 	require.NoError(t, err)
@@ -114,21 +117,161 @@ func TestGitLabLookupRejectsFork(t *testing.T) {
 		`"draft":true,"source_branch":"topic","target_branch":"main","source_project_id":4,"target_project_id":4}`
 
 	// Act on the response in provider order.
-	got, err := gitlabReview("["+fork+","+unknown+","+same+"]", "topic", "main")
+	got, _, err := parseGitLabReviews("["+fork+","+unknown+","+same+"]", "topic", "main", mo.None[string]())
 
 	// Assert lookup returns the same-project IID rather than the global ID.
 	require.NoError(t, err)
 	require.Equal(t, gitops.HostedReview{
-		Number: 3,
-		Title:  "Draft: Title",
-		URL:    "https://gitlab.com/group/sub/repo/-/merge_requests/3",
-		Draft:  true,
+		Number:  3,
+		Title:   "Draft: Title",
+		URL:     "https://gitlab.com/group/sub/repo/-/merge_requests/3",
+		Draft:   true,
+		State:   gitops.ReviewStateOpen,
+		HeadOID: mo.None[string](),
 	}, got)
 
 	// Act on a response containing just the fork and unknown project.
-	got, err = gitlabReview("["+fork+","+unknown+"]", "topic", "main")
+	got, _, err = parseGitLabReviews("["+fork+","+unknown+"]", "topic", "main", mo.None[string]())
 
 	// Assert neither candidate establishes a match.
+	require.NoError(t, err)
+	require.Zero(t, got)
+}
+
+// TestGitHubLookupStateSelection prefers open reviews, matches merged heads, and ignores closed PRs.
+func TestGitHubLookupStateSelection(t *testing.T) {
+	t.Parallel()
+	r := remote{
+		host:     "github.com",
+		repo:     "team/repo",
+		provider: gitops.ProviderGitHub,
+	}
+	const (
+		openPR = `{"number":10,"title":"Open","url":"https://github.com/team/repo/pull/10","isDraft":false,` +
+			`"state":"OPEN","headRefOid":"1111111111111111111111111111111111111111","updatedAt":"2026-12-29T10:00:00Z",` +
+			`"headRefName":"topic","baseRefName":"main","headRepository":{"name":"repo"},"headRepositoryOwner":{"login":"team"}}`
+		mergedOlder = `{"number":8,"title":"Merged old","url":"https://github.com/team/repo/pull/8","isDraft":false,` +
+			`"state":"MERGED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","mergedAt":"2026-12-28T10:00:00Z",` +
+			`"updatedAt":"2026-12-28T10:00:00Z","headRefName":"topic","baseRefName":"main",` +
+			`"headRepository":{"name":"repo"},"headRepositoryOwner":{"login":"team"}}`
+		mergedNewer = `{"number":9,"title":"Merged new","url":"https://github.com/team/repo/pull/9","isDraft":false,` +
+			`"state":"MERGED","headRefOid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","mergedAt":"2026-12-30T10:00:00Z",` +
+			`"updatedAt":"2026-12-30T10:00:00Z","headRefName":"topic","baseRefName":"main",` +
+			`"headRepository":{"name":"repo"},"headRepositoryOwner":{"login":"team"}}`
+		closedPR = `{"number":11,"title":"Closed","url":"https://github.com/team/repo/pull/11","isDraft":false,` +
+			`"state":"CLOSED","headRefOid":"cccccccccccccccccccccccccccccccccccccccc","updatedAt":"2026-12-30T12:00:00Z",` +
+			`"headRefName":"topic","baseRefName":"main","headRepository":{"name":"repo"},"headRepositoryOwner":{"login":"team"}}`
+	)
+
+	// Act when open, merged, and closed PRs coexist.
+	got, _, err := parseGitHubReviews(
+		"["+closedPR+","+mergedNewer+","+openPR+"]",
+		r,
+		"topic",
+		"main",
+		mo.None[string](),
+	)
+	// Assert open takes precedence over newer merged and closed entries.
+	require.NoError(t, err)
+	require.Equal(t, gitops.HostedReview{
+		Number:  10,
+		Title:   "Open",
+		URL:     "https://github.com/team/repo/pull/10",
+		Draft:   false,
+		State:   gitops.ReviewStateOpen,
+		HeadOID: mo.Some("1111111111111111111111111111111111111111"),
+	}, got)
+
+	// Act when no open PR exists and an older merged PR matches the local tip exactly.
+	got, _, err = parseGitHubReviews(
+		"["+closedPR+","+mergedNewer+","+mergedOlder+"]",
+		r, "topic", "main", mo.Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+	)
+	// Assert the exact head match wins over a newer merged PR and closed PR.
+	require.NoError(t, err)
+	require.Equal(t, gitops.HostedReview{
+		Number:  8,
+		Title:   "Merged old",
+		URL:     "https://github.com/team/repo/pull/8",
+		Draft:   false,
+		State:   gitops.ReviewStateMerged,
+		HeadOID: mo.Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+	}, got)
+
+	// Act when no open PR exists and no merged PR matches SourceTipOID directly.
+	got, _, err = parseGitHubReviews(
+		"["+closedPR+","+mergedOlder+","+mergedNewer+"]",
+		r,
+		"topic",
+		"main",
+		mo.None[string](),
+	)
+	// Assert the most recent merged PR is returned and closed is ignored.
+	require.NoError(t, err)
+	require.Equal(t, 9, got.Number)
+	require.Equal(t, gitops.ReviewStateMerged, got.State)
+
+	// Act when only a closed unmerged PR exists.
+	got, _, err = parseGitHubReviews("["+closedPR+"]", r, "topic", "main", mo.None[string]())
+	// Assert a closed PR does not block creating a new review.
+	require.NoError(t, err)
+	require.Zero(t, got)
+}
+
+// TestGitLabLookupStateSelection prefers active MRs, matches merged heads, and ignores closed MRs.
+func TestGitLabLookupStateSelection(t *testing.T) {
+	t.Parallel()
+	const (
+		lockedMR = `{"iid":20,"title":"Merging","web_url":"https://gitlab.com/team/repo/-/merge_requests/20",` +
+			`"draft":false,"state":"locked","sha":"1111111111111111111111111111111111111111",` +
+			`"updated_at":"2026-12-29T10:00:00Z","source_branch":"topic","target_branch":"main",` +
+			`"source_project_id":4,"target_project_id":4}`
+		mergedOlder = `{"iid":18,"title":"Merged old","web_url":"https://gitlab.com/team/repo/-/merge_requests/18",` +
+			`"draft":false,"state":"merged","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",` +
+			`"merged_at":"2026-12-28T10:00:00Z","updated_at":"2026-12-28T10:00:00Z",` +
+			`"source_branch":"topic","target_branch":"main","source_project_id":4,"target_project_id":4}`
+		mergedNewer = `{"iid":19,"title":"Merged new","web_url":"https://gitlab.com/team/repo/-/merge_requests/19",` +
+			`"draft":false,"state":"merged","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",` +
+			`"merged_at":"2026-12-30T10:00:00Z","updated_at":"2026-12-30T10:00:00Z",` +
+			`"source_branch":"topic","target_branch":"main","source_project_id":4,"target_project_id":4}`
+		closedMR = `{"iid":21,"title":"Closed","web_url":"https://gitlab.com/team/repo/-/merge_requests/21",` +
+			`"draft":false,"state":"closed","sha":"cccccccccccccccccccccccccccccccccccccccc",` +
+			`"updated_at":"2026-12-30T12:00:00Z","source_branch":"topic","target_branch":"main",` +
+			`"source_project_id":4,"target_project_id":4}`
+	)
+
+	// Act when locked, merged, and closed MRs coexist.
+	got, _, err := parseGitLabReviews("["+closedMR+","+mergedNewer+","+lockedMR+"]", "topic", "main", mo.None[string]())
+	// Assert locked counts as active open and beats completed MRs.
+	require.NoError(t, err)
+	require.Equal(t, gitops.HostedReview{
+		Number:  20,
+		Title:   "Merging",
+		URL:     "https://gitlab.com/team/repo/-/merge_requests/20",
+		Draft:   false,
+		State:   gitops.ReviewStateOpen,
+		HeadOID: mo.Some("1111111111111111111111111111111111111111"),
+	}, got)
+
+	// Act when no active MR exists and an older merged MR matches SourceTipOID.
+	got, _, err = parseGitLabReviews(
+		"["+closedMR+","+mergedNewer+","+mergedOlder+"]",
+		"topic", "main", mo.Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+	)
+	// Assert the exact SHA match wins.
+	require.NoError(t, err)
+	require.Equal(t, gitops.HostedReview{
+		Number:  18,
+		Title:   "Merged old",
+		URL:     "https://gitlab.com/team/repo/-/merge_requests/18",
+		Draft:   false,
+		State:   gitops.ReviewStateMerged,
+		HeadOID: mo.Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+	}, got)
+
+	// Act when only closed MRs exist.
+	got, _, err = parseGitLabReviews("["+closedMR+"]", "topic", "main", mo.None[string]())
+	// Assert closed MRs are ignored.
 	require.NoError(t, err)
 	require.Zero(t, got)
 }

@@ -150,11 +150,49 @@ func (s *Service) ReviewStatus(ctx context.Context, cmd web.GitReviewQuery) (git
 		RemoteURL:    url,
 		SourceBranch: pair.source,
 		TargetBranch: pair.target,
+		SourceTipOID: result.SourceTipOID,
 	})
 	result.Provider, result.Host, result.Repo = hosted.Provider, hosted.Host, hosted.Repo
 	result.CLIName, result.CLIStatus, result.CLIReason = hosted.CLIName, hosted.CLIStatus, hosted.CLIReason
 	result.LookupStatus, result.LookupError, result.Existing = hosted.LookupStatus, hosted.LookupError, hosted.Existing
-	return result, err
+	if err != nil {
+		return result, err
+	}
+	if existing, ok := result.Existing.Get(); ok && existing.State == gitops.ReviewStateMerged {
+		matched, matchErr := s.mergedReviewMatches(ctx, auth.Root, result, existing)
+		if matchErr != nil {
+			return result, matchErr
+		}
+		if !matched {
+			result.Existing = mo.None[gitops.HostedReview]()
+			result.LookupStatus = gitops.LookupNotFound
+		}
+	}
+	return result, nil
+}
+
+// mergedReviewMatches verifies that a historical merged review still describes the local source tip.
+func (s *Service) mergedReviewMatches(
+	ctx context.Context,
+	root string,
+	status gitops.ReviewStatus,
+	review gitops.HostedReview,
+) (bool, error) {
+	if status.SameBranch {
+		return false, nil
+	}
+	sourceOID, hasSource := status.SourceTipOID.Get()
+	headOID, hasHead := review.HeadOID.Get()
+	if !hasSource || !hasHead {
+		return false, nil
+	}
+	if strings.EqualFold(sourceOID, headOID) {
+		return true, nil
+	}
+	if status.CommitCount == 0 {
+		return false, nil
+	}
+	return s.git.IsAncestor(ctx, root, sourceOID, headOID)
 }
 
 // reviewFacts derives comparison and publication facts without contacting either host or remote.

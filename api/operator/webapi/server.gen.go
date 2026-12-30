@@ -912,6 +912,24 @@ func (e WebGitFetchErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for WebGitHostedReviewState.
+const (
+	Merged WebGitHostedReviewState = "merged"
+	Open   WebGitHostedReviewState = "open"
+)
+
+// Valid indicates whether the value is a known member of the WebGitHostedReviewState enum.
+func (e WebGitHostedReviewState) Valid() bool {
+	switch e {
+	case Merged:
+		return true
+	case Open:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebGitPushErrorKind.
 const (
 	WebGitPushErrorKindNonFastForward WebGitPushErrorKind = "non_fast_forward"
@@ -3312,11 +3330,15 @@ type WebGitFetchResult struct {
 
 // WebGitHostedReview defines model for WebGitHostedReview.
 type WebGitHostedReview struct {
-	Draft  bool   `json:"draft"`
-	Number int32  `json:"number"`
-	Title  string `json:"title"`
-	Url    string `json:"url"`
+	Draft  bool                    `json:"draft"`
+	Number int32                   `json:"number"`
+	State  WebGitHostedReviewState `json:"state"`
+	Title  string                  `json:"title"`
+	Url    string                  `json:"url"`
 }
+
+// WebGitHostedReviewState defines model for WebGitHostedReviewState.
+type WebGitHostedReviewState string
 
 // WebGitPathSelection defines model for WebGitPathSelection.
 type WebGitPathSelection struct {

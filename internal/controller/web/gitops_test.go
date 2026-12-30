@@ -268,10 +268,12 @@ func TestGitWritingHTTP(t *testing.T) {
 	const root, task, remote, source, target = "/checkout", "task", "origin", "topic", "main"
 	const pair = `"root":"/checkout","remote":"origin","source_branch":"topic","target_branch":"main"`
 	review := gitops.HostedReview{
-		Number: 7,
-		Title:  "Review",
-		URL:    "https://example.test/reviews/7",
-		Draft:  true,
+		Number:  7,
+		Title:   "Review",
+		URL:     "https://example.test/reviews/7",
+		Draft:   true,
+		State:   gitops.ReviewStateOpen,
+		HeadOID: mo.None[string](),
 	}
 	mock.EXPECT().ReviewStatus(gomock.Any(), GitReviewQuery{
 		Checkout: taskGitCheckoutTarget(task, nil, root),
@@ -352,8 +354,10 @@ func TestGitWritingHTTP(t *testing.T) {
 			response: `{"title":"Review","description":"Body","truncated":false}`,
 		},
 		{
-			route: "review", request: `{` + pair + `,"title":"Review","description":"Body","draft":true}`,
-			response: `{"review":{"number":7,"title":"Review","url":"https://example.test/reviews/7","draft":true}}`,
+			route:   "review",
+			request: `{` + pair + `,"title":"Review","description":"Body","draft":true}`,
+			response: `{"review":{"number":7,"title":"Review","url":"https://example.test/reviews/7",` +
+				`"draft":true,"state":"open"}}`,
 		},
 	} {
 		res := workspaceHTTP(t, svc, http.MethodPost, prefix+tc.route, tc.request)

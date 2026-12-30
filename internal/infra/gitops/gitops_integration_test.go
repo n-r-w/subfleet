@@ -498,3 +498,32 @@ func TestCheckoutEdges(t *testing.T) {
 	require.True(t, conflicted.HasConflicts)
 	require.Equal(t, []string{"app"}, conflicted.ConflictFiles)
 }
+
+// TestIsAncestor verifies local commit ancestry checks and degrades missing objects to false.
+func TestIsAncestor(t *testing.T) {
+	t.Parallel()
+	// Arrange a two-commit linear chain first -> second.
+	s, root := adapter(t), repo(t, true)
+	first := fixtureGit(t, root, "rev-parse", "HEAD")
+	put(t, root, "app", "second\n")
+	fixtureGit(t, root, "add", "app")
+	fixtureGit(t, root, "commit", "-qm", "second")
+	second := fixtureGit(t, root, "rev-parse", "HEAD")
+	const missingOID = "0000000000000000000000000000000000000000"
+
+	// Act across ancestor, reverse, missing, and invalid OID pairs.
+	ancestor, err := s.IsAncestor(t.Context(), root, first, second)
+	require.NoError(t, err)
+	reverse, err := s.IsAncestor(t.Context(), root, second, first)
+	require.NoError(t, err)
+	missing, err := s.IsAncestor(t.Context(), root, first, missingOID)
+	require.NoError(t, err)
+	invalid, err := s.IsAncestor(t.Context(), root, "not-an-oid", second)
+	require.NoError(t, err)
+
+	// Assert ancestry direction matches Git history and missing or invalid OIDs return false without error.
+	require.True(t, ancestor)
+	require.False(t, reverse)
+	require.False(t, missing)
+	require.False(t, invalid)
+}

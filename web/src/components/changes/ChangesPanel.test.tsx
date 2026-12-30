@@ -566,6 +566,7 @@ it('rechecks hosted review after push and manual refresh without showing stale U
     title: 'External MR',
     url: 'https://gitlab.example/team/repo/-/merge_requests/6',
     draft: false,
+    state: 'open',
   };
   fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
 
@@ -575,6 +576,187 @@ it('rechecks hosted review after push and manual refresh without showing stale U
     existingReview.url,
   );
   expect(screen.getByRole('button', { name: 'Other Git actions' })).toBe(menu);
+});
+
+// A merged review replaces Create MR with a neutral link both before and after remote branch pruning.
+it('shows a neutral merged link and deleted-remote tracking state instead of Create MR or Publish', async () => {
+  // Arrange a clean synced branch whose MR is merged, then prune the remote tracking branch with a deferred recheck.
+  const cleanBeforeFetch: Changes = {
+    ...mixedChanges,
+    files: [],
+    git_state: { ...checkoutState, ahead: 0, behind: 0, upstream_oid: checkoutState.head_oid },
+  };
+  const cleanAfterFetch: Changes = {
+    ...cleanBeforeFetch,
+    git_state: {
+      ...checkoutState,
+      upstream_gone: true,
+      upstream_oid: undefined,
+      ahead: 0,
+      behind: 0,
+    },
+  };
+  const merged = {
+    number: 708,
+    title: 'Delegated approvers',
+    url: 'https://gitlab.example/mtsdocs/api/-/merge_requests/708',
+    draft: false,
+    state: 'merged' as const,
+  };
+  let calls = 0;
+  let releasePrunedLookup!: () => void;
+  const prunedLookup = new Promise<void>((resolve) => {
+    releasePrunedLookup = resolve;
+  });
+  const fixture = installCheckout(cleanBeforeFetch, undefined, () => {
+    calls += 1;
+    const response = Response.json({ ...reviewStatus, lookup_status: 'found', existing: merged });
+    return calls === 1 ? Promise.resolve(response) : prunedLookup.then(() => response);
+  });
+  browse('/tasks/orch-alpha?panel=changes');
+
+  // Assert the merged MR renders as a neutral non-primary link rather than Create MR.
+  const link = await screen.findByRole('link', { name: /MR !708.*Merged/ });
+  expect(link).toHaveAttribute('href', merged.url);
+  expect(link).not.toHaveClass('ant-btn-primary');
+  expect(screen.getByRole('button', { name: 'Other Git actions' })).not.toHaveClass(
+    'ant-btn-primary',
+  );
+  expect(screen.queryByRole('button', { name: 'Create MR' })).toBeNull();
+
+  // Act by pruning the remote tracking branch and holding the post-prune lookup open.
+  fixture.replace(cleanAfterFetch);
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+
+  // Assert the tracking line reports deletion and holds Checking review while lookup is pending.
+  expect(await screen.findByText('deleted on remote')).toBeVisible();
+  expect(screen.queryByText('↑0 ↓0')).toBeNull();
+  expect(await screen.findByRole('button', { name: /Checking review/i })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Publish Branch' })).toBeNull();
+
+  // Act by settling the post-prune lookup and opening the Git menu.
+  releasePrunedLookup();
+  const prunedLink = await screen.findByRole('link', { name: /MR !708.*Merged/ });
+  expect(prunedLink).toHaveAttribute('href', merged.url);
+  expect(screen.queryByRole('button', { name: 'Publish Branch' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Other Git actions' }));
+  await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Fetch' })).toBeVisible());
+});
+
+// Deleting an unmerged remote branch lets the operator republish safely, rejects stale confirmations, and surfaces lookup errors.
+it('guards republication on gone upstreams across remote names, local upstreams, lookup errors, and stale confirmations', async () => {
+  // Arrange a gone remote branch with a distinct remote branch name whose lookup initially fails.
+  const goneRemoteCheckout: Changes = {
+    ...mixedChanges,
+    files: [],
+    git_state: {
+      ...checkoutState,
+      upstream: 'origin/remote-feat',
+      upstream_remote: 'origin',
+      upstream_branch: 'remote-feat',
+      upstream_oid: undefined,
+      upstream_gone: true,
+    },
+  };
+  let reviewResponse: typeof reviewStatus = {
+    ...reviewStatus,
+    source_published: false,
+    lookup_status: 'error',
+    lookup_error: 'glab timed out',
+  };
+  const fixture = installCheckout(goneRemoteCheckout, undefined, () =>
+    Promise.resolve(Response.json(reviewResponse)),
+  );
+  browse('/tasks/orch-alpha?panel=changes');
+
+  // Assert a failed hosted lookup surfaces its error and recommends Refresh instead of blindly promoting Publish Branch.
+  expect(await screen.findByText('deleted on remote')).toBeVisible();
+  expect(await screen.findByText(/glab timed out/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Recheck review' })).toBeNull();
+
+  const openPublishConfirmation = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish Branch' }));
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'Publish Branch' }).length).toBeGreaterThan(1),
+    );
+  };
+
+  // Act by resolving the lookup via Refresh, opening confirmation, and discovering a merge before confirming.
+  reviewResponse = { ...reviewStatus, source_published: false, lookup_status: 'not_found' };
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await openPublishConfirmation();
+  reviewResponse = {
+    ...reviewStatus,
+    source_published: false,
+    lookup_status: 'found',
+    existing: {
+      number: 708,
+      title: 'Merged MR',
+      url: 'https://gitlab.example/mtsdocs/api/-/merge_requests/708',
+      draft: false,
+      state: 'merged',
+    },
+  };
+  act(() => window.dispatchEvent(new Event('focus')));
+  await screen.findByRole('link', { name: /MR !708.*Merged/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish Branch' }));
+
+  // Assert the stale confirmation refuses to publish after the branch was discovered to be merged.
+  expect(
+    await screen.findByText('The checkout changed. Choose the Git action again.'),
+  ).toBeVisible();
+  expect(fixture.requests).toEqual([]);
+
+  // Act by switching to an unmerged gone remote branch and confirming republication.
+  reviewResponse = { ...reviewStatus, source_published: false, lookup_status: 'not_found' };
+  act(() => window.dispatchEvent(new Event('focus')));
+  await openPublishConfirmation();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Publish Branch' }).at(-1) as HTMLElement);
+
+  // Assert the original configured remote and remote branch stay paired.
+  await waitFor(() =>
+    expect(fixture.requests).toContainEqual({
+      endpoint: 'push',
+      body: {
+        root: '/repo',
+        remote: 'origin',
+        destination_branch: 'remote-feat',
+        set_upstream: true,
+      },
+    }),
+  );
+
+  // Arrange a local tracking branch (upstream_remote = '.') whose tracked local main was deleted.
+  fixture.replace({
+    ...goneRemoteCheckout,
+    git_state: {
+      ...checkoutState,
+      branch: 'feat',
+      upstream: 'main',
+      upstream_remote: '.',
+      upstream_branch: 'main',
+      upstream_oid: undefined,
+      upstream_gone: true,
+    },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+
+  // Assert local tracking deletion is labeled locally and publishes the current branch, never origin/main.
+  expect(await screen.findByText('upstream deleted')).toBeVisible();
+  await openPublishConfirmation();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Publish Branch' }).at(-1) as HTMLElement);
+  await waitFor(() =>
+    expect(fixture.requests).toContainEqual({
+      endpoint: 'push',
+      body: {
+        root: '/repo',
+        remote: 'origin',
+        destination_branch: 'feat',
+        set_upstream: true,
+      },
+    }),
+  );
 });
 
 // Warm cached negative review lookups show Checking review and manual Refresh supersedes an outdated in-flight lookup.
@@ -595,6 +777,7 @@ it('shows Checking review on cached refetch and cancels stale in-flight lookups 
     title: 'Fresh MR',
     url: 'https://gitlab.example/team/repo/-/merge_requests/7',
     draft: false,
+    state: 'open' as const,
   };
   installCheckout(syncedCheckout, undefined, () => {
     callCount += 1;

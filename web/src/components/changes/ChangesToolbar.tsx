@@ -1,4 +1,10 @@
-import { BranchesOutlined, CheckOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons';
+import {
+  BranchesOutlined,
+  CheckOutlined,
+  DownOutlined,
+  ExportOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import { Button, Dropdown, Input, type MenuProps, Popconfirm, Popover, Space } from 'antd';
 import { type ReactNode, useState } from 'react';
 import type { GitSchemas } from '../../api/git';
@@ -194,12 +200,13 @@ export function ChangesToolbar({
   /** Notices shown directly below commands. */ children?: ReactNode;
 }) {
   const checking = !running && primary === 'current' && disabled && !!checkingReview;
+  const existing = primary === 'review' ? status?.existing : undefined;
+  const merged = existing?.state === 'merged';
   const label = checking
     ? 'Checking review…'
     : primary === 'review'
       ? reviewLabel(status)
       : gitActionLabels[primary];
-  const existing = primary === 'review' ? status?.existing : undefined;
   const reviewLink = status?.existing;
   return (
     <div className="sf-changes-toolbar">
@@ -234,22 +241,38 @@ export function ChangesToolbar({
           >
             <Button
               size="small"
-              type="primary"
-              className="sf-git-command"
+              type={merged ? 'default' : 'primary'}
+              className={merged ? 'sf-git-command sf-git-merged-link' : 'sf-git-command'}
+              icon={merged ? <ExportOutlined aria-hidden /> : undefined}
+              iconPlacement={merged ? 'end' : undefined}
               loading={checking}
               disabled={disabled}
-              title={primary === 'pull' ? 'Pull (fast-forward only)' : (running ?? label)}
+              title={
+                primary === 'pull'
+                  ? 'Pull (fast-forward only)'
+                  : existing?.title
+                    ? `${existing.title}${merged ? ' (Merged)' : ''}`
+                    : (running ?? label)
+              }
               href={existing?.url}
               target={existing ? '_blank' : undefined}
               rel={existing ? 'noopener noreferrer' : undefined}
               onClick={existing ? undefined : () => onAction(primary)}
             >
-              {running ?? label}
+              {merged ? (
+                <span className="sf-link-text">{running ?? label}</span>
+              ) : (
+                (running ?? label)
+              )}
             </Button>
           </Popconfirm>
           {/* Compact assigns corner radii from its direct children, even if a child renders null. */}
           {alternatives.length > 0 && (
-            <GitActionMenu actions={alternatives} onAction={onAction} primary={!disabled} />
+            <GitActionMenu
+              actions={alternatives}
+              onAction={onAction}
+              primary={!disabled && !merged}
+            />
           )}
         </Space.Compact>
       </div>
