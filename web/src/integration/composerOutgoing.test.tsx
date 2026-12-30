@@ -79,6 +79,67 @@ it('shows a direct receipt placement without clearing newer typing', async () =>
   expect(field).toHaveTextContent('New draft');
 });
 
+// A recovered direct Send can render its authoritative image parts ahead of the task refresh.
+it('renders the stored parts of an image-only Send recovered by GET', async () => {
+  // Arrange an idle task whose normalized timeline stays behind the operation lookup.
+  stubAttachmentUrls();
+  const parts = [
+    { ...image, id: 'stored-first' },
+    { ...image, id: 'stored-second' },
+  ];
+  let operation = '';
+  peer((path, body) => {
+    if (path === 'tasks/orch-alpha')
+      return Response.json({
+        ...managed,
+        chat: { ...ready, controls: { ...controls, can_queue: false } },
+      });
+    if (path.endsWith('/messages')) {
+      operation = body.operation_id ?? '';
+      expect(body.text).toBe('');
+      return Promise.reject(new Error('Lost acceptance response'));
+    }
+    if (path === `operations/${operation}` && operation)
+      return Response.json({
+        task_id: task.id,
+        operation_id: operation,
+        kind: 'send',
+        epoch: 1,
+        attempt_id: 1,
+        item_id: 1,
+        placement_cursor: 15,
+        accepted_at: PRIOR_DAY_ISO,
+        images: parts,
+        disposition: 'admitted',
+        delivery: 'preparing',
+      });
+  });
+  browse('/tasks/orch-alpha');
+  await connect();
+  const field = await screen.findByLabelText('Instruction');
+  // Act by sending images without text and recovering the lost response by operation ID.
+  fireEvent.paste(field, {
+    clipboardData: {
+      files: [
+        new File(['a'], 'first.png', { type: 'image/png' }),
+        new File(['b'], 'second.png', { type: 'image/png' }),
+      ],
+    },
+  });
+  const send = screen.getByRole('button', { name: /Send/ });
+  await waitFor(() => expect(send).toBeEnabled());
+  fireEvent.click(send);
+  // Assert history uses server part IDs in manifest order without needing a task placement.
+  await waitFor(() =>
+    expect(
+      Array.from(document.querySelectorAll('.sf-message-prompt img'), (img) =>
+        img.getAttribute('src'),
+      ),
+    ).toEqual(parts.map(({ id }) => `/api/v1/web/tasks/${task.id}/images/${id}`)),
+  );
+  expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('');
+});
+
 // Sending remains the only row status during dispatch and disappears at the posted placement.
 it('keeps Steering and Queue disclosures independent through a correction handoff', async () => {
   // Arrange a pending correction and an unrelated queued instruction.
@@ -196,6 +257,196 @@ it('keeps Steering and Queue disclosures independent through a correction handof
     'aria-expanded',
     'false',
   );
+});
+
+// Authorization after a takeover does not hide the saved correction behind the revoked editor.
+it('shows the authorized correction beside an independently recoverable local edit', async () => {
+  // Arrange an editable correction and preserve a separate main draft.
+  let revision = 1;
+  const correction: SteeringItem = {
+    operation_id: 'correction',
+    attempt_id: 11,
+    admission_cursor: 8,
+    edit_revision: 0,
+    text: 'Original correction',
+    images: [],
+    sending: false,
+    can_edit: true,
+    can_withdraw: true,
+  };
+  peer((path, body) => {
+    if (path === 'tasks/orch-alpha')
+      return Response.json({
+        ...managed,
+        chat: {
+          ...working,
+          controls: {
+            ...controls,
+            steering_total: 1,
+            steering_revision: revision,
+            steering: [correction],
+          },
+        },
+      });
+    if (path.endsWith('/correction/edit')) {
+      correction.edit_owner = String(body.edit_owner);
+      revision++;
+      return Response.json({
+        task_id: task.id,
+        operation_id: body.operation_id,
+        disposition: 'completed',
+        revision: ++correction.edit_revision,
+      });
+    }
+    if (path.endsWith('/correction/cancel-edit'))
+      return Response.json({ message: 'Hold revoked' }, { status: 409 });
+  });
+  browse('/tasks/orch-alpha');
+  await connect();
+  const main = await screen.findByLabelText('Instruction');
+  typeText(main, 'Main draft');
+  const group = within(await screen.findByRole('region', { name: 'Steering' }));
+  fireEvent.click(group.getByRole('button', { name: 'Edit' }));
+  const editor = await group.findByRole('textbox', { name: 'Steering message' });
+  typeText(editor, 'Private correction');
+  await waitFor(() => expect(group.getByRole('button', { name: /Save/ })).toBeEnabled());
+
+  // Act by taking over, saving remotely, and authorizing the latest version.
+  correction.edit_owner = 'remote';
+  revision++;
+  correction.edit_revision++;
+  changed();
+  await waitFor(() => expect(group.getByRole('button', { name: /Save/ })).toBeDisabled());
+  Object.assign(correction, {
+    text: 'Remotely saved',
+    edit_owner: undefined,
+    sending: true,
+    can_edit: false,
+    can_withdraw: false,
+  });
+  correction.edit_revision++;
+  revision++;
+  changed();
+
+  // Assert the authoritative content and private copy remain separately visible.
+  expect(await group.findByText('Remotely saved')).toBeVisible();
+  expect(group.getByText('Sending')).toBeVisible();
+  expect(group.getByRole('textbox', { name: 'Steering message' })).toHaveTextContent(
+    'Private correction',
+  );
+  expect(group.getByRole('button', { name: /Save/ })).toBeDisabled();
+  expect(main).toHaveTextContent('Main draft');
+
+  // Act by dismissing the private edit after the server revoked the hold.
+  fireEvent.click(group.getByRole('button', { name: 'Cancel' }));
+  // Assert dismissal neither cancels delivery nor changes the main draft.
+  await waitFor(() =>
+    expect(group.queryByRole('textbox', { name: 'Steering message' })).toBeNull(),
+  );
+  expect(group.getByText('Remotely saved')).toBeVisible();
+  expect(group.getByText('Sending')).toBeVisible();
+  expect(main).toHaveTextContent('Main draft');
+});
+
+// A reset can skip both refusal and posting of a known correction.
+it('finds only failed corrections missing across a skipped cut and lands on demand', async () => {
+  // Arrange three pending corrections and a transcript with no prior delivery problems.
+  const pending: SteeringItem[] = ['refused', 'delivered', 'withdrawn'].map((operation_id, i) => ({
+    operation_id,
+    attempt_id: 11,
+    admission_cursor: 6 + i,
+    edit_revision: 0,
+    accepted_at: PRIOR_DAY_ISO,
+    text: operation_id,
+    images: [],
+    sending: false,
+    can_edit: true,
+    can_withdraw: true,
+  }));
+  const lookups: string[] = [];
+  const jumps: string[] = [];
+  let reset = false;
+  peer((path) => {
+    if (path.startsWith('operations/')) {
+      const id = path.split('/').at(-1) ?? '';
+      lookups.push(id);
+      return Response.json({
+        operation_id: id,
+        task_id: task.id,
+        attempt_id: 11,
+        disposition: id === 'refused' ? 'failed' : id === 'delivered' ? 'completed' : 'withdrawn',
+        admission_cursor: 6,
+        placement_cursor: id === 'withdrawn' ? undefined : 22,
+        accepted_at: PRIOR_DAY_ISO,
+      });
+    }
+    if (path.startsWith('tasks/orch-alpha')) {
+      const around = path.includes('around_cursor=');
+      if (around) jumps.push(path);
+      return Response.json({
+        ...managed,
+        cursor: reset ? 330 : 10,
+        chat: {
+          ...working,
+          controls: {
+            ...controls,
+            steering_revision: reset ? 8 : 3,
+            steering: reset ? [] : pending,
+            steering_total: reset ? 0 : pending.length,
+          },
+        },
+        timeline: around
+          ? [
+              {
+                cursor: 22,
+                created_at: PRIOR_DAY_ISO,
+                kind: 'steer_posted',
+                outgoing: {
+                  ...pending[0],
+                  origin: 'steer',
+                  item_id: 'refused',
+                  text: 'Recovered correction',
+                  file_links: [],
+                  exception: { status: 'not_delivered', diagnostic: 'Refused' },
+                },
+              },
+            ]
+          : [
+              {
+                cursor: reset ? 330 : 10,
+                created_at: PRIOR_DAY_ISO,
+                kind: 'text',
+                chat: {
+                  attempt_id: 11,
+                  item_id: 'output',
+                  text: reset ? 'Later output' : 'Earlier output',
+                },
+              },
+            ],
+      });
+    }
+  });
+  browse('/tasks/orch-alpha');
+  await connect();
+  await screen.findByText('refused', { selector: '.sf-queue-body' });
+  const viewedKey = `subfleet:viewed:${task.id}`;
+  const viewedBefore = localStorage.getItem(viewedKey);
+  expect(lookups).toEqual([]);
+
+  // Act by replacing the cut past the refusal and the disappeared corrections.
+  reset = true;
+  act(() => StubEventSource.instances.at(-1)?.emitEvent('task_reset', {}));
+  const cue = await screen.findByRole('button', { name: /Show message with a delivery issue/ });
+  // Assert only one cue appears, with no unsolicited history navigation.
+  expect(lookups.sort()).toEqual(['delivered', 'refused', 'withdrawn']);
+  expect(jumps).toEqual([]);
+  expect(
+    screen.getAllByRole('button', { name: /Show message with a delivery issue/ }),
+  ).toHaveLength(1);
+  fireEvent.click(cue);
+  expect(await screen.findByText('Recovered correction', { selector: 'pre' })).toBeVisible();
+  expect(jumps).toEqual([expect.stringContaining('around_cursor=22')]);
+  expect(localStorage.getItem(viewedKey)).toBe(viewedBefore);
 });
 
 // Recovery copies originals atomically into the editor and never resends automatically.

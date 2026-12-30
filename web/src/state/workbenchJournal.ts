@@ -341,11 +341,22 @@ export function blocksOpen(op?: Operation) {
   return !!op && !(op.intent.kind === 'send' && op.error);
 }
 
+/** Retires only rejections tied to the exact editor source consumed by admission. */
+export function withoutFailedSource(
+  failed: Local['failed'],
+  key: string,
+  source: Operation['source'],
+) {
+  const entries = failed?.[key];
+  if (!source || !entries?.some((entry) => entry.source === source)) return failed;
+  return { ...failed, [key]: entries.filter((entry) => entry.source !== source) };
+}
+
 // Preserve independently recoverable failures when settling a mutation.
 export function failures(state: Local, key: string, op: Operation, failed: boolean) {
   // A different draft or a content-free mutation never consumes recoverable input.
-  const keep = (state.failed?.[key] ?? []).filter(
-    (old) => old.source && old.source !== op.source && old.receipt?.delivery !== 'acknowledged',
+  const keep = (withoutFailedSource(state.failed, key, op.source)?.[key] ?? []).filter(
+    (old) => old.source && old.receipt?.delivery !== 'acknowledged',
   );
   if (failed) keep.push(op);
   return { ...state.failed, [key]: keep };

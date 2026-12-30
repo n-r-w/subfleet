@@ -10,6 +10,8 @@ export type OutgoingChange = NonNullable<Activity['outgoing_change']> & {
   confirmed?: boolean;
   /** Placement coordinate supplied by a pinned posted row, not a pending admission. */
   placement?: number;
+  /** Original acceptance time when the observation includes the message. */
+  acceptedAt?: string;
 };
 
 /** Collects positive snapshot facts, including settled rows outside a retained detached window. */
@@ -33,6 +35,7 @@ export function outgoingEvidence(page: TaskSnapshot): OutgoingChange[] {
         operation_id: item.operation_id,
         exception: item.exception,
         target_cursor: item.admission_cursor,
+        acceptedAt: item.accepted_at,
         cursor,
       });
   }
@@ -46,6 +49,7 @@ export function outgoingEvidence(page: TaskSnapshot): OutgoingChange[] {
       exception: item.exception,
       confirmed: !item.exception,
       placement: row.cursor,
+      acceptedAt: item.accepted_at,
       cursor,
     });
   }
@@ -83,6 +87,7 @@ export function mergeOutgoingChanges(
         exception: change.returned ? undefined : (change.exception ?? prior?.exception),
         placement: prior?.placement ?? change.placement,
         target_cursor: change.target_cursor ?? prior?.target_cursor,
+        acceptedAt: change.acceptedAt ?? prior?.acceptedAt,
       });
     }
   }

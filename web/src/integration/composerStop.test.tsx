@@ -148,7 +148,7 @@ describe('Managed composer', () => {
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(/3 active/));
     expect(stops).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Stop chat' }));
-    expect(await screen.findByRole('img', { name: 'Queue paused' })).toBeVisible();
+    expect(await screen.findByText('Queue paused')).toBeVisible();
     expect(screen.queryByText('Paused')).toBeNull();
     expect(stops).toEqual(
       ['first', 'updated'].map((scope_token) => ({

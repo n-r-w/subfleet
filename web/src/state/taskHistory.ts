@@ -295,6 +295,7 @@ export function taskState(
     grantEpoch,
     windowGen: previous?.windowGen ?? 0,
     placementResetGen: previous?.placementResetGen ?? 0,
+    skippedCut: previous?.skippedCut,
     toolRevisions: previous?.toolRevisions ?? ImmutableMap(),
     loadedBounds: timelineBounds(facts),
     dirty: false,
@@ -329,6 +330,8 @@ export type TaskState = Omit<
   windowGen: number;
   /** Changes only when a disjoint accepted tail needs a new viewport. */
   placementResetGen: number;
+  /** Correction identities accounted for in the latest cut that skipped transport facts. */
+  skippedCut?: ReadonlySet<string>;
   /** Detail versions and the logical tools awaiting post-discontinuity validation. */
   toolRevisions: ImmutableMap<string, { revision: number; stale?: boolean }>;
   /** First and last raw facts, independent of display filtering. */

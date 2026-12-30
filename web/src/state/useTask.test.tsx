@@ -1,13 +1,17 @@
+import 'fake-indexeddb/auto';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fetchTask } from '../api/client';
 import type { Activity, TaskSnapshot } from '../api/types';
+import { controls } from '../test/composer';
 import { detail } from '../test/fixtures';
+import { ready } from '../test/workbench';
 import { nextReadSequence } from './readSequence';
 import { appendActivity, type TaskState } from './taskHistory';
 import { useTask } from './useTask';
+import { useWorkbench } from './useWorkbench';
 
 vi.mock('../api/client', async (load) => ({
   ...(await load<typeof import('../api/client')>()),
@@ -68,6 +72,96 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.mocked(fetchTask).mockReset();
+});
+
+// A Resume receipt can invalidate the task before the Queue claim's placements reach the stream.
+it('preserves contiguous history when a claim is larger than a refreshed tail', async () => {
+  // Arrange an open chat with one visible row and a paused Queue of sixty members.
+  const claim: Activity[] = Array.from({ length: 60 }, (_, i) => ({
+    ...fact(i + 2),
+    kind: 'ordinary_posted',
+    outgoing: {
+      origin: 'ordinary',
+      attempt_id: 2,
+      message_id: i + 1,
+      item_id: `claim-${i}`,
+      operation_id: `queue-${i}`,
+      text: `message ${i}`,
+      images: [],
+      file_links: [],
+    },
+  }));
+  const queued = claim.flatMap(({ outgoing }) =>
+    outgoing
+      ? [
+          {
+            id: outgoing.message_id ?? 0,
+            operation_id: outgoing.operation_id,
+            text: outgoing.text,
+            images: [],
+            revision: 1,
+          },
+        ]
+      : [],
+  );
+  const chat = {
+    ...ready,
+    controls: { ...controls, queue: queued, paused: true, can_resume: true },
+  } as TaskSnapshot['chat'];
+  const tail = {
+    ...page(claim.slice(-50), 61, true),
+    chat: chat && { ...chat, controls: { ...controls, queue: [], queue_revision: 10 } },
+    count_before: 11,
+    history_indices: claim.slice(-50).map((_, i) => 11 + i),
+  };
+  vi.mocked(fetchTask)
+    .mockResolvedValueOnce({ ...page([fact(1)], 1), chat })
+    .mockResolvedValueOnce(tail);
+  const { client, key, current } = harness();
+  const work = renderHook(() => useWorkbench(true, undefined, vi.fn(), vi.fn()), {
+    wrapper: ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  await waitFor(() => expect(current()?.snapshotCursor).toBe(1));
+  await waitFor(() => expect(work.result.current.ready).toBe(true));
+
+  // Act by accepting Resume and waiting for its plain cache invalidation before the SSE placements.
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ task_id: detail.task.id, disposition: 'completed' }));
+  try {
+    await act(async () => {
+      await work.result.current.run({
+        kind: 'resume',
+        task: detail.task.id,
+        body: { revision: controls.queue_revision },
+      });
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/queue\/resume$/),
+      expect.objectContaining({ method: 'POST' }),
+    );
+    await waitFor(() => expect(current()?.snapshotCursor).toBe(61));
+  } finally {
+    fetch.mockRestore();
+  }
+  act(() => {
+    for (const row of claim)
+      client.setQueryData<TaskState>(key, (state) => appendActivity(state, row));
+  });
+
+  // Assert there is no interior hole and no claim identity appears twice.
+  expect(
+    current()
+      ?.timeline.map((row) => row.cursor)
+      .toArray(),
+  ).toEqual(Array.from({ length: 61 }, (_, i) => i + 1));
+  expect(current()?.historyWindow.position).toMatchObject({ before: 0, within: 61, after: 0 });
+  expect([...(current()?.historyWindow.position.indices.values() ?? [])]).toEqual(
+    Array.from({ length: 61 }, (_, i) => i),
+  );
+  expect(current()?.has_before).toBe(false);
 });
 
 // A rejected transport cursor is not an authoritative bound on either viewport intent.

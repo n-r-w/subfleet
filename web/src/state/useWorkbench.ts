@@ -19,6 +19,7 @@ import {
   queueEdit,
   randomId,
   steeringEditKey,
+  withoutFailedSource,
 } from './workbenchJournal';
 import { useWorkbenchCold, WorkbenchJournalStore } from './workbenchJournalStore';
 
@@ -122,7 +123,7 @@ export function useWorkbench(
   }, []);
 
   const reconcile = useCallback(
-    (op: Operation, receipt: Receipt, initial = false) => {
+    (op: Operation, receipt: Receipt) => {
       const { intent } = op;
       const key = keyOf(intent);
       const state = store.getLocal();
@@ -146,19 +147,14 @@ export function useWorkbench(
       const drafts = { ...state.drafts };
       const edits = { ...state.edits };
       if (hasAdmission(op, receipt)) {
-        // Only a commit response can combine a correction's original body with its initial manifest.
-        const admitted = {
-          ...op,
-          error: undefined,
-          receipt:
-            initial && intent.kind === 'steer' && receipt.edit_revision === 0
-              ? { ...receipt, text: op.source?.text ?? '' }
-              : receipt,
-        };
+        const admitted = { ...op, error: undefined, receipt };
         pending[op.id] = admitted;
         admissionReads.current.set(admitted, nextReadSequence());
         if (op.source && drafts[key] === op.source) delete drafts[key];
-        save({ ...state, pending, drafts }, true);
+        save(
+          { ...state, pending, drafts, failed: withoutFailedSource(state.failed, key, op.source) },
+          true,
+        );
         report(key);
         void client.invalidateQueries({ queryKey: ['task', receipt.task_id] });
         void client.invalidateQueries({ queryKey: ['tasks'] });
@@ -241,6 +237,7 @@ export function useWorkbench(
     const pending = { ...state.pending };
     const drafts = { ...state.drafts };
     let changed = false;
+    let failed = state.failed;
     for (const op of Object.values(local.pending)) {
       if (
         state.pending[op.id] !== op ||
@@ -259,10 +256,11 @@ export function useWorkbench(
           Math.max(receipt.admission_cursor ?? 0, receipt.placement_cursor ?? 0);
       if (!projectedAdmission(snapshot, op) && !pinned) continue;
       if (op.source && drafts[snapshot.task.id] === op.source) delete drafts[snapshot.task.id];
+      failed = withoutFailedSource(failed, snapshot.task.id, op.source);
       delete pending[op.id];
       changed = true;
     }
-    if (changed) save({ ...state, pending, drafts }, true);
+    if (changed) save({ ...state, pending, drafts, failed }, true);
   }, [snapshot, local.pending, store, save]);
 
   // A committed instruction can precede the terminal receipt by minutes.
@@ -273,6 +271,7 @@ export function useWorkbench(
       if (
         keyOf(op.intent) === id &&
         op.receipt &&
+        !hasAdmission(op, op.receipt) &&
         op.receipt.attempt_id === snapshot.chat.attempt_id &&
         (op.intent.kind === 'send' || op.intent.kind === 'resume')
       )
@@ -326,7 +325,7 @@ export function useWorkbench(
       store.finishReservation(op);
       const receipt = await dispatched;
       if (store.getLocal().pending[op.id] !== op) return;
-      reconcile(op, receipt, !retry);
+      reconcile(op, receipt);
       return receipt;
     } catch (error) {
       const state = store.getLocal();

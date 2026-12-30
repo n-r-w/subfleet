@@ -173,7 +173,10 @@ describe('Managed composer', () => {
               can_queue: !stopped,
               images: stopped ? undefined : limits,
               queue_revision: 9 + version - 7,
-              queue: [{ ...item, revision: version }, controls.queue[1]],
+              queue: [
+                { ...item, text: version > 7 ? 'Remote Queue save' : item.text, revision: version },
+                controls.queue[1],
+              ],
             },
           },
         });
@@ -220,10 +223,13 @@ describe('Managed composer', () => {
     const warning = await screen.findByText(/changed in another tab/i);
     expect(warning).toBeVisible();
     expect(warning).toHaveClass('sf-queue-warning');
-    fireEvent.keyDown(field, { key: 'Enter' });
-    // Assert a stale revision cannot be saved.
+    const recovered = screen.getByLabelText('Queued message');
+    fireEvent.keyDown(recovered, { key: 'Enter' });
+    // Assert the authoritative Queue row and the private copy coexist, but the latter cannot save.
+    expect(screen.getByText('Remote Queue save')).toBeVisible();
+    expect(recovered).toHaveTextContent('Replace');
     expect(mutations).toHaveLength(0);
-    fireEvent.keyDown(field, { key: 'Escape' });
+    fireEvent.keyDown(recovered, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByLabelText('Queued message')).toBeNull());
     edit();
     const second = await screen.findByLabelText('Queued message');
@@ -260,8 +266,10 @@ describe('Managed composer', () => {
         },
       ]),
     );
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Remove' })[0]).toBeEnabled());
-    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'Withdraw' })[0]).toBeEnabled(),
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Withdraw' })[0] as HTMLElement);
     await waitFor(() =>
       expect(mutations[1]).toEqual([
         expect.stringMatching(/^tasks\/orch-alpha\/queue\/5\?operation_id=.+&revision=8$/),

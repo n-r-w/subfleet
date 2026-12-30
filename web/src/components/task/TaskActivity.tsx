@@ -1,4 +1,4 @@
-import { LoadingOutlined } from '@ant-design/icons';
+import { CloseOutlined, LoadingOutlined } from '@ant-design/icons';
 import { Spin } from 'antd';
 import type { ReactNode } from 'react';
 import { memo, useLayoutEffect, useMemo, useRef } from 'react';
@@ -18,7 +18,8 @@ import { SessionsPane } from '../sessions/SessionsPane';
 import type { HistoryNavigation } from '../stream/historyCoordinates';
 import type { MemoryLanding } from '../stream/useMemoryLanding';
 import { History, type HistoryPositions } from '../transcript/History';
-import { OutgoingRecovery } from '../transcript/OutgoingException';
+import { AcceptanceTime, exceptionLabel, OutgoingRecovery } from '../transcript/OutgoingException';
+import { IconButton } from '../ui/ViewHeader';
 import { ArchivedBar } from './ArchivedBar';
 import { RemovedWorktreeBar } from './RemovedWorktreeBar';
 import { useStop } from './Stop';
@@ -91,6 +92,8 @@ const compacting = 'Compacting context…';
 
 /** Opens the affected message without repeating its diagnostic. */
 const showDeliveryIssue = 'Show message with a delivery issue';
+/** Accessible name for dismissing the open chat's delivery cue. */
+const dismissDeliveryIssue = 'Dismiss delivery issue';
 
 // Pending categories and their English labels, in display order.
 const backgroundLabels = {
@@ -362,7 +365,7 @@ export function Timeline({
         removed={Boolean(removed)}
       />
       {!showHistory && progress}
-      {mounted && visible !== false && showCue && jumpToMessage && (
+      {mounted && visible !== false && showCue && cue.target && jumpToMessage && (
         <div className="sf-outgoing-cue">
           <button
             type="button"
@@ -372,7 +375,24 @@ export function Timeline({
           >
             {showDeliveryIssue}
           </button>
-          {cue.error && <div role="alert">{cue.error}</div>}
+          <span
+            className="sf-pill"
+            data-state={cue.target.status === 'uncertain' ? 'uncertain' : 'failed'}
+          >
+            {exceptionLabel[cue.target.status]}
+          </span>
+          <AcceptanceTime at={cue.target.at} />
+          <IconButton
+            className="sf-outgoing-dismiss"
+            label={dismissDeliveryIssue}
+            icon={<CloseOutlined />}
+            onClick={cue.dismiss}
+          />
+          {cue.error && (
+            <div className="sf-outgoing-cue-error" role="alert">
+              {cue.error}
+            </div>
+          )}
         </div>
       )}
       {task.archived

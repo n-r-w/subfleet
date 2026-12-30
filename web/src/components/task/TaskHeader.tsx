@@ -224,7 +224,7 @@ export function TaskHeader({
   const locationFacts = linked && facts ? ` · ${facts}` : facts;
   return (
     <ViewHeader
-      className="sf-task-head sf-editor-header"
+      className={`sf-task-head sf-editor-header${canRecover ? ' sf-task-head-recovery' : ''}`}
       icon={
         chat ? (
           <EntityIcon

@@ -359,6 +359,15 @@ pre {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+@media (max-width: 600px) {
+  .sf-task-head-recovery .sf-view-header-row,
+  .sf-task-head-recovery .sf-view-header-actions {
+    flex-wrap: wrap;
+  }
+  .sf-task-head-recovery .sf-view-header-actions {
+    flex: 0 0 100%;
+  }
+}
 .sf-task-meta {
   color: var(--sf-text-muted);
   font-size: 11.5px;
@@ -746,10 +755,8 @@ details[open] > summary > .sf-chevron,
   max-height: min(32dvh, 300px);
   overflow: clip;
 }
-/* Give an open editor most of the shared budget without hiding the other group. */
-.sf-pending-groups:has(.sf-queue-list[data-editing="true"]:not([hidden]))
-  .sf-queue-list[data-editing="false"] {
-  max-height: 48px;
+.sf-pending-groups:has(.sf-queue-list[data-editing="true"]:not([hidden])) {
+  max-height: min(37dvh, 300px);
 }
 .sf-composer-box {
   display: flex;
@@ -819,25 +826,34 @@ details[open] > summary > .sf-chevron,
   padding: 1px 6px;
   border-radius: 9px;
 }
-.sf-queue-pause-icon {
+.sf-queue-paused {
   color: var(--sf-text-muted);
+}
+@media (max-width: 420px) {
+  .sf-queue-paused {
+    display: none;
+  }
 }
 .sf-queue-warning {
   padding: 5px 10px;
 }
 .sf-queue-list {
-  max-height: min(24vh, 175px);
+  min-height: 0;
+  max-height: min(24dvh, 175px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  transition: max-height 160ms ease;
 }
 .sf-queue-list[data-editing="true"] {
-  max-height: min(40vh, 300px);
+  max-height: min(40dvh, 300px);
 }
-@media (prefers-reduced-motion: reduce) {
-  .sf-queue-list {
-    transition: none;
-  }
+/* Reserve two complete summary rows in the other list while an editor takes the remaining space. */
+.sf-pending-groups:has(.sf-queue-list[data-editing="true"]:not([hidden]))
+  > .sf-queue:has(> .sf-queue-list[data-editing="false"]:not([hidden])) {
+  flex-shrink: 0;
+}
+.sf-pending-groups:has(.sf-queue-list[data-editing="true"]:not([hidden]))
+  .sf-queue-list[data-editing="false"] {
+  max-height: 77px;
 }
 .sf-queue-row {
   flex-direction: column;
@@ -908,22 +924,38 @@ details[open] > summary > .sf-chevron,
   font-variant-numeric: tabular-nums;
 }
 .sf-outgoing-link {
-  color: var(--sf-accent);
+  color: var(--sf-link);
   background: transparent;
   border: 0;
   padding: 3px 4px;
-  text-decoration: underline;
+  text-decoration: none;
+  text-underline-offset: var(--sf-link-underline-offset);
   cursor: pointer;
   font: inherit;
+}
+.sf-outgoing-link:is(:hover, :focus-visible) {
+  text-decoration: underline;
 }
 .sf-outgoing-link:focus-visible,
 .sf-outgoing-exception button:focus-visible {
   outline: 2px solid var(--sf-accent);
 }
 .sf-outgoing-cue {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   padding: 4px 10px;
   border-top: 1px solid var(--sf-border);
   font-size: 12px;
+}
+.sf-outgoing-dismiss {
+  --sf-icon-btn-size: 26px;
+  margin-inline-start: auto;
+}
+.sf-outgoing-cue-error {
+  flex-basis: 100%;
+  color: var(--sf-hl-keyword);
 }
 .sf-outgoing-exception {
   min-width: 0;
@@ -950,6 +982,9 @@ details[open] > summary > .sf-chevron,
   padding: 5px 10px;
   color: var(--sf-hl-keyword);
   font-size: 12px;
+}
+.sf-draft-issue[data-tone="warning"] {
+  color: var(--sf-hl-warning);
 }
 .sf-toolbar {
   padding: 4px 8px 7px;

@@ -31,7 +31,8 @@ const ReceiptQuery = `WITH coordinates AS (
  FROM coordinates
  ) SELECT op.kind,op.target,op.digest,op.owner,op.epoch,coalesce(op.attempt_id,0),op.disposition,
  coalesce(op.diagnostic,''),coalesce(op.item_id,0),coalesce(op.revision,0),coalesce(op.run_id,''),
- CASE WHEN op.hydrate OR op.kind='` + chat.Native + `' THEN coalesce(op.input,'') ELSE coalesce(msg.body,'') END,
+ CASE WHEN op.hydrate OR op.kind='` + chat.Native + `' THEN coalesce(op.input,'')
+ WHEN op.disposition='` + chat.Failed + `' THEN coalesce(msg.body,'') ELSE '' END,
  coalesce(a.delivery,''),
  CASE WHEN op.hydrate OR op.kind='` + chat.Native + `' THEN op.images ELSE coalesce(msg.images,'[]') END,
  op.accepted_at_ms,op.admission_cursor,op.steer_placement+op.send_placement,
@@ -41,8 +42,7 @@ const ReceiptQuery = `WITH coordinates AS (
  FROM stop_members m WHERE m.operation=op.id)
  FROM snapshot op
  LEFT JOIN managed_attempts a ON op.kind<>'` + chat.Steer + `' AND a.owner=op.owner AND a.id=op.attempt_id
- LEFT JOIN managed_messages msg ON op.kind='` + chat.Send + `' AND op.disposition='` + chat.Failed + `'
- AND msg.owner=a.owner AND msg.id=op.item_id`
+ LEFT JOIN managed_messages msg ON op.kind='` + chat.Send + `' AND msg.owner=op.owner AND msg.id=op.item_id`
 
 // Receipt treats an unclaimed operation as absent, not a rejected command.
 func Receipt(row *sql.Row, id string) (chat.Intent, chat.Receipt, error) {

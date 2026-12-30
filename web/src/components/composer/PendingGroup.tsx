@@ -31,7 +31,6 @@ const attachLabel = 'Attach images';
 const mentionLabel = 'Mention file';
 const skillsLabel = 'Skills';
 const editLabel = 'Edit';
-const removeLabel = 'Remove';
 const steeringLabel = 'Steering';
 const withdrawLabel = 'Withdraw';
 const takeoverLabel = 'Take over edit';
@@ -130,18 +129,21 @@ export function PendingGroup({
   // A pause receipt can reach us before the refreshed controls. Only newer snapshots can revoke it.
   const revision = corrections ? controls.steering_revision : queue_revision;
   const newerCut = !!edit && revision > edit.beforePause;
+  // A stale local copy belongs beside the current row, not in place of it.
+  const stale = newerCut && !!target && target.revision !== edit?.revision;
   const revoked = corrections
-    ? !!target?.correction?.exception ||
+    ? !!(target?.correction?.exception || target?.correction?.sending) ||
       (newerCut && target?.correction?.edit_owner !== edit?.owner)
     : newerCut && (!controls.editing || controls.edit_item_id !== edit?.item);
-  const remoteHold = controls.editing && (!edit || revoked);
+  const inRecovery = !target || stale || revoked;
+  const remoteHold = controls.editing && (!edit || inRecovery);
   const issue = !edit
     ? undefined
     : !target
       ? corrections
         ? missingCorrection
         : missingQueued
-      : newerCut && target.revision !== edit.revision
+      : stale
         ? staleEdit
         : revoked
           ? revokedEdit
@@ -149,14 +151,17 @@ export function PendingGroup({
             ? compactInQueue
             : (skillIssue(edit, chat) ?? (hasUploads ? images.problem(imageLimits) : undefined));
   const attachments = edit?.images;
-  const inRecovery = !target;
   useLayoutEffect(() => {
     // Reveal the card on open, relocation or content changes that can hide its toolbar.
     if (!collapsed && itemId !== undefined) {
       void attachments;
       void inRecovery;
       void issue;
-      editCardRef.current?.scrollIntoView?.({ block: 'nearest' });
+      const options: ScrollIntoViewOptions & { container: 'nearest' } = {
+        block: 'nearest',
+        container: 'nearest',
+      };
+      editCardRef.current?.scrollIntoView?.(options);
     }
   }, [attachments, collapsed, inRecovery, issue, itemId]);
   if (!queue.length && !edit && !more) return null;
@@ -199,7 +204,7 @@ export function PendingGroup({
     );
   }
   const editCard = edit && (
-    <div key={edit.item} ref={editCardRef} className="sf-queue-edit">
+    <div key={`edit:${edit.item}`} ref={editCardRef} className="sf-queue-edit">
       {images.previews}
       {issue && (
         <div role="alert" className="sf-queue-warning">
@@ -295,18 +300,7 @@ export function PendingGroup({
         </button>
         {!corrections && !edit && paused && (
           <div className="sf-queue-actions">
-            <svg
-              className="sf-queue-pause-icon"
-              width="14"
-              height="14"
-              viewBox="0 0 14 14"
-              fill="currentColor"
-              role="img"
-              aria-label={pausedLabel}
-            >
-              <title>{pausedLabel}</title>
-              <path d="M3 2h3v10H3z M8 2h3v10H8z" />
-            </svg>
+            <span className="sf-queue-paused">{pausedLabel}</span>
             <IntentButton
               type="text"
               className="sf-icon-btn"
@@ -339,7 +333,7 @@ export function PendingGroup({
         )}
         {!collapsed &&
           queue.map((item) =>
-            edit?.item === item.id && !item.correction?.exception ? (
+            edit?.item === item.id && !inRecovery ? (
               editCard
             ) : (
               <div
@@ -409,8 +403,8 @@ export function PendingGroup({
                       <IntentButton
                         type="text"
                         className="sf-icon-btn"
-                        aria-label={corrections ? withdrawLabel : removeLabel}
-                        title={corrections ? withdrawLabel : removeLabel}
+                        aria-label={withdrawLabel}
+                        title={withdrawLabel}
                         icon={<CloseOutlined />}
                         intent={`remove:${item.revision}`}
                         disabled={
@@ -450,7 +444,7 @@ export function PendingGroup({
               </div>
             ),
           )}
-        {!collapsed && (!target || target.correction?.exception) && editCard}
+        {!collapsed && inRecovery && editCard}
         {!collapsed && more && (
           <button type="button" className="sf-outgoing-link" disabled={loadingMore} onClick={more}>
             {moreCorrectionsLabel}

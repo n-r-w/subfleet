@@ -4,6 +4,12 @@ import { act, render, renderHook, waitFor } from '@testing-library/react';
 import * as idb from 'idb-keyval';
 import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { TaskSnapshot } from '../api/types';
+import { controls } from '../test/composer';
+import { managed, ready } from '../test/workbench';
+import { projectOutgoing } from './outgoingProjection';
+import { nextReadSequence } from './readSequence';
+import { type TaskState, taskState } from './taskHistory';
 import { useWorkbench } from './useWorkbench';
 import { blobKey, journalKey, type Local, type StoredLocal } from './workbenchJournal';
 import { useDraft, usePendingEdit, type WorkbenchJournalStore } from './workbenchJournalStore';
@@ -17,6 +23,12 @@ function gate<T>() {
     resolve = done;
   });
   return { promise, resolve };
+}
+
+// Reads the idempotency key from the submitted multipart metadata.
+function submittedId(init: RequestInit | undefined): string {
+  if (!(init?.body instanceof FormData)) throw new Error('Expected message submission');
+  return JSON.parse(String(init.body.get('metadata'))).operation_id;
 }
 
 // Node's native multipart parser creates Files that fake IndexedDB can structured-clone.
@@ -49,10 +61,9 @@ function secureBrowser() {
 }
 
 // Mounts the real journal and polling hook with a private query cache.
-function mount() {
-  const client = new QueryClient();
-  return renderHook(({ live }) => useWorkbench(live, undefined, vi.fn(), vi.fn()), {
-    initialProps: { live: true },
+function mount(snapshot?: TaskState, client = new QueryClient()) {
+  return renderHook(({ live, cut }) => useWorkbench(live, cut, vi.fn(), vi.fn()), {
+    initialProps: { live: true, cut: snapshot } as { live: boolean; cut?: TaskState },
     wrapper: ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
@@ -60,11 +71,11 @@ function mount() {
 }
 
 // Simulates opening an existing secure tab journal.
-function secureTab(tab: string) {
+function secureTab(tab: string, snapshot?: TaskState, client?: QueryClient) {
   sessionStorage.clear();
   sessionStorage.setItem('subfleet:tab', tab);
   secureBrowser();
-  return mount();
+  return mount(snapshot, client);
 }
 
 afterEach(() => {
@@ -436,6 +447,209 @@ it('rejects sending an in-memory attachment whose durable blob key disappeared',
   expect(result.current.storageError).toContain('gone');
   expect((await idb.get<StoredLocal>(journalKey(tab)))?.pending).toEqual({});
 });
+
+// A detached acknowledgement predating receipt admission cannot publish that admission again.
+it('publishes a recovered Send once and retires it at the next pinned cut', async () => {
+  // Arrange a lost response and an existing detached view of the same acknowledged attempt.
+  const task = managed.task.id;
+  const cut = taskState({
+    ...managed,
+    has_after: true,
+    chat: { ...ready, controls, attempt_id: 1, delivery: 'acknowledged' },
+  } as TaskSnapshot);
+  const client = new QueryClient();
+  const invalidated = vi.spyOn(client, 'invalidateQueries');
+  const receipt = gate<Response>();
+  let id = '';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/messages')) {
+        id = submittedId(init);
+        throw new Error('Lost response');
+      }
+      return receipt.promise;
+    }),
+  );
+  const tab = 'detached-admission';
+  const view = secureTab(tab, cut, client);
+  await waitFor(() => expect(view.result.current.ready).toBe(true));
+  await act(async () => {
+    view.result.current.draft(task, { text: 'Submitted', images: [] });
+    await view.result.current.run({ kind: 'send', task, body: { text: 'Submitted' } });
+  });
+  await waitFor(async () =>
+    expect((await idb.get<StoredLocal>(journalKey(tab)))?.pending[id]?.error).toBeTruthy(),
+  );
+  const admittedWrites = () =>
+    vi
+      .mocked(idb.set)
+      .mock.calls.filter(
+        ([key, value]) =>
+          key === journalKey(tab) && (value as StoredLocal).pending[id]?.receipt?.placement_cursor,
+      );
+  // Act by releasing the operation lookup while the old cut is still pinned.
+  await act(async () =>
+    receipt.resolve(
+      Response.json({
+        task_id: task,
+        operation_id: id,
+        attempt_id: 1,
+        placement_cursor: cut.snapshotCursor + 1,
+        disposition: 'completed',
+        delivery: 'acknowledged',
+      }),
+    ),
+  );
+  // Assert exactly one journal publication and task invalidation before any new cut.
+  expect(view.result.current.local.pending[id]?.receipt?.placement_cursor).toBe(
+    cut.snapshotCursor + 1,
+  );
+  expect(invalidated.mock.calls.filter(([value]) => value?.queryKey?.[0] === 'task')).toHaveLength(
+    1,
+  );
+  await waitFor(() => expect(admittedWrites()).toHaveLength(1));
+  view.rerender({
+    live: true,
+    cut: { ...cut, snapshotCursor: cut.snapshotCursor + 1, metadataSeq: nextReadSequence() },
+  });
+  await waitFor(() => expect(view.result.current.local.pending[id]).toBeUndefined());
+});
+
+// A retry can be the first commit, while a hydrated replay must preserve explicit edited text.
+it.each([undefined, ''])('projects a retried correction with receipt text %s', async (text) => {
+  // Arrange a task cut held behind the operation and a lost original request.
+  const task = managed.task.id;
+  const cut = taskState({
+    ...managed,
+    chat: { ...ready, controls, attempt_id: 11 },
+  } as TaskSnapshot);
+  const intent = {
+    kind: 'steer',
+    task,
+    body: { text: 'Original suggestion', target_attempt: 11 },
+  } as const;
+  let posts = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (!init?.body)
+        return url.includes('/operations/')
+          ? Response.json({}, { status: 404 })
+          : Response.json(managed);
+      const operation_id = submittedId(init);
+      if (++posts === 1) throw new Error('Unanswered');
+      return Response.json({
+        task_id: task,
+        operation_id,
+        disposition: 'admitted',
+        attempt_id: 11,
+        admission_cursor: cut.snapshotCursor + 1,
+        edit_revision: text === undefined ? 0 : 1,
+        text,
+        images:
+          text === undefined ? [] : [{ id: 'stored-part', size: 30, media_type: 'image/png' }],
+      });
+    }),
+  );
+  const view = secureTab(`steer-replay:${text}`, cut);
+  await waitFor(() => expect(view.result.current.ready).toBe(true));
+  // Act by retrying the pending request before installing any new projection.
+  await act(async () => {
+    view.result.current.draft(task, { text: intent.body.text, images: [] });
+    await view.result.current.run(intent);
+    await view.result.current.run(intent, view.result.current.pending(task));
+  });
+  // Assert a first commit uses its source, while the image-only replay stays image-only.
+  expect(
+    projectOutgoing(cut, Object.values(view.result.current.local.pending)).chat?.controls
+      ?.steering?.[0],
+  ).toMatchObject({
+    text: text ?? intent.body.text,
+    images: text === undefined ? [] : [expect.objectContaining({ id: 'stored-part' })],
+  });
+});
+
+// Admission by either source clears only the rejection tied to the consumed draft object.
+it.each(['receipt', 'projection'])(
+  'consumes only the submitted recovery source on %s admission',
+  async (first) => {
+    // Arrange two rejected drafts with identical text but different identities.
+    const task = managed.task.id;
+    const cut = taskState({ ...managed, chat: { ...ready, controls } } as TaskSnapshot);
+    const finish = gate<Response>();
+    const body = { text: 'Same text' };
+    const intent = { kind: 'send', task, body } as const;
+    const ids: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.includes('/operations/')) return Response.json({}, { status: 404 });
+        ids.push(submittedId(init));
+        return ids.length < 3
+          ? Response.json({ message: 'Rejected' }, { status: 409 })
+          : finish.promise;
+      }),
+    );
+    const view = secureTab(`admission:${first}`, cut);
+    await waitFor(() => expect(view.result.current.ready).toBe(true));
+    for (let i = 0; i < 2; i++)
+      await act(async () => {
+        view.result.current.draft(task, { ...body, images: [] });
+        await view.result.current.run(intent);
+      });
+    expect(view.result.current.local.failed?.[task]?.map((op) => op.id)).toEqual(ids);
+    // Act by retrying the current draft as a new submission, then supplying admission.
+    let sent: ReturnType<typeof view.result.current.run> | undefined;
+    act(() => {
+      sent = view.result.current.run(intent);
+    });
+    await waitFor(() => expect(ids).toHaveLength(3));
+    const cursor = cut.snapshotCursor + 1;
+    if (first === 'projection') {
+      view.rerender({
+        live: true,
+        cut: taskState({
+          ...managed,
+          cursor,
+          timeline: [
+            {
+              cursor,
+              created_at: '',
+              kind: 'ordinary_posted',
+              outgoing: {
+                origin: 'ordinary',
+                attempt_id: 1,
+                item_id: 'accepted',
+                operation_id: ids[2] ?? '',
+                text: body.text,
+                images: [],
+                file_links: [],
+              },
+            },
+          ],
+        } as TaskSnapshot),
+      });
+    } else {
+      await act(async () => {
+        finish.resolve(
+          Response.json({
+            task_id: task,
+            operation_id: ids[2],
+            placement_cursor: cursor,
+            disposition: 'admitted',
+          }),
+        );
+        await sent;
+      });
+    }
+    // Assert the editor was consumed and only the independent old rejection is restorable.
+    expect(view.result.current.store.getLocal().drafts[task]).toBeUndefined();
+    expect(view.result.current.local.failed?.[task]?.map((op) => op.id)).toEqual([ids[0]]);
+    finish.resolve(Response.json({}));
+    await sent;
+  },
+);
 
 // One upload list survives a lost POST, a retry, an admitted reload, and a later refusal.
 it('retries and restores the original multipart order while preserving later edits', async () => {

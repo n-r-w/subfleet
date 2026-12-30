@@ -22,6 +22,7 @@ import {
   reconcileRetainedActions,
   retainTaskCut,
   revalidateTaskWindow,
+  skippedCutCorrections,
   unsettledTaskEdge,
 } from './taskWindow';
 
@@ -424,9 +425,9 @@ export function useTask(
         accepted = following
           ? attachTask(cached, initialTail, seq, undefined, grantEpoch, true, rejected)
           : retainTaskCut(cached, initialTail, seq, grantEpoch, rejected);
-      } else if (separated() && reason === 'changed') {
-        // Metadata signals cannot silently bridge a missing span on the live window.
-        accepted = overlayTaskPosition(overlayTask(cached, page, seq, grantEpoch), page, seq);
+      } else if (!recovering && rankGap > 0 && separated()) {
+        // Keep the live edge and its ranks together: incoming placements still have to fill this span.
+        accepted = overlayTask(cached, page, seq, grantEpoch);
       } else {
         accepted = refreshTail(cached, page, seq, grantEpoch);
         if (recovering)
@@ -545,6 +546,7 @@ export function useTask(
         (newer && cached.loadedBounds.lastCursor !== lastCursor)
       )
         return;
+      const skipped = replacingCut && (rejected || page.cursor > cached.transportCursor);
       let installed: TaskState | undefined;
       if (mode === 'latest' || (!page.has_after && (newer || mode === 'seek'))) {
         const mutable = cached.revalidateEnd ?? unsettledTaskEdge(cached);
@@ -573,9 +575,12 @@ export function useTask(
           );
         }
         const joined = newer ? joinTaskPage(cached, page, false, seq) : undefined;
+        const attached = attachTask(cached, page, seq, joined, grantEpoch, false, rejected);
         installed = client.setQueryData<TaskState>(
           key,
-          attachTask(cached, page, seq, joined, grantEpoch, false, rejected),
+          skipped && !rejected
+            ? { ...attached, skippedCut: skippedCutCorrections(page) }
+            : attached,
         );
         if (replacingCut || cached.transportCursor < page.cursor)
           setResumeVersion((value) => value + 1);
@@ -588,6 +593,7 @@ export function useTask(
             grantEpoch,
           ),
           ...pickWindow(taskState(page, cached, seq)),
+          skippedCut: skipped ? skippedCutCorrections(page) : cached.skippedCut,
           transportCursor: rejected
             ? page.cursor
             : replacingCut

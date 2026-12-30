@@ -62,7 +62,7 @@ import { type CallIconState, EntityIcon } from '../ui/EntityIcon';
 import { OperationTiming } from '../ui/Timing';
 import { backgroundToolQualifier, isSuccessfulBackgroundTool } from './backgroundTool';
 import { ChildSettlement, Delegation } from './Delegation';
-import { AcceptanceTime, OutgoingException } from './OutgoingException';
+import { OutgoingException } from './OutgoingException';
 import { nativeWait, SubagentCallBody } from './SubagentCallBody';
 import { ToolDetailBody, ToolPayload } from './ToolPayload';
 import { Answer } from './TranscriptEntryBody';
@@ -308,7 +308,7 @@ const ActivityItem = memo(function ActivityItem({
               {renderTextWithFileLinks(outgoing.text, links, source, open)}
             </pre>
           )}
-          {outgoing.exception ? (
+          {outgoing.exception && (
             <OutgoingException
               id={outgoingExceptionKey(outgoing)}
               group={outgoingKey(outgoing)}
@@ -317,8 +317,6 @@ const ActivityItem = memo(function ActivityItem({
               at={outgoing.accepted_at}
               exception={outgoing.exception}
             />
-          ) : (
-            <AcceptanceTime at={outgoing.accepted_at} />
           )}
         </div>
       </article>

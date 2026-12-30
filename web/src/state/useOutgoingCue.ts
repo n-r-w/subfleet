@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { fetchReceipt, fetchSteering } from '../api/client';
 import type { SteeringItem } from '../api/types';
-import { outgoingExceptionKey, outgoingKey } from './outgoing';
+import { type OutgoingChange, outgoingExceptionKey, outgoingKey } from './outgoing';
 import type { TaskState } from './taskHistory';
 
 /** A known delivery problem, with a durable identity and whichever location is currently known. */
@@ -12,6 +12,50 @@ interface Target {
   placement?: number;
   /** The correction identity used to recheck its place after a stream gap. */
   operation?: string;
+  /** Original admission coordinate when the correction may still be in Steering. */
+  admission?: number;
+  /** Operator-facing delivery outcome. */
+  status: NonNullable<OutgoingChange['exception']>['status'];
+  /** Original acceptance time, if known. */
+  at?: string;
+  /** Shared attempt evidence for a posted ordinary row. */
+  group?: string;
+}
+
+/** Pending controls and outstanding lookup work scoped to the currently open task. */
+interface CutRecovery {
+  /** Open task owning this recovery. */
+  task: string;
+  /** Retires reads and queued batches when leaving the task. */
+  controller: AbortController;
+  /** Pending corrections visible before the next accepted cut. */
+  pending: readonly SteeringItem[];
+  /** Last skipped cut considered for lookup. */
+  cut?: TaskState['skippedCut'];
+  /** Serializes batches across successive resets. */
+  reads: Promise<void>;
+}
+
+/** Keeps skipped-cut receipt reads bounded even for a long Steering list. */
+const receiptBatchSize = 4;
+
+/** Looks up only previously observed corrections; absence is never delivery evidence. */
+async function readException(item: SteeringItem, signal: AbortSignal): Promise<Target | undefined> {
+  try {
+    const receipt = await fetchReceipt(item.operation_id, signal);
+    if (receipt.disposition !== 'failed' && receipt.disposition !== 'uncertain') return;
+    return {
+      key: outgoingKey({ ...item, origin: 'steer' }),
+      operation: item.operation_id,
+      placement: receipt.placement_cursor,
+      admission: receipt.admission_cursor ?? item.admission_cursor,
+      status: receipt.disposition === 'failed' ? 'not_delivered' : 'uncertain',
+      at: receipt.accepted_at ?? item.accepted_at,
+    };
+  } catch {
+    // Missing or unavailable receipts cannot establish an outcome.
+    return undefined;
+  }
 }
 
 /** Provides a cue for the open chat only, without modifying unread state or following. */
@@ -53,26 +97,79 @@ export function useOutgoingCue(
     },
     [task],
   );
+  const [recovered, setRecovered] = useState<{ task: string; targets: readonly Target[] }>();
+  const recovery = useRef<CutRecovery>(undefined);
+  useEffect(() => {
+    if (!task) return;
+    const controller = new AbortController();
+    recovery.current = { task, controller, pending: [], reads: Promise.resolve() };
+    return () => controller.abort();
+  }, [task]);
+  const cut = state?.skippedCut;
+  useEffect(() => {
+    const job = recovery.current;
+    if (!job || job.task !== task) return;
+    const { pending, cut: previous } = job;
+    job.pending = steering.filter((item) => !item.exception);
+    job.cut = cut;
+    if (!cut || cut === previous || !pending.length) return;
+    const missing = pending.filter((item) => !cut.has(item.operation_id));
+    const { signal } = job.controller;
+    job.reads = job.reads.then(async () => {
+      for (let i = 0; i < missing.length && !signal.aborted; i += receiptBatchSize) {
+        const found = (
+          await Promise.all(
+            missing.slice(i, i + receiptBatchSize).map((item) => readException(item, signal)),
+          )
+        ).filter((target) => target !== undefined);
+        if (found.length && !signal.aborted)
+          setRecovered((old) => ({
+            task: job.task,
+            targets: [...(old?.task === job.task ? old.targets : []), ...found],
+          }));
+      }
+    });
+  }, [cut, steering, task]);
   const targets = new Map<string, Target>();
+  if (recovered?.task === task) {
+    for (const target of recovered?.targets ?? []) targets.set(target.key, target);
+  }
   for (const [key, change] of state?.outgoingChanges ?? []) {
     if (!change.exception || change.returned) continue;
     targets.set(key, {
       key,
+      ...targets.get(key),
       operation: change.operation_id,
+      status: change.exception.status,
+      at: change.acceptedAt ?? targets.get(key)?.at,
       placement:
-        change.placement ?? (change.origin === 'ordinary' ? change.target_cursor : undefined),
+        change.placement ??
+        (change.origin === 'ordinary' ? change.target_cursor : targets.get(key)?.placement),
     });
   }
   for (const item of steering) {
     if (!item.exception) continue;
     const key = outgoingKey({ ...item, origin: 'steer' });
-    targets.set(key, { key, operation: item.operation_id });
+    if (!targets.get(key)?.placement)
+      targets.set(key, {
+        key,
+        operation: item.operation_id,
+        status: item.exception.status,
+        at: item.accepted_at,
+      });
   }
   for (const row of [...(state?.timeline ?? []), ...(state?.outgoingTransfers ?? [])]) {
     if (!row.outgoing?.exception) continue;
     targets.delete(outgoingKey(row.outgoing));
     const key = outgoingExceptionKey(row.outgoing);
-    targets.set(key, { key, placement: row.cursor, operation: row.outgoing.operation_id });
+    targets.set(key, {
+      key,
+      group: outgoingKey(row.outgoing),
+      placement: row.cursor,
+      operation: row.outgoing.operation_id,
+      status: row.outgoing.exception.status,
+      at: row.outgoing.accepted_at,
+    });
   }
   const target = [...targets.values()].find(
     ({ key }) => observed.task !== task || !observed.ids.has(key),
@@ -97,17 +194,19 @@ export function useOutgoingCue(
         setReveal({ task, operation });
         return;
       }
-      const receipt = await fetchReceipt(operation, signal);
-      if (receipt.disposition === 'withdrawn') {
+      const receipt =
+        next.admission === undefined ? await fetchReceipt(operation, signal) : undefined;
+      if (receipt?.disposition === 'withdrawn') {
         seen(next.key);
         return;
       }
-      if (receipt.placement_cursor) {
+      if (receipt?.placement_cursor) {
         await jump(receipt.placement_cursor, signal);
         return;
       }
-      if (!receipt.admission_cursor) return;
-      const page = await fetchSteering(task, receipt.admission_cursor - 1, signal);
+      const admission = receipt?.admission_cursor ?? next.admission;
+      if (!admission) return;
+      const page = await fetchSteering(task, admission - 1, signal);
       const item =
         page.steering_revision === latest.current.pinned &&
         page.items.find((candidate) => candidate.operation_id === operation);
@@ -151,5 +250,13 @@ export function useOutgoingCue(
     setReveal(undefined);
     resolveMove(requestedOperation);
   }, [moved, requestedOperation, busy]);
-  return { target, locate, requested, item, seen, busy, error };
+  function dismiss() {
+    if (!target) return;
+    active.current?.controller.abort();
+    active.current = undefined;
+    setFeedback(undefined);
+    setReveal(undefined);
+    seen(target.key, target.group);
+  }
+  return { target, locate, requested, item, seen, dismiss, busy, error };
 }

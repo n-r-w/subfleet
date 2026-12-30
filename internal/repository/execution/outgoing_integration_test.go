@@ -39,14 +39,18 @@ func TestOutgoingWriter(t *testing.T) {
 		Digest: "ordinary",
 	}
 
-	// Act by reserving a starting attempt and replaying the submitted intent.
+	parts := []chat.Image{
+		{ID: "part-z", MediaType: "image/png", Size: 21, Width: 1, Height: 1},
+		{ID: "part-a", MediaType: "image/png", Size: 22, Width: 2, Height: 1},
+	}
+	// Act by reserving an image-only starting attempt and replaying the submitted intent.
 	receipt, _, err := repo.ChangeChat(
 		ctx,
 		owner,
 		mo.Some(send),
 		mo.None[string](),
 		func(r uc.ManagedRecord) (uc.ManagedChange, error) {
-			r.Messages = []chat.Message{r.State.NewMessage("question", nil)}
+			r.Messages = []chat.Message{r.State.NewMessage("", parts)}
 			r.State.Version.AttemptID, r.State.Delivery = 1, execution.Preparing
 			return writerChange(r), nil
 		},
@@ -61,6 +65,11 @@ func TestOutgoingWriter(t *testing.T) {
 	require.Equal(t, receipt.AcceptedAtMS, duplicate.AcceptedAtMS)
 	require.True(t, receipt.AcceptedAtMS.IsSome())
 	require.Equal(t, execution.Preparing, duplicate.Delivery)
+	// Assert the independent GET reader also returns the immutable parts in submission order.
+	_, lookedUp, err := reads.ReadReceipt(ctx, send.ID)
+	require.NoError(t, err)
+	require.Equal(t, chat.Admitted, lookedUp.Disposition)
+	require.Equal(t, parts, lookedUp.Images)
 
 	// Arrange the original reply's acknowledgment before admitting corrections.
 	change := func(decide uc.ChatDecision) {

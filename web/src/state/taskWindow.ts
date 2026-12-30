@@ -13,6 +13,15 @@ import {
   taskState,
 } from './taskHistory';
 
+/** Records which corrections the replacement already accounts for, even when detached. */
+export function skippedCutCorrections(page: TaskSnapshot) {
+  const present = new Set((page.chat?.controls?.steering ?? []).map((item) => item.operation_id));
+  for (const { outgoing } of page.timeline) {
+    if (outgoing?.origin === 'steer') present.add(outgoing.operation_id);
+  }
+  return present;
+}
+
 /** Keeps the loaded passage while moving the subscription to a new authoritative cut. */
 export function retainTaskCut(
   state: TaskState,
@@ -50,6 +59,10 @@ export function retainTaskCut(
   );
   return {
     ...overlayTaskPosition(metadata, page, seq),
+    skippedCut:
+      rejected || page.cursor > state.transportCursor
+        ? skippedCutCorrections(page)
+        : state.skippedCut,
     toolRevisions: stale,
     has_after: page.timeline.some(
       (row) => !row.hidden && (row.end_cursor ?? row.cursor) > lastCursor,
@@ -349,6 +362,10 @@ export function attachTask(
     loadedBounds: installed.loadedBounds,
     windowGen: state.windowGen + 1,
     placementResetGen: state.placementResetGen + Number(disjoint),
+    skippedCut:
+      rejected || (disjoint && page.cursor > state.transportCursor)
+        ? skippedCutCorrections(page)
+        : state.skippedCut,
     handoff: undefined,
     dirty: false,
     revalidateEnd: undefined,

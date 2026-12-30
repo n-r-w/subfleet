@@ -251,7 +251,7 @@ export function Composer({
       <div className="sf-composer-box">
         {images.previews}
         {draft.uncertain && !blank && (
-          <div className="sf-draft-issue" role="status">
+          <div className="sf-draft-issue" data-tone="warning" role="status">
             {duplicateWorkWarning}
           </div>
         )}

@@ -143,7 +143,8 @@ export function projectOutgoing(state: TaskState, pending: readonly Operation[])
         accepted_at: r.accepted_at,
         edit_revision: r.edit_revision,
         binding: r.binding,
-        text: r.text ?? '',
+        // A first commit omits the body, even if it was the response to a retry.
+        text: r.text === undefined && r.edit_revision === 0 ? (source?.text ?? '') : (r.text ?? ''),
         images: r.images ?? [],
         sending: false,
         can_edit: false,
