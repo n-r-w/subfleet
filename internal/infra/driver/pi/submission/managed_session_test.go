@@ -145,10 +145,16 @@ func TestPiGroupCommands(t *testing.T) {
 // TestSkillExpansion checks that a different skill, raw invocation or changed arguments cannot prove delivery.
 func TestSkillExpansion(t *testing.T) {
 	t.Parallel()
-	// Arrange the queued Pi expansion.
-	const expanded = "<skill name=\"review\" location=\"/file\">\nbody\n</skill>\n\ntask"
+	// Arrange the queued Pi expansions, including embedded closing tags in body and arguments.
+	const (
+		expanded         = "<skill name=\"review\" location=\"/file\">\nbody\n</skill>\n\ntask"
+		embeddedBody     = "<skill name=\"review\" location=\"/file\">\nexample\n</skill>\ntrailing\n</skill>\n\ntask"
+		closingTagInArgs = "<skill name=\"review\" location=\"/file\">\nbody\n</skill>\n\nfix </skill> tag"
+	)
 	// Act and assert the name, path and argument must all match.
 	require.True(t, matchesExpansion("/skill:review task", "/file", expanded))
+	require.True(t, matchesExpansion("/skill:review task", "/file", embeddedBody))
+	require.True(t, matchesExpansion("/skill:review fix </skill> tag", "/file", closingTagInArgs))
 	require.False(t, matchesExpansion("/skill:other task", "/file", expanded))
 	require.False(t, matchesExpansion("/skill:review other", "/file", expanded))
 	require.False(t, matchesExpansion("/skill:review task", "/other", expanded))

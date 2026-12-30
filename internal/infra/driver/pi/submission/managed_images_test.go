@@ -23,8 +23,10 @@ import (
 func TestManagedPromptImageOmission(t *testing.T) {
 	t.Parallel()
 	const (
-		omission  = "[Image omitted: could not be converted to a supported inline image format.]"
-		expansion = "<skill name=\"review\" location=\"/review\">\nInstructions\n</skill>\n\ninspect this"
+		omission          = "[Image omitted: could not be converted to a supported inline image format.]"
+		expansion         = "<skill name=\"review\" location=\"/review\">\nInstructions\n</skill>\n\ninspect this"
+		embeddedExpansion = "<skill name=\"review\" location=\"/review\">\nExample:\n</skill>\n" +
+			"More rules\n</skill>\n\ninspect this"
 	)
 	for _, tc := range []struct {
 		name, sent, echo          string
@@ -32,6 +34,10 @@ func TestManagedPromptImageOmission(t *testing.T) {
 	}{
 		{"ordinary", "inspect this", "inspect this\n\n" + omission, false, false, true},
 		{"verified skill", "/skill:review inspect this", expansion + "\n\n" + omission, true, false, true},
+		{
+			"skill with embedded tag", "/skill:review inspect this",
+			embeddedExpansion + "\n\n" + omission, true, false, true,
+		},
 		{"quoted notice", "inspect this\n\n" + omission, "inspect this\n\n" + omission, false, true, false},
 		{"other message", "inspect this", "another message\n\n" + omission, false, false, false},
 	} {

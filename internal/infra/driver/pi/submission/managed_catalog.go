@@ -198,10 +198,10 @@ func matchesExpansion(text, path, expanded string) bool {
 	if file == "" || path != "" && file != path {
 		return false
 	}
-	_, tail, ok := strings.Cut(body, end)
 	args = strings.TrimSpace(args)
+	suffix := end
 	if args != "" {
-		args = "\n\n" + args
+		suffix += "\n\n" + args
 	}
-	return ok && tail == args
+	return strings.HasSuffix(body, suffix)
 }

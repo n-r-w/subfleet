@@ -57,8 +57,11 @@ describe('Attachments lightbox', () => {
     const remove = vi.fn();
     render(<Attachments task="task-1" images={[{ id: 'notes', file }]} remove={remove} />);
 
-    // Assert a readable filename and a distinct removal action remain available.
+    // Assert a readable filename, error state class, and a distinct removal action remain available.
     expect(screen.getByText('notes.txt')).toBeVisible();
+    expect(screen.getByText('notes.txt').closest('.sf-preview-unavailable')).toHaveClass(
+      'sf-preview-invalid',
+    );
     expect(screen.queryByRole('button', { name: /Preview/ })).not.toBeInTheDocument();
     const button = screen.getByRole('button', { name: 'Remove image 1' });
     expect(button).toHaveAttribute('title', 'Remove image 1');
@@ -121,11 +124,14 @@ describe('Attachments lightbox', () => {
     // Act: decoding fails for the HEIC.
     fireEvent.error(pending);
 
-    // Assert it stays out of the viewer, with download available on the tile.
+    // Assert it stays out of the viewer, shows format context without error styling, and offers download.
     expect(dialog.queryByRole('button', { name: 'Next image' })).toBeNull();
     fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
     const download = await screen.findByRole('link', { name: 'Download Attachment 2' });
     expect(download).toHaveAttribute('download');
     expect(download).toHaveAttribute('href', '/api/v1/web/tasks/task-1/images/heic');
+    const tile = download.closest('.sf-preview-unavailable');
+    expect(tile).not.toHaveClass('sf-preview-invalid');
+    expect(tile).toHaveTextContent('HEIC');
   });
 });

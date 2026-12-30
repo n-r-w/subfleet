@@ -2,6 +2,7 @@ import {
   CloseOutlined,
   DownloadOutlined,
   ExportOutlined,
+  FileImageOutlined,
   LeftOutlined,
   RightOutlined,
   WarningOutlined,
@@ -56,6 +57,14 @@ function knownNonImage(file: File) {
   return !!type && type !== 'application/octet-stream' && !type.startsWith('image/');
 }
 
+// Extracts a concise display format label from a stored image MIME type.
+function mediaLabel(mediaType?: string) {
+  const base = mediaType ? baseMediaType(mediaType) : '';
+  if (!base.startsWith('image/')) return undefined;
+  const raw = base.slice('image/'.length).split('+', 1)[0]?.replace(/^x-/, '') ?? '';
+  return raw && raw !== '*' ? raw.toUpperCase() : undefined;
+}
+
 // Shows the tile and keeps its remove control independent from the preview trigger.
 function Preview({
   task,
@@ -78,15 +87,15 @@ function Preview({
   onReady: (id: string, src: string | undefined) => void;
 }) {
   const file = 'file' in image ? image.file : undefined;
+  const invalid = !!file && (file.size === 0 || knownNonImage(file));
   const [url, setUrl] = useState<string>();
   const [failedSrc, setFailedSrc] = useState<string>();
   useEffect(() => {
-    const previewableCandidate = file && !knownNonImage(file);
-    if (!previewableCandidate) return;
+    if (!file || invalid) return;
     const localUrl = URL.createObjectURL(file);
     setUrl(localUrl);
     return () => URL.revokeObjectURL(localUrl);
-  }, [file]);
+  }, [file, invalid]);
   const src = file ? url : imageUrl(task, image.id);
   useEffect(() => {
     if (!src) return;
@@ -95,7 +104,8 @@ function Preview({
   const error = !!src && failedSrc === src;
   const removeLabel = `Remove image ${index + 1}`;
   const attachmentLabel = `Attachment ${index + 1}`;
-  const unavailable = file?.name ?? genericImageLabel;
+  const storedFormat = 'file' in image ? undefined : mediaLabel(image.media_type);
+  const unavailable = file?.name ?? storedFormat ?? genericImageLabel;
   return (
     <div className="sf-preview">
       {src && !error ? (
@@ -119,21 +129,35 @@ function Preview({
         </button>
       ) : (
         <span
-          className="sf-preview-unavailable"
+          className={
+            invalid ? 'sf-preview-unavailable sf-preview-invalid' : 'sf-preview-unavailable'
+          }
           title={error ? `${unavailable} · ${previewFailedLabel}` : unavailable}
         >
-          <WarningOutlined aria-hidden="true" />
           {!file && error ? (
-            <a
-              className="sf-action-link"
-              href={src}
-              download
-              aria-label={`${downloadLabel} ${attachmentLabel}`}
-            >
-              {downloadLabel}
-            </a>
+            <>
+              <span className="sf-preview-meta">
+                <FileImageOutlined aria-hidden="true" />
+                {storedFormat && <span>{storedFormat}</span>}
+              </span>
+              <a
+                className="sf-action-link"
+                href={src}
+                download
+                aria-label={`${downloadLabel} ${attachmentLabel}`}
+              >
+                {downloadLabel}
+              </a>
+            </>
           ) : (
-            <span>{unavailable}</span>
+            <>
+              {invalid ? (
+                <WarningOutlined aria-hidden="true" />
+              ) : (
+                <FileImageOutlined aria-hidden="true" />
+              )}
+              <span>{unavailable}</span>
+            </>
           )}
         </span>
       )}

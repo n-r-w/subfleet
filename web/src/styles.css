@@ -1063,13 +1063,13 @@ details[open] > summary > .sf-chevron,
 }
 .sf-composer-box > .sf-images,
 .sf-queue-edit > .sf-images {
-  max-height: max(74px, 12vh);
+  max-height: max(144px, 22vh);
   overflow-y: auto;
   padding: 10px 12px 8px;
   gap: 12px;
 }
 .sf-queue-edit > .sf-images {
-  max-height: 82px;
+  max-height: 144px;
 }
 .sf-images img,
 .sf-preview-unavailable {
@@ -1098,7 +1098,17 @@ details[open] > summary > .sf-chevron,
   font-size: 11px;
 }
 .sf-preview-unavailable > :first-child {
+  color: var(--sf-text-muted);
+}
+.sf-preview-invalid > :first-child {
   color: var(--sf-hl-keyword);
+}
+.sf-preview-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  line-height: 1;
 }
 .sf-preview-unavailable > :last-child {
   max-width: 100%;
