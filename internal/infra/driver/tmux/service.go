@@ -14,6 +14,7 @@ import (
 	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
+	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 )
 
 // Service owns terminal installations and selects their native profiles.
@@ -28,6 +29,7 @@ var (
 	_ executionuc.Driver            = (*Service)(nil)
 	_ executionuc.RetainedDriver    = (*Service)(nil)
 	_ daemon.ManagedAgentManager    = (*Service)(nil)
+	_ quotauc.Collector             = (*Service)(nil)
 )
 
 // Shared tmux executable, environment key, and fallback diagnostic label.

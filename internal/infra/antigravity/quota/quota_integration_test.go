@@ -1,0 +1,172 @@
+//go:build integration
+
+package quota
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+// TestProbeInvokesUsageJSONWithArgsAndEnv verifies CLI argv, --gemini-dir forwarding, env merging, and decoding.
+func TestProbeInvokesUsageJSONWithArgsAndEnv(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a fake agy executable that records its arguments and environment variables before emitting usage JSON.
+	dir := t.TempDir()
+	captureFile := filepath.Join(dir, "capture.txt")
+	const usageJSON = `{` +
+		`"command":{"data":{"groups":[{` +
+		`"name":"Gemini Models","description":"Gemini 2.5 Pro","buckets":[` +
+		`{"window":"weekly","remaining_fraction":0.8,"reset_time":"2026-04-27T00:00:00Z"},` +
+		`{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-04-20T15:00:00Z"}` +
+		`]}]}}}`
+	fakeBin := writeFakeAgy(t, dir, `#!/bin/sh
+{
+  printf 'ARGS:'
+  for a in "$@"; do
+    printf '[%s]' "$a"
+  done
+  printf '\nAUTO_UPDATE=%s\nCUSTOM_VAR=%s\n' "${AGY_CLI_DISABLE_AUTO_UPDATE:-}" "${CUSTOM_VAR:-}"
+} > "`+captureFile+`"
+printf '%s\n' '`+usageJSON+`'
+`)
+
+	// Act by probing without --gemini-dir.
+	res, err := Probe(t.Context(), Selectors{
+		Executable: fakeBin,
+		Env: map[string]string{
+			"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+			"CUSTOM_VAR":                  "alpha",
+		},
+		ExtraArgs: []string{"--add-dir", "/tmp"},
+	})
+
+	// Assert default usage --json invocation, merged env, and normalized snapshot ordering (5h before Weekly).
+	require.NoError(t, err)
+	require.False(t, res.Unavailable)
+	snap, ok := res.Snapshot.Get()
+	require.True(t, ok)
+	require.False(t, snap.UpdatedAt.IsZero())
+	require.Len(t, snap.Groups, 1)
+	require.Equal(t, "Gemini Models", snap.Groups[0].Name)
+	require.Len(t, snap.Groups[0].Windows, 2)
+	require.Equal(t, "5h", snap.Groups[0].Windows[0].Key)
+	require.Equal(t, 50, snap.Groups[0].Windows[0].RemainingPercent)
+	require.Equal(t, "wk", snap.Groups[0].Windows[1].Key)
+	require.Equal(t, 80, snap.Groups[0].Windows[1].RemainingPercent)
+
+	captured, readErr := os.ReadFile(captureFile)
+	require.NoError(t, readErr)
+	require.Contains(t, string(captured), "ARGS:[usage][--json]\n")
+	require.Contains(t, string(captured), "AUTO_UPDATE=true\n")
+	require.Contains(t, string(captured), "CUSTOM_VAR=alpha\n")
+
+	// Act by probing with repeated --gemini-dir flags including spaces.
+	res, err = Probe(t.Context(), Selectors{
+		Executable: fakeBin,
+		Env: map[string]string{
+			"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+		},
+		ExtraArgs: []string{"--gemini-dir", "/tmp/first", "--gemini-dir=/tmp/second dir/"},
+	})
+
+	// Assert the last --gemini-dir value is forwarded before usage --json.
+	require.NoError(t, err)
+	require.True(t, res.Snapshot.IsSome())
+	captured, readErr = os.ReadFile(captureFile)
+	require.NoError(t, readErr)
+	require.Contains(t, string(captured), "ARGS:[--gemini-dir][/tmp/second dir][usage][--json]\n")
+}
+
+// TestProbePreservesNonZeroExitErrorAndStderr verifies complete captured stderr diagnostics on CLI failure.
+func TestProbePreservesNonZeroExitErrorAndStderr(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a fake agy executable that writes diagnostic output to stderr and exits non-zero.
+	dir := t.TempDir()
+	fakeBin := writeFakeAgy(t, dir, `#!/bin/sh
+echo "authentication expired: run agy login" >&2
+echo "detail: refresh token revoked" >&2
+exit 1
+`)
+
+	// Act by probing the failing executable.
+	_, err := Probe(t.Context(), Selectors{
+		Executable: fakeBin,
+		Env:        nil,
+		ExtraArgs:  nil,
+	})
+
+	// Assert the returned error preserves the stderr diagnostic lines.
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "authentication expired: run agy login")
+	require.Contains(t, err.Error(), "detail: refresh token revoked")
+
+	// Arrange a fake agy executable that exits zero but emits malformed JSON.
+	badJSONBin := writeFakeAgy(t, t.TempDir(), `#!/bin/sh
+printf '{invalid'
+`)
+
+	// Act by probing the executable returning malformed JSON.
+	_, err = Probe(t.Context(), Selectors{
+		Executable: badJSONBin,
+		Env:        nil,
+		ExtraArgs:  nil,
+	})
+
+	// Assert decode failure is returned as an error.
+	require.Error(t, err)
+}
+
+// TestProbeRespectsContextCancellation verifies hanging CLI probes terminate promptly when context is canceled.
+func TestProbeRespectsContextCancellation(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a fake agy executable that signals startup via a ready file and then blocks indefinitely.
+	dir := t.TempDir()
+	readyFile := filepath.Join(dir, "started")
+	fakeBin := writeFakeAgy(t, dir, `#!/bin/sh
+: > "`+readyFile+`"
+sleep 30
+`)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	// Act by starting the probe and canceling as soon as the process has started.
+	errCh := make(chan error, 1)
+	go func() {
+		_, probeErr := Probe(ctx, Selectors{
+			Executable: fakeBin,
+			Env:        nil,
+			ExtraArgs:  nil,
+		})
+		errCh <- probeErr
+	}()
+
+	require.Eventually(t, func() bool {
+		_, statErr := os.Stat(readyFile)
+		return statErr == nil
+	}, 3*time.Second, 10*time.Millisecond)
+	cancel()
+
+	// Assert the probe returns context.Canceled promptly without waiting for sleep 30.
+	select {
+	case err := <-errCh:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("probe did not terminate promptly after context cancellation")
+	}
+}
+
+func writeFakeAgy(t *testing.T, dir, script string) string {
+	t.Helper()
+	binPath := filepath.Join(dir, "agy")
+	require.NoError(t, os.WriteFile(binPath, []byte(strings.TrimLeft(script, "\n")), 0o700))
+	return binPath
+}

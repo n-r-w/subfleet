@@ -95,6 +95,7 @@ var (
 	_ acp.ModelThinkingProfile       = (*profile)(nil)
 	_ acp.StartupCleaner             = (*profile)(nil)
 	_ acp.PromptBoundCommandsProfile = (*profile)(nil)
+	_ acp.QuotaProfile               = (*profile)(nil)
 )
 
 // ManagedWaitLimit leaves 30 seconds for overhead before the native 180-second MCP deadline.

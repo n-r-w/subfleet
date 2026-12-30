@@ -16,9 +16,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
+	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session,StartupCleaner,ProtectedPathsProfile,ModelThinkingProfile
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session,StartupCleaner,ProtectedPathsProfile,ModelThinkingProfile,QuotaProfile
 
 // ProtectedPathsProfile is a registered profile that reports protected installation roots.
 type ProtectedPathsProfile interface {
@@ -293,4 +294,22 @@ type StartupCleaner interface {
 // conversational skills or workflows rather than silent standalone native commands.
 type PromptBoundCommandsProfile interface {
 	PromptBoundCommands() bool
+}
+
+// QuotaSelectors carries the effective CLI invocation inputs used by an ACP quota profile.
+type QuotaSelectors struct {
+	// Executable names or locates the profile's CLI binary.
+	Executable string
+	// Env holds effective environment overrides layered over profile defaults.
+	Env map[string]string
+	// ExtraArgs holds operator-configured CLI arguments.
+	ExtraArgs []string
+}
+
+// QuotaProfile is an optional capability implemented by ACP profiles that collect subscription quota.
+type QuotaProfile interface {
+	// ResolveQuota derives a subscription descriptor without invoking external processes.
+	ResolveQuota(selectors QuotaSelectors) (quotauc.SubscriptionDescriptor, bool)
+	// ProbeQuota reads subscription quota for the effective CLI selectors.
+	ProbeQuota(ctx context.Context, selectors QuotaSelectors) (quotauc.ProbeResult, error)
 }

@@ -73,6 +73,7 @@ var (
 	_ tmux.Profile                  = profile{}
 	_ tmux.ProtectedPathsProfile    = profile{}
 	_ tmux.ManagedDefinitionProfile = profile{}
+	_ tmux.QuotaProfile             = profile{}
 )
 
 // ProtectedRoots protects configured data in addition to environment and flag overrides.

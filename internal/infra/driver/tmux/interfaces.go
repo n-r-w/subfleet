@@ -10,9 +10,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet/internal/infra/driver/tmux Profile,ManagedDefinitionProfile,Session,Observer,ProtectedPathsProfile
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet/internal/infra/driver/tmux Profile,ManagedDefinitionProfile,Session,Observer,ProtectedPathsProfile,QuotaProfile
 
 // ProtectedPathsProfile is a registered profile that reports protected installation roots.
 type ProtectedPathsProfile interface {
@@ -117,4 +118,22 @@ type Result struct {
 	Stopped      bool                 // Stopped reports whether the turn ended due to interruption.
 	NonResumable bool                 // NonResumable marks conversations that cannot be resumed later.
 	Progress     []execution.Progress // Progress carries settlement-only entries committed once settlement is confirmed.
+}
+
+// QuotaSelectors carries the effective CLI invocation inputs used by a terminal quota profile.
+type QuotaSelectors struct {
+	// Executable names or locates the profile's CLI binary.
+	Executable string
+	// Env holds effective environment overrides layered over profile defaults.
+	Env map[string]string
+	// ExtraArgs holds operator-configured CLI arguments.
+	ExtraArgs []string
+}
+
+// QuotaProfile is an optional capability implemented by terminal profiles that collect subscription quota.
+type QuotaProfile interface {
+	// ResolveQuota derives a subscription descriptor without invoking external processes.
+	ResolveQuota(selectors QuotaSelectors) (quotauc.SubscriptionDescriptor, bool)
+	// ProbeQuota reads subscription quota for the effective CLI selectors.
+	ProbeQuota(ctx context.Context, selectors QuotaSelectors) (quotauc.ProbeResult, error)
 }
