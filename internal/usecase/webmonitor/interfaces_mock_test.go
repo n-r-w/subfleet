@@ -623,6 +623,20 @@ func (mr *MockSessionSourceMockRecorder) RegistryState() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RegistryState", reflect.TypeOf((*MockSessionSource)(nil).RegistryState))
 }
 
+// StartupStatus mocks base method.
+func (m *MockSessionSource) StartupStatus(owner string, epoch int64) mo.Option[string] {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "StartupStatus", owner, epoch)
+	ret0, _ := ret[0].(mo.Option[string])
+	return ret0
+}
+
+// StartupStatus indicates an expected call of StartupStatus.
+func (mr *MockSessionSourceMockRecorder) StartupStatus(owner, epoch any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartupStatus", reflect.TypeOf((*MockSessionSource)(nil).StartupStatus), owner, epoch)
+}
+
 // SubscribeChanges mocks base method.
 func (m *MockSessionSource) SubscribeChanges() <-chan struct{} {
 	m.ctrl.T.Helper()

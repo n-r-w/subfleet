@@ -14,6 +14,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
+// Structured log messages for managed chat startup lifecycle outcomes.
+const (
+	managedChatReadyLog            = "managed chat ready"
+	managedChatOpenFailedLog       = "managed chat open failed"
+	managedChatReadinessTimeoutLog = "managed chat readiness timed out"
+)
+
 // stopRequest asks the actor to interrupt work and retire its handle.
 type stopRequest struct {
 	// forceClose requires a successful close before final lifecycle settlement.
@@ -24,28 +31,30 @@ type stopRequest struct {
 
 // chatActor owns the live handle, event pump, and command serialization for one managed conversation.
 type chatActor struct {
-	stop              chan stopRequest   // Receives explicit stop requests.
-	cancelWork        context.CancelFunc // Cancels the active background submission, action, or setting job.
-	stopErr           error              // Joined error accumulated during stop drain or close.
-	forceClosing      bool               // Lifecycle stop settles durable release only after a successful close.
-	manager           *Service
-	id                string              // Durable managed conversation ID.
-	epoch             int64               // Generation epoch matching the active bridge binding.
-	proof             ManagedProof        // Launch-scoped bridge proof retired when the actor exits.
-	events            chan DriverEvent    // Ordered event stream from the managed driver.
-	deltas            chatDeltas          // Buffered text or thinking delta chunks awaiting flush.
-	thinking          thinkingStream      // Cross-chunk plain text normalizer for live thinking items.
-	barriers          chan (<-chan error) // Output flush rendezvous offered while pumping.
-	input, done       chan struct{}       // Dispatch wake signal and actor-exit completion channel.
-	record            ManagedRecord       // Latest durable record snapshot observed by the actor.
-	handle            AgentHandle         // Live managed driver handle owned exclusively by this actor.
-	fault             error               // Pinned storage fault terminating the actor pump.
-	jobs              chan chatJob        // Completion channel for the single background worker job.
-	busy              bool                // True while a background open, submit, action, or setting job runs.
-	steering          steeringJob         // Frozen preconditions of the single running Steer job.
-	openBlocks        map[string]struct{} // Assistant blocks still open on the current reply's ordered stream.
-	backgroundAttempt int64               // Attempt with a published snapshot, if any.
-	appliedSettings   int64               // Settings revision already applied or skipped for this handle generation.
+	stop                   chan stopRequest   // Receives explicit stop requests.
+	cancelWork             context.CancelFunc // Cancels the active background submission, action, or setting job.
+	stopErr                error              // Joined error accumulated during stop drain or close.
+	forceClosing           bool               // Lifecycle stop settles durable release only after a successful close.
+	manager                *Service
+	id                     string              // Durable managed conversation ID.
+	epoch                  int64               // Generation epoch matching the active bridge binding.
+	proof                  ManagedProof        // Launch-scoped bridge proof retired when the actor exits.
+	events                 chan DriverEvent    // Ordered event stream from the managed driver.
+	deltas                 chatDeltas          // Buffered text or thinking delta chunks awaiting flush.
+	thinking               thinkingStream      // Cross-chunk plain text normalizer for live thinking items.
+	barriers               chan (<-chan error) // Output flush rendezvous offered while pumping.
+	input, done            chan struct{}       // Dispatch wake signal and actor-exit completion channel.
+	record                 ManagedRecord       // Latest durable record snapshot observed by the actor.
+	handle                 AgentHandle         // Live managed driver handle owned exclusively by this actor.
+	fault                  error               // Pinned storage fault terminating the actor pump.
+	jobs                   chan chatJob        // Completion channel for the single background worker job.
+	busy                   bool                // True while a background open, submit, action, or setting job runs.
+	steering               steeringJob         // Frozen preconditions of the single running Steer job.
+	openBlocks             map[string]struct{} // Assistant blocks still open on the current reply's ordered stream.
+	backgroundAttempt      int64               // Attempt with a published snapshot, if any.
+	startupStatusPublished bool                // Whether this handle generation published ephemeral startup status.
+	openStartedAt          time.Time           // Wall-clock start of the initial managed handle open.
+	appliedSettings        int64               // Settings revision already applied or skipped for this handle generation.
 
 	// skillDeadline bounds the current submission's wait for command discovery.
 	skillDeadline <-chan time.Time
@@ -122,6 +131,7 @@ func (a *chatActor) applyTarget(ctx context.Context, target mo.Option[string], d
 		a.publishCommit(committed, receipt, priorSteering)
 	}
 	a.reconcileBackground()
+	a.reconcileStartupStatus()
 	return err
 }
 
@@ -151,6 +161,13 @@ func (a *chatActor) reconcileBackground() {
 	}
 }
 
+// reconcileStartupStatus withdraws ephemeral startup progress once the chat leaves Starting or faults.
+func (a *chatActor) reconcileStartupStatus() {
+	if a.startupStatusPublished && (a.fault != nil || !a.startupActive()) {
+		a.clearStartupStatus()
+	}
+}
+
 // observeChat refreshes the actor's record snapshot without mutating durable state.
 func observeChat(ManagedRecord) (ManagedChange, error) { return ManagedChange{}, nil }
 
@@ -164,6 +181,7 @@ func (a *chatActor) run(ctx context.Context) {
 	wake, release := a.manager.managed.services.Signals.SubscribeHistory(a.id)
 	defer release()
 	a.busy = true
+	a.openStartedAt = time.Now()
 	go func(r ManagedRecord) {
 		h, err := a.open(lifetime, r)
 		a.jobs <- chatJob{
@@ -192,7 +210,8 @@ func (a *chatActor) pump(ctx, lifetime context.Context, wake <-chan struct{}) {
 	m.mu.Unlock()
 	defer close(a.barriers)
 	flushed := make(chan error)
-	const readinessTimeout = 60 * time.Second
+	// Exceed profile startup retry budgets (60s default) so provider errors surface before readiness expiry.
+	const readinessTimeout = 75 * time.Second
 	timer := time.NewTimer(readinessTimeout)
 	defer timer.Stop()
 	listing := a.proof.Ready
@@ -260,6 +279,7 @@ func (a *chatActor) pumpStep(
 // handleStop flushes buffered output before interrupting the active turn or closing the handle.
 func (a *chatActor) handleStop(ctx context.Context, request stopRequest) {
 	a.clearBackgroundProgress()
+	a.clearStartupStatus()
 	a.forceClosing = request.forceClose
 	if err := a.flush(ctx); err != nil {
 		a.stopErr = err
@@ -276,12 +296,48 @@ func (a *chatActor) checkReady(ctx context.Context, listing <-chan struct{}) err
 	if err := a.apply(ctx, a.readyChat); err != nil {
 		return err
 	}
+	// Stop admission can win before checkReady runs, leaving the record Starting with Stopping set.
+	if a.record.State.Status == chat.Starting {
+		return nil
+	}
+	a.logOpenReady(ctx)
 	a.pendingCaps = mo.None[chat.Capabilities]()
 	a.appliedSettings = a.record.State.Controls.SettingsRevision
 	if a.record.State.InFlight() || a.record.State.ReadyForCompaction() {
 		a.wake()
 	}
 	return nil
+}
+
+// logOpenReady records once when a managed chat finishes startup and enters Ready or Working.
+func (a *chatActor) logOpenReady(ctx context.Context) {
+	if a.openStartedAt.IsZero() {
+		return
+	}
+	slog.InfoContext(
+		ctx,
+		managedChatReadyLog,
+		"task", a.id,
+		"epoch", a.epoch,
+		"duration", time.Since(a.openStartedAt),
+	)
+	a.openStartedAt = time.Time{}
+}
+
+// logOpenFailed records once when a managed chat fails before becoming ready.
+func (a *chatActor) logOpenFailed(ctx context.Context, cause error) {
+	if a.openStartedAt.IsZero() {
+		return
+	}
+	slog.WarnContext(
+		ctx,
+		managedChatOpenFailedLog,
+		"task", a.id,
+		"epoch", a.epoch,
+		"duration", time.Since(a.openStartedAt),
+		"error", cause,
+	)
+	a.openStartedAt = time.Time{}
 }
 
 // observeEvidence checks whether a committed tool effect promoted a dispatching turn.
@@ -463,6 +519,7 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) bool {
 	}
 	if job.handle != nil {
 		a.clearBackgroundProgress()
+		a.clearStartupStatus()
 		a.handle = job.handle
 	}
 	if job.settings != 0 {
@@ -496,6 +553,8 @@ func (a *chatActor) failInputJob(ctx context.Context, job chatJob) {
 		return
 	}
 	if job.attempt == 0 {
+		a.clearStartupStatus()
+		a.logOpenFailed(ctx, job.err)
 		a.fail(ctx, job.err)
 		return
 	}
@@ -504,9 +563,13 @@ func (a *chatActor) failInputJob(ctx context.Context, job chatJob) {
 
 // retireUnavailableJob settles any work reserved during the job before retiring its handle.
 func (a *chatActor) retireUnavailableJob(ctx context.Context, job chatJob) {
+	wasStarting := a.record.State.Status == chat.Starting
 	_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
 		return releaseUnavailableChat(r, job.err)
 	})
+	if wasStarting && !a.record.State.Stopping {
+		a.logOpenFailed(ctx, job.err)
+	}
 }
 
 // releaseUnavailableChat reconciles accepted work using the original checkout failure.
@@ -570,6 +633,17 @@ func (a *chatActor) deadline(timer *time.Timer) <-chan time.Time {
 // expire fails a stalled startup or releases an idle conversation whose TTL elapsed.
 func (a *chatActor) expire(ctx context.Context) bool {
 	if a.record.State.Status == chat.Starting {
+		a.clearStartupStatus()
+		if !a.openStartedAt.IsZero() {
+			slog.WarnContext(
+				ctx,
+				managedChatReadinessTimeoutLog,
+				"task", a.id,
+				"epoch", a.epoch,
+				"duration", time.Since(a.openStartedAt),
+			)
+			a.openStartedAt = time.Time{}
+		}
 		a.fail(ctx, errors.New("managed session or bound tool listing did not become ready"))
 		return true
 	}

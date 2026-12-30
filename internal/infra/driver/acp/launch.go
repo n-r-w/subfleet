@@ -157,29 +157,50 @@ func (s *Service) Launch(
 	req executionuc.LaunchRequest,
 	events chan<- executionuc.DriverEvent,
 ) (executionuc.AgentHandle, error) {
-	h, err := s.start(ctx, prepared, req, events, mo.None[string]())
+	snapshot, reg, err := s.resolveLaunch(prepared)
+	if err != nil {
+		return nil, err
+	}
+	h, err := s.startResolved(ctx, ctx, snapshot, reg, prepared, req, events, mo.None[string]())
 	if h == nil {
 		return nil, err
 	}
-	return h, err
+	if err != nil {
+		return h, err
+	}
+	if retrier, ok := reg.Profile.(StartupRetrier); ok {
+		return newRetryHandle(h, snapshot, retrier, func(opCtx context.Context) (*handle, error) {
+			return s.startResolved(ctx, opCtx, snapshot, reg, prepared, req, events, mo.None[string]())
+		}), nil
+	}
+	return h, nil
 }
 
-// start validates the snapshot, restores managed definitions if needed, spawns the subprocess, and starts its handle.
-func (s *Service) start(
-	ctx context.Context,
+// resolveLaunch decodes the saved ACP launch snapshot and locates its registered profile.
+func (s *Service) resolveLaunch(prepared executionuc.PreparedLaunch) (LaunchSnapshot, ProfileRegistration, error) {
+	snapshot, err := decodeLaunchSnapshot(prepared.Snapshot)
+	if err != nil {
+		return LaunchSnapshot{}, ProfileRegistration{}, err
+	}
+	reg, err := s.lookupProfile(snapshot.Profile)
+	if err != nil {
+		return LaunchSnapshot{}, ProfileRegistration{}, err
+	}
+	return snapshot, reg, nil
+}
+
+// startResolved validates the resolved launch configuration, restores managed definitions if needed,
+// spawns the subprocess, and starts its handle. handleCtx bounds the spawned handle's lifetime,
+// while opCtx bounds pre-spawn authorization and setup checks.
+func (s *Service) startResolved(
+	handleCtx, opCtx context.Context,
+	snapshot LaunchSnapshot,
+	reg ProfileRegistration,
 	prepared executionuc.PreparedLaunch,
 	req executionuc.LaunchRequest,
 	events chan<- executionuc.DriverEvent,
 	proof mo.Option[string],
 ) (*handle, error) {
-	snapshot, err := decodeLaunchSnapshot(prepared.Snapshot)
-	if err != nil {
-		return nil, err
-	}
-	reg, err := s.lookupProfile(snapshot.Profile)
-	if err != nil {
-		return nil, err
-	}
 	if valErr := reg.Profile.ValidateBinding(
 		prepared.HandlerID, prepared.InstalledVersion, snapshot.ExtraArgs,
 	); valErr != nil {
@@ -190,14 +211,14 @@ func (s *Service) start(
 		return nil, err
 	}
 	if prepared.ManagedAgent != "" {
-		if authErr := authorizePreparation(ctx, req, events); authErr != nil {
+		if authErr := authorizePreparation(opCtx, req, events); authErr != nil {
 			return nil, authErr
 		}
 		if defErr := s.ensureManagedDefinition(prepared.ManagedAgent, snapshot.ManagedAgent); defErr != nil {
 			return nil, defErr
 		}
 	}
-	if authErr := authorizePreparation(ctx, req, events); authErr != nil {
+	if authErr := authorizePreparation(opCtx, req, events); authErr != nil {
 		return nil, authErr
 	}
 	launchCtx := LaunchContext{
@@ -217,11 +238,11 @@ func (s *Service) start(
 	if label == "" {
 		label = string(snapshot.Profile)
 	}
-	if err = authorizePreparation(ctx, req, events); err != nil {
+	if err = authorizePreparation(opCtx, req, events); err != nil {
 		return nil, errors.Join(err, sess.Close())
 	}
 	process, spawnErr := proc.StartProcess(
-		ctx,
+		opCtx,
 		label,
 		protocolName,
 		resolvedBin,
@@ -235,7 +256,7 @@ func (s *Service) start(
 		return nil, errors.Join(spawnErr, sess.Close())
 	}
 	return startHandle(
-		ctx, process, snapshot, req, events, reg.Profile, sess, s.thinking, s.timeouts, s.clientVersion, proof,
+		handleCtx, process, snapshot, req, events, reg.Profile, sess, s.thinking, s.timeouts, s.clientVersion, proof,
 	), spawnErr
 }
 

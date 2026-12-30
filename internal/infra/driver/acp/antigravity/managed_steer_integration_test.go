@@ -185,12 +185,13 @@ func TestManagedSteerHandoverWithAntigravityProfile(t *testing.T) {
 func newAntigravityManagedSteerState(t *testing.T, logPath string, events *[]uc.DriverEvent) submission.State {
 	t.Helper()
 	sess := &launchSession{
-		ctx:        acp.LaunchContext{},
-		logPath:    logPath,
-		logCleanup: nil,
-		logOffset:  0,
-		rawTexts:   nil,
-		keptTexts:  nil,
+		ctx:           acp.LaunchContext{},
+		logPath:       logPath,
+		logCleanup:    nil,
+		logOffset:     0,
+		openLogOffset: 0,
+		rawTexts:      nil,
+		keptTexts:     nil,
 		blockFences: fenceTracker{
 			char:   0,
 			length: 0,

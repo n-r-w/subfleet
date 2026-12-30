@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -21,31 +22,33 @@ import (
 // testChatActor constructs a minimal chatActor for guidance unit tests with all fields initialized.
 func testChatActor(svc *Service, id string) *chatActor {
 	return &chatActor{
-		manager:           svc,
-		id:                id,
-		epoch:             0,
-		proof:             ManagedProof{},
-		events:            nil,
-		deltas:            chatDeltas{},
-		thinking:          thinkingStream{},
-		barriers:          nil,
-		input:             nil,
-		done:              nil,
-		record:            ManagedRecord{},
-		handle:            nil,
-		fault:             nil,
-		jobs:              nil,
-		busy:              false,
-		steering:          steeringJob{},
-		openBlocks:        nil,
-		pendingCaps:       mo.None[chat.Capabilities](),
-		skillDeadline:     nil,
-		backgroundAttempt: 0,
-		appliedSettings:   0,
-		stop:              nil,
-		forceClosing:      false,
-		stopErr:           nil,
-		cancelWork:        nil,
+		manager:                svc,
+		id:                     id,
+		epoch:                  0,
+		proof:                  ManagedProof{},
+		events:                 nil,
+		deltas:                 chatDeltas{},
+		thinking:               thinkingStream{},
+		barriers:               nil,
+		input:                  nil,
+		done:                   nil,
+		record:                 ManagedRecord{},
+		handle:                 nil,
+		fault:                  nil,
+		jobs:                   nil,
+		busy:                   false,
+		steering:               steeringJob{},
+		openBlocks:             nil,
+		pendingCaps:            mo.None[chat.Capabilities](),
+		skillDeadline:          nil,
+		backgroundAttempt:      0,
+		startupStatusPublished: false,
+		openStartedAt:          time.Time{},
+		appliedSettings:        0,
+		stop:                   nil,
+		forceClosing:           false,
+		stopErr:                nil,
+		cancelWork:             nil,
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/samber/mo"
 
@@ -239,31 +240,33 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 	m := &s.managed
 	prior := m.handles[id]
 	a := &chatActor{
-		manager:           s,
-		id:                id,
-		epoch:             epoch,
-		proof:             proof,
-		events:            make(chan DriverEvent),
-		deltas:            chatDeltas{},
-		thinking:          thinkingStream{},
-		barriers:          nil,
-		input:             make(chan struct{}, 1),
-		done:              make(chan struct{}),
-		record:            ManagedRecord{},
-		handle:            nil,
-		fault:             nil,
-		jobs:              make(chan chatJob, 1),
-		busy:              false,
-		steering:          steeringJob{},
-		openBlocks:        nil,
-		pendingCaps:       mo.None[chat.Capabilities](),
-		skillDeadline:     nil,
-		backgroundAttempt: 0,
-		appliedSettings:   0,
-		stop:              make(chan stopRequest, 1),
-		forceClosing:      false,
-		stopErr:           nil,
-		cancelWork:        nil,
+		manager:                s,
+		id:                     id,
+		epoch:                  epoch,
+		proof:                  proof,
+		events:                 make(chan DriverEvent),
+		deltas:                 chatDeltas{},
+		thinking:               thinkingStream{},
+		barriers:               nil,
+		input:                  make(chan struct{}, 1),
+		done:                   make(chan struct{}),
+		record:                 ManagedRecord{},
+		handle:                 nil,
+		fault:                  nil,
+		jobs:                   make(chan chatJob, 1),
+		busy:                   false,
+		steering:               steeringJob{},
+		openBlocks:             nil,
+		pendingCaps:            mo.None[chat.Capabilities](),
+		skillDeadline:          nil,
+		backgroundAttempt:      0,
+		startupStatusPublished: false,
+		openStartedAt:          time.Time{},
+		appliedSettings:        0,
+		stop:                   make(chan stopRequest, 1),
+		forceClosing:           false,
+		stopErr:                nil,
+		cancelWork:             nil,
 	}
 	m.handles[id] = a
 	s.live.ExecutionCommitted(id)

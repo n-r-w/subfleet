@@ -42,6 +42,8 @@ const (
 
 	// BackgroundProgressChanged carries live attempt telemetry from an automatic delivery driver.
 	BackgroundProgressChanged
+	// StartupStatusChanged carries ephemeral progress text while a managed handle is starting.
+	StartupStatusChanged
 	// SteeringUncertain reports partial native delivery of an action identified by ItemID, with Cause.
 	SteeringUncertain
 	// SteeringRefused records a definitive refusal for the authorized operation identified by ItemID.
@@ -65,7 +67,9 @@ type DriverState struct {
 type DriverEvent struct {
 	// BackgroundProgress supplies the authoritative snapshot for BackgroundProgressChanged.
 	BackgroundProgress chat.BackgroundProgress
-	ContextUsage       mo.Option[chat.ContextUsage] // None clears a previously known snapshot.
+	// StartupStatus supplies the ephemeral live status text for StartupStatusChanged.
+	StartupStatus string
+	ContextUsage  mo.Option[chat.ContextUsage] // None clears a previously known snapshot.
 	// InterruptedAnswerID is set only for a provider-confirmed unfinished answer at settlement.
 	InterruptedAnswerID mo.Option[string]
 	Capabilities        chat.Capabilities // Updated session capabilities for CapabilitiesChanged events.
@@ -99,6 +103,7 @@ func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 func newObservation(kind DriverEventKind, epoch uint64) DriverEvent {
 	return DriverEvent{
 		BackgroundProgress:  chat.BackgroundProgress{},
+		StartupStatus:       "",
 		ContextUsage:        mo.None[chat.ContextUsage](),
 		InterruptedAnswerID: mo.None[string](),
 		ItemID:              "",
@@ -130,6 +135,13 @@ func (ev DriverEvent) ForAttempt(id int64) DriverEvent {
 func NewBackgroundProgressEvent(epoch uint64, attemptID int64, progress chat.BackgroundProgress) DriverEvent {
 	event := newObservation(BackgroundProgressChanged, epoch).ForAttempt(attemptID)
 	event.BackgroundProgress = progress
+	return event
+}
+
+// NewStartupStatusEvent publishes ephemeral startup progress text for a starting managed handle.
+func NewStartupStatusEvent(epoch uint64, status string) DriverEvent {
+	event := newObservation(StartupStatusChanged, epoch)
+	event.StartupStatus = status
 	return event
 }
 

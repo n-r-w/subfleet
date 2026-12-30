@@ -35,7 +35,7 @@ func TestWorkbenchACP(t *testing.T) {
 		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored",
 		"generic-command-failure", "echo", "switch",
 		"fixed", "generic-controls", "generic-approval", "generic-ignored", "generic-load", "generic-image-refusal",
-		"steer", "startup-retry", "startup-late", "startup-listed", "startup-cancel",
+		"steer", "startup-retry", "startup-late", "startup-listed", "startup-cancel", "startup-retry-timeout",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario) })
 	}
@@ -319,6 +319,8 @@ if [ "$1" = models ]; then exit 1; fi
 		profile = "generic, extra_args: [--headless]"
 	case scenario == "startup-cancel":
 		profile += ", startup_retry_initial_delay_seconds: 30"
+	case scenario == "startup-retry-timeout":
+		profile += ", startup_retry_initial_delay_seconds: 0.01, startup_retry_timeout_seconds: 0.25"
 	case strings.HasPrefix(scenario, "startup-"):
 		profile += ", startup_retry_initial_delay_seconds: 0.01"
 	}
@@ -460,6 +462,15 @@ orchestrator:
 			require.Equal(t, "released", v.Chat.Status)
 			require.True(t, v.Chat.CanSend)
 			require.True(t, v.Chat.Controls.CanSelectWorkflow)
+			return
+		}
+		if scenario == "startup-retry-timeout" {
+			require.Equal(t, "failed", v.Chat.Status)
+			require.Nil(t, v.Chat.StartupStatus)
+			require.NotNil(t, v.Chat.Error)
+			require.Contains(t, *v.Chat.Error, "TLS handshake timeout")
+			require.Contains(t, *v.Chat.Error, "session/new timed out")
+			require.Equal(t, "session/new\nsession/new\n", string(calls))
 			return
 		}
 		require.Nil(t, v.Chat.Delivery)

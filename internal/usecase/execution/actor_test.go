@@ -831,6 +831,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 	<-jobs
 	require.NoError(t, a.acceptTurn(t.Context(), DriverEvent{
 		BackgroundProgress: chat.BackgroundProgress{},
+		StartupStatus:      "",
 		ContextUsage:       mo.None[chat.ContextUsage](),
 
 		Capabilities:        chat.Capabilities{},

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -279,158 +280,242 @@ func TestLoadStartupRetry(t *testing.T) {
 	}, got)
 }
 
-// TestOpenSessionBeforePromptBehavior verifies non-retryable open errors and unrecognized missing-model results.
-func TestOpenSessionBeforePromptBehavior(t *testing.T) {
+// TestStartupRetryBehavior verifies profile startup retries, error unwrapping, events, and session validation.
+func TestStartupRetryBehavior(t *testing.T) {
 	t.Parallel()
 
-	t.Run("open error is not retried and not wrapped in backoff.ErrPermanent", func(t *testing.T) {
+	encodeSettings := func(t *testing.T, retry startupRetrySettings) acp.LaunchSnapshot {
+		t.Helper()
+		raw, err := json.Marshal(backendSettings{
+			AgentsDir:         "",
+			StartupRetry:      retry,
+			VerificationRetry: defaultVerificationRetry(),
+		})
+		require.NoError(t, err)
+		return acp.LaunchSnapshot{
+			Profile:         "",
+			Executable:      "",
+			ExtraArgs:       nil,
+			Env:             nil,
+			Model:           "",
+			Thinking:        "",
+			Mode:            "",
+			Instructions:    "",
+			ManagedAgent:    "",
+			BackendSettings: raw,
+			RoleSettings:    nil,
+		}
+	}
+
+	t.Run("non-retryable error is not retried and not wrapped in backoff.ErrPermanent", func(t *testing.T) {
 		t.Parallel()
 
-		// Arrange a launchSession whose open() fails immediately.
-		sess := &launchSession{
-			ctx:        acp.LaunchContext{},
-			logPath:    "",
-			logCleanup: nil,
-			logOffset:  0,
-			rawTexts:   nil,
-			keptTexts:  nil,
-			blockFences: fenceTracker{
-				char:   0,
-				length: 0,
-			},
-			verificationRetry:         defaultVerificationRetry(),
-			lastTransientVerification: false,
-		}
-		sentinel := errors.New("rpc transport failed")
-		calls := 0
-
-		// Act: run openSessionBeforePrompt.
-		_, err := sess.openSessionBeforePrompt(t.Context(), startupRetrySettings{
+		// Arrange an Antigravity profile whose attempt fails with a non-retryable transport error.
+		p := &profile{logsDir: ""}
+		snap := encodeSettings(t, startupRetrySettings{
 			MaxAttempts:         3,
 			InitialDelaySeconds: 0.01,
 			Multiplier:          1,
 			TimeoutSeconds:      5,
-		}, func(context.Context) (handshake.SessionResult, error) {
-			calls++
-			return handshake.SessionResult{}, sentinel
 		})
+		sentinel := errors.New("rpc transport failed")
+		calls := 0
 
-		// Assert open() ran once and returned sentinel directly without backoff.ErrPermanent.
+		// Act: run RetryStartup.
+		err := p.RetryStartup(t.Context(), snap, "s-perm", func(context.Context) error {
+			calls++
+			return sentinel
+		}, nil)
+
+		// Assert attempt ran once and returned sentinel directly without backoff.ErrPermanent.
 		require.Equal(t, 1, calls)
 		require.ErrorIs(t, err, sentinel)
 		require.NotErrorIs(t, err, backoff.ErrPermanent)
 	})
 
-	t.Run("missing model option without catalog log error retries and fails", func(t *testing.T) {
+	t.Run("retryable startup error retries to cap, emits events, and unwraps cause", func(t *testing.T) {
 		t.Parallel()
 
-		// Arrange a launchSession without a catalog timeout log line.
-		sess := &launchSession{
-			ctx:        acp.LaunchContext{},
-			logPath:    "",
-			logCleanup: nil,
-			logOffset:  0,
-			rawTexts:   nil,
-			keptTexts:  nil,
-			blockFences: fenceTracker{
-				char:   0,
-				length: 0,
-			},
-			verificationRetry:         defaultVerificationRetry(),
-			lastTransientVerification: false,
-		}
-		calls := 0
-
-		// Act: run openSessionBeforePrompt when model selection is absent.
-		_, err := sess.openSessionBeforePrompt(t.Context(), startupRetrySettings{
+		// Arrange an Antigravity profile whose attempts always return RetryableStartupError.
+		p := &profile{logsDir: ""}
+		snap := encodeSettings(t, startupRetrySettings{
 			MaxAttempts:         3,
 			InitialDelaySeconds: 0.01,
 			Multiplier:          1,
 			TimeoutSeconds:      5,
-		}, func(context.Context) (handshake.SessionResult, error) {
+		})
+		calls := 0
+		var events []acp.StartupRetryEvent
+
+		// Act: run RetryStartup until max attempts are exhausted.
+		err := p.RetryStartup(t.Context(), snap, "s-exhaust", func(context.Context) error {
 			calls++
-			return handshake.SessionResult{
-				SessionID:        "s1",
-				ConfigOptions:    nil,
-				HasConfigOptions: true,
-			}, nil
+			return &acp.RetryableStartupError{
+				Cause:              errEmptyModelCatalog,
+				DiscardedSessionID: "disc-1",
+			}
+		}, func(_ context.Context, ev acp.StartupRetryEvent) {
+			events = append(events, ev)
 		})
 
-		// Assert all attempts ran and failed with errEmptyModelCatalog.
+		// Assert all attempts ran, unwrapped errEmptyModelCatalog was returned, and wait/start events fired.
 		require.ErrorIs(t, err, errEmptyModelCatalog)
+		var retryable *acp.RetryableStartupError
+		require.NotErrorAs(t, err, &retryable)
 		require.Equal(t, 3, calls)
+		require.Len(t, events, 4)
+		require.Equal(t, 2, events[0].NextAttempt)
+		require.Positive(t, events[0].Delay)
+		require.Equal(t, 2, events[1].NextAttempt)
+		require.Zero(t, events[1].Delay)
+		require.Equal(t, 3, events[2].NextAttempt)
+		require.Positive(t, events[2].Delay)
+		require.Equal(t, 3, events[3].NextAttempt)
+		require.Zero(t, events[3].Delay)
 	})
 
-	t.Run("OpenSession checks catalog even when default model is empty", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"max attempts 1 runs once without sleeping and ValidateOpenedSession rejects empty catalog",
+		func(t *testing.T) {
+			t.Parallel()
 
-		// Arrange a launchSession with empty Model and MaxAttempts == 1.
-		settings, err := json.Marshal(backendSettings{
-			AgentsDir: "",
-			StartupRetry: startupRetrySettings{
+			// Arrange a launchSession without a catalog timeout log and a profile with MaxAttempts == 1.
+			p := &profile{logsDir: ""}
+			snap := encodeSettings(t, startupRetrySettings{
 				MaxAttempts:         1,
 				InitialDelaySeconds: 10,
 				Multiplier:          1,
 				TimeoutSeconds:      30,
-			},
-			VerificationRetry: defaultVerificationRetry(),
-		})
-		require.NoError(t, err)
-		sess := &launchSession{
-			ctx: acp.LaunchContext{
-				Snapshot: acp.LaunchSnapshot{
-					Profile:         "",
-					Executable:      "",
-					ExtraArgs:       nil,
-					Env:             nil,
-					Model:           "",
-					Thinking:        "",
-					Mode:            "",
-					Instructions:    "",
-					ManagedAgent:    "",
-					BackendSettings: settings,
-					RoleSettings:    nil,
+			})
+			sess := &launchSession{
+				ctx: acp.LaunchContext{
+					Snapshot:  snap,
+					SessionID: "",
+					CWD:       "",
 				},
-				SessionID: "",
-				CWD:       "",
-			},
-			logPath:    "",
-			logCleanup: nil,
-			logOffset:  0,
-			rawTexts:   nil,
-			keptTexts:  nil,
-			blockFences: fenceTracker{
-				char:   0,
-				length: 0,
-			},
-			verificationRetry:         defaultVerificationRetry(),
-			lastTransientVerification: false,
-		}
-		calls := 0
-		start := time.Now()
+				logPath:       "",
+				logCleanup:    nil,
+				logOffset:     0,
+				openLogOffset: 0,
+				rawTexts:      nil,
+				keptTexts:     nil,
+				blockFences: fenceTracker{
+					char:   0,
+					length: 0,
+				},
+				verificationRetry:         defaultVerificationRetry(),
+				lastTransientVerification: false,
+			}
+			calls := 0
+			start := time.Now()
 
-		// Act: call OpenSession returning empty configOptions.
-		_, handled, err := sess.OpenSession(
-			t.Context(),
-			func(context.Context) (handshake.SessionResult, error) {
+			// Act: validate an empty-catalog session inside RetryStartup.
+			err := p.RetryStartup(t.Context(), snap, "s-once", func(context.Context) error {
 				calls++
-				return handshake.SessionResult{
+				sess.BeforeOpenSession()
+				return sess.ValidateOpenedSession(handshake.SessionResult{
 					SessionID:        "s1",
 					ConfigOptions:    nil,
 					HasConfigOptions: true,
-				}, nil
-			},
-			func(context.Context, handshake.SessionResult) error {
-				t.Fatal("apply must not run when model catalog is empty")
-				return nil
-			},
-		)
+				})
+			}, nil)
 
-		// Assert OpenSession handled the check once without sleeping and rejected the empty catalog.
-		require.True(t, handled)
+			// Assert single attempt rejected the empty catalog immediately without sleeping.
+			require.Equal(t, 1, calls)
+			require.ErrorIs(t, err, errEmptyModelCatalog)
+			require.Less(t, time.Since(start), time.Second)
+		},
+	)
+
+	t.Run("startup timeout preserves last retryable cause alongside deadline exceeded", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a startup timeout shorter than the first retry backoff delay.
+		p := &profile{logsDir: ""}
+		snap := encodeSettings(t, startupRetrySettings{
+			MaxAttempts:         3,
+			InitialDelaySeconds: 5,
+			Multiplier:          1,
+			TimeoutSeconds:      0.04,
+		})
+		calls := 0
+
+		// Act: run RetryStartup where attempt 1 returns a retryable catalog error before entering backoff.
+		err := p.RetryStartup(t.Context(), snap, "s-timeout", func(context.Context) error {
+			calls++
+			return &acp.RetryableStartupError{
+				Cause:              errors.New(modelCatalogTimeoutErr),
+				DiscardedSessionID: "s1",
+			}
+		}, nil)
+
+		// Assert startupCtx canceled during backoff after attempt 1 and kept both DeadlineExceeded and the cause.
 		require.Equal(t, 1, calls)
-		require.ErrorIs(t, err, errEmptyModelCatalog)
-		require.Less(t, time.Since(start), time.Second)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Contains(t, err.Error(), modelCatalogTimeoutErr)
+	})
+
+	t.Run("joined teardown failure halts retries and preserves both causes", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a retryable catalog error joined with a process teardown failure.
+		p := &profile{logsDir: ""}
+		snap := encodeSettings(t, startupRetrySettings{
+			MaxAttempts:         3,
+			InitialDelaySeconds: 0.01,
+			Multiplier:          1,
+			TimeoutSeconds:      5,
+		})
+		catalogErr := errors.New(modelCatalogTimeoutErr)
+		cleanupErr := errors.New("kill process group: operation not permitted")
+		calls := 0
+
+		// Act: return the joined error from attempt 1 inside RetryStartup.
+		err := p.RetryStartup(t.Context(), snap, "s-teardown", func(context.Context) error {
+			calls++
+			return errors.Join(&acp.RetryableStartupError{
+				Cause:              catalogErr,
+				DiscardedSessionID: "s1",
+			}, cleanupErr)
+		}, nil)
+
+		// Assert RetryStartup stopped after attempt 1 and preserved both the catalog and cleanup errors.
+		require.Equal(t, 1, calls)
+		require.ErrorIs(t, err, catalogErr)
+		require.ErrorIs(t, err, cleanupErr)
+	})
+
+	t.Run("second attempt RPC deadline preserves prior retryable catalog cause", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange attempt 1 returning a retryable catalog error and attempt 2 timing out inside an RPC wait.
+		p := &profile{logsDir: ""}
+		snap := encodeSettings(t, startupRetrySettings{
+			MaxAttempts:         3,
+			InitialDelaySeconds: 0.01,
+			Multiplier:          1,
+			TimeoutSeconds:      0.06,
+		})
+		calls := 0
+
+		// Act: block attempt 2 until the startup retry context deadline expires.
+		err := p.RetryStartup(t.Context(), snap, "s-second-timeout", func(attemptCtx context.Context) error {
+			calls++
+			if calls == 1 {
+				return &acp.RetryableStartupError{
+					Cause:              errors.New(modelCatalogTimeoutErr),
+					DiscardedSessionID: "s1",
+				}
+			}
+			<-attemptCtx.Done()
+			return fmt.Errorf("ACP session/new timed out: %w", attemptCtx.Err())
+		}, nil)
+
+		// Assert both the prior catalog error and attempt 2's RPC timeout are preserved.
+		require.Equal(t, 2, calls)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Contains(t, err.Error(), modelCatalogTimeoutErr)
+		require.Contains(t, err.Error(), "ACP session/new timed out")
 	})
 }
 
@@ -533,12 +618,13 @@ func TestVerificationRetrySettingsAndPlanner(t *testing.T) {
 
 		// Arrange a launchSession classified with a transient Verification Required failure.
 		sess := &launchSession{
-			ctx:        acp.LaunchContext{},
-			logPath:    "",
-			logCleanup: nil,
-			logOffset:  0,
-			rawTexts:   nil,
-			keptTexts:  nil,
+			ctx:           acp.LaunchContext{},
+			logPath:       "",
+			logCleanup:    nil,
+			logOffset:     0,
+			openLogOffset: 0,
+			rawTexts:      nil,
+			keptTexts:     nil,
 			blockFences: fenceTracker{
 				char:   0,
 				length: 0,
@@ -622,12 +708,13 @@ func TestVerificationRetrySettingsAndPlanner(t *testing.T) {
 
 		// Arrange a launchSession after Attempt 1 text where Attempt 2 resets its block filter and produces zero text.
 		sess := &launchSession{
-			ctx:        acp.LaunchContext{},
-			logPath:    "",
-			logCleanup: nil,
-			logOffset:  0,
-			rawTexts:   nil,
-			keptTexts:  nil,
+			ctx:           acp.LaunchContext{},
+			logPath:       "",
+			logCleanup:    nil,
+			logOffset:     0,
+			openLogOffset: 0,
+			rawTexts:      nil,
+			keptTexts:     nil,
 			blockFences: fenceTracker{
 				char:   0,
 				length: 0,

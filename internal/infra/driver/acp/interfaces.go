@@ -183,13 +183,69 @@ type CommandProfile interface {
 	IsCommand(text string) bool
 }
 
-// SessionOpener is an optional capability on Session that customizes opening a new session and applying options.
-type SessionOpener interface {
-	OpenSession(
+// RetryableStartupError wraps a startup validation failure that warrants retrying in a fresh subprocess.
+type RetryableStartupError struct {
+	// Cause is the underlying startup failure reported when retries are exhausted.
+	Cause error
+	// DiscardedSessionID is the native session ID discarded by the failed attempt, if any.
+	DiscardedSessionID string
+}
+
+// Error returns the underlying startup failure text.
+func (e *RetryableStartupError) Error() string {
+	if e == nil || e.Cause == nil {
+		return ""
+	}
+	return e.Cause.Error()
+}
+
+// Unwrap exposes the underlying startup failure for errors.Is and errors.As checks.
+func (e *RetryableStartupError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Cause
+}
+
+// StartupRetryEvent reports one startup retry transition for logging or ephemeral live status display.
+type StartupRetryEvent struct {
+	// Attempt is the 1-based index of the failed attempt.
+	Attempt int
+	// NextAttempt is the 1-based index of the upcoming retry attempt.
+	NextAttempt int
+	// MaxAttempts is the configured total startup attempt cap.
+	MaxAttempts int
+	// Delay is the backoff wait before NextAttempt, or zero once NextAttempt has started.
+	Delay time.Duration
+	// Cause is the failure that triggered this retry.
+	Cause error
+	// DiscardedSessionID is the native session ID discarded by the failed attempt, if any.
+	DiscardedSessionID string
+}
+
+// StartupRetrier is an optional capability on Profile that bounds and retries retryable startup attempts
+// across fresh subprocesses before any prompt is submitted.
+type StartupRetrier interface {
+	// RetryStartup executes attempt sequentially inside the profile's startup retry budget before any prompt
+	// is dispatched, stopping on nil, cancellation, budget expiry, or any non-retryable error, and invoking
+	// onEvent synchronously on each retry wait and active replacement attempt when non-nil.
+	RetryStartup(
 		ctx context.Context,
-		open func(context.Context) (handshake.SessionResult, error),
-		apply func(context.Context, handshake.SessionResult) error,
-	) (res handshake.SessionResult, handled bool, err error)
+		snapshot LaunchSnapshot,
+		sessionID string,
+		attempt func(context.Context) error,
+		onEvent func(context.Context, StartupRetryEvent),
+	) error
+}
+
+// SessionValidator is an optional capability on Session that validates an opened or resumed session
+// before options are applied or any prompt is submitted.
+type SessionValidator interface {
+	// BeforeOpenSession snapshots per-process diagnostic state immediately before session/new or session/resume.
+	BeforeOpenSession()
+	// ValidateOpenedSession inspects the newly opened or resumed session before options are applied and
+	// returns a RetryableStartupError when startup should restart in a fresh subprocess.
+	ValidateOpenedSession(res handshake.SessionResult) error
 }
 
 // TurnRetrier is an optional capability on Session that decides whether a failed turn should retry in place.

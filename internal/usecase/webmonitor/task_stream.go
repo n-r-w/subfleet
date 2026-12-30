@@ -243,6 +243,7 @@ type watchedTaskDigestSnapshot struct {
 	RegistryRev     int64                              // Registry revision at the start of the read.
 	Task            TaskRow                            // Durable task row with UTC timestamps and live chat fault overlay.
 	Background      mo.Option[chat.BackgroundProgress] // Live active-turn background counters.
+	StartupStatus   mo.Option[string]                  // Live ephemeral startup progress while status is Starting.
 	CheckoutOrigins []CheckoutOrigin                   // Sorted project origins driving checkout chat_count.
 	WorktreeRemoved bool                               // Whether the selected working directory is unavailable.
 	Sessions        []normalizedSessionBase            // Normalized child session summaries with live faults.
@@ -320,6 +321,7 @@ func (s *transcriptStream) watchedTaskDigest(ctx context.Context) (mo.Option[[32
 	}
 	applyChatFault(&record.Task, s.service.source.ChatFaults())
 	progress := s.service.activeBackground(record.Task.ID, record.Task.Chat)
+	startupStatus := s.service.activeStartupStatus(record.Task.ID, record.Task.Chat)
 	// Use the detail projection for control availability, without sampling peer task origins.
 	var worktreeRemoved bool
 	if record.Task.PhysicalCWD != "" {
@@ -338,6 +340,7 @@ func (s *transcriptStream) watchedTaskDigest(ctx context.Context) (mo.Option[[32
 		cut,
 		record,
 		progress,
+		startupStatus,
 		origins,
 		taskSessionSummaries(record.Sessions, faults),
 		worktreeRemoved,
@@ -347,8 +350,8 @@ func (s *transcriptStream) watchedTaskDigest(ctx context.Context) (mo.Option[[32
 
 // computeTaskMetadataDigest hashes metadata independent of timeline output and read time zone.
 func computeTaskMetadataDigest(
-	cut FleetCut, record TaskRecord, progress mo.Option[chat.BackgroundProgress], origins []CheckoutOrigin,
-	sessions []web.SessionSummary, worktreeRemoved bool,
+	cut FleetCut, record TaskRecord, progress mo.Option[chat.BackgroundProgress], startupStatus mo.Option[string],
+	origins []CheckoutOrigin, sessions []web.SessionSummary, worktreeRemoved bool,
 ) ([32]byte, error) {
 	task := record.Task
 	task.CreatedAt = task.CreatedAt.UTC()
@@ -369,6 +372,7 @@ func computeTaskMetadataDigest(
 		RegistryRev:     cut.RegistryRev,
 		Task:            task,
 		Background:      progress,
+		StartupStatus:   startupStatus,
 		CheckoutOrigins: orderedOrigins,
 		WorktreeRemoved: worktreeRemoved,
 		Sessions:        normalizeTaskSessions(sessions),

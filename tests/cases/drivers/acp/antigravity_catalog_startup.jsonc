@@ -14,12 +14,12 @@
     {"id":"start-recovery","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.recovery-dir.response.cwd}}","description":"recover model catalog","prompt":"go"}}},
     {"id":"wait-recovery","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-recovery.response.structured.session_id}}"]}}},
     {"id":"observe-recovery","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.recovery-dir.response.cwd}}"},
-      "expect_mode":"partial","expect":{"requests":["initialize","session/new","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt"],"meta":["headless_caps_ok","agy_meta_append","no_std_system_prompt","model=agy-model-1","thinking_level=high","mode=accept-edits"]}},
+      "expect_mode":"partial","expect":{"requests":["initialize","session/new","initialize","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt"],"meta":["headless_caps_ok","headless_caps_ok","agy_meta_append","no_std_system_prompt","model=agy-model-1","thinking_level=high","mode=accept-edits"]}},
 
     // Fail without submitting a prompt when the retry limit is exhausted.
     {"id":"start-outage","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.outage-dir.response.cwd}}","description":"unavailable model catalog","prompt":"do not send"}},
       "expect_mode":"partial","expect":{"is_error":true}},
-    {"id":"observe-outage","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.outage-dir.response.cwd}}"},"expect_mode":"partial","expect":{"requests":["initialize","session/new","session/new"]}},
+    {"id":"observe-outage","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.outage-dir.response.cwd}}"},"expect_mode":"partial","expect":{"requests":["initialize","session/new","initialize","session/new"]}},
     {"id":"outage-details","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.outage-dir.response.cwd}}"]}},
       "expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-2","failure":{"message":{"$matches":"model catalog unavailable: TLS handshake timeout"}}}]}}},
 
@@ -31,12 +31,12 @@
     {"id":"wait-empty-recovers","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-empty-recovers.response.structured.session_id}}"]}},
       // Assert a second session/new precedes prompt delivery.
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"session_id":"{{steps.start-empty-recovers.response.structured.session_id}}","outcome":"completed","response":"agy: go"}]}}},
-    {"id":"observe-empty-recovers","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-empty-recovers.response.cwd}}"},"expect_mode":"partial","expect":{"requests":["initialize","session/new","session/new","session/prompt"]}},
+    {"id":"observe-empty-recovers","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-empty-recovers.response.cwd}}"},"expect_mode":"partial","expect":{"requests":["initialize","session/new","initialize","session/new","session/prompt"]}},
     // Act by starting another default-model session whose catalog never arrives.
     {"id":"start-empty-down","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"restricted","cwd":"{{steps.wd-empty-down.response.cwd}}","description":"empty down","prompt":"go"}},
       // Assert retry exhaustion reports the catalog failure without submitting.
       "expect_mode":"partial","expect":{"is_error":true}},
-    {"id":"observe-empty-down","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-empty-down.response.cwd}}"},"expect_mode":"partial","expect":{"requests":["initialize","session/new","session/new"]}},
+    {"id":"observe-empty-down","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-empty-down.response.cwd}}"},"expect_mode":"partial","expect":{"requests":["initialize","session/new","initialize","session/new"]}},
     {"id":"session-empty-down","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-empty-down.response.cwd}}"]}},
       "expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"failure":{"message":{"$matches":"model catalog unavailable: session did not advertise any models"}}}]}}},
 
@@ -52,7 +52,7 @@
     {"id":"settled-resume-catalog-recovers","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-resume-catalog-recovers.response.structured.session_id}}"]}},
       // Assert the follow-up completes after two resume attempts.
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"session_id":"{{steps.start-resume-catalog-recovers.response.structured.session_id}}","outcome":"completed","response":"agy: after resume"}]}}},
-    {"id":"observe-resume-catalog-recovers","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-resume-catalog-recovers.response.cwd}}"},"expect_mode":"partial","expect":{"requests":["initialize","session/new","session/prompt","initialize","session/resume","session/resume","session/prompt"]}},
+    {"id":"observe-resume-catalog-recovers","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-resume-catalog-recovers.response.cwd}}"},"expect_mode":"partial","expect":{"requests":["initialize","session/new","session/prompt","initialize","session/resume","initialize","session/resume","session/prompt"]}},
 
     // Arrange a resumable session and release its peer without restarting the daemon.
     {"id":"wd-resume-catalog-down","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"resume-catalog-down"}},
@@ -68,7 +68,7 @@
     {"id":"resume-error-cursor","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-6' AND kind='submission_failed'","format":"column"}},
     {"id":"resume-error-history","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-6/events","query":{"project":["{{steps.wd-resume-catalog-down.response.cwd}}"],"after_seq":["{{steps.resume-error-cursor.response.values.0}}"]}},
       "expect_mode":"partial","expect":{"status":200,"body":[{"session_id":"sf-6","kind":"submission_failed","payload":{"failure":{"message":{"$matches":"model catalog unavailable: session did not advertise any models"}}}}]}},
-    {"id":"observe-resume-catalog-down","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-resume-catalog-down.response.cwd}}"},"expect_mode":"partial","expect":{"requests":["initialize","session/new","session/prompt","initialize","session/resume","session/resume"]}}
+    {"id":"observe-resume-catalog-down","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-resume-catalog-down.response.cwd}}"},"expect_mode":"partial","expect":{"requests":["initialize","session/new","session/prompt","initialize","session/resume","initialize","session/resume"]}}
 
   ],
   "assert":{"code":"OK","response_from_step":"wait-recovery","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: go"}]}}}

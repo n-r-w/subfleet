@@ -72,7 +72,7 @@ func (m *managedRuntime) flushLocked(ctx context.Context, barriers <-chan (<-cha
 // observe coalesces contiguous deltas and drains the previous item before replacing its stream state.
 func (a *chatActor) observe(ctx context.Context, e DriverEvent) error {
 	// Telemetry does not interrupt output coalescing or prove prompt acceptance.
-	if e.Kind == BackgroundProgressChanged {
+	if e.Kind == BackgroundProgressChanged || e.Kind == StartupStatusChanged {
 		return a.event(ctx, e)
 	}
 	p, ok := e.Progress.Get()

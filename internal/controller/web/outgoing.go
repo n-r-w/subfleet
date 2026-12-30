@@ -15,6 +15,7 @@ func mapTaskChat(view *TaskSnapshot) *webapi.WebChat {
 	if mapped == nil {
 		return nil
 	}
+	mapped.StartupStatus = view.StartupStatus.ToPointer()
 	controls := mapped.Controls
 	for i := range controls.Queue {
 		item := &controls.Queue[i]

@@ -9,6 +9,9 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -86,22 +89,35 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
-new_count=0
+if [ -n "${PID_FILE:-}" ]; then
+  printf '%s\n' "$$" >> "$PID_FILE"
+fi
+next_count() {
+  c=0
+  if [ -n "${NEW_COUNT_FILE:-}" ] && [ -r "$NEW_COUNT_FILE" ]; then
+    c=$(cat "$NEW_COUNT_FILE")
+  fi
+  c=$((c + 1))
+  if [ -n "${NEW_COUNT_FILE:-}" ]; then
+    printf '%s' "$c" > "$NEW_COUNT_FILE"
+  fi
+  printf '%s' "$c"
+}
 model_opts='[{"id":"model","category":"model","currentValue":"m1"}]'
 mode_opts='[{"id":"mode","category":"mode","currentValue":"default"}]'
 while IFS= read -r line; do
   id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
     *'"method":"initialize"'*)
+      if [ "$PEER_MODE" = "slow-init-and-prompt" ]; then
+        sleep 0.1
+      fi
       printf '%s%s\n' \
         '{"jsonrpc":"2.0","id":'"$id"',"result":{"protocolVersion":1,' \
         '"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}'
       ;;
     *'"method":"session/resume"'*)
-      new_count=$((new_count + 1))
-      if [ -n "${NEW_COUNT_FILE:-}" ]; then
-        printf '%s' "$new_count" > "$NEW_COUNT_FILE"
-      fi
+      new_count=$(next_count)
       if [ "$PEER_MODE" = "resume-recover" ] && [ "$new_count" -ge 2 ]; then
         printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"sess-saved","configOptions":%s}}\n' \
           "$id" "$model_opts"
@@ -111,11 +127,9 @@ while IFS= read -r line; do
       fi
       ;;
     *'"method":"session/new"'*)
-      new_count=$((new_count + 1))
-      if [ -n "${NEW_COUNT_FILE:-}" ]; then
-        printf '%s' "$new_count" > "$NEW_COUNT_FILE"
-      fi
-      if { [ "$PEER_MODE" = "recover" ] || [ "$PEER_MODE" = "default-recover" ]; } && [ "$new_count" -ge 2 ]; then
+      new_count=$(next_count)
+      if [ "$PEER_MODE" = "slow-init-and-prompt" ] || \
+         { { [ "$PEER_MODE" = "recover" ] || [ "$PEER_MODE" = "default-recover" ]; } && [ "$new_count" -ge 2 ]; }; then
         printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"sess-%s","configOptions":%s}}\n' \
           "$id" "$new_count" "$model_opts"
       else
@@ -131,6 +145,9 @@ while IFS= read -r line; do
       printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[]}}\n' "$id"
       ;;
     *'"method":"session/prompt"'*)
+      if [ "$PEER_MODE" = "slow-init-and-prompt" ]; then
+        sleep 0.1
+      fi
       printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
       ;;
   esac
@@ -149,15 +166,18 @@ done
 		return raw
 	}
 
-	preparePeerModel := func(t *testing.T, mode, model string, retry startupRetrySettings, countFile string) (
-		*acp.Service, executionuc.PreparedLaunch,
-	) {
+	preparePeerModelWithPIDs := func(
+		t *testing.T, mode, model string, retry startupRetrySettings, countFile, pidFile string,
+	) (*acp.Service, executionuc.PreparedLaunch) {
 		t.Helper()
+		if countFile == "" {
+			countFile = filepath.Join(t.TempDir(), "count")
+		}
 		snapBytes, err := json.Marshal(acp.LaunchSnapshot{
 			Profile:         driver.Antigravity,
 			Executable:      peerBin,
 			ExtraArgs:       nil,
-			Env:             map[string]string{"PEER_MODE": mode, "NEW_COUNT_FILE": countFile},
+			Env:             map[string]string{"PEER_MODE": mode, "NEW_COUNT_FILE": countFile, "PID_FILE": pidFile},
 			Model:           model,
 			Thinking:        "",
 			Mode:            "",
@@ -178,11 +198,30 @@ done
 			ManagedAgent:     "",
 		}
 	}
+	preparePeerModel := func(t *testing.T, mode, model string, retry startupRetrySettings, countFile string) (
+		*acp.Service, executionuc.PreparedLaunch,
+	) {
+		t.Helper()
+		return preparePeerModelWithPIDs(t, mode, model, retry, countFile, "")
+	}
 	preparePeer := func(t *testing.T, mode string, retry startupRetrySettings, countFile string) (
 		*acp.Service, executionuc.PreparedLaunch,
 	) {
 		t.Helper()
 		return preparePeerModel(t, mode, "m1", retry, countFile)
+	}
+	readPIDs := func(t *testing.T, pidFile string) []int {
+		t.Helper()
+		raw, err := os.ReadFile(pidFile)
+		require.NoError(t, err)
+		fields := strings.Fields(string(raw))
+		pids := make([]int, 0, len(fields))
+		for _, f := range fields {
+			pid, convErr := strconv.Atoi(f)
+			require.NoError(t, convErr)
+			pids = append(pids, pid)
+		}
+		return pids
 	}
 
 	launchWithPeer := func(
@@ -209,85 +248,106 @@ done
 		return h, turn
 	}
 
-	t.Run("recovers on second attempt and emits BackendBound once after ApplyOptions", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"recovers on second attempt in a fresh process and emits BackendBound once after ApplyOptions",
+		func(t *testing.T) {
+			t.Parallel()
 
-		// Arrange a peer whose first session/new hits a catalog TLS timeout and whose second succeeds.
-		h, events := launchWithPeer(t, "recover", startupRetrySettings{
-			MaxAttempts:         3,
-			InitialDelaySeconds: 0.01,
-			Multiplier:          1,
-			TimeoutSeconds:      5,
-		}, "", nil)
-		defer func() { _ = h.Close() }()
+			// Arrange a peer whose first session/new hits a catalog TLS timeout and whose second process succeeds.
+			pidFile := filepath.Join(t.TempDir(), "pids")
+			svc, prepared := preparePeerModelWithPIDs(t, "recover", "m1", startupRetrySettings{
+				MaxAttempts:         3,
+				InitialDelaySeconds: 0.01,
+				Multiplier:          1,
+				TimeoutSeconds:      5,
+			}, "", pidFile)
+			events, turn := setupEvents(t, 71, nil)
+			h, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
+				AttemptID:   71,
+				ID:          "sess-startup",
+				PhysicalCWD: dir,
+				Agent:       "worker",
+				Depth:       1,
+				Epoch:       1,
+				BackendID:   "",
+				Observation: "",
+			}, events)
+			require.NoError(t, err)
+			defer func() { _ = h.Close() }()
 
-		boundCh := make(chan string, 4)
-		settled := make(chan struct{})
-		doneReader := make(chan struct{})
-		go func() {
-			defer close(doneReader)
-			for ev := range events {
-				if ev.Ack != nil {
-					ev.Ack <- nil
+			boundCh := make(chan string, 4)
+			settled := make(chan struct{})
+			doneReader := make(chan struct{})
+			go func() {
+				defer close(doneReader)
+				for ev := range turn {
+					if ev.Ack != nil {
+						ev.Ack <- nil
+					}
+					switch ev.Kind {
+					case executionuc.BackendSessionBound:
+						boundCh <- ev.BackendID.MustGet()
+					case executionuc.TurnSettled:
+						close(settled)
+						return
+					case executionuc.ContextUsageUpdated, executionuc.BackgroundProgressChanged,
+						executionuc.StartupStatusChanged,
+						executionuc.CapabilitiesChanged, executionuc.PrepareEffect,
+						executionuc.DispatchEffect,
+						executionuc.TurnEffect,
+						executionuc.RetryInput,
+						executionuc.StopInterruptIntent,
+						executionuc.LaunchBound,
+						executionuc.RuntimeBound,
+						executionuc.CheckpointSaved,
+						executionuc.InputSent,
+						executionuc.GuidedInputSent,
+						executionuc.InterruptIntent,
+						executionuc.TurnAccepted,
+						executionuc.SteeringQueued,
+						executionuc.SteeringDelivered,
+						executionuc.SteeringUncertain,
+						executionuc.SteeringRefused,
+						executionuc.TargetClosed,
+						executionuc.BlockClosed,
+						executionuc.TurnConflict,
+						executionuc.OverlappingStart,
+						executionuc.SubmissionRejected,
+						executionuc.Output,
+						executionuc.ProcessExit,
+						executionuc.ObservationLost:
+					}
 				}
-				switch ev.Kind {
-				case executionuc.BackendSessionBound:
-					boundCh <- ev.BackendID.MustGet()
-				case executionuc.TurnSettled:
-					close(settled)
-					return
-				case executionuc.ContextUsageUpdated, executionuc.BackgroundProgressChanged,
-					executionuc.CapabilitiesChanged, executionuc.PrepareEffect,
-					executionuc.DispatchEffect,
-					executionuc.TurnEffect,
-					executionuc.RetryInput,
-					executionuc.StopInterruptIntent,
-					executionuc.LaunchBound,
-					executionuc.RuntimeBound,
-					executionuc.CheckpointSaved,
-					executionuc.InputSent,
-					executionuc.GuidedInputSent,
-					executionuc.InterruptIntent,
-					executionuc.TurnAccepted,
-					executionuc.SteeringQueued,
-					executionuc.SteeringDelivered,
-					executionuc.SteeringUncertain,
-					executionuc.SteeringRefused,
-					executionuc.TargetClosed,
-					executionuc.BlockClosed,
-					executionuc.TurnConflict,
-					executionuc.OverlappingStart,
-					executionuc.SubmissionRejected,
-					executionuc.Output,
-					executionuc.ProcessExit,
-					executionuc.ObservationLost:
-				}
+			}()
+
+			// Act: submit the first prompt, triggering startup retry recovery.
+			require.NoError(t, h.Submit(t.Context(), executionuc.Input{
+				Trailing:  nil,
+				AttemptID: 71,
+				Images:    nil,
+				Text:      "hello",
+				Context:   "",
+			}, false))
+
+			// Assert BackendBound is emitted exactly once with the recovered session ID ("sess-2").
+			select {
+			case <-settled:
+			case <-time.After(20 * time.Second):
+				t.Fatal("timed out waiting for turn completion")
 			}
-		}()
-
-		// Act: submit the first prompt, triggering startup retry recovery.
-		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Trailing:  nil,
-			AttemptID: 71,
-			Images:    nil,
-			Text:      "hello",
-			Context:   "",
-		}, false))
-
-		// Assert BackendBound is emitted exactly once with the recovered session ID ("sess-2").
-		select {
-		case <-settled:
-		case <-time.After(20 * time.Second):
-			t.Fatal("timed out waiting for turn completion")
-		}
-		<-doneReader
-		close(boundCh)
-		boundIDs := make([]string, 0, 1)
-		for id := range boundCh {
-			boundIDs = append(boundIDs, id)
-		}
-		require.Equal(t, []string{"sess-2"}, boundIDs)
-	})
+			<-doneReader
+			close(boundCh)
+			boundIDs := make([]string, 0, 1)
+			for id := range boundCh {
+				boundIDs = append(boundIDs, id)
+			}
+			require.Equal(t, []string{"sess-2"}, boundIDs)
+			pids := readPIDs(t, pidFile)
+			require.Len(t, pids, 2)
+			require.NotEqual(t, pids[0], pids[1])
+			require.Error(t, syscall.Kill(pids[0], 0))
+		},
+	)
 
 	t.Run("missing model option without catalog error retries and fails with empty catalog error", func(t *testing.T) {
 		t.Parallel()
@@ -497,20 +557,28 @@ done
 
 			// Arrange a managed peer with empty Model whose first open/resume omits models.
 			countFile := filepath.Join(t.TempDir(), "count")
-			svc, prepared := preparePeerModel(t, tc.mode, "", startupRetrySettings{
+			pidFile := filepath.Join(t.TempDir(), "pids")
+			svc, prepared := preparePeerModelWithPIDs(t, tc.mode, "", startupRetrySettings{
 				MaxAttempts:         3,
 				InitialDelaySeconds: 0.01,
 				Multiplier:          1,
 				TimeoutSeconds:      5,
-			}, countFile)
+			}, countFile, pidFile)
 			events := make(chan executionuc.DriverEvent)
 			ctx := t.Context()
+			var startupStatuses []string
+			statusesDone := make(chan struct{})
+			statusCtx, stopStatuses := context.WithCancel(ctx)
 			go func() {
+				defer close(statusesDone)
 				for {
 					select {
-					case <-ctx.Done():
+					case <-statusCtx.Done():
 						return
 					case ev := <-events:
+						if ev.Kind == executionuc.StartupStatusChanged {
+							startupStatuses = append(startupStatuses, ev.StartupStatus)
+						}
 						if ev.Ack != nil {
 							ev.Ack <- nil
 						}
@@ -543,23 +611,160 @@ done
 				Guidance: "initial",
 			}, events)
 
-			// Assert the open/resume retried, rotated bridge proof, and succeeded.
+			// Assert the open/resume retried in a fresh process, emitted live startup statuses, rotated proof, and succeeded.
 			require.NoError(t, err)
 			require.NotNil(t, h)
 			defer func() { _ = h.Close() }()
+			stopStatuses()
+			<-statusesDone
 			require.Equal(t, 1, retried)
 			count, readErr := os.ReadFile(countFile)
 			require.NoError(t, readErr)
 			require.Equal(t, "2", string(count))
+			pids := readPIDs(t, pidFile)
+			require.Len(t, pids, 2)
+			require.NotEqual(t, pids[0], pids[1])
+			require.Error(t, syscall.Kill(pids[0], 0))
+			require.Equal(t, []string{
+				"Retrying startup (2/3 in 10ms) · model catalog unavailable: session did not advertise any models",
+				"Retrying startup (2/3) · model catalog unavailable: session did not advertise any models",
+			}, startupStatuses)
 		})
 	}
+
+	startSettlementReader := func(t *testing.T, turn <-chan executionuc.DriverEvent) func(label string) {
+		t.Helper()
+		settled := make(chan executionuc.DriverEvent, 4)
+		go func() {
+			for ev := range turn {
+				if ev.Ack != nil {
+					ev.Ack <- nil
+				}
+				if ev.Kind == executionuc.TurnSettled {
+					settled <- ev
+				}
+			}
+		}()
+		return func(label string) {
+			t.Helper()
+			select {
+			case res := <-settled:
+				require.NoError(t, res.Result.MustGet().Failure)
+			case <-time.After(5 * time.Second):
+				t.Fatalf("timed out waiting for %s", label)
+			}
+		}
+	}
+
+	t.Run(
+		"delegated ConfirmResume retries empty catalog in a fresh process and context cancel stops backoff",
+		func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange a delegated peer that recovers on attempt 2 of session/resume.
+			pidFile := filepath.Join(t.TempDir(), "resume-pids")
+			svc, prepared := preparePeerModelWithPIDs(t, "resume-recover", "m1", startupRetrySettings{
+				MaxAttempts:         3,
+				InitialDelaySeconds: 0.01,
+				Multiplier:          1,
+				TimeoutSeconds:      5,
+			}, "", pidFile)
+			events, turn := setupEvents(t, 71, nil)
+			awaitSettled := startSettlementReader(t, turn)
+			req := executionuc.LaunchRequest{
+				AttemptID:   71,
+				ID:          "sess-resume-startup",
+				PhysicalCWD: dir,
+				Agent:       "worker",
+				Depth:       1,
+				Epoch:       1,
+				BackendID:   "sess-saved",
+				Observation: "",
+			}
+			h, err := svc.Launch(t.Context(), prepared, req, events)
+			require.NoError(t, err)
+			defer func() { _ = h.Close() }()
+
+			// Act: ConfirmResume recovers on a second fresh process, then cold and warm Submit reuse it.
+			require.NoError(t, h.ConfirmResume(t.Context(), req))
+			require.NoError(t, h.Submit(t.Context(), executionuc.Input{
+				Trailing:  nil,
+				AttemptID: 71,
+				Images:    nil,
+				Text:      "first resumed prompt",
+				Context:   "",
+			}, false))
+			awaitSettled("first resumed TurnSettled")
+			require.NoError(t, h.Submit(t.Context(), executionuc.Input{
+				Trailing:  nil,
+				AttemptID: 71,
+				Images:    nil,
+				Text:      "warm follow-up prompt",
+				Context:   "",
+			}, true))
+			awaitSettled("warm TurnSettled")
+
+			// Assert exactly two processes were spawned (attempt 1 reaped, attempt 2 reused for both prompts).
+			pids := readPIDs(t, pidFile)
+			require.Len(t, pids, 2)
+			require.NotEqual(t, pids[0], pids[1])
+			require.Error(t, syscall.Kill(pids[0], 0))
+
+			// Arrange a second delegated peer with a long retry delay and cancel its submit context during backoff.
+			slowPIDFile := filepath.Join(t.TempDir(), "slow-pids")
+			svcSlow, preparedSlow := preparePeerModelWithPIDs(t, "always-timeout", "m1", startupRetrySettings{
+				MaxAttempts:         3,
+				InitialDelaySeconds: 5,
+				Multiplier:          1,
+				TimeoutSeconds:      10,
+			}, "", slowPIDFile)
+			eventsSlow, _ := setupEvents(t, 71, nil)
+			hSlow, err := svcSlow.Launch(t.Context(), preparedSlow, req, eventsSlow)
+			require.NoError(t, err)
+			defer func() { _ = hSlow.Close() }()
+
+			// Act: submit and wait until attempt 1's subprocess has been closed before canceling the submit context.
+			submitCtx, cancelSubmit := context.WithCancel(t.Context())
+			defer cancelSubmit()
+			errCh := make(chan error, 1)
+			go func() {
+				errCh <- hSlow.Submit(submitCtx, executionuc.Input{
+					Trailing:  nil,
+					AttemptID: 71,
+					Images:    nil,
+					Text:      "hello",
+					Context:   "",
+				}, false)
+			}()
+			require.Eventually(t, func() bool {
+				raw, readErr := os.ReadFile(slowPIDFile)
+				if readErr != nil {
+					return false
+				}
+				fields := strings.Fields(string(raw))
+				if len(fields) == 0 {
+					return false
+				}
+				pid, parseErr := strconv.Atoi(fields[0])
+				return parseErr == nil && syscall.Kill(pid, 0) != nil
+			}, 5*time.Second, 5*time.Millisecond)
+			cancelSubmit()
+
+			// Assert backoff exited promptly with context.Canceled without spawning attempt 2.
+			require.ErrorIs(t, <-errCh, context.Canceled)
+			require.Len(t, readPIDs(t, slowPIDFile), 1)
+		},
+	)
 
 	t.Run("context timeout cancels backoff wait promptly", func(t *testing.T) {
 		t.Parallel()
 
-		// Arrange a launchSession with a real log file and a long retry delay bounded by a short context deadline.
+		// Arrange a launchSession with a real log file and a long retry delay bounded by a short deadline.
 		logsDir := filepath.Join(t.TempDir(), "acp-logs")
-		rawSess, err := Registration(logsDir).Profile.PrepareSession(acp.LaunchContext{
+		reg := Registration(logsDir)
+		retrier, ok := reg.Profile.(acp.StartupRetrier)
+		require.True(t, ok)
+		rawSess, err := reg.Profile.PrepareSession(acp.LaunchContext{
 			Snapshot:  acp.LaunchSnapshot{},
 			SessionID: "timeout-test",
 			CWD:       dir,
@@ -573,31 +778,87 @@ done
 		defer cancel()
 		calls := 0
 		start := time.Now()
+		snap := acp.LaunchSnapshot{
+			Profile:      driver.Antigravity,
+			Executable:   "",
+			ExtraArgs:    nil,
+			Env:          nil,
+			Model:        "",
+			Thinking:     "",
+			Mode:         "",
+			Instructions: "",
+			ManagedAgent: "",
+			BackendSettings: encodeBackendSettings(t, startupRetrySettings{
+				MaxAttempts:         3,
+				InitialDelaySeconds: 5,
+				Multiplier:          1,
+				TimeoutSeconds:      10,
+			}),
+			RoleSettings: nil,
+		}
 
-		// Act: run openSessionBeforePrompt where attempt 1 logs a catalog timeout and sleeps for 5s.
-		_, err = agySess.openSessionBeforePrompt(ctx, startupRetrySettings{
-			MaxAttempts:         3,
-			InitialDelaySeconds: 5,
-			Multiplier:          1,
-			TimeoutSeconds:      10,
-		}, func(context.Context) (handshake.SessionResult, error) {
+		// Act: run RetryStartup where attempt 1 logs a catalog timeout and sleeps for 5s.
+		err = retrier.RetryStartup(ctx, snap, "timeout-test", func(context.Context) error {
 			calls++
+			agySess.BeforeOpenSession()
 			f, openErr := os.OpenFile(agySess.logPath, os.O_APPEND|os.O_WRONLY, 0o600)
 			require.NoError(t, openErr)
 			_, writeErr := f.WriteString("ERROR :loadCodeAssist: TLS handshake timeout\n")
 			require.NoError(t, writeErr)
 			require.NoError(t, f.Close())
-			return handshake.SessionResult{
+			return agySess.ValidateOpenedSession(handshake.SessionResult{
 				SessionID:        "s1",
 				ConfigOptions:    nil,
 				HasConfigOptions: true,
-			}, nil
-		})
+			})
+		}, nil)
 
-		// Assert wait was canceled promptly by context deadline after attempt 1.
+		// Assert wait was canceled promptly by context deadline after attempt 1 and kept the catalog cause.
 		require.Equal(t, 1, calls)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Contains(t, err.Error(), modelCatalogTimeoutErr)
 		require.Less(t, time.Since(start), 2*time.Second)
+	})
+
+	t.Run("startup timeout excludes initial initialize and prompt submission", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a peer whose initialize and session/prompt each exceed startup_retry_timeout_seconds,
+		// while session/new and option application complete well inside the startup retry budget.
+		svc, prepared := preparePeerModelWithPIDs(t, "slow-init-and-prompt", "m1", startupRetrySettings{
+			MaxAttempts:         2,
+			InitialDelaySeconds: 0.01,
+			Multiplier:          1,
+			TimeoutSeconds:      0.06,
+		}, "", "")
+		events, turn := setupEvents(t, 72, nil)
+		awaitSettled := startSettlementReader(t, turn)
+		req := executionuc.LaunchRequest{
+			AttemptID:   72,
+			ID:          "sess-timeout-scope",
+			PhysicalCWD: dir,
+			Agent:       "worker",
+			Depth:       1,
+			Epoch:       1,
+			BackendID:   "",
+			Observation: "",
+		}
+		h, err := svc.Launch(t.Context(), prepared, req, events)
+		require.NoError(t, err)
+		defer func() { _ = h.Close() }()
+
+		// Act: submit a fresh prompt whose initialize (100ms) and prompt (100ms) each exceed the 60ms startup budget.
+		err = h.Submit(t.Context(), executionuc.Input{
+			Trailing:  nil,
+			AttemptID: 72,
+			Images:    nil,
+			Text:      "hello",
+			Context:   "",
+		}, false)
+
+		// Assert submission succeeded and settled normally without hitting startup_retry_timeout_seconds.
+		require.NoError(t, err)
+		awaitSettled("TurnSettled")
 	})
 }
 

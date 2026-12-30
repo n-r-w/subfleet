@@ -2843,11 +2843,14 @@ type WebChat struct {
 	Error        *string          `json:"error,omitempty"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
-	Outcome   *WebSessionOutcome `json:"outcome,omitempty"`
-	Revision  int64              `json:"revision"`
-	Status    string             `json:"status"`
-	StoppedBy *string            `json:"stopped_by,omitempty"`
-	Stopping  *bool              `json:"stopping,omitempty"`
+	Outcome  *WebSessionOutcome `json:"outcome,omitempty"`
+	Revision int64              `json:"revision"`
+
+	// StartupStatus Ephemeral startup progress detail while status is starting.
+	StartupStatus *string `json:"startup_status,omitempty"`
+	Status        string  `json:"status"`
+	StoppedBy     *string `json:"stopped_by,omitempty"`
+	Stopping      *bool   `json:"stopping,omitempty"`
 }
 
 // WebChatItem Stable item coordinates within a managed attempt. A full update replaces prior deltas.

@@ -120,7 +120,8 @@ function chatProgress(snapshot: TaskState): string | undefined {
   }
   const target = snapshot.task.configuration?.trim();
   if (chat.status === 'starting') {
-    return formatPreparing(target);
+    const detail = chat.startup_status?.trim();
+    return detail || formatPreparing(target);
   }
   if (chat.delivery === 'preparing' || chat.delivery === 'dispatching') {
     return formatSending(target);
@@ -309,7 +310,7 @@ export function Timeline({
   const progress = visibleProgress && (
     <div className="sf-chat-progress" role="status">
       <LoadingOutlined spin />
-      <span>{visibleProgress}</span>
+      <span title={visibleProgress}>{visibleProgress}</span>
     </div>
   );
   return (

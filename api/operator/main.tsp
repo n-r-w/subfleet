@@ -1838,6 +1838,8 @@ model WebContextUsage {
 
 model WebChat {
   context_usage?: WebContextUsage;
+  /** Ephemeral startup progress detail while status is starting. */
+  startup_status?: string;
   stopped_by?: string;
   stopping?: boolean;
   controls?: WebControls;

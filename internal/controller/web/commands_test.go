@@ -171,3 +171,44 @@ func TestMapChatContextUsageSerialization(t *testing.T) {
 	require.Contains(t, string(clearedJSON), `"context_usage":{"limit_tokens":100000}`)
 	require.NotContains(t, string(clearedJSON), `"used_tokens"`)
 }
+
+// TestMapTaskChatStartupStatus verifies ephemeral startup_status maps only when present on TaskSnapshot.
+func TestMapTaskChatStartupStatus(t *testing.T) {
+	t.Parallel()
+
+	// Arrange starting managed task snapshots with and without ephemeral startup status.
+	const retrying = "Retrying startup (2/4 in 2s) · model catalog unavailable: TLS handshake timeout"
+	var state chat.State
+	state.ID = "orch-1"
+	state.Status = chat.Starting
+	state.Epoch = 3
+	withStatus := TaskSnapshot{
+		PendingOrigins:       nil,
+		Steering:             SteeringPage{},
+		ReturnedAttemptID:    mo.None[int64](),
+		MetadataDigest:       "digest",
+		ResolvedAnchorCursor: mo.None[int64](),
+		Chat:                 mo.Some(state),
+		StartupStatus:        mo.Some(retrying),
+		Task:                 Task{},
+		Cursor:               0,
+		Sessions:             nil,
+		Workflows:            nil,
+		Timeline:             nil,
+		Position:             HistoryPosition{},
+		HasBefore:            false,
+		HasAfter:             false,
+	}
+	withoutStatus := withStatus
+	withoutStatus.StartupStatus = mo.None[string]()
+
+	// Act by mapping and marshaling both snapshots.
+	presentWire, err := json.Marshal(mapTaskChat(&withStatus))
+	require.NoError(t, err)
+	absentWire, err := json.Marshal(mapTaskChat(&withoutStatus))
+	require.NoError(t, err)
+
+	// Assert startup_status appears when present and is omitted when absent.
+	require.Contains(t, string(presentWire), `"startup_status":"`+retrying+`"`)
+	require.NotContains(t, string(absentWire), `"startup_status"`)
+}

@@ -33,6 +33,10 @@ type protocol struct {
 	clientVersion string
 	// nextID allocates monotonically increasing JSON-RPC request IDs.
 	nextID int64
+	// initialized records whether the initialize handshake has completed for this subprocess.
+	initialized bool
+	// managedOpened records whether openManaged completed so subsequent stream loss reports to the actor.
+	managedOpened bool
 	// caps holds negotiated agent capabilities from initialize.
 	caps handshake.AgentCapabilities
 	// sessionID is the active native ACP session identifier once opened or resumed.
@@ -111,6 +115,10 @@ func (h *handle) run(
 // runCommand dispatches a caller operation on the sole protocol owner.
 func (p *protocol) runCommand(ctx context.Context, cmd command) error {
 	switch cmd.kind {
+	case initCommand:
+		return p.initialize(cmd.ctx)
+	case openSessionCommand:
+		return p.openNewSession(cmd.ctx)
 	case openCommand:
 		return p.openManaged(cmd.ctx, cmd.open)
 	case nativeCommand:
@@ -161,6 +169,8 @@ func newProtocol(
 		timeouts:       limits,
 		clientVersion:  clientVersion,
 		nextID:         0,
+		initialized:    false,
+		managedOpened:  false,
 		caps:           handshake.AgentCapabilities{},
 		sessionID:      "",
 		pendingUsage:   nil,
@@ -312,6 +322,9 @@ func (p *protocol) submit(ctx, cmdCtx context.Context, input executionuc.Input) 
 
 // openNewSession binds a backend session after applying its initial options.
 func (p *protocol) openNewSession(cmdCtx context.Context) error {
+	if p.sessionID != "" {
+		return nil
+	}
 	if err := p.initialize(cmdCtx); err != nil {
 		return err
 	}
@@ -345,26 +358,27 @@ func (p *protocol) openNewSession(cmdCtx context.Context) error {
 	return nil
 }
 
-// openAndApply lets the profile own fresh startup retries before any prompt.
-// The default path bounds opening and initial options by a single session timeout.
+// openAndApply opens or resumes a session, validates it through SessionValidator when implemented,
+// and applies initial options. Callers bound each phase with p.timeouts.Session inside cmdCtx.
 func (p *protocol) openAndApply(
 	cmdCtx context.Context,
 	open func(context.Context) (handshake.SessionResult, error),
 	apply func(context.Context, handshake.SessionResult) error,
 ) (handshake.SessionResult, error) {
-	if opener, ok := p.session.(SessionOpener); ok {
-		res, handled, err := opener.OpenSession(cmdCtx, open, apply)
-		if handled || err != nil {
-			return res, err
-		}
+	validator, hasValidator := p.session.(SessionValidator)
+	if hasValidator {
+		validator.BeforeOpenSession()
 	}
-	sessionCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Session)
-	defer cancel()
-	res, err := open(sessionCtx)
+	res, err := open(cmdCtx)
 	if err != nil {
 		return handshake.SessionResult{}, err
 	}
-	if applyErr := apply(sessionCtx, res); applyErr != nil {
+	if hasValidator {
+		if valErr := validator.ValidateOpenedSession(res); valErr != nil {
+			return handshake.SessionResult{}, valErr
+		}
+	}
+	if applyErr := apply(cmdCtx, res); applyErr != nil {
 		return handshake.SessionResult{}, applyErr
 	}
 	return res, nil
@@ -380,6 +394,9 @@ func (p *protocol) optionFallbacks() map[string][]string {
 
 // initialize performs the bounded ACP initialize handshake once per subprocess.
 func (p *protocol) initialize(cmdCtx context.Context) error {
+	if p.initialized {
+		return nil
+	}
 	initCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Handshake)
 	defer cancel()
 	caps, err := handshake.Initialize(initCtx, p.call, p.clientVersion, p.profile.ClientCapabilities())
@@ -387,6 +404,7 @@ func (p *protocol) initialize(cmdCtx context.Context) error {
 		return err
 	}
 	p.caps = caps
+	p.initialized = true
 	return nil
 }
 
@@ -577,7 +595,8 @@ func (p *protocol) withStderr(err error) error {
 
 // reportLoss flushes pending output and publishes ProcessExit or ObservationLost when the stream terminates.
 func (p *protocol) reportLoss(ctx context.Context) {
-	if p.loss == nil {
+	// Before openManaged completes, OpenManaged owns pre-ready failure reporting and startup retries.
+	if p.loss == nil || (p.sub.Managed && !p.managedOpened) {
 		return
 	}
 	p.flushPending(ctx)

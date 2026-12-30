@@ -1,0 +1,29 @@
+{
+  "name": "Managed ACP startup retry publishes ephemeral startup_status and reaps discarded bridge",
+  "steps": [
+    // Arrange a managed Antigravity ACP peer that hits a loadCodeAssist TLS timeout on attempt 1 and pauses attempt 2 behind a FIFO gate.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
+    {"id":"workdir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"managed-startup-retry-status"}},
+    {"id":"configure","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [instructed, restricted, native_agent, override_env]}","to":"orchestrator:\n  agents: [instructed]\n  managed: {coding: {backend: agy_acp_override}}"}},
+    {"id":"bridge","kind":"prepare","handler":"PrepareManagedACPBridge","request":{}},
+    {"id":"fast-retries","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  agy_acp_override:\n    type: acp","to":"  agy_acp_override:\n    startup_retry_max_attempts: 3\n    startup_retry_initial_delay_seconds: 0.05\n    startup_retry_multiplier: 1\n    startup_retry_timeout_seconds: 10\n    type: acp"}},
+    {"id":"daemon","kind":"action","handler":"Start","request":{}},
+    {"id":"fleet","kind":"action","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    // Act by creating the managed ACP chat so attempt 1 fails and attempt 2 spawns in a fresh peer process.
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},"expect_mode":"partial","expect":{"status":200}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"create","configuration":"coding","cwd":"{{steps.workdir.response.cwd}}","physical_cwd":"{{steps.workdir.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},
+      "expect_mode":"partial","expect":{"status":202}},
+    // Assert attempt 2 is waiting behind the gate while GetTask exposes ephemeral startup_status and attempt 1's peer and bridge child are already gone.
+    {"id":"await-gate","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.workdir.response.cwd}}","await_method":"startup_gate_ready"}},
+    {"id":"retrying-status","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"starting","startup_status":{"$matches":"^Retrying startup \\(2/3\\).*TLS handshake timeout$"}},"timeline":[]}},"timeout_ms":10000}},
+    {"id":"attempt1-reaped","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.workdir.response.cwd}}","check_children":true},"expect_mode":"partial","expect":{"gone":false,"prior_gone":true,"peer_count":2,"children_gone":true}},
+    // Act by releasing attempt 2's session/new response.
+    {"id":"release-gate","kind":"publish","handler":"PublishACPCommands","request":{"cwd":"{{steps.workdir.response.cwd}}"}},
+    // Assert the chat reaches ready, clears startup_status, and leaves no retry rows in durable history.
+    {"id":"ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","startup_status":{"$absent":true}},"timeline":[]}},"timeout_ms":10000}},
+    {"id":"archive","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/archive","body":{"stop_active":true},"headers":{"Content-Type":"application/json"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"archived":true}}},
+    {"id":"terminated","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.workdir.response.cwd}}","await_release":true,"check_children":true}}
+  ],
+  "assert":{"code":"OK","response_from_step":"terminated","response_mode":"partial","response":{"gone":true,"children_gone":true}}
+}

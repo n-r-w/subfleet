@@ -9466,6 +9466,9 @@ components:
       properties:
         context_usage:
           $ref: '#/components/schemas/WebContextUsage'
+        startup_status:
+          type: string
+          description: Ephemeral startup progress detail while status is starting.
         stopped_by:
           type: string
         stopping:

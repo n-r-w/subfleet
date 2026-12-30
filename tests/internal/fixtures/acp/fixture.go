@@ -251,9 +251,17 @@ func (f *Fixture) ObserveAntigravity(_ context.Context, in struct {
 	if err != nil {
 		return nil, err
 	}
+	pidFields := strings.Fields(string(pidsRaw))
 	gone, err := harness.ProcessesGone(string(pidsRaw))
 	if err != nil {
 		return nil, err
+	}
+	priorGone := true
+	if len(pidFields) > 1 {
+		priorGone, err = harness.ProcessesGone(strings.Join(pidFields[:len(pidFields)-1], "\n"))
+		if err != nil {
+			return nil, err
+		}
 	}
 	childrenGone := true
 	if in.CheckChildren {
@@ -277,6 +285,8 @@ func (f *Fixture) ObserveAntigravity(_ context.Context, in struct {
 		"probe_env":     strings.Fields(string(probeEnvRaw)),
 		"log_paths":     strings.Fields(string(logPathsRaw)),
 		"gone":          gone,
+		"prior_gone":    priorGone,
+		"peer_count":    len(pidFields),
 		"children_gone": childrenGone,
 	}, nil
 }

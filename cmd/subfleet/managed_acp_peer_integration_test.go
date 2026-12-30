@@ -135,9 +135,11 @@ func TestWorkbenchACPPeer(t *testing.T) {
 	scanner := bufio.NewScanner(os.Stdin)
 	sent, resumed := false, false
 	firstPromptID := 0
-	startup := slices.Contains([]string{"startup-retry", "startup-late", "startup-listed", "startup-cancel"}, scenario)
+	startup := slices.Contains(
+		[]string{"startup-retry", "startup-late", "startup-listed", "startup-cancel", "startup-retry-timeout"},
+		scenario,
+	)
 	var replacement map[string]any
-	first := true
 	for scanner.Scan() {
 		var req struct {
 			ID     int            `json:"id"`
@@ -145,12 +147,16 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			Params map[string]any `json:"params"`
 		}
 		require.NoError(t, json.Unmarshal(scanner.Bytes(), &req))
+		startupCallCount := 0
 		if startup && (req.Method == "session/new" || req.Method == "session/prompt") {
 			f, e := os.OpenFile("startup-calls", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 			require.NoError(t, e)
 			_, e = fmt.Fprintln(f, req.Method)
 			require.NoError(t, e)
 			require.NoError(t, f.Close())
+			if recorded, readErr := os.ReadFile("startup-calls"); readErr == nil {
+				startupCallCount = len(strings.Fields(string(recorded)))
+			}
 		}
 		p := req.Params
 		reply := func(result any) { write(map[string]any{"id": req.ID, "result": result}) }
@@ -186,22 +192,26 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				}})
 				continue
 			}
-			transient := startup && first && req.Method == "session/new"
+			transient := startup && startupCallCount == 1 && req.Method == "session/new"
 			switch {
 			case scenario == "startup-late" && transient:
-				// Arrange an initialized bridge that has not listed tools yet.
+				// Arrange an initialized bridge that has not listed tools yet and save its proof for retry checks.
+				saveBridgeEntry(t, "startup-abandoned-bridge.json", servers[0].(map[string]any))
 				client = connectACPBridge(t, servers[0].(map[string]any))
 			case scenario == "startup-late" && req.Method == "session/new":
-				// Act only once the replacement request has arrived.
-				_, listErr := client.ListTools(t.Context(), nil)
-				// Assert the abandoned bridge no longer qualifies the replacement.
-				require.Error(t, listErr)
+				// Act only once the replacement request has arrived: verify the abandoned proof is rejected.
+				requireBridgeRejected(t, "startup-abandoned-bridge.json")
 				replacement = servers[0].(map[string]any)
+			case scenario == "startup-retry-timeout" && !transient && req.Method == "session/new":
+				// Stall attempt 2's session/new until the daemon closes the timed-out peer subprocess.
+				select {}
 			case scenario != "ignored" && (!transient || scenario == "startup-listed"):
-				if client != nil && scenario == "startup-listed" {
+				if scenario == "startup-listed" && transient {
+					saveBridgeEntry(t, "startup-abandoned-bridge.json", servers[0].(map[string]any))
+				}
+				if scenario == "startup-listed" && !transient {
 					// Assert the earlier discovered bridge is revoked once startup retries with a rotated proof.
-					_, listErr := client.ListTools(t.Context(), nil)
-					require.Error(t, listErr)
+					requireBridgeRejected(t, "startup-abandoned-bridge.json")
 				}
 				client = connectACPBridge(t, servers[0].(map[string]any))
 				require.Contains(t, inventory(t, t.Context(), client), "subagent_start")
@@ -213,7 +223,6 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			}
 			if transient {
 				// Act by returning a real session without the requested catalog before any input.
-				first = false
 				pos := slices.Index(os.Args, "--log-file")
 				require.NotEqual(t, -1, pos)
 				require.NoError(
@@ -490,8 +499,32 @@ func checkReplacedRun(t *testing.T, client *mcp.ClientSession, previous, guidanc
 	return current
 }
 
-// connectACPBridge opens the stdio MCP session and forwards the environment from the ACP server entry.
-func connectACPBridge(t *testing.T, entry map[string]any) *mcp.ClientSession {
+// saveBridgeEntry persists one ACP MCP server descriptor so a fresh retry process can verify proof revocation.
+func saveBridgeEntry(t *testing.T, path string, entry map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(entry)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, raw, 0o600))
+}
+
+// requireBridgeRejected confirms that an abandoned attempt's bridge proof can neither connect nor list tools.
+func requireBridgeRejected(t *testing.T, path string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(raw, &entry))
+	stale, err := dialACPBridge(t, entry)
+	if err != nil {
+		return
+	}
+	defer func() { _ = stale.Close() }()
+	_, listErr := stale.ListTools(t.Context(), nil)
+	require.Error(t, listErr)
+}
+
+// dialACPBridge opens the stdio MCP session and forwards the environment from the ACP server entry.
+func dialACPBridge(t *testing.T, entry map[string]any) (*mcp.ClientSession, error) {
 	t.Helper()
 	require.Equal(t, "subfleet", entry["name"])
 	args := entry["args"].([]any)
@@ -507,8 +540,14 @@ func connectACPBridge(t *testing.T, entry map[string]any) *mcp.ClientSession {
 	cmd.Env = append(cmd.Env, raceChildEnv())
 	//nolint:exhaustruct_v5 // The SDK defaults optional client metadata.
 	sdk := mcp.NewClient(&mcp.Implementation{Name: "peer", Version: "1"}, nil)
-	client, err := sdk.Connect(t.Context(),
+	return sdk.Connect(t.Context(),
 		&mcp.CommandTransport{Command: cmd, TerminateDuration: 0, MaxLineLength: 0}, nil)
+}
+
+// connectACPBridge opens the stdio MCP session and forwards the environment from the ACP server entry.
+func connectACPBridge(t *testing.T, entry map[string]any) *mcp.ClientSession {
+	t.Helper()
+	client, err := dialACPBridge(t, entry)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = client.Close() })
 	return client

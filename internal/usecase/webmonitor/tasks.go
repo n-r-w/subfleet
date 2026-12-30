@@ -374,6 +374,15 @@ func (s *Service) activeBackground(taskID string, state mo.Option[chat.State]) m
 	return s.source.BackgroundProgress(taskID, chatState.Epoch, chatState.Version.AttemptID)
 }
 
+// activeStartupStatus reads ephemeral startup progress only while the managed chat is Starting.
+func (s *Service) activeStartupStatus(taskID string, state mo.Option[chat.State]) mo.Option[string] {
+	chatState, ok := state.Get()
+	if !ok || chatState.Status != chat.Starting || chatState.Stopping || chatState.Epoch <= 0 {
+		return mo.None[string]()
+	}
+	return s.source.StartupStatus(taskID, chatState.Epoch)
+}
+
 // overlayBackground applies active-turn live telemetry onto a task card.
 func overlayBackground(card *web.Task, progress mo.Option[chat.BackgroundProgress]) {
 	if snapshot, found := progress.Get(); found {
@@ -466,7 +475,10 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	}
 	progress := s.activeBackground(record.Task.ID, record.Task.Chat)
 	overlayBackground(&card, progress)
-	digest, err := computeTaskMetadataDigest(cut, record, progress, origins, sessions, card.Worktree.OrEmpty().Removed)
+	startupStatus := s.activeStartupStatus(record.Task.ID, record.Task.Chat)
+	digest, err := computeTaskMetadataDigest(
+		cut, record, progress, startupStatus, origins, sessions, card.Worktree.OrEmpty().Removed,
+	)
 	if err != nil {
 		return web.TaskSnapshot{}, fmt.Errorf("hash task metadata: %w", err)
 	}
@@ -477,6 +489,7 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 		ReturnedAttemptID:    outgoing.returned,
 		ResolvedAnchorCursor: page.resolvedAnchor,
 		Chat:                 record.Task.Chat,
+		StartupStatus:        startupStatus,
 		Task:                 card,
 		Cursor:               record.Task.Cursor,
 		Sessions:             sessions,

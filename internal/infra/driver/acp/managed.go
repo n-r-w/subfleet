@@ -52,22 +52,145 @@ func (s *Service) OpenManaged(
 	if err := open.Validate(); err != nil {
 		return nil, err
 	}
-	h, err := s.start(ctx, prepared, open.Request, events, mo.Some(open.Proof))
-	if h == nil {
+	snapshot, reg, err := s.resolveLaunch(prepared)
+	if err != nil {
 		return nil, err
 	}
-	if err == nil {
-		cmd := newCommand(ctx, openCommand)
-		cmd.open = open
-		err = h.execute(cmd).err
-	}
-	if err == nil {
-		err = awaitBridge(ctx, s.timeouts.Session, open)
+	// Spawn and initialize attempt 1 outside any profile startup retry budget so initialize keeps its own bound.
+	initial, err := s.startResolved(ctx, ctx, snapshot, reg, prepared, open.Request, events, mo.Some(open.Proof))
+	if initial == nil {
+		return nil, err
 	}
 	if err != nil {
-		return nil, errors.Join(err, h.Close())
+		return nil, errors.Join(err, initial.Close())
 	}
-	return h, nil
+	if initErr := initial.initialize(ctx); initErr != nil {
+		return nil, errors.Join(initErr, initial.Close())
+	}
+	var opened *handle
+	if retrier, ok := reg.Profile.(StartupRetrier); ok {
+		opened, err = s.openManagedWithRetries(ctx, snapshot, reg, prepared, open, events, initial, retrier)
+	} else {
+		if openErr := runManagedOpen(ctx, initial, open); openErr != nil {
+			return nil, closeFailedStartupAttempt(initial, openErr)
+		}
+		opened = initial
+	}
+	if err != nil {
+		return nil, err
+	}
+	if bridgeErr := awaitBridge(ctx, s.timeouts.Session, open); bridgeErr != nil {
+		return nil, errors.Join(bridgeErr, opened.Close())
+	}
+	return opened, nil
+}
+
+// openManagedWithRetries runs managed session acquisition under StartupRetrier, reusing the pre-initialized
+// first subprocess on attempt 1 and spawning fresh subprocesses with rotated proofs on retries.
+func (s *Service) openManagedWithRetries(
+	ctx context.Context,
+	snapshot LaunchSnapshot,
+	reg ProfileRegistration,
+	prepared executionuc.PreparedLaunch,
+	open executionuc.ManagedOpen,
+	events chan<- executionuc.DriverEvent,
+	initial *handle,
+	retrier StartupRetrier,
+) (*handle, error) {
+	var opened *handle
+	err := retrier.RetryStartup(ctx, snapshot, open.Request.ID, func(opCtx context.Context) error {
+		h := initial
+		initial = nil
+		if h == nil {
+			var prepErr error
+			h, open.Proof, prepErr = s.spawnManagedRetry(ctx, opCtx, snapshot, reg, prepared, open, events)
+			if prepErr != nil {
+				return prepErr
+			}
+		}
+		if attemptErr := runManagedOpen(opCtx, h, open); attemptErr != nil {
+			return closeFailedStartupAttempt(h, attemptErr)
+		}
+		opened = h
+		return nil
+	}, func(eventCtx context.Context, ev StartupRetryEvent) {
+		_ = executionuc.NewStartupStatusEvent(
+			open.Request.Epoch, formatStartupRetryStatus(ev),
+		).Publish(eventCtx, events)
+	})
+	// Close the pre-initialized handle if RetryStartup exited before attempt 1 ran (for example, invalid config).
+	if initial != nil {
+		err = errors.Join(err, initial.Close())
+	}
+	if err != nil {
+		return nil, err
+	}
+	if opened == nil {
+		return nil, errors.New("ACP startup retry returned no managed handle")
+	}
+	return opened, nil
+}
+
+// spawnManagedRetry rotates the managed bridge proof and starts a fresh peer subprocess for a retry attempt.
+func (s *Service) spawnManagedRetry(
+	handleCtx, opCtx context.Context,
+	snapshot LaunchSnapshot,
+	reg ProfileRegistration,
+	prepared executionuc.PreparedLaunch,
+	open executionuc.ManagedOpen,
+	events chan<- executionuc.DriverEvent,
+) (*handle, string, error) {
+	nextProof, retryErr := rotateManagedProof(opCtx, open, events)
+	if retryErr != nil {
+		return nil, "", retryErr
+	}
+	h, startErr := s.startResolved(handleCtx, opCtx, snapshot, reg, prepared, open.Request, events, mo.Some(nextProof))
+	if h == nil {
+		return nil, "", startErr
+	}
+	if startErr != nil {
+		return nil, "", errors.Join(startErr, h.Close())
+	}
+	return h, nextProof, nil
+}
+
+// runManagedOpen executes openCommand on h under opCtx.
+func runManagedOpen(opCtx context.Context, h *handle, open executionuc.ManagedOpen) error {
+	cmd := newCommand(opCtx, openCommand)
+	cmd.open = open
+	return h.execute(cmd).err
+}
+
+// closeFailedStartupAttempt tears down a failed startup subprocess before returning to RetryStartup.
+// Returning the bare RetryableStartupError only when Close succeeds keeps teardown failures terminal.
+func closeFailedStartupAttempt(h *handle, attemptErr error) error {
+	closeErr := h.Close()
+	if closeErr == nil {
+		return attemptErr
+	}
+	if retryable, ok := errors.AsType[*RetryableStartupError](attemptErr); ok {
+		return errors.Join(retryable.Cause, closeErr)
+	}
+	return errors.Join(attemptErr, closeErr)
+}
+
+// rotateManagedProof re-authorizes the launch attempt and issues a fresh bridge proof before spawning a retry.
+func rotateManagedProof(
+	ctx context.Context,
+	open executionuc.ManagedOpen,
+	events chan<- executionuc.DriverEvent,
+) (string, error) {
+	if authErr := authorizePreparation(ctx, open.Request, events); authErr != nil {
+		return "", authErr
+	}
+	if open.RetryProof == nil {
+		return "", errors.New("ACP startup retry requires a fresh bridge proof")
+	}
+	proof, ok := open.RetryProof()
+	if !ok {
+		return "", errors.New("ACP startup retry requires an active bridge binding")
+	}
+	return proof, nil
 }
 
 // ACP has no client-side tool inventory RPC. Require discovery by this session's
@@ -105,7 +228,6 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 	// configuration belongs here; each ordinary prompt carries fresh guidance.
 	system, meta, native := p.resolveInstructionDelivery(saved != "")
 	p.sub.NativePrompt = native && (system != nil || meta != nil)
-	retrying := false
 	if saved == "" {
 		fresh := func(ctx context.Context) (handshake.SessionResult, error) {
 			attempt, cancel := context.WithTimeout(ctx, p.timeouts.Session)
@@ -113,15 +235,12 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 			if authErr := authorizePreparation(attempt, open.Request, p.handle.events); authErr != nil {
 				return handshake.SessionResult{}, authErr
 			}
-			if retrying {
-				if retryErr := p.resetManagedHandshake(open, &server); retryErr != nil {
-					return handshake.SessionResult{}, retryErr
-				}
-			}
-			retrying = true
 			return handshake.OpenSession(attempt, p.rpc, open.Request.PhysicalCWD, system, meta, server)
 		}
 		_, err = p.openAndApply(ctx, fresh, p.applyManagedSession)
+		if err == nil {
+			p.managedOpened = true
+		}
 		return err
 	}
 	resume := func(ctx context.Context) (handshake.SessionResult, error) {
@@ -130,12 +249,6 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 		if authErr := authorizePreparation(attempt, open.Request, p.handle.events); authErr != nil {
 			return handshake.SessionResult{}, authErr
 		}
-		if retrying {
-			if retryErr := p.resetManagedHandshake(open, &server); retryErr != nil {
-				return handshake.SessionResult{}, retryErr
-			}
-		}
-		retrying = true
 		return handshake.ResumeSession(
 			attempt,
 			p.call,
@@ -150,21 +263,10 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 		)
 	}
 	_, err = p.openAndApply(ctx, resume, p.applyManagedSession)
+	if err == nil {
+		p.managedOpened = true
+	}
 	return err
-}
-
-// resetManagedHandshake invalidates both inventories even when resume reuses the native ID.
-func (p *protocol) resetManagedHandshake(open executionuc.ManagedOpen, server *handshake.MCPServer) error {
-	p.coalescer.ResetCommands()
-	if open.RetryProof == nil {
-		return errors.New("ACP startup retry requires a fresh bridge proof")
-	}
-	proof, ok := open.RetryProof()
-	if !ok {
-		return errors.New("ACP startup retry requires an active bridge binding")
-	}
-	server.Env[0].Value = proof
-	return nil
 }
 
 // applyManagedSession applies saved settings, probes model thinking tiers, and publishes BackendBound.

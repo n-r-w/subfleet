@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,102 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
+
+// TestManagedStartupStatus verifies that only an active Starting handle publishes and retires startup status.
+func TestManagedStartupStatus(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a starting managed chat on epoch 2.
+	ctrl := gomock.NewController(t)
+	var actor chatActor
+	actor.id, actor.epoch = "chat", 2
+	actor.record.State.ID, actor.record.State.Epoch = actor.id, actor.epoch
+	actor.record.State.Status = chat.Starting
+	actor.manager = &Service{}
+	signals := NewMockChatSignals(ctrl)
+	store := NewMockManagedRepository(ctrl)
+	publisher := NewMockLivePublisher(ctrl)
+	actor.manager.managed.services.Signals = signals
+	actor.manager.managed.services.Store = store
+	actor.manager.live = publisher
+	ctx := t.Context()
+	const msg = "Retrying startup (2/4 in 2s) · model catalog unavailable: TLS handshake timeout"
+
+	// Act and assert stale epoch or stopping fence rejects StartupStatusChanged.
+	require.ErrorIs(t, actor.event(ctx, NewStartupStatusEvent(1, msg)), ErrStaleHandle)
+	actor.record.State.Stopping = true
+	require.ErrorIs(t, actor.event(ctx, NewStartupStatusEvent(2, msg)), ErrStaleHandle)
+	actor.record.State.Stopping = false
+
+	// Act and assert matching starting handle publishes ephemeral status and blank clears it without writing to store.
+	signals.EXPECT().PublishStartupStatus(actor.id, int64(2), msg)
+	require.NoError(t, actor.event(ctx, NewStartupStatusEvent(2, msg)))
+	signals.EXPECT().ClearStartupStatus(actor.id, int64(2))
+	require.NoError(t, actor.event(ctx, NewStartupStatusEvent(2, "  ")))
+	signals.EXPECT().PublishStartupStatus(actor.id, int64(2), msg)
+	require.NoError(t, actor.event(ctx, NewStartupStatusEvent(2, msg)))
+
+	// Act and assert transitioning to Ready clears startup status and rejects subsequent updates.
+	store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
+		func(
+			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+		) (chat.Receipt, bool, error) {
+			c, err := decide(actor.record)
+			return chat.Receipt{}, c.Record.State.ID != "", err
+		},
+	)
+	publisher.EXPECT().ExecutionCommitted(actor.id)
+	signals.EXPECT().ClearStartupStatus(actor.id, int64(2))
+	require.NoError(t, actor.checkReady(ctx, nil))
+	require.Equal(t, chat.Ready, actor.record.State.Status)
+	require.ErrorIs(t, actor.event(ctx, NewStartupStatusEvent(2, msg)), ErrStaleHandle)
+}
+
+// TestCheckReadySkipsStoppingChat verifies checkReady does not run ready side effects when Stop won first.
+func TestCheckReadySkipsStoppingChat(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a starting managed chat whose durable record already has Stopping set.
+	ctrl := gomock.NewController(t)
+	var actor chatActor
+	actor.id, actor.epoch = "chat-stopping", 3
+	actor.record.State.ID, actor.record.State.Epoch = actor.id, actor.epoch
+	actor.record.State.Status = chat.Starting
+	actor.record.State.Stopping = true
+	actor.openStartedAt = time.Now().Add(-time.Second)
+	actor.pendingCaps = mo.Some(chat.Capabilities{
+		Compact:         true,
+		Steer:           true,
+		SteerImages:     false,
+		Revision:        1,
+		Effective:       mo.None[chat.Selection](),
+		CommandsPending: false,
+		Commands:        nil,
+		Images:          nil,
+		Models:          nil,
+	})
+	actor.manager = &Service{}
+	store := NewMockManagedRepository(ctrl)
+	actor.manager.managed.services.Store = store
+	ctx := t.Context()
+
+	store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
+		func(
+			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+		) (chat.Receipt, bool, error) {
+			c, err := decide(actor.record)
+			return chat.Receipt{}, c.Record.State.ID != "", err
+		},
+	)
+
+	// Act by running checkReady after open and tool listing complete while Stopping is set.
+	require.NoError(t, actor.checkReady(ctx, nil))
+
+	// Assert the chat remained Starting and did not clear pendingCaps or mark readiness complete.
+	require.Equal(t, chat.Starting, actor.record.State.Status)
+	require.True(t, actor.pendingCaps.IsSome())
+	require.False(t, actor.openStartedAt.IsZero())
+}
 
 // TestManagedBackgroundProgress verifies that only matching active attempts publish live work.
 func TestManagedBackgroundProgress(t *testing.T) {

@@ -711,11 +711,20 @@
 }
 .sf-chat-progress {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 7px;
+  min-width: 0;
   padding: 4px 22px 10px;
   font-size: 12px;
   color: var(--sf-text-muted);
+}
+.sf-chat-progress > .anticon {
+  flex: none;
+  margin-top: 3px;
+}
+.sf-chat-progress > span:not(.anticon) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* Flat and expandable step rows align flush left; the chevron sits inline after text. */
 .sf-step.sf-row {

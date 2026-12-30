@@ -26,18 +26,21 @@ const (
 	AntigravityPeerDispatchEnv = "ACP_ANTIGRAVITY_FIXTURE_PEER"
 
 	// Fixture filenames written inside the peer working directory for observations.
-	agyArgsFile    = "acp-args"
-	agyEnvFile     = "acp-env"
-	agyLogPathFile = "acp-log-paths"
-	agyProbeEnvLog = "probe-env.log"
+	agyArgsFile          = "acp-args"
+	agyEnvFile           = "acp-env"
+	agyLogPathFile       = "acp-log-paths"
+	agyProbeEnvLog       = "probe-env.log"
+	agyProofFile         = "acp-last-proof"
+	agyStartupGateMarker = "startup_gate_ready"
 
 	// Catalog scenarios distinguish an empty catalog from a logged transport failure.
-	agyCatalogRecovers       = "catalog-recovers"
-	agyCatalogDown           = "catalog-down"
-	agyEmptyCatalogRecovers  = "catalog-empty-recovers"
-	agyEmptyCatalogDown      = "catalog-empty-down"
-	agyResumeCatalogRecovers = "resume-catalog-recovers"
-	agyResumeCatalogDown     = "resume-catalog-down"
+	agyCatalogRecovers         = "catalog-recovers"
+	agyCatalogDown             = "catalog-down"
+	agyEmptyCatalogRecovers    = "catalog-empty-recovers"
+	agyEmptyCatalogDown        = "catalog-empty-down"
+	agyResumeCatalogRecovers   = "resume-catalog-recovers"
+	agyResumeCatalogDown       = "resume-catalog-down"
+	agyManagedRetryStatusStage = "managed-startup-retry-status"
 
 	// Placeholder scenario notices exercise a turn failure without poisoning the session.
 	agyPlaceholderRecovers = "placeholder-recovers"
@@ -84,11 +87,10 @@ func RunAntigravityPeer(t *testing.T) {
 	steerCh := make(chan agyPromptReq, 2)
 	var activePromptMu sync.Mutex
 	activePrompt := false
-	openAttempts, resumeAttempts := 0, 0
+	openAttempts, resumeAttempts := countPriorAgyOpens(requestsFile)
 	placeholderPending := false
 	var bridge *mcp.ClientSession
 	workbench := agyWorkbench{
-		proof:       "",
 		compaction:  scenario == managedCompactionScenario,
 		bridge:      nil,
 		workflowRun: "",
@@ -144,6 +146,10 @@ func RunAntigravityPeer(t *testing.T) {
 			handleAgyInitialize(send, env.ID, env.Params, scenario)
 		case framing.MethodSessionNew:
 			openAttempts++
+			if scenario == agyManagedRetryStatusStage {
+				workbench.openStartupStatusScenario(t, send, env, logPath, openAttempts)
+				continue
+			}
 			if scenario == agyWorkbenchScenario || workbench.compaction {
 				workbench.open(t, send, env, openAttempts == 1)
 				continue
@@ -161,7 +167,7 @@ func RunAntigravityPeer(t *testing.T) {
 			placeholderPending = scenario == agyPlaceholderRecovers && openAttempts == 1
 			handleAgySessionNew(send, env.ID, env.Params, agyConfigOptions(scenario))
 			if (scenario == agyManagedToolScenario || scenario == agyManagedStopResume) && bridge == nil {
-				bridge = connectAgyBridge(t, env.Params)
+				bridge = connectAgyBridge(t, env.Params, false)
 			}
 		case framing.MethodSessionResume:
 			if scenario == "stall-resume" {
@@ -188,7 +194,7 @@ func RunAntigravityPeer(t *testing.T) {
 			}
 			handleAgySessionResume(send, env.ID, env.Params, options)
 			if scenario == agyManagedStopResume && bridge == nil {
-				bridge = connectAgyBridge(t, env.Params)
+				bridge = connectAgyBridge(t, env.Params, false)
 			}
 		case framing.MethodSessionSetConfigOpt:
 			if scenario == agyWorkbenchScenario || workbench.compaction {
@@ -236,6 +242,23 @@ func RunAntigravityPeer(t *testing.T) {
 			}(req)
 		}
 	}
+}
+
+// countPriorAgyOpens counts prior session/new and session/resume calls recorded in the cross-process request trace.
+func countPriorAgyOpens(path string) (opens, resumes int) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0, 0
+	}
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		switch strings.TrimSpace(line) {
+		case framing.MethodSessionNew:
+			opens++
+		case framing.MethodSessionResume:
+			resumes++
+		}
+	}
+	return opens, resumes
 }
 
 // agyPromptReq holds one incoming ACP session/prompt JSON-RPC request for scenario handling.

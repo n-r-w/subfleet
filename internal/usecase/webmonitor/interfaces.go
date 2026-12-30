@@ -343,6 +343,8 @@ type SessionSource interface {
 	OutcomesCut() OutcomesCut
 	// BackgroundProgress returns counts only when the owner, handle epoch, and attempt match.
 	BackgroundProgress(owner string, epoch, attemptID int64) mo.Option[chat.BackgroundProgress]
+	// StartupStatus returns ephemeral startup progress only when the owner and handle epoch match.
+	StartupStatus(owner string, epoch int64) mo.Option[string]
 	ChatFaults() map[string]chat.State
 	InspectLiveFaults() map[string]delegation.View
 	SubscribeChanges() <-chan struct{}

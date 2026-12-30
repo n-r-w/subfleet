@@ -2763,6 +2763,8 @@ export interface components {
         };
         WebChat: {
             context_usage?: components["schemas"]["WebContextUsage"];
+            /** @description Ephemeral startup progress detail while status is starting. */
+            startup_status?: string;
             stopped_by?: string;
             stopping?: boolean;
             controls?: components["schemas"]["WebControls"];

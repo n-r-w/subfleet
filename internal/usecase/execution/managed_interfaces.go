@@ -184,6 +184,10 @@ type ChatSignals interface {
 	PublishBackgroundProgress(owner string, epoch, attemptID int64, progress chat.BackgroundProgress)
 	// ClearBackgroundProgress removes the owning epoch's snapshot without clearing a newer handle's counts.
 	ClearBackgroundProgress(owner string, epoch int64)
+	// PublishStartupStatus records ephemeral starting progress for one owner and handle epoch.
+	PublishStartupStatus(owner string, epoch int64, status string)
+	// ClearStartupStatus removes the owning epoch's startup progress without clearing a newer handle.
+	ClearStartupStatus(owner string, epoch int64)
 	CallCommitted(string)
 	PublishChatFault(chat.State)
 	ChatFaults() map[string]chat.State

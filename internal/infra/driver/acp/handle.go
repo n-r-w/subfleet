@@ -64,8 +64,12 @@ var (
 type commandKind uint8
 
 const (
+	// initCommand runs the bounded ACP initialize handshake once per subprocess.
+	initCommand commandKind = iota
+	// openSessionCommand opens and binds a new delegated ACP session without submitting a prompt.
+	openSessionCommand
 	// resumeCommand initializes and reopens a saved ACP session.
-	resumeCommand commandKind = iota
+	resumeCommand
 	// submitCommand initializes/opens lazily and submits or steers a prompt.
 	submitCommand
 	// interruptCommand sends session/cancel and drains up to deadline.
@@ -146,6 +150,16 @@ func startHandle(
 	go h.scan(handleCtx)
 	go h.run(handleCtx, effectsCtx, snapshot, profile, sess, thinking, limits, clientVersion)
 	return h
+}
+
+// initialize performs the ACP initialize handshake once for this subprocess handle.
+func (h *handle) initialize(ctx context.Context) error {
+	return h.execute(newCommand(ctx, initCommand)).err
+}
+
+// openSession opens, validates, and binds a new delegated session without dispatching a prompt.
+func (h *handle) openSession(ctx context.Context) error {
+	return h.execute(newCommand(ctx, openSessionCommand)).err
 }
 
 // ConfirmResume initializes ACP and reopens the saved session before any follow-up is submitted.

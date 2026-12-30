@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/samber/mo"
 
@@ -36,6 +37,19 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 		a.backgroundAttempt = e.AttemptID
 		return nil
 	}
+	if e.Kind == StartupStatusChanged {
+		if !a.startupActive() {
+			return ErrStaleHandle
+		}
+		if strings.TrimSpace(e.StartupStatus) == "" {
+			a.clearStartupStatus()
+			return nil
+		}
+		a.manager.managed.services.Signals.PublishStartupStatus(a.id, a.epoch, e.StartupStatus)
+		a.startupStatusPublished = true
+		return nil
+	}
+	wasStarting := a.record.State.Status == chat.Starting
 	wasAcknowledged := a.record.State.Delivery == execution.Acknowledged
 	targetEnded := e.Kind == TargetClosed
 	err := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
@@ -46,6 +60,7 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 	if err != nil {
 		return err
 	}
+	a.logStartingLoss(ctx, wasStarting, e)
 	if targetEnded {
 		a.refreshSteering(ctx)
 	}
@@ -54,6 +69,21 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 		return errRetryDenied
 	}
 	return nil
+}
+
+// logStartingLoss records a startup open failure once when a Starting chat fails from stream loss.
+func (a *chatActor) logStartingLoss(ctx context.Context, wasStarting bool, e DriverEvent) {
+	if !wasStarting || a.record.State.Status != chat.Failed {
+		return
+	}
+	if e.Kind != ProcessExit && e.Kind != ObservationLost {
+		return
+	}
+	cause := e.Cause
+	if cause == nil {
+		cause = errors.New(stdioLost)
+	}
+	a.logOpenFailed(ctx, cause)
 }
 
 // wakeAfterObservation reconsiders work after evidence or readiness changes, not on unrelated prose deltas.
@@ -171,6 +201,21 @@ func (a *chatActor) clearBackgroundProgress() {
 	a.manager.managed.services.Signals.ClearBackgroundProgress(a.id, a.epoch)
 }
 
+// startupActive restricts ephemeral startup status updates to a matching non-stopping Starting handle.
+func (a *chatActor) startupActive() bool {
+	state := &a.record.State
+	return state.ID == a.id && state.Epoch == a.epoch && state.Status == chat.Starting && !state.Stopping
+}
+
+// clearStartupStatus withdraws the last published startup progress text from this handle.
+func (a *chatActor) clearStartupStatus() {
+	if !a.startupStatusPublished {
+		return
+	}
+	a.startupStatusPublished = false
+	a.manager.managed.services.Signals.ClearStartupStatus(a.id, a.epoch)
+}
+
 // handleEvent reports whether an event targets the handle lifecycle rather than a specific attempt.
 func (e DriverEvent) handleEvent() bool {
 	return e.Kind == ContextUsageUpdated || e.Kind == ProcessExit || e.Kind == ObservationLost ||
@@ -249,7 +294,7 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		return ManagedChange{}, ErrStaleHandle
 	}
 	switch e.Kind {
-	case ContextUsageUpdated, CapabilitiesChanged, BackgroundProgressChanged,
+	case ContextUsageUpdated, CapabilitiesChanged, BackgroundProgressChanged, StartupStatusChanged,
 		PrepareEffect,
 		LaunchBound,
 		BackendSessionBound,

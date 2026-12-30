@@ -757,4 +757,62 @@ describe('Managed composer', () => {
     await waitFor(() => expect(screen.queryByText('Sending to antigravity…')).toBeNull());
     expect(screen.queryByText('Preparing antigravity…')).toBeNull();
   });
+
+  it('shows ephemeral startup_status while starting with a full tooltip and clears once ready', async () => {
+    // Arrange a starting managed chat that updates its ephemeral startup_status before becoming ready.
+    const retryText =
+      'Retrying startup (2/4 in 2s) · model catalog unavailable: TLS handshake timeout';
+    let startupStatus: string | undefined;
+    let status: 'starting' | 'ready' = 'starting';
+    const taskInfo = { ...managedTask, configuration: 'antigravity' };
+    peer((path) => {
+      if (path === 'tasks/orch-alpha') {
+        return Response.json({
+          ...managed,
+          task: taskInfo,
+          timeline: [],
+          chat:
+            status === 'starting'
+              ? {
+                  ...starting,
+                  startup_status: startupStatus,
+                }
+              : {
+                  ...ready,
+                  status: 'ready',
+                },
+        });
+      }
+    });
+
+    // Act by opening the starting chat before any retry status arrives.
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert the default preparing label appears initially.
+    const initial = await screen.findByText('Preparing antigravity…', {
+      selector: '.sf-chat-progress > span',
+    });
+    expect(initial).toBeVisible();
+
+    // Act by delivering an ephemeral startup retry status update over SSE.
+    startupStatus = retryText;
+    changed();
+
+    // Assert the progress row shows the startup retry detail with a full tooltip and adds no transcript rows.
+    const retryLabel = await screen.findByText(retryText, {
+      selector: '.sf-chat-progress > span',
+    });
+    expect(retryLabel).toBeVisible();
+    expect(retryLabel).toHaveAttribute('title', retryText);
+    expect(screen.queryByText('Preparing antigravity…')).toBeNull();
+
+    // Act by transitioning the chat to ready.
+    status = 'ready';
+    startupStatus = undefined;
+    changed();
+
+    // Assert the transient startup status disappears once ready.
+    await waitFor(() => expect(screen.queryByText(retryText)).toBeNull());
+  });
 });

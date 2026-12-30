@@ -34,19 +34,20 @@ func mapChat(c mo.Option[chat.State], removed bool) *webapi.WebChat {
 		}
 	}
 	return &webapi.WebChat{
-		ContextUsage: usage,
-		StoppedBy:    by,
-		Stopping:     new(state.Stopping),
-		Controls:     mapControls(state, removed),
-		Status:       state.Status,
-		Epoch:        state.Epoch,
-		Revision:     state.Version.Revision,
-		AttemptId:    mo.EmptyableToOption(state.Version.AttemptID).ToPointer(),
-		Delivery:     mo.EmptyableToOption(string(state.Delivery)).ToPointer(),
-		Outcome:      mo.EmptyableToOption(webapi.WebSessionOutcome(state.Outcome.OrEmpty())).ToPointer(),
-		Error:        mo.EmptyableToOption(state.Diagnostic).ToPointer(),
-		CanSend:      !removed && state.CanSend(),
-		CanOpen:      !removed && state.CanOpen(),
+		ContextUsage:  usage,
+		StartupStatus: nil,
+		StoppedBy:     by,
+		Stopping:      new(state.Stopping),
+		Controls:      mapControls(state, removed),
+		Status:        state.Status,
+		Epoch:         state.Epoch,
+		Revision:      state.Version.Revision,
+		AttemptId:     mo.EmptyableToOption(state.Version.AttemptID).ToPointer(),
+		Delivery:      mo.EmptyableToOption(string(state.Delivery)).ToPointer(),
+		Outcome:       mo.EmptyableToOption(webapi.WebSessionOutcome(state.Outcome.OrEmpty())).ToPointer(),
+		Error:         mo.EmptyableToOption(state.Diagnostic).ToPointer(),
+		CanSend:       !removed && state.CanSend(),
+		CanOpen:       !removed && state.CanOpen(),
 	}
 }
 

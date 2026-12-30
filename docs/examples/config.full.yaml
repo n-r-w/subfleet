@@ -82,7 +82,7 @@ backends:
     startup_retry_max_attempts: 4
     startup_retry_initial_delay_seconds: 2
     startup_retry_multiplier: 2
-    # Total time in seconds for opening the session, retry waits, and applying options (excluding initialize).
+    # Total time in seconds for opening the session, retry waits, and applying options (excluding initial initialize).
     startup_retry_timeout_seconds: 60
     # Optional Antigravity ACP in-turn retry bounds for transient Verification Required failures
     # without a validation_url in the diagnostic log. Defaults are shown. Set max attempts to 1 to disable retrying.

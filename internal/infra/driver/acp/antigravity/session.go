@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/cenkalti/backoff/v7"
 
@@ -16,13 +18,15 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
-// Continuation prompt and diagnostic format for transient verification retries.
+// Continuation prompt, diagnostic format, and structured startup retry log messages.
 const (
 	continuePromptText       = "Continue from where you stopped."
 	verificationRetryDiagFmt = "retrying after transient Verification Required (attempt %d/%d in %s)"
+	startupRetryLogMsg       = "retrying Antigravity ACP startup in fresh process"
+	startupRecoveredLogMsg   = "Antigravity ACP startup recovered after retries"
 )
 
-// launchSession owns per-launch Antigravity diagnostic log state, startup retry, and turn classification context.
+// launchSession owns per-launch Antigravity diagnostic log state, session validation, and turn classification.
 type launchSession struct {
 	// ctx carries the launch snapshot and session identifiers.
 	ctx acp.LaunchContext
@@ -32,6 +36,8 @@ type launchSession struct {
 	logCleanup func() error
 	// logOffset records the diagnostic log byte offset at the start of the current turn.
 	logOffset int64
+	// openLogOffset records the diagnostic log byte offset immediately before session open/resume.
+	openLogOffset int64
 	// rawTexts accumulates unfiltered assistant text chunks for the current attempt.
 	rawTexts []string
 	// keptTexts accumulates assistant text chunks retained by the block filter.
@@ -50,7 +56,7 @@ var (
 	_ acp.Session           = (*launchSession)(nil)
 	_ acp.ManagedSession    = (*launchSession)(nil)
 	_ acp.StreamFilter      = (*launchSession)(nil)
-	_ acp.SessionOpener     = (*launchSession)(nil)
+	_ acp.SessionValidator  = (*launchSession)(nil)
 	_ acp.TurnRetrier       = (*launchSession)(nil)
 )
 
@@ -68,62 +74,151 @@ func (s *launchSession) ManagedLaunchArgs() ([]string, error) {
 	return buildLaunchArgs(s.ctx, "", s.logPath)
 }
 
-// OpenSession retries when Antigravity returns an empty model catalog before sending any prompt.
-func (s *launchSession) OpenSession(
+// RetryStartup bounds and retries retryable Antigravity startup attempts across fresh subprocesses.
+func (*profile) RetryStartup(
 	ctx context.Context,
-	open func(context.Context) (handshake.SessionResult, error),
-	apply func(context.Context, handshake.SessionResult) error,
-) (res handshake.SessionResult, handled bool, err error) {
-	retry, err := loadStartupRetry(s.ctx.Snapshot.BackendSettings)
+	snapshot acp.LaunchSnapshot,
+	sessionID string,
+	attempt func(context.Context) error,
+	onEvent func(context.Context, acp.StartupRetryEvent),
+) error {
+	retry, err := loadStartupRetry(snapshot.BackendSettings)
 	if err != nil {
-		return handshake.SessionResult{}, false, err
+		return err
 	}
 	startupCtx, cancelStartup := context.WithTimeout(ctx, seconds(retry.TimeoutSeconds))
 	defer cancelStartup()
-	res, err = s.openSessionBeforePrompt(startupCtx, retry, open)
-	if err != nil {
-		return handshake.SessionResult{}, true, err
-	}
-	if applyErr := apply(startupCtx, res); applyErr != nil {
-		return handshake.SessionResult{}, true, applyErr
-	}
-	return res, true, nil
-}
-
-// openSessionBeforePrompt retries session open/resume when Antigravity advertises no selectable models.
-func (s *launchSession) openSessionBeforePrompt(
-	ctx context.Context,
-	retry startupRetrySettings,
-	open func(context.Context) (handshake.SessionResult, error),
-) (handshake.SessionResult, error) {
 	delays := &backoff.ExponentialBackOff{
 		InitialInterval:     seconds(retry.InitialDelaySeconds),
 		RandomizationFactor: 0,
 		Multiplier:          retry.Multiplier,
-		MaxInterval:         seconds(retry.TimeoutSeconds),
+		MaxInterval:         max(seconds(retry.TimeoutSeconds), seconds(retry.InitialDelaySeconds)),
 	}
 	maxAttempts := uint(max(retry.MaxAttempts, 1))
-	result, err := backoff.Retry(ctx, func() (handshake.SessionResult, error) {
-		var logOffset int64
-		if s.logPath != "" {
-			logOffset = common.LogOffset(s.logPath)
-		}
-		result, openErr := open(ctx)
-		if openErr != nil {
-			return result, backoff.Permanent(openErr)
-		}
-		if !offersModelSelection(result.ConfigOptions) {
-			if catalogErr := modelCatalogStartupError(s.logPath, logOffset); catalogErr != nil {
-				return result, catalogErr
+	startedAt := time.Now()
+	attempts := 0
+	var lastRetry *acp.StartupRetryEvent
+	_, err = backoff.Retry(
+		startupCtx,
+		func() (struct{}, error) {
+			attempts++
+			if lastRetry != nil && onEvent != nil {
+				onEvent(startupCtx, *lastRetry)
 			}
-			return result, errEmptyModelCatalog
+			attemptErr := attempt(startupCtx)
+			if attemptErr == nil {
+				return struct{}{}, nil
+			}
+			// Retry only a bare RetryableStartupError; joined sibling errors (such as teardown failures) stay terminal.
+			if _, joined := attemptErr.(interface{ Unwrap() []error }); !joined {
+				if retryable, ok := errors.AsType[*acp.RetryableStartupError](attemptErr); ok {
+					lastRetry = &acp.StartupRetryEvent{
+						Attempt:            attempts,
+						NextAttempt:        attempts + 1,
+						MaxAttempts:        retry.MaxAttempts,
+						Delay:              0,
+						Cause:              retryable.Cause,
+						DiscardedSessionID: retryable.DiscardedSessionID,
+					}
+					return struct{}{}, retryable
+				}
+			}
+			return struct{}{}, backoff.Permanent(attemptErr)
+		},
+		backoff.WithBackOff(delays),
+		backoff.WithMaxTries(maxAttempts),
+		backoff.WithMaxElapsedTime(0),
+		backoff.WithNotify(func(_ error, nextDelay time.Duration) {
+			if lastRetry != nil {
+				notifyStartupRetry(startupCtx, sessionID, *lastRetry, nextDelay, onEvent)
+			}
+		}),
+	)
+	if err == nil {
+		if attempts > 1 {
+			slog.InfoContext(
+				ctx,
+				startupRecoveredLogMsg,
+				"session_id", sessionID,
+				"attempts", attempts,
+				"duration", time.Since(startedAt),
+			)
 		}
-		return result, nil
-	}, backoff.WithBackOff(delays), backoff.WithMaxTries(maxAttempts), backoff.WithMaxElapsedTime(0))
-	if errors.Is(err, backoff.ErrPermanent) {
-		return result, backoff.AsRetryError(err).LastErr
+		return nil
 	}
-	return result, err
+	return finalizeStartupRetryError(ctx, err, lastRetry)
+}
+
+// notifyStartupRetry logs a scheduled fresh-process retry and publishes its backoff wait status.
+func notifyStartupRetry(
+	ctx context.Context,
+	sessionID string,
+	ev acp.StartupRetryEvent,
+	nextDelay time.Duration,
+	onEvent func(context.Context, acp.StartupRetryEvent),
+) {
+	ev.Delay = nextDelay
+	slog.WarnContext(
+		ctx,
+		startupRetryLogMsg,
+		"session_id", sessionID,
+		"attempt", ev.Attempt,
+		"next_attempt", ev.NextAttempt,
+		"max_attempts", ev.MaxAttempts,
+		"next_delay", ev.Delay,
+		"discarded_backend_session_id", ev.DiscardedSessionID,
+		"error", ev.Cause,
+	)
+	if onEvent != nil {
+		onEvent(ctx, ev)
+	}
+}
+
+// finalizeStartupRetryError unwraps backoff wrappers while preserving catalog causes across timeouts.
+func finalizeStartupRetryError(ctx context.Context, err error, lastRetry *acp.StartupRetryEvent) error {
+	if errors.Is(err, backoff.ErrPermanent) {
+		cause := backoff.AsRetryError(err).LastErr
+		if errors.Is(cause, context.DeadlineExceeded) && !errors.Is(ctx.Err(), context.Canceled) &&
+			lastRetry != nil && lastRetry.Cause != nil {
+			return fmt.Errorf("%w: %w", lastRetry.Cause, cause)
+		}
+		return cause
+	}
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		if lastRetry != nil && lastRetry.Cause != nil {
+			return fmt.Errorf("%w: %w", lastRetry.Cause, context.DeadlineExceeded)
+		}
+		return context.DeadlineExceeded
+	}
+	if retryable, ok := errors.AsType[*acp.RetryableStartupError](err); ok {
+		return retryable.Cause
+	}
+	return err
+}
+
+// BeforeOpenSession snapshots the diagnostic log byte offset immediately before opening a session.
+func (s *launchSession) BeforeOpenSession() {
+	if s.logPath != "" {
+		s.openLogOffset = common.LogOffset(s.logPath)
+	}
+}
+
+// ValidateOpenedSession rejects sessions that did not advertise any selectable models.
+func (s *launchSession) ValidateOpenedSession(res handshake.SessionResult) error {
+	if offersModelSelection(res.ConfigOptions) {
+		return nil
+	}
+	cause := modelCatalogStartupError(s.logPath, s.openLogOffset)
+	if cause == nil {
+		cause = errEmptyModelCatalog
+	}
+	return &acp.RetryableStartupError{
+		Cause:              cause,
+		DiscardedSessionID: res.SessionID,
+	}
 }
 
 // BeforeTurn snapshots the private diagnostic log byte offset before dispatching a prompt.

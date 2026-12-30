@@ -54,7 +54,7 @@ func TestGenericProfileBehavior(t *testing.T) {
 	require.Error(t, p.ValidateBinding("other", "", nil))
 	require.Error(t, p.ValidateBinding(HandlerID, "1.0.0", nil))
 
-	// Assert PrepareSession returns a stateless session forwarding extra_args verbatim without SessionOpener.
+	// Assert PrepareSession returns a stateless session forwarding extra_args verbatim without startup retry hooks.
 	sess, err := p.PrepareSession(acp.LaunchContext{
 		Snapshot: acp.LaunchSnapshot{
 			Profile:         "",
@@ -73,8 +73,10 @@ func TestGenericProfileBehavior(t *testing.T) {
 		CWD:       "",
 	})
 	require.NoError(t, err)
-	_, hasOpener := sess.(acp.SessionOpener)
-	require.False(t, hasOpener)
+	_, hasValidator := sess.(acp.SessionValidator)
+	require.False(t, hasValidator)
+	_, hasRetrier := p.(acp.StartupRetrier)
+	require.False(t, hasRetrier)
 	args, err := sess.LaunchArgs()
 	require.NoError(t, err)
 	require.Equal(t, []string{"--stdio", "--custom"}, args)

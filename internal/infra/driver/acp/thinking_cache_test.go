@@ -155,6 +155,8 @@ func TestThinkingCacheObservedAndCapabilitiesPrecedence(t *testing.T) {
 		timeouts:      defaultTimeouts(),
 		clientVersion: "",
 		nextID:        0,
+		initialized:   false,
+		managedOpened: false,
 		caps:          agentCaps,
 		sessionID:     "sess-1",
 		commandActive: false,

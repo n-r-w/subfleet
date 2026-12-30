@@ -59,6 +59,8 @@ type Service struct {
 	chatFaults map[string]chat.State
 	// background tracks the latest active snapshot for each managed owner.
 	background map[string]backgroundSnapshot
+	// startup tracks the latest ephemeral startup status for each starting managed owner.
+	startup map[string]startupSnapshot
 	// faults tracks active execution write faults keyed by session ID.
 	faults map[string]delegation.View
 	// hints tracks live attach hints keyed by session ID.
@@ -117,6 +119,7 @@ func New() *Service {
 		invalidatedGrants: newMonitorQueue[string](),
 		chatFaults:        make(map[string]chat.State),
 		background:        make(map[string]backgroundSnapshot),
+		startup:           make(map[string]startupSnapshot),
 		faults:            make(map[string]delegation.View),
 		hints:             make(map[string]execution.AttachHint),
 		history:           make(map[string]map[chan struct{}]struct{}),

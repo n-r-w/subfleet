@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -61,10 +62,8 @@ const (
 	agyCompactFresh       = 39000
 )
 
-// agyWorkbench scripts startup retries and prompts on a single managed peer process.
+// agyWorkbench scripts startup retries and prompts across managed peer processes.
 type agyWorkbench struct {
-	// proof detects accidental reuse without persisting the value.
-	proof string
 	// model and thinking are the current select option values.
 	model, thinking string
 	// active is the prompt awaiting concurrent steer or cancellation.
@@ -101,16 +100,16 @@ func (w *agyWorkbench) options(empty bool) []map[string]any {
 	}
 }
 
-// open verifies bridge rotation across an empty-catalog retry of either handshake method.
-func (w *agyWorkbench) open(t *testing.T, send func(any), req framing.Envelope, empty bool) {
+// requireRotatedAgyProof extracts the injected managed bridge proof and ensures each retry rotates it.
+func requireRotatedAgyProof(t *testing.T, rawParams jsontext.Value, wantResume bool) {
 	t.Helper()
 	var params struct {
 		Servers   []handshake.MCPServer `json:"mcpServers"`
 		SessionID string                `json:"sessionId"`
 	}
-	require.NoError(t, json.Unmarshal(req.Params, &params))
+	require.NoError(t, json.Unmarshal(rawParams, &params))
 	require.Len(t, params.Servers, 1)
-	if req.Method == framing.MethodSessionResume {
+	if wantResume {
 		require.Equal(t, agySessionID, params.SessionID)
 	}
 	proof := ""
@@ -120,13 +119,18 @@ func (w *agyWorkbench) open(t *testing.T, send func(any), req framing.Envelope, 
 		}
 	}
 	require.NotEmpty(t, proof)
-	if w.proof == proof {
+	if prevProof, _ := os.ReadFile(agyProofFile); string(prevProof) == proof {
 		t.Fatal("startup retry did not rotate bridge proof")
 	}
-	w.proof = proof
-	// Do not block the new handshake on shutdown of the revoked bridge subprocess.
-	// The fixture process owns both connections and cleans them up on exit.
-	w.bridge = connectAgyBridge(t, req.Params)
+	require.NoError(t, os.WriteFile(agyProofFile, []byte(proof), 0o600))
+}
+
+// open verifies bridge rotation across an empty-catalog retry of either handshake method.
+func (w *agyWorkbench) open(t *testing.T, send func(any), req framing.Envelope, empty bool) {
+	t.Helper()
+	requireRotatedAgyProof(t, req.Params, req.Method == framing.MethodSessionResume)
+	// Each startup attempt runs in its own peer process; Subfleet tears down the failed process group before retrying.
+	w.bridge = connectAgyBridge(t, req.Params, false)
 	const bridgeBound = "bridge-bound:"
 	recordLine(metaFile, bridgeBound+req.Method)
 	if !empty {
@@ -149,6 +153,33 @@ func (w *agyWorkbench) open(t *testing.T, send func(any), req framing.Envelope, 
 		publish()
 	}
 	sendAgySession(send, req.ID, agySessionID, w.options(empty))
+}
+
+// openStartupStatusScenario logs a TLS timeout and spawns a tracked bridge on attempt 1,
+// then gates attempt 2 on commandGate so E2E tests can observe live startup_status and reaped attempt-1 children.
+func (w *agyWorkbench) openStartupStatusScenario(
+	t *testing.T, send func(any), req framing.Envelope, logPath string, attempt int,
+) {
+	t.Helper()
+	requireRotatedAgyProof(t, req.Params, false)
+	if attempt == 1 {
+		recordLine(logPath, `failed to get model config: `+
+			`Post "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist": net/http: TLS handshake timeout`)
+		w.bridge = connectAgyBridge(t, req.Params, true)
+		recordLine(metaFile, "bridge-bound:"+req.Method)
+		sendAgySession(send, req.ID, agyIncompleteSessionID, w.options(true))
+		return
+	}
+	require.NoError(t, syscall.Mkfifo(commandGate, 0o600))
+	gate, err := os.OpenFile(commandGate, os.O_RDWR, 0)
+	require.NoError(t, err)
+	recordLine(requestsFile, agyStartupGateMarker)
+	_, readErr := gate.Read(make([]byte, 1))
+	_ = gate.Close()
+	require.NoError(t, readErr)
+	w.bridge = connectAgyBridge(t, req.Params, false)
+	recordLine(metaFile, "bridge-bound:"+req.Method)
+	sendAgySession(send, req.ID, agySessionID, w.options(false))
 }
 
 // deferCommands allows the peer to serve setup requests until the case releases discovery.
@@ -358,7 +389,8 @@ func (w *agyWorkbench) cancel(send func(any)) {
 }
 
 // connectAgyBridge discovers tools via the stdio bridge supplied by the session handshake.
-func connectAgyBridge(t *testing.T, params jsontext.Value) *mcp.ClientSession {
+// When recordChildPID is true, the spawned bridge PID is written to childPidsFile for teardown assertions.
+func connectAgyBridge(t *testing.T, params jsontext.Value, recordChildPID bool) *mcp.ClientSession {
 	t.Helper()
 	var session struct {
 		Servers []handshake.MCPServer `json:"mcpServers"`
@@ -392,6 +424,9 @@ func connectAgyBridge(t *testing.T, params jsontext.Value) *mcp.ClientSession {
 		Command: cmd, TerminateDuration: 0, MaxLineLength: 0,
 	}, nil)
 	require.NoError(t, err)
+	if recordChildPID && cmd.Process != nil {
+		recordLine(childPidsFile, strconv.Itoa(cmd.Process.Pid))
+	}
 	t.Cleanup(func() { _ = bridge.Close() })
 	_, err = bridge.ListTools(t.Context(), nil)
 	require.NoError(t, err)

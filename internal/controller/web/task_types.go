@@ -390,6 +390,8 @@ type TaskSnapshot struct {
 	ResolvedAnchorCursor mo.Option[int64]
 	// Chat carries the managed chat state when the task is managed.
 	Chat mo.Option[chat.State]
+	// StartupStatus carries ephemeral startup progress while the managed chat is starting.
+	StartupStatus mo.Option[string]
 	// Task holds the shared task header metadata.
 	Task Task
 	// Cursor is the high-water activity cursor at snapshot time.

@@ -1019,3 +1019,162 @@ func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
 	cancelDrain()
 	require.ErrorIs(t, drainErr, context.DeadlineExceeded)
 }
+
+// TestWatchedTaskStartupStatus verifies startup_status triggers selected-task invalidation and updates GetTask
+// only while starting.
+func TestWatchedTaskStartupStatus(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a starting managed chat on epoch 4 watched by an OpenStream session.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+	snap := NewMockSessionReadSnapshot(ctrl)
+	now := time.Date(2026, time.December, 30, 15, 0, 0, 0, time.UTC)
+	var chatState chat.State
+	chatState.ID = "orch-start"
+	chatState.Status = chat.Starting
+	chatState.Epoch = 4
+	current := TaskRecord{
+		Task: TaskRow{
+			WorktreeID:       mo.None[string](),
+			ArchivedAt:       mo.None[time.Time](),
+			Waiting:          false,
+			Chat:             mo.Some(chatState),
+			ID:               "orch-start",
+			Configuration:    mo.Some("coding"),
+			Title:            mo.Some("Starting chat"),
+			Registered:       true,
+			CWD:              "/repos/demo",
+			PhysicalCWD:      "/repos/demo",
+			GitCommonDir:     "",
+			Initiator:        "",
+			Description:      "",
+			ActiveCount:      0,
+			CreatedAt:        now,
+			LatestActivityAt: now,
+			Cursor:           0,
+			Workflow:         mo.None[RunRow](),
+			WorkStage:        mo.None[workstage.Stage](),
+		},
+		Sessions:  nil,
+		Workflows: nil,
+	}
+	status := mo.None[string]()
+	changes1 := make(chan struct{})
+	changes2 := make(chan struct{})
+	changes3 := make(chan struct{})
+	stubStreamCuts(source)
+	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
+	source.EXPECT().SubscribeHistory("orch-start").Return((<-chan struct{})(make(chan struct{}, 1)), func() {})
+	source.EXPECT().WorkspaceState().Return(int64(1), nil)
+	source.EXPECT().SubscribeChanges().Return(changes1)
+	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
+	source.EXPECT().ChatFaults().Return(map[string]chat.State{}).AnyTimes()
+	source.EXPECT().StartupStatus("orch-start", int64(4)).DoAndReturn(
+		func(_ string, _ int64) mo.Option[string] { return status },
+	).AnyTimes()
+	repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, fn func(SessionReadSnapshot) error) error {
+			return fn(snap)
+		},
+	).AnyTimes()
+	snap.EXPECT().ReadTask(gomock.Any(), TaskRead{
+		ID:     "orch-start",
+		Faults: nil,
+	}).DoAndReturn(
+		func(_ context.Context, _ TaskRead) (TaskRecord, bool, error) {
+			return current, true, nil
+		},
+	).AnyTimes()
+	snap.EXPECT().ReadTaskCursors(gomock.Any(), "orch-start").Return(nil, nil).AnyTimes()
+	snap.EXPECT().ReadTaskItemSpans(gomock.Any(), "orch-start").Return(nil, nil).AnyTimes()
+	snap.EXPECT().ReadTaskBatch(gomock.Any(), gomock.Any()).Return(ActivityPage{}, nil).AnyTimes()
+	snap.EXPECT().ReadCheckoutOrigins(gomock.Any(), "", "/repos/demo").Return([]CheckoutOrigin{{
+		PhysicalCWD: "/repos/demo",
+		WorktreeID:  mo.None[string](),
+	}}, nil).AnyTimes()
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-start", int64(0), gomock.Any(), maxLiveCatchUpRows).
+		Return(ActivityPage{}, TaskActivityOK, nil).AnyTimes()
+	inspector := stubWatchedCheckout(ctrl, snap)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), inspector, nil, nil)
+	svc.throttleInterval = 15 * time.Millisecond
+
+	readTask := func() webcontroller.TaskSnapshot {
+		t.Helper()
+		task, err := svc.GetTask(t.Context(), webcontroller.TaskQuery{
+			ID: "orch-start",
+			Page: webcontroller.TimelinePage{
+				Before:       mo.None[int64](),
+				After:        mo.None[int64](),
+				Seek:         mo.None[int64](),
+				AroundCursor: mo.None[int64](),
+				Limit:        10,
+			},
+		})
+		require.NoError(t, err)
+		return task
+	}
+
+	// Act by reading the initial task snapshot and opening a selected-task stream anchored to its digest.
+	before := readTask()
+	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
+		Monitor:     false,
+		MonitorOnly: false,
+		TaskDigest:  mo.Some(before.MetadataDigest),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
+		TaskID:      mo.Some("orch-start"),
+		SessionID:   mo.None[string](),
+		AfterSeq:    0,
+	})
+	require.NoError(t, err)
+	defer stream.Close()
+	requireStreamOpening(t, stream)
+
+	// Act by publishing only startup_status with the same revision and cursor, then waking the stream.
+	const retrying = "Retrying startup (2/4 in 2s) · model catalog unavailable: TLS handshake timeout"
+	status = mo.Some(retrying)
+	source.EXPECT().SubscribeChanges().Return(changes2)
+	close(changes1)
+	readCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	fleet1, err := stream.ReadNext(readCtx)
+	require.NoError(t, err)
+	task1, err := stream.ReadNext(readCtx)
+	require.NoError(t, err)
+	during := readTask()
+
+	// Assert the selected-task stream emitted task_changed for the status-only change and GetTask reflects it.
+	require.Equal(t, webcontroller.StreamEventFleetChanged, fleet1.Kind)
+	require.Equal(t, webcontroller.StreamEventTaskChanged, task1.Kind)
+	require.True(t, before.StartupStatus.IsNone())
+	require.Equal(t, mo.Some(retrying), during.StartupStatus)
+	require.NotEqual(t, before.MetadataDigest, during.MetadataDigest)
+
+	// Act by clearing startup_status while still Starting and waking the stream again.
+	status = mo.None[string]()
+	source.EXPECT().SubscribeChanges().Return(changes3)
+	close(changes2)
+	fleet2, err := stream.ReadNext(readCtx)
+	require.NoError(t, err)
+	task2, err := stream.ReadNext(readCtx)
+	require.NoError(t, err)
+	cleared := readTask()
+
+	// Assert clearing startup_status while Starting also invalidates the selected task and restores the digest.
+	require.Equal(t, webcontroller.StreamEventFleetChanged, fleet2.Kind)
+	require.Equal(t, webcontroller.StreamEventTaskChanged, task2.Kind)
+	require.True(t, cleared.StartupStatus.IsNone())
+	require.Equal(t, before.MetadataDigest, cleared.MetadataDigest)
+
+	// Act by moving the chat to Ready while a stale startup_status remains in the mock source.
+	status = mo.Some(retrying)
+	readyState := chatState
+	readyState.Status = chat.Ready
+	current.Task.Chat = mo.Some(readyState)
+	afterReady := readTask()
+
+	// Assert GetTask suppresses startup_status once the chat leaves Starting.
+	require.True(t, afterReady.StartupStatus.IsNone())
+}

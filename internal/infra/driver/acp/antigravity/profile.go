@@ -87,6 +87,7 @@ var (
 	_ acp.CompactionProfile          = (*profile)(nil)
 	_ acp.CommandProfile             = (*profile)(nil)
 	_ acp.Profile                    = (*profile)(nil)
+	_ acp.StartupRetrier             = (*profile)(nil)
 	_ acp.WaitLimitedProfile         = (*profile)(nil)
 	_ acp.ProtectedPathsProfile      = (*profile)(nil)
 	_ acp.ManagedDefinitionProfile   = (*profile)(nil)
@@ -160,12 +161,13 @@ func (p *profile) PrepareSession(ctx acp.LaunchContext) (acp.Session, error) {
 		return nil, err
 	}
 	return &launchSession{
-		ctx:        ctx,
-		logPath:    logPath,
-		logCleanup: cleanup,
-		logOffset:  0,
-		rawTexts:   nil,
-		keptTexts:  nil,
+		ctx:           ctx,
+		logPath:       logPath,
+		logCleanup:    cleanup,
+		logOffset:     0,
+		openLogOffset: 0,
+		rawTexts:      nil,
+		keptTexts:     nil,
 		blockFences: fenceTracker{
 			char:   0,
 			length: 0,
