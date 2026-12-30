@@ -73,6 +73,7 @@ func checkManagedSteeringEcho(t *testing.T, echoFirst bool) {
 			AnswerRequest: nil,
 			OnLoss:        nil,
 			OnUsage:       nil,
+			OnRateLimits:  nil,
 		},
 		Guidance: Guidance{},
 		Plan:     launch.Snapshot{},

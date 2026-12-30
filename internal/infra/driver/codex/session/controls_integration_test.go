@@ -43,6 +43,7 @@ func TestModelImageSupport(t *testing.T) {
 		AnswerRequest: nil,
 		OnLoss:        nil,
 		OnUsage:       nil,
+		OnRateLimits:  nil,
 		pendingUsage:  nil,
 		nextID:        0,
 		controls:      sessionControls{},

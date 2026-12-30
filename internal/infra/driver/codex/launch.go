@@ -147,6 +147,7 @@ func (s *Service) start(
 	if err != nil {
 		return nil, err
 	}
+	ops.loadQuotaPush = s.loadQuotaPush
 	snapshot, err := launch.Decode(prepared)
 	if err != nil {
 		return nil, err

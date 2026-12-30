@@ -91,6 +91,7 @@ func checkLargeImageExchange(t *testing.T, method string) {
 			AnswerRequest: nil,
 			OnLoss:        nil,
 			OnUsage:       nil,
+			OnRateLimits:  nil,
 		},
 		Guidance:  Guidance{},
 		Plan:      launch.Snapshot{},

@@ -3,6 +3,7 @@ package codex
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/samber/mo"
@@ -17,6 +18,7 @@ import (
 	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
+	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 )
 
 // operations groups the independent Codex app-server lifecycle stages for one version route.
@@ -41,12 +43,20 @@ type operations struct {
 	answerRequest func(method string) map[string]any
 	// interrupt cancels the active native turn and drains its terminal events.
 	interrupt func(s *protocol, ctx context.Context) error
+	// loadQuotaPush reads the registered passive quota push sink for active sessions.
+	loadQuotaPush func() func(quotauc.PushObservation)
 }
 
 // Service prepares, launches and continues Codex conversations.
 type Service struct {
 	// compatibility selects version-specific operations for installed Codex CLIs.
 	compatibility compat.Compatibility[operations]
+	// clientVersion identifies Subfleet during Codex app-server handshakes.
+	clientVersion string
+	// quotaPushMu guards quotaPush registration and reads.
+	quotaPushMu sync.RWMutex
+	// quotaPush receives passive rate-limit updates from active handles.
+	quotaPush func(quotauc.PushObservation)
 }
 
 var (
@@ -55,6 +65,8 @@ var (
 	_ executionuc.ManagedDriver     = (*Service)(nil)
 	_ executionuc.WaitLimitedDriver = (*Service)(nil)
 	_ gitopsuc.TextGenerator        = (*Service)(nil)
+	_ quotauc.Collector             = (*Service)(nil)
+	_ quotauc.PushCollector         = (*Service)(nil)
 )
 
 // ManagedWaitLimit leaves one minute for overhead before the managed bridge deadline.
@@ -64,12 +76,19 @@ func (*Service) ManagedWaitLimit(executionuc.PreparedLaunch) mo.Option[time.Dura
 
 // New constructs the Codex adapter with its production CLI compatibility routes and client version.
 func New(clientVersion string) *Service {
-	return newWithCompatibility(defaultCompatibility(clientVersion))
+	svc := newWithCompatibility(defaultCompatibility(clientVersion))
+	svc.clientVersion = clientVersion
+	return svc
 }
 
 // newWithCompatibility constructs a Codex adapter with an explicit compatibility table.
 func newWithCompatibility(compatibility compat.Compatibility[operations]) *Service {
-	return &Service{compatibility: compatibility}
+	return &Service{
+		compatibility: compatibility,
+		clientVersion: "",
+		quotaPushMu:   sync.RWMutex{},
+		quotaPush:     nil,
+	}
 }
 
 // CheckAvailability identifies the local CLI and selects its app-server handler.
@@ -146,5 +165,6 @@ func defaultOperations(clientVersion string) operations {
 		interrupt: func(s *protocol, ctx context.Context) error {
 			return s.submission.Interrupt(ctx)
 		},
+		loadQuotaPush: nil,
 	}
 }

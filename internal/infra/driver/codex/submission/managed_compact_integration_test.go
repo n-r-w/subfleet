@@ -58,6 +58,7 @@ func checkCompactExchange(t *testing.T, scenario string) {
 		OnLoss:        func(err error) { loss = err },
 		AnswerRequest: func(string) map[string]any { return map[string]any{"result": struct{}{}} },
 		OnUsage:       func(ctx context.Context, event uc.DriverEvent) error { return event.Publish(ctx, events) },
+		OnRateLimits:  nil,
 	}
 	state := State{
 		Guidance:  Guidance{},

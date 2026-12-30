@@ -33,9 +33,11 @@ type Transport struct {
 	// AnswerRequest builds the reply payload for a server-initiated JSON-RPC request.
 	AnswerRequest func(method string) map[string]any
 	// OnLoss records a terminal transport or process failure observed during Receive.
-	OnLoss       func(error)
-	OnUsage      func(context.Context, executionuc.DriverEvent) error // Managed observation sink including stop drain.
-	pendingUsage map[string]chat.ContextUsage                         // Latest pre-bind snapshot per candidate thread.
+	OnLoss  func(error)
+	OnUsage func(context.Context, executionuc.DriverEvent) error // Managed observation sink including stop drain.
+	// OnRateLimits observes account/rateLimits/updated notifications when configured.
+	OnRateLimits func(context.Context, jsontext.Value) error
+	pendingUsage map[string]chat.ContextUsage // Latest pre-bind snapshot per candidate thread.
 	// nextID allocates monotonically increasing JSON-RPC request identifiers.
 	nextID uint64
 	// controls stores the thread-scoped capabilities and readback state.
@@ -167,6 +169,9 @@ func (t *Transport) Dispatch(
 		if frame.Method == usageUpdated && t.OnUsage != nil {
 			return t.observeUsage(ctx, frame.Params)
 		}
+		if frame.Method == framing.RateLimitsUpdated && t.OnRateLimits != nil {
+			return t.OnRateLimits(ctx, frame.Params)
+		}
 		if frame.Method == settingsUpdated && t.controls.thread != "" {
 			return t.observeSettings(ctx, frame)
 		}
@@ -183,6 +188,23 @@ func (t *Transport) Dispatch(
 // cwdKey names the working directory field in Codex RPC requests.
 const cwdKey = "cwd"
 
+// Initialize performs the Codex app-server handshake without starting or resuming a thread.
+func Initialize(ctx context.Context, t *Transport, clientVersion string) error {
+	const clientName, clientTitle = "subfleet", "Subfleet"
+	params := map[string]any{
+		"clientInfo":   map[string]string{"name": clientName, "title": clientTitle, "version": clientVersion},
+		"capabilities": map[string]bool{"experimentalApi": true},
+	}
+	if _, err := t.Call(ctx, framing.Initialize, params, ignoreNotification); err != nil {
+		return err
+	}
+	notice := map[string]string{
+		framing.RPCVersionKey: framing.RPCVersion,
+		framing.RPCMethodKey:  framing.Initialized,
+	}
+	return t.writeFrame(ctx, framing.Initialized, notice, ignoreNotification)
+}
+
 // Acquire negotiates stdio and verifies the new or resumed native thread.
 func Acquire(
 	ctx context.Context,
@@ -193,23 +215,11 @@ func Acquire(
 	saved string,
 	clientVersion string,
 ) (string, error) {
-	const clientName, clientTitle = "subfleet", "Subfleet"
-	params := map[string]any{
-		"clientInfo":   map[string]string{"name": clientName, "title": clientTitle, "version": clientVersion},
-		"capabilities": map[string]bool{"experimentalApi": true},
-	}
-	if _, err := t.Call(ctx, framing.Initialize, params, ignoreNotification); err != nil {
-		return "", err
-	}
-	notice := map[string]string{
-		framing.RPCVersionKey: framing.RPCVersion,
-		framing.RPCMethodKey:  framing.Initialized,
-	}
-	if err := t.writeFrame(ctx, framing.Initialized, notice, ignoreNotification); err != nil {
+	if err := Initialize(ctx, t, clientVersion); err != nil {
 		return "", err
 	}
 	method := framing.ThreadStart
-	params = map[string]any{
+	params := map[string]any{
 		cwdKey:           req.PhysicalCWD,
 		"approvalPolicy": DenyApproval,
 		"sandbox":        plan.Mode,

@@ -42,6 +42,12 @@ const (
 	TurnCompleted = "turn/completed"
 	// TurnDiagnostic reports a turn fault that may be retried.
 	TurnDiagnostic = "error"
+	// AccountRead queries the active Codex authentication state.
+	AccountRead = "account/read"
+	// RateLimitsRead queries current Codex subscription rate limits.
+	RateLimitsRead = "account/rateLimits/read"
+	// RateLimitsUpdated reports an updated Codex rate limit snapshot.
+	RateLimitsUpdated = "account/rateLimits/updated"
 )
 
 const (
