@@ -175,21 +175,210 @@ describe('TopBar reload config and status indicators', () => {
     });
   });
 
-  // A disconnected Workbench offers reconnect rather than a live-only reload.
-  it('replaces Live in place and disables reload when disconnected', () => {
-    // Arrange a reconnect handler and render the disconnected toolbar.
+  // A disconnected Workbench offers reconnect rather than a live-only reload or stale activity.
+  it('replaces the connected indicator with a reconnect button, hides activity, and disables reload when disconnected', () => {
+    // Arrange a reconnect handler and active fleet summary in the disconnected toolbar.
     const onReconnect = vi.fn();
-    renderTopBar(vi.fn(), { connectionState: 'disconnected', onReconnect });
+    renderTopBar(vi.fn(), {
+      connectionState: 'disconnected',
+      onReconnect,
+      activity: {
+        running_chats: 1,
+        active_subagents: 1,
+        items: [
+          {
+            id: 'chat-1',
+            kind: 'managed',
+            title: 'Active chat',
+            project_key: 'p_alpha',
+            project_name: 'alpha',
+            running_chat: true,
+            active_subagents: 1,
+          },
+        ],
+      },
+    });
 
-    // Assert a quiet disconnected state with reload disabled.
+    // Assert disconnected reconnect button, no stale activity trigger, and reload disabled.
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('button', { name: /active agents/i })).toBeNull();
     expect(screen.getByRole('button', { name: /reload config/i })).toBeDisabled();
     expect(screen.getByAltText('Subfleet')).toHaveAttribute('src', '/favicon.svg');
+
     // Act by clicking the connection action.
-    fireEvent.click(screen.getByRole('button', { name: /reconnect/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
 
     // Assert it requests a reconnect.
     expect(onReconnect).toHaveBeenCalledTimes(1);
+  });
+
+  // Connecting state exposes a non-interactive status indicator, hides stale activity, and disables reload.
+  it('shows a non-interactive connecting status and hides global activity while connecting', () => {
+    // Arrange a connecting toolbar carrying cached active agents.
+    renderTopBar(vi.fn(), {
+      connectionState: 'connecting',
+      activity: {
+        running_chats: 1,
+        active_subagents: 0,
+        items: [
+          {
+            id: 'chat-1',
+            kind: 'managed',
+            title: 'Working',
+            project_key: 'p_alpha',
+            project_name: 'alpha',
+            running_chat: true,
+            active_subagents: 0,
+          },
+        ],
+      },
+    });
+
+    // Assert connecting renders a non-interactive status and hides the activity trigger.
+    const connecting = screen.getByRole('status', { name: 'Reconnecting…' });
+    expect(connecting.tagName).not.toBe('BUTTON');
+    expect(screen.queryByRole('button', { name: /active agents/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /reload config/i })).toBeDisabled();
+  });
+
+  // Live idle state exposes a non-interactive Connected status and opens an empty-state popover.
+  it('opens an idle popover confirming no active chats or subagents when live', async () => {
+    // Arrange a live toolbar with zero active agents.
+    renderTopBar(vi.fn(), {
+      connectionState: 'live',
+      activity: { running_chats: 0, active_subagents: 0, items: [] },
+    });
+
+    const connected = screen.getByRole('status', { name: 'Connected' });
+    expect(connected.tagName).not.toBe('BUTTON');
+    const trigger = screen.getByRole('button', { name: 'No active agents' });
+    expect(trigger).not.toHaveTextContent(/\d/);
+
+    // Act by opening the popover.
+    fireEvent.click(trigger);
+
+    // Assert the idle status and empty state message render inside the dialog and focus moves into the dialog.
+    const dialog = await screen.findByRole('dialog', { name: 'Active agents' });
+    expect(dialog).toHaveTextContent('Idle');
+    expect(dialog).toHaveTextContent('No running chats or subagents.');
+    await waitFor(() => expect(dialog).toHaveFocus());
+
+    // Act by pressing Escape.
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    // Assert the popover closes and focus returns to the trigger.
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Active agents' })).toBeNull());
+    expect(trigger).toHaveFocus();
+  });
+
+  // Active global activity distinguishes running vs child-only managed rows, focuses the first row, exposes tooltips, and navigates on click.
+  it('displays combined active count, metadata breakdown, and navigates to the selected task', async () => {
+    // Arrange running managed, child-only managed, untitled managed, and external active entries.
+    const onSelectActivityTask = vi.fn();
+    renderTopBar(vi.fn(), {
+      connectionState: 'live',
+      selectedTaskId: 'chat-1',
+      onSelectActivityTask,
+      activity: {
+        running_chats: 2,
+        active_subagents: 4,
+        items: [
+          {
+            id: 'chat-1',
+            kind: 'managed',
+            title: 'Implement topbar',
+            configuration: 'antigravity',
+            project_key: 'p_subfleet',
+            project_name: 'subfleet',
+            worktree: { branch: 'feat/topbar', removed: false },
+            workflow: { workflow_id: 'coding', stage_id: 'implement' },
+            running_chat: true,
+            active_subagents: 2,
+          },
+          {
+            id: 'chat-child-only',
+            kind: 'managed',
+            title: 'Idle parent with child',
+            configuration: 'antigravity',
+            project_key: 'p_subfleet',
+            project_name: 'subfleet',
+            running_chat: false,
+            active_subagents: 1,
+          },
+          {
+            id: 'chat-2',
+            kind: 'managed',
+            title: 'antigravity',
+            configuration: 'antigravity',
+            project_key: 'p_docs',
+            project_name: 'docs',
+            worktree: { removed: true },
+            running_chat: true,
+            active_subagents: 0,
+          },
+          {
+            id: 'ext-1',
+            kind: 'external',
+            title: 'External review',
+            project_key: 'p_ext',
+            project_name: 'ext-repo',
+            running_chat: false,
+            active_subagents: 1,
+          },
+        ],
+      },
+    });
+
+    // Assert the trigger shows the combined count badge and descriptive accessible label.
+    const trigger = screen.getByRole('button', {
+      name: 'Active agents · 2 chats · 4 subagents',
+    });
+    expect(trigger).toHaveTextContent('6');
+
+    // Act by opening the popover.
+    fireEvent.click(trigger);
+
+    // Assert header counts, dialog entry focus, running vs child-only icon state, tooltips, and row metadata.
+    const dialog = await screen.findByRole('dialog', { name: 'Active agents' });
+    expect(dialog).toHaveTextContent('2 chats · 4 subagents');
+    await waitFor(() => expect(dialog).toHaveFocus());
+    const firstRow = screen.getByRole('button', { name: /Implement topbar/i });
+    expect(firstRow).toHaveAttribute('aria-current', 'true');
+    expect(firstRow.querySelector('[data-entity="chat"]')).toHaveAttribute(
+      'data-call-state',
+      'pending',
+    );
+    expect(firstRow.querySelector('.sf-activity-pop-project')).toHaveAttribute('title', 'subfleet');
+    expect(firstRow.querySelector('.sf-activity-pop-wt')).toHaveAttribute('title', 'feat/topbar');
+    expect(firstRow).toHaveTextContent('coding');
+    expect(firstRow).toHaveTextContent('implement');
+    expect(firstRow).toHaveTextContent('2');
+
+    const childOnlyRow = screen.getByRole('button', { name: /Idle parent with child/i });
+    expect(childOnlyRow.querySelector('[data-entity="chat"]')).not.toHaveAttribute(
+      'data-call-state',
+    );
+    expect(childOnlyRow).toHaveTextContent('1');
+
+    const untitledRow = screen.getByRole('button', { name: /New chat/i });
+    expect(untitledRow.querySelector('.sf-activity-pop-project')).toHaveAttribute('title', 'docs');
+    expect(untitledRow.querySelector('.sf-activity-pop-wt')).toHaveAttribute(
+      'title',
+      'Detached HEAD (removed)',
+    );
+
+    const externalRow = screen.getByRole('button', { name: /External review/i });
+    expect(externalRow).toHaveTextContent('ext-repo');
+    expect(externalRow).toHaveTextContent('External session');
+    expect(externalRow).toHaveTextContent('1');
+
+    // Act by selecting the untitled task row.
+    fireEvent.click(untitledRow);
+
+    // Assert the callback fires with task ID and project key and the popover closes.
+    expect(onSelectActivityTask).toHaveBeenCalledWith('chat-2', 'p_docs');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Active agents' })).toBeNull());
   });
 
   // Switching outer Settings tabs preserves unsaved Git writing edits until the modal closes.

@@ -51,6 +51,8 @@ func taskNavigation(navigation, members string) string {
  WHERE w.owner=t.id AND w.attempt_id=c.attempt_id AND ` + outstandingWait + `),
  (SELECT op.id FROM managed_operations op WHERE op.owner=t.id
  AND op.disposition='` + chat.Admitted + `' AND op.kind='` + chat.Compact + `' LIMIT 1),
+ (SELECT op.id FROM managed_operations op WHERE op.owner=t.id
+ AND op.disposition='` + chat.Admitted + `' AND op.kind='` + chat.Native + `' LIMIT 1),
  ws.id,coalesce(ws.name,''),coalesce(ws.category,''),coalesce(ws.sort_order,0)
  FROM navigation_roots t LEFT JOIN members m ON m.task_id=t.id
  LEFT JOIN orchestrators o ON o.id=t.id
@@ -96,6 +98,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 		var created, latest int64
 		var archived sql.NullInt64
 		var state chat.State
+		var nativeID mo.Option[string]
 		var stageID sql.NullString
 		var stage workstage.Stage
 
@@ -132,10 +135,21 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			&state.Diagnostic,
 			&state.Delivery,
 			&state.Outcome,
-			&state.Epoch, &row.WorktreeID, &row.Waiting, &state.Compaction,
+			&state.Epoch, &row.WorktreeID, &row.Waiting, &state.Compaction, &nativeID,
 			&stageID, &stage.Name, &stage.Category, &stage.SortOrder,
 		); err != nil {
 			return nil, fmt.Errorf("scan task: %w", err)
+		}
+		if id, ok := nativeID.Get(); ok {
+			state.Active = mo.Some(chat.Action{
+				Binding:            mo.None[chat.PromptBinding](),
+				Images:             nil,
+				ID:                 id,
+				Kind:               chat.Native,
+				Text:               "",
+				AttemptID:          0,
+				CapabilityRevision: 0,
+			})
 		}
 		if state.Status != "" {
 			state.ID = row.ID

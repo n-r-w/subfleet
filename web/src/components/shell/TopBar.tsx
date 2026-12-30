@@ -1,9 +1,9 @@
 import { MoonOutlined, ReloadOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
-import { Alert, Button, Tag } from 'antd';
+import { Alert } from 'antd';
 import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
-import type { ReloadResult } from '../../api/types';
+import type { FleetActivity, ReloadResult } from '../../api/types';
 import type { ThemeMode } from '../../state/theme';
 import type { usePanels } from '../../state/usePanels';
 import type { StreamConnectionState } from '../../state/useWebStream';
@@ -13,6 +13,7 @@ import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { SearchIcon } from '../ui/SearchIcons';
 import { IconButton } from '../ui/ViewHeader';
 import { BoardIcon, CLOSE_WORKSPACE_BOARD, WORKSPACE_BOARD } from './BoardHeader';
+import { TopBarStatus } from './TopBarStatus';
 
 // Utility actions and accessible theme hints.
 const reloadLabel = 'Reload config';
@@ -189,6 +190,12 @@ function SendingSettings({
 export interface TopBarProps {
   /** Live connection state controlling reconnect and reload availability. */
   connectionState: StreamConnectionState;
+  /** Unfiltered daemon-wide active agent summary when available. */
+  activity?: FleetActivity;
+  /** Currently selected task ID for highlighting in the global activity popover. */
+  selectedTaskId?: string;
+  /** Navigates to an active task chosen from the global activity popover. */
+  onSelectActivityTask?: (taskId: string, projectKey: string) => void;
   /** Workspace side panes, absent on routes without docked navigation. */
   navigation: {
     /** Chat list visibility and toggle state. */
@@ -233,6 +240,9 @@ export interface TopBarProps {
 // Keeps global controls and connection feedback in stable positions.
 export const TopBar = memo(function TopBar({
   connectionState,
+  activity,
+  selectedTaskId,
+  onSelectActivityTask,
   navigation,
   boardOpen,
   boardButtonRef,
@@ -298,25 +308,13 @@ export const TopBar = memo(function TopBar({
             <img src="/favicon.svg" alt="Subfleet" width="21" height="21" />
             <span aria-hidden="true">Subfleet</span>
           </span>
-          <div className="sf-connection">
-            {connectionState === 'disconnected' ? (
-              <Button
-                size="small"
-                danger
-                onClick={onReconnect}
-                title="Connection lost. Showing cached data."
-              >
-                Reconnect
-              </Button>
-            ) : (
-              <Tag
-                color={connectionState === 'live' ? 'success' : 'processing'}
-                className="sf-status-pill"
-              >
-                {connectionState === 'live' ? 'Live' : 'Connecting…'}
-              </Tag>
-            )}
-          </div>
+          <TopBarStatus
+            connectionState={connectionState}
+            activity={activity}
+            selectedTaskId={selectedTaskId}
+            onReconnect={onReconnect}
+            onSelectTask={onSelectActivityTask}
+          />
         </div>
 
         <div className="sf-topbar-right">

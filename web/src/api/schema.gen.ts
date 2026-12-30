@@ -2649,6 +2649,29 @@ export interface components {
             /** @description Historical answer of a completed wait target, available in session history only. */
             response?: string;
         };
+        /** @description Task with at least one running managed chat or active subagent across the daemon. */
+        WebActiveAgent: {
+            id: string;
+            kind: components["schemas"]["WebTaskKind"];
+            title: string;
+            configuration?: string;
+            project_key: string;
+            project_name: string;
+            worktree?: components["schemas"]["WebActiveAgentWorktree"];
+            workflow?: components["schemas"]["WebActiveAgentWorkflow"];
+            running_chat: boolean;
+            active_subagents: number;
+        };
+        /** @description Active workflow summary for an active agent entry. */
+        WebActiveAgentWorkflow: {
+            workflow_id: string;
+            stage_id: string;
+        };
+        /** @description Linked worktree summary for an active agent entry. */
+        WebActiveAgentWorktree: {
+            branch?: string;
+            removed: boolean;
+        };
         WebActiveWorkConflict: {
             error: string;
             running_chats: number;
@@ -3148,6 +3171,12 @@ export interface components {
              * @description Preview byte cap reported when preview_kind is oversized.
              */
             preview_limit_bytes?: number;
+        };
+        /** @description Daemon-wide active agent summary independent of list filters, archive view, and pagination. */
+        WebFleetActivity: {
+            running_chats: number;
+            active_subagents: number;
+            items: components["schemas"]["WebActiveAgent"][];
         };
         /**
          * @description Strongest changed descendant in a visible folder.
@@ -4475,6 +4504,8 @@ export interface components {
             home_path?: string;
             /** @description OS username of the daemon, when known. */
             host_user?: string;
+            /** @description Unfiltered daemon-wide active agent summary. */
+            activity: components["schemas"]["WebFleetActivity"];
             tasks: components["schemas"]["WebTaskCard"][];
             /** @description Project groups and their matching chat counts before pagination, in traversal order. */
             groups: components["schemas"]["WebTaskGroup"][];

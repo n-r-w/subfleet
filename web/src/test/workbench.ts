@@ -100,7 +100,7 @@ export async function connect({
       stream.emitEvent('task_changed', {});
     }
   });
-  await screen.findByText('Live');
+  await screen.findByRole('status', { name: 'Connected' });
 }
 
 // Build a managed task timeline event with a stable item and attempt identity.

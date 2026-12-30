@@ -1352,6 +1352,39 @@ model WebTaskCard {
   task: WebTask;
 }
 
+/** Linked worktree summary for an active agent entry. */
+model WebActiveAgentWorktree {
+  branch?: string;
+  removed: boolean;
+}
+
+/** Active workflow summary for an active agent entry. */
+model WebActiveAgentWorkflow {
+  workflow_id: string;
+  stage_id: string;
+}
+
+/** Task with at least one running managed chat or active subagent across the daemon. */
+model WebActiveAgent {
+  id: string;
+  kind: WebTaskKind;
+  title: string;
+  configuration?: string;
+  project_key: string;
+  project_name: string;
+  worktree?: WebActiveAgentWorktree;
+  workflow?: WebActiveAgentWorkflow;
+  running_chat: boolean;
+  active_subagents: integer;
+}
+
+/** Daemon-wide active agent summary independent of list filters, archive view, and pagination. */
+model WebFleetActivity {
+  running_chats: integer;
+  active_subagents: integer;
+  items: WebActiveAgent[];
+}
+
 model WebTasksResponse {
   /** Opaque continuity cut to pass when opening a live stream. */
   fleet_cut: string;
@@ -1360,6 +1393,8 @@ model WebTasksResponse {
   home_path?: string;
   /** OS username of the daemon, when known. */
   host_user?: string;
+  /** Unfiltered daemon-wide active agent summary. */
+  activity: WebFleetActivity;
   tasks: WebTaskCard[];
   /** Project groups and their matching chat counts before pagination, in traversal order. */
   groups: WebTaskGroup[];

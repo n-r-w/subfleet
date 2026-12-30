@@ -651,6 +651,19 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.NotContains(t, schemas[name].Properties, "has_more")
 	}
 	require.Contains(t, schemas["WebTasksResponse"].Required, "has_more")
+	require.Contains(t, schemas["WebTasksResponse"].Required, "activity")
+	require.Len(t, schemas["WebTasksResponse"].Properties["activity"].AllOf, 1)
+	require.Equal(
+		t,
+		"#/components/schemas/WebFleetActivity",
+		schemas["WebTasksResponse"].Properties["activity"].AllOf[0].Ref,
+	)
+	require.ElementsMatch(
+		t,
+		[]string{"running_chats", "active_subagents", "items"},
+		schemas["WebFleetActivity"].Required,
+	)
+	require.Equal(t, "#/components/schemas/WebActiveAgent", schemas["WebFleetActivity"].Properties["items"].Items.Ref)
 	require.Contains(t, schemas["SessionDetailResponse"].Required, "history")
 	require.NotContains(t, schemas["SessionDetailResponse"].Properties, "entries")
 	require.Equal(t, "int64", schemas["SessionDetailResponse"].Properties["active_turn"].Format)

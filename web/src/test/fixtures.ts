@@ -30,6 +30,7 @@ export const task = {
 export const page = {
   fleet_cut: 'boot:1:1',
   archived_count: 0,
+  activity: { running_chats: 0, active_subagents: 0, items: [] },
   tasks: [{ group_key: task.project.key, task }],
   projects: [ALPHA_PROJECT],
   groups: [{ key: task.project.key, count: 1, waiting_count: 0, on_hold_count: 0 }],

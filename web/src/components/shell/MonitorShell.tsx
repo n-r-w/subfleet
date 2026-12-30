@@ -52,6 +52,7 @@ import {
   type ProjectInspectorTab,
   projectCheckout,
   projectDestination,
+  taskDestination,
   useReview,
 } from '../../state/useReview';
 import { useRefreshSessionDetail, useSessionDetail } from '../../state/useSessionDetail';
@@ -468,6 +469,10 @@ function WorkbenchShell({
       onMonitorRemoved,
       onGrantInvalid,
     });
+  const { markActivityStale } = chatList;
+  useLayoutEffect(() => {
+    if (connectionState === 'disconnected') markActivityStale();
+  }, [connectionState, markActivityStale]);
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
   const work = useWorkbench(
     connectionState === 'live',
@@ -960,13 +965,13 @@ function WorkbenchShell({
     }
   }, [viewingSession, sessionId]);
   // Navigation uncovers the destination without restoring the previous review's focus.
-  function uncoverSelection() {
+  const uncoverSelection = useCallback(() => {
     returnFocus.current = null;
     clearLocalInspection();
     setFocusMode('none');
     dismiss();
     startTransition(() => setBoardOpen(false));
-  }
+  }, [clearLocalInspection, dismiss]);
 
   const closeBoard = useCallback(() => {
     setBoardOpen(false);
@@ -1145,6 +1150,14 @@ function WorkbenchShell({
       unseen.size,
     ],
   );
+  const handleSelectActivityTask = useCallback(
+    (taskId: string, targetProjectKey: string) => {
+      uncoverSelection();
+      chatList.revealProject(targetProjectKey);
+      void navigate(taskDestination(taskId, location.search));
+    },
+    [chatList, location.search, navigate, uncoverSelection],
+  );
   const handleSelectChat = useCallback(() => {
     clearLocalInspection();
     setFocusMode('none');
@@ -1198,6 +1211,9 @@ function WorkbenchShell({
       />
       <TopBar
         connectionState={connectionState}
+        activity={chatList.activity}
+        selectedTaskId={id}
+        onSelectActivityTask={handleSelectActivityTask}
         themeMode={themeMode}
         onToggleTheme={onToggleTheme}
         onReloadConfig={handleReloadConfig}

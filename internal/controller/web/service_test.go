@@ -560,6 +560,7 @@ func TestTasksProjectSort(t *testing.T) {
 				ArchiveMatches: mo.None[int32](),
 				HomePath:       mo.None[string](),
 				HostUser:       tc.hostUser,
+				Activity:       FleetActivity{},
 				Tasks:          nil,
 				Groups:         nil,
 				Projects:       nil,
@@ -587,6 +588,112 @@ func TestTasksProjectSort(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestTasksActivityWire checks that GET /api/v1/web/tasks serializes daemon-wide activity summaries accurately.
+func TestTasksActivityWire(t *testing.T) {
+	t.Parallel()
+	// Arrange a monitor returning a populated activity summary.
+	ctrl := gomock.NewController(t)
+	monitor := NewMockMonitorUsecase(ctrl)
+	svc := New(
+		monitor,
+		NewMockFileUsecase(ctrl),
+		NewMockReloadUsecase(ctrl),
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil, nil, nil, nil,
+	)
+	monitor.EXPECT().ListTasks(t.Context(), gomock.Any()).Return(TasksPage{
+		FleetCut:       "boot:1:1",
+		ArchivedCount:  0,
+		ArchiveMatches: mo.None[int32](),
+		HomePath:       mo.None[string](),
+		HostUser:       mo.None[string](),
+		Activity: FleetActivity{
+			RunningChats:    1,
+			ActiveSubagents: 3,
+			Items: []ActiveAgent{
+				{
+					ID:            "chat-1",
+					Kind:          TaskManaged,
+					Title:         "Implement header",
+					Configuration: mo.Some("antigravity"),
+					ProjectKey:    "proj-subfleet",
+					ProjectName:   "subfleet",
+					Worktree: mo.Some(ActiveAgentWorktree{
+						Branch:  mo.Some("feat/topbar"),
+						Removed: false,
+					}),
+					Workflow: mo.Some(ActiveAgentWorkflow{
+						WorkflowID: "coding",
+						StageID:    "implement",
+					}),
+					RunningChat:     true,
+					ActiveSubagents: 2,
+				},
+				{
+					ID:              "ext-1",
+					Kind:            TaskExternal,
+					Title:           "External CLI",
+					Configuration:   mo.None[string](),
+					ProjectKey:      "proj-docs",
+					ProjectName:     "docs",
+					Worktree:        mo.None[ActiveAgentWorktree](),
+					Workflow:        mo.None[ActiveAgentWorkflow](),
+					RunningChat:     false,
+					ActiveSubagents: 1,
+				},
+			},
+		},
+		Tasks:    nil,
+		Groups:   nil,
+		Projects: nil,
+		Total:    0,
+		Matching: 0,
+		HasMore:  false,
+	}, nil)
+
+	// Act by calling the generated list endpoint.
+	rec := httptest.NewRecorder()
+	svc.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/web/tasks", http.NoBody))
+
+	// Assert activity counts, items, and optional metadata fields match the wire contract.
+	require.Equal(t, http.StatusOK, rec.Code)
+	var wire webapi.WebTasksResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &wire))
+	require.Equal(t, 1, wire.Activity.RunningChats)
+	require.Equal(t, 3, wire.Activity.ActiveSubagents)
+	require.Len(t, wire.Activity.Items, 2)
+	require.Equal(t, "chat-1", wire.Activity.Items[0].Id)
+	require.Equal(t, webapi.WebTaskKindManaged, wire.Activity.Items[0].Kind)
+	require.Equal(t, "Implement header", wire.Activity.Items[0].Title)
+	require.Equal(t, new("antigravity"), wire.Activity.Items[0].Configuration)
+	require.Equal(t, "proj-subfleet", wire.Activity.Items[0].ProjectKey)
+	require.Equal(t, "subfleet", wire.Activity.Items[0].ProjectName)
+	require.True(t, wire.Activity.Items[0].RunningChat)
+	require.Equal(t, 2, wire.Activity.Items[0].ActiveSubagents)
+	require.Equal(t, &webapi.WebActiveAgentWorktree{
+		Branch:  new("feat/topbar"),
+		Removed: false,
+	}, wire.Activity.Items[0].Worktree)
+	require.Equal(t, &webapi.WebActiveAgentWorkflow{
+		WorkflowId: "coding",
+		StageId:    "implement",
+	}, wire.Activity.Items[0].Workflow)
+
+	require.Equal(t, "ext-1", wire.Activity.Items[1].Id)
+	require.Equal(t, webapi.WebTaskKindExternal, wire.Activity.Items[1].Kind)
+	require.Nil(t, wire.Activity.Items[1].Configuration)
+	require.Nil(t, wire.Activity.Items[1].Worktree)
+	require.Nil(t, wire.Activity.Items[1].Workflow)
+	require.False(t, wire.Activity.Items[1].RunningChat)
+	require.Equal(t, 1, wire.Activity.Items[1].ActiveSubagents)
 }
 
 // TestTimelineParametersRejectInvalidBounds verifies both HTTP detail routes share strict cursor validation.

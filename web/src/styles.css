@@ -170,6 +170,7 @@ pre {
   display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
 }
 .sf-brand {
   display: inline-flex;
@@ -179,13 +180,30 @@ pre {
   font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--sf-text);
+  flex: none;
 }
 
-.sf-connection {
-  min-width: 76px;
-  display: flex;
+.sf-topbar-status {
+  display: inline-flex;
   align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.sf-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
   height: 26px;
+  flex: none;
+  cursor: default;
+}
+.sf-status-icon[data-conn="live"] {
+  color: color-mix(in srgb, var(--sf-hl-addition) 82%, var(--sf-text-muted));
+}
+.sf-status-icon[data-conn="connecting"] {
+  color: var(--sf-hl-value);
 }
 .sf-work {
   position: relative;
@@ -1665,9 +1683,6 @@ details[open] > summary > .sf-chevron,
   .sf-brand span {
     display: none;
   }
-  .sf-connection {
-    min-width: 0;
-  }
 }
 
 .sf-scroll {
@@ -1775,8 +1790,14 @@ details[open] > summary > .sf-chevron,
   display: inline-block;
   flex: none;
 }
+.sf-spin-ring.sf-spin-icon {
+  width: 14px;
+  height: 14px;
+  border-width: 1.8px;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .sf-running-agents [data-entity="subagent"] {
+  .sf-running-agents [data-entity="subagent"],
+  .sf-activity-pulse-svg {
     animation: sf-agent-pulse var(--sf-active-pulse);
   }
   .sf-spin-ring {

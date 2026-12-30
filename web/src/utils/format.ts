@@ -46,7 +46,11 @@ export function stoppedChat(chat?: Chat) {
 const NEW_CHAT = 'New chat';
 
 /** Hides a managed chat's configuration name until the chat has a title of its own. */
-export function taskCardTitle({ kind, title, configuration }: TaskCard) {
+export function taskCardTitle({
+  kind,
+  title,
+  configuration,
+}: Pick<TaskCard, 'kind' | 'title' | 'configuration'>) {
   const untitled = kind === 'managed' && title === configuration;
   return { label: untitled ? NEW_CHAT : title, untitled };
 }

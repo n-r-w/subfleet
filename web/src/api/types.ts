@@ -248,6 +248,10 @@ export type WorktreeRemoveOptions = NonNullable<
 >;
 
 export type TaskCard = components['schemas']['WebTask'];
+/** Daemon-wide active agent summary returned alongside each task page. */
+export type FleetActivity = components['schemas']['WebFleetActivity'];
+/** Active task summary listed in the global TopBar activity popover. */
+export type ActiveAgent = components['schemas']['WebActiveAgent'];
 export type TaskPage = components['schemas']['WebTasksResponse'];
 // Authoritative task window, including its whole-history coordinates.
 export type TaskSnapshot = components['schemas']['WebTaskResponse'];

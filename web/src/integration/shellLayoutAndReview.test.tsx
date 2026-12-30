@@ -506,7 +506,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse();
     resize(760);
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
-    await screen.findByText('Live');
+    await screen.findByRole('status', { name: 'Connected' });
     const chats = screen.getByRole('button', { name: 'Chats' });
     // Act: open Chats from the toolbar, then dismiss the launch modal twice.
     chats.focus();

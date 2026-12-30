@@ -9174,6 +9174,59 @@ components:
           x-omitzero: true
           x-omitempty: false
       description: One requested target. Only returned results have an outcome.
+    WebActiveAgent:
+      type: object
+      required:
+        - id
+        - kind
+        - title
+        - project_key
+        - project_name
+        - running_chat
+        - active_subagents
+      properties:
+        id:
+          type: string
+        kind:
+          $ref: '#/components/schemas/WebTaskKind'
+        title:
+          type: string
+        configuration:
+          type: string
+        project_key:
+          type: string
+        project_name:
+          type: string
+        worktree:
+          $ref: '#/components/schemas/WebActiveAgentWorktree'
+        workflow:
+          $ref: '#/components/schemas/WebActiveAgentWorkflow'
+        running_chat:
+          type: boolean
+        active_subagents:
+          type: integer
+      description: Task with at least one running managed chat or active subagent across the daemon.
+    WebActiveAgentWorkflow:
+      type: object
+      required:
+        - workflow_id
+        - stage_id
+      properties:
+        workflow_id:
+          type: string
+        stage_id:
+          type: string
+      description: Active workflow summary for an active agent entry.
+    WebActiveAgentWorktree:
+      type: object
+      required:
+        - removed
+      properties:
+        branch:
+          type: string
+        removed:
+          type: boolean
+      description: Linked worktree summary for an active agent entry.
     WebActiveWorkConflict:
       type: object
       required:
@@ -10379,6 +10432,22 @@ components:
           minimum: 1
           description: Preview byte cap reported when preview_kind is oversized.
       description: Metadata and optional inline text for a transcript-linked or browser-opened file grant.
+    WebFleetActivity:
+      type: object
+      required:
+        - running_chats
+        - active_subagents
+        - items
+      properties:
+        running_chats:
+          type: integer
+        active_subagents:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebActiveAgent'
+      description: Daemon-wide active agent summary independent of list filters, archive view, and pagination.
     WebFolderDecorationStatus:
       type: string
       enum:
@@ -13433,6 +13502,7 @@ components:
       required:
         - fleet_cut
         - archived_count
+        - activity
         - tasks
         - groups
         - projects
@@ -13454,6 +13524,10 @@ components:
         host_user:
           type: string
           description: OS username of the daemon, when known.
+        activity:
+          allOf:
+            - $ref: '#/components/schemas/WebFleetActivity'
+          description: Unfiltered daemon-wide active agent summary.
         tasks:
           type: array
           items:

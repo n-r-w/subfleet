@@ -63,6 +63,7 @@ func (s *Service) GetTasks(
 		ArchiveMatches: page.ArchiveMatches.ToPointer(),
 		HomePath:       page.HomePath.ToPointer(),
 		HostUser:       page.HostUser.ToPointer(),
+		Activity:       mapFleetActivity(&page.Activity),
 		Tasks: lo.Map(page.Tasks, func(task Task, _ int) webapi.WebTaskCard {
 			return webapi.WebTaskCard{
 				GroupKey: task.Project.Key,
@@ -175,6 +176,47 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 			func(item TaskActivity, _ int) webapi.WebTaskActivity { return mapTaskActivity(&item) },
 		),
 	}, nil
+}
+
+// mapFleetActivity converts a FleetActivity projection into its Web API model.
+func mapFleetActivity(activity *FleetActivity) webapi.WebFleetActivity {
+	return webapi.WebFleetActivity{
+		RunningChats:    activity.RunningChats,
+		ActiveSubagents: activity.ActiveSubagents,
+		Items: lo.Map(activity.Items, func(item ActiveAgent, _ int) webapi.WebActiveAgent {
+			return mapActiveAgent(&item)
+		}),
+	}
+}
+
+// mapActiveAgent converts one active task entry into its Web API model.
+func mapActiveAgent(item *ActiveAgent) webapi.WebActiveAgent {
+	var worktree *webapi.WebActiveAgentWorktree
+	if tree, ok := item.Worktree.Get(); ok {
+		worktree = &webapi.WebActiveAgentWorktree{
+			Branch:  tree.Branch.ToPointer(),
+			Removed: tree.Removed,
+		}
+	}
+	var activeWorkflow *webapi.WebActiveAgentWorkflow
+	if wf, ok := item.Workflow.Get(); ok {
+		activeWorkflow = &webapi.WebActiveAgentWorkflow{
+			WorkflowId: wf.WorkflowID,
+			StageId:    wf.StageID,
+		}
+	}
+	return webapi.WebActiveAgent{
+		Id:              item.ID,
+		Kind:            webapi.WebTaskKind(item.Kind),
+		Title:           item.Title,
+		Configuration:   item.Configuration.ToPointer(),
+		ProjectKey:      item.ProjectKey,
+		ProjectName:     item.ProjectName,
+		Worktree:        worktree,
+		Workflow:        activeWorkflow,
+		RunningChat:     item.RunningChat,
+		ActiveSubagents: item.ActiveSubagents,
+	}
 }
 
 // mapTaskProject converts a domain TaskProject into its Web API model.

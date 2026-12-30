@@ -164,7 +164,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.change(screen.getByLabelText('Search chats'), { target: { value: 'chat' } });
     await waitFor(() => expect(chatCards()).toHaveLength(8));
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
-    await screen.findByText('Live');
+    await screen.findByRole('status', { name: 'Connected' });
     fireEvent.click(screen.getByLabelText('New chat in alpha-repo'));
     expect(
       await within(await screen.findByRole('dialog')).findByText(task.project.path),

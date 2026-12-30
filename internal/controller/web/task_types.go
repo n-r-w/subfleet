@@ -201,6 +201,56 @@ type TaskGroup struct {
 	RemainingTaskIDs []string
 }
 
+// ActiveAgentWorktree identifies the linked worktree of an active task.
+type ActiveAgentWorktree struct {
+	// Branch is the live or last known branch name, absent for detached HEAD.
+	Branch mo.Option[string]
+	// Removed reports whether the linked worktree directory or checkout is gone.
+	Removed bool
+}
+
+// ActiveAgentWorkflow identifies the active workflow stage of an active task.
+type ActiveAgentWorkflow struct {
+	// WorkflowID is the workflow definition identifier.
+	WorkflowID string
+	// StageID is the current stage identifier.
+	StageID string
+}
+
+// ActiveAgent summarizes one non-archived task with active chat or subagent work.
+type ActiveAgent struct {
+	// ID is the task root identifier.
+	ID string
+	// Kind distinguishes managed chats from observed external sessions.
+	Kind TaskKind
+	// Title is the display title of the task.
+	Title string
+	// Configuration is the agent configuration name when managed.
+	Configuration mo.Option[string]
+	// ProjectKey is the canonical project grouping key.
+	ProjectKey string
+	// ProjectName is the display label of the task's project.
+	ProjectName string
+	// Worktree holds linked checkout metadata when the task runs in a linked worktree.
+	Worktree mo.Option[ActiveAgentWorktree]
+	// Workflow holds the active workflow summary when the task has an active workflow run.
+	Workflow mo.Option[ActiveAgentWorkflow]
+	// RunningChat reports whether the managed root chat currently has active work.
+	RunningChat bool
+	// ActiveSubagents is the number of active child sessions under this task.
+	ActiveSubagents int
+}
+
+// FleetActivity summarizes daemon-wide active agent work independently of list filters and pagination.
+type FleetActivity struct {
+	// RunningChats counts running managed root chats across the daemon.
+	RunningChats int
+	// ActiveSubagents counts active subagents across the daemon.
+	ActiveSubagents int
+	// Items lists each active non-archived task in deterministic creation order.
+	Items []ActiveAgent
+}
+
 // TasksPage includes unfiltered choices even for an empty search result.
 type TasksPage struct {
 	// FleetCut identifies the live state before reading this page.
@@ -213,6 +263,8 @@ type TasksPage struct {
 	HomePath mo.Option[string]
 	// HostUser is the daemon's OS username when known.
 	HostUser mo.Option[string]
+	// Activity summarizes daemon-wide active agent work independently of query filters.
+	Activity FleetActivity
 	// Tasks holds the task headers in this page.
 	Tasks []Task
 	// Groups holds per-group match counts across all pages.

@@ -2663,6 +2663,36 @@ type WebActionTarget struct {
 	StoppedBy *string `json:"stopped_by,omitempty"`
 }
 
+// WebActiveAgent Task with at least one running managed chat or active subagent across the daemon.
+type WebActiveAgent struct {
+	ActiveSubagents int         `json:"active_subagents"`
+	Configuration   *string     `json:"configuration,omitempty"`
+	Id              string      `json:"id"`
+	Kind            WebTaskKind `json:"kind"`
+	ProjectKey      string      `json:"project_key"`
+	ProjectName     string      `json:"project_name"`
+	RunningChat     bool        `json:"running_chat"`
+	Title           string      `json:"title"`
+
+	// Workflow Active workflow summary for an active agent entry.
+	Workflow *WebActiveAgentWorkflow `json:"workflow,omitempty"`
+
+	// Worktree Linked worktree summary for an active agent entry.
+	Worktree *WebActiveAgentWorktree `json:"worktree,omitempty"`
+}
+
+// WebActiveAgentWorkflow Active workflow summary for an active agent entry.
+type WebActiveAgentWorkflow struct {
+	StageId    string `json:"stage_id"`
+	WorkflowId string `json:"workflow_id"`
+}
+
+// WebActiveAgentWorktree Linked worktree summary for an active agent entry.
+type WebActiveAgentWorktree struct {
+	Branch  *string `json:"branch,omitempty"`
+	Removed bool    `json:"removed"`
+}
+
 // WebActiveWorkConflict defines model for WebActiveWorkConflict.
 type WebActiveWorkConflict struct {
 	ActiveSubagents        int    `json:"active_subagents"`
@@ -3259,6 +3289,13 @@ type WebFileResponse struct {
 	// Text UTF-8 file contents when preview_kind is markdown, html, or text (empty string preserved for 0-byte files).
 	Text  *string `json:"text,omitzero"`
 	Token string  `json:"token"`
+}
+
+// WebFleetActivity Daemon-wide active agent summary independent of list filters, archive view, and pagination.
+type WebFleetActivity struct {
+	ActiveSubagents int              `json:"active_subagents"`
+	Items           []WebActiveAgent `json:"items"`
+	RunningChats    int              `json:"running_chats"`
 }
 
 // WebFolderDecorationStatus Strongest changed descendant in a visible folder.
@@ -4915,8 +4952,10 @@ type WebTaskWorktree struct {
 
 // WebTasksResponse defines model for WebTasksResponse.
 type WebTasksResponse struct {
-	ArchiveMatches *int32 `json:"archive_matches,omitempty"`
-	ArchivedCount  int32  `json:"archived_count"`
+	// Activity Unfiltered daemon-wide active agent summary.
+	Activity       WebFleetActivity `json:"activity"`
+	ArchiveMatches *int32           `json:"archive_matches,omitempty"`
+	ArchivedCount  int32            `json:"archived_count"`
 
 	// FleetCut Opaque continuity cut to pass when opening a live stream.
 	FleetCut string `json:"fleet_cut"`

@@ -35,10 +35,11 @@ const (
 // ListTasks filters the unified navigation projection before grouping and paging.
 func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.TasksPage, error) {
 	cut := s.source.FleetCut()
-	cards, keys, checkouts, err := s.loadNavigation(ctx)
+	nav, err := s.loadNavigation(ctx)
 	if err != nil {
 		return web.TasksPage{}, err
 	}
+	cards, keys, checkouts := nav.cards, nav.keys, nav.checkouts
 	projects := make(map[string]web.TaskProject)
 	active := make(map[string]bool)
 	matches := make([]web.Task, 0, len(cards))
@@ -79,6 +80,7 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 		FleetCut:       cut.Format(),
 		HomePath:       mo.EmptyableToOption(s.homeDir),
 		HostUser:       s.hostUser,
+		Activity:       fleetActivity(nav.rows, cards),
 		Tasks:          ordered[start:end],
 		Groups:         groups,
 		Projects:       choices,

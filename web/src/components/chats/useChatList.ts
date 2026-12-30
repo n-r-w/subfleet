@@ -1,7 +1,7 @@
 import { replaceEqualDeep, useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchTasks } from '../../api/client';
-import type { ProjectSort, TaskCard, TaskFilters, TaskSort } from '../../api/types';
+import type { FleetActivity, ProjectSort, TaskCard, TaskFilters, TaskSort } from '../../api/types';
 import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
 import { usePreference, useStoredValue } from '../../state/usePreference';
 import { useWorkStages } from '../../state/useWorkStages';
@@ -123,11 +123,23 @@ export function useChatList(selected?: string, routeTarget?: string) {
     task_sort: archived ? createdTaskSort : taskSort,
     parked_last: parkedLast,
   };
+  const activityReqRef = useRef(0);
+  const activityCutoffRef = useRef(0);
+  const [activity, setActivity] = useState<FleetActivity | undefined>(undefined);
   const list = useInfiniteQuery({
     queryKey: ['tasks', request],
     initialPageParam: 0,
-    queryFn: ({ signal, pageParam }) =>
-      fetchTasks({ ...request, limit: 30, offset: pageParam }, signal),
+    queryFn: async ({ signal, pageParam }) => {
+      activityReqRef.current += 1;
+      const reqId = activityReqRef.current;
+      const res = await fetchTasks({ ...request, limit: 30, offset: pageParam }, signal);
+      // Accept daemon-wide activity only from opening-page responses issued after the latest cutoff.
+      if (pageParam === 0 && res.activity && reqId > activityCutoffRef.current) {
+        activityCutoffRef.current = reqId;
+        setActivity(res.activity);
+      }
+      return res;
+    },
     getNextPageParam: (last, _pages, offset) =>
       last.has_more ? offset + last.tasks.length : undefined,
   });
@@ -343,6 +355,11 @@ export function useChatList(selected?: string, routeTarget?: string) {
       revealProject: (project: string) => latest.current.revealProject(project),
       clearSearch: () => latest.current.clearSearch(),
       clearFilters: () => latest.current.clearFilters(),
+      // Invalidates cached global activity on disconnect so reconnect waits for a fresh server snapshot.
+      markActivityStale: () => {
+        activityCutoffRef.current = activityReqRef.current;
+        setActivity(undefined);
+      },
       toggleCollapsed: (key: string) => latest.current.toggleCollapsed(key),
       toggleParked: (key: string) => latest.current.toggleParked(key),
       toggleFull: (key: string) => setFull((keys) => toggle(keys, key)),
@@ -378,6 +395,7 @@ export function useChatList(selected?: string, routeTarget?: string) {
     setFiltersOpen,
     foldParked,
     first,
+    activity,
     archivedCount,
     activeFilterCount,
     homePath: first?.home_path,

@@ -130,7 +130,7 @@ describe('Managed workbench', () => {
       expect(sent).toEqual([{ operation_id: expect.any(String), text: 'first' }]),
     );
     act(() => StubEventSource.instances.at(-1)?.emitError());
-    expect(screen.getByText('Reconnect')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeVisible();
     expect(screen.getByRole('button', { name: /Send/ })).toBeDisabled();
     typeText(input, 'second');
     first.unmount();
@@ -218,7 +218,7 @@ describe('Managed workbench', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     act(() => StubEventSource.instances.at(-1)?.emitError());
     restored = true;
-    fireEvent.click(screen.getByText('Reconnect'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
     await connect();
     await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
     expect(sent).toHaveLength(1);

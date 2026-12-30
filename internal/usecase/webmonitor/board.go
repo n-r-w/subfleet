@@ -16,10 +16,11 @@ const unassignedCategory workstage.Category = ""
 
 // GetBoard returns a bounded overview of matching active tasks.
 func (s *Service) GetBoard(ctx context.Context, query web.BoardQuery) (web.BoardView, error) {
-	cards, _, checkouts, err := s.loadNavigation(ctx)
+	nav, err := s.loadNavigation(ctx)
 	if err != nil {
 		return web.BoardView{}, err
 	}
+	cards, checkouts := nav.cards, nav.checkouts
 	search := normalizeTaskSearch(query.Search)
 	focus := query.Project.OrEmpty()
 	projects := make(map[string]web.TaskProject)

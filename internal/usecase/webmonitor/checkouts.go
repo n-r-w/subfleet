@@ -26,17 +26,25 @@ type checkoutProjection struct {
 	visible  map[string]bool                   // Persisted projects visible without task membership.
 }
 
+// navigationSnapshot bundles unfiltered task rows, cards, and checkout associations.
+type navigationSnapshot struct {
+	rows      []TaskRow          // Fault-adjusted task rows aligned with cards by index.
+	cards     []web.Task         // Unfiltered navigation cards in creation order.
+	keys      []checkoutKey      // Checkout identity aligned with cards by index.
+	checkouts checkoutProjection // Registry and observed checkout metadata.
+}
+
 // loadNavigation shares the read snapshot, checkout inspection, and creation baseline for list and board.
-func (s *Service) loadNavigation(ctx context.Context) ([]web.Task, []checkoutKey, checkoutProjection, error) {
+func (s *Service) loadNavigation(ctx context.Context) (navigationSnapshot, error) {
 	navigation, err := s.repo.ListTaskRows(ctx, buildFaultOverrides(s.source.InspectLiveFaults()))
 	if err != nil {
-		return nil, nil, checkoutProjection{}, err
+		return navigationSnapshot{}, err
 	}
 	rows := navigation.Tasks
 	paths := lo.Map(rows, func(row TaskRow, _ int) string { return row.PhysicalCWD })
 	checkouts, err := s.inspectCheckouts(ctx, navigation.Registry, paths)
 	if err != nil {
-		return nil, nil, checkoutProjection{}, err
+		return navigationSnapshot{}, err
 	}
 	slices.SortFunc(rows, func(a, b TaskRow) int {
 		return compareTaskCreation(a.CreatedAt, a.ID, b.CreatedAt, b.ID)
@@ -45,7 +53,12 @@ func (s *Service) loadNavigation(ctx context.Context) ([]web.Task, []checkoutKey
 	for i := range cards {
 		overlayBackground(&cards[i], s.activeBackground(cards[i].ID, rows[i].Chat))
 	}
-	return cards, keys, checkouts, nil
+	return navigationSnapshot{
+		rows:      rows,
+		cards:     cards,
+		keys:      keys,
+		checkouts: checkouts,
+	}, nil
 }
 
 // inspectCheckouts probes exact working directories and registered paths after the SQLite snapshot closes.
