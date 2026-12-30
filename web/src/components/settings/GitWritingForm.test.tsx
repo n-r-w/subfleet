@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SettingsSchemas } from '../../api/settings';
 import { GitWritingForm } from './GitWritingForm';
@@ -102,9 +102,9 @@ it.each([undefined, 'project/key'])(
   },
 );
 
-// Thinking quick chips update the field and View full prompt reflects live edits against the fixed contract.
+// Thinking quick chips update the field and View full prompt frames live edits between fixed contract parts.
 it('applies thinking quick chips and previews the full prompt live', async () => {
-  // Arrange a global commit namespace with default model, thinking, and instructions.
+  // Arrange global commit and review namespaces with default fields.
   const stringValue = (string_value: string) => ({ kind: 'string' as const, string_value });
   const field = (key: string, val: string): SettingsSchemas['WebResolvedSettingField'] => ({
     key,
@@ -117,22 +117,30 @@ it('applies thinking quick chips and previews the full prompt live', async () =>
     allow_project_override: true,
     allow_empty: true,
   });
-  const namespace: SettingsSchemas['WebResolvedSettingsNamespace'] = {
-    namespace: 'git.commit',
+  const makeNamespace = (
+    namespace: 'git.commit' | 'git.review',
+    instructions: string,
+  ): SettingsSchemas['WebResolvedSettingsNamespace'] => ({
+    namespace,
     scope: 'global',
     fields: [
       field('backend', ''),
       field('model', ''),
       field('thinking', ''),
-      field('instructions', 'Use Conventional Commits.'),
+      field('instructions', instructions),
     ],
-  };
+  });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input) => {
       if (String(input).endsWith('/writing-backends'))
         return Response.json({ backends: [{ name: 'pi', available: true }] });
-      return Response.json({ namespaces: [namespace] });
+      return Response.json({
+        namespaces: [
+          makeNamespace('git.commit', 'Use Conventional Commits.'),
+          makeNamespace('git.review', 'Summarize key changes.'),
+        ],
+      });
     }),
   );
 
@@ -142,26 +150,54 @@ it('applies thinking quick chips and previews the full prompt live', async () =>
     </QueryClientProvider>,
   );
 
-  // Act by clicking a thinking chip and expanding the full prompt preview.
+  // Act by clicking a thinking chip, expanding View full prompt, and editing instructions.
   const thinking = await screen.findByRole('textbox', { name: 'Thinking' });
   expect(thinking).toHaveAttribute('placeholder', 'CLI default');
   fireEvent.click(screen.getByRole('button', { name: 'low' }));
   expect(thinking).toHaveValue('low');
 
-  const summary = screen.getByText('View full prompt');
+  const visibleSummary = () =>
+    screen
+      .getAllByText('View full prompt')
+      .find((node) => !node.closest('[hidden]')) as HTMLElement;
+  const summary = visibleSummary();
   fireEvent.click(summary);
   const instructions = screen.getByRole('textbox', { name: 'Instructions' });
-  fireEvent.change(instructions, { target: { value: 'Custom commit style.' } });
+  fireEvent.change(instructions, { target: { value: '  Custom commit style.\n' } });
 
-  // Assert the full prompt combines the fixed base contract and live style instructions.
-  const preview = summary.closest('details');
+  // Assert the full prompt frames trimmed live instructions before the trailing divider and output contract.
+  const preview = summary.closest('details') as HTMLElement;
   expect(preview).not.toBeNull();
-  expect(
-    await within(preview as HTMLElement).findByText(
-      /Write a Git commit message for the staged changes\./,
-    ),
-  ).toBeVisible();
-  expect(within(preview as HTMLElement).getByText(/Custom commit style\./)).toBeVisible();
+  const pre = preview.querySelector('pre') as HTMLElement;
+  expect(pre).not.toBeNull();
+  const [beforeCommit, afterCommit] = (pre.textContent ?? '').split('\n\n---\n');
+  expect(afterCommit).toBeTruthy();
+  expect(beforeCommit?.endsWith('Custom commit style.')).toBe(true);
+  expect(afterCommit).not.toContain('Custom commit style.');
+  expect(pre.querySelectorAll('.sf-git-prompt-fixed')).toHaveLength(2);
+
+  // Act by clearing instructions to whitespace only.
+  fireEvent.change(instructions, { target: { value: '   \n  ' } });
+
+  // Assert blank instructions omit the divider while retaining the fixed prompt blocks.
+  expect(pre.textContent).not.toContain('\n\n---\n');
+  expect(pre.textContent).not.toContain('Custom commit style.');
+  expect(pre.querySelectorAll('.sf-git-prompt-fixed')).toHaveLength(2);
+
+  // Act by switching to the MR / PR tab and expanding its prompt preview.
+  fireEvent.click(screen.getByRole('radio', { name: 'MR / PR' }));
+  const reviewSummary = visibleSummary();
+  fireEvent.click(reviewSummary);
+  const reviewPre = (reviewSummary.closest('details') as HTMLElement).querySelector(
+    'pre',
+  ) as HTMLElement;
+
+  // Assert the MR / PR preview frames its instructions ahead of the divider and trailing output contract.
+  const [beforeReview, afterReview] = (reviewPre.textContent ?? '').split('\n\n---\n');
+  expect(afterReview).toBeTruthy();
+  expect(beforeReview?.endsWith('Summarize key changes.')).toBe(true);
+  expect(afterReview).not.toContain('Summarize key changes.');
+  expect(reviewPre.querySelectorAll('.sf-git-prompt-fixed')).toHaveLength(2);
 });
 
 // Resetting a project override labels the pending state as Inherited rather than Default before saving.

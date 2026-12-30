@@ -13,12 +13,18 @@ import {
 
 /** Git writing namespaces can be edited and reset independently. */
 const sections = { 'git.commit': 'Commit', 'git.review': 'MR / PR' } as const;
-/** Fixed output contracts prepended by the daemon before optional style instructions. */
-const basePrompts: Record<keyof typeof sections, string> = {
-  'git.commit':
-    'Write a Git commit message for the staged changes. Return only the message, without code fences.',
-  'git.review':
-    'Write a review for the committed changes. Return only this format without code fences:\nTITLE: <one line>\n\n<markdown description>',
+/** Fixed prompt parts framing optional style instructions in the daemon format. */
+const basePrompts: Record<keyof typeof sections, { task: string; outputFormat: string }> = {
+  'git.commit': {
+    task: 'Write a Git commit message for the staged changes.',
+    outputFormat:
+      'Output format:\nReturn only the commit message, without commentary or outer code fences.',
+  },
+  'git.review': {
+    task: 'Write a pull or merge request title and description for the committed changes.',
+    outputFormat:
+      'Output format:\nStart the first line with the literal prefix TITLE: followed by the single-line title. Leave one blank line, then write the Markdown description. Return only this output, without commentary or outer code fences.',
+  },
 };
 /** Common effort levels offered as one-click chips beneath the Thinking field. */
 const thinkingPresets = ['minimal', 'low', 'medium', 'high'] as const;
@@ -337,6 +343,7 @@ function NamespaceForm({
     );
   };
   const instructionsValue = instructionsField ? fieldState(instructionsField).value : '';
+  const trimmedInstructions = instructionsValue.trim();
   const basePrompt =
     namespace.namespace in basePrompts
       ? basePrompts[namespace.namespace as keyof typeof sections]
@@ -363,8 +370,15 @@ function NamespaceForm({
               <span>View full prompt</span>
             </summary>
             <pre className="sf-git-prompt-pre">
-              <span className="sf-git-prompt-fixed">{basePrompt}</span>
-              {instructionsValue.trim() ? `\n\n${instructionsValue}` : ''}
+              <span className="sf-git-prompt-fixed">{basePrompt.task}</span>
+              {trimmedInstructions ? (
+                <>
+                  {`\n\n${trimmedInstructions}`}
+                  <span className="sf-git-prompt-fixed">{`\n\n---\n${basePrompt.outputFormat}`}</span>
+                </>
+              ) : (
+                <span className="sf-git-prompt-fixed">{`\n\n${basePrompt.outputFormat}`}</span>
+              )}
             </pre>
           </details>
         )}

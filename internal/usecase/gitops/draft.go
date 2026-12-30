@@ -21,17 +21,36 @@ const (
 
 // Draft output contracts stay active even when the operator disables style instructions.
 const (
-	commitOutput      = "Write a Git commit message for the staged changes. Return only the message, without code fences."
-	reviewTitlePrefix = "TITLE:"
-	reviewOutput      = "Write a review for the committed changes. Return only this format without code fences:\n" +
-		reviewTitlePrefix + " <one line>\n\n<markdown description>"
-	draftParagraph    = "\n\n"
-	markdownFence     = "```"
-	thinkOpen         = "<think>"
-	thinkClose        = "</think>"
-	unicodeThinkOpen  = "◁think▷"
-	unicodeThinkClose = "◁/think▷"
+	commitTask         = "Write a Git commit message for the staged changes."
+	commitOutputFormat = "Output format:\nReturn only the commit message, without commentary or outer code fences."
+	reviewTitlePrefix  = "TITLE:"
+	reviewTask         = "Write a pull or merge request title and description for the committed changes."
+	reviewOutputFormat = "Output format:\nStart the first line with the literal prefix " + reviewTitlePrefix +
+		" followed by the single-line title. Leave one blank line, then write the Markdown description. " +
+		"Return only this output, without commentary or outer code fences."
+	draftParagraph     = "\n\n"
+	draftFormatDivider = "\n\n---\n"
+	markdownFence      = "```"
+	thinkOpen          = "<think>"
+	thinkClose         = "</think>"
+	unicodeThinkOpen   = "◁think▷"
+	unicodeThinkClose  = "◁/think▷"
 )
+
+// draftPromptTemplate frames optional style instructions between fixed task and output format sections.
+type draftPromptTemplate struct {
+	task         string // Fixed task statement placed at the start of the prompt.
+	outputFormat string // Fixed output contract placed at the end for reliable parsing.
+}
+
+// build assembles the final system prompt, omitting the divider when style instructions are blank.
+func (t draftPromptTemplate) build(instructions string) string {
+	trimmed := strings.TrimSpace(instructions)
+	if trimmed == "" {
+		return t.task + draftParagraph + t.outputFormat
+	}
+	return t.task + draftParagraph + trimmed + draftFormatDivider + t.outputFormat
+}
 
 // DraftCommit generates an editable message for exactly the reviewed staged snapshot.
 func (s *Service) DraftCommit(ctx context.Context, cmd web.GitDraftCommitCommand) (gitops.DraftCommitResult, error) {
@@ -43,7 +62,10 @@ func (s *Service) DraftCommit(ctx context.Context, cmd web.GitDraftCommitCommand
 	if err != nil {
 		return gitops.DraftCommitResult{}, err
 	}
-	text, err := s.generate(ctx, auth, gitops.NamespaceCommit, commitOutput, diff)
+	text, err := s.generate(ctx, auth, gitops.NamespaceCommit, draftPromptTemplate{
+		task:         commitTask,
+		outputFormat: commitOutputFormat,
+	}, diff)
 	if err != nil {
 		return gitops.DraftCommitResult{}, err
 	}
@@ -81,7 +103,10 @@ func (s *Service) DraftReview(ctx context.Context, cmd web.GitDraftReviewCommand
 	if strings.TrimSpace(diff) == "" {
 		return gitops.DraftReviewResult{}, gitops.ErrReviewNotReady
 	}
-	text, err := s.generate(ctx, auth, gitops.NamespaceReview, reviewOutput, diff)
+	text, err := s.generate(ctx, auth, gitops.NamespaceReview, draftPromptTemplate{
+		task:         reviewTask,
+		outputFormat: reviewOutputFormat,
+	}, diff)
 	if err != nil {
 		return gitops.DraftReviewResult{}, err
 	}
@@ -95,7 +120,7 @@ func (s *Service) DraftReview(ctx context.Context, cmd web.GitDraftReviewCommand
 
 // generate applies effective writing preferences and runs a bounded one-shot generation.
 func (s *Service) generate(
-	ctx context.Context, auth AuthorizedCheckout, namespace settings.Namespace, output, diff string,
+	ctx context.Context, auth AuthorizedCheckout, namespace settings.Namespace, prompt draftPromptTemplate, diff string,
 ) (string, error) {
 	resolved, err := s.settings.Resolve(ctx, namespace, auth.ProjectKey)
 	if err != nil {
@@ -105,9 +130,6 @@ func (s *Service) generate(
 	backend, err := s.selectWritingBackend(ctx, prefs.Backend)
 	if err != nil {
 		return "", err
-	}
-	if prefs.Instructions != "" {
-		output += draftParagraph + prefs.Instructions
 	}
 	gen, _, ok := generatorFor(s.generators, backend.Config.Driver)
 	if !ok {
@@ -119,7 +141,7 @@ func (s *Service) generate(
 		Backend:      backend.Config,
 		Model:        mo.EmptyableToOption(prefs.Model),
 		Thinking:     mo.EmptyableToOption(prefs.Thinking),
-		SystemPrompt: output,
+		SystemPrompt: prompt.build(prefs.Instructions),
 		Prompt:       diff,
 	})
 }

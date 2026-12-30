@@ -5,6 +5,7 @@ package gitops
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,8 +33,8 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 	t.Parallel()
 
 	cases := []string{
-		"explicit", "priority", "fallback", "empty-style", "ineligible", "missing", "unavailable", "none",
-		"settings-error", "canceled",
+		"explicit", "priority", "fallback", "empty-style", "whitespace-style", "ineligible", "missing", "unavailable",
+		"none", "settings-error", "canceled",
 	}
 	for _, name := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -75,6 +76,8 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 				}, fallback
 			case "empty-style":
 				project[gitops.FieldInstructions] = settings.StringValue("")
+			case "whitespace-style":
+				project[gitops.FieldInstructions] = settings.StringValue("  \n\t  ")
 			case "ineligible":
 				global[gitops.FieldBackend], wantErr = settings.StringValue(other.Name), gitops.ErrNoWritingBackend
 			case "missing":
@@ -118,10 +121,15 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 						assert.Equal(t, diff, req.Prompt)
 						assert.NotEmpty(t, req.SystemPrompt)
 						assert.NotContains(t, req.SystemPrompt, globalStyle)
-						if name == "empty-style" {
+						before, after, hasDivider := strings.Cut(req.SystemPrompt, draftFormatDivider)
+						if name == "empty-style" || name == "whitespace-style" {
+							assert.False(t, hasDivider)
 							assert.NotContains(t, req.SystemPrompt, projectStyle)
 						} else {
-							assert.Contains(t, req.SystemPrompt, projectStyle)
+							assert.True(t, hasDivider)
+							assert.True(t, strings.HasSuffix(before, projectStyle))
+							assert.NotEmpty(t, after)
+							assert.NotContains(t, after, projectStyle)
 						}
 						return " \n<think>\nplanning\n</think>\n```text\nSubject.\n\nBody.\n```\n ", wantErr
 					})
@@ -217,7 +225,9 @@ func TestDraftReviewSelectedPair(t *testing.T) {
 			f.git.EXPECT().ReviewDiffForDraft(ctx, canonicalRoot, "refs/heads/selected", targetRef, draftBudget).
 				Return(committedInput, true, nil)
 			key := checkoutBinding().ProjectKey
-			global := map[string]settings.Value{gitops.FieldInstructions: settings.StringValue(reviewStyle)}
+			global := map[string]settings.Value{
+				gitops.FieldInstructions: settings.StringValue("  " + reviewStyle + "\n"),
+			}
 			resolved := settings.ResolveNamespace(gitops.ReviewNamespaceSpec(), settings.ScopeProject, key, global, nil)
 			f.settings.EXPECT().Resolve(ctx, gitops.NamespaceReview, key).Return(resolved, nil)
 			writer := backend("task-writer", writerKind, true)
@@ -228,7 +238,11 @@ func TestDraftReviewSelectedPair(t *testing.T) {
 					_, hasDeadline := genCtx.Deadline()
 					assert.True(t, hasDeadline)
 					assert.Equal(t, committedInput, req.Prompt)
-					assert.Contains(t, req.SystemPrompt, reviewStyle)
+					before, after, hasDivider := strings.Cut(req.SystemPrompt, draftFormatDivider)
+					assert.True(t, hasDivider)
+					assert.True(t, strings.HasSuffix(before, reviewStyle))
+					assert.NotEmpty(t, after)
+					assert.NotContains(t, after, reviewStyle)
 					return tc.output, nil
 				})
 			cmd := web.GitDraftReviewCommand{
