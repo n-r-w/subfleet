@@ -2296,6 +2296,18 @@ button.sf-parent-chip:hover {
   gap: 10px;
 }
 
+.sf-tool-detail-error,
+.sf-tool-detail-loading {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sf-tool-detail-loading {
+  color: var(--sf-text-muted);
+}
+
 /* Wait headings shrink on narrow panes without stretching away from the inline chevron. */
 .sf-wait-heading {
   display: flex;

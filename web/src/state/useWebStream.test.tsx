@@ -323,15 +323,18 @@ describe('useWebStream hook', () => {
     expect(FakeEventSource.instances[1]?.url).toBe('/api/v1/web/stream?task=orch-1&after_seq=30');
   });
 
-  // A losing history replacement hands back the rejected cut; a winner supplies it directly.
+  // A losing jump hands recovery back; a winner ignores a late failure of the displaced read.
   it.each([
     ['reset', 'cancel'],
     ['reset', 'fail'],
+    ['reset', 'win'],
     ['detached', 'cancel'],
     ['detached', 'win'],
   ] as const)('resumes %s recovery when a history jump ends in %s', async (reason, outcome) => {
-    // Arrange a held recovery read and a held history replacement on the same task.
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // Arrange held recovery and history reads, with the Workbench's retry enabled for winning jumps.
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: outcome === 'win' ? 1 : false, retryDelay: 0 } },
+    });
     const taskId = detail.task.id;
     const key = ['task', taskId];
     const snapshot = (cursor: number, rowCursor: number, hasAfter: boolean): TaskSnapshot =>
@@ -347,14 +350,16 @@ describe('useWebStream hook', () => {
       }) as TaskSnapshot;
     client.setQueryData(key, taskState(snapshot(2, 1, reason === 'detached')));
     let settleRecovery!: (page: TaskSnapshot) => void;
+    let failRecovery!: (error: Error) => void;
     let settleJump!: (page: TaskSnapshot) => void;
     let failJump!: (error: Error) => void;
     const fetch = vi
       .spyOn(api, 'fetchTask')
       .mockImplementationOnce(
         () =>
-          new Promise((resolve) => {
+          new Promise((resolve, reject) => {
             settleRecovery = resolve;
+            failRecovery = reject;
           }),
       )
       .mockImplementationOnce(
@@ -364,7 +369,10 @@ describe('useWebStream hook', () => {
             failJump = reject;
           }),
       )
-      .mockResolvedValue(snapshot(302, 302, false));
+      .mockImplementation(async () => {
+        if (outcome === 'win') throw new Error('Superseded recovery retry failed');
+        return snapshot(302, 302, false);
+      });
     onTestFinished(() => fetch.mockRestore());
     const { result, rerender } = renderHook(
       (historyActive: boolean) => {
@@ -402,7 +410,8 @@ describe('useWebStream hook', () => {
       jump = result.current.task.jumpToTop();
     });
     const cancelWhileReading = reason === 'detached' && outcome === 'cancel';
-    if (!cancelWhileReading) await act(async () => settleRecovery(snapshot(301, 301, false)));
+    if (!cancelWhileReading && outcome !== 'win')
+      await act(async () => settleRecovery(snapshot(301, 301, false)));
     expect(client.getQueryData<TaskState>(key)?.transportCursor).toBe(2);
     expect(FakeEventSource.instances).toHaveLength(1);
 
@@ -434,6 +443,17 @@ describe('useWebStream hook', () => {
     expect(result.current.stream.grantContinuity).toBe(true);
     expect(result.current.task.confirmed).toBe(true);
     expect(client.getQueryData<TaskState>(key)?.transportCursor).toBe(302);
+
+    if (outcome === 'win') {
+      // Act on the old GET failing after the replacement stream confirmed the task.
+      await act(async () => {
+        failRecovery(new Error('Superseded recovery failed'));
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      // Assert the obsolete failure cannot surface, disable writes, or retry.
+      expect(result.current.task.readError).toBeNull();
+      expect(result.current.task.confirmed).toBe(true);
+    }
     expect(fetch.mock.calls.map(([, options]) => options)).toEqual(
       outcome === 'win'
         ? [{}, { after: 0, before: undefined, limit: 50 }]

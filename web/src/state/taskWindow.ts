@@ -37,19 +37,8 @@ export function retainTaskCut(
       versions.set(itemKey(row), { revision, stale: true });
     }
   });
-  // REST projects a verified return onto its invocation, not onto a later result row.
-  const actions = new Map(
-    page.timeline.flatMap(({ action }) => (action ? [[action.id, action]] : [])),
-  );
-  const timeline = state.timeline.map((row) => {
-    if (!row.action || (row.action.returned ?? 0) > page.cursor) return row;
-    const action = actions.get(row.action.id);
-    return action ? { ...row, action } : row;
-  });
-  const retained = timeline.equals(state.timeline)
-    ? state
-    : replaceTimeline(state, timeline, state.loadedBounds);
-  const revalidateEnd = timeline.findLast(unresolvedVerifiedAction)?.cursor;
+  const retained = reconcileRetainedActions(state, page);
+  const revalidateEnd = retained.timeline.findLast(unresolvedVerifiedAction)?.cursor;
   const metadata = overlayTask(
     rejected ? { ...retained, snapshotCursor: 0 } : retained,
     page,
@@ -69,6 +58,41 @@ export function retainTaskCut(
     revalidateEnd,
     revalidatePending: revalidateEnd !== undefined,
   };
+}
+
+/** Applies authoritative action projections without replacing the retained passage. */
+export function reconcileRetainedActions(
+  state: TaskState,
+  page: TaskSnapshot,
+  returnsOnly = false,
+): TaskState {
+  // REST projects a verified return onto its invocation, not onto a later result row.
+  const actions = new Map(
+    page.timeline.flatMap(({ action }) => (action ? [[action.id, action]] : [])),
+  );
+  const timeline = state.timeline.map((row) => {
+    const previous = row.action;
+    if (!previous || (previous.returned ?? 0) > page.cursor) return row;
+    const action = actions.get(previous.id);
+    // An overtaken page can settle pending actions, but cannot overwrite newer action state.
+    if (
+      !action ||
+      (returnsOnly && (previous.returned !== undefined || action.returned === undefined))
+    )
+      return row;
+    return { ...row, action };
+  });
+  const retained = timeline.equals(state.timeline)
+    ? state
+    : replaceTimeline(state, timeline, state.loadedBounds);
+  const end = state.revalidateEnd;
+  if (
+    end !== undefined &&
+    timeline.some((row) => row.cursor === end && row.action?.returned !== undefined) &&
+    !timeline.some(unresolvedVerifiedAction)
+  )
+    return { ...retained, revalidateEnd: undefined, revalidatePending: undefined };
+  return retained;
 }
 
 /** A visible verified invocation has no authoritative return yet. */

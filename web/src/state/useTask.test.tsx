@@ -123,8 +123,8 @@ it.each([true, false])(
   },
 );
 
-// A retained wait uses the new cut's return or one bounded refresh, even if it is still pending.
-it.each(['tail', 'bounded', 'pending'] as const)(
+// A retained wait reconciles from the tail or one bounded read, even when live prose overtakes it.
+it.each(['tail', 'bounded', 'pending', 'overtaken'] as const)(
   'reconciles a retained wait from %s',
   async (source) => {
     // Arrange a wait in the retained passage and a new authoritative cut after an outage.
@@ -151,13 +151,14 @@ it.each(['tail', 'bounded', 'pending'] as const)(
         targets: [{ local_id: 'child', outcome: 'completed' }],
       },
     };
+    const bounded = deferred<TaskSnapshot>();
     vi.mocked(fetchTask)
       .mockResolvedValueOnce(page([pending], 2))
       .mockResolvedValueOnce(
         page(source === 'tail' ? [completed, fact(302)] : [fact(302)], 302, true),
       )
-      .mockResolvedValueOnce(page([source === 'pending' ? pending : completed], 302, false, true));
-    const { result, current } = harness();
+      .mockImplementationOnce(() => bounded.promise);
+    const { result, current, client, key } = harness();
     await waitFor(() => expect(current()?.transportCursor).toBe(2));
     const bounds = current()?.loadedBounds;
     const unregister = result.current.registerFollowing(detail.task.id, () => false);
@@ -166,6 +167,18 @@ it.each(['tail', 'bounded', 'pending'] as const)(
     await act(async () => {
       expect(await result.current.onReconnect('reset')).toBe(true);
     });
+
+    if (source !== 'tail') {
+      await waitFor(() => expect(fetchTask).toHaveBeenCalledTimes(3));
+      // Act by delivering newer detached prose before the bounded response at cut 302.
+      await act(async () => {
+        if (source === 'overtaken') {
+          client.setQueryData<TaskState>(key, (cached) => appendActivity(cached, fact(303)));
+          expect(current()?.transportCursor).toBe(303);
+        }
+        bounded.resolve(page([source === 'pending' ? pending : completed], 302, false, true));
+      });
+    }
 
     // Assert only missing returns get a bounded read, without walking the gap or moving either edge.
     await waitFor(() => {
@@ -178,7 +191,8 @@ it.each(['tail', 'bounded', 'pending'] as const)(
       );
     });
     expect(current()?.loadedBounds).toEqual(bounds);
-    expect(current()?.transportCursor).toBe(302);
+    expect(current()?.transportCursor).toBe(source === 'overtaken' ? 303 : 302);
+    expect(current()?.revalidateEnd).toBeUndefined();
     unregister();
   },
 );

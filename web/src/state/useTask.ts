@@ -19,6 +19,7 @@ import {
   mergeTaskFacts,
   overlayTask,
   overlayTaskPosition,
+  reconcileRetainedActions,
   retainTaskCut,
   revalidateTaskWindow,
   unsettledTaskEdge,
@@ -353,16 +354,22 @@ export function useTask(
           return replaceFencedRead(cached, page, seq, grantEpoch);
         const state = overlayTask(cached, page, seq, grantEpoch);
         if (job) job.accepted = !signal.aborted;
+        const overtaken = cached.transportCursor > page.cursor;
         if (
           !end ||
           cached.loadedBounds.firstCursor !== firstCursor ||
           cached.loadedBounds.lastCursor !== lastCursor ||
           cached.snapshotCursor > page.cursor ||
-          cached.transportCursor > page.cursor
-        )
+          overtaken
+        ) {
+          const retained =
+            end && overtaken && grantEpoch === getGrantEpoch()
+              ? reconcileRetainedActions(state, page, true)
+              : state;
           return cached.snapshotCursor > page.cursor
-            ? state
-            : overlayTaskPosition(state, page, seq);
+            ? retained
+            : overlayTaskPosition(retained, page, seq);
+        }
         return revalidateTaskWindow(state, page, end, seq);
       }
       const initialTail = await fetchTask(id, {}, signal);
@@ -494,9 +501,11 @@ export function useTask(
       discardedProof: activePage.current?.discardedProof,
       discardedRecovery,
     };
-    // Even a recovery whose GET hasn't started yet must leave acceptance to the jump.
-    if (job && (job.reason === 'reset' || job.reason === 'detached') && replacingCut)
+    if (job && (job.reason === 'reset' || job.reason === 'detached') && replacingCut) {
+      // Retire both the job and its query so a late HTTP error cannot invalidate the new cut.
       job.superseded = true;
+      void client.cancelQueries({ queryKey: key, exact: true }, { revert: false, silent: true });
+    }
     activePage.current = ticket;
     setLoading(id);
     setFailure(undefined);

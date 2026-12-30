@@ -1,3 +1,4 @@
+import { Button } from 'antd';
 import type { TranscriptFileLink, TranscriptToolArgument } from '../../api/types';
 import type { FileSource, OpenFile } from '../../state/sourceFiles';
 import { useDelayedValue } from '../../state/useDelayedValue';
@@ -49,16 +50,11 @@ export function ToolDetailBody({
   });
   if (detail.error) {
     return (
-      <div className="sf-structured-body" data-tool-detail-state="error">
-        <span role="alert">{detail.error.message}</span>{' '}
-        <button
-          type="button"
-          className="sf-payload-toggle"
-          disabled={detail.isFetching}
-          onClick={() => void detail.refetch()}
-        >
+      <div className="sf-structured-body sf-tool-detail-error" data-tool-detail-state="error">
+        <span role="alert">{detail.error.message}</span>
+        <Button size="small" disabled={detail.isFetching} onClick={() => void detail.refetch()}>
           {detailRetryLabel}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -70,8 +66,13 @@ export function ToolDetailBody({
     );
   }
   return showLoading ? (
-    <div className="sf-structured-body" data-tool-detail-state="loading" role="status">
-      <span className="sf-spin-ring" aria-hidden="true" /> {detailLoadingLabel}
+    <div
+      className="sf-structured-body sf-tool-detail-loading"
+      data-tool-detail-state="loading"
+      role="status"
+    >
+      <span className="sf-spin-ring" aria-hidden="true" />
+      <span>{detailLoadingLabel}</span>
     </div>
   ) : null;
 }
