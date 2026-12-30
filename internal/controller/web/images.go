@@ -35,15 +35,12 @@ func optionalImages(parts []chat.Image) *[]webapi.WebImage {
 
 // imageLimits converts an image budget to Web API limits, returning nil when images are disallowed.
 func imageLimits(budget chat.ImageLimits) *webapi.WebImageLimits {
-	if budget.Count == 0 {
+	if !budget.Supported {
 		return nil
 	}
 	return &webapi.WebImageLimits{
-		MediaTypes:    []string{chat.PNG, chat.JPEG},
-		MaxBytes:      chat.MaxImageBytes,
-		MaxTotalBytes: budget.Bytes,
-		MaxCount:      budget.Count,
-		MaxPixels:     chat.MaxPixels,
+		MaxPerMessage: budget.MaxPerMessage.ToPointer(),
+		MaxPerRequest: budget.MaxPerRequest.ToPointer(),
 	}
 }
 
@@ -60,14 +57,22 @@ func (s *Service) GetMessageImage(
 		}
 		return webapi.GetMessageImage500JSONResponse(d), nil
 	}
-	if http.DetectContentType(v) == chat.PNG {
-		return webapi.GetMessageImage200ImagepngResponse{
-			Body:          bytes.NewReader(v),
-			ContentLength: int64(len(v)),
-		}, nil
+	media := v.MediaType
+	if media == "" {
+		// Pre-migration blobs could contain only PNG or JPEG.
+		media = http.DetectContentType(v.Data)
 	}
-	return webapi.GetMessageImage200ImagejpegResponse{
-		Body:          bytes.NewReader(v),
-		ContentLength: int64(len(v)),
+	csp := sandboxCSP
+	if media == svgMedia {
+		csp = svgCSP
+	}
+	return webapi.GetMessageImage200AsteriskResponse{
+		Body:          bytes.NewReader(v.Data),
+		ContentType:   media,
+		ContentLength: int64(len(v.Data)),
+		Headers: webapi.GetMessageImage200ResponseHeaders{
+			ContentSecurityPolicy: csp,
+			XContentTypeOptions:   contentTypeOptsVal,
+		},
 	}, nil
 }

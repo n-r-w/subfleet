@@ -55,7 +55,7 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 	switch ev.Kind {
 	case ContextUsageUpdated, BackgroundProgressChanged:
 		return nil
-	case CapabilitiesChanged:
+	case CapabilitiesChanged, SteeringUncertain:
 		return ErrStaleHandle
 	case CheckpointSaved:
 		return a.recordCheckpoint(ctx, ev)

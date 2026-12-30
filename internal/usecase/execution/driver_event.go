@@ -42,6 +42,8 @@ const (
 
 	// BackgroundProgressChanged carries live attempt telemetry from an automatic delivery driver.
 	BackgroundProgressChanged
+	// SteeringUncertain reports partial native delivery of an action identified by ItemID, with Cause.
+	SteeringUncertain
 )
 
 // ErrStaleHandle denies an effect or observation outside its eligible handle, attempt or phase.

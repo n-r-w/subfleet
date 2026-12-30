@@ -4,24 +4,28 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-)
 
-// Host limits apply to the final message, including parts retained by an edit.
-const (
-	MaxImages     = 4
-	MaxImageBytes = 5 << 20
-	MaxTotalBytes = 12 << 20
-	MaxPixels     = 24_000_000
-	PNG           = "image/png"
-	JPEG          = "image/jpeg"
+	"github.com/samber/mo"
 )
 
 // Image identifies an immutable part. Projections carry metadata only.
 type Image struct {
-	// ID is the immutable attachment identifier; MediaType is its MIME type.
-	ID, MediaType string
-	// Size is the encoded byte length; Width and Height are image dimensions in pixels.
-	Size, Width, Height int32
+	// ID is the immutable attachment identifier.
+	ID string
+	// MediaType is the validated image MIME type.
+	MediaType string
+	// Size is the encoded byte length.
+	Size int64
+	// Width and Height are pixel dimensions, or zero when unknown.
+	Width, Height int32
+}
+
+// ImageBlob holds an attachment as stored.
+type ImageBlob struct {
+	// Data is the original encoded image.
+	Data []byte
+	// MediaType is the stored MIME type, empty for legacy blobs.
+	MediaType string
 }
 
 // ImageInput carries bytes at upload and delivery only. A retained part has just an ID on input.
@@ -32,68 +36,71 @@ type ImageInput struct {
 	Data []byte
 }
 
-// ImageLimits bounds a complete message for a single model and operation.
+// ImageLimits describes image support and independently published count ceilings.
 type ImageLimits struct {
-	// Count is the maximum number of images allowed in the message.
-	Count int32
-	// Bytes is the maximum combined byte size allowed across all images in the message.
-	Bytes int32
+	// Supported reports whether this model and operation accept images.
+	Supported bool
+	// MaxPerMessage limits images in one native message when published.
+	MaxPerMessage mo.Option[int32]
+	// MaxPerRequest limits images in one native request when published.
+	MaxPerRequest mo.Option[int32]
 }
 
-// ImageBudget returns zero without positive evidence for the selected model and operation.
-func (c Capabilities) ImageBudget(choice Selection, steer bool) ImageLimits {
-	count := c.ImageCounts[choice.Model]
-	if count <= 0 || c.ImageBytes <= 0 || steer && (!c.Steer || !c.SteerImages) {
-		return ImageLimits{}
-	}
-	return ImageLimits{
-		Count: int32(min(MaxImages, count)),
-		Bytes: min(MaxTotalBytes, c.ImageBytes),
-	}
-}
-
-// Check rechecks a complete message against a fresh capability snapshot.
-func (limits ImageLimits) Check(images []Image) error {
-	if len(images) == 0 {
+// Check validates the image count of a native message sent in one request.
+func (limits ImageLimits) Check(count int) error {
+	if count <= 0 {
 		return nil
 	}
-	if limits.Count <= 0 {
+	if !limits.Supported {
 		return errors.New("images unavailable for this model or operation")
 	}
-	if len(images) > int(limits.Count) {
-		return fmt.Errorf("at most %d images per message", limits.Count)
+	if limit, ok := limits.MaxPerMessage.Get(); ok && count > int(limit) {
+		return fmt.Errorf("at most %d images per message", limit)
 	}
-	for _, part := range images {
-		limits.Bytes -= part.Size
-		if limits.Bytes < 0 {
-			return errors.New("combined images exceed the available upload limit")
-		}
+	if limit, ok := limits.MaxPerRequest.Get(); ok && count > int(limit) {
+		return fmt.Errorf("at most %d images per request", limit)
 	}
 	return nil
 }
 
-// CheckGroup applies one image allowance across all members.
+// CheckGroup validates the aggregate count in one flattened native message.
 func (limits ImageLimits) CheckGroup(group []Message) error {
-	var images []Image
+	count := 0
 	for _, m := range group {
-		images = append(images, m.Images...)
+		count += len(m.Images)
 	}
-	return limits.Check(images)
+	return limits.Check(count)
 }
 
-// hostImageLimits bounds provisional uploads before a model is known.
-func hostImageLimits() ImageLimits {
+// Intersect keeps shared support and the narrower published ceilings.
+func (limits ImageLimits) Intersect(other ImageLimits) ImageLimits {
+	if !limits.Supported || !other.Supported {
+		return ImageLimits{}
+	}
 	return ImageLimits{
-		Count: MaxImages,
-		Bytes: MaxTotalBytes,
+		Supported:     true,
+		MaxPerMessage: narrowerImageCeiling(limits.MaxPerMessage, other.MaxPerMessage),
+		MaxPerRequest: narrowerImageCeiling(limits.MaxPerRequest, other.MaxPerRequest),
 	}
 }
 
-// ImageBudget uses host limits for non-steering input while startup is still discovering capabilities.
+// narrowerImageCeiling treats an unpublished ceiling as unbounded.
+func narrowerImageCeiling(a, b mo.Option[int32]) mo.Option[int32] {
+	if n, ok := a.Get(); ok {
+		return mo.Some(min(n, b.OrElse(n)))
+	}
+	return b
+}
+
+// ImageBudget selects the capabilities for ordinary input or steering.
 func (s State) ImageBudget(steer bool) ImageLimits {
 	caps := s.Controls.Capabilities
 	if !steer && s.Status == Starting && caps.Revision == 0 {
-		return hostImageLimits()
+		return ImageLimits{
+			Supported:     true,
+			MaxPerMessage: mo.None[int32](),
+			MaxPerRequest: mo.None[int32](),
+		}
 	}
 	choice := caps.Effective.OrEmpty()
 	if !steer {
@@ -138,5 +145,5 @@ func (s State) ResolveImages(kind string, r Request) ([]Image, error) {
 	if kind == Native {
 		return nil, errors.New("native commands do not accept images")
 	}
-	return parts, s.ImageBudget(kind == Steer).Check(parts)
+	return parts, s.ImageBudget(kind == Steer).Check(len(parts))
 }

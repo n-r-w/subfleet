@@ -20712,6 +20712,12 @@ func (r GitUnstageResponse) ContentType() string {
 	return ""
 }
 
+// GetMessageImageResponse200Headers the declared response headers of an HTTP 200 response for GetMessageImage
+type GetMessageImageResponse200Headers struct {
+	ContentSecurityPolicy string
+	XContentTypeOptions   string
+}
+
 type GetMessageImageResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -20719,6 +20725,8 @@ type GetMessageImageResponse struct {
 	JSON404 *WebCommandError
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *WebCommandError
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetMessageImageResponse200Headers
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -31336,6 +31344,26 @@ func ParseGetMessageImageResponse(rsp *http.Response) (*GetMessageImageResponse,
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetMessageImageResponse200Headers
+		if values := rsp.Header.Values("Content-Security-Policy"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Content-Security-Policy", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ContentSecurityPolicy = value
+		}
+		if values := rsp.Header.Values("X-Content-Type-Options"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Content-Type-Options", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XContentTypeOptions = value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil

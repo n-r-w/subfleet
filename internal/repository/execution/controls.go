@@ -15,15 +15,16 @@ import (
 
 // ReadImage loads the original bytes just before dispatch.
 func (s *Service) ReadImage(ctx context.Context, owner, part string) ([]byte, error) {
-	return viewrow.ReadImage(ctx, s.db.Reader, owner, part)
+	blob, err := viewrow.ReadImage(ctx, s.db.Reader, owner, part)
+	return blob.Data, err
 }
 
 // storeImages inserts uploaded image blobs and deletes blobs orphaned by pending message edits or removals.
 func storeImages(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev chat.State) error {
-	const insert = "INSERT INTO managed_image_blobs(owner,part_id,content) VALUES(?,?,?)"
+	const insert = "INSERT INTO managed_image_blobs(owner,part_id,content,media_type) VALUES(?,?,?,?)"
 	for _, input := range c.Uploads {
 		if input.Data != nil {
-			if _, err := tx.ExecContext(ctx, insert, prev.ID, input.ID, input.Data); err != nil {
+			if _, err := tx.ExecContext(ctx, insert, prev.ID, input.ID, input.Data, input.MediaType); err != nil {
 				return err
 			}
 		}

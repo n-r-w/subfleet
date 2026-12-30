@@ -167,7 +167,7 @@ func newWithAssets(
 	webapi.HandlerWithOptions(webapi.NewStrictHandler(s, nil), webapi.StdHTTPServerOptions{
 		BaseURL:          "",
 		BaseRouter:       apiMux,
-		Middlewares:      []webapi.MiddlewareFunc{newJSONCompressor(), limitUploads, limitMonitorDemand},
+		Middlewares:      []webapi.MiddlewareFunc{newJSONCompressor(), validateMultipart, limitMonitorDemand},
 		ErrorHandlerFunc: writeBindingError,
 	})
 	return s

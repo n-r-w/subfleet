@@ -37,7 +37,7 @@ func (s *Service) KnownDirectories(ctx context.Context) (_ []string, err error) 
 }
 
 // ReadImage scopes an on-demand image read to its conversation.
-func (s *Service) ReadImage(ctx context.Context, owner, part string) ([]byte, error) {
+func (s *Service) ReadImage(ctx context.Context, owner, part string) (chat.ImageBlob, error) {
 	return viewrow.ReadImage(ctx, s.reader, owner, part)
 }
 

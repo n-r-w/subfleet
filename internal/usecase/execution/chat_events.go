@@ -95,7 +95,7 @@ func (e DriverEvent) handleEvent() bool {
 // drainable permits observations but not a fresh effect after Stop.
 func (e DriverEvent) drainable() bool {
 	return e.Kind == ContextUsageUpdated || e.Kind == TurnSettled || e.Kind == Output || e.Kind == TurnAccepted ||
-		e.Kind == SteeringDelivered
+		e.Kind == SteeringDelivered || e.Kind == SteeringUncertain
 }
 
 // updateUsage skips duplicate writes and never revives a retired handle.
@@ -179,8 +179,8 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		TurnConflict,
 		OverlappingStart:
 		return ManagedChange{}, ErrStaleHandle
-	case SteeringDelivered:
-		return delivered(r, e.ItemID)
+	case SteeringDelivered, SteeringUncertain:
+		return resolveSteering(r, e)
 	case RetryInput:
 		return evidenceChat(r)
 	case DispatchEffect, TurnEffect:
@@ -472,11 +472,18 @@ func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, err
 	return c, nil
 }
 
-// delivered completes an active steer action after native confirmation.
-func delivered(r ManagedRecord, item string) (ManagedChange, error) {
+// resolveSteering records the native observation for the matching action only.
+func resolveSteering(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	action, ok := r.State.Active.Get()
-	if !ok || action.ID != item || action.Kind != chat.Steer {
+	if !ok || action.ID != e.ItemID || action.Kind != chat.Steer {
 		return ManagedChange{}, ErrStaleHandle
+	}
+	if e.Kind == SteeringUncertain {
+		diagnostic := ""
+		if e.Cause != nil {
+			diagnostic = e.Cause.Error()
+		}
+		return finishAction(r, chat.Uncertain, diagnostic), nil
 	}
 	return finishAction(r, chat.Done, ""), nil
 }

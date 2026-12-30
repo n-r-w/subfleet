@@ -720,10 +720,10 @@ func (mr *MockWorkbenchUsecaseMockRecorder) ListDirectories(arg0, arg1, arg2, ar
 }
 
 // MessageImage mocks base method.
-func (m *MockWorkbenchUsecase) MessageImage(arg0 context.Context, arg1, arg2 string) ([]byte, error) {
+func (m *MockWorkbenchUsecase) MessageImage(arg0 context.Context, arg1, arg2 string) (chat.ImageBlob, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "MessageImage", arg0, arg1, arg2)
-	ret0, _ := ret[0].([]byte)
+	ret0, _ := ret[0].(chat.ImageBlob)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

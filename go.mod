@@ -21,6 +21,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/ebitengine/purego v0.11.1
 	github.com/fsnotify/fsnotify v1.9.0
+	github.com/gabriel-vasile/mimetype v1.4.17
 	github.com/go-git/go-git/v5 v5.19.5
 	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0

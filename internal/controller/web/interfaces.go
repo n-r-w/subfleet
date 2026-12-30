@@ -260,7 +260,8 @@ type WorkbenchUsecase interface {
 	ResolveWorkspace(context.Context, Workspace) (Resolution, error)
 	Execute(context.Context, Command) (chat.Receipt, error)
 	Operation(context.Context, string) (chat.Receipt, error)
-	MessageImage(context.Context, string, string) ([]byte, error)
+	// MessageImage loads one stored image scoped to its conversation.
+	MessageImage(context.Context, string, string) (chat.ImageBlob, error)
 }
 
 // DirectoryEntry describes a child folder and its direct Git marker.

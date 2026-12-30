@@ -199,10 +199,10 @@ func (s *Service) Stop(
 }
 
 // MessageImage resolves one immutable part under its owning conversation.
-func (s *Service) MessageImage(ctx context.Context, id, part string) ([]byte, error) {
+func (s *Service) MessageImage(ctx context.Context, id, part string) (chat.ImageBlob, error) {
 	image, err := s.reads.ReadImage(ctx, id, part)
 	if errors.Is(err, chat.ErrUnknown) {
-		return nil, web.ErrUnknownTask
+		return chat.ImageBlob{}, web.ErrUnknownTask
 	}
 	return image, err
 }

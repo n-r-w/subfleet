@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	_ "image/gif"  // Register the GIF decoder.
 	_ "image/jpeg" // Register the JPEG decoder.
 	_ "image/png"  // Register the PNG decoder.
 	"io"
 	"log/slog"
+	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -20,34 +22,28 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 )
 
-// Multipart upload limits, field names, and HTTP route patterns enforced by limitUploads.
+// Multipart bounds on JSON metadata and the request fields and routes validated here.
 const (
-	maxMetadata   = 1 << 20
-	maxFraming    = 64 << 10
-	maxUpload     = chat.MaxTotalBytes + maxMetadata + maxFraming
-	fieldImages   = "images"
-	fieldMetadata = "metadata"
-	sendPattern   = "POST /api/v1/web/tasks/{id}/messages"
-	queuePattern  = "POST /api/v1/web/tasks/{id}/queue"
-	editPattern   = "PATCH /api/v1/web/tasks/{id}/queue/{item}"
+	maxMetadata    = 1 << 20
+	fieldImages    = "images"
+	fieldMetadata  = "metadata"
+	sendPattern    = "POST /api/v1/web/tasks/{id}/messages"
+	queuePattern   = "POST /api/v1/web/tasks/{id}/queue"
+	editPattern    = "PATCH /api/v1/web/tasks/{id}/queue/{item}"
+	multipartMedia = "multipart/form-data"
+	boundaryParam  = "boundary"
 )
 
-// limitUploads validates multipart headers and enforces request body size limits before parsing uploads.
-// Both mounts run this middleware before the strict handler opens the multipart reader.
-func limitUploads(next http.Handler) http.Handler {
+// validateMultipart checks headers before the strict handler opens the multipart reader.
+func validateMultipart(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Pattern {
 		case sendPattern, queuePattern, editPattern:
 			media, params, err := mime.ParseMediaType(r.Header.Get(contentTypeHeader))
-			if err != nil || media != "multipart/form-data" || params["boundary"] == "" {
+			if err != nil || media != multipartMedia || params[boundaryParam] == "" {
 				writeUploadError(w, r, errors.New("expected multipart/form-data with a boundary"))
 				return
 			}
-			if r.ContentLength > maxUpload {
-				writeUploadError(w, r, errors.New("message exceeds upload limit"))
-				return
-			}
-			r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -116,7 +112,7 @@ func (cmd *Command) readImages(reader *multipart.Reader, ids []string) *webapi.W
 
 // editImages aligns retained image IDs with newly uploaded replacement images in order.
 func editImages(ids []string, uploads []chat.ImageInput) ([]chat.ImageInput, error) {
-	if ids == nil || len(ids) > chat.MaxImages {
+	if ids == nil {
 		return nil, errors.New("supply the final image_ids list")
 	}
 	var parts []chat.ImageInput
@@ -138,10 +134,9 @@ func editImages(ids []string, uploads []chat.ImageInput) ([]chat.ImageInput, err
 	return parts, nil
 }
 
-// readImages reads and decodes up to chat.MaxImages image parts within the total byte budget.
+// readImages consumes the image parts in order, preserving the original bytes.
 func readImages(reader *multipart.Reader) ([]chat.ImageInput, error) {
 	var parts []chat.ImageInput
-	remaining := int64(chat.MaxTotalBytes)
 	for {
 		p, err := reader.NextRawPart()
 		if err == io.EOF { //nolint:errorlint // multipart wraps EOF for truncated bodies; only bare EOF ends a valid upload.
@@ -153,54 +148,60 @@ func readImages(reader *multipart.Reader) ([]chat.ImageInput, error) {
 		if p.FormName() != fieldImages {
 			return nil, fmt.Errorf("unexpected field %q", p.FormName())
 		}
-		if len(parts) == chat.MaxImages {
-			return nil, fmt.Errorf("at most %d images", chat.MaxImages)
-		}
-		input, err := decodeImage(p, min(remaining, chat.MaxImageBytes))
+		input, err := decodeImage(p)
 		if err != nil {
 			return nil, fmt.Errorf("image %d: %w", len(parts)+1, err)
 		}
-		remaining -= int64(input.Size)
 		parts = append(parts, input)
 	}
 }
 
-// decodeImage validates media type, dimensions, and decodability for one uploaded image part.
-func decodeImage(p *multipart.Part, limit int64) (chat.ImageInput, error) {
-	var input chat.ImageInput
-	data, err := readPart(p, limit)
+// decodeImage preserves the original bytes and validates supported raster headers without decoding pixels.
+func decodeImage(p *multipart.Part) (chat.ImageInput, error) {
+	data, err := io.ReadAll(p)
 	if err != nil {
-		return input, err
+		return chat.ImageInput{}, err
 	}
-	media := http.DetectContentType(data)
-	if media != chat.PNG && media != chat.JPEG {
-		return input, errors.New("expected PNG or JPEG")
+	if len(data) == 0 {
+		return chat.ImageInput{}, errors.New("empty image")
 	}
-	if header := p.Header.Get(contentTypeHeader); header != "" {
-		claimed, _, parseErr := mime.ParseMediaType(header)
-		if parseErr != nil || claimed != media && claimed != "application/octet-stream" {
-			return input, fmt.Errorf("content type %q does not match %s", header, media)
-		}
-	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	media, err := admitImageMIME(data, p.Header.Values(contentTypeHeader))
 	if err != nil {
-		return input, err
+		return chat.ImageInput{}, err
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > chat.MaxPixels/cfg.Height {
-		return input, errors.New("image exceeds 24 megapixels")
-	}
-	if _, _, err = image.Decode(bytes.NewReader(data)); err != nil {
-		return input, err
+	width, height, err := imageDimensions(data, media)
+	if err != nil {
+		return chat.ImageInput{}, err
 	}
 	id, err := uuid.NewRandom()
 	if err != nil {
-		return input, err
+		return chat.ImageInput{}, err
 	}
-	input.ID = id.String()
-	input.MediaType = media
-	input.Data = data
-	input.Size = int32(len(data))    //nolint:gosec // readPart enforces the 5 MiB limit.
-	input.Width = int32(cfg.Width)   //nolint:gosec // Both positive dimensions fit the pixel budget.
-	input.Height = int32(cfg.Height) //nolint:gosec // Both positive dimensions fit the pixel budget.
-	return input, nil
+	metadata := chat.Image{
+		ID:        id.String(),
+		MediaType: media,
+		Size:      int64(len(data)),
+		Width:     width,
+		Height:    height,
+	}
+	return chat.ImageInput{Image: metadata, Data: data}, nil
+}
+
+// imageDimensions validates the headers of locally inspected raster formats.
+func imageDimensions(data []byte, media string) (width, height int32, err error) {
+	switch media {
+	case pngMedia, jpegMedia, gifMedia:
+		cfg, _, decodeErr := image.DecodeConfig(bytes.NewReader(data))
+		if decodeErr != nil {
+			return 0, 0, decodeErr
+		}
+		if cfg.Width <= 0 || cfg.Height <= 0 {
+			return 0, 0, errors.New("image dimensions must be positive")
+		}
+		// Metadata has a narrower range than the decoder; that does not restrict admission.
+		if cfg.Width <= math.MaxInt32 && cfg.Height <= math.MaxInt32 {
+			return int32(cfg.Width), int32(cfg.Height), nil
+		}
+	}
+	return 0, 0, nil
 }

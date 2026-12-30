@@ -217,7 +217,9 @@ func TestReopenedCapabilities(t *testing.T) {
 	// Arrange a previously active handle with a higher discovery revision.
 	var r ManagedRecord
 	r.State.Controls.Capabilities.Revision = 8
-	r.State.Controls.Capabilities.ImageBytes = 100
+	r.State.Controls.Capabilities.Images = map[string]chat.ImageLimits{
+		"": {Supported: true, MaxPerMessage: mo.None[int32](), MaxPerRequest: mo.Some[int32](100)},
+	}
 	released := releaseChat(r).Record
 	require.Equal(t, r.State.Controls.Capabilities, released.State.Controls.Capabilities)
 	released.State.Status = chat.Starting
@@ -231,7 +233,9 @@ func TestReopenedCapabilities(t *testing.T) {
 	// Arrange a new epoch with a lower revision than the previous handle.
 	a := &chatActor{}
 	var caps chat.Capabilities
-	caps.ImageBytes = 50
+	caps.Images = map[string]chat.ImageLimits{
+		"": {Supported: true, MaxPerMessage: mo.None[int32](), MaxPerRequest: mo.Some[int32](50)},
+	}
 	caps.Steer = true
 	caps.Models = []chat.Model{{Name: "vision", Thinking: nil, ModelOnly: true}}
 	caps.Commands = []chat.Command{
@@ -256,7 +260,9 @@ func TestReopenedCapabilities(t *testing.T) {
 		require.NoError(t, replaceErr)
 		require.Empty(t, changed)
 		if rev == 2 {
-			caps.ImageBytes = 10
+			caps.Images = map[string]chat.ImageLimits{
+				"": {Supported: true, MaxPerMessage: mo.None[int32](), MaxPerRequest: mo.Some[int32](10)},
+			}
 		}
 	}
 	ready, err = a.readyChat(released)
@@ -265,7 +271,7 @@ func TestReopenedCapabilities(t *testing.T) {
 	require.False(t, ready.OutputOnly)
 	current := ready.Record.State.Controls.Capabilities
 	require.EqualValues(t, 2, current.Revision)
-	require.EqualValues(t, 50, current.ImageBytes)
+	require.EqualValues(t, 50, current.ImageLimits("").MaxPerRequest.OrEmpty())
 	require.False(t, current.Steer)
 	require.Empty(t, current.Models)
 	require.Equal(t, []chat.Command{caps.Commands[0], caps.Commands[2]}, current.Commands)
@@ -295,7 +301,7 @@ func TestReadinessQueueOverflow(t *testing.T) {
 		}
 		r.State.Status = chat.Starting
 		head := r.State.NewMessage("head", []chat.Image{
-			{ID: "image", MediaType: chat.PNG, Size: 1, Width: 1, Height: 1},
+			{ID: "image", MediaType: "image/png", Size: 1, Width: 1, Height: 1},
 		})
 		tail := r.State.NewMessage("tail", nil)
 		r.State.Queue = []chat.Message{head, tail}
@@ -406,7 +412,7 @@ func TestReadinessPausesQueuedImagesWithoutDiscovery(t *testing.T) {
 		r.State.NewMessage("queued shot", []chat.Image{
 			{
 				ID:        "img-1",
-				MediaType: chat.PNG,
+				MediaType: "image/png",
 				Size:      100,
 				Width:     10,
 				Height:    10,

@@ -1622,17 +1622,15 @@ model WebWorkflowChoice extends WebIntent {
 model WebImage {
   id: string;
   media_type: string;
-  size: int32;
+  size: int64;
   width: int32;
   height: int32;
 }
 
+/** Present when images are supported for this operation. Omitted fields mean the tool publishes no such limit. */
 model WebImageLimits {
-  max_count: int32;
-  max_bytes: int32;
-  max_total_bytes: int32;
-  max_pixels: int32;
-  media_types: string[];
+  max_per_message?: int32;
+  max_per_request?: int32;
 }
 
 model WebPendingMessage {
@@ -1663,8 +1661,12 @@ model WebNativeCommand {
 
 model WebControls {
   /** Available for ordinary input on the desired (otherwise effective) model. */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
   images?: WebImageLimits;
   /** Steering uses the active model, independent of pending settings. */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
   steer_images?: WebImageLimits;
   queue: WebPendingMessage[];
   queue_revision: int64;
@@ -1878,7 +1880,7 @@ op openTask(@path id: string, @body input: WebIntent): { @statusCode status: 202
   | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
-/** Send JSON metadata first, then one images field per PNG or JPEG in display order. */
+/** Send JSON metadata first, then one images field per image in display order. */
 model WebUpload<T> {
   metadata: HttpPart<T>;
   images?: HttpPart<bytes>[];
@@ -1889,7 +1891,13 @@ model WebUpload<T> {
 @operationId("GetMessageImage")
 @tag("web")
 op getMessageImage(@path id: string, @path part: string):
-  { @statusCode status: 200; @header contentType: "image/png" | "image/jpeg"; @body image: bytes; }
+  {
+    @statusCode status: 200;
+    @header contentType: string;
+    @header("X-Content-Type-Options") contentTypeOptions: string;
+    @header("Content-Security-Policy") contentSecurityPolicy: string;
+    @body image: bytes;
+  }
   | { @statusCode status: 404; @body detail: WebCommandError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 

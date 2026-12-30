@@ -57,8 +57,9 @@ func TestGroup(t *testing.T) {
 	require.True(t, ok)
 	require.Empty(t, s.Queue)
 	// Arrange a pending group over budget.
-	s.Controls.Capabilities.ImageCounts = map[string]int{"": 1}
-	s.Controls.Capabilities.ImageBytes = MaxTotalBytes
+	s.Controls.Capabilities.Images = map[string]ImageLimits{"": {
+		Supported: true, MaxPerMessage: mo.None[int32](), MaxPerRequest: mo.Some[int32](1),
+	}}
 	a.Images, b.Images = []Image{{}}, []Image{{}}
 	s.Queue = []Message{a, b}
 	// Act and assert neither member leaves.
@@ -67,14 +68,13 @@ func TestGroup(t *testing.T) {
 	require.True(t, s.Controls.Paused)
 	require.False(t, s.CanResume())
 	require.Len(t, s.Queue, 2)
-	// Act with a byte limit smaller than the sum but sufficient for each message.
-	s.Controls.Capabilities.ImageCounts[""] = 2
-	s.Controls.Capabilities.ImageBytes = 3
-	s.Queue[0].Images[0].Size = 2
-	s.Queue[1].Images[0].Size = 2
-	// Assert explicit recovery remains blocked until aggregate size fits.
-	require.False(t, s.CanResume())
-	s.Controls.Capabilities.ImageBytes = 4
+	// Act with a larger published request ceiling.
+	s.Controls.Capabilities.Images[""] = ImageLimits{
+		Supported:     true,
+		MaxPerMessage: mo.None[int32](),
+		MaxPerRequest: mo.Some[int32](2),
+	}
+	// Assert the whole group now fits and can be explicitly resumed.
 	require.True(t, s.CanResume())
 }
 

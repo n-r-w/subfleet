@@ -2798,7 +2798,7 @@ type WebControls struct {
 	Effective  *WebSelection `json:"effective,omitempty"`
 
 	// Images Available for ordinary input on the desired (otherwise effective) model.
-	Images           *WebImageLimits     `json:"images,omitempty"`
+	Images           *WebImageLimits     `json:"images,omitzero"`
 	Models           []WebModelChoice    `json:"models"`
 	Overflow         *string             `json:"overflow,omitempty"`
 	Paused           bool                `json:"paused"`
@@ -2809,7 +2809,7 @@ type WebControls struct {
 	Steer            bool                `json:"steer"`
 
 	// SteerImages Steering uses the active model, independent of pending settings.
-	SteerImages *WebImageLimits `json:"steer_images,omitempty"`
+	SteerImages *WebImageLimits `json:"steer_images,omitzero"`
 }
 
 // WebConversationFindMatch A search result's exact timeline position and display text.
@@ -3381,17 +3381,14 @@ type WebImage struct {
 	Height    int32  `json:"height"`
 	Id        string `json:"id"`
 	MediaType string `json:"media_type"`
-	Size      int32  `json:"size"`
+	Size      int64  `json:"size"`
 	Width     int32  `json:"width"`
 }
 
-// WebImageLimits defines model for WebImageLimits.
+// WebImageLimits Present when images are supported for this operation. Omitted fields mean the tool publishes no such limit.
 type WebImageLimits struct {
-	MaxBytes      int32    `json:"max_bytes"`
-	MaxCount      int32    `json:"max_count"`
-	MaxPixels     int32    `json:"max_pixels"`
-	MaxTotalBytes int32    `json:"max_total_bytes"`
-	MediaTypes    []string `json:"media_types"`
+	MaxPerMessage *int32 `json:"max_per_message,omitempty"`
+	MaxPerRequest *int32 `json:"max_per_request,omitempty"`
 }
 
 // WebIntent defines model for WebIntent.

@@ -124,10 +124,8 @@ type Command struct {
 
 // Capabilities is replaced as a unit for a single handle generation.
 type Capabilities struct {
-	// ImageCounts includes fixed and non-selectable models. An unnamed session uses the empty key.
-	ImageCounts map[string]int
-	// ImageBytes is the maximum combined image payload size in bytes reported by the session.
-	ImageBytes int32
+	// Images includes fixed and non-selectable models. An unnamed session uses the empty key.
+	Images map[string]ImageLimits
 	// SteerImages reports whether steering actions accept image attachments.
 	SteerImages bool
 	// Revision increments whenever the session publishes a new capability snapshot.
@@ -144,6 +142,20 @@ type Capabilities struct {
 	Steer bool
 	// Compact reports support for dedicated native context compaction.
 	Compact bool
+}
+
+// ImageLimits reports the discovered limits for a model, including an unnamed model.
+func (c Capabilities) ImageLimits(model string) ImageLimits {
+	return c.Images[model]
+}
+
+// ImageBudget reports the discovered allowances for a selection and operation.
+func (c Capabilities) ImageBudget(choice Selection, steer bool) ImageLimits {
+	limits := c.ImageLimits(choice.Model)
+	if !limits.Supported || steer && (!c.Steer || !c.SteerImages) {
+		return ImageLimits{}
+	}
+	return limits
 }
 
 // Controls holds chat-specific choices independent of individual attempts.

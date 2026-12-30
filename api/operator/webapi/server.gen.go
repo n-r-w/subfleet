@@ -2807,7 +2807,7 @@ type WebControls struct {
 	Effective  *WebSelection `json:"effective,omitempty"`
 
 	// Images Available for ordinary input on the desired (otherwise effective) model.
-	Images           *WebImageLimits     `json:"images,omitempty"`
+	Images           *WebImageLimits     `json:"images,omitzero"`
 	Models           []WebModelChoice    `json:"models"`
 	Overflow         *string             `json:"overflow,omitempty"`
 	Paused           bool                `json:"paused"`
@@ -2818,7 +2818,7 @@ type WebControls struct {
 	Steer            bool                `json:"steer"`
 
 	// SteerImages Steering uses the active model, independent of pending settings.
-	SteerImages *WebImageLimits `json:"steer_images,omitempty"`
+	SteerImages *WebImageLimits `json:"steer_images,omitzero"`
 }
 
 // WebConversationFindMatch A search result's exact timeline position and display text.
@@ -3390,17 +3390,14 @@ type WebImage struct {
 	Height    int32  `json:"height"`
 	Id        string `json:"id"`
 	MediaType string `json:"media_type"`
-	Size      int32  `json:"size"`
+	Size      int64  `json:"size"`
 	Width     int32  `json:"width"`
 }
 
-// WebImageLimits defines model for WebImageLimits.
+// WebImageLimits Present when images are supported for this operation. Omitted fields mean the tool publishes no such limit.
 type WebImageLimits struct {
-	MaxBytes      int32    `json:"max_bytes"`
-	MaxCount      int32    `json:"max_count"`
-	MaxPixels     int32    `json:"max_pixels"`
-	MaxTotalBytes int32    `json:"max_total_bytes"`
-	MediaTypes    []string `json:"media_types"`
+	MaxPerMessage *int32 `json:"max_per_message,omitempty"`
+	MaxPerRequest *int32 `json:"max_per_request,omitempty"`
 }
 
 // WebIntent defines model for WebIntent.
@@ -21036,36 +21033,37 @@ type GetMessageImageResponseObject interface {
 	VisitGetMessageImageResponse(w http.ResponseWriter) error
 }
 
-type GetMessageImage200ImagejpegResponse struct {
+type GetMessageImage200ResponseHeaders struct {
+	ContentSecurityPolicy string
+	XContentTypeOptions   string
+}
+
+type GetMessageImage200AsteriskResponse struct {
 	Body          io.Reader
+	Headers       GetMessageImage200ResponseHeaders
+	ContentType   string
 	ContentLength int64
 }
 
-func (response GetMessageImage200ImagejpegResponse) VisitGetMessageImageResponse(w http.ResponseWriter) error {
+func (response GetMessageImage200AsteriskResponse) VisitGetMessageImageResponse(w http.ResponseWriter) error {
 
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", response.ContentType)
 	if response.ContentLength != 0 {
 		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
 	}
-	w.WriteHeader(200)
-
-	if closer, ok := response.Body.(io.ReadCloser); ok {
-		defer closer.Close()
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Content-Security-Policy", response.Headers.ContentSecurityPolicy, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Content-Security-Policy: %w", err)
+		}
+		w.Header().Set("Content-Security-Policy", v)
 	}
-	_, err := io.Copy(w, response.Body)
-	return err
-}
-
-type GetMessageImage200ImagepngResponse struct {
-	Body          io.Reader
-	ContentLength int64
-}
-
-func (response GetMessageImage200ImagepngResponse) VisitGetMessageImageResponse(w http.ResponseWriter) error {
-
-	w.Header().Set("Content-Type", "image/png")
-	if response.ContentLength != 0 {
-		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+		}
+		w.Header().Set("X-Content-Type-Options", v)
 	}
 	w.WriteHeader(200)
 

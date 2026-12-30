@@ -57,7 +57,8 @@ type (
 // Inspection reads workspace origins and operation receipts.
 type Inspection interface {
 	KnownDirectories(context.Context) ([]string, error)
-	ReadImage(context.Context, string, string) ([]byte, error)
+	// ReadImage loads the original bytes and recorded MIME type of a conversation part.
+	ReadImage(context.Context, string, string) (chat.ImageBlob, error)
 	ReadReceipt(context.Context, string) (chat.Intent, chat.Receipt, error)
 }
 

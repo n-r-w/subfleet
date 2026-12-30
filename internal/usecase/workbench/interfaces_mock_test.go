@@ -146,10 +146,10 @@ func (mr *MockInspectionMockRecorder) KnownDirectories(arg0 any) *gomock.Call {
 }
 
 // ReadImage mocks base method.
-func (m *MockInspection) ReadImage(arg0 context.Context, arg1, arg2 string) ([]byte, error) {
+func (m *MockInspection) ReadImage(arg0 context.Context, arg1, arg2 string) (chat.ImageBlob, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReadImage", arg0, arg1, arg2)
-	ret0, _ := ret[0].([]byte)
+	ret0, _ := ret[0].(chat.ImageBlob)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

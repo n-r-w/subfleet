@@ -3216,23 +3216,19 @@ export interface components {
         WebImage: {
             id: string;
             media_type: string;
-            /** Format: int32 */
+            /** Format: int64 */
             size: number;
             /** Format: int32 */
             width: number;
             /** Format: int32 */
             height: number;
         };
+        /** @description Present when images are supported for this operation. Omitted fields mean the tool publishes no such limit. */
         WebImageLimits: {
             /** Format: int32 */
-            max_count: number;
+            max_per_message?: number;
             /** Format: int32 */
-            max_bytes: number;
-            /** Format: int32 */
-            max_total_bytes: number;
-            /** Format: int32 */
-            max_pixels: number;
-            media_types: string[];
+            max_per_request?: number;
         };
         WebIntent: {
             operation_id: string;
@@ -11869,11 +11865,12 @@ export interface operations {
             /** @description The request has succeeded. */
             200: {
                 headers: {
+                    "X-Content-Type-Options": string;
+                    "Content-Security-Policy": string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "image/png": string;
-                    "image/jpeg": string;
+                    "*/*": string;
                 };
             };
             /** @description The server cannot find the requested resource. */

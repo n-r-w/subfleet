@@ -14,6 +14,8 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 )
 
 // TestAPIGzipCompression verifies large JSON API responses negotiate gzip and zstd while small JSON,
@@ -43,7 +45,10 @@ func TestAPIGzipCompression(t *testing.T) {
 		Expired:   []string{},
 	})
 	pngBytes := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte("A"), 2048)...)
-	workbench.EXPECT().MessageImage(gomock.Any(), "orch-1", "img-1").Return(pngBytes, nil)
+	workbench.EXPECT().MessageImage(gomock.Any(), "orch-1", "img-1").Return(chat.ImageBlob{
+		Data:      pngBytes,
+		MediaType: "image/png",
+	}, nil)
 
 	// Act on the large JSON payload with Accept-Encoding: br, gzip.
 	reqGzip := httptest.NewRequestWithContext(

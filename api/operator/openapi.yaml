@@ -6265,12 +6265,17 @@ paths:
       responses:
         '200':
           description: The request has succeeded.
-          content:
-            image/png:
+          headers:
+            X-Content-Type-Options:
+              required: true
               schema:
                 type: string
-                format: binary
-            image/jpeg:
+            Content-Security-Policy:
+              required: true
+              schema:
+                type: string
+          content:
+            '*/*':
               schema:
                 type: string
                 format: binary
@@ -9283,10 +9288,14 @@ components:
           allOf:
             - $ref: '#/components/schemas/WebImageLimits'
           description: Available for ordinary input on the desired (otherwise effective) model.
+          x-omitzero: true
+          x-omitempty: false
         steer_images:
           allOf:
             - $ref: '#/components/schemas/WebImageLimits'
           description: Steering uses the active model, independent of pending settings.
+          x-omitzero: true
+          x-omitempty: false
         queue:
           type: array
           items:
@@ -10457,7 +10466,7 @@ components:
           type: string
         size:
           type: integer
-          format: int32
+          format: int64
         width:
           type: integer
           format: int32
@@ -10466,29 +10475,14 @@ components:
           format: int32
     WebImageLimits:
       type: object
-      required:
-        - max_count
-        - max_bytes
-        - max_total_bytes
-        - max_pixels
-        - media_types
       properties:
-        max_count:
+        max_per_message:
           type: integer
           format: int32
-        max_bytes:
+        max_per_request:
           type: integer
           format: int32
-        max_total_bytes:
-          type: integer
-          format: int32
-        max_pixels:
-          type: integer
-          format: int32
-        media_types:
-          type: array
-          items:
-            type: string
+      description: Present when images are supported for this operation. Omitted fields mean the tool publishes no such limit.
     WebIntent:
       type: object
       required:
