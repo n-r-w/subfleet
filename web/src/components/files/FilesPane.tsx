@@ -137,7 +137,12 @@ export function FilesPane({
             key: 'collapse',
             label: labels.collapse,
             disabled: !state.project.expanded.size,
-            onClick: () => updateProject((old) => ({ ...old, expanded: new Set<string>() })),
+            onClick: () =>
+              updateProject((old) => ({
+                ...old,
+                expanded: new Set<string>(),
+                pendingReveal: undefined,
+              })),
           },
         ],
       }

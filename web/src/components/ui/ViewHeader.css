@@ -53,9 +53,13 @@
   outline: 2px solid var(--sf-accent);
   outline-offset: 1px;
 }
-.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text:hover:not(:disabled) {
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--sf-surface-hover);
   color: var(--sf-text);
+}
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text[data-tone="danger"],
 .sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text[data-tone="danger"]:hover,

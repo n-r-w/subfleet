@@ -835,6 +835,17 @@ function WorkbenchShell({
           onOpenNested: fileBrowser.openNested,
         }
       : undefined;
+  function showInFiles(path: string, closeOpenDiff: boolean) {
+    fileBrowser.revealProjectFile(path);
+    if (closeOpenDiff) {
+      setFocusMode('none');
+      route.closeDiff('files');
+    } else {
+      route.tab('files');
+    }
+    activity.open();
+  }
+
   const diff = checkoutTarget
     ? {
         target: checkoutTarget,
@@ -844,6 +855,7 @@ function WorkbenchShell({
         uncommitted: scope.uncommitted,
         search: scope.search,
         listBase,
+        onShowInFiles: (path: string) => showInFiles(path, true),
       }
     : undefined;
 
@@ -908,6 +920,7 @@ function WorkbenchShell({
 
   function openTranscriptFile(request: Parameters<typeof route.openFile>[0]) {
     clearLocalInspection();
+    fileBrowser.clearProjectSelection();
     if (!panels.desktop) dismiss(true);
     route.openFile(request);
   }
@@ -1504,6 +1517,7 @@ function WorkbenchShell({
                     clearLocalInspection();
                     route.selectWorktree(target);
                   }}
+                  onShowInFiles={(path) => showInFiles(path, false)}
                 />
               </Suspense>
             </ChunkErrorBoundary>

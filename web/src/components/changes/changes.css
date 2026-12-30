@@ -308,6 +308,18 @@
   color: var(--sf-text);
   background: var(--sf-surface-hover);
 }
+.sf-menu-item-reason {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+.sf-menu-item-reason small {
+  color: inherit;
+  opacity: 0.78;
+  font-size: 11px;
+}
 /* Keep the path and its copy menu readable when the full tool group needs its own row. */
 .sf-diff {
   container: diff-header / inline-size;

@@ -1,8 +1,58 @@
 import type { DiffOptions } from '../../api/client';
 import type { Changes } from '../../api/types';
+import { isStrictChildPath, relativeFilePath } from '../../utils/fileReferences';
 
 /** Notice shown when host policy leaves some paths out of Changes. */
 export const restrictedPathsNotice = 'Restricted paths omitted by host policy.';
+
+/** Labels and disabled reasons shared by Show in Files controls. */
+export const showInFilesLabels = {
+  action: 'Show in Files',
+  deleted: 'File is deleted',
+  deletedShort: 'Deleted',
+  outside: 'File is outside Project files',
+  outsideShort: 'Outside project',
+  unavailable: 'Project files unavailable',
+  unavailableShort: 'Unavailable',
+} as const;
+
+/** Resolved navigation target or explanation when Show in Files cannot act. */
+export interface ProjectFileTarget {
+  /** Project-root-relative path when the file can be revealed in Project Files. */
+  path?: string;
+  /** Full human-readable explanation for tooltips and accessible labels. */
+  disabledReason?: string;
+  /** Concise inline qualifier shown inside disabled menu items. */
+  shortReason?: string;
+}
+
+/** Resolves whether a changed file can be revealed in the current Project Files tree. */
+export function projectFileTarget({
+  absPath,
+  baseDir,
+  deleted,
+}: {
+  /** Absolute host path of the file in the checkout. */ absPath?: string;
+  /** Registered directory rooted by Project Files. */ baseDir?: string;
+  /** File is known to be absent from the checkout on disk. */ deleted?: boolean;
+}): ProjectFileTarget {
+  if (deleted)
+    return {
+      disabledReason: showInFilesLabels.deleted,
+      shortReason: showInFilesLabels.deletedShort,
+    };
+  if (!baseDir)
+    return {
+      disabledReason: showInFilesLabels.unavailable,
+      shortReason: showInFilesLabels.unavailableShort,
+    };
+  if (!absPath || !isStrictChildPath(absPath, baseDir))
+    return {
+      disabledReason: showInFilesLabels.outside,
+      shortReason: showInFilesLabels.outsideShort,
+    };
+  return { path: relativeFilePath(absPath, baseDir) };
+}
 
 /** A named Git layer supported by Changes and the diff viewer. */
 export type Layer = NonNullable<DiffOptions['layer']>;

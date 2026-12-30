@@ -11,6 +11,12 @@ import { useStoredValue } from './usePreference';
 /** The two independent lists in the Files inspector. */
 export type FileBrowserMode = 'project' | 'filesystem';
 
+/** One-shot reveal target waiting for its tree row to mount and scroll into view. */
+export interface ProjectReveal {
+  /** Project-root-relative POSIX file path. */
+  path: string;
+}
+
 /** Project disclosure, search, and separate scroll memory for tree and matches. */
 export interface ProjectFilesState {
   /** Root-relative directories currently open. */
@@ -23,6 +29,10 @@ export interface ProjectFilesState {
   treeScrollTop: number;
   /** Last offset in ranked matches. */
   searchScrollTop: number;
+  /** Project-root-relative file selected without opening a preview. */
+  selectedPath?: string;
+  /** Pending scroll target consumed once the revealed row mounts. */
+  pendingReveal?: ProjectReveal;
 }
 
 /** One host folder and its navigation and filtering state. */
@@ -126,6 +136,14 @@ function readRecent(raw: string): string[] {
         ),
       ].slice(0, maxRecent)
     : [];
+}
+
+/** Returns root-relative parent directories for a project file from shallowest to deepest. */
+export function ancestorDirectories(path: string): string[] {
+  const parts = path.split('/').filter(Boolean);
+  const dirs: string[] = [];
+  for (let i = 1; i < parts.length; i++) dirs.push(parts.slice(0, i).join('/'));
+  return dirs;
 }
 
 /** Query families keyed directly by a workspace selector. */
@@ -246,8 +264,37 @@ export function useFileBrowser(target?: WorkspaceTarget) {
   }
   function open(scope: 'project' | 'host', path: string, name: string) {
     if (!scopeKey) return;
+    clearProjectSelection();
     const location = newLocation(name);
     setPreview({ scopeKey, stack: [{ ...location, kind: 'browser', scope, path }] });
+  }
+  function clearProjectSelection() {
+    update((old) =>
+      old.project.selectedPath || old.project.pendingReveal
+        ? {
+            ...old,
+            project: { ...old.project, selectedPath: undefined, pendingReveal: undefined },
+          }
+        : old,
+    );
+  }
+  function revealProjectFile(path: string) {
+    if (!scopeKey) return;
+    update((old) => {
+      const expanded = new Set(old.project.expanded);
+      for (const dir of ancestorDirectories(path)) expanded.add(dir);
+      return {
+        ...old,
+        mode: 'project',
+        project: {
+          ...old.project,
+          expanded,
+          searchQuery: '',
+          selectedPath: path,
+          pendingReveal: { path },
+        },
+      };
+    });
   }
   function openNested(target: FileTarget) {
     if (!scopeKey) return;
@@ -284,6 +331,8 @@ export function useFileBrowser(target?: WorkspaceTarget) {
     remember,
     open,
     openNested,
+    revealProjectFile,
+    clearProjectSelection,
     purgeScopes,
     purgeToken: (token: string) =>
       setPreview((old) =>

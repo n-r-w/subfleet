@@ -57,6 +57,8 @@ interface PanelProps extends CheckoutProps {
   /** Opens hosted review without implicit Git mutations. */ openReview: (
     context: ReviewContext,
   ) => void;
+  /** Reveals a file in Project Files without opening a preview. */
+  onShowInFiles?: (path: string) => void;
 }
 
 /** Captures the operation and its branch guard when the confirmation opens. */
@@ -144,6 +146,7 @@ function CheckoutChanges({
     review,
     registeredBase,
     open,
+    onShowInFiles,
   } = props;
   const state = data.git_state;
   const root = data.root;
@@ -485,6 +488,7 @@ function CheckoutChanges({
         commit={review.diffCommit ?? scope.commit}
         registeredBase={registeredBase}
         open={open}
+        onShowInFiles={onShowInFiles}
         mutations={{
           stagePrimary: decision.primary === 'stageAll',
           disabled: blocked,

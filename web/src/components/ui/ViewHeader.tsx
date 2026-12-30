@@ -29,7 +29,7 @@ export function IconButton({
       type="text"
       size="small"
       aria-label={label}
-      title={title}
+      title={title || undefined}
       data-tone={tone}
       className={className ? `sf-icon-btn ${className}` : 'sf-icon-btn'}
     />

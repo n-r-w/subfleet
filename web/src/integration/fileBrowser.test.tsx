@@ -1,6 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { checkoutState } from '../components/changes/fixtures.testdata';
 import {
   base,
   inspect,
@@ -770,5 +771,179 @@ describe('Workbench Files', () => {
     fireEvent.click(stage().getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Inspection' })).toBeNull());
     expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('See');
+  });
+
+  // Show in Files from Changes and Diff switches to Project Files, expands parents, keeps the revealed scroll offset, and disables unavailable targets.
+  it('reveals changed and renamed files from Changes and Diff and disables the action on deleted files', async () => {
+    // Arrange a Git checkout with a renamed file, a modified file, and a deleted file.
+    const scrolledRows: HTMLElement[] = [];
+    const scrollIntoView = vi
+      .spyOn(Element.prototype, 'scrollIntoView')
+      .mockImplementation(function (this: Element) {
+        if (this instanceof HTMLElement) {
+          scrolledRows.push(this);
+          const scroller = this.closest('.sf-files-scroll');
+          if (scroller instanceof HTMLElement) scroller.scrollTop = 420;
+        }
+      });
+    const changes = {
+      root: base,
+      branch: 'master',
+      unborn: false,
+      restricted: false,
+      workspaces: [],
+      git_state: { ...checkoutState, branch: 'master' },
+      files: [
+        {
+          path: 'src/main.go',
+          original: 'src/legacy_main.go',
+          preview: 'text',
+          index: { status: 'R', lines: { added: 2, removed: 1 } },
+          worktree: { status: '' },
+        },
+        {
+          path: 'src/other.go',
+          preview: 'text',
+          index: { status: '' },
+          worktree: { status: 'M', lines: { added: 1, removed: 0 } },
+        },
+        {
+          path: 'src/deleted.go',
+          preview: 'text',
+          index: { status: '' },
+          worktree: { status: 'D', lines: { added: 0, removed: 5 } },
+        },
+      ],
+    };
+    const patch =
+      'diff --git a/src/main.go b/src/main.go\n--- a/src/main.go\n+++ b/src/main.go\n@@ -1 +1 @@\n-old\n+new\n';
+    const fetcher = openWorkbench({
+      path: '/tasks/orch-alpha?panel=files',
+      override: (url) => {
+        if (url.pathname.endsWith('/changes')) return Response.json(changes);
+        if (url.pathname.endsWith('/diff')) {
+          const requested = url.searchParams.get('path') ?? 'src/main.go';
+          const file = changes.files.find((entry) => entry.path === requested) ?? changes.files[0];
+          return Response.json(
+            { file, index: patch, worktree: patch },
+            { headers: { 'Subfleet-Patch-Version': 'v1' } },
+          );
+        }
+        return undefined;
+      },
+    });
+
+    // Arrange Files on File system mode before switching to Changes.
+    await switchMode('File system');
+    fireEvent.click(inspector().getByRole('button', { name: 'Changes' }));
+
+    // Act by opening the file context menu on a modified file in Changes.
+    const otherRow = await inspector().findByRole('button', { name: /other\.go/ });
+    expect(fireEvent.contextMenu(otherRow, { button: 2 })).toBe(false);
+    const menuItems = await screen.findAllByRole('menuitem');
+
+    // Assert Show in Files appears first ahead of Open in VS Code and both copy actions.
+    const showItem = menuItems[0];
+    if (!showItem) throw new Error('Expected Show in Files menu item');
+    expect(showItem).toHaveAccessibleName('Show in Files');
+    expect(menuItems[1]).toHaveTextContent(/Open in VS Code/);
+    expect(menuItems.some((item) => item.textContent?.includes('Copy relative path'))).toBe(true);
+    expect(menuItems.some((item) => item.textContent?.includes('Copy absolute path'))).toBe(true);
+
+    // Act by triggering Show in Files from the Changes menu.
+    fireEvent.click(showItem);
+
+    // Assert Inspector switched to Files > Project, expanded src, kept the scrolled offset, and selected other.go without opening a preview.
+    const revealedOther = await row('other.go');
+    expect(revealedOther).toHaveAttribute('aria-current', 'true');
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrolledRows[0]).toContainElement(revealedOther);
+    const projectScroller = revealedOther.closest('.sf-files-scroll') as HTMLElement;
+    expect(projectScroller.scrollTop).toBe(420);
+    expect(screen.queryByRole('region', { name: 'Inspection' })).toBeNull();
+    expect(fetcher.mock.calls.some(([url]) => url.includes('/files/open'))).toBe(false);
+
+    // Act by checking the deleted file's Changes menu.
+    fireEvent.click(inspector().getByRole('button', { name: 'Changes' }));
+    const deletedRow = await inspector().findByRole('button', { name: /deleted\.go/ });
+    fireEvent.contextMenu(deletedRow, { button: 2 });
+    const deletedMenu = await screen.findAllByRole('menuitem');
+
+    // Assert Show in Files remains first as disabled with an inline reason on deleted files.
+    expect(deletedMenu[0]).toHaveAttribute('aria-disabled', 'true');
+    expect(deletedMenu[0]).toHaveTextContent(/Show in Files.*Deleted/);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape', keyCode: 27 });
+
+    // Act by opening the diff for the deleted file first to verify focusable disabled header state without duplicate native title.
+    fireEvent.click(deletedRow);
+    const deletedDiff = within(await screen.findByRole('region', { name: 'Diff' }));
+    const disabledBtn = await deletedDiff.findByRole('button', { name: 'Show in Files' });
+    expect(disabledBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(disabledBtn).not.toHaveAttribute('title');
+    expect(disabledBtn).toAppearBefore(deletedDiff.getByRole('button', { name: 'Previous file' }));
+    fireEvent.click(disabledBtn);
+    expect(screen.getByRole('region', { name: 'Diff' })).toBeVisible();
+
+    // Act by opening the renamed file diff, entering full-width focus (hiding Inspector), and clicking Show in Files.
+    fireEvent.click(inspector().getByRole('button', { name: /main\.go/ }));
+    const diffRegion = within(await screen.findByRole('region', { name: 'Diff' }));
+    const showBtn = await diffRegion.findByRole('button', { name: 'Show in Files' });
+    expect(showBtn).not.toHaveAttribute('aria-disabled', 'true');
+    expect(showBtn).toAppearBefore(diffRegion.getByRole('button', { name: 'Previous file' }));
+    fireEvent.click(diffRegion.getByRole('button', { name: 'Expand to full width' }));
+    fireEvent.click(showBtn);
+
+    // Assert Diff closed, Inspector reopened on Files > Project, and the renamed file's new path is selected without opening a preview.
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Diff' })).toBeNull());
+    const revealedMain = await row('main.go');
+    expect(revealedMain).toHaveAttribute('aria-current', 'true');
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(scrolledRows[1]).toContainElement(revealedMain);
+    expect(screen.queryByRole('region', { name: 'Inspection' })).toBeNull();
+
+    // Act by leaving and returning to Files without invoking Show in Files again.
+    fireEvent.click(inspector().getByRole('button', { name: 'Changes' }));
+    fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
+    const revisitedMain = await row('main.go');
+
+    // Assert returning to Files preserves the revealed scroll offset without re-triggering reveal scrolling.
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    expect((revisitedMain.closest('.sf-files-scroll') as HTMLElement).scrollTop).toBe(420);
+  });
+
+  // Changes files outside the registered Project Files root disable Show in Files even when path-copy falls back to the Git root.
+  it('disables Show in Files in Changes when a file lies outside the registered Project Files root', async () => {
+    // Arrange a Git repo rooted above the chat's registered working directory with an outside changed file.
+    const repoRoot = '/work';
+    const changes = {
+      root: repoRoot,
+      branch: 'master',
+      unborn: false,
+      restricted: false,
+      workspaces: [],
+      git_state: { ...checkoutState, branch: 'master' },
+      files: [
+        {
+          path: 'README.md',
+          preview: 'text',
+          index: { status: '' },
+          worktree: { status: 'M', lines: { added: 1, removed: 0 } },
+        },
+      ],
+    };
+    openWorkbench({
+      path: '/tasks/orch-alpha?panel=changes',
+      override: (url) => (url.pathname.endsWith('/changes') ? Response.json(changes) : undefined),
+    });
+
+    // Act by opening the context menu on the file outside base (/work/alpha-repo).
+    const readmeRow = await inspector().findByRole('button', { name: /README\.md/ });
+    expect(fireEvent.contextMenu(readmeRow, { button: 2 })).toBe(false);
+    const menuItems = await screen.findAllByRole('menuitem');
+
+    // Assert Show in Files is disabled with the outside reason while path copying remains enabled.
+    expect(menuItems[0]).toHaveAttribute('aria-disabled', 'true');
+    expect(menuItems[0]).toHaveTextContent(/Show in Files.*Outside project/);
+    expect(menuItems.some((item) => item.textContent?.includes('Copy absolute path'))).toBe(true);
   });
 });

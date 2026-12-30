@@ -9,7 +9,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Segmented, Spin } from 'antd';
+import { Segmented, Spin, Tooltip } from 'antd';
 import {
   type ReactNode,
   useCallback,
@@ -35,7 +35,14 @@ import { PathCopyMenu } from '../files/PathCopyMenu';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { WorktreeLabel } from '../ui/EntityIcon';
 import { focusWidthLabels, IconButton, ViewHeader } from '../ui/ViewHeader';
-import { diffFiles, formatRefLabel, knownDeletedPaths, matchesPath } from './changeFiles';
+import {
+  diffFiles,
+  formatRefLabel,
+  knownDeletedPaths,
+  matchesPath,
+  projectFileTarget,
+  showInFilesLabels,
+} from './changeFiles';
 import { PatchPart, patchSections } from './DiffPatchPart';
 import {
   checkoutReference,
@@ -361,8 +368,18 @@ function SelectedDiff({
       ? checkoutReference(data.root, path, baseDir)
       : undefined;
   const branch = reference && data ? data.branch || detachedCheckoutLabel : undefined;
-  const editorPath =
-    live && !contentStale && !knownDeletedPaths(data).has(path) ? reference?.absPath : undefined;
+  const deleted = !!data && knownDeletedPaths(data).has(path);
+  const absentUntracked =
+    vanished &&
+    result?.diff.file.worktree.status === '?' &&
+    !result.diff.file.index.status &&
+    !data?.files.some((entry) => entry.path === path);
+  const editorPath = live && !contentStale && !deleted ? reference?.absPath : undefined;
+  const showTarget = onShowInFiles
+    ? reference && !absentUntracked
+      ? projectFileTarget({ absPath: reference.absPath, baseDir, deleted })
+      : { disabledReason: showInFilesLabels.unavailable }
+    : undefined;
   const body = useRef<HTMLDivElement>(null);
   const focus = useRef<HTMLElement>(null);
   const [narrowPane, setNarrowPane] = useState(false);
@@ -513,6 +530,26 @@ function SelectedDiff({
                 <span className="sf-view-header-divider" aria-hidden="true" />
               </>
             )}
+            {showTarget &&
+              (showTarget.path ? (
+                <IconButton
+                  icon={<FolderOpenOutlined />}
+                  label={showInFilesLabels.action}
+                  onClick={() => {
+                    if (showTarget.path) onShowInFiles?.(showTarget.path);
+                  }}
+                />
+              ) : (
+                <Tooltip title={showTarget.disabledReason} trigger={['hover', 'focus']}>
+                  <IconButton
+                    icon={<FolderOpenOutlined />}
+                    label={showInFilesLabels.action}
+                    title=""
+                    aria-disabled="true"
+                    onClick={(event) => event.preventDefault()}
+                  />
+                </Tooltip>
+              ))}
             <IconButton
               disabled={!stepping || index === 0}
               label="Previous file"
@@ -550,13 +587,6 @@ function SelectedDiff({
                 icon={<ExportOutlined />}
                 label="Open in new tab"
                 onClick={onOpenStandalone}
-              />
-            )}
-            {onShowInFiles && reference && (
-              <IconButton
-                icon={<FolderOpenOutlined />}
-                label="Show in Files"
-                onClick={() => onShowInFiles(path)}
               />
             )}
           </>
