@@ -5,7 +5,6 @@
 .sf-refresh-glyph {
   display: grid;
   position: relative;
-  font-size: 15px;
 }
 .sf-refresh-glyph[data-issue="warning"] {
   color: var(--sf-hl-warning);
