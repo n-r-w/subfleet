@@ -229,10 +229,11 @@ func TestOpenStreamMonitorOnlySkipsQuotaAttach(t *testing.T) {
 	stream.Close()
 }
 
-// TestOpenStreamQuotaDeliveredInBusyInterleavedLane verifies sustained monitor traffic never starves quota_changed.
+// TestOpenStreamQuotaDeliveredInBusyInterleavedLane verifies sustained monitor traffic and successive
+// quota wakes alternate fairly without either lane starving the other.
 func TestOpenStreamQuotaDeliveredInBusyInterleavedLane(t *testing.T) {
 	t.Parallel()
-	// Arrange a stream with a continuously ready monitor feed so ReadNext stays inside nextInterleaved.
+	// Arrange a stream with a continuously ready monitor feed and successive quota revision wakes.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
@@ -242,12 +243,16 @@ func TestOpenStreamQuotaDeliveredInBusyInterleavedLane(t *testing.T) {
 
 	wake0 := make(chan struct{})
 	wake1 := make(chan struct{})
+	wake2 := make(chan struct{})
+	wake3 := make(chan struct{})
 	factory.EXPECT().OpenFeed(gomock.Any()).Return(feed, nil).Times(1)
 	feed.EXPECT().Close().Times(1)
 	tracker.EXPECT().AttachClient().Return(func() {}).Times(1)
 	gomock.InOrder(
 		source.EXPECT().QuotaState().Return(int64(4), wake0),
 		source.EXPECT().QuotaState().Return(int64(5), wake1),
+		source.EXPECT().QuotaState().Return(int64(6), wake2),
+		source.EXPECT().QuotaState().Return(int64(7), wake3),
 	)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 	source.EXPECT().RegistryState().Return(int64(0), nil)
@@ -268,7 +273,7 @@ func TestOpenStreamQuotaDeliveredInBusyInterleavedLane(t *testing.T) {
 
 	svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, factory, tracker)
 
-	// Act by opening the stream, reading stream_synced, closing quotaWake while the feed stays busy, and reading twice.
+	// Act by opening the stream, reading stream_synced, and closing successive quota wakes while the feed stays busy.
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
 		TaskID:      mo.None[string](),
 		SessionID:   mo.None[string](),
@@ -286,13 +291,29 @@ func TestOpenStreamQuotaDeliveredInBusyInterleavedLane(t *testing.T) {
 	close(wake0)
 	first, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
+	close(wake1)
 	second, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
+	third, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	close(wake2)
+	fourth, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	fifth, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	sixth, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
 
-	// Assert quota_changed is delivered immediately from nextInterleaved and then normal busy events resume.
+	// Assert quota_changed and monitor_update alternate cleanly without either lane starving the other.
 	require.Equal(t, webcontroller.StreamEventQuotaChanged, first.Kind)
 	require.Equal(t, mo.Some(int64(5)), first.QuotaRev)
 	require.Equal(t, webcontroller.StreamEventMonitorUpdate, second.Kind)
+	require.Equal(t, webcontroller.StreamEventQuotaChanged, third.Kind)
+	require.Equal(t, mo.Some(int64(6)), third.QuotaRev)
+	require.Equal(t, webcontroller.StreamEventMonitorUpdate, fourth.Kind)
+	require.Equal(t, webcontroller.StreamEventQuotaChanged, fifth.Kind)
+	require.Equal(t, mo.Some(int64(7)), fifth.QuotaRev)
+	require.Equal(t, webcontroller.StreamEventMonitorUpdate, sixth.Kind)
 }
 
 // TestOpenStreamQuotaSamplesAfterAttachAndPreservesOpeningSync verifies quota sampling follows AttachClient

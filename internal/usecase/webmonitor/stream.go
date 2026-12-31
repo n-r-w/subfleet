@@ -356,6 +356,7 @@ func (s *transcriptStream) nextInterleaved(ctx context.Context) (webcontroller.S
 		return ev, ready, err
 	}
 	if ev, ready := s.tryQuotaChange(false); ready {
+		s.feedLast = false
 		return ev, true, nil
 	}
 	if ev, ready := s.tryMonitorFeed(false); ready {

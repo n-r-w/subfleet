@@ -1,10 +1,11 @@
-import { Switch } from 'antd';
+import { Button, Switch } from 'antd';
 import type { QuotaController } from '../../state/useQuota';
 import './QuotaSettingsSection.css';
 
 /** Stable section copy for per-subscription quota visibility controls. */
 const SECTION_TITLE = 'Subscription quota';
 const SECTION_NOTE = 'Disabling a subscription stops quota polling and hides it from the top bar.';
+const RETRY_LABEL = 'Retry';
 
 /** Props for the Subscription quota section inside Settings > General. */
 export interface QuotaSettingsSectionProps {
@@ -14,7 +15,20 @@ export interface QuotaSettingsSectionProps {
 
 /** Renders per-subscription quota visibility switches in Settings > General. */
 export default function QuotaSettingsSection({ quota }: QuotaSettingsSectionProps) {
-  if (quota.subscriptions.length === 0) return null;
+  if (quota.subscriptions.length === 0) {
+    if (!quota.summaryError) return null;
+    return (
+      <section className="sf-quota-settings" aria-label={SECTION_TITLE}>
+        <h3 className="sf-quota-settings-title">{SECTION_TITLE}</h3>
+        <div className="sf-quota-settings-error sf-quota-settings-inline-error" role="alert">
+          <span>{quota.summaryError}</span>
+          <Button size="small" disabled={!quota.live} onClick={quota.retrySummary}>
+            {RETRY_LABEL}
+          </Button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="sf-quota-settings" aria-label={SECTION_TITLE}>

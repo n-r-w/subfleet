@@ -70,11 +70,6 @@
   justify-content: center;
   gap: 2px;
 }
-.sf-q-item.is-stale .sf-q-name,
-.sf-q-item.is-stale .sf-q-bt-stack,
-.sf-q-item.is-error-only .sf-q-name {
-  opacity: 0.62;
-}
 .sf-q-bt-row {
   display: inline-flex;
   align-items: center;
@@ -97,6 +92,9 @@
 .sf-q-bt-track.is-exhausted-empty {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sf-q-crit) 65%, transparent);
   background: color-mix(in srgb, var(--sf-q-crit) 14%, transparent);
+}
+.sf-q-item.is-stale .sf-q-bt-track {
+  opacity: 0.62;
 }
 .sf-q-bar-fill {
   position: absolute;

@@ -383,4 +383,327 @@ describe('useQuota', () => {
     expect(result.current.refreshError).toBeNull();
     expect(refreshCalls).toBe(1);
   });
+
+  // Cancels departing query depths and ignores late responses from retired detail, summary, or pre-disconnect reads.
+  it('cancels departing depths and prevents late responses from overwriting newer state or preferences', async () => {
+    // Arrange controlled summary and detail responses with observable AbortSignals.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const initialSummary = makeQuotaResponse({
+      display_mode: 'remaining',
+      disabled_subscriptions: [],
+    });
+    const staleDetail = makeQuotaResponse({
+      display_mode: 'remaining',
+      disabled_subscriptions: [],
+      updated_at: '2026-12-30T09:58:12Z',
+      subscriptions: initialSummary.subscriptions.map((sub) => ({
+        ...sub,
+        groups: [{ name: 'Default', windows: sub.summary_windows }],
+      })),
+    });
+    const newerSummary = makeQuotaResponse({
+      display_mode: 'used',
+      disabled_subscriptions: ['codex:0123456789ab'],
+      updated_at: '2026-12-30T10:10:00Z',
+    });
+    const newerDetail = makeQuotaResponse({
+      display_mode: 'used',
+      disabled_subscriptions: ['codex:0123456789ab'],
+      updated_at: '2026-12-30T10:15:00Z',
+      subscriptions: newerSummary.subscriptions.map((sub) => ({
+        ...sub,
+        groups: [{ name: 'Default', windows: sub.summary_windows }],
+      })),
+    });
+    const postReconnectSummary = makeQuotaResponse({
+      display_mode: 'remaining',
+      disabled_subscriptions: ['codex:0123456789ab', 'antigravity:absent'],
+      updated_at: '2026-12-30T10:20:00Z',
+    });
+
+    let summaryCalls = 0;
+    let detailCalls = 0;
+    let firstDetailSignal: AbortSignal | undefined;
+    let resolveFirstDetail!: (res: Response) => void;
+    let thirdSummarySignal: AbortSignal | undefined;
+    let resolveThirdSummary!: (res: Response) => void;
+    let preDisconnectDetailSignal: AbortSignal | undefined;
+    let resolvePreDisconnectDetail!: (res: Response) => void;
+    const patchedDisabled: string[][] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/web/quota') {
+        summaryCalls += 1;
+        if (summaryCalls === 1) return Promise.resolve(Response.json(initialSummary));
+        if (summaryCalls === 2) return Promise.resolve(Response.json(newerSummary));
+        if (summaryCalls === 3) {
+          thirdSummarySignal = init?.signal ?? undefined;
+          return new Promise<Response>((resolve) => {
+            resolveThirdSummary = resolve;
+          });
+        }
+        return Promise.resolve(Response.json(postReconnectSummary));
+      }
+      if (url === '/api/v1/web/quota?detail=true') {
+        detailCalls += 1;
+        if (detailCalls === 1) {
+          firstDetailSignal = init?.signal ?? undefined;
+          return new Promise<Response>((resolve) => {
+            resolveFirstDetail = resolve;
+          });
+        }
+        if (detailCalls === 2) return Promise.resolve(Response.json(newerDetail));
+        preDisconnectDetailSignal = init?.signal ?? undefined;
+        return new Promise<Response>((resolve) => {
+          resolvePreDisconnectDetail = resolve;
+        });
+      }
+      if (url === '/api/v1/web/settings/quota' && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as {
+          values: { disabled_subscriptions?: { kind: string; string_list_value: string[] } };
+        };
+        const nextList = body.values.disabled_subscriptions?.string_list_value ?? [];
+        patchedDisabled.push(nextList);
+        return Promise.resolve(Response.json(makeSettingsPatchResponse('used', nextList)));
+      }
+      throw new Error(`Unexpected ${init?.method ?? 'GET'} ${url}`);
+    });
+
+    const { result, rerender } = renderHook(
+      ({ state }: { state: StreamConnectionState }) => useQuota(state),
+      {
+        initialProps: { state: 'live' as StreamConnectionState },
+        wrapper: ({ children }) => (
+          <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+        ),
+      },
+    );
+    await waitFor(() => expect(result.current.visibleSubscriptions).toHaveLength(2));
+
+    // Act by opening popover (starting slow detail), closing it, and delivering a newer summary with used mode and absent ID.
+    act(() => result.current.setPopoverOpen(true));
+    await waitFor(() => expect(detailCalls).toBe(1));
+    act(() => result.current.setPopoverOpen(false));
+    await waitFor(() => expect(firstDetailSignal?.aborted).toBe(true));
+
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['quota'] }, { cancelRefetch: false });
+    });
+    await waitFor(() => expect(result.current.displayMode).toBe('used'));
+
+    // Act by resolving the late retired detail body and toggling Codex; assert newer mode and absent ID survive.
+    await act(async () => {
+      resolveFirstDetail(Response.json(staleDetail));
+    });
+    expect(result.current.displayMode).toBe('used');
+    expect(result.current.updatedAt).toBe('2026-12-30T10:10:00Z');
+
+    act(() => result.current.setSubscriptionEnabled('codex:default', false));
+    await waitFor(() => expect(patchedDisabled).toHaveLength(1));
+    expect(patchedDisabled[0]).toEqual(['codex:0123456789ab', 'codex:default']);
+
+    // Act in the reverse direction: trigger a slow summary, open popover for a newer detail, then release the late summary.
+    await act(async () => {
+      void queryClient.invalidateQueries({ queryKey: ['quota'] }, { cancelRefetch: false });
+    });
+    await waitFor(() => expect(summaryCalls).toBe(3));
+    act(() => result.current.setPopoverOpen(true));
+    await waitFor(() => expect(thirdSummarySignal?.aborted).toBe(true));
+    await waitFor(() => expect(result.current.updatedAt).toBe('2026-12-30T10:15:00Z'));
+
+    await act(async () => {
+      resolveThirdSummary(Response.json(initialSummary));
+    });
+    expect(result.current.displayMode).toBe('used');
+    expect(result.current.updatedAt).toBe('2026-12-30T10:15:00Z');
+
+    // Act across disconnect and reconnect: start a slow detail read, disconnect, reconnect for a newer summary, then release the pre-disconnect detail.
+    await act(async () => {
+      void queryClient.invalidateQueries({ queryKey: ['quota'] }, { cancelRefetch: false });
+    });
+    await waitFor(() => expect(detailCalls).toBe(3));
+    rerender({ state: 'disconnected' });
+    await waitFor(() => expect(preDisconnectDetailSignal?.aborted).toBe(true));
+
+    rerender({ state: 'live' });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['quota'] }, { cancelRefetch: false });
+    });
+    await waitFor(() => expect(result.current.updatedAt).toBe('2026-12-30T10:20:00Z'));
+    await act(async () => {
+      resolvePreDisconnectDetail(Response.json(staleDetail));
+    });
+    expect(result.current.updatedAt).toBe('2026-12-30T10:20:00Z');
+  });
+
+  // Reconciles the authoritative disabled list before a queued toggle after an ambiguous PATCH failure, while definite 4xx rejections keep the base clean.
+  it('reconciles ambiguous PATCH failures before queued toggles without blocking definite 4xx rejections', async () => {
+    // Arrange initial state where the first PATCH commits on the server but returns a truncated body, followed by a definite 400 rejection.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    let serverDisabled: string[] = [];
+    let quotaGets = 0;
+    const patchPayloads: string[][] = [];
+    const patchHandlers: Array<() => void> = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/web/quota') {
+        quotaGets += 1;
+        return Promise.resolve(
+          Response.json(
+            makeQuotaResponse({
+              disabled_subscriptions: [...serverDisabled],
+              subscriptions: makeQuotaResponse().subscriptions.map((sub) => ({
+                ...sub,
+                enabled: !serverDisabled.includes(sub.id),
+              })),
+            }),
+          ),
+        );
+      }
+      if (url === '/api/v1/web/settings/quota' && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as {
+          values: { disabled_subscriptions?: { kind: string; string_list_value: string[] } };
+        };
+        const nextList = body.values.disabled_subscriptions?.string_list_value ?? [];
+        const attempt = patchPayloads.length + 1;
+        patchPayloads.push(nextList);
+        return new Promise<Response>((resolve) => {
+          patchHandlers.push(() => {
+            if (attempt === 1) {
+              // Server commits A before the response stream truncates.
+              serverDisabled = [...nextList];
+              resolve(
+                new Response('{"truncated', {
+                  status: 200,
+                  headers: { 'Content-Type': 'application/json' },
+                }),
+              );
+              return;
+            }
+            if (attempt === 3) {
+              // Definite 400 validation error does not commit on the server.
+              resolve(
+                new Response(JSON.stringify({ error: 'invalid subscription id' }), {
+                  status: 400,
+                  headers: { 'Content-Type': 'application/json' },
+                }),
+              );
+              return;
+            }
+            serverDisabled = [...nextList];
+            resolve(Response.json(makeSettingsPatchResponse('remaining', serverDisabled)));
+          });
+        });
+      }
+      throw new Error(`Unexpected ${init?.method ?? 'GET'} ${url}`);
+    });
+
+    const { result } = renderHook(() => useQuota('live'), {
+      wrapper: ({ children }) => (
+        <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+      ),
+    });
+    await waitFor(() => expect(result.current.subscriptions).toHaveLength(2));
+    const getsBeforeToggle = quotaGets;
+
+    // Act by queueing disable A then disable B, then interrupting A's reply after server commit.
+    act(() => {
+      result.current.setSubscriptionEnabled('antigravity:default', false);
+      result.current.setSubscriptionEnabled('codex:default', false);
+    });
+    await waitFor(() => expect(patchPayloads).toHaveLength(1));
+    expect(patchPayloads[0]).toEqual(['antigravity:default']);
+
+    await act(async () => {
+      patchHandlers[0]?.();
+    });
+
+    // Assert B reconciles [A] via GET before sending [A, B].
+    await waitFor(() => expect(patchPayloads).toHaveLength(2));
+    expect(quotaGets).toBeGreaterThan(getsBeforeToggle);
+    expect(patchPayloads[1]).toEqual(['antigravity:default', 'codex:default']);
+
+    await act(async () => {
+      patchHandlers[1]?.();
+    });
+    await waitFor(() => expect(result.current.subscriptions.every((s) => !s.enabled)).toBe(true));
+
+    // Act by queueing re-enable A (definite 400) followed by re-enable B; assert B skips reconciliation and sends [A].
+    const getsBeforeClientReject = quotaGets;
+    act(() => {
+      result.current.setSubscriptionEnabled('antigravity:default', true);
+      result.current.setSubscriptionEnabled('codex:default', true);
+    });
+    await waitFor(() => expect(patchPayloads).toHaveLength(3));
+    await act(async () => {
+      patchHandlers[2]?.();
+    });
+    await waitFor(() => expect(patchPayloads).toHaveLength(4));
+    expect(quotaGets).toBe(getsBeforeClientReject);
+    expect(patchPayloads[3]).toEqual(['antigravity:default']);
+    await act(async () => {
+      patchHandlers[3]?.();
+    });
+    await waitFor(() =>
+      expect(result.current.subscriptions.find((s) => s.id === 'codex:default')?.enabled).toBe(
+        true,
+      ),
+    );
+  });
+
+  // Surfaces terminal summary read failures and restores disabled subscriptions when retry succeeds.
+  it('surfaces initial summary failure and recovers disabled subscriptions on retry', async () => {
+    // Arrange initial summary 503 failure followed by a recovery response with all subscriptions disabled.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    let summaryAttempt = 0;
+    const allDisabled = makeQuotaResponse({
+      disabled_subscriptions: ['antigravity:default', 'codex:default'],
+      subscriptions: makeQuotaResponse().subscriptions.map((sub) => ({
+        ...sub,
+        enabled: false,
+      })),
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url === '/api/v1/web/quota') {
+        summaryAttempt += 1;
+        if (summaryAttempt === 1) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: 'quota service unavailable' }), {
+              status: 503,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        return Promise.resolve(Response.json(allDisabled));
+      }
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    const { result } = renderHook(() => useQuota('live'), {
+      wrapper: ({ children }) => (
+        <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+      ),
+    });
+
+    // Assert summaryError is exposed with empty subscriptions until retry succeeds.
+    await waitFor(() => expect(result.current.summaryError).toBe('quota service unavailable'));
+    expect(result.current.subscriptions).toEqual([]);
+    expect(result.current.visibleSubscriptions).toEqual([]);
+
+    // Act by invoking retrySummary; assert disabled subscriptions load and summaryError clears.
+    act(() => result.current.retrySummary());
+    await waitFor(() => expect(result.current.subscriptions).toHaveLength(2));
+    expect(result.current.summaryError).toBeNull();
+    expect(result.current.visibleSubscriptions).toEqual([]);
+  });
 });

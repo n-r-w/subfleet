@@ -25,6 +25,9 @@ const DISABLED_SUBSCRIPTIONS_KEY = 'disabled_subscriptions';
 /** TanStack Query mutation scope serializing consecutive preference writes. */
 const QUOTA_PREFERENCES_SCOPE = { id: 'quota-preferences' } as const;
 
+/** Active quota query depth controlled by connectivity and popover visibility. */
+type QuotaDepth = 'none' | 'summary' | 'detail';
+
 /** Pending local preference write queued through the serialized mutation scope. */
 type PreferenceIntent =
   | {
@@ -64,6 +67,10 @@ export interface QuotaController {
   popoverOpen: boolean;
   /** Opens or closes the TopBar breakdown popover. */
   setPopoverOpen: (open: boolean) => void;
+  /** Error message when fetching initial quota summary fails without cached subscriptions. */
+  summaryError: string | null;
+  /** Retries fetching the quota summary snapshot. */
+  retrySummary: () => void;
   /** Whether initial full detail is still loading after opening the popover. */
   detailLoading: boolean;
   /** Error message when fetching full detail fails while the popover is open. */
@@ -98,6 +105,16 @@ function formatQuotaError(err: unknown): string {
   if (err instanceof ApiError) return err.detail;
   if (err instanceof Error && err.message) return err.message;
   return 'Request failed';
+}
+
+/** Reports whether a failed preference PATCH was definitely rejected by the server before commit. */
+function isDefiniteClientRejection(err: unknown): boolean {
+  return err instanceof ApiError && err.status >= 400 && err.status < 500;
+}
+
+/** Constructs an AbortError used to fence responses from canceled or retired query depths. */
+function makeAbortError(): Error {
+  return new DOMException('Quota query canceled', 'AbortError');
 }
 
 /** Projects a detail payload down to bounded summary fields so closing never reverts to stale data. */
@@ -159,14 +176,51 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
   const [refreshError, setRefreshError] = useState<string | null>(null);
 
   const lastConfirmedDisabledRef = useRef<string[]>([]);
+  const disabledBaseUncertainRef = useRef(false);
   const syncedResponseRef = useRef<WebQuotaResponse | undefined>(undefined);
   const inFlightPreferenceCountRef = useRef(0);
   const intentSeqRef = useRef(0);
   const refreshInFlightRef = useRef(false);
 
+  const activeDepth: QuotaDepth = !live ? 'none' : popoverOpen ? 'detail' : 'summary';
+  const activeDepthRef = useRef<QuotaDepth>(activeDepth);
+  const prevDepthRef = useRef<QuotaDepth>(activeDepth);
+  const depthGenerationRef = useRef(0);
+  const acceptedSeqRef = useRef(0);
+  const summaryAcceptedSeqRef = useRef(0);
+  const detailAcceptedSeqRef = useRef(0);
+
+  // Cancel departing depth reads and offline reads before useQuery observers start the next depth,
+  // preventing late responses from overwriting newer state or corrupting the preference base.
+  useEffect(() => {
+    if (prevDepthRef.current === activeDepth) return;
+    prevDepthRef.current = activeDepth;
+    activeDepthRef.current = activeDepth;
+    depthGenerationRef.current += 1;
+    if (activeDepth === 'none') {
+      void queryClient.cancelQueries({ queryKey: QUOTA_QUERY_KEY });
+    } else if (activeDepth === 'detail') {
+      void queryClient.cancelQueries({ queryKey: QUOTA_SUMMARY_KEY, exact: true });
+    } else {
+      void queryClient.cancelQueries({ queryKey: QUOTA_DETAIL_KEY, exact: true });
+    }
+  }, [activeDepth, queryClient]);
+
   const summaryQuery = useQuery({
     queryKey: QUOTA_SUMMARY_KEY,
-    queryFn: ({ signal }) => fetchQuota(false, signal),
+    queryFn: async ({ signal }) => {
+      const gen = depthGenerationRef.current;
+      const data = await fetchQuota(false, signal);
+      if (
+        signal.aborted ||
+        gen !== depthGenerationRef.current ||
+        activeDepthRef.current !== 'summary'
+      ) {
+        throw makeAbortError();
+      }
+      summaryAcceptedSeqRef.current = ++acceptedSeqRef.current;
+      return data;
+    },
     enabled: live && !popoverOpen,
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -174,7 +228,18 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
   const detailQuery = useQuery({
     queryKey: QUOTA_DETAIL_KEY,
     queryFn: async ({ signal }) => {
+      const gen = depthGenerationRef.current;
       const data = await fetchQuota(true, signal);
+      if (
+        signal.aborted ||
+        gen !== depthGenerationRef.current ||
+        activeDepthRef.current !== 'detail'
+      ) {
+        throw makeAbortError();
+      }
+      const seq = ++acceptedSeqRef.current;
+      detailAcceptedSeqRef.current = seq;
+      summaryAcceptedSeqRef.current = seq;
       // Keep summary cache synchronized so closing the popover never reverts to older pre-open data.
       queryClient.setQueryData(QUOTA_SUMMARY_KEY, toSummarySnapshot(data));
       return data;
@@ -183,19 +248,24 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+  const detailIsAtLeastAsFresh =
+    detailAcceptedSeqRef.current > 0 || summaryAcceptedSeqRef.current > 0
+      ? detailAcceptedSeqRef.current >= summaryAcceptedSeqRef.current
+      : detailQuery.dataUpdatedAt >= summaryQuery.dataUpdatedAt;
   const activeData = popoverOpen
-    ? detailQuery.data &&
-      (!summaryQuery.data || detailQuery.dataUpdatedAt >= summaryQuery.dataUpdatedAt)
+    ? detailQuery.data && (!summaryQuery.data || detailIsAtLeastAsFresh)
       ? detailQuery.data
       : (summaryQuery.data ?? detailQuery.data)
     : (summaryQuery.data ?? detailQuery.data);
 
-  // Sync the confirmed disabled list from fresh reads whenever no preference write is in flight.
+  // Sync the confirmed disabled list from fresh reads whenever no preference write is in flight
+  // and no prior ambiguous PATCH still requires explicit reconciliation.
   useEffect(() => {
     if (
       activeData &&
       activeData !== syncedResponseRef.current &&
-      inFlightPreferenceCountRef.current === 0
+      inFlightPreferenceCountRef.current === 0 &&
+      !disabledBaseUncertainRef.current
     ) {
       syncedResponseRef.current = activeData;
       lastConfirmedDisabledRef.current = Array.isArray(activeData.disabled_subscriptions)
@@ -214,11 +284,24 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
         const confirmedDisabled = readStringListSetting(resolved, DISABLED_SUBSCRIPTIONS_KEY);
         if (confirmedDisabled) {
           lastConfirmedDisabledRef.current = confirmedDisabled;
+          disabledBaseUncertainRef.current = false;
         }
         const confirmedMode =
           (readStringSetting(resolved, DISPLAY_MODE_KEY) as QuotaDisplayMode | undefined) ??
           intent.mode;
         return { kind: 'mode' as const, intent, confirmedMode };
+      }
+
+      // After an ambiguous PATCH failure, fetch the authoritative server list inside the serialized
+      // mutation queue before computing the next replacement so a committed write is never lost.
+      if (disabledBaseUncertainRef.current) {
+        const reconciled = await fetchQuota(false);
+        lastConfirmedDisabledRef.current = Array.isArray(reconciled.disabled_subscriptions)
+          ? [...reconciled.disabled_subscriptions]
+          : [];
+        disabledBaseUncertainRef.current = false;
+        summaryAcceptedSeqRef.current = ++acceptedSeqRef.current;
+        queryClient.setQueryData(QUOTA_SUMMARY_KEY, toSummarySnapshot(reconciled));
       }
 
       // Compute the replacement list at execution time from the latest confirmed state so rapid
@@ -229,13 +312,21 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
         : base.includes(intent.id)
           ? [...base]
           : [...base, intent.id];
-      const resolved = await patchSettings(QUOTA_SETTINGS_NAMESPACE, {
-        values: { [DISABLED_SUBSCRIPTIONS_KEY]: stringListSettingValue(nextDisabled) },
-      });
-      const confirmedDisabled =
-        readStringListSetting(resolved, DISABLED_SUBSCRIPTIONS_KEY) ?? nextDisabled;
-      lastConfirmedDisabledRef.current = confirmedDisabled;
-      return { kind: 'toggle' as const, intent, confirmedDisabled };
+      try {
+        const resolved = await patchSettings(QUOTA_SETTINGS_NAMESPACE, {
+          values: { [DISABLED_SUBSCRIPTIONS_KEY]: stringListSettingValue(nextDisabled) },
+        });
+        const confirmedDisabled =
+          readStringListSetting(resolved, DISABLED_SUBSCRIPTIONS_KEY) ?? nextDisabled;
+        lastConfirmedDisabledRef.current = confirmedDisabled;
+        disabledBaseUncertainRef.current = false;
+        return { kind: 'toggle' as const, intent, confirmedDisabled };
+      } catch (err) {
+        if (!isDefiniteClientRejection(err)) {
+          disabledBaseUncertainRef.current = true;
+        }
+        throw err;
+      }
     },
     onSuccess: (result) => {
       if (result.kind === 'mode') {
@@ -347,7 +438,8 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
       if (
         activeData &&
         activeData !== syncedResponseRef.current &&
-        inFlightPreferenceCountRef.current === 0
+        inFlightPreferenceCountRef.current === 0 &&
+        !disabledBaseUncertainRef.current
       ) {
         syncedResponseRef.current = activeData;
         lastConfirmedDisabledRef.current = Array.isArray(activeData.disabled_subscriptions)
@@ -376,11 +468,19 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
     refreshMutate();
   }, [live, refreshMutate, refreshPending, serverRefreshing]);
 
+  const refetchSummary = summaryQuery.refetch;
+  const retrySummary = useCallback(() => {
+    if (!live) return;
+    void refetchSummary();
+  }, [live, refetchSummary]);
+
   const refetchDetail = detailQuery.refetch;
   const retryDetail = useCallback(() => {
     void refetchDetail();
   }, [refetchDetail]);
 
+  const summaryError =
+    !activeData && summaryQuery.isError ? formatQuotaError(summaryQuery.error) : null;
   const detailLoading = effectivePopoverOpen && detailQuery.isFetching && !detailQuery.data;
   const detailError =
     effectivePopoverOpen && detailQuery.isError ? formatQuotaError(detailQuery.error) : null;
@@ -396,6 +496,8 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
       visibleSubscriptions,
       popoverOpen: effectivePopoverOpen,
       setPopoverOpen,
+      summaryError,
+      retrySummary,
       detailLoading,
       detailError,
       retryDetail,
@@ -414,6 +516,8 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
       visibleSubscriptions,
       effectivePopoverOpen,
       setPopoverOpen,
+      summaryError,
+      retrySummary,
       detailLoading,
       detailError,
       retryDetail,

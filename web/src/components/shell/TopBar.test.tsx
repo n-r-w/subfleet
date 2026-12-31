@@ -473,6 +473,8 @@ describe('TopBar reload config and status indicators', () => {
         visibleSubscriptions: subscriptions.filter((sub) => sub.enabled),
         popoverOpen: false,
         setPopoverOpen: vi.fn(),
+        summaryError: null,
+        retrySummary: vi.fn(),
         detailLoading: false,
         detailError: null,
         retryDetail: vi.fn(),

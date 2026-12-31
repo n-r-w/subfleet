@@ -114,6 +114,8 @@ function makeQuotaController(overrides: Partial<QuotaController> = {}): QuotaCon
     visibleSubscriptions: subscriptions.filter((s) => s.enabled),
     popoverOpen: false,
     setPopoverOpen: vi.fn(),
+    summaryError: null,
+    retrySummary: vi.fn(),
     detailLoading: false,
     detailError: null,
     retryDetail: vi.fn(),
@@ -372,5 +374,105 @@ describe('TopBarQuota', () => {
     expect(refreshBtn).toBeDisabled();
     fireEvent.click(refreshBtn);
     await waitFor(() => expect(refresh).not.toHaveBeenCalled());
+  });
+
+  // Renders desktop error marker and measured bars without fabricating a stale timestamp when a cold sparse push accompanies a probe error.
+  it('renders desktop error marker alongside measured bars without a stale timestamp when updated_at is absent', () => {
+    // Arrange a subscription with a live pushed summary window, has_error=true, and no updated_at baseline.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-30T09:58:12Z'));
+    const subscriptions: WebQuotaSubscription[] = [
+      {
+        id: 'codex:default',
+        name: 'Codex',
+        short_name: 'Codex',
+        enabled: true,
+        has_error: true,
+        error: 'codex app-server pull timed out',
+        summary_windows: [
+          {
+            key: '5h',
+            label: '5h',
+            duration_seconds: 18000,
+            remaining_percent: 64,
+            reset_at: '2026-12-30T13:28:12Z',
+          },
+        ],
+        groups: [
+          {
+            name: 'Default',
+            windows: [
+              {
+                key: '5h',
+                label: '5h',
+                duration_seconds: 18000,
+                remaining_percent: 64,
+                reset_at: '2026-12-30T13:28:12Z',
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    // Act by rendering the desktop strip with the popover open.
+    render(
+      <TopBarQuota
+        quota={makeQuotaController({
+          popoverOpen: true,
+          updatedAt: undefined,
+          subscriptions,
+          visibleSubscriptions: subscriptions,
+        })}
+      />,
+    );
+
+    // Assert desktop strip renders measured bar and red error marker, while popover shows full error without a fabricated Stale timestamp.
+    const trigger = screen.getByRole('button', { name: 'Subscription quota' });
+    const desktopStrip = trigger.querySelector('.sf-q-full');
+    expect(desktopStrip?.querySelector('.sf-q-bt-track')).not.toBeNull();
+    expect(desktopStrip?.querySelector('.sf-q-stale-mark.is-error')).toHaveTextContent('!');
+
+    const dialog = screen.getByRole('dialog', { name: 'Subscription quota' });
+    expect(dialog).toHaveTextContent('codex app-server pull timed out');
+    expect(dialog).not.toHaveTextContent('Stale ·');
+  });
+
+  // Disables the Remaining / Used orientation toggle when zero quota windows exist across visible subscriptions.
+  it('disables display mode buttons when all visible subscriptions have zero windows', () => {
+    // Arrange open popover with only an uncached failing subscription and zero windows.
+    const setDisplayMode = vi.fn();
+    const subscriptions: WebQuotaSubscription[] = [
+      {
+        id: 'codex:default',
+        name: 'Codex',
+        short_name: 'Codex',
+        enabled: true,
+        has_error: true,
+        error: 'codex account authentication required',
+        summary_windows: [],
+        groups: [],
+      },
+    ];
+
+    // Act by rendering the popover and attempting to click the mode buttons.
+    render(
+      <TopBarQuota
+        quota={makeQuotaController({
+          popoverOpen: true,
+          subscriptions,
+          visibleSubscriptions: subscriptions,
+          setDisplayMode,
+        })}
+      />,
+    );
+
+    // Assert both orientation buttons are disabled and clicks do not trigger preference changes.
+    const remainingBtn = screen.getByRole('button', { name: 'Remaining' });
+    const usedBtn = screen.getByRole('button', { name: 'Used' });
+    expect(remainingBtn).toBeDisabled();
+    expect(usedBtn).toBeDisabled();
+    fireEvent.click(usedBtn);
+    expect(setDisplayMode).not.toHaveBeenCalled();
   });
 });

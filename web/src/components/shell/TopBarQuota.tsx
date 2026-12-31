@@ -174,8 +174,8 @@ function TopBarSubscriptionItem({
           ))}
         </span>
       )}
-      {stale && (
-        <span className="sf-q-stale-mark" aria-hidden="true">
+      {subscription.has_error && (
+        <span className={stale ? 'sf-q-stale-mark' : 'sf-q-stale-mark is-error'} aria-hidden="true">
           !
         </span>
       )}

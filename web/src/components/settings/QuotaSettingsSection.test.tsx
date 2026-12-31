@@ -33,6 +33,8 @@ function makeQuotaController(overrides: Partial<QuotaController> = {}): QuotaCon
     visibleSubscriptions: subscriptions.filter((s) => s.enabled),
     popoverOpen: false,
     setPopoverOpen: vi.fn(),
+    summaryError: null,
+    retrySummary: vi.fn(),
     detailLoading: false,
     detailError: null,
     retryDetail: vi.fn(),
@@ -99,5 +101,44 @@ describe('QuotaSettingsSection', () => {
     expect(screen.getByText('Subscription quota')).toBeVisible();
     expect(screen.getByRole('switch', { name: 'Enable Antigravity quota' })).toBeDisabled();
     expect(screen.getByRole('switch', { name: 'Enable Codex quota' })).toBeDisabled();
+  });
+
+  // Surfaces an inline summary read error with a Retry action when initial quota loading fails, and recovers switches on retry.
+  it('renders an inline error with Retry when initial summary fetch fails and restores switches on recovery', () => {
+    // Arrange empty subscriptions accompanied by a terminal summary read error.
+    const retrySummary = vi.fn();
+    const { rerender } = render(
+      <QuotaSettingsSection
+        quota={makeQuotaController({
+          subscriptions: [],
+          visibleSubscriptions: [],
+          summaryError: 'quota service unavailable',
+          retrySummary,
+        })}
+      />,
+    );
+
+    // Assert section heading, inline error alert, and Retry button render cleanly.
+    expect(screen.getByText('Subscription quota')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('quota service unavailable');
+
+    // Act by clicking Retry.
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retrySummary).toHaveBeenCalledOnce();
+
+    // Act by re-rendering with recovered disabled subscriptions; assert switches appear and error clears.
+    const allDisabled = makeQuotaController().subscriptions.map((s) => ({ ...s, enabled: false }));
+    rerender(
+      <QuotaSettingsSection
+        quota={makeQuotaController({
+          subscriptions: allDisabled,
+          visibleSubscriptions: [],
+          summaryError: null,
+        })}
+      />,
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('switch', { name: 'Enable Antigravity quota' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Enable Codex quota' })).not.toBeChecked();
   });
 });

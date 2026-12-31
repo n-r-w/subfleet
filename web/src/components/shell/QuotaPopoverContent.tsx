@@ -166,6 +166,10 @@ export interface QuotaPopoverContentProps {
 /** Renders the unified single-level breakdown popover dialog for subscription quotas. */
 export function QuotaPopoverContent({ quota }: QuotaPopoverContentProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const hasAnyWindows = quota.visibleSubscriptions.some(
+    (sub) =>
+      sub.summary_windows.length > 0 || (sub.groups?.some((g) => g.windows.length > 0) ?? false),
+  );
 
   // Move focus into the portaled dialog once on mount without stealing focus during live updates.
   useEffect(() => {
@@ -202,6 +206,7 @@ export function QuotaPopoverContent({ quota }: QuotaPopoverContentProps) {
               className="sf-qp-mode-btn"
               aria-pressed={quota.displayMode === 'remaining'}
               title={MODE_REMAINING_TITLE}
+              disabled={!hasAnyWindows}
               onClick={() => quota.setDisplayMode('remaining')}
             >
               {MODE_REMAINING_LABEL}
@@ -211,6 +216,7 @@ export function QuotaPopoverContent({ quota }: QuotaPopoverContentProps) {
               className="sf-qp-mode-btn"
               aria-pressed={quota.displayMode === 'used'}
               title={MODE_USED_TITLE}
+              disabled={!hasAnyWindows}
               onClick={() => quota.setDisplayMode('used')}
             >
               {MODE_USED_LABEL}
