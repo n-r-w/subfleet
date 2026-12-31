@@ -37,7 +37,7 @@ Use [RM50 shared settings in SQLite](../shared-settings/proposal.md) for persist
 
 Full requirements (`problem.md`, `terms.md`, `prd.md`, `solution.md`) have not yet been authored. Key questions to resolve during formal specification:
 
-- **QST.01 (MEDIUM):** Should Web Workbench also provide an explicit manual **Regenerate title** action (for example, in the chat header/card menu) in addition to automatic generation on the first prompt?
+- **QST.01 (MEDIUM):** Should Web Workbench also provide an explicit manual **Regenerate title** action (for example, in the chat header/card menu) in addition to automatic generation on the first prompt? - no
 - **QST.02 (LOW):** What output normalization rules and maximum character length should constrain generated titles (for example, stripping quotes, markdown, or trailing punctuation)?
 - **QST.03 (LOW):** What size limit and truncation strategy (head-only vs head plus tail) should bound very large first prompts sent to the title model?
 - **QST.04 (LOW):** How should generation failures surface in Settings/diagnostics without adding visual noise to the chat list or header?
