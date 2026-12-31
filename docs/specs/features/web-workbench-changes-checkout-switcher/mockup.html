@@ -1,0 +1,1687 @@
+<!doctype html>
+<!--
+  RM67 Exploratory Prototype: Current vs Proposed Header Checkout Switcher in Web Workbench Changes.
+  Reviewer chrome (.rv-bar, .rv-col-head, .rv-col-note, .rv-callout) is kept strictly outside every .rv-frame.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RM67 — Changes Subagent Checkout Switcher Mockup</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='6' height='12' rx='2' fill='%23475569'/%3E%3Crect x='9' y='2' width='6' height='12' rx='2' fill='%23f28bc8'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* =====================================================================
+     Reviewer Chrome (strictly outside .rv-frame)
+     ===================================================================== */
+  .rv-shell { display: flex; flex-direction: column; min-height: 100vh; }
+  .rv-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 12px;
+    padding: 7px 14px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 12px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12.5px; white-space: nowrap; }
+  .rv-kind {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    border: 1px solid rgba(210, 153, 34, 0.55);
+    background: rgba(210, 153, 34, 0.16);
+    color: #f2cc60;
+  }
+  .rv-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 4px 8px;
+    border-radius: 5px;
+    font: 500 11.5px/1.2 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    padding: 14px;
+    background: #080b10;
+  }
+  .rv-compare-grid {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 420px));
+    justify-content: center;
+    gap: 20px;
+    align-items: start;
+  }
+  .rv-compare-grid[data-viewport="narrow"] {
+    grid-template-columns: repeat(2, 286px);
+  }
+  .rv-compare-grid[data-viewport="mobile"] {
+    grid-template-columns: repeat(auto-fit, 360px);
+  }
+  @media (max-width: 720px) {
+    .rv-compare-grid,
+    .rv-compare-grid[data-viewport="narrow"],
+    .rv-compare-grid[data-viewport="mobile"] {
+      grid-template-columns: minmax(0, 390px);
+    }
+  }
+
+  .rv-col { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .rv-col-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px;
+    font-size: 12px;
+  }
+  .rv-col-head strong { color: #e6edf3; font-weight: 600; }
+  .rv-tag {
+    font-size: 10.5px;
+    font-weight: 500;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid #2b3545;
+    background: #141a24;
+    color: #9fb1c8;
+    white-space: nowrap;
+  }
+  .rv-tag.proposed {
+    border-color: rgba(22, 119, 255, 0.5);
+    background: rgba(22, 119, 255, 0.18);
+    color: #93c5fd;
+  }
+  .rv-col-note {
+    padding: 0 2px;
+    color: #8fa2b8;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+
+  .rv-frame {
+    width: 100%;
+    height: 580px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    position: relative;
+
+    /* Real Subfleet Dark Theme Tokens */
+    color-scheme: dark;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-accent: #1677ff;
+    --sf-accent-hover: #4096ff;
+    --sf-link: #79c0ff;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-worktree: #f28bc8;
+    --sf-project: #eab650;
+    --sf-popover-bg: #1c2128;
+    --sf-popover-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    --sf-scroll: rgba(139, 148, 158, 0.35);
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sf-tree-row-height: 22px;
+
+    background: var(--sf-bg);
+    color: var(--sf-text);
+  }
+  .rv-frame[data-viewport="mobile"] {
+    height: 600px;
+    --sf-tree-row-height: 28px;
+  }
+  .rv-frame[data-theme="light"] {
+    color-scheme: light;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-btn-bg: #ffffff;
+    --sf-btn-border: #b6bec8;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-accent: #1677ff;
+    --sf-accent-hover: #4096ff;
+    --sf-link: #0550ae;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-worktree: #ac226f;
+    --sf-project: #946000;
+    --sf-popover-bg: #ffffff;
+    --sf-popover-shadow: 0 8px 24px rgba(31, 35, 40, 0.16);
+    --sf-scroll: rgba(89, 99, 110, 0.3);
+  }
+
+  .rv-callout {
+    flex: none;
+    padding: 8px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* =====================================================================
+     Simulated Subfleet Inspector & Changes UI
+     ===================================================================== */
+  .sf-inspector {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-size: 13px;
+    position: relative;
+  }
+
+  /* Inspector Top Tabs */
+  .sf-tabbar {
+    flex: 0 0 40px;
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    padding: 0 10px;
+    background: var(--sf-bg);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-tab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: inherit;
+    padding: 0 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: default;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .sf-tab[aria-pressed="true"] {
+    color: var(--sf-text);
+    box-shadow: inset 0 -2px var(--sf-accent);
+  }
+  .sf-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--sf-surface-hover);
+    color: var(--sf-text-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Main Changes Layout */
+  .sf-changes {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .sf-changes-header {
+    flex: none;
+    max-height: 60%;
+    overflow-y: auto;
+    padding: 10px;
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .sf-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sf-spacer { flex: 1; min-width: 4px; }
+
+  .sf-back-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    padding: 2px 4px;
+    margin-inline-start: -4px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--sf-link);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .sf-back-btn:hover { background: var(--sf-surface-hover); }
+  .sf-back-btn:hover .sf-link-text {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .sf-back-btn:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 1px; }
+  .sf-back-btn .sf-link-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-btn-outlined {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+    min-width: 0;
+    max-width: 100%;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .sf-btn-outlined:hover {
+    border-color: var(--sf-accent);
+    background: var(--sf-surface-hover);
+  }
+  .sf-btn-outlined:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 1px; }
+  .sf-btn-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .sf-icon-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    width: 26px;
+    height: 26px;
+    flex: none;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+  }
+  .sf-icon-btn:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-icon-btn:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 1px; }
+
+  /* Proposed Header Worktree Switcher Trigger */
+  .sf-wt-trigger {
+    appearance: none;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 7px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--sf-worktree) 42%, var(--sf-border));
+    background: color-mix(in srgb, var(--sf-worktree) 11%, transparent);
+    color: var(--sf-text);
+    font: 500 12px/1 inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .sf-wt-trigger:hover {
+    background: color-mix(in srgb, var(--sf-worktree) 19%, transparent);
+    border-color: color-mix(in srgb, var(--sf-worktree) 65%, var(--sf-border));
+  }
+  .sf-wt-trigger[aria-expanded="true"],
+  .sf-wt-trigger[data-active-worktree="true"] {
+    background: color-mix(in srgb, var(--sf-worktree) 22%, transparent);
+    border-color: var(--sf-worktree);
+  }
+  .sf-wt-trigger:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 1px; }
+  .sf-wt-trigger .sf-caret {
+    color: var(--sf-text-muted);
+    transition: transform 0.12s;
+  }
+  .sf-wt-trigger[aria-expanded="true"] .sf-caret { transform: rotate(180deg); }
+
+  .sf-path {
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    color: var(--sf-text);
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+  .sf-tracking {
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .sf-shared-note {
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+  .sf-error-box {
+    padding: 6px 8px;
+    border-inline-start: 2px solid var(--sf-hl-keyword);
+    font-size: 12px;
+    color: var(--sf-text);
+    background: color-mix(in srgb, var(--sf-hl-keyword) 8%, transparent);
+    border-radius: 0 4px 4px 0;
+  }
+
+  .sf-commit-box {
+    margin-top: 2px;
+    position: relative;
+  }
+  .sf-commit-box textarea {
+    width: 100%;
+    min-height: 52px;
+    resize: none;
+    border-radius: 6px;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-surface);
+    color: var(--sf-text);
+    font: inherit;
+    font-size: 12px;
+    padding: 6px 28px 6px 8px;
+    line-height: 1.4;
+  }
+  .sf-commit-box textarea:focus {
+    outline: none;
+    border-color: var(--sf-accent);
+  }
+  .sf-commit-sparkle {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+  }
+
+  .sf-split-btn {
+    display: inline-flex;
+    align-items: stretch;
+    margin-top: 2px;
+    max-width: 100%;
+  }
+  .sf-primary-btn {
+    appearance: none;
+    height: 28px;
+    width: 158px;
+    max-width: calc(100% - 28px);
+    padding: 0 12px;
+    border: 1px solid var(--sf-accent);
+    border-radius: 6px 0 0 6px;
+    background: var(--sf-accent);
+    color: #ffffff;
+    font: 500 12.5px/1 inherit;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-primary-btn:hover { background: var(--sf-accent-hover); border-color: var(--sf-accent-hover); }
+  .sf-split-caret {
+    appearance: none;
+    height: 28px;
+    width: 28px;
+    flex: none;
+    border: 1px solid var(--sf-accent);
+    border-inline-start-color: rgba(255, 255, 255, 0.28);
+    border-radius: 0 6px 6px 0;
+    background: var(--sf-accent);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .sf-split-caret:hover { background: var(--sf-accent-hover); }
+
+  .sf-fallback-branch {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+    font-size: 13px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Scrollable File Tree Region */
+  .sf-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 10px 14px 10px;
+  }
+  .sf-scroll::-webkit-scrollbar { width: 8px; }
+  .sf-scroll::-webkit-scrollbar-track { background: transparent; }
+  .sf-scroll::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--sf-scroll);
+    background-clip: content-box;
+  }
+
+  .sf-scope-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  .sf-group {
+    margin-top: 8px;
+    border-top: 1px solid var(--sf-border);
+    padding-top: 4px;
+  }
+  .sf-scope-row + .sf-group {
+    border-top: 0;
+    margin-top: 2px;
+    padding-top: 0;
+  }
+  .sf-group-summary {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    width: 100%;
+    padding: 3px 2px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--sf-text-muted);
+    font: 600 11px/1.3 inherit;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    text-align: left;
+  }
+  .sf-group-summary:hover { color: var(--sf-text); }
+  .sf-group-base {
+    margin-left: auto;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-tree-list { display: flex; flex-direction: column; }
+  .sf-tree-list[hidden] { display: none; }
+  .sf-tree-row {
+    display: flex;
+    align-items: center;
+    min-height: var(--sf-tree-row-height);
+    gap: 5px;
+    padding: 0 4px;
+    border-radius: 4px;
+    font-size: 12.5px;
+    min-width: 0;
+    cursor: pointer;
+  }
+  .sf-tree-row:hover { background: var(--sf-surface-hover); }
+  .sf-tree-dir { color: var(--sf-text-muted); }
+  .sf-tree-file { padding-left: 20px; }
+  .sf-tree-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-stat {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sf-stat-add { color: var(--sf-hl-addition); }
+  .sf-stat-del { color: var(--sf-hl-keyword); }
+  .sf-status-m { color: var(--sf-hl-warning); font-weight: 600; width: 11px; text-align: center; }
+  .sf-status-a { color: var(--sf-hl-addition); font-weight: 600; width: 11px; text-align: center; }
+
+  /* Current Bottom Section & Removed-Only Quiet Disclosure */
+  .sf-bottom-checkouts {
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--sf-border);
+  }
+  .sf-bottom-checkouts:first-child {
+    margin-top: 0;
+    padding-top: 2px;
+    border-top: 0;
+  }
+  .sf-bottom-checkouts h4 {
+    margin: 0 0 6px 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--sf-text);
+  }
+  .sf-checkout-item-btn {
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 5px 6px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .sf-checkout-item-btn:hover { background: var(--sf-surface-hover); }
+  .sf-checkout-item-btn:hover .sf-link-text {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .sf-checkout-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    width: 100%;
+  }
+  .sf-checkout-branch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 600;
+    color: var(--sf-link);
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .sf-checkout-branch .sf-link-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-checkout-path {
+    font-family: var(--sf-font-mono);
+    font-size: 11.5px;
+    color: var(--sf-link);
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-checkout-sessions {
+    flex: none;
+    color: var(--sf-text-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sf-checkout-problem {
+    font-size: 11px;
+    color: var(--sf-hl-keyword);
+    padding-left: 16px;
+  }
+
+  .sf-removed-details {
+    margin-top: 6px;
+    font-size: 12px;
+  }
+  .sf-removed-details summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    padding: 3px 2px;
+    user-select: none;
+  }
+  .sf-removed-details summary::-webkit-details-marker { display: none; }
+  .sf-removed-details summary:hover { color: var(--sf-text); }
+  .sf-removed-details[open] summary .sf-chev { transform: rotate(90deg); }
+  .sf-removed-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px 3px 18px;
+    color: var(--sf-text-muted);
+    font-size: 11.5px;
+    min-width: 0;
+  }
+  .sf-removed-row code {
+    font-family: var(--sf-font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    flex: 1 1 0;
+  }
+
+  /* =====================================================================
+     Proposed Header Checkout Switcher Popover
+     ===================================================================== */
+  .sf-popover-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 15;
+    background: transparent;
+  }
+  .sf-popover {
+    position: absolute;
+    z-index: 20;
+    top: 40px;
+    right: 10px;
+    left: 10px;
+    max-width: 340px;
+    margin-left: auto;
+    background: var(--sf-popover-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    box-shadow: var(--sf-popover-shadow);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 390px;
+  }
+  .sf-popover[data-has-back="true"] {
+    top: 69px;
+  }
+  .sf-pop-search {
+    width: 100%;
+    height: 28px;
+    padding: 0 8px;
+    margin-bottom: 4px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-surface);
+    color: var(--sf-text);
+    font: inherit;
+    font-size: 12px;
+    flex: none;
+  }
+  .sf-pop-search:focus {
+    outline: none;
+    border-color: var(--sf-accent);
+  }
+  .sf-pop-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sf-pop-scroll::-webkit-scrollbar { width: 7px; }
+  .sf-pop-scroll::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--sf-scroll);
+    background-clip: content-box;
+  }
+  .sf-popover-section {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sf-text-muted);
+    padding: 5px 8px 3px 8px;
+  }
+  .sf-popover-divider {
+    height: 1px;
+    background: var(--sf-border);
+    margin: 4px 2px;
+    flex: none;
+  }
+  .sf-pop-item {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 6px;
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    color: var(--sf-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .sf-pop-item:hover { background: var(--sf-surface-hover); }
+  .sf-pop-item[aria-current="true"] { background: var(--sf-surface-active); }
+  .sf-pop-item:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: -1px; }
+  .sf-pop-check {
+    width: 14px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--sf-accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .sf-pop-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .sf-pop-top {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .sf-pop-name {
+    font-weight: 600;
+    font-size: 12.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .sf-pop-sub {
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-pop-err {
+    font-size: 11px;
+    color: var(--sf-hl-keyword);
+  }
+  .sf-pop-empty {
+    padding: 8px 10px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+  .sf-pop-removed {
+    padding: 2px 6px 4px 6px;
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-ic { flex: none; display: inline-block; vertical-align: middle; }
+  .sf-ic-worktree { color: var(--sf-worktree); }
+  .sf-ic-project { color: var(--sf-project); }
+  .sf-chev { transition: transform 0.12s; flex: none; }
+  .sf-chev[data-open="true"] { transform: rotate(90deg); }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">RM67 · Changes Checkout Switcher</span>
+    <span class="rv-kind" data-kind="exploratory">Exploratory prototype</span>
+
+    <div class="rv-group">
+      <span class="rv-label">Scenario</span>
+      <div class="rv-seg" data-rv-group="scenario">
+        <button class="rv-btn" type="button" data-value="one" aria-pressed="true">1 worktree</button>
+        <button class="rv-btn" type="button" data-value="multi" aria-pressed="false">3+1</button>
+        <button class="rv-btn" type="button" data-value="many" aria-pressed="false">Many (7)</button>
+        <button class="rv-btn" type="button" data-value="inside" aria-pressed="false">In worktree</button>
+        <button class="rv-btn" type="button" data-value="removed" aria-pressed="false">Removed only</button>
+        <button class="rv-btn" type="button" data-value="error" aria-pressed="false">Error</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <div class="rv-group">
+        <span class="rv-label">Width</span>
+        <div class="rv-seg" data-rv-group="viewport">
+          <button class="rv-btn" type="button" data-value="desktop" aria-pressed="true">Desktop</button>
+          <button class="rv-btn" type="button" data-value="narrow" aria-pressed="false">Narrow</button>
+          <button class="rv-btn" type="button" data-value="mobile" aria-pressed="false">Mobile</button>
+        </div>
+      </div>
+
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <div class="rv-compare-grid" id="compare-grid" data-viewport="desktop"></div>
+  </main>
+
+  <footer class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <span class="rv-callout-scope">Exploratory prototype: for concept and behavior alignment only; not a visual specification for implementation.</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const ICON = {
+    worktree: (size = 13) =>
+      `<svg class="sf-ic sf-ic-worktree" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="12" cy="19" r="3"/><path d="M6 8v1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8m-6 4v4"/></svg>`,
+    project: (size = 13) =>
+      `<svg class="sf-ic sf-ic-project" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+    branch: (size = 13) =>
+      `<svg class="sf-ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M6 9v6M18 9a6 6 0 0 1-6 6H6"/></svg>`,
+    refresh: () =>
+      `<svg class="sf-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`,
+    down: (size = 10) =>
+      `<svg class="sf-ic sf-caret" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`,
+    chevron: (open = false) =>
+      `<svg class="sf-ic sf-chev" data-open="${open}" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`,
+    search: () =>
+      `<svg class="sf-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+    arrowLeft: () =>
+      `<svg class="sf-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7"/></svg>`,
+    check: () =>
+      `<svg class="sf-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`,
+    sparkle: () =>
+      `<svg class="sf-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>`,
+    file: () =>
+      `<svg class="sf-ic" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>`,
+  };
+
+  const ROOT_FILES_COMMITTED = [
+    { dir: 'internal/controller/web', files: [
+      { name: 'review.go', add: 42, del: 11, status: 'M' },
+      { name: 'review_types.go', add: 18, del: 4, status: 'M' },
+      { name: 'git.go', add: 95, del: 22, status: 'M' },
+      { name: 'git_test.go', add: 164, del: 19, status: 'M' },
+    ]},
+    { dir: 'internal/usecase/workbench', files: [
+      { name: 'review.go', add: 71, del: 18, status: 'M' },
+      { name: 'project_review.go', add: 29, del: 3, status: 'M' },
+      { name: 'worktrees.go', add: 88, del: 0, status: 'A' },
+    ]},
+    { dir: 'web/src/components/changes', files: [
+      { name: 'ChangesPanel.tsx', add: 64, del: 27, status: 'M' },
+      { name: 'ChangesToolbar.tsx', add: 39, del: 15, status: 'M' },
+      { name: 'ChangesTree.tsx', add: 51, del: 12, status: 'M' },
+      { name: 'CheckoutIdentity.tsx', add: 84, del: 34, status: 'M' },
+      { name: 'DiffView.tsx', add: 120, del: 41, status: 'M' },
+      { name: 'changes.css', add: 47, del: 9, status: 'M' },
+    ]},
+    { dir: 'web/src/components/shell', files: [
+      { name: 'MonitorShell.tsx', add: 33, del: 14, status: 'M' },
+      { name: 'TopBarStatus.tsx', add: 19, del: 6, status: 'M' },
+    ]},
+    { dir: 'docs/specs/features', files: [
+      { name: 'prd.md', add: 44, del: 8, status: 'M' },
+      { name: 'solution.md', add: 112, del: 29, status: 'M' },
+    ]},
+  ];
+
+  const WORKTREE_FILES = {
+    'wt-code': {
+      branch: 'feat/code-workbench',
+      path: '/tmp/subfleet-code-workbench',
+      sessions: 15,
+      shared: true,
+      upstream: 'origin/feat/code-workbench',
+      ahead: 1,
+      behind: 0,
+      action: 'Commit & Push',
+      draft: 'Show active subagent worktrees in Changes header',
+      staged: [
+        { dir: 'web/src/components/changes', files: [
+          { name: 'CheckoutIdentity.tsx', add: 58, del: 19, status: 'M' },
+          { name: 'changes.css', add: 34, del: 4, status: 'M' },
+        ]},
+      ],
+      changes: [
+        { dir: 'web/src/components/changes', files: [
+          { name: 'ChangesPanel.tsx', add: 22, del: 8, status: 'M' },
+          { name: 'ChangesPanel.test.tsx', add: 91, del: 12, status: 'M' },
+        ]},
+        { dir: 'docs', files: [
+          { name: 'operation.md', add: 7, del: 3, status: 'M' },
+        ]},
+      ],
+      committedCount: 14,
+      committedBase: 'origin/master',
+      committed: ROOT_FILES_COMMITTED.slice(0, 3),
+    },
+    'wt-blame': {
+      branch: 'feat/git-blame-popover',
+      path: '/tmp/subfleet-wt-git-blame',
+      sessions: 3,
+      shared: false,
+      upstream: 'origin/feat/git-blame-popover',
+      ahead: 0,
+      behind: 0,
+      action: 'Up to date',
+      staged: [],
+      changes: [
+        { dir: 'web/src/components/files', files: [
+          { name: 'FileViewer.tsx', add: 48, del: 12, status: 'M' },
+          { name: 'BlameGutter.tsx', add: 132, del: 0, status: 'A' },
+        ]},
+      ],
+      committedCount: 8,
+      committedBase: 'origin/master',
+      committed: ROOT_FILES_COMMITTED.slice(2, 4),
+    },
+    'wt-quota': {
+      branch: 'fix/quota-compact-ring-overflow',
+      path: '/tmp/subfleet-wt-quota-ring',
+      sessions: 1,
+      shared: false,
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      action: 'Publish Branch',
+      staged: [],
+      changes: [
+        { dir: 'web/src/components/shell', files: [
+          { name: 'TopBarQuota.tsx', add: 19, del: 7, status: 'M' },
+        ]},
+      ],
+      committedCount: 4,
+      committedBase: 'origin/master',
+      committed: ROOT_FILES_COMMITTED.slice(3, 4),
+    },
+    'wt-groups': {
+      branch: 'feat/rm61-project-groups',
+      path: '/tmp/subfleet-rm61-project-groups',
+      sessions: 4,
+      shared: true,
+      upstream: 'origin/feat/rm61-project-groups',
+      ahead: 3,
+      behind: 0,
+      action: 'Push',
+      staged: [],
+      changes: [],
+      committedCount: 19,
+      committedBase: 'origin/master',
+      committed: ROOT_FILES_COMMITTED.slice(0, 2),
+    },
+    'wt-metrics': {
+      branch: 'feat/rm43-rm47-session-metrics',
+      path: '/tmp/subfleet-rm43-rm47-metrics',
+      sessions: 2,
+      shared: false,
+      upstream: 'origin/feat/rm43-rm47-session-metrics',
+      ahead: 0,
+      behind: 1,
+      action: 'Pull',
+      staged: [],
+      changes: [],
+      committedCount: 11,
+      committedBase: 'origin/master',
+      committed: ROOT_FILES_COMMITTED.slice(1, 3),
+    },
+    'wt-memory': {
+      branch: 'feat/memory-block-refs',
+      path: '/tmp/subfleet-wt-memory-refs',
+      sessions: 1,
+      shared: false,
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      action: 'Publish Branch',
+      staged: [],
+      changes: [],
+      committedCount: 5,
+      committedBase: 'origin/master',
+      committed: ROOT_FILES_COMMITTED.slice(0, 1),
+    },
+    'wt-sec': {
+      branch: 'fix/go-security-patch',
+      path: '/tmp/subfleet-go-security-patch',
+      sessions: 1,
+      shared: false,
+      upstream: 'origin/fix/go-security-patch',
+      ahead: 1,
+      behind: 0,
+      action: 'Push',
+      staged: [],
+      changes: [],
+      committedCount: 2,
+      committedBase: 'origin/master',
+      committed: ROOT_FILES_COMMITTED.slice(0, 1),
+    },
+    'wt-broken': {
+      branch: 'feat/protected-env-check',
+      path: '/tmp/subfleet-wt-protected',
+      sessions: 2,
+      shared: false,
+      error: 'Checkout unavailable: path is outside the allowed workspace roots.',
+      problem: 'Checkout unavailable (protected)',
+    },
+  };
+
+  const REMOVED_CHECKOUTS = [
+    { id: 'rem-1', branch: 'tmp/refactor-tests', path: '/tmp/subfleet-wt-refactor-tests', sessions: 4 },
+    { id: 'rem-2', branch: 'tmp/proto-layout', path: '/tmp/subfleet-wt-proto-layout', sessions: 1 },
+  ];
+
+  const ROOT_CHECKOUT = {
+    id: 'root',
+    branch: 'master',
+    path: '~/dev/nrw/subfleet-go',
+    upstream: 'origin/master',
+    ahead: 2,
+    behind: 0,
+    action: 'Push',
+    staged: [],
+    changes: [],
+    committedCount: 61,
+    committedBase: 'origin/master',
+    committed: ROOT_FILES_COMMITTED,
+  };
+
+  const SCENARIOS = {
+    one: {
+      initialCheckout: 'root',
+      initialOpen: false,
+      activeIds: ['wt-code'],
+      removed: [],
+      callout: '1 active worktree with COMMITTED 61 expanded: Current hides Subagent checkouts below the fold; Proposed keeps a compact worktree switcher visible in the header row without expanding header height.',
+    },
+    multi: {
+      initialCheckout: 'root',
+      initialOpen: true,
+      activeIds: ['wt-code', 'wt-blame', 'wt-quota'],
+      removed: [REMOVED_CHECKOUTS[0]],
+      callout: 'Multiple checkouts (3 active + 1 removed): the in-place popover shows the chat checkout, active worktrees with readable two-line branch/path layout, and collapsed removed checkouts without moving file-tree scroll.',
+    },
+    many: {
+      initialCheckout: 'root',
+      initialOpen: true,
+      activeIds: ['wt-code', 'wt-blame', 'wt-quota', 'wt-groups', 'wt-metrics', 'wt-memory', 'wt-sec'],
+      removed: [REMOVED_CHECKOUTS[0]],
+      callout: 'Large collection (7 active worktrees): when 5 or more worktrees exist, the popover includes an inline filter input and bounded internal scroll.',
+    },
+    inside: {
+      initialCheckout: 'wt-code',
+      initialOpen: false,
+      activeIds: ['wt-code', 'wt-blame', 'wt-quota'],
+      removed: [],
+      callout: 'Inside a subagent worktree (with Commit Composer open): 1-click Back to master stays in the header, the branch selector carries the pink worktree icon, and the header switcher reaches sibling worktrees directly.',
+    },
+    removed: {
+      initialCheckout: 'root',
+      initialOpen: false,
+      activeIds: [],
+      removed: REMOVED_CHECKOUTS,
+      callout: 'Removed-only checkouts (0 active, 2 deleted on disk): Proposed keeps the header free of active-worktree badges; historical removed checkouts stay quiet in the collapsed disclosure below the tree.',
+    },
+    error: {
+      initialCheckout: 'wt-broken',
+      initialOpen: true,
+      activeIds: ['wt-broken', 'wt-code'],
+      removed: [],
+      callout: 'Unavailable checkout error: when the selected worktree fails to load, the header switcher and Back to master remain interactive for immediate recovery.',
+    },
+  };
+
+  const controls = {
+    scenario: 'one',
+    viewport: 'desktop',
+    theme: 'dark',
+  };
+
+  let panelState = {};
+
+  function resetPanelStates() {
+    const sc = SCENARIOS[controls.scenario];
+    panelState = {
+      current: {
+        selected: sc.initialCheckout,
+        collapsedGroups: {},
+      },
+      proposed: {
+        selected: sc.initialCheckout,
+        popoverOpen: sc.initialOpen,
+        filter: '',
+        collapsedGroups: {},
+      },
+    };
+  }
+
+  const VARIANT_META = {
+    current: {
+      title: 'Current',
+      tag: 'Existing',
+      tagClass: '',
+      note: 'Unchanged surrounding chrome. Subagent checkouts live below the expanded file tree and are hidden until groups collapse or the list scrolls to the end.',
+    },
+    proposed: {
+      title: 'Proposed · Header Checkout Switcher',
+      tag: 'RM67',
+      tagClass: 'proposed',
+      note: 'Changes: compact worktree switcher beside Refresh opens an in-place popover; branch button marks active worktrees; buried bottom active list is removed.',
+    },
+  };
+
+  const grid = document.getElementById('compare-grid');
+  const calloutText = document.getElementById('rv-callout-text');
+
+  function esc(str) {
+    return String(str).replace(/[&<>"']/g, (m) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[m]));
+  }
+
+  function renderTreeGroup(variant, groupKey, label, count, baseRef, dirs, collapsed) {
+    const isOpen = !collapsed;
+    const rowsHtml = dirs.map((d) => `
+      <div class="sf-tree-row sf-tree-dir" title="${esc(d.dir)}">
+        ${ICON.chevron(true)}
+        <span class="sf-tree-name">${esc(d.dir)}</span>
+      </div>
+      ${d.files.map((f) => `
+        <div class="sf-tree-row sf-tree-file" title="${esc(d.dir + '/' + f.name)}">
+          ${ICON.file()}
+          <span class="sf-tree-name">${esc(f.name)}</span>
+          <span class="sf-stat">
+            ${f.add ? `<span class="sf-stat-add">+${f.add}</span>` : ''}
+            ${f.del ? `<span class="sf-stat-del">-${f.del}</span>` : ''}
+            <span class="sf-status-${f.status.toLowerCase()}">${f.status}</span>
+          </span>
+        </div>
+      `).join('')}
+    `).join('');
+
+    return `
+      <div class="sf-group">
+        <button type="button" class="sf-group-summary" data-action="toggle-group" data-variant="${variant}" data-group="${groupKey}" aria-expanded="${isOpen}">
+          ${ICON.chevron(isOpen)}
+          <span>${esc(label)}</span>
+          <span>${count}</span>
+          ${baseRef ? `<span class="sf-group-base">${esc(baseRef)}</span>` : ''}
+        </button>
+        <div class="sf-tree-list" ${isOpen ? '' : 'hidden'}>
+          ${rowsHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRemovedDetails(removed) {
+    if (!removed.length) return '';
+    return `
+      <details class="sf-removed-details">
+        <summary>
+          ${ICON.chevron(false)}
+          <span>Removed subagent checkouts</span>
+          ${removed.length > 1 ? `<span class="sf-tab-count">${removed.length}</span>` : ''}
+        </summary>
+        ${removed.map((r) => `
+          <div class="sf-removed-row" title="${esc(r.path)}">
+            ${ICON.worktree(11)}
+            <strong>${esc(r.branch)}</strong>
+            <code>${esc(r.path)}</code>
+            ${r.sessions > 1 ? `<span class="sf-checkout-sessions">×${r.sessions}</span>` : ''}
+          </div>
+        `).join('')}
+      </details>
+    `;
+  }
+
+  function renderPopover(st, activeIds, removed) {
+    if (!st.popoverOpen) return '';
+    const isRoot = st.selected === 'root';
+    const showFilter = activeIds.length >= 5;
+    const q = (st.filter || '').trim().toLowerCase();
+    const filteredIds = q
+      ? activeIds.filter((id) => {
+          const wt = WORKTREE_FILES[id];
+          return wt.branch.toLowerCase().includes(q) || wt.path.toLowerCase().includes(q);
+        })
+      : activeIds;
+    const rootMatches =
+      !q ||
+      ROOT_CHECKOUT.branch.toLowerCase().includes(q) ||
+      ROOT_CHECKOUT.path.toLowerCase().includes(q);
+
+    return `
+      <div class="sf-popover-backdrop" data-action="close-popover" data-variant="proposed"></div>
+      <div class="sf-popover" data-has-back="${!isRoot}" role="dialog" aria-label="Switch checkout">
+        ${showFilter ? `
+          <input
+            type="text"
+            class="sf-pop-search"
+            data-action="filter-popover"
+            aria-label="Filter checkouts"
+            placeholder="Filter by branch or path..."
+            value="${esc(st.filter || '')}"
+          />
+        ` : ''}
+        <div class="sf-pop-scroll">
+          ${rootMatches ? `
+            <div class="sf-popover-section">Chat checkout</div>
+            <button type="button" class="sf-pop-item" aria-current="${isRoot}" data-action="select-checkout" data-variant="proposed" data-checkout="root">
+              <span class="sf-pop-check">${isRoot ? ICON.check() : ''}</span>
+              <span class="sf-pop-body">
+                <span class="sf-pop-top">
+                  ${ICON.project(13)}
+                  <span class="sf-pop-name">${esc(ROOT_CHECKOUT.branch)}</span>
+                </span>
+                <span class="sf-pop-sub">${esc(ROOT_CHECKOUT.path)}</span>
+              </span>
+            </button>
+          ` : ''}
+          ${activeIds.length ? `
+            ${rootMatches ? '<div class="sf-popover-divider"></div>' : ''}
+            <div class="sf-popover-section">Subagent checkouts</div>
+            ${filteredIds.length ? filteredIds.map((id) => {
+              const wt = WORKTREE_FILES[id];
+              const current = st.selected === id;
+              return `
+                <button type="button" class="sf-pop-item" aria-current="${current}" data-action="select-checkout" data-variant="proposed" data-checkout="${id}">
+                  <span class="sf-pop-check">${current ? ICON.check() : ''}</span>
+                  <span class="sf-pop-body">
+                    <span class="sf-pop-top">
+                      ${ICON.worktree(13)}
+                      <span class="sf-pop-name">${esc(wt.branch)}</span>
+                      ${wt.sessions > 1 ? `<span class="sf-checkout-sessions" style="margin-left:auto">×${wt.sessions}</span>` : ''}
+                    </span>
+                    <span class="sf-pop-sub">${esc(wt.path)}</span>
+                    ${wt.problem ? `<span class="sf-pop-err">${esc(wt.problem)}</span>` : ''}
+                  </span>
+                </button>
+              `;
+            }).join('') : `<div class="sf-pop-empty">No matching subagent checkouts.</div>`}
+          ` : ''}
+          ${removed.length && !q ? `
+            <div class="sf-popover-divider"></div>
+            <div class="sf-pop-removed">${renderRemovedDetails(removed)}</div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderPanel(variant) {
+    const sc = SCENARIOS[controls.scenario];
+    const st = panelState[variant];
+    const isRoot = st.selected === 'root';
+    const currentData = isRoot ? ROOT_CHECKOUT : WORKTREE_FILES[st.selected];
+    const isError = Boolean(currentData.error);
+    const activeIds = sc.activeIds;
+    const otherActiveIds = activeIds.filter((id) => id !== st.selected);
+    const removed = sc.removed;
+
+    const headerControl =
+      variant === 'proposed' && (activeIds.length > 0 || !isRoot)
+        ? `
+          <button
+            type="button"
+            class="sf-wt-trigger"
+            data-action="toggle-popover"
+            data-variant="proposed"
+            data-active-worktree="${!isRoot}"
+            aria-expanded="${st.popoverOpen}"
+            aria-label="Subagent checkouts (${activeIds.length})"
+            title="${isRoot ? `Subagent checkouts (${activeIds.length})` : `Switch checkout (${activeIds.length} subagent worktrees)`}"
+          >
+            ${ICON.worktree(13)}
+            <span>${activeIds.length}</span>
+            ${ICON.down(9)}
+          </button>
+        `
+        : '';
+
+    const branchIcon = !isRoot && variant === 'proposed' ? ICON.worktree(13) : ICON.branch(13);
+
+    const headerHtml = `
+      <div class="sf-changes-header">
+        ${!isRoot ? `
+          <div class="sf-row">
+            <button type="button" class="sf-back-btn" data-action="select-checkout" data-variant="${variant}" data-checkout="root" title="Back to ${esc(ROOT_CHECKOUT.branch)}">
+              ${ICON.arrowLeft()}
+              <span class="sf-link-text">Back to ${esc(ROOT_CHECKOUT.branch)}</span>
+            </button>
+          </div>
+        ` : ''}
+
+        <div class="sf-row">
+          ${isError ? `
+            <span class="sf-fallback-branch" title="${esc(currentData.branch)}">
+              ${ICON.worktree(13)}
+              <span class="sf-btn-label">${esc(currentData.branch)}</span>
+            </span>
+          ` : `
+            <button type="button" class="sf-btn-outlined" title="${esc(currentData.branch)}">
+              ${branchIcon}
+              <span class="sf-btn-label">${esc(currentData.branch)}</span>
+              ${ICON.down(10)}
+            </button>
+          `}
+          <span class="sf-spacer"></span>
+          ${headerControl}
+          <button type="button" class="sf-icon-btn" aria-label="Refresh changes" title="Refresh changes">
+            ${ICON.refresh()}
+          </button>
+        </div>
+
+        <code class="sf-path" title="${esc(currentData.path)}">${esc(currentData.path)}</code>
+
+        ${isError ? `
+          <div class="sf-error-box" role="alert">${esc(currentData.error)}</div>
+        ` : `
+          ${currentData.shared ? `<div class="sf-shared-note">Shared worktree · Includes changes by others.</div>` : ''}
+          <div class="sf-tracking">
+            ${currentData.upstream
+              ? `<span>${esc(currentData.upstream)}</span><span>↑${currentData.ahead} ↓${currentData.behind}</span>`
+              : `<span>No upstream</span>`}
+          </div>
+          ${currentData.staged && currentData.staged.length > 0 ? `
+            <div class="sf-commit-box">
+              <textarea aria-label="Commit message" rows="2">${esc(currentData.draft || '')}</textarea>
+              <button type="button" class="sf-icon-btn sf-commit-sparkle" aria-label="Generate commit message" title="Generate commit message">${ICON.sparkle()}</button>
+            </div>
+          ` : ''}
+          <div class="sf-split-btn">
+            <button type="button" class="sf-primary-btn">${esc(currentData.action)}</button>
+            <button type="button" class="sf-split-caret" aria-label="Other Git actions" title="Other Git actions">${ICON.down(10)}</button>
+          </div>
+        `}
+      </div>
+    `;
+
+    let scrollContentHtml = '';
+    if (!isError) {
+      scrollContentHtml += `
+        <div class="sf-scope-row">
+          <button type="button" class="sf-btn-outlined" title="All changes · ${esc(currentData.committedBase)}">
+            <span class="sf-btn-label">All changes · ${esc(currentData.committedBase)}</span>
+            ${ICON.down(10)}
+          </button>
+          <button type="button" class="sf-icon-btn" aria-label="Search files" title="Search files">
+            ${ICON.search()}
+          </button>
+        </div>
+      `;
+      if (currentData.staged && currentData.staged.length) {
+        const count = currentData.staged.reduce((s, d) => s + d.files.length, 0);
+        scrollContentHtml += renderTreeGroup(variant, 'staged', 'STAGED', count, '', currentData.staged, !!st.collapsedGroups.staged);
+      }
+      if (currentData.changes && currentData.changes.length) {
+        const count = currentData.changes.reduce((s, d) => s + d.files.length, 0);
+        scrollContentHtml += renderTreeGroup(variant, 'changes', 'CHANGES', count, '', currentData.changes, !!st.collapsedGroups.changes);
+      }
+      if (currentData.committed && currentData.committed.length) {
+        scrollContentHtml += renderTreeGroup(
+          variant,
+          'committed',
+          'COMMITTED',
+          currentData.committedCount,
+          currentData.committedBase,
+          currentData.committed,
+          !!st.collapsedGroups.committed,
+        );
+      }
+    }
+
+    if (variant === 'current') {
+      if (otherActiveIds.length > 0 || removed.length > 0) {
+        scrollContentHtml += `
+          <div class="sf-bottom-checkouts">
+            ${otherActiveIds.length > 0 ? `
+              <h4>Subagent checkouts</h4>
+              ${otherActiveIds.map((id) => {
+                const wt = WORKTREE_FILES[id];
+                return `
+                  <button type="button" class="sf-checkout-item-btn" data-action="select-checkout" data-variant="current" data-checkout="${id}" title="${esc(wt.path)}">
+                    <span class="sf-checkout-line">
+                      <span class="sf-checkout-branch">
+                        ${ICON.worktree(12)}
+                        <span class="sf-link-text">${esc(wt.branch)}</span>
+                      </span>
+                      <code class="sf-checkout-path sf-link-text">${esc(wt.path)}</code>
+                      ${wt.sessions > 1 ? `<span class="sf-checkout-sessions">×${wt.sessions}</span>` : ''}
+                    </span>
+                    ${wt.problem ? `<span class="sf-checkout-problem">${esc(wt.problem)}</span>` : ''}
+                  </button>
+                `;
+              }).join('')}
+            ` : ''}
+            ${renderRemovedDetails(removed)}
+          </div>
+        `;
+      }
+    } else if (activeIds.length === 0 && removed.length > 0) {
+      scrollContentHtml += `
+        <div class="sf-bottom-checkouts">
+          ${renderRemovedDetails(removed)}
+        </div>
+      `;
+    }
+
+    const popoverHtml = variant === 'proposed' ? renderPopover(st, activeIds, removed) : '';
+
+    return `
+      <div class="sf-inspector">
+        <div class="sf-tabbar" role="tablist" aria-label="Inspector tabs">
+          <button type="button" class="sf-tab" aria-pressed="false">Activity <span class="sf-tab-count">1</span></button>
+          <button type="button" class="sf-tab" aria-pressed="true">Changes</button>
+          <button type="button" class="sf-tab" aria-pressed="false">Files</button>
+          <button type="button" class="sf-tab" aria-pressed="false">Terminal</button>
+        </div>
+        <div class="sf-changes">
+          ${headerHtml}
+          <div class="sf-scroll" data-scroll="${variant}">
+            ${scrollContentHtml}
+          </div>
+          ${popoverHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function render(preserveFocus) {
+    grid.dataset.viewport = controls.viewport;
+
+    const savedScroll = {};
+    grid.querySelectorAll('[data-scroll]').forEach((el) => {
+      savedScroll[el.dataset.scroll] = el.scrollTop;
+    });
+
+    const activeEl = document.activeElement;
+    const wasFilter = preserveFocus && activeEl && activeEl.dataset && activeEl.dataset.action === 'filter-popover';
+    const selStart = wasFilter ? activeEl.selectionStart : null;
+    const selEnd = wasFilter ? activeEl.selectionEnd : null;
+
+    grid.innerHTML = ['current', 'proposed'].map((variant) => {
+      const meta = VARIANT_META[variant];
+      return `
+        <div class="rv-col">
+          <div class="rv-col-head">
+            <strong>${esc(meta.title)}</strong>
+            <span class="rv-tag ${meta.tagClass}">${esc(meta.tag)}</span>
+          </div>
+          <section class="rv-frame" data-variant="${variant}" data-theme="${controls.theme}" data-viewport="${controls.viewport}" aria-label="${esc(meta.title)}">
+            ${renderPanel(variant)}
+          </section>
+          <div class="rv-col-note">${esc(meta.note)}</div>
+        </div>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('[data-scroll]').forEach((el) => {
+      if (savedScroll[el.dataset.scroll] !== undefined) {
+        el.scrollTop = savedScroll[el.dataset.scroll];
+      }
+    });
+
+    if (wasFilter) {
+      const input = grid.querySelector('[data-action="filter-popover"]');
+      if (input) {
+        input.focus();
+        if (selStart !== null && selEnd !== null) input.setSelectionRange(selStart, selEnd);
+      }
+    }
+
+    document.querySelectorAll('[data-rv-group]').forEach((group) => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === controls[key]));
+      });
+    });
+
+    calloutText.innerHTML = `<strong>Current vs Proposed:</strong> ${esc(SCENARIOS[controls.scenario].callout)}`;
+  }
+
+  document.querySelectorAll('[data-rv-group]').forEach((group) => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (event) => {
+      const btn = event.target.closest('.rv-btn');
+      if (!btn) return;
+      controls[key] = btn.dataset.value;
+      if (key === 'scenario') resetPanelStates();
+      render(false);
+    });
+  });
+
+  grid.addEventListener('click', (event) => {
+    const target = event.target.closest('[data-action]');
+    if (!target) return;
+    const { action, variant } = target.dataset;
+    const st = panelState[variant];
+    if (!st) return;
+
+    if (action === 'toggle-popover') {
+      st.popoverOpen = !st.popoverOpen;
+      if (!st.popoverOpen) st.filter = '';
+      render(false);
+    } else if (action === 'close-popover') {
+      st.popoverOpen = false;
+      st.filter = '';
+      render(false);
+    } else if (action === 'toggle-group') {
+      const g = target.dataset.group;
+      st.collapsedGroups[g] = !st.collapsedGroups[g];
+      render(false);
+    } else if (action === 'select-checkout') {
+      st.selected = target.dataset.checkout;
+      if (variant === 'proposed') {
+        st.popoverOpen = false;
+        st.filter = '';
+      }
+      st.collapsedGroups = {};
+      render(false);
+      const scroller = grid.querySelector(`[data-scroll="${variant}"]`);
+      if (scroller) scroller.scrollTop = 0;
+    }
+  });
+
+  grid.addEventListener('input', (event) => {
+    const input = event.target.closest('[data-action="filter-popover"]');
+    if (!input) return;
+    panelState.proposed.filter = input.value;
+    render(true);
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (panelState.proposed && panelState.proposed.popoverOpen) {
+      panelState.proposed.popoverOpen = false;
+      panelState.proposed.filter = '';
+      render(false);
+    }
+  });
+
+  resetPanelStates();
+  render(false);
+})();
+</script>
+</body>
+</html>
