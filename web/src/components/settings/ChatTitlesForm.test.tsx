@@ -347,7 +347,9 @@ it('distinguishes Clear from Reset, retains edits on validation errors, and repo
 
   // Act by triggering Reset and receiving a field validation error.
   rejectNext = true;
-  fireEvent.click(await screen.findByRole('button', { name: 'Reset: Instructions' }));
+  const resetBtn = await screen.findByRole('button', { name: 'Reset: Instructions' });
+  await waitFor(() => expect(resetBtn).toBeEnabled());
+  fireEvent.click(resetBtn);
   expect(textarea).toHaveValue(defaultInstructions);
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -357,7 +359,7 @@ it('distinguishes Clear from Reset, retains edits on validation errors, and repo
     values: {},
     reset: ['instructions'],
   });
-  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
 });
 
 // Single-source prompt preview updates live for non-empty, blank, global placeholder, and project display names.
