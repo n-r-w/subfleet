@@ -125,7 +125,8 @@ func (s *Service) Status(
 		if readErr != nil {
 			return out, readErr
 		}
-		derived, readErr := s.store.StatusCounts(ctx, projectKey, g.fingerprint)
+		// Project status reports only chunk volume, so skip per-project pending-embedding scans.
+		derived, readErr := s.store.StatusCounts(ctx, projectKey, "")
 		if readErr != nil && out.Index.StorageError.IsNone() {
 			out.Index.StorageError = mo.Some(readErr.Error())
 		}

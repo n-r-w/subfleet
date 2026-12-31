@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -731,4 +732,121 @@ VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001);`,
 	// Assert the thinking chunk remains lexically searchable.
 	require.Len(t, hits, 1)
 	require.Equal(t, domain.BlockThinking, hits[0].Chunk.Kind)
+}
+
+// explainPlan returns SQLite EXPLAIN QUERY PLAN detail lines for a query and arguments.
+func explainPlan(t *testing.T, db *sql.DB, query string, args ...any) []string {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rows.Close()) }()
+	var details []string
+	for rows.Next() {
+		var id, parent, notUsed int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &notUsed, &detail))
+		details = append(details, detail)
+	}
+	require.NoError(t, rows.Err())
+	return details
+}
+
+// TestStatusCountsUsesIndexes verifies StatusCounts accuracy and index-backed query plans across all scopes.
+func TestStatusCountsUsesIndexes(t *testing.T) {
+	t.Parallel()
+	// Arrange two projects with prose, auxiliary, embedded, and stale-fingerprint chunks.
+	s := openTestStore(t, t.TempDir())
+	alpha := indexed("orch-alpha", "orch-alpha", "alpha")
+	beta := indexed("orch-beta", "orch-beta", "beta")
+	aUser := passage(alpha, 1, 1, domain.BlockUser, "alpha prompt")
+	aTool := passage(alpha, 1, 2, domain.BlockToolOutput, "alpha tool output")
+	aReply := passage(alpha, 1, 3, domain.BlockAssistant, "alpha answer")
+	bOutcome := passage(beta, 1, 10, domain.BlockOutcome, "beta outcome")
+	bThink := passage(beta, 1, 11, domain.BlockThinking, "beta thinking")
+	upsert(t, s, alpha, 1, aUser, aTool, aReply)
+	upsert(t, s, beta, 1, bOutcome, bThink)
+	betaBatch, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, nil, 10)
+	require.NoError(t, err)
+	require.Len(t, betaBatch, 1)
+	alphaBatch, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, []int64{betaBatch[0].ID}, 10)
+	require.NoError(t, err)
+	require.Len(t, alphaBatch, 2)
+	require.NoError(
+		t,
+		s.SaveEmbeddings(t.Context(), testFingerprint, []memory.ChunkEmbedding{embedding(alphaBatch[0])}),
+	)
+	require.NoError(
+		t,
+		s.SaveEmbeddings(t.Context(), "stale-fingerprint", []memory.ChunkEmbedding{embedding(betaBatch[0])}),
+	)
+
+	// Act and assert exact counts for global and project scopes with and without a fingerprint.
+	cases := []struct {
+		name        string
+		projectKey  mo.Option[string]
+		fingerprint string
+		want        memory.IndexCounts
+	}{
+		{
+			name:        "global with fingerprint",
+			projectKey:  mo.None[string](),
+			fingerprint: testFingerprint,
+			want: memory.IndexCounts{
+				Chunks:            5,
+				EmbeddingsPending: 2,
+			},
+		},
+		{
+			name:        "global without fingerprint",
+			projectKey:  mo.None[string](),
+			fingerprint: "",
+			want: memory.IndexCounts{
+				Chunks:            5,
+				EmbeddingsPending: 0,
+			},
+		},
+		{
+			name:        "project without fingerprint",
+			projectKey:  mo.Some("alpha"),
+			fingerprint: "",
+			want: memory.IndexCounts{
+				Chunks:            3,
+				EmbeddingsPending: 0,
+			},
+		},
+		{
+			name:        "project with fingerprint",
+			projectKey:  mo.Some("alpha"),
+			fingerprint: testFingerprint,
+			want: memory.IndexCounts{
+				Chunks:            3,
+				EmbeddingsPending: 1,
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Act by counting chunks and inspecting the SQLite query plan.
+			got, err := s.StatusCounts(t.Context(), tc.projectKey, tc.fingerprint)
+			require.NoError(t, err)
+			query, args := statusCountsQuery(tc.projectKey, tc.fingerprint)
+			plan := explainPlan(t, s.reader, query, args...)
+
+			// Assert counts match and no step falls back to a full chunks scan or embeddings table lookup.
+			require.Equal(t, tc.want, got)
+			for _, step := range plan {
+				if strings.HasPrefix(step, "SCAN ") && !strings.Contains(step, "CONSTANT ROW") {
+					require.Contains(t, step, "INDEX ", "expected indexed scan in query plan: %v", plan)
+				}
+				require.NotContains(
+					t,
+					step,
+					"USING INTEGER PRIMARY KEY",
+					"avoid table PK probe on embeddings: %v",
+					plan,
+				)
+			}
+		})
+	}
 }

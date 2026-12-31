@@ -41,6 +41,7 @@ export function ProjectMemoryTab({
   const toggle = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const data = status.data;
+  const loading = data === undefined && !status.error;
   const project = data?.project;
   const excluded = project?.excluded ?? memoryExcluded;
   const providers = configuredModels(data);
@@ -88,6 +89,22 @@ export function ProjectMemoryTab({
           <p className="sf-memory-error" role="alert">
             {status.error.message}
           </p>
+        )}
+        {loading && (
+          <div aria-busy="true">
+            <div className="sf-project-memory-toggle">
+              <div className="sf-project-memory-copy">
+                <strong>{includeLabel}</strong>
+                <p>
+                  <span className="sf-memory-skeleton sf-memory-skeleton-wide" />
+                </p>
+              </div>
+              <span className="sf-memory-skeleton sf-memory-skeleton-switch" aria-hidden="true" />
+            </div>
+            <p className="sf-project-memory-count">
+              <span className="sf-memory-skeleton sf-memory-skeleton-lg" />
+            </p>
+          </div>
         )}
         {data?.enabled === false && <p>Disabled in config</p>}
         {data?.enabled && (

@@ -30,19 +30,25 @@ const taskMembers = `,
  ` + statusSource + `
  JOIN `
 
-// taskNavigation projects root metadata from the chosen owner and navigation scopes.
+// taskNavigation projects root metadata from the chosen owner and navigation scopes,
+// keeping the summary workflow scoped to root and standalone runs while preserving
+// latest activity timestamps across delegated workflow updates.
 func taskNavigation(navigation, members string) string {
 	return `, ` + navigation + taskMembers + members + ` o ON s.orchestrator_id=o.owner_id
  GROUP BY o.task_id
- ), progress AS (
- SELECT *,row_number() OVER (PARTITION BY task_id ORDER BY ` + runOrder + `) AS pos,
-        max(updated_at_ms) OVER (PARTITION BY task_id) AS updated
+ ), run_updates AS (
+ SELECT task_id, max(updated_at_ms) AS updated
  FROM runs
+ GROUP BY task_id
+ ), progress AS (
+ SELECT *,row_number() OVER (PARTITION BY task_id ORDER BY ` + runOrder + `) AS pos
+ FROM runs
+ WHERE session_id IS NULL
  )
  SELECT t.id,t.configuration,t.title,t.registered,t.origin_cwd,t.origin_physical_cwd,t.origin_git_common_dir,
         t.origin_initiator,t.origin_description,coalesce(m.active,0),t.initialized_at_ms,t.archived_at_ms,
         coalesce(x.created_at_ms,a.created_at_ms,
-                 max(t.initialized_at_ms,coalesce(m.updated,0),coalesce(p.updated,0))) AS latest,
+                 max(t.initialized_at_ms,coalesce(m.updated,0),coalesce(ru.updated,0))) AS latest,
         coalesce(a.cursor,0) AS boundary,
         coalesce(p.id,''),coalesce(p.workflow_id,''),coalesce(p.stage_id,''),coalesce(p.status,''),
         coalesce(p.description,''),coalesce(p.cwd,''),coalesce(p.physical_cwd,''),p.stage_summary,p.session_id,p.reason,
@@ -61,6 +67,7 @@ func taskNavigation(navigation, members string) string {
  LEFT JOIN managed_attempts a1 ON a1.owner=t.id AND a1.id=c.attempt_id
  LEFT JOIN session_activity a ON a.cursor=(SELECT max(cursor) FROM session_activity WHERE task_id=t.id)
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
+ LEFT JOIN run_updates ru ON ru.task_id=t.id
  LEFT JOIN progress p ON p.task_id=t.id AND p.pos=1
  LEFT JOIN work_stages ws ON ws.id=t.work_stage_id`
 }

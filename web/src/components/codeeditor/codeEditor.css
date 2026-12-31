@@ -64,10 +64,16 @@
   --sf-diff-add-word: color-mix(in srgb, var(--sf-hl-addition) 28%, transparent);
   --sf-diff-del-bg: color-mix(in srgb, var(--sf-hl-keyword) 14%, transparent);
   --sf-diff-del-word: color-mix(in srgb, var(--sf-hl-keyword) 28%, transparent);
-  border: 1px solid var(--sf-border);
-  border-radius: 6px;
-  overflow: hidden;
+  flex: 1 0 auto;
   background: var(--sf-code-bg);
+}
+
+/* Stretch short comparisons through both split panes without limiting long documents. */
+.sf-diff-surface,
+.sf-diff-surface .cm-mergeView,
+.sf-diff-surface .cm-mergeViewEditor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 :root[data-theme="light"] .sf-diff-surface {
@@ -100,6 +106,10 @@
 
 .sf-diff-surface .cm-editor {
   background: var(--sf-code-bg);
+}
+
+.sf-diff-surface .cm-scroller {
+  flex-grow: 1;
 }
 
 /* Split merge highlights: A side shows deletions, B side shows insertions. */

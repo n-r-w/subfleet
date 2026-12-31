@@ -6,6 +6,9 @@
   flex-direction: column;
   min-width: 0;
 }
+.sf-settings-panel[hidden] {
+  display: none;
+}
 .sf-settings-dialog .sf-settings-slot {
   height: clamp(320px, calc(100dvh - 220px), 390px);
   min-height: 0;

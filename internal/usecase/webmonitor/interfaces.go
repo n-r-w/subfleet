@@ -78,7 +78,8 @@ type TaskRow struct {
 	ActiveCount                                            int                   // Active child session count.
 	CreatedAt, LatestActivityAt                            time.Time             // Creation and latest activity times.
 	Cursor                                                 int64                 // Latest committed task cursor.
-	Workflow                                               mo.Option[RunRow]     // Current workflow run, if any.
+	// Workflow is the current root or standalone workflow run, if any.
+	Workflow mo.Option[RunRow]
 
 	// WorkStage is the catalog entry assigned to the root, if any.
 	WorkStage mo.Option[workstage.Stage]

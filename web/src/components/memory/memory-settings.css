@@ -32,12 +32,14 @@
   overflow-wrap: anywhere;
 }
 .sf-memory-skeleton {
+  --sf-memory-skeleton-fill: color-mix(in srgb, var(--sf-text-muted) 22%, transparent);
   display: inline-block;
   color: transparent;
   user-select: none;
   border-radius: 4px;
   background:
-    linear-gradient(var(--sf-surface-hover), var(--sf-surface-hover)) center / 100% 11px no-repeat;
+    linear-gradient(var(--sf-memory-skeleton-fill), var(--sf-memory-skeleton-fill)) center / 100%
+    11px no-repeat;
 }
 .sf-memory-skeleton::before {
   content: "\00a0";
@@ -50,6 +52,19 @@
 }
 .sf-memory-skeleton-lg {
   width: 132px;
+}
+.sf-memory-skeleton-wide {
+  width: min(320px, 100%);
+}
+.sf-memory-skeleton-switch {
+  flex: none;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--sf-memory-skeleton-fill);
+}
+.sf-memory-skeleton-switch::before {
+  content: none;
 }
 :where(.sf-memory-settings) .sf-memory-error {
   grid-column: 1 / -1;
@@ -81,6 +96,10 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
+}
+.sf-project-memory-copy {
+  flex: 1;
+  min-width: 0;
 }
 .sf-project-memory-toggle p,
 .sf-project-memory-count {

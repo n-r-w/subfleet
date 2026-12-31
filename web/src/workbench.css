@@ -453,8 +453,7 @@
 .sf-diff-body {
   flex: 1;
   min-height: 0;
-  padding: 10px;
-  scrollbar-gutter: stable;
+  overflow: auto;
 }
 .sf-diff-head strong {
   display: flex;

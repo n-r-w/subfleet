@@ -1,6 +1,7 @@
 import { history, historyField } from '@codemirror/commands';
 import {
   type DiffConfig,
+  getChunks,
   getOriginalDoc,
   MergeView,
   originalDocChangeEffect,
@@ -76,6 +77,8 @@ export interface CodeDiffSurfaceProps {
   lineWrap: boolean;
   /** When true, shows all unchanged context lines; when false, collapses unchanged regions. */
   expandUnchanged: boolean;
+  /** Center the first change when showing full context in the leading section. */
+  revealFirstChange?: boolean;
   /** Composable CodeMirror 6 extensions attached to the editor view(s). */
   extensions?: readonly Extension[];
   /** Called with the new immutable CM6 Text document when the working-tree side is edited. */
@@ -102,6 +105,7 @@ export function CodeDiffSurface({
   deletedFile = false,
   lineWrap,
   expandUnchanged,
+  revealFirstChange = false,
   extensions,
   onDocChange,
   onSave,
@@ -313,6 +317,20 @@ export function CodeDiffSurface({
       unifiedViewRef.current = null;
     };
   }, [layout, deletedFile]);
+
+  // Wait for the editable buffer to receive its initial disk snapshot before reading chunks.
+  useEffect(() => {
+    if (!revealFirstChange || !expandUnchanged) return;
+    const frame = requestAnimationFrame(() => {
+      const view = layout === 'split' ? mergeViewRef.current?.b : unifiedViewRef.current;
+      if (!view) return;
+      const first = getChunks(view.state)?.chunks[0];
+      if (first && first.fromB > 0) {
+        view.dispatch({ effects: EditorView.scrollIntoView(first.fromB, { y: 'center' }) });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealFirstChange, expandUnchanged, layout]);
 
   // Reconfigure editability in place without remounting.
   useEffect(() => {

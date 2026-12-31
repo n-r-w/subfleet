@@ -8,9 +8,9 @@ import { StubEventSource } from '../../test/shell';
 
 /** Sample CRLF working-tree text diff with enough unchanged context lines to collapse. */
 const oldContent =
-  'line 1\r\nline 2\r\nline 3\r\nline 4\r\nline 5\r\nold middle\r\nline 7\r\nline 8\r\nline 9\r\nline 10\r\n';
+  'start\r\nmore\r\ncontext\r\nline 1\r\nline 2\r\nline 3\r\nline 4\r\nline 5\r\nold middle\r\nline 7\r\nline 8\r\nline 9\r\nline 10\r\n';
 const newContent =
-  'line 1\r\nline 2\r\nline 3\r\nline 4\r\nline 5\r\nnew middle\r\nline 7\r\nline 8\r\nline 9\r\nline 10\r\n';
+  'start\r\nmore\r\ncontext\r\nline 1\r\nline 2\r\nline 3\r\nline 4\r\nline 5\r\nnew middle\r\nline 7\r\nline 8\r\nline 9\r\nline 10\r\n';
 
 /** Locates the currently mounted editable working-tree pane in DiffView. */
 function getEditableDiffTextbox(): HTMLElement {
@@ -204,6 +204,25 @@ afterEach(() => {
 });
 
 describe('DiffView', () => {
+  // Expanded comparisons reveal the changed line instead of leaving the reader at the file header.
+  it('centers the first change when opening and re-expanding a comparison', async () => {
+    // Arrange a file with unchanged leading context.
+    const scroll = vi.spyOn(EditorView, 'scrollIntoView');
+    const firstChange = newContent.replaceAll('\r\n', '\n').indexOf('new middle');
+
+    // Act and assert: opening the file reveals the first changed line.
+    openDiff();
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith(firstChange, { y: 'center' }));
+
+    // Act: collapse the context and then show the full file again.
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse unmodified lines' }));
+    scroll.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all unmodified lines' }));
+
+    // Assert the change stays discoverable when the leading lines return.
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith(firstChange, { y: 'center' }));
+  });
+
   // Standalone monitoring refreshes an unchanged M comparison on git hints and purges removed owners.
   it('refreshes an unchanged M comparison on git hints and purges removed standalone owners', async () => {
     // Arrange a cursor-free standalone stream and an already modified file.
@@ -339,6 +358,9 @@ describe('DiffView', () => {
     expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveTextContent('Discard');
     expect(document.querySelector('.sf-diff-head .sf-view-header-divider')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Word wrap' }));
+    expect(document.querySelector('.cm-collapsedLines')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse unmodified lines' }));
+    expect(document.querySelector('.cm-collapsedLines')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Expand all unmodified lines' }));
     fireEvent.click(screen.getByRole('radio', { name: 'Unified' }));
     await waitFor(() =>

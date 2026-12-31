@@ -8,6 +8,7 @@ import type { ReloadResult } from '../../api/types';
 import type { ProjectGroupsScope } from '../../state/useProjectGroups';
 import { stubElementWidth } from '../../test/layout';
 import type { SettingsTab } from '../settings/SettingsModal';
+import settingsModalStyles from '../settings/settings-modal.css?inline';
 import { TopBar } from './TopBar';
 
 /** Supplies the same controlled Settings state as the workbench shell. */
@@ -420,17 +421,27 @@ describe('TopBar reload config and status indicators', () => {
       });
     });
     try {
+      render(<style>{settingsModalStyles}</style>);
       renderTopBar(vi.fn());
 
-      // Act by editing Model in Git writing, switching to General, and returning to Git writing.
+      // Act by editing Model in Git writing and switching away to General.
       fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
       fireEvent.click(await screen.findByRole('tab', { name: 'Git writing' }));
       const model = await screen.findByRole('textbox', { name: 'Model' });
       fireEvent.change(model, { target: { value: 'gpt-5.4-mini' } });
       fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+
+      // Assert the mounted Git writing panel is hidden with settings-modal.css applied.
+      const gitPanel = document.getElementById('sf-settings-git-panel');
+      expect(gitPanel).not.toBeNull();
+      expect(gitPanel).toHaveAttribute('hidden');
+      expect(window.getComputedStyle(gitPanel as HTMLElement).display).toBe('none');
+
+      // Act by returning to Git writing.
       fireEvent.click(screen.getByRole('tab', { name: 'Git writing' }));
 
-      // Assert the unsaved Model edit remains intact.
+      // Assert the panel becomes visible again with the unsaved Model edit intact.
+      expect(window.getComputedStyle(gitPanel as HTMLElement).display).toBe('flex');
       expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('gpt-5.4-mini');
     } finally {
       fetchSpy.mockRestore();

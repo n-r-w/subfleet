@@ -7,11 +7,12 @@ import {
   RightOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-import { Button, Modal } from 'antd';
+import { Modal } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { imageUrl } from '../../api/client';
 import type { ImageLimits } from '../../api/types';
 import type { Attachment } from '../../state/useWorkbench';
+import { IconButton } from '../ui/ViewHeader';
 
 // MIME values used to classify local files and label stored images.
 const imageMIMEPrefix = 'image/';
@@ -268,7 +269,7 @@ export function Attachments({ images, ...props }: Props) {
         closable={false}
         onCancel={() => setActiveId(null)}
         centered
-        width="auto"
+        width="100%"
         className="sf-lightbox-modal"
         destroyOnHidden
         title={
@@ -281,46 +282,38 @@ export function Attachments({ images, ...props }: Props) {
               <div className="sf-lightbox-actions">
                 {viewable.length > 1 && (
                   <>
-                    <Button
-                      size="small"
+                    <IconButton
                       icon={<LeftOutlined />}
-                      aria-label="Previous image"
-                      title="Previous image"
+                      label="Previous image"
                       onClick={() => step(-1)}
                     />
-                    <Button
-                      size="small"
+                    <IconButton
                       icon={<RightOutlined />}
-                      aria-label="Next image"
-                      title="Next image"
+                      label="Next image"
                       onClick={() => step(1)}
                     />
                   </>
                 )}
-                <Button
-                  size="small"
+                <IconButton
                   icon={<DownloadOutlined />}
                   href={current.src}
                   download={current.downloadName}
-                  aria-label={downloadLabel}
-                  title={downloadLabel}
+                  label={downloadLabel}
                 />
-                {current.canOpenInNewTab && (
-                  <Button
-                    size="small"
-                    icon={<ExportOutlined />}
-                    href={current.src}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={openInNewTabLabel}
-                    title={openInNewTabLabel}
-                  />
-                )}
-                <Button
-                  size="small"
+                <span className="sf-lightbox-open">
+                  {current.canOpenInNewTab && (
+                    <IconButton
+                      icon={<ExportOutlined />}
+                      href={current.src}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      label={openInNewTabLabel}
+                    />
+                  )}
+                </span>
+                <IconButton
                   icon={<CloseOutlined />}
-                  aria-label="Close"
-                  title="Close"
+                  label="Close"
                   onClick={() => setActiveId(null)}
                 />
               </div>

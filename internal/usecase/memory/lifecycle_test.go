@@ -159,9 +159,9 @@ func TestStatusReportsIndependentDiagnostics(t *testing.T) {
 		ChatsCount:         7,
 		ArchivedChatsCount: 2,
 	}, nil)
-	store.EXPECT().StatusCounts(gomock.Any(), mo.Some("work"), g.fingerprint).Return(IndexCounts{
+	store.EXPECT().StatusCounts(gomock.Any(), mo.Some("work"), "").Return(IndexCounts{
 		Chunks:            8,
-		EmbeddingsPending: 3,
+		EmbeddingsPending: 0,
 	}, nil)
 	// Act by reading full project diagnostics.
 	status, err := service.Status(t.Context(), false, mo.Some("work"))

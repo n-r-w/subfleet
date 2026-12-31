@@ -181,6 +181,34 @@ func (s *Service) ListIndexedConversations(ctx context.Context) (_ []memory.Inde
 	return result, nil
 }
 
+// statusCountsQuery builds index-backed count SQL for the requested project and fingerprint scope.
+func statusCountsQuery(projectKey mo.Option[string], fingerprint string) (query string, args []any) {
+	project, scoped := projectKey.Get()
+	switch {
+	case !scoped && fingerprint == "":
+		const sqlQuery = `SELECT count(*), 0 FROM memory_chunks`
+		return sqlQuery, nil
+	case !scoped:
+		const sqlQuery = `SELECT
+ (SELECT count(*) FROM memory_chunks),
+ (SELECT count(*) FROM memory_chunks c
+  WHERE ` + proseKindClause + `
+    AND c.id NOT IN (SELECT chunk_id FROM memory_embeddings WHERE fingerprint = :fp))`
+		return sqlQuery, []any{sql.Named("fp", fingerprint)}
+	case fingerprint == "":
+		const sqlQuery = `SELECT count(*), 0 FROM memory_chunks WHERE project_key = :project`
+		return sqlQuery, []any{sql.Named("project", project)}
+	default:
+		const sqlQuery = `SELECT
+ (SELECT count(*) FROM memory_chunks WHERE project_key = :project),
+ (SELECT count(*) FROM memory_chunks c
+  WHERE c.project_key = :project
+    AND ` + proseKindClause + `
+    AND c.id NOT IN (SELECT chunk_id FROM memory_embeddings WHERE fingerprint = :fp))`
+		return sqlQuery, []any{sql.Named("project", project), sql.Named("fp", fingerprint)}
+	}
+}
+
 // StatusCounts counts all indexed chunks and embeddable prose chunks missing an active vector.
 func (s *Service) StatusCounts(
 	ctx context.Context,
@@ -192,11 +220,9 @@ func (s *Service) StatusCounts(
 	if err := s.poolError(); err != nil {
 		return memory.IndexCounts{}, err
 	}
-	const query = `SELECT count(*), count(*) FILTER (WHERE :fp != '' AND e.chunk_id IS NULL AND ` + proseKindClause + `)
- FROM memory_chunks c LEFT JOIN memory_embeddings e ON e.chunk_id = c.id AND e.fingerprint = :fp
- WHERE (:project IS NULL OR c.project_key = :project)`
+	query, args := statusCountsQuery(projectKey, fingerprint)
 	var counts memory.IndexCounts
-	row := s.reader.QueryRowContext(ctx, query, sql.Named("fp", fingerprint), sql.Named("project", projectKey))
+	row := s.reader.QueryRowContext(ctx, query, args...)
 	if err := row.Scan(&counts.Chunks, &counts.EmbeddingsPending); err != nil {
 		return memory.IndexCounts{}, fmt.Errorf("count indexed chunks and pending embeddings: %w", err)
 	}

@@ -212,6 +212,7 @@ function ReadOnlyTextSection({
   layout,
   lineWrap,
   expandUnchanged,
+  revealFirstChange,
 }: {
   /** Bounded non-editable text section from WebDiff. */
   section: WebDiffSection;
@@ -221,6 +222,8 @@ function ReadOnlyTextSection({
   lineWrap: boolean;
   /** Whether unchanged lines are expanded. */
   expandUnchanged: boolean;
+  /** Only the leading section controls initial scroll. */
+  revealFirstChange: boolean;
 }) {
   const deletedFile = section.new_content === undefined && section.old_content !== undefined;
   const oldDoc = useMemo(() => parseDiskText(section.old_content ?? '').doc, [section.old_content]);
@@ -236,6 +239,7 @@ function ReadOnlyTextSection({
       deletedFile={deletedFile}
       lineWrap={lineWrap}
       expandUnchanged={expandUnchanged}
+      revealFirstChange={revealFirstChange}
     />
   );
 }
@@ -302,7 +306,7 @@ function SelectedDiff({
   const [reloadError, setReloadError] = useState<string>();
   const [reloadingDiff, setReloadingDiff] = useState(false);
   const reloadingDiffRef = useRef(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const [generation, setGeneration] = useState(dataUpdatedAt);
   const diffQueryKey = useCallback(
     (diffGeneration: number) => ['diff', identity, diffGeneration] as const,
@@ -774,7 +778,6 @@ function SelectedDiff({
         }
     : undefined;
 
-  const body = useRef<HTMLDivElement>(null);
   const focus = useRef<HTMLElement>(null);
   const closeOverflow = useRef<(() => void) | null>(null);
   const [paneRef, paneWidth] = useElementWidth<HTMLElement>(focus);
@@ -1146,11 +1149,11 @@ function SelectedDiff({
         }
         refresh={handleRefresh}
       />
-      <div className="sf-scroll sf-diff-body" ref={body}>
+      <div className="sf-diff-body">
         {pending && <Spin />}
         {!pending && problem && <Problem error={problem} />}
         {!lost && result && (
-          <div hidden={pending || !!problem}>
+          <div className="sf-diff-result" hidden={pending || !!problem}>
             {vanished && !dirty && (
               <div className="sf-diff-stale" role="alert">
                 <WarningOutlined aria-hidden="true" />
@@ -1213,58 +1216,64 @@ function SelectedDiff({
               )}
             </div>
             {result.file.diagnostic && <div role="alert">{result.file.diagnostic}</div>}
-            <ChunkErrorBoundary errorTitle={rendererFailure}>
-              <Suspense fallback={<Spin />}>
-                {displayedSections.map(({ section, isWorking, key }) => {
-                  const showSectionTitle = displayedSections.length > 1;
-                  return (
-                    <section key={key} className="sf-diff-section" data-section={section.section}>
-                      {showSectionTitle && (
-                        <h5 className="sf-diff-section-title">{sectionLabels[section.section]}</h5>
-                      )}
-                      {section.metadata_note && (
-                        <div className="sf-diff-meta-note">{section.metadata_note}</div>
-                      )}
-                      {section.kind === 'text' ? (
-                        isWorking ? (
-                          <LazyCodeDiffSurface
-                            oldDoc={editableOldDoc}
-                            newDoc={buffer.state.currentDoc}
-                            externalSyncVersion={buffer.state.externalSyncVersion}
-                            oldName={section.old_name ?? path}
-                            newName={section.new_name ?? path}
-                            editable
-                            layout={activeLayout}
-                            lineWrap={overflow === 'wrap'}
-                            expandUnchanged={expanded}
-                            onDocChange={buffer.applyDocChange}
-                            onSave={() => void handleSave()}
-                          />
+            <div className="sf-diff-sections">
+              <ChunkErrorBoundary errorTitle={rendererFailure}>
+                <Suspense fallback={<Spin />}>
+                  {displayedSections.map(({ section, isWorking, key }, index) => {
+                    const showSectionTitle = displayedSections.length > 1;
+                    return (
+                      <section key={key} className="sf-diff-section" data-section={section.section}>
+                        {showSectionTitle && (
+                          <h5 className="sf-diff-section-title">
+                            {sectionLabels[section.section]}
+                          </h5>
+                        )}
+                        {section.metadata_note && (
+                          <div className="sf-diff-meta-note">{section.metadata_note}</div>
+                        )}
+                        {section.kind === 'text' ? (
+                          isWorking ? (
+                            <LazyCodeDiffSurface
+                              revealFirstChange={index === 0}
+                              oldDoc={editableOldDoc}
+                              newDoc={buffer.state.currentDoc}
+                              externalSyncVersion={buffer.state.externalSyncVersion}
+                              oldName={section.old_name ?? path}
+                              newName={section.new_name ?? path}
+                              editable
+                              layout={activeLayout}
+                              lineWrap={overflow === 'wrap'}
+                              expandUnchanged={expanded}
+                              onDocChange={buffer.applyDocChange}
+                              onSave={() => void handleSave()}
+                            />
+                          ) : (
+                            <ReadOnlyTextSection
+                              revealFirstChange={index === 0}
+                              section={section}
+                              layout={activeLayout}
+                              lineWrap={overflow === 'wrap'}
+                              expandUnchanged={expanded}
+                            />
+                          )
+                        ) : section.kind === 'metadata' ? (
+                          <pre className="sf-diff-plain-patch">{section.plain_patch ?? ''}</pre>
                         ) : (
-                          <ReadOnlyTextSection
-                            section={section}
-                            layout={activeLayout}
-                            lineWrap={overflow === 'wrap'}
-                            expandUnchanged={expanded}
-                          />
-                        )
-                      ) : section.kind === 'metadata' ? (
-                        <pre className="sf-diff-plain-patch">{section.plain_patch ?? ''}</pre>
-                      ) : (
-                        <p className="sf-diff-unavailable">
-                          {section.diagnostic ??
-                            (result.file.preview !== 'text'
-                              ? displayLabels.previewUnavailableWithReason(
-                                  previews[result.file.preview].toLowerCase(),
-                                )
-                              : displayLabels.previewUnavailable)}
-                        </p>
-                      )}
-                    </section>
-                  );
-                })}
-              </Suspense>
-            </ChunkErrorBoundary>
+                          <p className="sf-diff-unavailable">
+                            {section.diagnostic ??
+                              (result.file.preview !== 'text'
+                                ? displayLabels.previewUnavailableWithReason(
+                                    previews[result.file.preview].toLowerCase(),
+                                  )
+                                : displayLabels.previewUnavailable)}
+                          </p>
+                        )}
+                      </section>
+                    );
+                  })}
+                </Suspense>
+              </ChunkErrorBoundary>
+            </div>
           </div>
         )}
       </div>

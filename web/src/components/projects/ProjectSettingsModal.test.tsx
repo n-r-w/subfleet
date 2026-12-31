@@ -358,6 +358,57 @@ it('confirms purge, restores the switch on cancel, and discloses providers befor
   }
 });
 
+// Project Memory renders a reserved loading placeholder instead of a blank panel while status loads.
+it('shows a loading placeholder in Project Memory until diagnostics arrive', async () => {
+  // Arrange a Memory status read held open until released by the test.
+  const gate = responseGate();
+  const view = mount(
+    (url) =>
+      url.pathname.includes('/memory/status') ? gate.promise : Response.json({ enabled: false }),
+    'def',
+    false,
+  );
+  try {
+    // Act by opening the Memory tab while status is still pending.
+    fireEvent.click(screen.getByRole('tab', { name: 'Memory' }));
+
+    // Assert the panel renders a busy placeholder and withholds the switch until status resolves.
+    const panel = screen.getByRole('tabpanel', { name: 'Memory' });
+    expect(panel.querySelector('[aria-busy="true"]')).not.toBeNull();
+    await waitFor(() =>
+      expect(screen.getByText('Include this project in session memory')).toBeVisible(),
+    );
+    expect(
+      screen.queryByRole('switch', { name: 'Include this project in session memory' }),
+    ).toBeNull();
+
+    // Act by resolving the pending status response.
+    gate.resolve(
+      Response.json({
+        enabled: true,
+        interactive_mode: 'full_text',
+        index: { chunks_total: 12, embeddings_pending: 0, rebuilding: false },
+        project: {
+          excluded: false,
+          indexing_queued: false,
+          chunks_count: 12,
+          chats_count: 2,
+          archived_chats_count: 1,
+        },
+      }),
+    );
+
+    // Assert the interactive switch and counts replace the placeholder.
+    expect(
+      await screen.findByRole('switch', { name: 'Include this project in session memory' }),
+    ).toBeVisible();
+    expect(screen.getByText(/12 indexed chunks/)).toBeVisible();
+    expect(panel.querySelector('[aria-busy="true"]')).toBeNull();
+  } finally {
+    view.close();
+  }
+});
+
 /** Holds a single status response until the test releases it. */
 function responseGate() {
   let resolve!: (response: Response) => void;
