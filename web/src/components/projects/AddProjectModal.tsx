@@ -39,6 +39,7 @@ const INIT_GIT = 'Initialize Git repository';
 const REMOTE = 'Repository URL';
 const REMOTE_HINT = 'HTTPS or SSH URL';
 const PARENT = 'Parent folder';
+const UP_ONE_FOLDER = 'Up one folder';
 const TARGET = 'Project folder:';
 const OPEN_PATH = 'Press Enter to open this folder.';
 const INVALID_NAME = 'Enter a single folder name.';
@@ -238,7 +239,7 @@ export default function AddProjectModal({
   const pathToolbar = (
     <div className="sf-project-toolbar">
       <IconButton
-        label="Up one folder"
+        label={UP_ONE_FOLDER}
         icon={<ArrowUpOutlined />}
         disabled={!directory?.parent_path}
         onClick={() => browse(directory?.parent_path)}

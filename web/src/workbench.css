@@ -1857,6 +1857,10 @@ body .ant-message .ant-message-notice-title {
   .sf-project-init {
     margin-inline-start: 0;
   }
+  .sf-project-browser .sf-project-toolbar > .ant-input {
+    flex: 1;
+    min-width: 0;
+  }
   .sf-project-parent-field {
     align-items: start;
   }
@@ -1869,10 +1873,6 @@ body .ant-message .ant-message-notice-title {
   }
   .sf-project-parent-field > .sf-project-toolbar > .ant-input {
     flex: 1 1 110px;
-    min-width: 0;
-  }
-  .sf-project-browser .sf-project-toolbar > .ant-input {
-    flex: 1;
     min-width: 0;
   }
   .sf-launch-modes > button {

@@ -437,10 +437,12 @@ func TestAutoArchiveInvalidatesScopedEmptyArchiveFingerprint(t *testing.T) {
 	cutoffMS := nowMS - 30*24*time.Hour.Milliseconds()
 	projectKey := projectid.Key("", "/grouped-auto")
 	env.execSeed(t, `
-INSERT INTO projects(key,name,root_path,explicit,created_at_ms,updated_at_ms) VALUES (?1,'grouped-auto','/grouped-auto',1,1,1);
+INSERT INTO projects(key,name,root_path,explicit,created_at_ms,updated_at_ms)
+ VALUES (?1,'grouped-auto','/grouped-auto',1,1,1);
 INSERT INTO project_groups(id,name,created_at_ms,updated_at_ms) VALUES ('grp_work','Work',1,1);
 INSERT INTO project_group_memberships(project_key,group_id,created_at_ms) VALUES (?1,'grp_work',1);
-INSERT INTO orchestrators(id,token_hash,initialized_at_ms,cwd,physical_cwd,git_common_dir,archived_at_ms,managed_epoch) VALUES
+INSERT INTO orchestrators(id,token_hash,initialized_at_ms,cwd,physical_cwd,git_common_dir,
+ archived_at_ms,managed_epoch) VALUES
  ('chat-archived','tok-1',?2,'/grouped-auto','/grouped-auto','',?2,1),
  ('chat-stale','tok-2',?2,'/grouped-auto','/grouped-auto','',NULL,1);
 INSERT INTO managed_chats(orchestrator_id,configuration,title) VALUES
@@ -476,8 +478,10 @@ INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES
 		ScopeFingerprint: mo.Some(staleFingerprint),
 	}, true, false, false)
 
-	// Assert the stale confirmation is rejected while the refreshed fingerprint admits both archived roots.
+	// Assert the stale confirmation is rejected before guard acquisition.
 	require.ErrorIs(t, err, uc.ErrArchiveScopeChanged)
+
+	// Act by retrying scoped EmptyArchive with the refreshed post-auto-archive fingerprint.
 	refreshedFingerprint := archivescope.Fingerprint([]string{"chat-archived", "chat-stale"})
 	admittedDelete, err := env.store.AdmitDelete(ctx, uc.Selection{
 		Task:             "",
@@ -486,6 +490,8 @@ INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES
 		Groups:           workFilter,
 		ScopeFingerprint: mo.Some(refreshedFingerprint),
 	}, true, false, false)
+
+	// Assert both archived roots are admitted cleanly and release guards.
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"chat-archived", "chat-stale"}, admittedDelete.IDs)
 	require.NoError(t, env.store.Abort(ctx, admittedDelete))

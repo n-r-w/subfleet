@@ -36,7 +36,7 @@ internal/
   usecase/workspace/                             # Existing: optional group_ids on AddProject/StartProject (value equality + retry-first admission), single atomic UpdateProjectGeneral write owner, snapshot-consistent detail reads with GroupIDs
   usecase/webmonitor/                            # Existing + NEW task_search.go: remove retired task filters; add GroupFilter + SearchMode on ListTasks (preserving per-card predicate for board continuation and plain Archive predicate for archive_matches), GroupFilter on GetBoard, GroupMemberships on TaskNavigation, ProjectKey+GroupIDs on outcomes
   usecase/memory/                                # Existing: human-only GroupFilter on HistoryFilter (explicit inactive initializers in shared callers for exhaustruct; internal/domain/memory.Scope and agent behavior unchanged)
-  usecase/lifecycle/                             # Existing: GroupFilter + ScopeFingerprint on Selection and Admission for EmptyArchive
+  usecase/lifecycle/                             # Existing: GroupFilter + ScopeFingerprint on Selection and GroupFilter on Admission for EmptyArchive
   controller/web/                                # Existing + NEW project_groups.go: catalog handlers, UpdateProjectGeneral (retiring legacy PUT /name), decodeGroupFilter, SearchMode, updated tasks/board/memory/outcomes/archive mappings
   repository/
     sqlite/migrations/036_project_groups.sql     # NEW: project_groups + project_group_memberships tables and indexes
