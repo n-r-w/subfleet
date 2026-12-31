@@ -1,0 +1,144 @@
+{
+  "name": "Workbench launch catalog workflow options manual refresh remembered defaults and reload reconciliation",
+  "steps": [
+    // Arrange Pi, Codex, Antigravity ACP, and generic ACP fixtures alongside two described workflows.
+    {"id":"pi-peer","kind":"prepare","handler":"PrepareQueuePeer","request":{}},
+    {"id":"codex-peer","kind":"prepare","handler":"PrepareManagedCodex","request":{"with_worker":false,"gate_catalog":false}},
+    {"id":"agy-peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6","model_catalog":"claude-opus-5-5-high\tClaude Opus (High)\nclaude-opus-5-5-medium\tClaude Opus (Medium)\ngemini-pro-orchestrator\tGemini Pro\n"}},
+    {"id":"generic-peer","kind":"prepare","handler":"PrepareACP","request":{}},
+    {"id":"probes-dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"probes","alias":"probes-alias"}},
+    {"id":"flows-dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"flows-alias"}},
+    {"id":"flow-coding","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/coding.yaml","content":"description: Structured implementation workflow\nstages: [{id: work, initial: true, final: true, goal: Implement, prompt: Build}]\n"}},
+    {"id":"flow-merge","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/git-merge.yaml","content":"description: Safe conflict resolution and merge\nstages: [{id: merge, initial: true, final: true, goal: Merge, prompt: Resolve}]\n"}},
+    {"id":"codex-probe-spec","kind":"prepare","handler":"WriteReloadFile","request":{"path":"managed-codex-probe.json","content":"{\"models\":[{\"model\":\"fixture\",\"modalities\":[\"text\",\"image\"],\"efforts\":[\"high\",\"low\"]},{\"model\":\"alt\",\"modalities\":[\"text\"],\"efforts\":[\"medium\",\"low\"]}]}\n"}},
+    {"id":"codex-live-spec","kind":"prepare","handler":"WriteReloadFile","request":{"path":"managed-codex-live-catalog.json","content":"{\"models\":[{\"model\":\"fixture\",\"modalities\":[\"text\",\"image\"],\"efforts\":[\"high\",\"low\"]},{\"model\":\"alt\",\"modalities\":[\"text\"],\"efforts\":[\"medium\",\"low\"]}]}\n"}},
+    {"id":"configure-workflows","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"server: {port: 0, state_dir: state, auto_archive_after_days: 0}","to":"server: {port: 0, state_dir: state, auto_archive_after_days: 0}\nworkflows_dir: flows"}},
+    {"id":"configure-secret","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"env: {MANAGED_CLIENT:","to":"env: {CODEX_PROBE_API_KEY: \"super-secret-codex-token-999\", MANAGED_CLIENT:"}},
+    {"id":"configure-orchestrators","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator:\n  managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}","to":"  pi_backend: {type: pi, bin: ./queue.mjs, session_dir: native}\n  agy_backend:\n    type: acp\n    profile: antigravity\n    agents_dir: {{steps.codex-peer.response.cwd}}/agents\n    env:\n      PATH: {{steps.codex-peer.response.cwd}}/no-tmux-bin\n      AGY_TEST_API_KEY: super-secret-agy-token-777\n  generic_backend: {type: acp, profile: generic, bin: ./acp-fixture}\norchestrator:\n  workflows: [coding, git-merge]\n  managed:\n    agy_orch: {backend: agy_backend, instructions: Shared}\n    codex_orch: {backend: root, model: fixture, thinking: high, instructions: Shared}\n    generic_orch: {backend: generic_backend, instructions: Shared}\n    pi_orch: {backend: pi_backend, model: fixture, thinking: medium, instructions: Shared}"}},
+    {"id":"start","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+
+    // Act by requesting standalone workflow options before any launch-options or refresh call.
+    {"id":"workflow-options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/workflow-options"},
+      // Assert workflow descriptions and revision are served without spawning any CLI probe.
+      "expect_mode":"partial","expect":{"status":200,"body":{"revision":{"$not_empty":true},"workflows":[{"id":"coding","description":"Structured implementation workflow"},{"id":"git-merge","description":"Safe conflict resolution and merge"}]}}},
+    {"id":"no-probes-on-workflows","kind":"verify","handler":"ReadReloadFiles","request":{"path":"probes"},"expect":{"files":[]}},
+    {"id":"no-cached-catalogs-yet","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT count(*) FROM managed_orchestrator_state WHERE catalog_updated_at_ms IS NOT NULL","format":"column"},"expect":{"values":[0]}},
+
+    // Act by loading cold-start launch options across all four orchestrators.
+    {"id":"cold-launch-options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},
+      // Assert cold start returns immediately with empty catalogs, static defaults, refresh flags, and workflow options alongside legacy fields.
+      "expect_mode":"partial","expect":{"status":200,"body":{"revision":{"$not_empty":true},"configurations":["agy_orch","codex_orch","generic_orch","pi_orch"],"workflows":["coding","git-merge"],"workflow_options":[{"id":"coding","description":"Structured implementation workflow"},{"id":"git-merge","description":"Safe conflict resolution and merge"}],"orchestrators":[{"name":"agy_orch","models":[],"can_refresh_models":true,"configured_selection":{"$absent":true},"default_selection":{"$absent":true}},{"name":"codex_orch","models":[],"can_refresh_models":true,"configured_selection":{"model":"fixture","thinking":"high"},"default_selection":{"model":"fixture","thinking":"high"}},{"name":"generic_orch","models":[],"can_refresh_models":false,"configured_selection":{"$absent":true},"default_selection":{"$absent":true}},{"name":"pi_orch","models":[],"can_refresh_models":true,"configured_selection":{"model":"fixture","thinking":"medium"},"default_selection":{"model":"fixture","thinking":"medium"}}]}}},
+
+    // Assert background probes scheduled by cold launch-options persist durable catalogs for subsequent opens.
+    {"id":"await-bg-probes","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT configuration FROM managed_orchestrator_state WHERE catalog_updated_at_ms IS NOT NULL ORDER BY configuration","format":"column"},"expect":{"values":["agy_orch","codex_orch","pi_orch"]}},
+    {"id":"warm-launch-options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"orchestrators":[{"name":"agy_orch","can_refresh_models":true,"catalog_updated_at":{"$rfc3339":true},"models":[{"model":"claude-opus-5-5","thinking":["medium","high"],"model_only":true},{"model":"gemini-pro-orchestrator","thinking":[],"model_only":true}]},{"name":"codex_orch","can_refresh_models":true,"catalog_updated_at":{"$rfc3339":true},"models":[{"model":"fixture","thinking":["high","low"],"images":true},{"model":"alt","thinking":["medium","low"],"images":false}]},{"name":"generic_orch","models":[],"can_refresh_models":false},{"name":"pi_orch","can_refresh_models":true,"catalog_updated_at":{"$rfc3339":true},"models":[{"model":"local/fixture","images":true}]}]}}},
+
+    // Arrange updated catalogs for manual refresh across Codex, Antigravity TSV, and Pi.
+    {"id":"codex-probe-v2","kind":"prepare","handler":"WriteReloadFile","request":{"path":"managed-codex-probe.json","content":"{\"models\":[{\"model\":\"fixture\",\"modalities\":[\"text\",\"image\"],\"efforts\":[\"high\",\"low\"]},{\"model\":\"alt\",\"modalities\":[\"text\"],\"efforts\":[\"medium\",\"low\"]},{\"model\":\"gpt-5.4-mini\",\"modalities\":[\"text\"],\"efforts\":[\"low\",\"medium\"]}]}\n"}},
+    {"id":"agy-probe-v2","kind":"prepare","handler":"WriteReloadFile","request":{"path":"agy-models-override.tsv","content":"claude-opus-5-5-high\tClaude Opus (High)\ngemini-4-carbon-xhigh\tGemini Carbon (XHigh)\ngemini-pro-orchestrator\tGemini Pro\n"}},
+
+    // Act by invoking manual orchestrator refresh on Codex, Antigravity, and Pi.
+    {"id":"refresh-codex","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/orchestrators/{configuration}/models/refresh","path_params":{"configuration":"codex_orch"},"headers":{"Content-Type":"application/json"},"body":{"revision":"{{steps.warm-launch-options.response.body.revision}}"}},
+      // Assert 200 returns the refreshed catalog with a freshness timestamp.
+      "expect_mode":"partial","expect":{"status":200,"body":{"name":"codex_orch","can_refresh_models":true,"catalog_updated_at":{"$rfc3339":true},"models":[{"model":"fixture","thinking":["high","low"],"images":true},{"model":"alt","thinking":["medium","low"],"images":false},{"model":"gpt-5.4-mini","thinking":["low","medium"],"images":false}]}}},
+    {"id":"refresh-agy","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/orchestrators/{configuration}/models/refresh","path_params":{"configuration":"agy_orch"},"headers":{"Content-Type":"application/json"},"body":{"revision":"{{steps.warm-launch-options.response.body.revision}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"name":"agy_orch","can_refresh_models":true,"catalog_updated_at":{"$rfc3339":true},"models":[{"model":"claude-opus-5-5","thinking":["high"],"model_only":true},{"model":"gemini-4-carbon","thinking":["xhigh"],"model_only":true},{"model":"gemini-pro-orchestrator","thinking":[],"model_only":true}]}}},
+    {"id":"refresh-pi","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/orchestrators/{configuration}/models/refresh","path_params":{"configuration":"pi_orch"},"headers":{"Content-Type":"application/json"},"body":{"revision":"{{steps.warm-launch-options.response.body.revision}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"name":"pi_orch","can_refresh_models":true,"catalog_updated_at":{"$rfc3339":true},"models":[{"model":"local/fixture","images":true}]}}},
+    // Assert refreshed catalogs are durably stored in SQLite.
+    {"id":"persisted-refreshes","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT configuration, catalog_json FROM managed_orchestrator_state WHERE configuration IN ('agy_orch','codex_orch') ORDER BY configuration"},
+      "expect":{"rows":[{"configuration":"agy_orch","catalog_json":{"$contains":"gemini-4-carbon"}},{"configuration":"codex_orch","catalog_json":{"$contains":"gpt-5.4-mini"}}]}},
+
+    // Act by submitting invalid, stale, unknown, unsupported, and failing orchestrator refresh calls.
+    {"id":"refresh-stale","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/orchestrators/{configuration}/models/refresh","path_params":{"configuration":"codex_orch"},"headers":{"Content-Type":"application/json"},"body":{"revision":"stale-revision"}},
+      // Assert stale revisions return 409, unknown configurations return 404, and unsupported generic ACP returns 400.
+      "expect_mode":"partial","expect":{"status":409}},
+    {"id":"refresh-unknown","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/orchestrators/{configuration}/models/refresh","path_params":{"configuration":"missing_orch"},"headers":{"Content-Type":"application/json"},"body":{"revision":"{{steps.warm-launch-options.response.body.revision}}"}},
+      "expect_mode":"partial","expect":{"status":404}},
+    {"id":"refresh-generic","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/orchestrators/{configuration}/models/refresh","path_params":{"configuration":"generic_orch"},"headers":{"Content-Type":"application/json"},"body":{"revision":"{{steps.warm-launch-options.response.body.revision}}"}},
+      "expect_mode":"partial","expect":{"status":400}},
+
+    // Arrange failing probes that echo configured secret environment variables.
+    {"id":"codex-probe-fail","kind":"prepare","handler":"WriteReloadFile","request":{"path":"managed-codex-probe.json","content":"{\"error\":\"gateway rejected key ${CODEX_PROBE_API_KEY}\"}\n"}},
+    {"id":"agy-probe-fail","kind":"prepare","handler":"WriteReloadFile","request":{"path":"agy-models-error.txt","content":"upstream auth failure"}},
+    // Act by triggering manual refresh against the failing probes.
+    {"id":"refresh-codex-502","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/orchestrators/{configuration}/models/refresh","path_params":{"configuration":"codex_orch"},"headers":{"Content-Type":"application/json"},"body":{"revision":"{{steps.warm-launch-options.response.body.revision}}"}},
+      // Assert 502 redacts secret env values rather than leaking them to clients.
+      "expect_mode":"partial","expect":{"status":502,"body":{"error":{"$contains":"[redacted]"}}}},
+    {"id":"codex-secret-scrubbed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refresh-codex-502.response.body.error}}","expected":{"$not_contains":"super-secret-codex-token-999"}}},
+    {"id":"refresh-agy-502","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/orchestrators/{configuration}/models/refresh","path_params":{"configuration":"agy_orch"},"headers":{"Content-Type":"application/json"},"body":{"revision":"{{steps.warm-launch-options.response.body.revision}}"}},
+      "expect_mode":"partial","expect":{"status":502,"body":{"error":{"$contains":"[redacted]"}}}},
+    {"id":"agy-secret-scrubbed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refresh-agy-502.response.body.error}}","expected":{"$not_contains":"super-secret-agy-token-777"}}},
+    // Assert failed probes leave the previously cached durable catalogs untouched.
+    {"id":"cache-preserved-on-error","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT configuration, catalog_json FROM managed_orchestrator_state WHERE configuration IN ('agy_orch','codex_orch') ORDER BY configuration"},
+      "expect":{"rows":[{"configuration":"agy_orch","catalog_json":{"$contains":"gemini-4-carbon"}},{"configuration":"codex_orch","catalog_json":{"$contains":"gpt-5.4-mini"}}]}},
+    // Arrange restoration of valid probe specs before task launch.
+    {"id":"restore-codex-probe","kind":"prepare","handler":"WriteReloadFile","request":{"path":"managed-codex-probe.json","content":"{\"models\":[{\"model\":\"fixture\",\"modalities\":[\"text\",\"image\"],\"efforts\":[\"high\",\"low\"]},{\"model\":\"alt\",\"modalities\":[\"text\"],\"efforts\":[\"medium\",\"low\"]},{\"model\":\"gpt-5.4-mini\",\"modalities\":[\"text\"],\"efforts\":[\"low\",\"medium\"]}]}\n"}},
+    {"id":"clear-agy-error","kind":"prepare","handler":"RenameReloadPath","request":{"from":"agy-models-error.txt","to":"agy-models-error.done"}},
+
+    // Act by submitting invalid launch selection overrides to POST /api/v1/web/tasks.
+    {"id":"whitespace-model","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"bad-whitespace","configuration":"codex_orch","cwd":"{{steps.codex-peer.response.cwd}}","physical_cwd":"{{steps.codex-peer.response.cwd}}","revision":"{{steps.warm-launch-options.response.body.revision}}","model":"   "}},
+      // Assert whitespace-only model and thinking-without-model are rejected with 400.
+      "expect_mode":"partial","expect":{"status":400,"body":{"field":"model"}}},
+    {"id":"thinking-without-model","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"bad-thinking","configuration":"codex_orch","cwd":"{{steps.codex-peer.response.cwd}}","physical_cwd":"{{steps.codex-peer.response.cwd}}","revision":"{{steps.warm-launch-options.response.body.revision}}","thinking":"high"}},
+      "expect_mode":"partial","expect":{"status":400,"body":{"field":"thinking"}}},
+
+    // Act by launching a chat with explicit model/thinking override and replaying the operation ID with a conflicting model.
+    {"id":"create-override","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"launch-override","configuration":"codex_orch","cwd":"{{steps.codex-peer.response.cwd}}","physical_cwd":"{{steps.codex-peer.response.cwd}}","revision":"{{steps.warm-launch-options.response.body.revision}}","model":"alt","thinking":"medium"}},
+      "expect_mode":"partial","expect":{"status":202,"body":{"task_id":{"$not_empty":true}}}},
+    {"id":"conflict-replay","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"launch-override","configuration":"codex_orch","cwd":"{{steps.codex-peer.response.cwd}}","physical_cwd":"{{steps.codex-peer.response.cwd}}","revision":"{{steps.warm-launch-options.response.body.revision}}","model":"fixture","thinking":"high"}},
+      "expect_mode":"partial","expect":{"status":409}},
+    // Assert the chat launches directly on the chosen override and persists it as the remembered default.
+    {"id":"override-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-override.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","controls":{"effective":{"model":"alt","thinking":"medium"},"desired":{"model":"alt","thinking":"medium"}}}}},"timeout_ms":20000}},
+    {"id":"persisted-launch-default","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT default_model, default_thinking FROM managed_orchestrator_state WHERE configuration='codex_orch'"},
+      "expect":{"rows":[{"default_model":"alt","default_thinking":"medium"}]}},
+
+    // Act by restarting the daemon against the same SQLite database.
+    {"id":"close-fleet-1","kind":"prepare","handler":"CloseSSE","request":{"name":"fleet"}},
+    {"id":"stop-daemon","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart-daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet-2","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet-2","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    // Assert the remembered launch default and cached catalog survive daemon restart.
+    {"id":"options-after-restart","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"orchestrators":[{"name":"agy_orch"},{"name":"codex_orch","default_selection":{"model":"alt","thinking":"medium"},"configured_selection":{"model":"fixture","thinking":"high"},"models":[{"model":"fixture"},{"model":"alt"}]},{"name":"generic_orch"},{"name":"pi_orch"}]}}},
+
+    // Act by reopening the chat and changing its model/thinking via in-chat PATCH /settings.
+    {"id":"reopen-chat","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/open","path_params":{"task":"{{steps.create-override.response.body.task_id}}"},"headers":{"Content-Type":"application/json"},"body":{"operation_id":"reopen-chat"}},
+      "expect_mode":"partial","expect":{"status":202}},
+    {"id":"reopened-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet-2","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-override.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","epoch":"{{steps.reopen-chat.response.body.epoch}}"}}},"timeout_ms":20000}},
+    {"id":"patch-settings","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}/settings","path_params":{"task":"{{steps.create-override.response.body.task_id}}"},"headers":{"Content-Type":"application/json"},"body":{"operation_id":"patch-settings","epoch":"{{steps.reopened-ready.response.body.chat.epoch}}","revision":"{{steps.reopened-ready.response.body.chat.controls.settings_revision}}","capability_revision":"{{steps.reopened-ready.response.body.chat.controls.capability_revision}}","model":"fixture","thinking":"low"}},
+      "expect_mode":"partial","expect":{"status":202}},
+    {"id":"settings-applied","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet-2","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-override.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","controls":{"effective":{"model":"fixture","thinking":"low"},"desired":{"model":"fixture","thinking":"low"}}}}},"timeout_ms":20000}},
+    // Assert subsequent launch-options reflect the in-chat settings change as the new remembered default.
+    {"id":"options-after-patch","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"orchestrators":[{"name":"agy_orch"},{"name":"codex_orch","default_selection":{"model":"fixture","thinking":"low"},"configured_selection":{"model":"fixture","thinking":"high"}},{"name":"generic_orch"},{"name":"pi_orch"}]}}},
+
+    // Act by editing static model/thinking defaults in config.yaml and reloading configuration.
+    {"id":"edit-static-config","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"codex_orch: {backend: root, model: fixture, thinking: high, instructions: Shared}","to":"codex_orch: {backend: root, model: alt, thinking: medium, instructions: Shared}"}},
+    {"id":"reload-static","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},
+      "expect_mode":"partial","expect":{"status":200}},
+    // Assert static config edit resets the remembered default while preserving the compatible cached catalog.
+    {"id":"state-after-static-reload","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT default_model, default_thinking, static_model, static_thinking, (catalog_updated_at_ms IS NOT NULL) AS has_catalog FROM managed_orchestrator_state WHERE configuration='codex_orch'"},
+      "expect":{"rows":[{"default_model":"","default_thinking":"","static_model":"alt","static_thinking":"medium","has_catalog":1}]}},
+    {"id":"options-after-static-reload","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"orchestrators":[{"name":"agy_orch"},{"name":"codex_orch","default_selection":{"model":"alt","thinking":"medium"},"configured_selection":{"model":"alt","thinking":"medium"},"catalog_updated_at":{"$rfc3339":true},"models":[{"model":"fixture"},{"model":"alt"}]},{"name":"generic_orch"},{"name":"pi_orch"}]}}},
+
+    // Arrange a fresh remembered default under the updated static baseline before reassigning backends.
+    {"id":"set-remembered-before-reassign","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}/settings","path_params":{"task":"{{steps.create-override.response.body.task_id}}"},"headers":{"Content-Type":"application/json"},"body":{"operation_id":"before-reassign","epoch":"{{steps.settings-applied.response.body.chat.epoch}}","revision":"{{steps.settings-applied.response.body.chat.controls.settings_revision}}","capability_revision":"{{steps.settings-applied.response.body.chat.controls.capability_revision}}","model":"fixture","thinking":"high"}},
+      "expect_mode":"partial","expect":{"status":202}},
+    {"id":"remembered-before-reassign","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT default_model, default_thinking FROM managed_orchestrator_state WHERE configuration='codex_orch'"},
+      "expect":{"rows":[{"default_model":"fixture","default_thinking":"high"}]}},
+
+    // Act by reassigning codex_orch to the generic ACP backend and reloading configuration.
+    {"id":"reassign-backend","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"codex_orch: {backend: root, model: alt, thinking: medium, instructions: Shared}","to":"codex_orch: {backend: generic_backend, instructions: Shared}"}},
+    {"id":"reload-reassign","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},
+      "expect_mode":"partial","expect":{"status":200}},
+    // Assert backend reassignment immediately invalidates both the cached catalog and remembered default.
+    {"id":"state-after-reassign","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT catalog_json, (catalog_updated_at_ms IS NULL) AS catalog_cleared, default_model, default_thinking FROM managed_orchestrator_state WHERE configuration='codex_orch'"},
+      "expect":{"rows":[{"catalog_json":"{}","catalog_cleared":1,"default_model":"","default_thinking":""}]}},
+    {"id":"options-after-reassign","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"orchestrators":[{"name":"agy_orch"},{"name":"codex_orch","models":[],"can_refresh_models":false,"catalog_updated_at":{"$absent":true},"default_selection":{"$absent":true},"configured_selection":{"$absent":true}},{"name":"generic_orch"},{"name":"pi_orch"}]}}}
+  ]
+}

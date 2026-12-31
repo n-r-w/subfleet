@@ -1,0 +1,79 @@
+{
+  "name": "Workbench starting state settings continuity and stale model pre-write hold with repair and resume",
+  "steps": [
+    // Arrange a gated managed Codex peer whose probe cache advertises a retired model absent from the live session catalog.
+    {"id":"peer","kind":"prepare","handler":"PrepareManagedCodex","request":{"with_worker":false,"gate_catalog":true}},
+    {"id":"probe-spec","kind":"prepare","handler":"WriteReloadFile","request":{"path":"managed-codex-probe.json","content":"{\"models\":[{\"model\":\"fixture\",\"modalities\":[\"text\",\"image\"],\"efforts\":[\"high\",\"low\"]},{\"model\":\"alt\",\"modalities\":[\"text\"],\"efforts\":[\"medium\",\"low\"]},{\"model\":\"retired-model\",\"modalities\":[\"text\"],\"efforts\":[\"high\"]}]}\n"}},
+    {"id":"live-spec","kind":"prepare","handler":"WriteReloadFile","request":{"path":"managed-codex-live-catalog.json","content":"{\"models\":[{\"model\":\"fixture\",\"modalities\":[\"text\",\"image\"],\"efforts\":[\"high\",\"low\"]},{\"model\":\"alt\",\"modalities\":[\"text\"],\"efforts\":[\"medium\",\"low\"]}]}\n"}},
+    {"id":"start","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+
+    // Arrange a populated durable model catalog cache containing fixture, alt, and retired-model.
+    {"id":"cold-options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},
+      "expect_mode":"partial","expect":{"status":200}},
+    {"id":"seed-cache","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/orchestrators/{configuration}/models/refresh","path_params":{"configuration":"coding"},"headers":{"Content-Type":"application/json"},"body":{"revision":"{{steps.cold-options.response.body.revision}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"name":"coding","models":[{"model":"fixture","thinking":["high","low"],"images":true},{"model":"alt","thinking":["medium","low"],"images":false},{"model":"retired-model","thinking":["high"],"images":false}]}}},
+
+    // Act by creating a new chat while live startup is gated in Starting.
+    {"id":"create-continuity","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"create-continuity","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.cold-options.response.body.revision}}"}},
+      "expect_mode":"partial","expect":{"status":202,"body":{"task_id":{"$not_empty":true}}}},
+    // Assert the Starting chat exposes provisional seeded models, editable settings, and refresh capability.
+    {"id":"starting-seeded","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-continuity.response.body.task_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"starting","can_send":true,"controls":{"provisional":true,"can_edit_settings":true,"can_refresh_models":true,"configured_selection":{"model":"fixture","thinking":"high"},"models":[{"model":"fixture","thinking":["high","low"],"images":true},{"model":"alt","thinking":["medium","low"],"images":false},{"model":"retired-model","thinking":["high"],"images":false}]}}}}},
+
+    // Act by changing settings during Starting, submitting the first prompt, queueing a follow-up, and changing settings again for the next turn.
+    {"id":"starting-patch-1","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}/settings","path_params":{"task":"{{steps.create-continuity.response.body.task_id}}"},"headers":{"Content-Type":"application/json"},"body":{"operation_id":"starting-patch-1","epoch":"{{steps.starting-seeded.response.body.chat.epoch}}","revision":"{{steps.starting-seeded.response.body.chat.controls.settings_revision}}","capability_revision":"{{steps.starting-seeded.response.body.chat.controls.capability_revision}}","model":"alt","thinking":"medium"}},
+      "expect_mode":"partial","expect":{"status":202}},
+    {"id":"starting-after-patch-1","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-continuity.response.body.task_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"starting","controls":{"desired":{"model":"alt","thinking":"medium"}}}}}},
+    {"id":"starting-send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","path_params":{"task":"{{steps.create-continuity.response.body.task_id}}"},"body":{"operation_id":"starting-first","text":"complete:first"}},"images":[],"image_width":1},
+      "expect_mode":"partial","expect":{"status":202,"body":{"delivery":"preparing","attempt_id":1}}},
+    {"id":"starting-queue","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue","path_params":{"task":"{{steps.create-continuity.response.body.task_id}}"},"body":{"operation_id":"starting-second","text":"complete:second"}},"images":[],"image_width":1},
+      "expect_mode":"partial","expect":{"status":202,"body":{"item_id":{"$present":true}}}},
+    {"id":"starting-patch-2","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}/settings","path_params":{"task":"{{steps.create-continuity.response.body.task_id}}"},"headers":{"Content-Type":"application/json"},"body":{"operation_id":"starting-patch-2","epoch":"{{steps.starting-after-patch-1.response.body.chat.epoch}}","revision":"{{steps.starting-after-patch-1.response.body.chat.controls.settings_revision}}","capability_revision":"{{steps.starting-after-patch-1.response.body.chat.controls.capability_revision}}","model":"fixture","thinking":"low"}},
+      "expect_mode":"partial","expect":{"status":202}},
+
+    // Act by releasing live discovery and waiting for both turns to complete.
+    {"id":"release-continuity","kind":"publish","handler":"ReleaseManagedCodexCatalog","request":{}},
+    {"id":"continuity-settled","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-continuity.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","attempt_id":2,"outcome":"completed","controls":{"queue":[],"effective":{"model":"fixture","thinking":"low"}}}}},"timeout_ms":20000}},
+    // Assert the first prompt dispatched on alt/medium and the queued follow-up dispatched on fixture/low.
+    {"id":"continuity-replies","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT attempt_id, body FROM managed_events WHERE owner='{{steps.create-continuity.response.body.task_id}}' AND kind='text' AND delta=0 ORDER BY attempt_id"},
+      "expect":{"rows":[{"attempt_id":1,"body":"complete:first model=alt effort=medium images=0"},{"attempt_id":2,"body":"complete:second model=fixture effort=low images=0"}]}},
+
+    // Arrange a stale cached catalog entry (retired-model) again so the next launch tests stale-model reconciliation.
+    {"id":"reseed-stale-cache","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/orchestrators/{configuration}/models/refresh","path_params":{"configuration":"coding"},"headers":{"Content-Type":"application/json"},"body":{"revision":"{{steps.cold-options.response.body.revision}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"models":[{"model":"fixture"},{"model":"alt"},{"model":"retired-model"}]}}},
+
+    // Act by launching a chat targeting retired-model and submitting a prompt during Starting.
+    {"id":"create-stale","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"create-stale","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.cold-options.response.body.revision}}","model":"retired-model","thinking":"high"}},
+      "expect_mode":"partial","expect":{"status":202,"body":{"task_id":{"$not_empty":true}}}},
+    {"id":"stale-starting","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-stale.response.body.task_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"status":"starting","can_send":true,"controls":{"provisional":true,"desired":{"model":"retired-model","thinking":"high"}}}}}},
+    {"id":"stale-send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","path_params":{"task":"{{steps.create-stale.response.body.task_id}}"},"body":{"operation_id":"stale-first","text":"complete:repaired"}},"images":[],"image_width":1},
+      "expect_mode":"partial","expect":{"status":202,"body":{"delivery":"preparing"}}},
+
+    // Act by releasing live discovery (which rejects retired-model and opens healthy on fixture/high).
+    {"id":"release-stale","kind":"publish","handler":"ReleaseManagedCodexCatalog","request":{}},
+    // Assert the handle stays ready, updates the catalog, holds the unsent prompt in the paused queue with hold.kind=selection, and disables send/resume until repaired.
+    {"id":"stale-held","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-stale.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","delivery":{"$absent":true},"can_send":false,"controls":{"provisional":false,"can_edit_settings":true,"can_resume":false,"paused":true,"desired":{"model":"retired-model","thinking":"high"},"effective":{"model":"fixture","thinking":"high"},"models":[{"model":"fixture","thinking":["high","low"],"images":true},{"model":"alt","thinking":["medium","low"],"images":false}],"hold":{"kind":"selection","reason":{"$not_empty":true},"selection":{"model":"retired-model","thinking":"high"},"item_id":{"$present":true}},"queue":[{"text":"complete:repaired"}]}}}},"timeout_ms":20000}},
+    // Assert the durable orchestrator cache dropped retired-model and no prompt was dispatched before repair.
+    {"id":"cache-updated-live","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT catalog_json FROM managed_orchestrator_state WHERE configuration='coding'","format":"column"},
+      "expect":{"values":[{"$not_contains":"retired-model"}]}},
+    {"id":"no-premature-dispatch","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT count(*) FROM managed_events WHERE owner='{{steps.create-stale.response.body.task_id}}' AND kind IN ('input_sent','turn_accepted')","format":"column"},
+      "expect":{"values":[0]}},
+
+    // Act by repairing the unavailable selection to alt/low via PATCH /settings.
+    {"id":"repair-selection","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}/settings","path_params":{"task":"{{steps.create-stale.response.body.task_id}}"},"headers":{"Content-Type":"application/json"},"body":{"operation_id":"repair-selection","epoch":"{{steps.stale-held.response.body.chat.epoch}}","revision":"{{steps.stale-held.response.body.chat.controls.settings_revision}}","capability_revision":"{{steps.stale-held.response.body.chat.controls.capability_revision}}","model":"alt","thinking":"low"}},
+      "expect_mode":"partial","expect":{"status":202}},
+    // Assert valid selection clears hold and re-enables send/resume without auto-unpausing the queue.
+    {"id":"repaired-paused","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-stale.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","can_send":true,"controls":{"can_resume":true,"paused":true,"hold":{"$absent":true},"desired":{"model":"alt","thinking":"low"},"effective":{"model":"alt","thinking":"low"},"queue":[{"text":"complete:repaired"}]}}}},"timeout_ms":20000}},
+
+    // Act by explicitly resuming the paused queue on the repaired model.
+    {"id":"resume-repaired","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue/resume","path_params":{"task":"{{steps.create-stale.response.body.task_id}}"},"headers":{"Content-Type":"application/json"},"body":{"operation_id":"resume-repaired","revision":"{{steps.repaired-paused.response.body.chat.controls.queue_revision}}"}},
+      "expect_mode":"partial","expect":{"status":202}},
+    // Assert the held prompt dispatches and completes on alt/low.
+    {"id":"repaired-completed","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-stale.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","outcome":"completed","controls":{"paused":false,"queue":[],"hold":{"$absent":true}}}}},"timeout_ms":20000}},
+    {"id":"repaired-reply","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT body FROM managed_events WHERE owner='{{steps.create-stale.response.body.task_id}}' AND kind='text' AND delta=0","format":"column"},
+      "expect":{"values":["complete:repaired model=alt effort=low images=0"]}}
+  ]
+}
