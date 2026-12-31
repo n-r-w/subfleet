@@ -5112,6 +5112,9 @@ type WebTaskLifecycleResult struct {
 
 // WebTaskOutcome Checkout freshness and unread attention on the task activity sequence.
 type WebTaskOutcome struct {
+	// AlertCursor Latest terminal alert for tab and sound notifications: stopped managed root completion or failure (excluding manual stop), or external root workflow exit or delegated failure; omitted if none.
+	AlertCursor *int64 `json:"alert_cursor,omitempty"`
+
 	// AttentionCursor Latest event requiring operator attention; zero if none.
 	AttentionCursor int64 `json:"attention_cursor"`
 

@@ -77,6 +77,8 @@ export interface UseWebStreamOptions {
   onMonitorRemoved?: (items: MonitorRemoval[]) => void;
   /** Drops cached content for a revoked grant. */
   onGrantInvalid?: (token: string) => void;
+  /** Keeps outcomes invalidations refetching while hidden so tab notifications stay live. */
+  keepOutcomesActive?: boolean;
 }
 
 /** Transport state and commands needed by the Workbench. */
@@ -113,6 +115,7 @@ export function useWebStream({
   monitorOnly,
   onMonitorRemoved,
   onGrantInvalid,
+  keepOutcomesActive,
 }: UseWebStreamOptions): UseWebStreamResult {
   const queryClient = useQueryClient();
   const [connectionState, setConnectionState] = useState<StreamConnectionState>('connecting');
@@ -138,6 +141,9 @@ export function useWebStream({
   const currentSession = useEffectEvent(() => sessionId);
   const taskOwner = useRef<string | undefined>(undefined);
   taskOwner.current = onReconnect ? taskId : undefined;
+  const keepOutcomesActiveRef = useRef<boolean>(false);
+  keepOutcomesActiveRef.current = Boolean(keepOutcomesActive);
+  const ensureHiddenFallbackRef = useRef<(() => void) | null>(null);
   const recoverChild = useEffectEvent((session: string) => onSessionReconnect?.(session));
   const acceptedCuts = useEffectEvent(() => ({ fleetCut, outcomesCut }));
   const currentGrantEpoch = useEffectEvent(() => getGrantEpoch?.() ?? 0);
@@ -159,7 +165,11 @@ export function useWebStream({
 
   useEffect(() => {
     if (monitorOnly) return;
-    const coalescer = createFleetRefreshCoalescer(queryClient, () => taskOwner.current);
+    const coalescer = createFleetRefreshCoalescer(
+      queryClient,
+      () => taskOwner.current,
+      () => keepOutcomesActiveRef.current,
+    );
     fleetRefreshRef.current = coalescer;
     return () => {
       coalescer.dispose();
@@ -168,6 +178,10 @@ export function useWebStream({
       }
     };
   }, [queryClient, monitorOnly]);
+
+  useEffect(() => {
+    if (keepOutcomesActive) ensureHiddenFallbackRef.current?.();
+  }, [keepOutcomesActive]);
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -218,9 +232,20 @@ export function useWebStream({
       queryClient.getQueryData<TaskState>(taskKey)?.has_after;
     let disposed = false;
     let detach: (() => void) | undefined;
+    let fallbackActive = false;
     const open = () => {
       if (disposed) return;
-      detach = subscribe();
+      ensureHiddenFallbackRef.current = null;
+      fallbackActive = false;
+      detach?.();
+      detach = subscribe(false);
+    };
+    const openHiddenTasklessFallback = () => {
+      if (disposed || fallbackActive || workspaceVisible() || !keepOutcomesActiveRef.current)
+        return;
+      fallbackActive = true;
+      detach?.();
+      detach = subscribe(true);
     };
     let deferredRecovery: { reason: TaskRecovery; after?: (accepted: boolean) => void } | undefined;
     let deferredChild = false;
@@ -229,6 +254,10 @@ export function useWebStream({
       if (!onReconnect) return;
       if (!workspaceVisible()) {
         if (deferredRecovery?.reason !== 'reset') deferredRecovery = { reason, after };
+        if (reason === 'reset' || reason === 'detached') {
+          ensureHiddenFallbackRef.current = openHiddenTasklessFallback;
+          openHiddenTasklessFallback();
+        }
         return;
       }
       void Promise.resolve(onReconnect(reason)).then(
@@ -248,6 +277,7 @@ export function useWebStream({
     }
     const unsubscribe = onWorkspaceVisibility(() => {
       if (!workspaceVisible()) return;
+      ensureHiddenFallbackRef.current = null;
       const pending = deferredRecovery;
       deferredRecovery = undefined;
       if (pending) recover(pending.reason, pending.after);
@@ -270,15 +300,17 @@ export function useWebStream({
     else open();
     return () => {
       disposed = true;
+      ensureHiddenFallbackRef.current = null;
       clearReconnectTimer();
       unsubscribe();
       detach?.();
     };
 
-    function subscribe() {
-      const cut = queryClient.getQueryData<TaskState>(taskKey);
+    function subscribe(taskless = false) {
+      const subscribedTaskId = taskless ? undefined : taskId;
+      const cut = subscribedTaskId ? queryClient.getQueryData<TaskState>(taskKey) : undefined;
       const { fleetCut, outcomesCut } = acceptedCuts();
-      const url = buildWebStreamUrl(null, cut?.transportCursor, taskId, {
+      const url = buildWebStreamUrl(null, cut?.transportCursor, subscribedTaskId, {
         monitor: !!monitor,
         monitorOnly,
         fleetCut,
@@ -374,7 +406,7 @@ export function useWebStream({
         }
         if (
           eventSource.readyState === EventSource.CLOSED ||
-          queryClient.getQueryData<TaskState>(taskKey)?.has_after
+          (!taskless && queryClient.getQueryData<TaskState>(taskKey)?.has_after)
         ) {
           eventSource.close();
           scheduleReconnect();
@@ -450,11 +482,11 @@ export function useWebStream({
           void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
           reconnecting = true;
         }
-        setSyncedSubscription({ taskId, reconnectNonce, resumeVersion });
+        setSyncedSubscription({ taskId: subscribedTaskId, reconnectNonce, resumeVersion });
         proof = { bootId, grantEpoch: epoch, afterRead: nextReadSequence() };
-        if (!taskId) return;
+        if (!subscribedTaskId) return;
         const matched = !restarted && taskSynced && cut?.grantEpoch === epoch && !registryChanged;
-        const accepted = acceptTask(taskId, proof, matched ? cut : undefined);
+        const accepted = acceptTask(subscribedTaskId, proof, matched ? cut : undefined);
         if (restarted) void queryClient.cancelQueries({ queryKey: taskKey, exact: true });
         // Either foreign family cut guarantees a workspace frame; a foreign task digest alone does not.
         const [, fleetBoot, outcomesBoot] = openingBootIds;
@@ -471,14 +503,14 @@ export function useWebStream({
       };
 
       const onTaskReset = () => {
-        if (disposed || !taskId || resetting) return;
+        if (disposed || !subscribedTaskId || resetting) return;
         // Stop applying the stale task cursor, but keep receiving fleet deletions during the read.
         resetting = true;
-        const cut = { taskId, resumeVersion };
+        const cut = { taskId: subscribedTaskId, resumeVersion };
         rejected.current = cut;
         proof = undefined;
         setSyncedSubscription(undefined);
-        acceptTask(taskId);
+        acceptTask(subscribedTaskId);
         setConnectionState('connecting');
         // This is a new cut, even if a previous reconnect already refreshed the child.
         recover('reset', (accepted) => {
@@ -491,7 +523,7 @@ export function useWebStream({
         });
       };
       const onTaskActivity = (event: Event) => {
-        if (disposed || !taskId || resetting) return;
+        if (disposed || !subscribedTaskId || resetting) return;
         try {
           const row = JSON.parse((event as MessageEvent<string>).data) as Activity;
           const cached = queryClient.getQueryData<TaskState>(taskKey);
@@ -504,7 +536,7 @@ export function useWebStream({
             next && refresh?.end !== undefined ? { ...next, revalidateEnd: refresh.end } : next,
           );
           if (!row.outgoing_change && row.cursor > cached.transportCursor)
-            handleCoveredAttention(taskId, row);
+            handleCoveredAttention(subscribedTaskId, row);
           // Keep the old placement visible until controls include the safe return.
           const returning =
             row.outgoing_change?.returned &&

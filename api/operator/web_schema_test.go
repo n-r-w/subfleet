@@ -934,6 +934,8 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Equal(t, "string", schemas["WebTaskOutcome"].Properties["project_key"].Type)
 	require.NotContains(t, schemas["WebTaskOutcome"].Required, "group_ids")
 	require.Equal(t, "array", schemas["WebTaskOutcome"].Properties["group_ids"].Type)
+	require.NotContains(t, schemas["WebTaskOutcome"].Required, "alert_cursor")
+	require.Equal(t, "integer", schemas["WebTaskOutcome"].Properties["alert_cursor"].Type)
 	memoryScope := schemas["WebMemorySearchScope"]
 	require.Equal(t, []string{"current", "project", "groups", "all"}, memoryScope.Enum)
 	require.Equal(

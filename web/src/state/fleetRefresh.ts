@@ -70,13 +70,28 @@ export function invalidateRefreshSignal(
 export function createFleetRefreshCoalescer(
   client: QueryClient,
   selectedTask?: () => string | undefined,
+  keepOutcomesActive?: () => boolean,
 ) {
   const pendingFamilies = new Set<FleetQueryFamily>();
   let disposed = false;
   let scheduled = false;
 
-  function refresh(filters: QueryFilters) {
+  /** Permits only outcomes invalidations to refetch while hidden when browser notifications are active. */
+  function familyAllowedHidden(family: FleetQueryFamily) {
+    return family === 'outcomes' && Boolean(keepOutcomesActive?.());
+  }
+
+  function refresh(filters: QueryFilters, cancelPausedOutcomes = false) {
     if (client.isFetching({ ...filters, type: 'active' })) return false;
+    if (cancelPausedOutcomes && client.getQueryState(['outcomes'])?.fetchStatus === 'paused') {
+      // Hidden TanStack retryers pause on failed reads; cancel before starting a fresh outcomes read.
+      void client
+        .cancelQueries({ queryKey: ['outcomes'], exact: true }, { silent: true })
+        .then(() => {
+          if (!disposed) void client.invalidateQueries(filters, { cancelRefetch: false });
+        });
+      return true;
+    }
     void client.invalidateQueries(filters, { cancelRefetch: false });
     return true;
   }
@@ -93,13 +108,19 @@ export function createFleetRefreshCoalescer(
   }
 
   function schedule() {
-    if (disposed || scheduled || !workspaceVisible()) return;
+    if (disposed || scheduled) return;
+    const visible = workspaceVisible();
+    if (!visible && !(pendingFamilies.has('outcomes') && keepOutcomesActive?.())) return;
     scheduled = true;
     queueMicrotask(() => {
       scheduled = false;
-      if (disposed || !workspaceVisible()) return;
+      if (disposed) return;
+      const nowVisible = workspaceVisible();
       for (const family of pendingFamilies) {
-        if (refresh(familyFilters(family))) pendingFamilies.delete(family);
+        if (!nowVisible && !familyAllowedHidden(family)) continue;
+        if (refresh(familyFilters(family), familyAllowedHidden(family))) {
+          pendingFamilies.delete(family);
+        }
       }
     });
   }
@@ -107,11 +128,12 @@ export function createFleetRefreshCoalescer(
   function requestFamily(family: FleetQueryFamily) {
     if (disposed) return;
     pendingFamilies.add(family);
-    if (!workspaceVisible() || family === 'task') {
+    const hiddenBlocked = !workspaceVisible() && !familyAllowedHidden(family);
+    if (hiddenBlocked || family === 'task') {
       // Even if the active read is busy, an inactive task must not be certified on revisit.
       void client.invalidateQueries({
         ...familyFilters(family),
-        type: workspaceVisible() ? 'inactive' : 'all',
+        type: hiddenBlocked ? 'all' : 'inactive',
         refetchType: 'none',
       });
     }
@@ -134,19 +156,19 @@ export function createFleetRefreshCoalescer(
   }
 
   const unsubscribe = client.getQueryCache().subscribe((event) => {
-    // Re-enabling the single outcomes query on reveal can itself satisfy pending work.
+    // Re-enabling the single outcomes query on reveal or background tracking can itself satisfy pending work.
     if (
       event.type === 'updated' &&
       event.action.type === 'fetch' &&
       event.query.queryKey[0] === 'outcomes' &&
-      workspaceVisible()
+      (workspaceVisible() || Boolean(keepOutcomesActive?.()))
     )
       pendingFamilies.delete('outcomes');
     if (pendingFamilies.size && (event.type === 'updated' || event.type === 'removed')) schedule();
   });
   const unwatch = onWorkspaceVisibility(() => {
     if (workspaceVisible()) schedule();
-    else requestFamily('outcomes');
+    else if (!keepOutcomesActive?.()) requestFamily('outcomes');
   });
 
   return {

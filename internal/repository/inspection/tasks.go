@@ -56,10 +56,8 @@ func taskNavigation(navigation, members string) string {
  coalesce(c.diagnostic,''),coalesce(a1.delivery,''),a1.outcome,
  coalesce(o.managed_epoch,0),o.worktree_id,EXISTS(SELECT 1 FROM managed_calls w
  WHERE w.owner=t.id AND w.attempt_id=c.attempt_id AND ` + outstandingWait + `),
- (SELECT op.id FROM managed_operations op WHERE op.owner=t.id
- AND op.disposition='` + chat.Admitted + `' AND op.kind='` + chat.Compact + `' LIMIT 1),
- (SELECT op.id FROM managed_operations op WHERE op.owner=t.id
- AND op.disposition='` + chat.Admitted + `' AND op.kind='` + chat.Native + `' LIMIT 1),
+ ` + admittedOperationIDSubquery("t.id", chat.Compact) + `,
+ ` + admittedOperationIDSubquery("t.id", chat.Native) + `,
  ws.id,coalesce(ws.name,''),coalesce(ws.category,''),coalesce(ws.sort_order,0)
  FROM navigation_roots t LEFT JOIN members m ON m.task_id=t.id
  LEFT JOIN orchestrators o ON o.id=t.id
@@ -70,6 +68,27 @@ func taskNavigation(navigation, members string) string {
  LEFT JOIN run_updates ru ON ru.task_id=t.id
  LEFT JOIN progress p ON p.task_id=t.id AND p.pos=1
  LEFT JOIN work_stages ws ON ws.id=t.work_stage_id`
+}
+
+// admittedOperationIDSubquery locates one active managed operation of the given kind for an owner expression.
+func admittedOperationIDSubquery(ownerExpr, kind string) string {
+	return `(SELECT op.id FROM managed_operations op WHERE op.owner=` + ownerExpr +
+		` AND op.disposition='` + chat.Admitted + `' AND op.kind='` + kind + `' LIMIT 1)`
+}
+
+// attachActiveNative populates state.Active when an admitted native command operation ID is present.
+func attachActiveNative(state *chat.State, nativeID mo.Option[string]) {
+	if id, ok := nativeID.Get(); ok {
+		state.Active = mo.Some(chat.Action{
+			Binding:            mo.None[chat.PromptBinding](),
+			Images:             nil,
+			ID:                 id,
+			Kind:               chat.Native,
+			Text:               "",
+			AttemptID:          0,
+			CapabilityRevision: 0,
+		})
+	}
 }
 
 // ListTaskRows reads only the metadata needed to search, group and slice the navigation list.
@@ -152,17 +171,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 		); err != nil {
 			return nil, fmt.Errorf("scan task: %w", err)
 		}
-		if id, ok := nativeID.Get(); ok {
-			state.Active = mo.Some(chat.Action{
-				Binding:            mo.None[chat.PromptBinding](),
-				Images:             nil,
-				ID:                 id,
-				Kind:               chat.Native,
-				Text:               "",
-				AttemptID:          0,
-				CapabilityRevision: 0,
-			})
-		}
+		attachActiveNative(&state, nativeID)
 		if state.Status != "" {
 			state.ID = row.ID
 			row.Chat = mo.Some(state)

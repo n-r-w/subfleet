@@ -1537,6 +1537,8 @@ model WebTaskOutcome {
   attention_cursor: int64;
   @doc("Latest failure requiring operator attention; omitted if none.")
   failure_cursor?: int64;
+  @doc("Latest terminal alert for tab and sound notifications: stopped managed root completion or failure (excluding manual stop), or external root workflow exit or delegated failure; omitted if none.")
+  alert_cursor?: int64;
 }
 
 model WebTaskOutcomesResponse {

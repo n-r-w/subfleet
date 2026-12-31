@@ -49,7 +49,7 @@ func TestTaskActivityPlans(t *testing.T) {
 	t.Run("outcomes", func(t *testing.T) {
 		t.Parallel()
 		// Act by planning the outcome projection.
-		plan := explainTaskQuery(t, db, taskOutcomeQuery, outcomeWhitespace)
+		plan := explainTaskQuery(t, db, taskOutcomeQuery(), outcomeWhitespace)
 		// Assert the settlement arm walks only outcome-bearing events.
 		require.Contains(t, plan, "SCAN m USING INDEX managed_events_outcome")
 	})

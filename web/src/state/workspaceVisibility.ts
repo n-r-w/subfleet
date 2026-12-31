@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-/** Automatic workspace HTTP reads only run in a visible document. */
+/** Automatic workspace HTTP reads normally pause in hidden tabs (notification-backed outcomes opt out). */
 export const workspaceVisible = () => document.visibilityState !== 'hidden';
 
 /** Observes the same visibility transition used by demand replacement. */

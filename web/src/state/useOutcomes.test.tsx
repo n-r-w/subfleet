@@ -243,3 +243,92 @@ it('flushes on route switch, tab hide and pagehide and merges only higher storag
   // Assert the pending flush leaves the higher persisted mark intact.
   expect(localStorage.getItem(nextKey)).toBe(String(detail.cursor + 3));
 });
+
+// Terminal alerts track alert_cursor independently of quiet reply markers and clear via viewed cursors.
+it('separates terminal alerts from intermediate replies and clears them locally and across tabs', async () => {
+  // Arrange a running reply-only chat, a stopped updated chat, and a stopped failed chat.
+  const { client, result, rerender, snapshot } = mountOutcomes();
+  client.setQueryData(['outcomes'], {
+    outcomes: [
+      { id: 'working-reply', cursor: 0, attention_cursor: 12 },
+      { id: 'done-chat', cursor: 14, attention_cursor: 14, alert_cursor: 14 },
+      {
+        id: 'failed-chat',
+        cursor: 16,
+        attention_cursor: 16,
+        failure_cursor: 15,
+        alert_cursor: 16,
+      },
+    ],
+  });
+
+  // Assert quiet unseen markers include all three while alerts include only stopped terminal chats.
+  await waitFor(() => expect(result.current.unseen.size).toBe(3));
+  expect(result.current.alertsSnapshot.alerts.has('working-reply')).toBe(false);
+  expect(result.current.alertsSnapshot.alerts.get('done-chat')).toEqual({
+    badge: 'Updated',
+    cursor: 14,
+  });
+  expect(result.current.alertsSnapshot.alerts.get('failed-chat')).toEqual({
+    badge: 'Failed',
+    cursor: 16,
+  });
+
+  // Act by acknowledging the failed chat up to its failure cursor from another tab.
+  act(() =>
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'subfleet:viewed:failed-chat', newValue: '15' }),
+    ),
+  );
+
+  // Assert the alert downgrades from Failed to Updated until the newer completion cursor is viewed.
+  expect(result.current.alertsSnapshot.alerts.get('failed-chat')).toEqual({
+    badge: 'Updated',
+    cursor: 16,
+  });
+
+  // Act by viewing the failed chat directly in this tab.
+  rerender({
+    ...snapshot,
+    task: { ...snapshot.task, id: 'failed-chat' },
+    snapshotCursor: 16,
+    transportCursor: 16,
+  });
+
+  // Assert the viewed chat clears from both unseen and alerts immediately.
+  expect(result.current.alertsSnapshot.alerts.has('failed-chat')).toBe(false);
+  expect(result.current.unseen.has('failed-chat')).toBe(false);
+  expect(result.current.alertsSnapshot.alerts.get('done-chat')).toEqual({
+    badge: 'Updated',
+    cursor: 14,
+  });
+});
+
+// Hidden tabs only fetch outcomes automatically when background notification tracking is enabled.
+it('fetches outcomes while hidden only when keepActiveWhenHidden is enabled', async () => {
+  // Arrange a hidden document and a mocked outcomes endpoint.
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  const fetchSpy = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json({ outcomes_cut: 'boot:1', outcomes: [] }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  // Act by mounting first without background tracking, then enabling keepActiveWhenHidden.
+  const { rerender } = renderHook(
+    ({ keepActive }) => useOutcomes(undefined, { keepActiveWhenHidden: keepActive }),
+    {
+      initialProps: { keepActive: false },
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+
+  // Assert no fetch runs while hidden and disabled.
+  expect(fetchSpy).not.toHaveBeenCalled();
+
+  rerender({ keepActive: true });
+
+  // Assert enabling background tracking fetches outcomes even in a hidden tab.
+  await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+});

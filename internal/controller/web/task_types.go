@@ -312,6 +312,8 @@ type TaskOutcome struct {
 	AttentionCursor int64
 	// FailureCursor is the latest failure requiring operator attention, if any.
 	FailureCursor mo.Option[int64]
+	// AlertCursor is the latest terminal alert for tab and sound notifications, if any.
+	AlertCursor mo.Option[int64]
 }
 
 // TaskActivity identifies one immutable fact and its originating session or workflow.
