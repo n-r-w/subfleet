@@ -44,6 +44,8 @@ type server struct {
 	MaxDepth yaml.Node `yaml:"max_depth"`
 	// IdleTTLSeconds is the raw YAML node for the default idle session lifetime.
 	IdleTTLSeconds yaml.Node `yaml:"idle_ttl_seconds"`
+	// AutoArchiveAfterDays is the raw YAML node for the inactivity threshold before background archiving.
+	AutoArchiveAfterDays yaml.Node `yaml:"auto_archive_after_days"`
 	// LogLevel is the configured slog threshold name.
 	LogLevel string `yaml:"log_level"`
 	// LogMaxSizeMiB is the raw YAML node for per-file log rotation size in MiB.
@@ -99,12 +101,13 @@ func defaultDocument() document {
 			},
 			Web: yaml.Node{},
 
-			MaxDepth:       yaml.Node{},
-			IdleTTLSeconds: yaml.Node{},
-			LogLevel:       defaultLogLevel,
-			LogMaxSizeMiB:  yaml.Node{},
-			LogMaxArchives: yaml.Node{},
-			Extra:          nil,
+			MaxDepth:             yaml.Node{},
+			IdleTTLSeconds:       yaml.Node{},
+			AutoArchiveAfterDays: yaml.Node{},
+			LogLevel:             defaultLogLevel,
+			LogMaxSizeMiB:        yaml.Node{},
+			LogMaxArchives:       yaml.Node{},
+			Extra:                nil,
 		},
 		Extra:    nil,
 		Backends: nil,
@@ -197,6 +200,7 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 		ServerDriverSettings:      driverSettings,
 		MaxDepth:                  runtimeCfg.maxDepth,
 		IdleTTLSeconds:            runtimeCfg.idleTTLSeconds,
+		AutoArchiveAfterDays:      runtimeCfg.autoArchiveAfterDays,
 		LogLevel:                  d.Server.LogLevel,
 		LogMaxSizeMiB:             runtimeCfg.logMaxSizeMiB,
 		LogMaxArchives:            runtimeCfg.logMaxArchives,

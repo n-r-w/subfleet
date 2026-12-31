@@ -23,7 +23,13 @@ type QuotaConfigSync interface {
 	ApplyConfig(cfg config.Config)
 }
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/daemon CatalogLifecycle,SessionLifecycle,ManagedAgentManager,MemoryConfigSync,WorkspaceChangeNotifier,QuotaConfigSync
+// AutoArchiveConfigSync updates the background auto-archive threshold after startup and reload publications.
+type AutoArchiveConfigSync interface {
+	// ApplyAutoArchiveConfig updates the inactivity window in days; zero disables background archiving.
+	ApplyAutoArchiveConfig(days int)
+}
+
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/daemon CatalogLifecycle,SessionLifecycle,ManagedAgentManager,MemoryConfigSync,WorkspaceChangeNotifier,QuotaConfigSync,AutoArchiveConfigSync
 
 // ConfigLoader reads and validates the same complete configuration as startup.
 type ConfigLoader func() (config.Config, error)

@@ -29,6 +29,9 @@ server:
   tmux_socket: subfleet
   # Seconds an idle backend may remain open. Positive integer; default: 1800.
   idle_ttl_seconds: 1800
+  # Days of inactivity before idle chats, external sessions, and standalone workflow runs
+  # move silently to Archive. Non-negative integer; default: 30 (0 disables). Applies on reload.
+  auto_archive_after_days: 30
   # Hide targets and refuse new starts at or above this nesting depth. Default: 3; 0 refuses top-level starts too.
   max_depth: 3
   # Minimum diagnostic severity: debug, info (default), warn, or error.

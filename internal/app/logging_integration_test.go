@@ -33,6 +33,7 @@ func TestForegroundDiagnostics(t *testing.T) {
 		LogLevel:             "info",
 		LogMaxSizeMiB:        10,
 		LogMaxArchives:       1,
+		AutoArchiveAfterDays: 0,
 		WorktreesDir:         "",
 		WorktreeBranchPrefix: "",
 		StateDir:             stateDir,

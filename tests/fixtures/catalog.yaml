@@ -1,4 +1,4 @@
-server: {port: 0, state_dir: state, max_depth: 1}
+server: {port: 0, state_dir: state, max_depth: 1, auto_archive_after_days: 0}
 backends:
   good: {type: pi, bin: ./pi, extra_args: [not-for-probe], env: {RELEASE: '1.7.0', MARKERS: "${fixture_dir}"}}
   other: {type: pi, bin: pi, env: {PATH: "${fixture_dir}", RELEASE: '1.8.0', MARKERS: "${fixture_dir}"}}

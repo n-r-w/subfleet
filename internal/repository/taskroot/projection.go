@@ -7,14 +7,15 @@ const RootSeedCTE = `target_root(id) AS (VALUES (?))`
 // Root selection shares eligibility predicates across scoped and fleet reads.
 const (
 	registeredRoot = `SELECT o.id,o.initialized_at_ms,o.cwd,o.physical_cwd,o.git_common_dir,m.configuration,m.title,
-        o.archived_at_ms,o.work_stage_id,0 AS standalone
+        o.archived_at_ms,o.restored_at_ms,o.work_stage_id,0 AS standalone
  FROM orchestrators o LEFT JOIN managed_chats m ON m.orchestrator_id=o.id WHERE o.parent_session_id IS NULL
  AND (m.orchestrator_id IS NOT NULL
    OR EXISTS (SELECT 1 FROM sessions WHERE orchestrator_id=o.id)
    OR EXISTS (SELECT 1 FROM workflow_runs WHERE orchestrator_id=o.id)
    OR EXISTS (SELECT 1 FROM session_activity WHERE task_id=o.id AND call_id IS NOT NULL))`
 	standaloneRun  = `r.session_id IS NULL AND r.orchestrator_id IS NULL`
-	standaloneRoot = `SELECT r.id,r.created_at_ms,NULL,NULL,NULL,NULL,NULL,r.archived_at_ms,r.work_stage_id,1
+	standaloneRoot = `SELECT r.id,r.created_at_ms,NULL,NULL,NULL,NULL,NULL,
+        r.archived_at_ms,r.restored_at_ms,r.work_stage_id,1
  FROM workflow_runs r WHERE ` + standaloneRun
 	rootUnion  = ` UNION ALL `
 	rootTarget = `(SELECT id FROM target_root)`
@@ -53,8 +54,8 @@ const runsCTE = `runs AS (
  WHERE o.task_id IS NOT NULL OR (` + standaloneRun + `)
  )`
 
-// ScopedRunsCTE reads session-owned, registration-owned and standalone workflows through their indexed keys.
-const ScopedRunsCTE = `task_runs(task_id,id) AS (
+// ScopedRunKeysCTE selects session-owned, registration-owned, and standalone workflow run IDs for the bound root.
+const ScopedRunKeysCTE = `task_runs(task_id,id) AS (
  SELECT o.task_id,r.id FROM task_members o
  JOIN sessions s ON s.orchestrator_id=o.owner_id JOIN workflow_runs r ON r.session_id=s.id
  UNION ALL
@@ -62,7 +63,10 @@ const ScopedRunsCTE = `task_runs(task_id,id) AS (
  WHERE r.session_id IS NULL
  UNION ALL
  SELECT r.id,r.id FROM workflow_runs r WHERE r.id=` + rootTarget + ` AND ` + standaloneRun + `
- ), runs AS (
+ )`
+
+// ScopedRunsCTE reads session-owned, registration-owned and standalone workflows through their indexed keys.
+const ScopedRunsCTE = ScopedRunKeysCTE + `, runs AS (
  SELECT t.task_id,` + runColumns + runDetails + `
  FROM task_runs t JOIN workflow_runs r ON r.id=t.id` + runActivity + `
  )`

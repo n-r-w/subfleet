@@ -38,7 +38,7 @@ func TestWorkbenchDirectories(t *testing.T) {
 	t.Parallel()
 	// Arrange an isolated daemon and a host workspace outside its state directory.
 	ctx := t.Context()
-	daemon, stop := startWebMonitorDaemon(t, ctx, "server: {port: 0, state_dir: state}\n")
+	daemon, stop := startWebMonitorDaemon(t, ctx, "server: {port: 0, state_dir: state, auto_archive_after_days: 0}\n")
 	defer stop()
 	client, err := operator.NewClientWithResponses("http://" + daemon.Addr())
 	require.NoError(t, err)

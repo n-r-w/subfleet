@@ -244,6 +244,7 @@ func discoveryConfig(installation string) config.Config {
 		LogLevel:                  "",
 		LogMaxSizeMiB:             0,
 		LogMaxArchives:            0,
+		AutoArchiveAfterDays:      0,
 		WorktreesDir:              "",
 		WorktreeBranchPrefix:      "",
 		ManagedOrchestrators:      nil,

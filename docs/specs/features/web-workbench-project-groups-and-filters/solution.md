@@ -11,7 +11,7 @@ Key constraints settled by the task statement:
 
 ## Proposed Solution
 
-We introduce a dedicated `projectgroup` domain and catalog usecase backed by two normalized SQLite tables (`project_groups` and `project_group_memberships` in migration `035_project_groups.sql`), extend `workspacetx` so every SQLite read/write aggregate (`workspace`, `inspection`, `lifecycle`) shares one canonical membership loader and writer, and propagate a single `projectgroup.Filter` value object across tasks, board, scoped archive deletion, and human history search without modifying `internal/domain/memory.Scope` or agent MCP `memory_*` paths. Only explicitly registered projects (`explicit = 1`) accept group assignments, keeping unregistered/observed directories and pathless sessions cleanly in `Ungrouped`, and **Project settings > General** commits display name and group memberships atomically via a single `PATCH /api/v1/web/projects/{projectKey}/general` endpoint. On the frontend, a single browser-local group scope hook (`useProjectGroupsScope`) drives a responsive `TopBar` switcher budgeted jointly with `TopBarQuota`, instant client-side filtering of collapsed `Chats` unseen/failure badges from enriched task outcomes, and scope-partitioned queries across Chats, Archive, Workspace board, and `GlobalSearchOverlay`, while replacing the legacy Chats filter drawer with a `SearchMode` prefix (`All` / `Projects` / `Chats`) + match highlights and a single floating **Stages and folding** popover with removable stage chips.
+We introduce a dedicated `projectgroup` domain and catalog usecase backed by two normalized SQLite tables (`project_groups` and `project_group_memberships` in migration `036_project_groups.sql`), extend `workspacetx` so every SQLite read/write aggregate (`workspace`, `inspection`, `lifecycle`) shares one canonical membership loader and writer, and propagate a single `projectgroup.Filter` value object across tasks, board, scoped archive deletion, and human history search without modifying `internal/domain/memory.Scope` or agent MCP `memory_*` paths. Only explicitly registered projects (`explicit = 1`) accept group assignments, keeping unregistered/observed directories and pathless sessions cleanly in `Ungrouped`, and **Project settings > General** commits display name and group memberships atomically via a single `PATCH /api/v1/web/projects/{projectKey}/general` endpoint. On the frontend, a single browser-local group scope hook (`useProjectGroupsScope`) drives a responsive `TopBar` switcher budgeted jointly with `TopBarQuota`, instant client-side filtering of collapsed `Chats` unseen/failure badges from enriched task outcomes, and scope-partitioned queries across Chats, Archive, Workspace board, and `GlobalSearchOverlay`, while replacing the legacy Chats filter drawer with a `SearchMode` prefix (`All` / `Projects` / `Chats`) + match highlights and a single floating **Stages and folding** popover with removable stage chips.
 
 ### Folder structure
 
@@ -39,7 +39,7 @@ internal/
   usecase/lifecycle/                             # Existing: GroupFilter + ScopeFingerprint on Selection and Admission for EmptyArchive
   controller/web/                                # Existing + NEW project_groups.go: catalog handlers, UpdateProjectGeneral (retiring legacy PUT /name), decodeGroupFilter, SearchMode, updated tasks/board/memory/outcomes/archive mappings
   repository/
-    sqlite/migrations/035_project_groups.sql     # NEW: project_groups + project_group_memberships tables and indexes
+    sqlite/migrations/036_project_groups.sql     # NEW: project_groups + project_group_memberships tables and indexes
     workspace/workspacetx/groups.go              # NEW: shared LoadProjectGroupMembershipsTx, LoadProjectGroupIDsTx, ReplaceProjectGroupsTx
     workspace/project_groups.go                  # NEW: implements projectgroup.Repository
     workspace/projects.go                        # Existing: atomic UpdateProjectGeneral, UpsertExplicitProject with optional groups, snapshot GetProjectWithGroups and UpdateSetupScript returning GroupIDs
@@ -85,7 +85,7 @@ tests/cases/workbench/
 
 ### Data Models
 
-#### SQLite Migration (`internal/repository/sqlite/migrations/035_project_groups.sql`)
+#### SQLite Migration (`internal/repository/sqlite/migrations/036_project_groups.sql`)
 
 ```sql
 -- +goose Up
@@ -337,7 +337,7 @@ All Operator Web HTTP contract additions live in `api/operator/main.tsp` (regene
 
 ## Release Process and Data Migration
 
-- Prerequisites, compatibility, and migrations: Migration `035_project_groups.sql` runs automatically on daemon startup via embedded Goose migrations, creating `project_groups` and `project_group_memberships` without altering existing tables. No backward-compatibility shims are retained for removed sidebar filters (`checkout`, `hide_external`, `active_workflow`), matching the task statement; Web UI assets are embedded in the daemon binary and co-deployed atomically.
+- Prerequisites, compatibility, and migrations: Migration `036_project_groups.sql` runs automatically on daemon startup via embedded Goose migrations, creating `project_groups` and `project_group_memberships` without altering existing tables. No backward-compatibility shims are retained for removed sidebar filters (`checkout`, `hide_external`, `active_workflow`), matching the task statement; Web UI assets are embedded in the daemon binary and co-deployed atomically.
 - Release order: Run `task generate`, `task build-web`, and `task build` to produce the single local daemon binary with embedded Web UI, then restart the local `subfleet` daemon.
 - Rollback: Roll-forward is preferred. Subfleet's migration check (`internal/repository/sqlite/migrate.go`) refuses opening a DB whose schema version is newer than the binary's embedded migrations, and restoring a pre-migration DB snapshot would lose sessions recorded after the upgrade.
 

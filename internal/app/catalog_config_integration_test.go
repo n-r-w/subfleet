@@ -48,6 +48,7 @@ func TestManagedCatalogReload(t *testing.T) {
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 	require.NoError(t, err)
 
@@ -202,6 +203,7 @@ func TestManagedCatalogExample(t *testing.T) {
 
 	// Assert the picker lists configured names, not distinct backends or protocols.
 	require.Equal(t, []string{"alternate", "coding", "daily", "design", "review"}, options.Names)
+	require.Equal(t, 30, cfg.AutoArchiveAfterDays)
 }
 
 // TestManagedOrchestratorToolsValidation verifies driver and profile rules for orchestrator.managed tools filters.

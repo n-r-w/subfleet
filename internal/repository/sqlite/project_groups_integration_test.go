@@ -19,7 +19,7 @@ import (
 // TestProjectGroupsMigration preserves pre-existing projects and sessions and enforces schema constraints and cascades.
 func TestProjectGroupsMigration(t *testing.T) {
 	t.Parallel()
-	// Arrange a v034 database populated with a project, orchestrator, and session before migration 035.
+	// Arrange a v035 database populated with a project, restored orchestrator, and session before migration 036.
 	ctx, dir := t.Context(), t.TempDir()
 	legacy, err := sql.Open("sqlite", filepath.Join(dir, "subfleet.db"))
 	require.NoError(t, err)
@@ -31,32 +31,39 @@ func TestProjectGroupsMigration(t *testing.T) {
 		goose.WithDisableGlobalRegistry(true),
 	)
 	require.NoError(t, err)
-	_, err = provider.UpTo(ctx, 34)
+	_, err = provider.UpTo(ctx, 35)
 	require.NoError(t, err)
-	const seedPre035 = `INSERT INTO projects(key,name,root_path,explicit,created_at_ms,updated_at_ms)
+	const seedPre036 = `INSERT INTO projects(key,name,root_path,explicit,created_at_ms,updated_at_ms)
  VALUES ('p_legacy','legacy','/tmp/legacy',1,10,10);
- INSERT INTO orchestrators(id,token_hash,initialized_at_ms,physical_cwd)
- VALUES ('orch_legacy','tok',20,'/tmp/legacy');
+ INSERT INTO orchestrators(id,token_hash,initialized_at_ms,physical_cwd,restored_at_ms)
+ VALUES ('orch_legacy','tok',20,'/tmp/legacy',30);
  INSERT INTO sessions(id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,
  description,status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,
  last_activity_at_ms,launch_settings_json,driver_launch_json)
  VALUES ('sess_legacy','orch_legacy','local','','','','','','/tmp/legacy','','finished',0,0,'','',20,20,20,'{}','{}');`
-	_, err = legacy.ExecContext(ctx, seedPre035)
+	_, err = legacy.ExecContext(ctx, seedPre036)
 	require.NoError(t, err)
 	require.NoError(t, legacy.Close())
 
-	// Act by opening the database with current migrations so migration 035 runs.
+	// Act by opening the database with current migrations so migration 036 runs.
 	db, err := sqlite.New(ctx, dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 
-	// Assert pre-existing project, orchestrator, and session survived migration 035 intact.
+	// Assert pre-existing project, orchestrator restore timestamp, and session survived migration 036 intact.
 	var projectName, sessionID string
+	var restoredAt int64
 	require.NoError(
 		t,
 		db.Reader.QueryRowContext(ctx, `SELECT name FROM projects WHERE key='p_legacy'`).Scan(&projectName),
 	)
 	require.Equal(t, "legacy", projectName)
+	require.NoError(
+		t,
+		db.Reader.QueryRowContext(ctx, `SELECT restored_at_ms FROM orchestrators WHERE id='orch_legacy'`).
+			Scan(&restoredAt),
+	)
+	require.Equal(t, int64(30), restoredAt)
 	require.NoError(
 		t,
 		db.Reader.QueryRowContext(ctx, `SELECT id FROM sessions WHERE orchestrator_id='orch_legacy'`).Scan(&sessionID),

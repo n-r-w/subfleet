@@ -2,7 +2,7 @@
   "name": "Task SSE stream skips task_changed on unrelated chat changes and emits it when the watched chat mutates",
   "steps": [
     // Arrange a daemon with two idle managed chats: watched and unrelated.
-    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\n"}},
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, auto_archive_after_days: 0}\n"}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
     {"id":"seed","kind":"prepare","handler":"ExecSQL","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,cwd,physical_cwd,git_common_dir,managed_epoch) VALUES('watched','tok-w',1000,'/alpha','/alpha','',1),('unrelated','tok-u',1000,'/alpha','/alpha','',1); INSERT INTO managed_chats(orchestrator_id,configuration,title) VALUES('watched','Review','Watched'),('unrelated','Review','Unrelated'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('watched','{}',1,0,'released'),('unrelated','{}',1,0,'released'); COMMIT;"}},
     // Act by reading the watched empty chat and both fleet families, then opening with their accepted cuts.

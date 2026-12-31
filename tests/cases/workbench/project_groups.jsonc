@@ -6,7 +6,7 @@
     {"id":"pay-dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"payments","alias":"alias-pay"}},
     {"id":"parent-dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"workspace-parent","alias":"alias-parent"}},
     {"id":"ungrp-dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"scratch","alias":"alias-scratch"}},
-    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\n"}},
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, auto_archive_after_days: 0}\n"}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
     {"id":"stream","kind":"prepare","handler":"OpenSSE","request":{"name":"ws","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
 

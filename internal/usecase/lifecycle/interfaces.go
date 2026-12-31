@@ -123,6 +123,12 @@ var (
 type Store interface {
 	AdmitArchive(context.Context, Selection, bool) (Admission, error)
 	FinalizeArchive(context.Context, Admission) ([]string, error)
+	// InactiveRootIDs prefilters active visible roots whose effective activity strictly precedes cutoffMS.
+	// It does not check live execution or lifecycle guards; callers must recheck each ID via AdmitAutoArchive.
+	InactiveRootIDs(ctx context.Context, cutoffMS int64) ([]string, error)
+	// AdmitAutoArchive rechecks freshness, active work, and guards on the writer for one root.
+	// It returns an empty Admission and nil error when the root is missing, archived, fresh, busy, or fenced.
+	AdmitAutoArchive(ctx context.Context, id string, cutoffMS int64) (Admission, error)
 	AdmitDelete(ctx context.Context, selection Selection, archivedOnly, stop, requireEmpty bool) (Admission, error)
 	FinalizeDelete(context.Context, Admission, bool) (Deleted, error)
 	Abort(context.Context, Admission) error

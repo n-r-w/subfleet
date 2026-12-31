@@ -86,6 +86,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 		LogLevel:             "",
 		LogMaxSizeMiB:        0,
 		LogMaxArchives:       0,
+		AutoArchiveAfterDays: 0,
 		WorktreesDir:         "",
 		WorktreeBranchPrefix: "",
 		StateDir:             "",
