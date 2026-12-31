@@ -1069,26 +1069,21 @@ func operatorSearch(query string, scope memory.Scope) web.SearchRequest {
 	}
 }
 
-// TestWebFilterGroupScope forwards active GroupFilter under ScopeAll and rejects it on narrower scopes.
+// TestWebFilterGroupScope forwards an active GroupFilter under ScopeAll into the durable eligibility filter.
 func TestWebFilterGroupScope(t *testing.T) {
 	t.Parallel()
-	// Arrange valid group-scoped all search and invalid group filter paired with project scope.
+	// Arrange a group-scoped operator search translated to ScopeAll.
 	groups := projectgroup.Filter{
 		GroupIDs:         []string{"grp_work"},
 		IncludeUngrouped: true,
 	}
-	validReq := operatorSearch("needle", memory.ScopeAll)
-	validReq.GroupFilter = groups
-	invalidReq := operatorSearch("needle", memory.ScopeWorkspace)
-	invalidReq.ProjectKey = mo.Some("proj-1")
-	invalidReq.GroupFilter = groups
+	req := operatorSearch("needle", memory.ScopeAll)
+	req.GroupFilter = groups
 
-	// Act by translating both requests into durable eligibility filters.
-	validFilter, validErr := webFilter(validReq)
-	_, invalidErr := webFilter(invalidReq)
+	// Act by translating the request into a durable eligibility filter.
+	filter, err := webFilter(req)
 
-	// Assert ScopeAll carries GroupFilter intact and non-ScopeAll requests are rejected.
-	require.NoError(t, validErr)
-	require.Equal(t, groups, validFilter.GroupFilter)
-	require.ErrorIs(t, invalidErr, memory.ErrInvalidQuery)
+	// Assert ScopeAll carries GroupFilter intact.
+	require.NoError(t, err)
+	require.Equal(t, groups, filter.GroupFilter)
 }

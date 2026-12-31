@@ -146,9 +146,6 @@ func webFilter(req web.SearchRequest) (HistoryFilter, error) {
 		IncludeArchived:  req.IncludeArchived.OrElse(true),
 		IncludeDelegated: req.IncludeSubagents.OrElse(true),
 	}
-	if req.GroupFilter.Active() && req.Scope != memory.ScopeAll {
-		return filter, memory.ErrInvalidQuery
-	}
 	switch req.Scope {
 	case memory.ScopeCurrent:
 		filter.ConversationKey = req.SessionID

@@ -109,44 +109,25 @@ func (s *Service) admitProvisionLocked(
 	}
 	s.operations[id] = op
 	s.wg.Add(1)
-	// New projects need no durable worktree reservation; validate optional groups outside the mutex.
-	if request.project.OperationID != "" {
-		if len(request.project.GroupIDs) == 0 {
-			value := op.value
-			close(op.admitted)
-			s.mu.Unlock()
-			go s.runProject(life, cancel, op)
-			return value, nil
-		}
+	isProject := request.project.OperationID != ""
+	var plan provisionPlan
+	var err error
+	if !isProject || len(request.project.GroupIDs) > 0 {
+		// Validate optional project groups or reserve a durable worktree outside the mutex.
 		s.mu.Unlock()
 		stopOnDisconnect := context.AfterFunc(ctx, cancel)
-		err := s.repo.ValidateProjectGroupIDs(life, request.project.GroupIDs)
+		if isProject {
+			err = s.repo.ValidateProjectGroupIDs(life, request.project.GroupIDs)
+		} else {
+			plan, err = s.prepareProvision(life, request.worktree)
+		}
 		stopOnDisconnect()
 		s.mu.Lock()
-		op.admitErr = err
-		if err != nil {
-			delete(s.operations, id)
-		}
-		value := op.value
-		close(op.admitted)
-		s.mu.Unlock()
-		if err != nil {
-			cancel()
-			s.wg.Done()
-			return ProvisionOperation{}, err
-		}
-		go s.runProject(life, cancel, op)
-		return value, nil
 	}
-	s.mu.Unlock()
-	stopOnDisconnect := context.AfterFunc(ctx, cancel)
-	plan, err := s.prepareProvision(life, request.worktree)
-	stopOnDisconnect()
-	s.mu.Lock()
 	op.admitErr = err
 	if err != nil {
 		delete(s.operations, id)
-	} else if plan.Remote.IsSome() {
+	} else if !isProject && plan.Remote.IsSome() {
 		op.value.Phase = workspace.ProvisionPhaseFetching
 	}
 	value := op.value
@@ -157,7 +138,11 @@ func (s *Service) admitProvisionLocked(
 		s.wg.Done()
 		return ProvisionOperation{}, err
 	}
-	go s.runProvision(life, cancel, op, plan)
+	if isProject {
+		go s.runProject(life, cancel, op)
+	} else {
+		go s.runProvision(life, cancel, op, plan)
+	}
 	return value, nil
 }
 

@@ -95,8 +95,8 @@ it('keeps acknowledgement in memory when writing storage fails', async () => {
   expect(result.current.unseen.has(id)).toBe(false);
 });
 
-// Outcome project and group metadata allows instant in-memory scoping of collapsed Chats badges.
-it('retains project_key and group_ids metadata and filters unseen badges by group predicate', async () => {
+// Outcome group metadata allows instant in-memory scoping of collapsed Chats badges.
+it('filters unseen badges by group predicate directly from outcome rows', async () => {
   // Arrange outcomes spanning two groups and an ungrouped project.
   const { client, result } = mountOutcomes();
   client.setQueryData(['outcomes'], {
@@ -125,21 +125,17 @@ it('retains project_key and group_ids metadata and filters unseen badges by grou
     ],
   });
 
-  // Assert metadata retention and group-scoped badge filtering without refetching.
+  // Act and assert group-scoped badge filtering without refetching.
   await waitFor(() => expect(result.current.unseen.size).toBe(3));
-  expect(result.current.outcomeMeta.get('t-work')).toEqual({
-    projectKey: 'proj-work',
-    groupIds: ['grp_work'],
-  });
-  expect(result.current.outcomeMeta.get('t-ungrouped')).toEqual({
-    projectKey: 'proj-obs',
-    groupIds: [],
-  });
-
   const workOnly = result.current.filterUnseen((groupIds) =>
     Boolean(groupIds?.includes('grp_work')),
   );
   expect([...workOnly.entries()]).toEqual([['t-work', 'Updated']]);
+
+  const personalOnly = result.current.filterUnseen((groupIds) =>
+    Boolean(groupIds?.includes('grp_personal')),
+  );
+  expect([...personalOnly.entries()]).toEqual([['t-personal-fail', 'Failed']]);
 
   const ungroupedOnly = result.current.filterUnseen(
     (groupIds) => !groupIds || groupIds.length === 0,

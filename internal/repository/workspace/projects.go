@@ -117,10 +117,8 @@ func (s *Service) UpsertExplicitProject(
 				return err
 			}
 		} else {
-			committedGroups, err = workspacetx.LoadProjectGroupIDsTx(ctx, tx, p.Key)
-			if err != nil {
-				return err
-			}
+			// Non-explicit projects hold zero memberships before explicit registration.
+			committedGroups = []string{}
 		}
 		result, err = getProject(ctx, tx, p.Key)
 		return err

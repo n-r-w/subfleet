@@ -26,7 +26,6 @@ type checkoutProjection struct {
 type navigationSnapshot struct {
 	rows        []TaskRow           // Fault-adjusted task rows aligned with cards by index.
 	cards       []web.Task          // Unfiltered navigation cards in creation order.
-	keys        []checkoutKey       // Checkout identity aligned with cards by index.
 	checkouts   checkoutProjection  // Registry and observed checkout metadata.
 	memberships map[string][]string // Sorted project group IDs keyed by canonical project key.
 }
@@ -46,14 +45,13 @@ func (s *Service) loadNavigation(ctx context.Context) (navigationSnapshot, error
 	slices.SortFunc(rows, func(a, b TaskRow) int {
 		return compareTaskCreation(a.CreatedAt, a.ID, b.CreatedAt, b.ID)
 	})
-	cards, keys := navigationCards(rows, s.source.ChatFaults(), checkouts)
+	cards := navigationCards(rows, s.source.ChatFaults(), checkouts)
 	for i := range cards {
 		overlayBackground(&cards[i], s.activeBackground(cards[i].ID, rows[i].Chat))
 	}
 	return navigationSnapshot{
 		rows:        rows,
 		cards:       cards,
-		keys:        keys,
 		checkouts:   checkouts,
 		memberships: navigation.GroupMemberships,
 	}, nil
@@ -213,9 +211,7 @@ func (p checkoutProjection) checkoutDisplayPath(
 }
 
 // navigationCards calculates unfiltered counts before sidebar filtering and pagination.
-func navigationCards(rows []TaskRow, faults map[string]chat.State, projection checkoutProjection) (
-	[]web.Task, []checkoutKey,
-) {
+func navigationCards(rows []TaskRow, faults map[string]chat.State, projection checkoutProjection) []web.Task {
 	cards := make([]web.Task, len(rows))
 	keys := make([]checkoutKey, len(rows))
 	counts := make(map[checkoutKey]int)
@@ -241,7 +237,7 @@ func navigationCards(rows []TaskRow, faults map[string]chat.State, projection ch
 			cards[i].Worktree = mo.Some(tree)
 		}
 	}
-	return cards, keys
+	return cards
 }
 
 // emptyProjects adds group-eligible visible registrations to project choices and sidebar sections.
@@ -250,8 +246,6 @@ func emptyProjects(
 	memberships map[string][]string,
 	query web.TasksQuery,
 	search string,
-	mode web.TaskSearchMode,
-	active map[string]bool,
 	projects map[string]web.TaskProject,
 ) map[string]bool {
 	empty := make(map[string]bool)
@@ -262,13 +256,15 @@ func emptyProjects(
 		if !visible || !query.GroupFilter.Matches(memberships[key]) {
 			continue
 		}
+		// Pre-registration keys in projects are exactly the projects with active cards in this scope.
+		_, hasActive := projects[key]
 		tp := taskProject(projection.projects[key], true)
 		projects[key] = tp
 		if query.Project.OrElse(key) != key {
 			continue
 		}
 		if query.Project.IsNone() {
-			switch mode {
+			switch query.SearchMode {
 			case web.TaskSearchChats:
 				continue
 			case web.TaskSearchProjects:
@@ -278,7 +274,7 @@ func emptyProjects(
 				// Zero-chat project inclusion in All mode follows standard stage-free rules below.
 			}
 		}
-		if active[key] || query.StageFilter.Active() {
+		if hasActive || query.StageFilter.Active() {
 			continue
 		}
 		empty[key] = search == "" || projectMatchesSearch(tp, search)

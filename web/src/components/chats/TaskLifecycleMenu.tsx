@@ -38,6 +38,20 @@ import {
   taskRemovableWorktree,
 } from './useTaskLifecycle';
 
+/** Empty-archive confirmation copy and formatters. */
+const EMPTY_ARCHIVE_TITLE = 'Empty archive?';
+const EMPTY_ARCHIVE_BUTTON = 'Empty archive';
+
+/** Formats the destructive confirmation message for a group-scoped Empty archive action. */
+function formatScopedEmptyArchive(count: number, scopeLabel: string) {
+  return `Delete ${count} archived ${count === 1 ? 'chat' : 'chats'} in ${scopeLabel} permanently? Active items and archived chats outside ${scopeLabel} are unaffected.`;
+}
+
+/** Formats the destructive confirmation message for an unscoped Empty archive action. */
+function formatGlobalEmptyArchive(count: number) {
+  return `Permanently delete all ${count} archived items. Active items are unaffected.`;
+}
+
 /** Worktree delete modal stays out of the startup bundle until a worktree deletion opens it. */
 const DeleteTaskWorktreeModal = lazy(() =>
   import('./DeleteTaskWorktreeModal').then((module) => ({
@@ -549,12 +563,12 @@ export function LifecycleModal({
   let title = `${archived ? 'Archive' : 'Delete'} “${name}”${archived ? '' : ' permanently'}?`;
   let scope: string | undefined;
   if (action.kind === 'empty') {
-    title = 'Empty archive?';
-    button = 'Empty archive';
+    title = EMPTY_ARCHIVE_TITLE;
+    button = EMPTY_ARCHIVE_BUTTON;
     scope =
       action.groups.length > 0
-        ? `Delete ${action.count} archived ${action.count === 1 ? 'chat' : 'chats'} in ${action.fullScopeLabel} permanently? Active items and archived chats outside ${action.fullScopeLabel} are unaffected.`
-        : `Permanently delete all ${action.count} archived items. Active items are unaffected.`;
+        ? formatScopedEmptyArchive(action.count, action.fullScopeLabel)
+        : formatGlobalEmptyArchive(action.count);
   } else if (action.kind === 'archiveProject') {
     scope = `${action.summary.active_count} active items will move to Archive.`;
   } else if (action.kind === 'deleteProject') {

@@ -1,10 +1,4 @@
-import {
-  replaceEqualDeep,
-  type UseQueryResult,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   createProjectGroup,
@@ -28,14 +22,30 @@ export const UNGROUPED_PROJECT_GROUP_TOKEN = 'ungrouped';
 /** Browser-local storage key persisting the active global project-group selection. */
 export const PROJECT_GROUPS_STORAGE_KEY = 'subfleet:project-groups';
 /** Shared TanStack Query key for the project groups catalog. */
-export const PROJECT_GROUPS_QUERY_KEY = ['projectGroups'] as const;
+const PROJECT_GROUPS_QUERY_KEY = ['projectGroups'] as const;
 
 /** Stable display labels used for unscoped and virtual group selections. */
 export const ALL_PROJECT_GROUPS_LABEL = 'All groups';
 export const UNGROUPED_PROJECT_GROUP_LABEL = 'Ungrouped';
 
-/** Stable empty selection fallback preventing spurious storage hook resets. */
+/** Stable empty fallbacks preventing spurious state and memo identity churn. */
 const EMPTY_SELECTION: string[] = [];
+const EMPTY_GROUPS: readonly ProjectGroup[] = [];
+
+/** Formats a compact count label while selected group names are pending or unresolved. */
+export function formatGroupCount(count: number) {
+  return count === 1 ? '1 group' : `${count} groups`;
+}
+
+/** Formats the shared empty-group heading displayed in Chats and Workspace board. */
+export function formatNoProjectsInScope(scopeLabel: string) {
+  return `No projects in ${scopeLabel}`;
+}
+
+/** Formats the compact trigger summary when three or more groups are selected. */
+function formatCompactScopeLabel(first: string, extraCount: number) {
+  return `${first} +${extraCount}`;
+}
 
 /** Normalizes, deduplicates, and canonically orders group tokens with 'ungrouped' last. */
 export function normalizeProjectGroupTokens(tokens: readonly string[]): string[] {
@@ -67,35 +77,55 @@ function parseStoredGroupTokens(raw: string): string[] {
   }
 }
 
-/** Serializes canonical group-token arrays for browser localStorage persistence. */
+/** Serializes already-normalized group-token arrays for browser localStorage persistence. */
 function serializeStoredGroupTokens(tokens: string[]): string {
-  return JSON.stringify(normalizeProjectGroupTokens(tokens));
+  return JSON.stringify(tokens);
+}
+
+/** Narrow project-group catalog projection consumed by scope-aware UI surfaces. */
+export interface ProjectGroupsCatalog {
+  /** Durable project groups sorted alphabetically. */
+  readonly groups: readonly ProjectGroup[];
+  /** Distinct visible workspace projects with zero assigned groups. */
+  readonly ungroupedCount: number;
+  /** Total distinct visible workspace projects. */
+  readonly totalProjectCount: number;
+  /** True before the initial catalog read settles. */
+  readonly isPending: boolean;
+  /** True when the latest catalog read failed. */
+  readonly isError: boolean;
+  /** Latest catalog read failure, if any. */
+  readonly error: Error | null;
+  /** Retries the catalog query after a failure. */
+  readonly refetch: () => Promise<unknown>;
 }
 
 /** Normalized global project-group scope state shared across workbench surfaces. */
 export interface ProjectGroupsScope {
-  /** Catalog query providing groups, counts, and loading/error states. */
-  catalog: UseQueryResult<ProjectGroupsResponse>;
+  /** Narrow catalog projection providing groups, counts, and loading/error states. */
+  readonly catalog: ProjectGroupsCatalog;
   /** Canonical deduplicated, sorted active filter tokens (group IDs and/or 'ungrouped'). */
-  selected: string[];
+  readonly selected: string[];
   /** Stable serialized key representing the active scope for query partitioning. */
-  scopeKey: string;
+  readonly scopeKey: string;
   /** True when at least one group or 'ungrouped' is selected. */
-  active: boolean;
+  readonly active: boolean;
   /** Active non-virtual group IDs intersected with known catalog entries for Add project pre-fill. */
-  realGroupIds: string[];
-  /** Compact trigger label summarizing the active scope. */
-  scopeLabel: string;
+  readonly realGroupIds: string[];
+  /** Compact trigger label summarizing the active scope without leaking raw IDs. */
+  readonly scopeLabel: string;
   /** Full comma-separated human-readable list of all selected groups for tooltips and confirmations. */
-  fullScopeLabel: string;
+  readonly fullScopeLabel: string;
+  /** True when every selected group token has resolved to a human-readable label. */
+  readonly groupsResolved: boolean;
   /** Toggles one group token in or out of the active selection. */
-  toggle: (token: string) => void;
+  readonly toggle: (token: string) => void;
   /** Replaces the active selection with a single group token. */
-  selectOnly: (token: string) => void;
+  readonly selectOnly: (token: string) => void;
   /** Clears all selected tokens back to All groups. */
-  reset: () => void;
+  readonly reset: () => void;
   /** Evaluates whether a project's assigned group IDs belong to the active scope. */
-  matches: (groupIds?: readonly string[]) => boolean;
+  readonly matches: (groupIds?: readonly string[]) => boolean;
 }
 
 /** Reads the durable project groups catalog. */
@@ -110,13 +140,11 @@ export function useProjectGroups(enabled = true) {
 /** Shared mutation helper invalidating the canonical workspace refresh families on commit. */
 function useWorkspaceGroupMutation<Result, Variables>(
   mutationFn: (variables: Variables) => Promise<Result>,
-  onSuccessExtra?: (result: Result, variables: Variables) => void,
 ) {
   const client = useQueryClient();
   return useMutation<Result, Error, Variables>({
     mutationFn,
-    onSuccess: (result, variables) => {
-      onSuccessExtra?.(result, variables);
+    onSuccess: () => {
       invalidateRefreshSignal(client, 'workspace');
     },
   });
@@ -144,66 +172,98 @@ export function useDeleteProjectGroup() {
 /** Atomically updates a project's display name and/or group memberships. */
 export function useUpdateProjectGeneral() {
   const client = useQueryClient();
-  return useWorkspaceGroupMutation<
+  return useMutation<
     ProjectDetail,
+    Error,
     { projectKey: string; patch: UpdateProjectGeneralRequest }
-  >(
-    ({ projectKey, patch }) => updateProjectGeneral(projectKey, patch),
-    (project, { projectKey }) => {
+  >({
+    mutationFn: ({ projectKey, patch }) => updateProjectGeneral(projectKey, patch),
+    onSuccess: (project, { projectKey }) => {
+      // Populate the project detail cache immediately; the hosting shell owns the single workspace refresh.
       client.setQueryData(['project', projectKey], project);
     },
-  );
+  });
 }
 
-/** Resolves selected tokens into human-readable group labels in catalog alphabetical order. */
-function resolveSelectedLabels(
+/** Resolves selected tokens into human-readable labels in catalog alphabetical order without raw IDs. */
+function resolveScopeLabels(
   selected: readonly string[],
   groups: readonly ProjectGroup[] | undefined,
-): string[] {
-  if (selected.length === 0) return [];
+): { scopeLabel: string; fullScopeLabel: string; groupsResolved: boolean } {
+  if (selected.length === 0) {
+    return {
+      scopeLabel: ALL_PROJECT_GROUPS_LABEL,
+      fullScopeLabel: ALL_PROJECT_GROUPS_LABEL,
+      groupsResolved: true,
+    };
+  }
   const selectedSet = new Set(selected);
   const labels: string[] = [];
-  const seen = new Set<string>();
+  const resolvedIds = new Set<string>();
   for (const group of groups ?? []) {
     if (selectedSet.has(group.id)) {
       labels.push(group.name);
-      seen.add(group.id);
+      resolvedIds.add(group.id);
     }
   }
+  let unresolvedCount = 0;
   for (const token of selected) {
-    if (token === UNGROUPED_PROJECT_GROUP_TOKEN || seen.has(token)) continue;
-    labels.push(token);
+    if (token !== UNGROUPED_PROJECT_GROUP_TOKEN && !resolvedIds.has(token)) {
+      unresolvedCount += 1;
+    }
+  }
+  if (unresolvedCount > 0) {
+    const countLabel = formatGroupCount(selected.length);
+    return {
+      scopeLabel: countLabel,
+      fullScopeLabel: countLabel,
+      groupsResolved: false,
+    };
   }
   if (selectedSet.has(UNGROUPED_PROJECT_GROUP_TOKEN)) {
     labels.push(UNGROUPED_PROJECT_GROUP_LABEL);
   }
-  return labels;
+  const full = labels.join(', ');
+  if (labels.length === 1) {
+    return {
+      scopeLabel: labels[0] ?? ALL_PROJECT_GROUPS_LABEL,
+      fullScopeLabel: full,
+      groupsResolved: true,
+    };
+  }
+  if (labels.length === 2) {
+    return { scopeLabel: full, fullScopeLabel: full, groupsResolved: true };
+  }
+  return {
+    scopeLabel: formatCompactScopeLabel(labels[0] ?? ALL_PROJECT_GROUPS_LABEL, labels.length - 1),
+    fullScopeLabel: full,
+    groupsResolved: true,
+  };
 }
 
 /** Owns the browser-local global project-group scope with automatic stale-ID pruning. */
 export function useProjectGroupsScope(): ProjectGroupsScope {
-  const [stored, setStored] = useStoredValue<string[]>(
+  const [selected, setStored] = useStoredValue<string[]>(
     PROJECT_GROUPS_STORAGE_KEY,
     EMPTY_SELECTION,
     parseStoredGroupTokens,
     serializeStoredGroupTokens,
     false,
   );
-  const selected = useMemo(() => normalizeProjectGroupTokens(stored), [stored]);
-  const catalog = useProjectGroups(true);
-  const groups = catalog.data?.groups;
+  const catalogQuery = useProjectGroups(true);
+  const groups = catalogQuery.data?.groups;
 
   useEffect(() => {
     // Wait for a fresh post-mount fetch before pruning so stale cache cannot drop valid IDs.
     if (
       selected.length === 0 ||
-      !catalog.isSuccess ||
-      !catalog.isFetchedAfterMount ||
-      catalog.isFetching
+      !catalogQuery.isSuccess ||
+      !catalogQuery.isFetchedAfterMount ||
+      catalogQuery.isFetching
     ) {
       return;
     }
-    const valid = new Set(catalog.data.groups.map((group) => group.id));
+    const valid = new Set(catalogQuery.data.groups.map((group) => group.id));
     const pruned = selected.filter(
       (token) => token === UNGROUPED_PROJECT_GROUP_TOKEN || valid.has(token),
     );
@@ -211,10 +271,10 @@ export function useProjectGroupsScope(): ProjectGroupsScope {
       setStored(pruned);
     }
   }, [
-    catalog.data,
-    catalog.isFetchedAfterMount,
-    catalog.isFetching,
-    catalog.isSuccess,
+    catalogQuery.data,
+    catalogQuery.isFetchedAfterMount,
+    catalogQuery.isFetching,
+    catalogQuery.isSuccess,
     selected,
     setStored,
   ]);
@@ -230,33 +290,25 @@ export function useProjectGroupsScope(): ProjectGroupsScope {
     return nonVirtual.filter((id) => valid.has(id));
   }, [groups, selected]);
 
-  const { scopeLabel, fullScopeLabel } = useMemo(() => {
-    const labels = resolveSelectedLabels(selected, groups);
-    if (labels.length === 0) {
-      return { scopeLabel: ALL_PROJECT_GROUPS_LABEL, fullScopeLabel: ALL_PROJECT_GROUPS_LABEL };
-    }
-    const full = labels.join(', ');
-    if (labels.length === 1) {
-      return { scopeLabel: labels[0] ?? ALL_PROJECT_GROUPS_LABEL, fullScopeLabel: full };
-    }
-    if (labels.length === 2) {
-      return { scopeLabel: full, fullScopeLabel: full };
-    }
-    return { scopeLabel: `${labels[0]} +${labels.length - 1}`, fullScopeLabel: full };
-  }, [groups, selected]);
+  const { scopeLabel, fullScopeLabel, groupsResolved } = useMemo(
+    () => resolveScopeLabels(selected, groups),
+    [groups, selected],
+  );
 
   const handlersRef = useRef({
     selected,
     selectedSet,
     setStored,
+    refetch: catalogQuery.refetch,
   });
   useLayoutEffect(() => {
-    handlersRef.current = { selected, selectedSet, setStored };
+    handlersRef.current = { selected, selectedSet, setStored, refetch: catalogQuery.refetch };
   });
 
   // Keep action identities stable across renders even though useStoredValue returns a fresh setter.
   const actions = useMemo(
     () => ({
+      refetch: () => handlersRef.current.refetch(),
       toggle: (token: string) => {
         const normalized = token.trim();
         if (!normalized) return;
@@ -283,6 +335,27 @@ export function useProjectGroupsScope(): ProjectGroupsScope {
     [],
   );
 
+  const catalog = useMemo<ProjectGroupsCatalog>(
+    () => ({
+      groups: groups ?? EMPTY_GROUPS,
+      ungroupedCount: catalogQuery.data?.ungrouped_count ?? 0,
+      totalProjectCount: catalogQuery.data?.total_project_count ?? 0,
+      isPending: catalogQuery.isPending,
+      isError: catalogQuery.isError,
+      error: catalogQuery.error,
+      refetch: actions.refetch,
+    }),
+    [
+      actions.refetch,
+      catalogQuery.data?.total_project_count,
+      catalogQuery.data?.ungrouped_count,
+      catalogQuery.error,
+      catalogQuery.isError,
+      catalogQuery.isPending,
+      groups,
+    ],
+  );
+
   const matches = useCallback(
     (groupIds?: readonly string[]) => {
       if (!active) return true;
@@ -294,22 +367,34 @@ export function useProjectGroupsScope(): ProjectGroupsScope {
     [active, selectedSet],
   );
 
-  const next: ProjectGroupsScope = {
-    catalog,
-    selected,
-    scopeKey,
-    active,
-    realGroupIds,
-    scopeLabel,
-    fullScopeLabel,
-    ...actions,
-    matches,
-  };
-  // Query observers return fresh wrappers even when all fields are unchanged; preserve identity for memoized consumers.
-  const previous = useRef(next);
-  const view = replaceEqualDeep(previous.current, next);
-  useLayoutEffect(() => {
-    previous.current = view;
-  }, [view]);
-  return view;
+  return useMemo<ProjectGroupsScope>(
+    () => ({
+      catalog,
+      selected,
+      scopeKey,
+      active,
+      realGroupIds,
+      scopeLabel,
+      fullScopeLabel,
+      groupsResolved,
+      toggle: actions.toggle,
+      selectOnly: actions.selectOnly,
+      reset: actions.reset,
+      matches,
+    }),
+    [
+      actions.reset,
+      actions.selectOnly,
+      actions.toggle,
+      active,
+      catalog,
+      fullScopeLabel,
+      groupsResolved,
+      matches,
+      realGroupIds,
+      scopeKey,
+      scopeLabel,
+      selected,
+    ],
+  );
 }

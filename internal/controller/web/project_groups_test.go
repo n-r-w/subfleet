@@ -33,7 +33,6 @@ func TestProjectGroupRoutes(t *testing.T) {
 			CreatedAtMs: 1,
 			UpdatedAtMs: 1,
 		},
-		ProjectCount: 2,
 		ProjectNames: []string{"api", "web"},
 	}
 	emptyGroup := ProjectGroupSummary{
@@ -43,7 +42,6 @@ func TestProjectGroupRoutes(t *testing.T) {
 			CreatedAtMs: 2,
 			UpdatedAtMs: 2,
 		},
-		ProjectCount: 0,
 		ProjectNames: nil,
 	}
 	uc.EXPECT().ListProjectGroups(ctx).Return(ProjectGroupCatalog{

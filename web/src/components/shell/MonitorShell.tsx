@@ -1200,10 +1200,6 @@ function WorkbenchShell({
   }, [clearLocalInspection, dismiss]);
   const openSettings = memory.settings[1];
   const handleOpenGroupSettings = useCallback(() => openSettings('groups'), [openSettings]);
-  const handleManageProjectGroups = useCallback(() => {
-    setProjectDialog(undefined);
-    openSettings('groups');
-  }, [openSettings]);
   const handleOpenAddProject = useCallback(() => setProjectDialog({ kind: 'add' }), []);
   const handleOpenProjectSettings = useCallback(
     (project: TaskCard['project']) => setProjectDialog({ kind: 'settings', project }),
@@ -1243,7 +1239,7 @@ function WorkbenchShell({
         dialog={projectDialog}
         homePath={homePath}
         activeGroupIds={projectGroups.realGroupIds}
-        onManageGroups={handleManageProjectGroups}
+        onManageGroups={handleOpenGroupSettings}
         onClose={() => setProjectDialog(undefined)}
         onAdded={(project) => {
           chatList.revealProject(project.key);
@@ -1257,7 +1253,6 @@ function WorkbenchShell({
         activity={chatList.activity}
         quota={quota}
         projectGroups={projectGroups}
-        onOpenGroupSettings={handleOpenGroupSettings}
         selectedTaskId={id}
         onSelectActivityTask={handleSelectActivityTask}
         themeMode={themeMode}

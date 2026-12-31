@@ -79,7 +79,7 @@ func TestUpdateProjectGeneral(t *testing.T) {
 	require.ErrorIs(t, err, projectgroup.ErrInvalidGroupID)
 
 	// Arrange an atomic name + groups update.
-	m.repo.EXPECT().GetProjectWithGroups(ctx, p.Key).Return(p, []string{"grp_old"}, nil)
+	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return(nil, nil)
 	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
 	updated := p
@@ -102,7 +102,7 @@ func TestUpdateProjectGeneral(t *testing.T) {
 	require.Equal(t, []string{"grp_a", "grp_b"}, got.GroupIDs)
 
 	// Arrange an observed project rejected by repository explicit-only guard.
-	m.repo.EXPECT().GetProjectWithGroups(ctx, p.Key).Return(p, []string{}, nil)
+	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return(nil, nil)
 	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
 	m.repo.EXPECT().

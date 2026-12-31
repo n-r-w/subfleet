@@ -1,7 +1,8 @@
 import { DownOutlined, SettingOutlined } from '@ant-design/icons';
 import { Button, Popover } from 'antd';
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  formatGroupCount,
   normalizeProjectGroupTokens,
   UNGROUPED_PROJECT_GROUP_TOKEN,
   useProjectGroups,
@@ -22,8 +23,18 @@ const MANAGE_IN_SETTINGS_LABEL = 'Manage groups in Settings…';
 const RETRY_LABEL = 'Retry';
 const LOAD_ERROR_FALLBACK = 'Could not load project groups.';
 
+/** Formats the accessible label for removing one assigned group tag. */
+function formatRemoveGroupLabel(name: string) {
+  return `Remove ${name}`;
+}
+
+/** Formats an additional unresolved count alongside already resolved group tags. */
+function formatUnresolvedExtra(count: number) {
+  return `+${formatGroupCount(count)}`;
+}
+
 /** Props for the reusable searchable multi-select project group tag picker. */
-export interface ProjectGroupPickerProps {
+interface ProjectGroupPickerProps {
   /** Selected project group IDs. */
   value: readonly string[];
   /** Called with the updated deduplicated group IDs. */
@@ -32,7 +43,7 @@ export interface ProjectGroupPickerProps {
   disabled?: boolean;
   /** Optional element ID for label association. */
   id?: string;
-  /** Accessible name for the picker trigger. */
+  /** Accessible name for the picker disclosure button and dialog. */
   ariaLabel?: string;
   /** Optional description element ID for assistive technology. */
   ariaDescribedBy?: string;
@@ -52,7 +63,8 @@ export function ProjectGroupPicker({
 }: ProjectGroupPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const triggerRef = useRef<HTMLDivElement>(null);
+  const popupId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const catalog = useProjectGroups(true);
   const groups = catalog.data?.groups ?? [];
@@ -97,12 +109,11 @@ export function ProjectGroupPicker({
     onChange(next);
   }
 
-  function handleTriggerKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    // Only open/toggle when the combobox trigger itself is focused so nested remove buttons activate natively.
-    if (disabled || event.target !== event.currentTarget) return;
-    if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
+  function handleDisclosureKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (disabled) return;
+    if (event.key === 'ArrowDown' && !open) {
       event.preventDefault();
-      handleOpenChange(!open || event.key === 'ArrowDown');
+      handleOpenChange(true);
     }
   }
 
@@ -110,15 +121,23 @@ export function ProjectGroupPicker({
   const filteredGroups = groups.filter(
     (group) => !normalizedQuery || group.name.toLowerCase().includes(normalizedQuery),
   );
-  const selectedTags = selectedIds
-    .map((groupId) => ({ id: groupId, name: groupById.get(groupId)?.name ?? groupId }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const selectedTags: { id: string; name: string }[] = [];
+  let unresolvedCount = 0;
+  for (const groupId of selectedIds) {
+    const resolved = groupById.get(groupId);
+    if (resolved) {
+      selectedTags.push({ id: groupId, name: resolved.name });
+    } else {
+      unresolvedCount += 1;
+    }
+  }
+  selectedTags.sort((a, b) => a.name.localeCompare(b.name));
 
   const popoverContent = open ? (
     <div
+      id={popupId}
       className="sf-group-popover sf-group-picker-popover"
-      role="listbox"
-      aria-multiselectable="true"
+      role="dialog"
       aria-label={ariaLabel}
     >
       <input
@@ -204,47 +223,59 @@ export function ProjectGroupPicker({
       content={popoverContent}
     >
       <div
-        ref={triggerRef}
-        id={id}
-        role="combobox"
-        tabIndex={disabled ? -1 : 0}
-        aria-label={ariaLabel}
-        aria-describedby={ariaDescribedBy}
-        aria-expanded={open}
-        aria-haspopup="listbox"
-        aria-disabled={disabled || undefined}
         className="sf-group-picker-trigger"
-        onClick={() => {
-          if (!disabled && !open) handleOpenChange(true);
-        }}
-        onKeyDown={handleTriggerKeyDown}
+        data-open={open || undefined}
+        data-disabled={disabled || undefined}
       >
-        {selectedTags.length === 0 ? (
-          <span className="sf-group-picker-placeholder">{PLACEHOLDER_LABEL}</span>
-        ) : (
-          selectedTags.map((tag) => (
-            <span key={tag.id} className="sf-group-picker-tag">
-              <span className="sf-group-picker-tag-label" title={tag.name}>
-                {tag.name}
-              </span>
-              <button
-                type="button"
-                className="sf-group-picker-tag-remove"
-                aria-label={`Remove ${tag.name}`}
-                disabled={disabled}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  toggleGroup(tag.id);
-                }}
-              >
-                ×
-              </button>
+        {selectedTags.map((tag) => (
+          <span key={tag.id} className="sf-group-picker-tag">
+            <span className="sf-group-picker-tag-label" title={tag.name}>
+              {tag.name}
             </span>
-          ))
-        )}
-        <span className="sf-group-picker-caret" aria-hidden="true">
-          <DownOutlined style={{ fontSize: 10 }} />
-        </span>
+            <button
+              type="button"
+              className="sf-group-picker-tag-remove"
+              aria-label={formatRemoveGroupLabel(tag.name)}
+              disabled={disabled}
+              onClick={(event) => {
+                event.stopPropagation();
+                toggleGroup(tag.id);
+              }}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        <button
+          ref={triggerRef}
+          id={id}
+          type="button"
+          className="sf-group-picker-disclosure"
+          aria-label={ariaLabel}
+          aria-describedby={ariaDescribedBy}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-controls={open ? popupId : undefined}
+          disabled={disabled}
+          // AntD Popover skips click binding while content is omitted in the closed state.
+          onClick={() => {
+            if (!disabled && !open) handleOpenChange(true);
+          }}
+          onKeyDown={handleDisclosureKeyDown}
+        >
+          {selectedIds.length === 0 ? (
+            <span className="sf-group-picker-placeholder">{PLACEHOLDER_LABEL}</span>
+          ) : unresolvedCount > 0 ? (
+            <span className="sf-group-picker-placeholder">
+              {selectedTags.length === 0
+                ? formatGroupCount(unresolvedCount)
+                : formatUnresolvedExtra(unresolvedCount)}
+            </span>
+          ) : null}
+          <span className="sf-group-picker-caret" aria-hidden="true">
+            <DownOutlined style={{ fontSize: 10 }} />
+          </span>
+        </button>
       </div>
     </Popover>
   );

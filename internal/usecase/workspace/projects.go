@@ -196,16 +196,19 @@ func (s *Service) UpdateProjectGeneral(
 		}
 		groupIDs = mo.Some(normalized)
 	}
-	summary, err := s.GetProject(ctx, key)
+	p, err := s.resolveProject(ctx, key)
 	if err != nil {
 		return ProjectSummary{}, err
 	}
-	saved, committedGroups, err := s.repo.UpdateProjectGeneral(ctx, summary.Project, req.DisplayName, groupIDs)
+	summary, err := s.projectSummary(ctx, p, true)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	saved, committedGroups, err := s.repo.UpdateProjectGeneral(ctx, p, req.DisplayName, groupIDs)
 	if err != nil {
 		return ProjectSummary{}, err
 	}
 	summary.Project = saved
-	summary.Registered = true
 	summary.GroupIDs = committedGroups
 	s.live.NotifyWorkspaceChanged()
 	return summary, nil
@@ -247,15 +250,11 @@ func (s *Service) resolveProjectWithGroups(
 	if !errors.Is(err, workspace.ErrProjectNotFound) {
 		return project, groupIDs, err == nil, err
 	}
-	origin, err := s.repo.FindProjectOrigin(ctx, key)
+	project, err = s.resolveObservedProject(ctx, key)
 	if err != nil {
 		return workspace.Project{}, nil, false, err
 	}
-	project, err = s.resolvePath(ctx, origin.PhysicalCWD)
-	if err == nil && project.Key != key {
-		return workspace.Project{}, nil, false, workspace.ErrProjectNotFound
-	}
-	return project, []string{}, false, err
+	return project, []string{}, false, nil
 }
 
 // resolveProject reads a saved registration or canonicalizes a currently visible navigation origin.
@@ -264,11 +263,16 @@ func (s *Service) resolveProject(ctx context.Context, key string) (workspace.Pro
 	if !errors.Is(err, workspace.ErrProjectNotFound) {
 		return p, err
 	}
+	return s.resolveObservedProject(ctx, key)
+}
+
+// resolveObservedProject canonicalizes a visible navigation origin matching key.
+func (s *Service) resolveObservedProject(ctx context.Context, key string) (workspace.Project, error) {
 	origin, err := s.repo.FindProjectOrigin(ctx, key)
 	if err != nil {
 		return workspace.Project{}, err
 	}
-	p, err = s.resolvePath(ctx, origin.PhysicalCWD)
+	p, err := s.resolvePath(ctx, origin.PhysicalCWD)
 	if err == nil && p.Key != key {
 		return workspace.Project{}, workspace.ErrProjectNotFound
 	}

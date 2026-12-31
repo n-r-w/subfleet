@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/pkg/archivescope"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
@@ -198,7 +199,7 @@ func filterArchivedRootsByGroups(
 		archivedIDs = append(archivedIDs, r.id)
 	}
 	expected, present := expectedFingerprint.Get()
-	if !present || projectgroup.ArchiveScopeFingerprint(archivedIDs) != expected {
+	if !present || archivescope.Fingerprint(archivedIDs) != expected {
 		return nil, uc.ErrArchiveScopeChanged
 	}
 	return filtered, nil

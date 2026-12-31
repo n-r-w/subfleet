@@ -98,7 +98,6 @@ export {
   importExternalWorktree,
   inspectGitRefsByPath,
   inspectProjectPath,
-  listAllWorktrees,
   listDirectories,
   removeManagedWorktree,
   resolveWorkspace,

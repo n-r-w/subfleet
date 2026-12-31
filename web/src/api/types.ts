@@ -243,8 +243,6 @@ export type WorkspaceError = components['schemas']['WebWorkspaceError'];
 export type GitFetchError = components['schemas']['WebGitFetchError'];
 /** Worktree contract from the Operator API. */
 export type Worktree = components['schemas']['WebWorktree'];
-/** Worktree Choice contract from the Operator API. */
-export type WorktreeChoice = components['schemas']['WebWorktreeChoice'];
 /** Worktree Git Status contract from the Operator API. */
 export type WorktreeGitStatus = components['schemas']['WebWorktreeGitStatus'];
 /** Worktree Operation contract from the Operator API. */

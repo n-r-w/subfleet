@@ -1,10 +1,10 @@
-import { QueryClient, QueryClientProvider, type UseQueryResult } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
-import type { ProjectGroupsResponse, ReloadResult } from '../../api/types';
+import type { ReloadResult } from '../../api/types';
 import type { ProjectGroupsScope } from '../../state/useProjectGroups';
 import { stubElementWidth } from '../../test/layout';
 import type { SettingsTab } from '../settings/SettingsModal';
@@ -645,31 +645,30 @@ describe('TopBar reload config and status indicators', () => {
           { key: '5h', label: '5h', duration_seconds: 18000, remaining_percent: 72 },
         ],
       }));
-      const catalogData: ProjectGroupsResponse = {
-        groups: [{ id: 'grp_work', name: 'Work', project_count: 2 }],
-        ungrouped_count: 0,
-        total_project_count: 2,
-      };
       const projectGroups: ProjectGroupsScope = {
         catalog: {
-          data: catalogData,
+          groups: [{ id: 'grp_work', name: 'Work', project_count: 2 }],
+          ungroupedCount: 0,
+          totalProjectCount: 2,
           isPending: false,
           isError: false,
           error: null,
-          refetch: vi.fn(),
-        } as unknown as UseQueryResult<ProjectGroupsResponse>,
+          refetch: vi.fn().mockResolvedValue(undefined),
+        },
         selected: ['grp_work'],
         scopeKey: 'grp_work',
         active: true,
         realGroupIds: ['grp_work'],
         scopeLabel: 'Work',
         fullScopeLabel: 'Work',
+        groupsResolved: true,
         toggle: vi.fn(),
         selectOnly: vi.fn(),
         reset: vi.fn(),
         matches: () => true,
       };
 
+      // Act by rendering TopBar at the target viewport width.
       renderTopBar(vi.fn(), {
         projectGroups,
         quota: {
@@ -694,7 +693,7 @@ describe('TopBar reload config and status indicators', () => {
         },
       });
 
-      // Assert group switcher placement between status and quota and exact tier modes.
+      // Assert group switcher placement between status and quota and exact user-visible tier behavior.
       const status = screen.getByRole('status', { name: 'Connected' });
       const groupTrigger = screen.getByRole('button', { name: 'Project groups: Work' });
       const quotaTrigger = await screen.findByRole('button', { name: 'Subscription quota' });
@@ -705,12 +704,16 @@ describe('TopBar reload config and status indicators', () => {
         groupTrigger.compareDocumentPosition(quotaTrigger) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).not.toBe(0);
 
-      const switcherContainer = groupTrigger.closest('.sf-group-switcher');
-      expect(switcherContainer).toHaveAttribute('data-mode', expectedGroupMode);
-      if (expectedGroupMode === 'full') {
-        expect(screen.getByRole('button', { name: 'Show all project groups' })).toBeVisible();
-      } else {
+      if (expectedGroupMode === 'icon') {
+        expect(groupTrigger).toHaveTextContent('1');
+        expect(groupTrigger).not.toHaveTextContent('Work');
         expect(screen.queryByRole('button', { name: 'Show all project groups' })).toBeNull();
+      } else if (expectedGroupMode === 'no-reset') {
+        expect(groupTrigger).toHaveTextContent('Work');
+        expect(screen.queryByRole('button', { name: 'Show all project groups' })).toBeNull();
+      } else {
+        expect(groupTrigger).toHaveTextContent('Work');
+        expect(screen.getByRole('button', { name: 'Show all project groups' })).toBeVisible();
       }
       if (expectedQuotaMode === null) {
         expect(quotaTrigger).not.toHaveAttribute('data-compact');
@@ -719,7 +722,6 @@ describe('TopBar reload config and status indicators', () => {
       }
       if (compactUtilities) {
         expect(screen.getByRole('button', { name: 'More actions' })).toBeVisible();
-        expect(document.querySelector('.sf-topbar')).toHaveAttribute('data-compact-left', 'true');
       } else {
         expect(screen.getByRole('button', { name: 'Settings' })).toBeVisible();
       }

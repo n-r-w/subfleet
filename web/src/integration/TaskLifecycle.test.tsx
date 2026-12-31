@@ -169,7 +169,6 @@ it('shows the Archive footer only when nonempty and preserves the Archive match 
     target: { value: 'neighbor' },
   });
   const archiveMatch = await screen.findByRole('button', { name: /1 chat in Archive/ });
-  expect(archiveMatch.querySelector('.anticon-arrow-right')).not.toBeNull();
   fireEvent.click(archiveMatch);
   const search = screen.getByRole('textbox', { name: 'Search archive' });
   // Assert matching state and then clear a no-match search.

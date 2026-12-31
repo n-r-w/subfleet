@@ -6,7 +6,7 @@ function escapeRegExp(value: string) {
 }
 
 /** Props for highlighting case-insensitive substring matches inside plain text. */
-export interface HighlightMatchProps {
+interface HighlightMatchProps {
   /** Source text rendered as escaped React text nodes. */
   text: string;
   /** Optional search query to highlight case-insensitively. */

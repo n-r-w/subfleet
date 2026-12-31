@@ -12,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
+	"github.com/n-r-w/subfleet/internal/pkg/archivescope"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/lifecycle"
@@ -128,7 +129,7 @@ func TestScopedEmptyArchiveAdmissionAndFinalizationRaces(t *testing.T) {
 		Project:          "",
 		RestoringIDs:     mo.None[[]string](),
 		Groups:           workFilter,
-		ScopeFingerprint: mo.Some(projectgroup.ArchiveScopeFingerprint([]string{"arch-a"})),
+		ScopeFingerprint: mo.Some(archivescope.Fingerprint([]string{"arch-a"})),
 	}, true, false, false)
 	// Assert admission fails with ErrArchiveScopeChanged and acquires zero guards.
 	require.ErrorIs(t, err, uc.ErrArchiveScopeChanged)
@@ -140,7 +141,7 @@ func TestScopedEmptyArchiveAdmissionAndFinalizationRaces(t *testing.T) {
 		Project:          "",
 		RestoringIDs:     mo.None[[]string](),
 		Groups:           workFilter,
-		ScopeFingerprint: mo.Some(projectgroup.ArchiveScopeFingerprint([]string{"arch-a", "arch-b"})),
+		ScopeFingerprint: mo.Some(archivescope.Fingerprint([]string{"arch-a", "arch-b"})),
 	}, true, false, false)
 	require.NoError(t, err)
 	require.Equal(t, []string{"arch-a", "arch-b"}, admitted.IDs)

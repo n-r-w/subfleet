@@ -559,7 +559,6 @@ describe('Workspace API', () => {
       'POST',
       { path: '/tmp/a' },
     ],
-    ['listAllWorktrees', () => workspace.listAllWorktrees(signal), '/worktrees', 'GET', undefined],
     [
       'getProjectWorktrees',
       () => workspace.getProjectWorktrees('a/b', false, signal),

@@ -283,7 +283,7 @@ func collectEligibleMemoryRoots(
 		if !memoryScopeMatches(root, filter) {
 			continue
 		}
-		if filter.GroupFilter.Active() && !filter.GroupFilter.Matches(memberships[root.ProjectKey]) {
+		if !filter.GroupFilter.Matches(memberships[root.ProjectKey]) {
 			continue
 		}
 		if root.MemoryExcluded {

@@ -3,6 +3,7 @@ import { Alert, Button, Input, Modal, Spin } from 'antd';
 import { type DragEvent, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { BoardCell, BoardLane, ProjectSort, TaskCard, WorkStage } from '../../api/types';
 import {
+  formatNoProjectsInScope,
   type ProjectGroupsScope,
   UNGROUPED_PROJECT_GROUP_TOKEN,
 } from '../../state/useProjectGroups';
@@ -43,6 +44,11 @@ const RETRY = 'Retry';
 const NO_MATCHES = 'No matching chats';
 const HIDDEN_UNSTAGED = 'Only unstaged chats match. Show Unstaged to see them.';
 const NO_ACTIVE = 'No active chats';
+
+/** Formats the empty-board heading when assigned projects in scope currently have no active chats. */
+function formatNoActiveChatsInScope(scopeLabel: string) {
+  return `No active chats in ${scopeLabel}`;
+}
 const SHOW_ALL_GROUPS = 'Show all groups';
 const DRAG_FORMAT = 'text/plain';
 const EMPTY_CELL: BoardCell = { has_more: false, tasks: [], total: 0 };
@@ -96,12 +102,12 @@ function dropPoint(event: DragEvent<HTMLElement>): DropPoint {
 
 /** Reports whether the loaded group catalog confirms zero assigned projects in the active scope. */
 function scopeHasNoProjects(projectGroups: ProjectGroupsScope) {
-  const data = projectGroups.catalog.data;
-  if (!data || !projectGroups.active) return false;
-  const countById = new Map(data.groups.map((group) => [group.id, group.project_count]));
+  const { catalog } = projectGroups;
+  if (!projectGroups.active || catalog.isPending || catalog.isError) return false;
+  const countById = new Map(catalog.groups.map((group) => [group.id, group.project_count]));
   for (const token of projectGroups.selected) {
     if (token === UNGROUPED_PROJECT_GROUP_TOKEN) {
-      if (data.ungrouped_count > 0) return false;
+      if (catalog.ungroupedCount > 0) return false;
       continue;
     }
     const count = countById.get(token);
@@ -357,8 +363,8 @@ export default function WorkspaceBoardOverlay({
       ? NO_MATCHES
       : scopedEmpty
         ? scopeHasNoProjects(projectGroups)
-          ? `No projects in ${projectGroups.scopeLabel}`
-          : `No active chats in ${projectGroups.scopeLabel}`
+          ? formatNoProjectsInScope(projectGroups.scopeLabel)
+          : formatNoActiveChatsInScope(projectGroups.scopeLabel)
         : NO_ACTIVE;
   const dropStages = pendingDrop ? stagesFor(pendingDrop.column) : NO_STAGES;
 

@@ -28,6 +28,21 @@ const NO_MATCHES_LABEL = 'No matching groups';
 const RETRY_LABEL = 'Retry';
 const LOAD_ERROR_FALLBACK = 'Could not load project groups.';
 
+/** Formats the full accessible summary for the project groups trigger. */
+function formatFullSummary(scopeLabel: string) {
+  return `${DIALOG_LABEL}: ${scopeLabel}`;
+}
+
+/** Formats the accessible label for isolating a single group row. */
+function formatOnlyAriaLabel(name: string) {
+  return `${ONLY_LABEL} ${name}`;
+}
+
+/** Formats the tooltip title for isolating a single group row. */
+function formatShowOnlyTitle(name: string) {
+  return `Show only ${name}`;
+}
+
 /** Layers glyph representing project groups across TopBar and Settings. */
 export function ProjectGroupsIcon({
   size = 14,
@@ -55,8 +70,8 @@ export function ProjectGroupsIcon({
 }
 
 /** Props for the global TopBar project-groups multi-select switcher. */
-export interface ProjectGroupSwitcherProps {
-  /** Shared browser-local group scope state and catalog query. */
+interface ProjectGroupSwitcherProps {
+  /** Shared browser-local group scope state and catalog projection. */
   scope: ProjectGroupsScope;
   /** Width-budgeted presentation mode owned by TopBar. */
   mode: ProjectGroupSwitcherMode;
@@ -95,9 +110,9 @@ export function ProjectGroupSwitcher({ scope, mode, onManageGroups }: ProjectGro
   }, [open]);
 
   const { catalog } = scope;
-  const groups = catalog.data?.groups ?? [];
-  const totalProjects = catalog.data?.total_project_count ?? 0;
-  const ungroupedCount = catalog.data?.ungrouped_count ?? 0;
+  const groups = catalog.groups;
+  const totalProjects = catalog.totalProjectCount;
+  const ungroupedCount = catalog.ungroupedCount;
   const normalizedQuery = query.trim().toLowerCase();
   const showAllRow =
     !normalizedQuery || ALL_PROJECT_GROUPS_LABEL.toLowerCase().includes(normalizedQuery);
@@ -113,8 +128,48 @@ export function ProjectGroupSwitcher({ scope, mode, onManageGroups }: ProjectGro
   const noSearchMatches =
     Boolean(normalizedQuery) && !showAllRow && filteredGroups.length === 0 && !showUngrouped;
 
-  const fullSummary = `${DIALOG_LABEL}: ${scope.fullScopeLabel}`;
+  const fullSummary = formatFullSummary(scope.fullScopeLabel);
   const isIconMode = mode === 'icon';
+
+  function renderOptionRow({
+    token,
+    label,
+    count,
+    muted = false,
+  }: {
+    token: string;
+    label: string;
+    count: number;
+    muted?: boolean;
+  }) {
+    const checked = scope.selected.includes(token);
+    return (
+      <div key={token} className="sf-group-opt" data-selected={checked || undefined}>
+        <label className="sf-group-opt-check">
+          <input type="checkbox" checked={checked} onChange={() => scope.toggle(token)} />
+          <span
+            className={muted ? 'sf-group-opt-label sf-group-opt-label-muted' : 'sf-group-opt-label'}
+            title={muted ? undefined : label}
+          >
+            {label}
+          </span>
+        </label>
+        <span className="sf-group-opt-count">{count}</span>
+        <button
+          type="button"
+          className="sf-group-only"
+          aria-label={formatOnlyAriaLabel(label)}
+          title={formatShowOnlyTitle(label)}
+          onClick={() => {
+            scope.selectOnly(token);
+            closePopover(true);
+          }}
+        >
+          {ONLY_LABEL}
+        </button>
+      </div>
+    );
+  }
 
   const popoverContent = open ? (
     <div className="sf-group-popover" role="dialog" aria-label={DIALOG_LABEL}>
@@ -165,64 +220,22 @@ export function ProjectGroupSwitcher({ scope, mode, onManageGroups }: ProjectGro
             </>
           )}
           {noCatalogGroups && <div className="sf-group-pop-status">{EMPTY_CATALOG_LABEL}</div>}
-          {filteredGroups.map((group) => {
-            const checked = scope.selected.includes(group.id);
-            return (
-              <div key={group.id} className="sf-group-opt" data-selected={checked || undefined}>
-                <label className="sf-group-opt-check">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => scope.toggle(group.id)}
-                  />
-                  <span className="sf-group-opt-label" title={group.name}>
-                    {group.name}
-                  </span>
-                </label>
-                <span className="sf-group-opt-count">{group.project_count}</span>
-                <button
-                  type="button"
-                  className="sf-group-only"
-                  aria-label={`${ONLY_LABEL} ${group.name}`}
-                  title={`Show only ${group.name}`}
-                  onClick={() => {
-                    scope.selectOnly(group.id);
-                    closePopover(true);
-                  }}
-                >
-                  {ONLY_LABEL}
-                </button>
-              </div>
-            );
-          })}
+          {filteredGroups.map((group) =>
+            renderOptionRow({
+              token: group.id,
+              label: group.name,
+              count: group.project_count,
+            }),
+          )}
           {showUngrouped && (
             <>
               {filteredGroups.length > 0 && <div className="sf-group-pop-divider" />}
-              <div className="sf-group-opt" data-selected={ungroupedSelected || undefined}>
-                <label className="sf-group-opt-check">
-                  <input
-                    type="checkbox"
-                    checked={ungroupedSelected}
-                    onChange={() => scope.toggle(UNGROUPED_PROJECT_GROUP_TOKEN)}
-                  />
-                  <span className="sf-group-opt-label sf-group-opt-label-muted">
-                    {UNGROUPED_PROJECT_GROUP_LABEL}
-                  </span>
-                </label>
-                <span className="sf-group-opt-count">{ungroupedCount}</span>
-                <button
-                  type="button"
-                  className="sf-group-only"
-                  aria-label={`${ONLY_LABEL} ${UNGROUPED_PROJECT_GROUP_LABEL}`}
-                  title={`Show only ${UNGROUPED_PROJECT_GROUP_LABEL}`}
-                  onClick={() => {
-                    scope.selectOnly(UNGROUPED_PROJECT_GROUP_TOKEN);
-                    closePopover(true);
-                  }}
-                >
-                  {ONLY_LABEL}
-                </button>
-              </div>
+              {renderOptionRow({
+                token: UNGROUPED_PROJECT_GROUP_TOKEN,
+                label: UNGROUPED_PROJECT_GROUP_LABEL,
+                count: ungroupedCount,
+                muted: true,
+              })}
             </>
           )}
           {noSearchMatches && <div className="sf-group-pop-status">{NO_MATCHES_LABEL}</div>}

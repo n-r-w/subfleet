@@ -20,7 +20,6 @@ const REFRESH_MATRIX = {
     'project',
     'worktrees',
     'worktreeCounts',
-    'allWorktrees',
     'directories',
     'launch-options',
     'gitRefs',

@@ -170,7 +170,7 @@ it('edits project groups atomically with display name and links to Settings > Pr
   try {
     // Assert group picker renders with Infra selected and Save stays disabled while clean.
     const panel = screen.getByRole('tabpanel');
-    const picker = await within(panel).findByRole('combobox', { name: 'Project groups' });
+    const picker = await within(panel).findByRole('button', { name: 'Project groups' });
     await waitFor(() =>
       expect(within(panel).getByRole('button', { name: 'Remove Infra' })).toBeVisible(),
     );
@@ -209,7 +209,7 @@ it('edits project groups atomically with display name and links to Settings > Pr
     projectDetail: { explicit: true, group_ids: [] },
   });
   try {
-    const picker2 = await screen.findByRole('combobox', { name: 'Project groups' });
+    const picker2 = await screen.findByRole('button', { name: 'Project groups' });
     fireEvent.click(picker2);
     fireEvent.click(await screen.findByRole('button', { name: 'Manage groups in Settings…' }));
     expect(onClose2).toHaveBeenCalledOnce();
@@ -226,13 +226,13 @@ it('shows an inline note instead of the group picker for unregistered observed d
     projectDetail: { explicit: false, group_ids: [] },
   });
   try {
-    // Assert the muted explanation renders and no group combobox is mounted.
+    // Assert the muted explanation renders and no group picker trigger is mounted.
     await waitFor(() =>
       expect(
         screen.getByText('Register via Add project to assign it to project groups.'),
       ).toBeVisible(),
     );
-    expect(screen.queryByRole('combobox', { name: 'Project groups' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Project groups' })).toBeNull();
   } finally {
     view.close();
   }

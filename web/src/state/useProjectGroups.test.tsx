@@ -58,7 +58,8 @@ describe('useProjectGroupsScope', () => {
     const { result } = renderHook(() => useProjectGroupsScope(), {
       wrapper: createWrapper(client),
     });
-    await waitFor(() => expect(result.current.catalog.isSuccess).toBe(true));
+    await waitFor(() => expect(result.current.groupsResolved).toBe(true));
+    expect(result.current.catalog.isPending).toBe(false);
 
     // Assert canonical ordering, realGroupIds, compact/full labels, and OR/ungrouped matching.
     expect(result.current.selected).toEqual([
@@ -152,8 +153,11 @@ describe('useProjectGroupsScope', () => {
       wrapper: createWrapper(client),
     });
 
-    // Assert stored selection is not prematurely pruned while fetching.
+    // Assert stored selection is not prematurely pruned while fetching and hides raw group IDs.
     expect(result.current.selected).toEqual(['grp_work']);
+    expect(result.current.groupsResolved).toBe(false);
+    expect(result.current.scopeLabel).toBe('1 group');
+    expect(result.current.fullScopeLabel).toBe('1 group');
 
     // Act by resolving the post-mount fetch without grp_work.
     await act(async () => {
@@ -166,8 +170,8 @@ describe('useProjectGroupsScope', () => {
 });
 
 describe('project group mutations', () => {
-  // Every catalog and project-general mutation invalidates shared workspace refresh families.
-  it('invalidates workspace families including projectGroups and outcomes on mutations', async () => {
+  // Catalog CRUD mutations invalidate shared workspace refresh families while General only updates detail cache.
+  it('invalidates workspace families for catalog CRUD and updates project detail cache on General save', async () => {
     // Arrange mocked API calls and a spy on QueryClient.invalidateQueries.
     vi.spyOn(api, 'createProjectGroup').mockResolvedValue({
       id: 'grp_new',
@@ -200,24 +204,28 @@ describe('project group mutations', () => {
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     const wrapper = createWrapper(client);
 
-    // Act by running each mutation hook.
+    // Act by creating a project group.
     const createHook = renderHook(() => useCreateProjectGroup(), { wrapper });
     await act(async () => {
       await createHook.result.current.mutateAsync('New');
     });
+    // Assert creation invalidates catalog, outcomes, tasks, and board families.
     const invalidatedAfterCreate = invalidate.mock.calls.map(([f]) => f?.queryKey?.[0]);
     expect(invalidatedAfterCreate).toContain('projectGroups');
     expect(invalidatedAfterCreate).toContain('outcomes');
     expect(invalidatedAfterCreate).toContain('tasks');
     expect(invalidatedAfterCreate).toContain('board');
 
+    // Act by renaming a project group.
     invalidate.mockClear();
     const updateHook = renderHook(() => useUpdateProjectGroup(), { wrapper });
     await act(async () => {
       await updateHook.result.current.mutateAsync({ id: 'grp_new', name: 'Renamed' });
     });
+    // Assert rename invalidates projectGroups.
     expect(invalidate.mock.calls.map(([f]) => f?.queryKey?.[0])).toContain('projectGroups');
 
+    // Act by saving Project settings > General.
     invalidate.mockClear();
     const generalHook = renderHook(() => useUpdateProjectGeneral(), { wrapper });
     await act(async () => {
@@ -226,14 +234,17 @@ describe('project group mutations', () => {
         patch: { group_ids: ['grp_new'] },
       });
     });
+    // Assert General populates project detail cache without duplicating shell workspace invalidation.
     expect(client.getQueryData(['project', 'p1'])).toMatchObject({ group_ids: ['grp_new'] });
-    expect(invalidate.mock.calls.map(([f]) => f?.queryKey?.[0])).toContain('outcomes');
+    expect(invalidate).not.toHaveBeenCalled();
 
+    // Act by deleting a project group.
     invalidate.mockClear();
     const deleteHook = renderHook(() => useDeleteProjectGroup(), { wrapper });
     await act(async () => {
       await deleteHook.result.current.mutateAsync('grp_new');
     });
+    // Assert deletion invalidates projectGroups.
     expect(invalidate.mock.calls.map(([f]) => f?.queryKey?.[0])).toContain('projectGroups');
   });
 });

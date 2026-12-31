@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/samber/lo"
 
@@ -22,9 +21,6 @@ func decodeGroupFilter(values []string) (projectgroup.Filter, error) {
 	}
 	rawIDs := make([]string, 0, len(values))
 	for _, value := range values {
-		if strings.TrimSpace(value) == "" {
-			return projectgroup.Filter{}, projectgroup.ErrInvalidGroupID
-		}
 		if value == ungroupedFilterToken {
 			filter.IncludeUngrouped = true
 			continue
@@ -125,7 +121,7 @@ func mapProjectGroupSummary(summary ProjectGroupSummary, _ int) webapi.WebProjec
 	return webapi.WebProjectGroup{
 		Id:           summary.Group.ID,
 		Name:         summary.Group.Name,
-		ProjectCount: summary.ProjectCount,
+		ProjectCount: len(summary.ProjectNames),
 		ProjectNames: names,
 	}
 }

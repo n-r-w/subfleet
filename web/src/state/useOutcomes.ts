@@ -11,14 +11,6 @@ const flushDelayMs = 1000;
 /** The sidebar gives an unread failure priority over newer ordinary replies. */
 type Badge = 'Updated' | 'Failed';
 
-/** Project identity and group membership metadata attached to one task outcome. */
-export interface OutcomeProjectMeta {
-  /** Canonical project key owning the task. */
-  readonly projectKey: string;
-  /** Group IDs assigned to the owning project (empty when ungrouped). */
-  readonly groupIds: readonly string[];
-}
-
 /** Reads the saved watermarks once; unavailable storage does not prevent local acknowledgement. */
 function hydrateViewed() {
   const marks = new Map<string, number>();
@@ -191,32 +183,21 @@ export function useOutcomes(snapshot?: TaskState, { timelineCovered = false } = 
     acknowledgeVisible();
   }, [acknowledgeVisible, archived, id]);
 
-  const outcomeMeta = useMemo(
-    () =>
-      new Map<string, OutcomeProjectMeta>(
-        query.data?.outcomes.map((item) => [
-          item.id,
-          { projectKey: item.project_key, groupIds: item.group_ids ?? [] },
-        ]),
-      ),
-    [query.data?.outcomes],
-  );
   const filterUnseen = useCallback(
     (matches: (groupIds?: readonly string[]) => boolean) => {
       const scoped = new Map<string, Badge>();
       for (const [taskId, badge] of unseen) {
-        if (matches(outcomeMeta.get(taskId)?.groupIds)) {
+        if (matches(outcomes.get(taskId)?.group_ids)) {
           scoped.set(taskId, badge);
         }
       }
       return scoped;
     },
-    [outcomeMeta, unseen],
+    [outcomes, unseen],
   );
 
   return {
     unseen,
-    outcomeMeta,
     filterUnseen,
     error: query.error,
     // A reply-only row and a missing row both mean no settlement for Changes.

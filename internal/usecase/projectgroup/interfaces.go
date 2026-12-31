@@ -31,8 +31,6 @@ type Live interface {
 type GroupRecord struct {
 	// Group is the persisted catalog entry.
 	Group projectgroup.Group
-	// ProjectCount counts assigned registered projects.
-	ProjectCount int
 	// ProjectNames lists assigned project display names sorted case-insensitively.
 	ProjectNames []string
 }

@@ -2,10 +2,7 @@
 package projectgroup
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -89,18 +86,4 @@ func (f Filter) Matches(assignedGroupIDs []string) bool {
 		}
 	}
 	return false
-}
-
-// ArchiveScopeFingerprint computes a deterministic SHA-256 hex digest over sorted root IDs.
-func ArchiveScopeFingerprint(ids []string) string {
-	sorted := slices.Clone(ids)
-	slices.Sort(sorted)
-	hasher := sha256.New()
-	for _, id := range sorted {
-		_, _ = hasher.Write([]byte(strconv.Itoa(len(id))))
-		_, _ = hasher.Write([]byte{':'})
-		_, _ = hasher.Write([]byte(id))
-		_, _ = hasher.Write([]byte{'\n'})
-	}
-	return hex.EncodeToString(hasher.Sum(nil))
 }

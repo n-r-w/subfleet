@@ -11,6 +11,16 @@ const OVERVIEW_CELL_LIMIT = 20;
 const FOCUS_CELL_LIMIT = 100;
 export const ALL_PROJECTS = '';
 
+/** Formats the board project-scope option covering all projects in the active group scope. */
+function formatAllInScope(scopeLabel: string, count: number) {
+  return `All in ${scopeLabel} (${count})`;
+}
+
+/** Formats the unscoped board project-scope option covering all projects. */
+function formatAllProjects(count: number) {
+  return `All projects (${count})`;
+}
+
 /** Projects returned by the board also form the scope selector's choices. */
 type Project = BoardResponse['projects'][number];
 
@@ -19,8 +29,8 @@ function projectOptions(projects: readonly Project[], homePath?: string, groupSc
   const counts = new Map<string, number>();
   for (const { name } of projects) counts.set(name, (counts.get(name) ?? 0) + 1);
   const allLabel = groupScopeLabel
-    ? `All in ${groupScopeLabel} (${projects.length})`
-    : `All projects (${projects.length})`;
+    ? formatAllInScope(groupScopeLabel, projects.length)
+    : formatAllProjects(projects.length);
   return [
     { value: ALL_PROJECTS, label: allLabel },
     ...projects.map(({ key, name, path }) => {

@@ -46,7 +46,7 @@ function FilterBarsIcon() {
 }
 
 /** Props for the floating Stages and folding popover anchored to the sidebar filter icon. */
-export interface StagesAndFoldingPopoverProps {
+interface StagesAndFoldingPopoverProps {
   /** Controlled open state owned by the chat list hook so stage catalog loads lazily. */
   open: boolean;
   /** Updates the open state of the popover. */

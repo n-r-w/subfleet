@@ -21,6 +21,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
+	"github.com/n-r-w/subfleet/internal/pkg/archivescope"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
 
@@ -571,7 +572,7 @@ func TestTaskGroupFilteringAndSearchModes(t *testing.T) {
 	require.Equal(t, mo.Some(int32(1)), allWork.ArchiveMatches)
 	require.Equal(
 		t,
-		mo.Some(projectgroup.ArchiveScopeFingerprint([]string{"pay-arch"})),
+		mo.Some(archivescope.Fingerprint([]string{"pay-arch"})),
 		allWork.ArchiveScopeFingerprint,
 	)
 	require.Equal(t, 1, allWork.Activity.RunningChats)
@@ -686,7 +687,7 @@ func TestTaskGroupFilteringAndSearchModes(t *testing.T) {
 	require.EqualValues(t, 1, ungroupedPage.ArchivedCount)
 	require.Equal(
 		t,
-		mo.Some(projectgroup.ArchiveScopeFingerprint([]string{"ungrp-arch"})),
+		mo.Some(archivescope.Fingerprint([]string{"ungrp-arch"})),
 		ungroupedPage.ArchiveScopeFingerprint,
 	)
 }

@@ -29,7 +29,7 @@ func (s *Service) ListGroups(ctx context.Context) (projectgroupuc.Catalog, error
 	if err != nil {
 		return projectgroupuc.Catalog{}, err
 	}
-	assignedProjects, groupNames, err := readMembershipProjectNames(ctx, tx)
+	assignedProjects, groupNames, err := readMembershipProjectNames(ctx, tx, "")
 	if err != nil {
 		return projectgroupuc.Catalog{}, err
 	}
@@ -44,7 +44,6 @@ func (s *Service) ListGroups(ctx context.Context) (projectgroupuc.Catalog, error
 		sortNamesCaseInsensitive(names)
 		records = append(records, projectgroupuc.GroupRecord{
 			Group:        group,
-			ProjectCount: len(names),
 			ProjectNames: names,
 		})
 	}
@@ -89,7 +88,6 @@ func (s *Service) CreateGroup(
 				CreatedAtMs: now,
 				UpdatedAtMs: now,
 			},
-			ProjectCount: 0,
 			ProjectNames: nil,
 		}
 		return nil
@@ -120,16 +118,16 @@ func (s *Service) UpdateGroup(
 		if _, writeErr := tx.ExecContext(ctx, updateQuery, input.Name, now, input.ID); writeErr != nil {
 			return fmt.Errorf("update project group %q: %w", input.ID, writeErr)
 		}
-		names, err := readGroupProjectNames(ctx, tx, input.ID)
+		_, byGroup, err := readMembershipProjectNames(ctx, tx, input.ID)
 		if err != nil {
 			return err
 		}
+		names := byGroup[input.ID]
 		sortNamesCaseInsensitive(names)
 		group.Name = input.Name
 		group.UpdatedAtMs = now
 		result = projectgroupuc.GroupRecord{
 			Group:        group,
-			ProjectCount: len(names),
 			ProjectNames: names,
 		}
 		return nil
@@ -206,14 +204,17 @@ func findGroup(groups []projectgroup.Group, id string) (projectgroup.Group, bool
 }
 
 // readMembershipProjectNames loads assigned project keys and per-group display labels.
+// When filterGroupID is non-empty, only memberships for that group are returned.
 func readMembershipProjectNames(
 	ctx context.Context,
 	db queryer,
+	filterGroupID string,
 ) (assigned map[string]struct{}, byGroup map[string][]string, err error) {
 	const query = `SELECT m.project_key, m.group_id, coalesce(p.display_name, p.name)
  FROM project_group_memberships m
- JOIN projects p ON p.key = m.project_key`
-	rows, err := db.QueryContext(ctx, query)
+ JOIN projects p ON p.key = m.project_key
+ WHERE (?1 = '' OR m.group_id = ?1)`
+	rows, err := db.QueryContext(ctx, query, filterGroupID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query project group memberships: %w", err)
 	}
@@ -230,29 +231,6 @@ func readMembershipProjectNames(
 		byGroup[groupID] = append(byGroup[groupID], projectName)
 	}
 	return assigned, byGroup, rows.Err()
-}
-
-// readGroupProjectNames reads display labels for projects assigned to one group.
-func readGroupProjectNames(ctx context.Context, db queryer, groupID string) (_ []string, err error) {
-	const query = `SELECT coalesce(p.display_name, p.name)
- FROM project_group_memberships m
- JOIN projects p ON p.key = m.project_key
- WHERE m.group_id = ?`
-	rows, err := db.QueryContext(ctx, query, groupID)
-	if err != nil {
-		return nil, fmt.Errorf("query project names for group %q: %w", groupID, err)
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-
-	var names []string
-	for rows.Next() {
-		var name string
-		if scanErr := rows.Scan(&name); scanErr != nil {
-			return nil, fmt.Errorf("scan project name for group %q: %w", groupID, scanErr)
-		}
-		names = append(names, name)
-	}
-	return names, rows.Err()
 }
 
 // readVisibleWorkspaceProjectKeys unions visible registered projects with observed and pathless navigation origins.

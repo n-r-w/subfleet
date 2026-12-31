@@ -49,6 +49,7 @@ type Repository interface {
 		mo.Option[string],
 		mo.Option[[]string],
 	) (workspace.Project, []string, error)
+	// UpdateSetupScript persists the project's setup script and returns snapshot-consistent group IDs.
 	UpdateSetupScript(context.Context, workspace.Project, mo.Option[string]) (workspace.Project, []string, error)
 	UpdateMemoryExclusion(context.Context, workspace.Project, bool) (workspace.Project, error)
 	ListNavigationOriginsForBackfill(context.Context) ([]NavigationOrigin, error)

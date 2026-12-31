@@ -29,7 +29,6 @@ import type {
   WorkspaceError,
   WorkspaceTarget,
   Worktree,
-  WorktreeChoice,
   WorktreeForgetResult,
   WorktreeOperation,
   WorktreeRemoveOptions,
@@ -220,11 +219,6 @@ export function fetchGitRefsByPath(path: string, remote?: string, signal?: Abort
     ...jsonBody({ path, remote }),
     signal,
   });
-}
-
-/** List live registered checkout choices. */
-export function listAllWorktrees(signal?: AbortSignal) {
-  return requestWorkspace<WorktreeChoice[]>(worktreesUrl, { signal });
 }
 
 /** Read checkout counts with optional Git status. */

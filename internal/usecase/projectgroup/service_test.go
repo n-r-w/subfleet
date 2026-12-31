@@ -33,7 +33,6 @@ func TestListProjectGroups(t *testing.T) {
 	repo.EXPECT().ListGroups(ctx).Return(Catalog{
 		Groups: []GroupRecord{{
 			Group:        expectedGroup,
-			ProjectCount: 2,
 			ProjectNames: []string{"api", "web"},
 		}},
 		UngroupedCount:    1,
@@ -48,18 +47,20 @@ func TestListProjectGroups(t *testing.T) {
 	require.Equal(t, web.ProjectGroupCatalog{
 		Groups: []web.ProjectGroupSummary{{
 			Group:        expectedGroup,
-			ProjectCount: 2,
 			ProjectNames: []string{"api", "web"},
 		}},
 		UngroupedCount:    1,
 		TotalProjectCount: 3,
 	}, got)
 
-	// Arrange and act on a storage failure.
+	// Arrange a storage failure on list.
 	boom := errors.New("db unavailable")
 	repo.EXPECT().ListGroups(ctx).Return(Catalog{}, boom)
+
+	// Act by listing project groups when storage fails.
 	_, err = svc.ListProjectGroups(ctx)
-	// Assert the error is wrapped and preserved.
+
+	// Assert the storage error is wrapped and preserved.
 	require.ErrorIs(t, err, boom)
 }
 
@@ -92,7 +93,6 @@ func TestCreateProjectGroup(t *testing.T) {
 					CreatedAtMs: 1,
 					UpdatedAtMs: 1,
 				},
-				ProjectCount: 0,
 				ProjectNames: nil,
 			}, nil
 		},
@@ -107,9 +107,13 @@ func TestCreateProjectGroup(t *testing.T) {
 	require.Equal(t, createdID, got.Group.ID)
 	require.Equal(t, "Work Core", got.Group.Name)
 
-	// Arrange a duplicate persistence error and assert live is not notified.
+	// Arrange a duplicate persistence error without expecting a live notification.
 	repo.EXPECT().CreateGroup(ctx, gomock.Any()).Return(GroupRecord{}, projectgroup.ErrDuplicateName)
+
+	// Act by attempting to create a duplicate group name.
 	_, err = svc.CreateProjectGroup(ctx, "Work Core")
+
+	// Assert ErrDuplicateName is returned and live was not notified.
 	require.ErrorIs(t, err, projectgroup.ErrDuplicateName)
 }
 
@@ -139,25 +143,28 @@ func TestUpdateProjectGroup(t *testing.T) {
 		Name: "Platform",
 	}).Return(GroupRecord{
 		Group:        updated,
-		ProjectCount: 1,
 		ProjectNames: []string{"api"},
 	}, nil)
 	live.EXPECT().NotifyWorkspaceChanged()
 
-	// Act and assert renamed group and counts are returned.
+	// Act by renaming the group with surrounding whitespace.
 	got, err := svc.UpdateProjectGroup(ctx, "grp_1", "  Platform ")
+
+	// Assert renamed group metadata and assigned project names are returned.
 	require.NoError(t, err)
 	require.Equal(t, updated, got.Group)
-	require.Equal(t, 1, got.ProjectCount)
 	require.Equal(t, []string{"api"}, got.ProjectNames)
 
-	// Arrange a missing group error and assert live is not notified.
+	// Arrange a missing group error without expecting a live notification.
 	repo.EXPECT().UpdateGroup(ctx, UpdateGroupInput{
 		ID:   "grp_missing",
 		Name: "Platform",
-	}).
-		Return(GroupRecord{}, projectgroup.ErrNotFound)
+	}).Return(GroupRecord{}, projectgroup.ErrNotFound)
+
+	// Act by renaming a missing group ID.
 	_, err = svc.UpdateProjectGroup(ctx, "grp_missing", "Platform")
+
+	// Assert ErrNotFound is returned and live was not notified.
 	require.ErrorIs(t, err, projectgroup.ErrNotFound)
 }
 
@@ -177,16 +184,22 @@ func TestDeleteProjectGroup(t *testing.T) {
 	}, nil)
 	live.EXPECT().NotifyWorkspaceChanged()
 
-	// Act and assert deletion result.
+	// Act by deleting an existing group.
 	got, err := svc.DeleteProjectGroup(ctx, "grp_1")
+
+	// Assert cleared count and deleted ID are returned.
 	require.NoError(t, err)
 	require.Equal(t, web.DeleteProjectGroupResult{
 		DeletedID:    "grp_1",
 		ClearedCount: 3,
 	}, got)
 
-	// Arrange and act on a missing group deletion.
+	// Arrange a missing group deletion without expecting a live notification.
 	repo.EXPECT().DeleteGroup(ctx, "grp_missing").Return(DeleteOutput{}, projectgroup.ErrNotFound)
+
+	// Act by deleting a missing group ID.
 	_, err = svc.DeleteProjectGroup(ctx, "grp_missing")
+
+	// Assert ErrNotFound is returned and live was not notified.
 	require.ErrorIs(t, err, projectgroup.ErrNotFound)
 }

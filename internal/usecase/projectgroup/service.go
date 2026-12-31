@@ -97,11 +97,10 @@ func (s *Service) DeleteProjectGroup(ctx context.Context, id string) (web.Delete
 	}, nil
 }
 
-// groupSummary maps repository group usage counts to the Workbench contract.
+// groupSummary maps repository group usage records to the Workbench contract.
 func groupSummary(record GroupRecord, _ int) web.ProjectGroupSummary {
 	return web.ProjectGroupSummary{
 		Group:        record.Group,
-		ProjectCount: record.ProjectCount,
 		ProjectNames: record.ProjectNames,
 	}
 }

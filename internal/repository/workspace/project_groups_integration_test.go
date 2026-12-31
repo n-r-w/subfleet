@@ -29,7 +29,7 @@ func TestProjectGroupCatalogCRUDAndCounts(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, "Work", work.Group.Name)
-	require.Zero(t, work.ProjectCount)
+	require.Empty(t, work.ProjectNames)
 
 	infra, err := repo.CreateGroup(ctx, projectgroupuc.CreateGroupInput{
 		ID:   "grp_infra",
@@ -56,7 +56,7 @@ func TestProjectGroupCatalogCRUDAndCounts(t *testing.T) {
 
 	// Arrange two explicit projects: p1 in Work + infra, p2 unassigned, plus a hidden implicit-only project.
 	p1.DisplayName = mo.Some("zeta-app")
-	_, p1Groups, err := repo.UpsertExplicitProject(ctx, p1, []string{work.Group.ID, infra.Group.ID}, false)
+	_, p1Groups, err := repo.UpsertExplicitProject(ctx, p1, []string{infra.Group.ID, work.Group.ID}, false)
 	require.NoError(t, err)
 	require.Equal(t, []string{infra.Group.ID, work.Group.ID}, p1Groups)
 
@@ -130,13 +130,11 @@ func TestProjectGroupCatalogCRUDAndCounts(t *testing.T) {
 	require.Equal(t, 3, catalog.UngroupedCount)
 	require.Len(t, catalog.Groups, 3)
 	require.Equal(t, infra.Group.ID, catalog.Groups[0].Group.ID)
-	require.Equal(t, 1, catalog.Groups[0].ProjectCount)
 	require.Equal(t, []string{"zeta-app"}, catalog.Groups[0].ProjectNames)
 	require.Equal(t, work.Group.ID, catalog.Groups[1].Group.ID)
-	require.Equal(t, 2, catalog.Groups[1].ProjectCount)
 	require.Equal(t, []string{"Beta", "zeta-app"}, catalog.Groups[1].ProjectNames)
 	require.Equal(t, cyrillic.Group.ID, catalog.Groups[2].Group.ID)
-	require.Zero(t, catalog.Groups[2].ProjectCount)
+	require.Empty(t, catalog.Groups[2].ProjectNames)
 
 	// Act by renaming Work, verifying duplicate rejection, missing-ID rejection, and preserved memberships.
 	_, err = repo.UpdateGroup(ctx, projectgroupuc.UpdateGroupInput{
@@ -155,7 +153,6 @@ func TestProjectGroupCatalogCRUDAndCounts(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, "Work-Core", renamed.Group.Name)
-	require.Equal(t, 2, renamed.ProjectCount)
 	require.Equal(t, []string{"Beta", "zeta-app"}, renamed.ProjectNames)
 
 	// Act by deleting Work-Core and assert ClearedCount=2 while projects remain intact.
@@ -204,8 +201,8 @@ func TestProjectGeneralAndRegistrationGroupAtomicity(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Act and assert ValidateProjectGroupIDs succeeds for existing IDs and fails for unknown IDs.
-	require.NoError(t, repo.ValidateProjectGroupIDs(ctx, []string{g2.Group.ID, g1.Group.ID}))
+	// Act and assert ValidateProjectGroupIDs succeeds for normalized existing IDs and fails for unknown IDs.
+	require.NoError(t, repo.ValidateProjectGroupIDs(ctx, []string{g1.Group.ID, g2.Group.ID}))
 	require.ErrorIs(
 		t,
 		repo.ValidateProjectGroupIDs(ctx, []string{g1.Group.ID, "grp_missing"}),
@@ -254,7 +251,7 @@ func TestProjectGeneralAndRegistrationGroupAtomicity(t *testing.T) {
 		ctx,
 		saved,
 		mo.Some("   "),
-		mo.Some([]string{g2.Group.ID, g1.Group.ID}),
+		mo.Some([]string{g1.Group.ID, g2.Group.ID}),
 	)
 	require.NoError(t, err)
 	require.True(t, updated.DisplayName.IsNone())

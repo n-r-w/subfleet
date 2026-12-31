@@ -221,8 +221,6 @@ export interface TopBarProps {
   quota?: QuotaController;
   /** Shared browser-local project groups scope for the TopBar switcher. */
   projectGroups?: ProjectGroupsScope;
-  /** Opens global Settings directly on the Project groups tab. */
-  onOpenGroupSettings?: () => void;
   /** Currently selected task ID for highlighting in the global activity popover. */
   selectedTaskId?: string;
   /** Navigates to an active task chosen from the global activity popover. */
@@ -274,7 +272,6 @@ export const TopBar = memo(function TopBar({
   activity,
   quota,
   projectGroups,
-  onOpenGroupSettings,
   selectedTaskId,
   onSelectActivityTask,
   navigation,
@@ -411,7 +408,7 @@ export const TopBar = memo(function TopBar({
               <ProjectGroupSwitcher
                 scope={projectGroups}
                 mode={groupSwitcherMode}
-                onManageGroups={onOpenGroupSettings ?? (() => setActiveSettingsTab('groups'))}
+                onManageGroups={() => setActiveSettingsTab('groups')}
               />
             </>
           )}

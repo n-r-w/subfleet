@@ -25,13 +25,16 @@ internal/
     group.go
     errors.go
     group_test.go
+  pkg/archivescope/                              # NEW: pure deterministic SHA-256 Fingerprint over sorted archived root IDs
+    fingerprint.go
+    fingerprint_test.go
   usecase/projectgroup/                          # NEW: catalog CRUD orchestration + workspace SSE notification
     interfaces.go
     interfaces_mock_test.go                      # Generated via mockgen
     service.go
     service_test.go
   usecase/workspace/                             # Existing: optional group_ids on AddProject/StartProject (value equality + retry-first admission), single atomic UpdateProjectGeneral write owner, snapshot-consistent detail reads with GroupIDs
-  usecase/webmonitor/                            # Existing: remove retired task filters; add GroupFilter + SearchMode on ListTasks (preserving per-card predicate for board continuation and plain Archive predicate for archive_matches), GroupFilter on GetBoard, GroupMemberships on TaskNavigation, ProjectKey+GroupIDs on outcomes
+  usecase/webmonitor/                            # Existing + NEW task_search.go: remove retired task filters; add GroupFilter + SearchMode on ListTasks (preserving per-card predicate for board continuation and plain Archive predicate for archive_matches), GroupFilter on GetBoard, GroupMemberships on TaskNavigation, ProjectKey+GroupIDs on outcomes
   usecase/memory/                                # Existing: human-only GroupFilter on HistoryFilter (explicit inactive initializers in shared callers for exhaustruct; internal/domain/memory.Scope and agent behavior unchanged)
   usecase/lifecycle/                             # Existing: GroupFilter + ScopeFingerprint on Selection and Admission for EmptyArchive
   controller/web/                                # Existing + NEW project_groups.go: catalog handlers, UpdateProjectGeneral (with existing PUT /name delegating directly to it), decodeGroupFilter, SearchMode, updated tasks/board/memory/outcomes/archive mappings
@@ -53,23 +56,24 @@ web/src/
   components/
     projectgroups/                               # NEW: feature-isolated UI components and local CSS
       ProjectGroupSwitcher.tsx                   # TopBar multi-select switcher + popover (search, All groups, Only, Ungrouped, Manage groups..., Reset)
-      ProjectGroupPicker.tsx                     # Reusable multi-select tag picker for Project settings > General and Add project
-      project-groups.css                         # Local CSS for switcher, popover, and tag picker (dark + light themes)
+      ProjectGroupPicker.tsx                     # Reusable multi-select tag picker (sibling removable tags + dialog disclosure button) for Project settings > General and Add project
+      project-groups.css                         # Local CSS for switcher and popover (dark + light themes)
+      project-group-picker.css                   # Local CSS for reusable tag picker (dark + light themes)
     settings/
       SettingsModal.tsx                          # Existing: add 'groups' ('Project groups') tab after 'general'
-      ProjectGroupsSettings.tsx                  # NEW: Settings > Project groups CRUD tab (create, inline rename, Popconfirm delete, project count tooltip)
+      ProjectGroupsSettings.tsx                  # NEW: Settings > Project groups CRUD tab (create, inline rename, Popconfirm delete, project count tooltip, status-mapped error copy)
       project-groups-settings.css                # NEW: local CSS for Project groups settings tab
     projects/
       ProjectSettingsModal.tsx, ProjectGeneral.tsx, AddProjectModal.tsx, ProjectDialogs.tsx  # Existing: wire ProjectGroupPicker for explicit projects, single atomic General save, prefill active groups, Manage groups link
     shell/
-      TopBar.tsx, MonitorShell.tsx, useWorkbenchMemory.ts  # Existing: mount ProjectGroupSwitcher with joint quota/switcher width budgeting down to 320px, scope collapsed Chats badge, wire Settings('groups')
+      TopBar.tsx, MonitorShell.tsx               # Existing: mount ProjectGroupSwitcher with joint quota/switcher width budgeting down to 320px, scope collapsed Chats badge, wire Settings('groups') and GlobalSearchOverlay group scope
     chats/
       Chats.tsx, ChatListControls.tsx, useChatList.ts, useTaskLifecycle.ts  # Existing: remove legacy drawer/filters, add All/Projects/Chats search + HighlightMatch, floating Stages & folding popover, stage chips, scoped Empty archive with immutable confirmation scope, empty-group recovery
       HighlightMatch.tsx                         # NEW: pure case-insensitive substring highlight helper
-      StagesAndFoldingPopover.tsx                # NEW: anchored popover combining searchable StageFilterBody + folding checkbox
+      StagesAndFoldingPopover.tsx                # NEW: anchored popover combining lazily loaded StageFilterBody + folding checkbox
       sidebar-controls.css                       # NEW: local CSS for mode-prefixed search, stage chips, floating popover, highlights, empty-group state
     workstages/
-      StageFilterControl.tsx                     # Existing: extract/export shared StageFilterBody so StagesAndFoldingPopover reuses canonical stage list logic cleanly
+      StageFilterControl.tsx                     # Existing: retains StageFilterBody for StagesAndFoldingPopover (retired standalone StageFilterControl host removed)
       WorkspaceBoardOverlay.tsx, useBoardOverview.ts, BoardCells.tsx  # Existing: scope-partitioned queryKey & placeholderData, authoritative focus resolution, scoped "All in <scope>" label, group-scoped continuation, empty-group recovery
     memory/
       GlobalSearchOverlay.tsx                    # Existing: scope-partitioned prior retention, Groups: <scope> chip + default on global open + safe fallback on last-group prune + non-destructive All projects override
@@ -131,7 +135,7 @@ DROP TABLE project_groups;
 #### Consumer & Storage Projections
 
 - `internal/usecase/projectgroup`:
-  - `GroupRecord`: `{ Group projectgroup.Group, ProjectCount int, ProjectNames []string }`
+  - `GroupRecord`: `{ Group projectgroup.Group, ProjectNames []string }` (`project_count` is derived once at the wire boundary in `mapProjectGroupSummary` from `len(summary.ProjectNames)`)
   - `Catalog`: `{ Groups []GroupRecord, UngroupedCount int, TotalProjectCount int }`
   - `DeleteOutput`: `{ DeletedID string, ClearedCount int }`
 - `internal/controller/web`:
@@ -258,12 +262,12 @@ All Operator Web HTTP contract additions live in `api/operator/main.tsp` (regene
        - When `search != ""`: considers stage-eligible cards. For each project, if `projectMatchesSearch(p, search)` is true, keeps its chat-matching cards when at least one stage-eligible card matches `chatMatchesSearch`, otherwise keeps all of its stage-eligible cards (or its zero-chat empty project entry when no stage filter is active). For projects not matching `projectMatchesSearch`, keeps only stage-eligible cards matching `chatMatchesSearch`.
        - Direct project-name/path matches rank ahead of chat-only matches while preserving `project_sort` within each tier.
    - `archiveMatches` (when `!query.Archived && search != ""`): counts archived cards matching `query.GroupFilter` using the **plain Archive text predicate** (all searchable card/project fields, ignoring active-only `search_mode` and stages) so the advertised hint count matches the destination Archive view 1-for-1.
-   - `archiveScopeFingerprint`: when `query.GroupFilter.Active()`, computes a deterministic SHA-256 hex digest over the sorted IDs of all archived cards matching `query.GroupFilter` (independent of search text and pagination) using a shared pure helper in `internal/domain/projectgroup` (or `workspacetx`) reused identically by `lifecycle` admission.
+   - `archiveScopeFingerprint`: when `query.GroupFilter.Active()`, computes a deterministic SHA-256 hex digest over the sorted IDs of all archived cards matching `query.GroupFilter` (independent of search text and pagination) using `archivescope.Fingerprint` in `internal/pkg/archivescope`, reused identically by `lifecycle` admission.
 
 4. **Task outcomes (`ListOutcomeRows` / `GetTaskOutcomes`)**:
    - Reads `taskOutcomeQuery` joined with `taskroot.NavigationCTE` (for `origin_git_common_dir`, `origin_physical_cwd`) plus `LoadProjectGroupMembershipsTx` inside one read-only SQLite transaction.
    - Populates `ProjectKey` (`projectid.Key`) and `GroupIDs` on each `OutcomeRow`.
-   - Frontend `useOutcomes` retains outcome `{ projectKey, groupIds }` alongside unseen state and computes collapsed `Chats` toggle `unseenCount` / `failedCount` instantaneously in memory against `useProjectGroupsScope().matches`.
+   - Frontend `useOutcomes` reads `group_ids` directly from the existing `outcomes` map inside `filterUnseen` and computes collapsed `Chats` toggle `unseenCount` / `failedCount` instantaneously in memory against `useProjectGroupsScope().matches`.
 
 5. **Scoped `Empty archive` (`EmptyArchive`)**:
    - `DELETE /api/v1/web/archive?group=...&scope_fingerprint=...`: rejects blank group tokens, missing/blank `scope_fingerprint` when `group` is supplied, or `scope_fingerprint` without `group` with 400.
@@ -285,7 +289,7 @@ All Operator Web HTTP contract additions live in `api/operator/main.tsp` (regene
    - All group catalog and project membership writes call `s.live.NotifyWorkspaceChanged()` after commit.
    - `web/src/state/fleetRefresh.ts`: adds `'projectGroups'` to BOTH `REFRESH_MATRIX.workspace` and `REFRESH_MATRIX.fleet` (so observed/pathless project appearance/deletion updates `ungrouped_count` and `total_project_count` live across tabs), and adds `'outcomes'` to `REFRESH_MATRIX.workspace` (so collapsed badge group membership updates live when project groups change).
    - On the first live stream sync (`stream_synced` on initial connect), invoke the existing `fleetRefresh` coalescer once for `'projectGroups'` and `'outcomes'` so any membership edit committed between independent initial reads and stream open converges automatically without adding new revision tables or streams.
-   - Project group mutation hooks reuse the shared `REFRESH_MATRIX.workspace` invalidation path rather than duplicating a separate hard-coded family list.
+   - Project group catalog CRUD mutation hooks reuse the shared `REFRESH_MATRIX.workspace` invalidation path, while `useUpdateProjectGeneral` updates the `['project', projectKey]` detail cache and lets the hosting shell trigger a single coalesced `refreshWorkspace()` via `onSaved`.
 
 #### Frontend Architecture & UI Details
 
@@ -293,7 +297,7 @@ All Operator Web HTTP contract additions live in `api/operator/main.tsp` (regene
    - `useProjectGroups()` queries `['projectGroups']` (`GET /api/v1/web/project-groups`).
    - `useProjectGroupsScope()` persists normalized sorted tokens (`string[]`, containing group IDs and/or `'ungrouped'`) in `localStorage` under `subfleet:project-groups` (`useStoredValue`, independent across browser tabs).
    - Prunes stale deleted group IDs automatically once `['projectGroups']` has fetched after mount (preserving `'ungrouped'`).
-   - Exposes canonical `selected`, `scopeKey` (`selected.join(',')`), `active` (`selected.length > 0`), `realGroupIds` (excluding `'ungrouped'`, used for `AddProjectModal` pre-fill), `scopeLabel` (`"Work"`, `"Work, Infra"`, `"Work +2"`), `scopeTooltip`, `toggle`, `selectOnly`, `reset`, and `matches(groupIds?: string[])`.
+   - Exposes a narrow memoized `catalog` projection (`groups`, `ungroupedCount`, `totalProjectCount`, `isPending`, `isError`, `error`, `refetch`), canonical `selected`, `scopeKey` (`selected.join(',')`), `active` (`selected.length > 0`), `realGroupIds` (excluding `'ungrouped'`, used for `AddProjectModal` pre-fill), `scopeLabel` (`"Work"`, `"Work, Infra"`, `"Work +2"`, or `"N group(s)"` while names are unresolved so raw `grp_...` IDs never appear in UI), `fullScopeLabel`, `groupsResolved`, `toggle`, `selectOnly`, `reset`, and `matches(groupIds?: string[])`.
 
 2. **`TopBar` integration & width budgeting (`web/src/components/shell/TopBar.tsx` + `ProjectGroupSwitcher.tsx`)**:
    - Single bar-width owner (`barWidth` from `useElementWidth`) coordinates utilities, `TopBarQuota`, and `ProjectGroupSwitcher`:
@@ -303,22 +307,22 @@ All Operator Web HTTP contract additions live in `api/operator/main.tsp` (regene
      - `680px..max(1080, 640 + 185 * subscriptionCount) - 1`: `TopBarQuota` uses `'pill'`; `ProjectGroupSwitcher` uses flexible labeled trigger + `×`.
      - `>= max(1080, 640 + 185 * subscriptionCount)`: `TopBarQuota` uses full layout.
    - Inside `.sf-group-switcher-trigger`, leading icon, trailing caret, reset button, and corner badge stay `flex: none` while ONLY `.sf-group-switcher-label` shrinks and ellipsizes (`flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap`) within a bounded slot (respecting the `600px/601px` brand-text visibility transition) with full untruncated group names exposed in `title` and `aria-label`. Actual rendered geometry will be visually verified across target widths in both dark and light themes.
-   - Popover provides auto-focused `"Filter groups…"` input, `All groups` row with `total_project_count`, bounded scrollable group list (`max-height: 260px`) with checkboxes, project counts, and hover/focus/touch `Only` `<button>`, conditional `Ungrouped` row, and footer with `"Manage groups…"` (calls `onOpenGroupSettings()` -> `setSettings('groups')`) and conditional `"Reset"`.
+   - Popover provides auto-focused `"Filter groups…"` input, `All groups` row with `total_project_count`, bounded scrollable group list (`max-height: 260px`) with checkboxes, project counts, and hover/focus/touch `Only` `<button>`, conditional `Ungrouped` row, and footer with `"Manage groups…"` (calls `setActiveSettingsTab('groups')` directly in `TopBar`) and conditional `"Reset"`.
 
 3. **Chats sidebar & Archive (`ChatListControls.tsx`, `Chats.tsx`, `useChatList.ts`, `useTaskLifecycle.ts`, `StagesAndFoldingPopover.tsx`, `HighlightMatch.tsx`)**:
-   - Removes inline filter drawer, `All projects`, `All checkouts`, `Hide external`, `Active workflow only`, and `listAllWorktrees` query from `ChatListControls`.
+   - Removes inline filter drawer, `All projects`, `All checkouts`, `Hide external`, `Active workflow only`, and unused `listAllWorktrees` / `WorktreeChoice` / `'allWorktrees'` client plumbing.
    - Reuses `queryString` in `web/src/api/client.ts` for repeated `group` / `stage` query params across `fetchTasks`, `fetchBoard`, and `emptyArchive`.
    - Active mode search row: `<select aria-label="Search mode">` (`All`, `Projects`, `Chats`) prefixed seamlessly inside the search shell, dynamic placeholder, clear button, and `+` `Add project` button.
-   - Second row: sort selector + filter icon anchored to `StagesAndFoldingPopover` (reusing shared `StageFilterBody` extracted from `StageFilterControl.tsx` + divider + `Fold waiting & on hold inside projects` checkbox + paused hint + footer `N selected` / `Clear stages`).
+   - Second row: sort selector + filter icon anchored to `StagesAndFoldingPopover` (lazily loading `StageFilterBody` from `StageFilterControl.tsx` + divider + `Fold waiting & on hold inside projects` checkbox + paused hint + footer `N selected` / `Clear stages`).
    - Below toolbar (when `!archived && selectedStages.length > 0`): `.sf-stage-chips` strip with category icon, stage label, `×` removal button, and `Clear`.
    - `Projects` mode with non-empty query starts matched sections collapsed (still expandable via chevron and clickable to open Project View); `HighlightMatch` highlights case-insensitive matches on project names (plus muted abbreviated path subline when matched on path) and chat titles/branches/workflows.
    - `archivedCount` retains previous count only within the same `groupScopeKey` (never displaying a previous group scope's count across a scope switch).
-   - `Empty archive`: captures immutable `{ groups: [...selected], fullScopeLabel, count, fingerprint }` from the current scope's loaded Archive projection when confirmation opens, displays the full comma-separated group names (not truncated `Work +2`) in the confirmation modal, auto-cancels confirmation if the operator switches groups while open, always submits the captured `groups` + `scope_fingerprint`, and on `409 Conflict` refreshes Archive so the operator reviews the updated set before confirming again.
+   - `Empty archive`: remains disabled for scoped Archive until both `archiveScopeFingerprint` and `projectGroups.groupsResolved` are ready, captures immutable `{ groups: [...selected], fullScopeLabel, count, fingerprint }` from the current scope's loaded Archive projection when confirmation opens, displays the full comma-separated group names (not truncated `Work +2` or raw IDs) in the confirmation modal, auto-cancels confirmation if the operator switches groups while open, always submits the captured `groups` + `scope_fingerprint`, and on `409 Conflict` refreshes Archive so the operator reviews the updated set before confirming again.
    - Empty states: `"No projects in ${scopeLabel}"` + **`Show all groups`** + **`Add project`** (active); `"No archived chats in ${scopeLabel}"` + **`Show all groups`** (Archive); `"No matching projects"` / `"No matching chats"` / `"No matching archived items"` + **`Clear filters`** / **`Clear search`**.
 
 4. **Settings, Project settings, and Add project**:
-   - `SettingsModal`: adds `{ key: 'groups', label: 'Project groups' }` tab rendering `<ProjectGroupsSettings />` (create form, inline rename with Enter/Escape, anchored `<Popconfirm>` delete with affected project count, hover tooltip listing assigned project names, loading/error/empty states).
-   - `ProjectGeneral`: reads `GET /api/v1/web/projects/{projectKey}` (`WebProjectDetail`, carrying `explicit` and `group_ids`) and `['projectGroups']`. When `project.explicit` is true, renders `<ProjectGroupPicker />` alongside **Project name** and saves only dirty fields atomically via one `PATCH /api/v1/web/projects/{projectKey}/general` call; when `project.explicit` is false, shows a calm inline note explaining that adding the project enables group assignment. Includes `"Manage groups in Settings…"` link closing `ProjectSettingsModal` and opening `SettingsModal` on `'groups'`.
+   - `SettingsModal`: adds `{ key: 'groups', label: 'Project groups' }` tab rendering `<ProjectGroupsSettings />` (create form, inline rename with Enter/Escape, anchored `<Popconfirm>` delete with affected project count, hover tooltip listing assigned project names, HTTP-status-translated error copy without raw group IDs, loading/error/empty states).
+   - `ProjectGeneral`: reads `GET /api/v1/web/projects/{projectKey}` (`WebProjectDetail`, carrying `explicit` and `group_ids`). When `project.explicit` is true, renders `<ProjectGroupPicker />` alongside **Project name** and saves only dirty fields atomically via one `PATCH /api/v1/web/projects/{projectKey}/general` call; when `project.explicit` is false, shows a calm inline note explaining that adding the project enables group assignment. Includes `"Manage groups in Settings…"` link closing `ProjectSettingsModal` and opening `SettingsModal` on `'groups'`.
    - `AddProjectModal`: receives `initialGroupIds` (`realGroupIds`), mounts `<ProjectGroupPicker />` alongside **Project name**, and passes `group_ids` to `addProject` / `createProject`.
 
 5. **Workspace board & History search**:
@@ -329,7 +333,7 @@ All Operator Web HTTP contract additions live in `api/operator/main.tsp` (regene
 
 - **SQLite reads**: `project_group_memberships` is a small `WITHOUT ROWID` table (tens to low hundreds of rows for a single developer) read inside existing SQLite read snapshots (`ListTaskRows`, `ListOutcomeRows`, `ResolveEligibleConversations`, `ListGroups`) without adding filesystem I/O or extra HTTP round trips. `ResolveEligibleConversations` skips loading memberships entirely when `GroupFilter` is inactive.
 - **Zero-refetch badge updates**: Carrying `project_key` and `group_ids` on `WebTaskOutcome` keeps `GET /api/v1/web/tasks/outcomes` unfiltered and updates collapsed `Chats` toggle badges immediately in memory when switching groups.
-- **Bundle budget**: `ProjectGroupsSettings` is lazy-loaded inside `SettingsModal`; `ProjectGroupSwitcher` and `StagesAndFoldingPopover` reuse existing Ant Design primitives and small feature-local CSS files. Actual startup bundle sizes will be verified by `task build-web`.
+- **Bundle budget**: `SettingsModal` (including `ProjectGroupsSettings`) is lazy-loaded by `TopBar`, `SessionHeader` and `TranscriptView` are lazy-loaded by `MonitorShell`, `StageFilterBody` is lazy-loaded by `StagesAndFoldingPopover`, and `StagePickerPopover` is lazy-loaded by `TaskLifecycleMenu`; `ProjectGroupSwitcher` and `StagesAndFoldingPopover` reuse existing Ant Design primitives and small feature-local CSS files. Actual startup bundle sizes are verified by `task build-web`.
 
 ## Release Process and Data Migration
 

@@ -74,7 +74,7 @@ export function canOfferWorktreeRemoval(task: TaskCard): boolean {
 type WorkCounts = Omit<ActiveWorkConflict, 'error'>;
 
 /** Immutable scope snapshot captured when opening the Empty archive confirmation. */
-export interface EmptyArchiveScope {
+interface EmptyArchiveScope {
   /** Number of archived chats advertised for the confirmed scope. */
   count: number;
   /** Active project group tokens at confirmation time (empty for unscoped global emptying). */

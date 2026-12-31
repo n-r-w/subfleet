@@ -52,24 +52,11 @@ func LoadProjectGroupIDsTx(ctx context.Context, tx *sql.Tx, projectKey string) (
 
 // ValidateProjectGroupIDsTx verifies that every normalized group ID exists in project_groups.
 func ValidateProjectGroupIDsTx(ctx context.Context, tx *sql.Tx, groupIDs []string) error {
-	normalized, err := projectgroup.NormalizeIDs(groupIDs)
-	if err != nil {
-		return err
-	}
-	if len(normalized) == 0 {
-		return nil
-	}
-	existing, err := existingGroupIDsTx(ctx, tx, normalized)
-	if err != nil {
-		return err
-	}
-	if len(existing) != len(normalized) {
-		return projectgroup.ErrNotFound
-	}
-	return nil
+	_, err := resolveProjectGroupIDsTx(ctx, tx, groupIDs, false)
+	return err
 }
 
-// ReplaceProjectGroupsTx validates or filters group IDs and atomically replaces a project's memberships.
+// ReplaceProjectGroupsTx validates or filters normalized group IDs and atomically replaces a project's memberships.
 func ReplaceProjectGroupsTx(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -78,20 +65,9 @@ func ReplaceProjectGroupsTx(
 	nowMs int64,
 	ignoreMissing bool,
 ) ([]string, error) {
-	normalized, err := projectgroup.NormalizeIDs(groupIDs)
+	committed, err := resolveProjectGroupIDsTx(ctx, tx, groupIDs, ignoreMissing)
 	if err != nil {
 		return nil, err
-	}
-	committed := make([]string, 0, len(normalized))
-	if len(normalized) > 0 {
-		existing, lookupErr := existingGroupIDsTx(ctx, tx, normalized)
-		if lookupErr != nil {
-			return nil, lookupErr
-		}
-		if !ignoreMissing && len(existing) != len(normalized) {
-			return nil, projectgroup.ErrNotFound
-		}
-		committed = existing
 	}
 
 	const clearQuery = `DELETE FROM project_group_memberships WHERE project_key = ?`
@@ -105,6 +81,26 @@ func ReplaceProjectGroupsTx(
 		}
 	}
 	return committed, nil
+}
+
+// resolveProjectGroupIDsTx looks up normalized group IDs and enforces strict existence unless ignored.
+func resolveProjectGroupIDsTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	normalized []string,
+	ignoreMissing bool,
+) ([]string, error) {
+	if len(normalized) == 0 {
+		return []string{}, nil
+	}
+	existing, err := existingGroupIDsTx(ctx, tx, normalized)
+	if err != nil {
+		return nil, err
+	}
+	if !ignoreMissing && len(existing) != len(normalized) {
+		return nil, projectgroup.ErrNotFound
+	}
+	return existing, nil
 }
 
 // existingGroupIDsTx reads the sorted subset of normalized IDs currently present in project_groups.

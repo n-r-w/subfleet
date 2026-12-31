@@ -269,6 +269,7 @@ type LifecycleUsecase interface {
 		projectKey string,
 		archivedOnly, stopActive, requireEmpty bool,
 	) (ProjectDeletion, error)
+	// EmptyArchive deletes archived roots in the confirmed group scope (or all archived roots when unscoped).
 	EmptyArchive(context.Context, projectgroup.Filter, mo.Option[string]) ([]string, error)
 }
 

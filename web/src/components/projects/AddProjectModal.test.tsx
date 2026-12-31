@@ -156,7 +156,7 @@ it('pre-fills active groups and sends group_ids on local add and clone submissio
     await waitFor(() => expect(screen.getByRole('button', { name: 'Remove Work' })).toBeVisible());
 
     // Act by adding Infra, selecting the local folder, and submitting.
-    fireEvent.click(screen.getByRole('combobox', { name: 'Project groups' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Project groups' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Infra' }));
     fireEvent.click(await screen.findByRole('button', { name: /^billing/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Add project' }));

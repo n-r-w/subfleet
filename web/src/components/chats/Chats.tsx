@@ -4,7 +4,7 @@ import { type ComponentProps, memo, type ReactNode, useCallback, useMemo, useRef
 import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
 import { useChatCheckout } from '../../state/useChatCheckout';
-import type { ProjectGroupsScope } from '../../state/useProjectGroups';
+import { formatNoProjectsInScope, type ProjectGroupsScope } from '../../state/useProjectGroups';
 import { taskDestination } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import {
@@ -58,6 +58,16 @@ const SHOW_ALL_GROUPS_LABEL = 'Show all groups';
 const ADD_PROJECT_LABEL = 'Add project';
 const EMPTY_ARCHIVE_LABEL = 'Empty archive';
 const ARCHIVE_LABEL = 'Archive';
+
+/** Formats the scoped empty-archive heading for the active project groups. */
+function formatNoArchivedInScope(scopeLabel: string) {
+  return `No archived chats in ${scopeLabel}`;
+}
+
+/** Formats the inline Archive match shortcut displayed under active search results. */
+function formatArchiveMatches(count: number) {
+  return `${count} ${count === 1 ? 'chat' : 'chats'} in Archive`;
+}
 
 // Renders chat metadata and a fixed creation timestamp.
 function Card({
@@ -462,7 +472,7 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
         {list.isLoading && <Spin />}
         {first && !sections.length && isScopedEmptyActive && (
           <div className="sf-empty-pad">
-            <p>{`No projects in ${projectGroups.scopeLabel}`}</p>
+            <p>{formatNoProjectsInScope(projectGroups.scopeLabel)}</p>
             <div className="sf-empty-actions">
               <Button size="small" onClick={projectGroups.reset}>
                 {SHOW_ALL_GROUPS_LABEL}
@@ -477,7 +487,7 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
         )}
         {first && !sections.length && isScopedEmptyArchive && (
           <div className="sf-empty-pad">
-            <p>{`No archived chats in ${projectGroups.scopeLabel}`}</p>
+            <p>{formatNoArchivedInScope(projectGroups.scopeLabel)}</p>
             <div className="sf-empty-actions">
               <Button size="small" onClick={projectGroups.reset}>
                 {SHOW_ALL_GROUPS_LABEL}
@@ -714,7 +724,7 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
             iconPlacement="end"
             onClick={() => chatList.openArchive(true)}
           >
-            {first.archive_matches} {first.archive_matches === 1 ? 'chat' : 'chats'} in Archive
+            {formatArchiveMatches(first.archive_matches)}
           </Button>
         )}
       </div>
@@ -725,7 +735,11 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
             size="small"
             type="text"
             danger={archived}
-            disabled={archived && projectGroups.active && !archiveScopeFingerprint}
+            disabled={
+              archived &&
+              projectGroups.active &&
+              (!archiveScopeFingerprint || !projectGroups.groupsResolved)
+            }
             onClick={() =>
               archived
                 ? lifecycle.empty({

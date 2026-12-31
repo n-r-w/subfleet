@@ -3,11 +3,7 @@ import { Button, Input } from 'antd';
 import { useMemo, useState } from 'react';
 import { getProject } from '../../api/client';
 import type { UpdateProjectGeneralRequest } from '../../api/types';
-import {
-  normalizeProjectGroupTokens,
-  useProjectGroups,
-  useUpdateProjectGeneral,
-} from '../../state/useProjectGroups';
+import { normalizeProjectGroupTokens, useUpdateProjectGeneral } from '../../state/useProjectGroups';
 import { abbreviateHomePath } from '../../utils/format';
 import { ProjectGroupPicker } from '../projectgroups/ProjectGroupPicker';
 
@@ -64,8 +60,6 @@ export function ProjectGeneral({
     queryFn: ({ signal }) => getProject(projectKey, signal),
     enabled: active,
   });
-  // Warm the project groups catalog alongside the project detail read when General is active.
-  useProjectGroups(active);
 
   const folder = path?.split('/').pop() || path;
   const savedGroupIds = useMemo(

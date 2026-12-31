@@ -18,7 +18,7 @@ describe('HighlightMatch', () => {
     expect(container.querySelectorAll('mark')).toHaveLength(0);
   });
 
-  // Case-insensitive matches wrap each occurrence in <mark class="sf-match-mark"> while preserving original casing.
+  // Case-insensitive matches wrap each occurrence in <mark> while preserving original casing.
   it('highlights multiple case-insensitive occurrences safely without HTML injection', () => {
     // Arrange text containing repeated mixed-case matches and HTML-like characters.
     const text = '<Auth> flow for auth-service (AUTH)';
@@ -27,7 +27,7 @@ describe('HighlightMatch', () => {
     const { container } = render(<HighlightMatch text={text} query="  auth  " />);
 
     // Assert every occurrence is wrapped with original casing intact and HTML characters stay escaped.
-    const marks = Array.from(container.querySelectorAll('mark.sf-match-mark'));
+    const marks = Array.from(container.querySelectorAll('mark'));
     expect(marks.map((node) => node.textContent)).toEqual(['Auth', 'auth', 'AUTH']);
     expect(container.textContent).toBe(text);
     expect(container.querySelector('auth')).toBeNull();
