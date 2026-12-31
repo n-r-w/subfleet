@@ -66,7 +66,7 @@ web/src/
     projects/
       ProjectSettingsModal.tsx, ProjectGeneral.tsx, AddProjectModal.tsx, ProjectDialogs.tsx  # Existing: wire ProjectGroupPicker for explicit projects, single atomic General save, prefill active groups, Manage groups link
     shell/
-      TopBar.tsx, MonitorShell.tsx               # Existing: mount ProjectGroupSwitcher with joint quota/switcher width budgeting down to 320px, scope collapsed Chats badge, wire Settings('groups') and GlobalSearchOverlay group scope
+      TopBar.tsx, MonitorShell.tsx               # Existing: mount ProjectGroupSwitcher before Search, scope collapsed Chats badge, wire Settings('groups') and GlobalSearchOverlay group scope
     chats/
       Chats.tsx, ChatListControls.tsx, useChatList.ts, useTaskLifecycle.ts  # Existing: remove legacy drawer/filters, add All/Projects/Chats search + HighlightMatch, floating Stages & folding popover, stage chips, scoped Empty archive with immutable confirmation scope, empty-group recovery
       HighlightMatch.tsx                         # NEW: pure case-insensitive substring highlight helper
@@ -300,13 +300,8 @@ All Operator Web HTTP contract additions live in `api/operator/main.tsp` (regene
    - Exposes a narrow memoized `catalog` projection (`groups`, `ungroupedCount`, `totalProjectCount`, `isPending`, `isError`, `error`, `refetch`), canonical `selected`, `scopeKey` (`selected.join(',')`), `active` (`selected.length > 0`), `realGroupIds` (excluding `'ungrouped'`, used for `AddProjectModal` pre-fill), `scopeLabel` (`"Work"`, `"Work, Infra"`, `"Work +2"`, or `"N group(s)"` while names are unresolved so raw `grp_...` IDs never appear in UI), `fullScopeLabel`, `groupsResolved`, `toggle`, `selectOnly`, `reset`, and `matches(groupIds?: string[])`.
 
 2. **`TopBar` integration & width budgeting (`web/src/components/shell/TopBar.tsx` + `ProjectGroupSwitcher.tsx`)**:
-   - Single bar-width owner (`barWidth` from `useElementWidth`) coordinates utilities, `TopBarQuota`, and `ProjectGroupSwitcher`:
-     - `< 480px`: utility controls collapse into `⋮`; `ProjectGroupSwitcher` compacts to `26×26px` icon trigger (with corner count badge when active, full `aria-label`/`title`, no separate `×` button); `TopBarQuota` renders as `26×26px` icon; redundant left-side dividers between Activity/Group/Quota collapse to compact gaps so all controls fit at `320px`.
-     - `480px..539px`: `ProjectGroupSwitcher` renders flexible labeled trigger (`min-width: 0; flex: 0 1 auto`, no separate `×` button; `Reset` is 1 click inside popover); `TopBarQuota` stays `'icon'` (`26px`).
-     - `540px..679px`: `ProjectGroupSwitcher` renders flexible labeled trigger + separate `×` reset when active; `TopBarQuota` stays `'icon'` (`26px`) so the labeled trigger never competes with a variable-width quota pill.
-     - `680px..max(1080, 640 + 185 * subscriptionCount) - 1`: `TopBarQuota` uses `'pill'`; `ProjectGroupSwitcher` uses flexible labeled trigger + `×`.
-     - `>= max(1080, 640 + 185 * subscriptionCount)`: `TopBarQuota` uses full layout.
-   - Inside `.sf-group-switcher-trigger`, leading icon, trailing caret, reset button, and corner badge stay `flex: none` while ONLY `.sf-group-switcher-label` shrinks and ellipsizes (`flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap`) within a bounded slot (respecting the `600px/601px` brand-text visibility transition) with full untruncated group names exposed in `title` and `aria-label`. Actual rendered geometry will be visually verified across target widths in both dark and light themes.
+   - Mount `ProjectGroupSwitcher` before Search using the shared `IconButton` and TopBar count badge. Use `fullScopeLabel` for the tooltip and accessible name, and show `selected.length` only when active.
+   - Only utilities and quota depend on measured bar width. Follow the [Top Bar layout rules](../../../guidelines/ui-controls-and-navigation.md#2-top-bar-status-and-sidebar-layout-toggles).
    - Popover provides auto-focused `"Filter groups…"` input, `All groups` row with `total_project_count`, bounded scrollable group list (`max-height: 260px`) with checkboxes, project counts, and hover/focus/touch `Only` `<button>`, conditional `Ungrouped` row, and footer with `"Manage groups…"` (calls `setActiveSettingsTab('groups')` directly in `TopBar`) and conditional `"Reset"`.
 
 3. **Chats sidebar & Archive (`ChatListControls.tsx`, `Chats.tsx`, `useChatList.ts`, `useTaskLifecycle.ts`, `StagesAndFoldingPopover.tsx`, `HighlightMatch.tsx`)**:

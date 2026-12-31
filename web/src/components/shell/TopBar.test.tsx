@@ -620,29 +620,17 @@ describe('TopBar reload config and status indicators', () => {
     expect(screen.getByRole('button', { name: 'Settings' })).toBeVisible();
   });
 
-  // TopBar jointly budgets ProjectGroupSwitcher and TopBarQuota across every responsive width tier.
+  // Group selection stays before Search as quota and utilities compact.
   it.each([
-    { width: 340, expectedGroupMode: 'icon', expectedQuotaMode: 'icon', compactUtilities: true },
-    {
-      width: 480,
-      expectedGroupMode: 'no-reset',
-      expectedQuotaMode: 'icon',
-      compactUtilities: false,
-    },
-    {
-      width: 539,
-      expectedGroupMode: 'no-reset',
-      expectedQuotaMode: 'icon',
-      compactUtilities: false,
-    },
-    { width: 540, expectedGroupMode: 'full', expectedQuotaMode: 'icon', compactUtilities: false },
-    { width: 679, expectedGroupMode: 'full', expectedQuotaMode: 'icon', compactUtilities: false },
-    { width: 680, expectedGroupMode: 'full', expectedQuotaMode: 'pill', compactUtilities: false },
-    { width: 1079, expectedGroupMode: 'full', expectedQuotaMode: 'pill', compactUtilities: false },
-    { width: 1080, expectedGroupMode: 'full', expectedQuotaMode: null, compactUtilities: false },
+    { width: 340, expectedQuotaMode: 'icon', compactUtilities: true },
+    { width: 480, expectedQuotaMode: 'icon', compactUtilities: false },
+    { width: 679, expectedQuotaMode: 'icon', compactUtilities: false },
+    { width: 680, expectedQuotaMode: 'pill', compactUtilities: false },
+    { width: 1079, expectedQuotaMode: 'pill', compactUtilities: false },
+    { width: 1080, expectedQuotaMode: null, compactUtilities: false },
   ])(
-    'budgets group switcher and quota cleanly at $width px',
-    async ({ width, expectedGroupMode, expectedQuotaMode, compactUtilities }) => {
+    'keeps the group count between quota and Search at $width px',
+    async ({ width, expectedQuotaMode, compactUtilities }) => {
       // Arrange a bar at the target width with an active group filter and two quota subscriptions.
       stubElementWidth('sf-topbar', width, 34);
       const subscriptions = ['sub-1', 'sub-2'].map((id) => ({
@@ -682,6 +670,7 @@ describe('TopBar reload config and status indicators', () => {
       // Act by rendering TopBar at the target viewport width.
       renderTopBar(vi.fn(), {
         projectGroups,
+        onSearch: vi.fn(),
         quota: {
           live: true,
           displayMode: 'remaining',
@@ -704,28 +693,17 @@ describe('TopBar reload config and status indicators', () => {
         },
       });
 
-      // Assert group switcher placement between status and quota and exact user-visible tier behavior.
-      const status = screen.getByRole('status', { name: 'Connected' });
-      const groupTrigger = screen.getByRole('button', { name: 'Project groups: Work' });
+      // Assert action order and the visible group count.
       const quotaTrigger = await screen.findByRole('button', { name: 'Subscription quota' });
+      const groupTrigger = screen.getByRole('button', { name: 'Project groups: Work' });
+      const search = screen.getByRole('button', { name: 'Search' });
       expect(
-        status.compareDocumentPosition(groupTrigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+        quotaTrigger.compareDocumentPosition(groupTrigger) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).not.toBe(0);
       expect(
-        groupTrigger.compareDocumentPosition(quotaTrigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+        groupTrigger.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).not.toBe(0);
-
-      if (expectedGroupMode === 'icon') {
-        expect(groupTrigger).toHaveTextContent('1');
-        expect(groupTrigger).not.toHaveTextContent('Work');
-        expect(screen.queryByRole('button', { name: 'Show all project groups' })).toBeNull();
-      } else if (expectedGroupMode === 'no-reset') {
-        expect(groupTrigger).toHaveTextContent('Work');
-        expect(screen.queryByRole('button', { name: 'Show all project groups' })).toBeNull();
-      } else {
-        expect(groupTrigger).toHaveTextContent('Work');
-        expect(screen.getByRole('button', { name: 'Show all project groups' })).toBeVisible();
-      }
+      expect(groupTrigger).toHaveTextContent(/^1$/);
       if (expectedQuotaMode === null) {
         expect(quotaTrigger).not.toHaveAttribute('data-compact');
       } else {

@@ -16,10 +16,7 @@ import type { ProjectGroupsScope } from '../../state/useProjectGroups';
 import type { QuotaController } from '../../state/useQuota';
 import type { StreamConnectionState } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
-import {
-  ProjectGroupSwitcher,
-  type ProjectGroupSwitcherMode,
-} from '../projectgroups/ProjectGroupSwitcher';
+import { ProjectGroupSwitcher } from '../projectgroups/ProjectGroupSwitcher';
 import type { SettingsTab } from '../settings/SettingsModal';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { SearchIcon } from '../ui/SearchIcons';
@@ -39,10 +36,8 @@ const searchLabel = 'Search';
 const searchTitle = 'Search history (Ctrl+K)';
 const settingsLoadError = 'Settings could not be loaded.';
 const quotaLoadError = 'Subscription quota could not be loaded.';
-/** Width threshold below which TopBar collapses daemon utilities into the overflow menu and compacts the group switcher to an icon. */
+/** Width threshold below which TopBar collapses daemon utilities into the overflow menu. */
 const TOPBAR_UTILITY_OVERFLOW_WIDTH = 480;
-/** Minimum bar width for displaying the separate project-group reset button beside the trigger. */
-const TOPBAR_GROUP_RESET_MIN_WIDTH = 540;
 /** Minimum bar width for stepping TopBarQuota from icon mode up to its compact pill tier. */
 const TOPBAR_QUOTA_PILL_MIN_WIDTH = 680;
 /** Minimum bar width for full desktop quota micro-bars plus per-subscription allowance. */
@@ -294,13 +289,6 @@ export const TopBar = memo(function TopBar({
   const [activeSettingsTab, setActiveSettingsTab] = settings;
   const settingsOpen = activeSettingsTab !== null;
   const subscriptionCount = quota?.live ? quota.visibleSubscriptions.length : 0;
-  // Single bar-width owner coordinates utility overflow, group switcher tiers, and quota tiers.
-  const groupSwitcherMode: ProjectGroupSwitcherMode =
-    barWidth > 0 && barWidth < TOPBAR_UTILITY_OVERFLOW_WIDTH
-      ? 'icon'
-      : barWidth > 0 && barWidth < TOPBAR_GROUP_RESET_MIN_WIDTH
-        ? 'no-reset'
-        : 'full';
   const quotaCompactMode =
     barWidth === 0
       ? undefined
@@ -402,16 +390,6 @@ export const TopBar = memo(function TopBar({
             onReconnect={onReconnect}
             onSelectTask={onSelectActivityTask}
           />
-          {projectGroups && (
-            <>
-              {!compactUtilities && <span className="sf-view-header-divider" aria-hidden="true" />}
-              <ProjectGroupSwitcher
-                scope={projectGroups}
-                mode={groupSwitcherMode}
-                onManageGroups={() => setActiveSettingsTab('groups')}
-              />
-            </>
-          )}
           {quota?.live && quota.visibleSubscriptions.length > 0 && (
             <ChunkErrorBoundary errorTitle={quotaLoadError}>
               <Suspense fallback={null}>
@@ -422,6 +400,12 @@ export const TopBar = memo(function TopBar({
         </div>
 
         <div className="sf-topbar-right">
+          {projectGroups && (
+            <ProjectGroupSwitcher
+              scope={projectGroups}
+              onManageGroups={() => setActiveSettingsTab('groups')}
+            />
+          )}
           {onSearch && (
             <IconButton
               label={searchLabel}

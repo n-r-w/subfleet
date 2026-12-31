@@ -63,13 +63,14 @@ describe('Project groups global scope, badges, empty recovery, and scoped archiv
     await waitFor(() => expect(taskRequests.at(-1)).toEqual(['grp_infra']));
     expect(screen.queryByRole('dialog', { name: 'Project groups' })).toBeNull();
 
-    // Act by selecting Ungrouped with Only, then clearing via TopBar reset ×.
+    // Act by selecting Ungrouped with Only, then resetting in the groups menu.
     fireEvent.click(screen.getByRole('button', { name: 'Project groups: Infra' }));
     const reopened = await screen.findByRole('dialog', { name: 'Project groups' });
     fireEvent.click(within(reopened).getByRole('button', { name: 'Only Ungrouped' }));
     await waitFor(() => expect(taskRequests.at(-1)).toEqual(['ungrouped']));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show all project groups' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Project groups: Ungrouped' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset' }));
     await waitFor(() => expect(taskRequests.at(-1)).toEqual([]));
     expect(screen.getByRole('button', { name: 'Project groups: All groups' })).toBeVisible();
 

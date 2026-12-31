@@ -107,7 +107,12 @@
 .sf-topbar .sf-view-header-divider {
   margin-inline: 3px;
 }
+/* Keep the quota divider out of the compact status row. */
+.sf-topbar[data-compact-left="true"] .sf-topbar-status ~ .sf-view-header-divider {
+  display: none;
+}
 .sf-sidebar-toggle b,
+.sf-group-switcher b,
 .sf-activity-toggle b {
   position: absolute;
   inset-block-start: -2px;
@@ -128,7 +133,10 @@
 ) {
   color: var(--sf-hl-value);
 }
-.sf-icon-btn.sf-activity-toggle.ant-btn.ant-btn-sm.ant-btn-text[aria-expanded="true"] {
+.sf-icon-btn:is(
+  .sf-activity-toggle,
+  .sf-group-switcher
+).ant-btn.ant-btn-sm.ant-btn-text[aria-expanded="true"] {
   background: var(--sf-surface-hover);
 }
 .ant-popover.sf-activity-popover-root {

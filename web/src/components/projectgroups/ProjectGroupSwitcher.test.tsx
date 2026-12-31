@@ -11,7 +11,7 @@ import {
   useProjectGroupsScope,
 } from '../../state/useProjectGroups';
 import { ProjectGroupPicker } from './ProjectGroupPicker';
-import { ProjectGroupSwitcher, type ProjectGroupSwitcherMode } from './ProjectGroupSwitcher';
+import { ProjectGroupSwitcher } from './ProjectGroupSwitcher';
 
 /** Sample catalog used across switcher and picker scenarios. */
 const sampleCatalog: ProjectGroupsResponse = {
@@ -25,15 +25,9 @@ const sampleCatalog: ProjectGroupsResponse = {
 };
 
 /** Mounts ProjectGroupSwitcher wired to the real useProjectGroupsScope hook. */
-function LiveSwitcher({
-  mode = 'full',
-  onManageGroups = vi.fn(),
-}: {
-  mode?: ProjectGroupSwitcherMode;
-  onManageGroups?: () => void;
-}) {
+function LiveSwitcher({ onManageGroups = vi.fn() }: { onManageGroups?: () => void }) {
   const scope = useProjectGroupsScope();
-  return <ProjectGroupSwitcher scope={scope} mode={mode} onManageGroups={onManageGroups} />;
+  return <ProjectGroupSwitcher scope={scope} onManageGroups={onManageGroups} />;
 }
 
 /** Builds a fixed ProjectGroupsScope fixture with spy callbacks for isolated presentation tests. */
@@ -95,7 +89,7 @@ afterEach(() => {
 });
 
 describe('ProjectGroupSwitcher', () => {
-  // Multi-select checkboxes, Only isolation, Ungrouped, search filter, Reset, clear button, and Manage groups link.
+  // Group selection, isolation, filtering, reset, and settings navigation.
   it('supports multi-select, Only isolation, Ungrouped, search, reset, and Manage groups navigation', async () => {
     // Arrange the switcher wired to the real scope hook and a mocked catalog response.
     vi.spyOn(api, 'getProjectGroups').mockResolvedValue(sampleCatalog);
@@ -109,10 +103,9 @@ describe('ProjectGroupSwitcher', () => {
       </QueryClientProvider>,
     );
 
-    // Assert default unscoped trigger renders All groups without clear button.
+    // Assert the unfiltered icon has no count.
     const trigger = screen.getByRole('button', { name: 'Project groups: All groups' });
-    expect(trigger).toHaveTextContent('All groups');
-    expect(screen.queryByRole('button', { name: 'Show all project groups' })).toBeNull();
+    expect(trigger).toHaveTextContent(/^$/);
 
     // Act by opening the popover and selecting Work and Infra.
     fireEvent.click(trigger);
@@ -127,11 +120,9 @@ describe('ProjectGroupSwitcher', () => {
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Work' }));
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Infra' }));
 
-    // Assert trigger displays both selected groups in catalog alphabetical order with external clear button.
-    expect(trigger).toHaveTextContent('Infra, Work');
-    expect(trigger).toHaveAttribute('data-filtered', 'true');
+    // Assert the badge counts groups and the tooltip lists their names.
+    expect(trigger).toHaveTextContent(/^2$/);
     expect(trigger).toHaveAttribute('title', 'Project groups: Infra, Work');
-    expect(screen.getByRole('button', { name: 'Show all project groups' })).toBeVisible();
 
     // Act by filtering groups in the search input and confirming empty state on non-match.
     fireEvent.change(searchInput, { target: { value: 'zz-nope' } });
@@ -144,21 +135,17 @@ describe('ProjectGroupSwitcher', () => {
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Project groups' })).toBeNull(),
     );
-    expect(trigger).toHaveTextContent('Ungrouped');
+    expect(trigger).toHaveAccessibleName('Project groups: Ungrouped');
+    expect(trigger).toHaveTextContent(/^1$/);
 
-    // Act by clearing via the external × button.
-    fireEvent.click(screen.getByRole('button', { name: 'Show all project groups' }));
-    expect(trigger).toHaveTextContent('All groups');
-    expect(screen.queryByRole('button', { name: 'Show all project groups' })).toBeNull();
-
-    // Act by reopening, selecting Personal, then clicking Reset inside footer.
+    // Act by resetting inside the popover.
     fireEvent.click(trigger);
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Personal' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset' }));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Project groups' })).toBeNull(),
     );
-    expect(trigger).toHaveTextContent('All groups');
+    expect(trigger).toHaveAccessibleName('Project groups: All groups');
+    expect(trigger).toHaveTextContent(/^$/);
 
     // Act by reopening and clicking Manage groups… link.
     fireEvent.click(trigger);
@@ -174,7 +161,7 @@ describe('ProjectGroupSwitcher', () => {
     // Arrange an open popover with a fixed scope.
     render(
       <ConfigProvider theme={{ token: { motion: false } }}>
-        <ProjectGroupSwitcher scope={fixedScope()} mode="full" onManageGroups={vi.fn()} />
+        <ProjectGroupSwitcher scope={fixedScope()} onManageGroups={vi.fn()} />
       </ConfigProvider>,
     );
     const trigger = screen.getByRole('button', { name: 'Project groups: All groups' });
@@ -189,44 +176,6 @@ describe('ProjectGroupSwitcher', () => {
       expect(screen.queryByRole('dialog', { name: 'Project groups' })).toBeNull(),
     );
     expect(trigger).toHaveFocus();
-  });
-
-  // Compact icon and no-reset modes omit the external reset control while exposing full accessible scope info.
-  it('renders compact icon and no-reset modes accurately', () => {
-    // Arrange an active two-group fixed scope in icon mode.
-    const activeScope = fixedScope({
-      selected: ['grp_infra', 'grp_work'],
-      scopeKey: 'grp_infra,grp_work',
-      active: true,
-      realGroupIds: ['grp_infra', 'grp_work'],
-      scopeLabel: 'Infra, Work',
-      fullScopeLabel: 'Infra, Work',
-    });
-    const { rerender } = render(
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <ProjectGroupSwitcher scope={activeScope} mode="icon" onManageGroups={vi.fn()} />
-      </ConfigProvider>,
-    );
-
-    // Assert icon mode displays the selection count badge and omits external reset.
-    const iconTrigger = screen.getByRole('button', { name: 'Project groups: Infra, Work' });
-    expect(iconTrigger).toHaveAttribute('data-filtered', 'true');
-    expect(iconTrigger).toHaveAttribute('title', 'Project groups: Infra, Work');
-    expect(iconTrigger).toHaveTextContent('2');
-    expect(iconTrigger).not.toHaveTextContent('Infra');
-    expect(screen.queryByRole('button', { name: 'Show all project groups' })).toBeNull();
-
-    // Act by stepping up to no-reset mode.
-    rerender(
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <ProjectGroupSwitcher scope={activeScope} mode="no-reset" onManageGroups={vi.fn()} />
-      </ConfigProvider>,
-    );
-
-    // Assert labeled trigger renders without the external reset control.
-    const labeledTrigger = screen.getByRole('button', { name: 'Project groups: Infra, Work' });
-    expect(labeledTrigger).toHaveTextContent('Infra, Work');
-    expect(screen.queryByRole('button', { name: 'Show all project groups' })).toBeNull();
   });
 
   // Error state surfaces retry without losing footer Manage groups access.
@@ -246,7 +195,7 @@ describe('ProjectGroupSwitcher', () => {
     });
     const { rerender } = render(
       <ConfigProvider theme={{ token: { motion: false } }}>
-        <ProjectGroupSwitcher scope={errorScope} mode="full" onManageGroups={vi.fn()} />
+        <ProjectGroupSwitcher scope={errorScope} onManageGroups={vi.fn()} />
       </ConfigProvider>,
     );
 
@@ -271,7 +220,6 @@ describe('ProjectGroupSwitcher', () => {
               refetch,
             },
           })}
-          mode="full"
           onManageGroups={vi.fn()}
         />
       </ConfigProvider>,

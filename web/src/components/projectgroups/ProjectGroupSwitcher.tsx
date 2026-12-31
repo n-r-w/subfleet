@@ -1,4 +1,4 @@
-import { CloseOutlined, DownOutlined, SettingOutlined } from '@ant-design/icons';
+import { SettingOutlined } from '@ant-design/icons';
 import { Button, Popover } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -12,12 +12,8 @@ import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 import './project-groups.css';
 
-/** Responsive rendering tiers driven by TopBar's single width owner. */
-export type ProjectGroupSwitcherMode = 'full' | 'no-reset' | 'icon';
-
 /** Stable UI copy and accessible labels for the TopBar project groups switcher. */
 const DIALOG_LABEL = 'Project groups';
-const CLEAR_SCOPE_LABEL = 'Show all project groups';
 const SEARCH_PLACEHOLDER = 'Filter groups…';
 const SEARCH_ARIA_LABEL = 'Filter groups';
 const ONLY_LABEL = 'Only';
@@ -73,14 +69,12 @@ export function ProjectGroupsIcon({
 interface ProjectGroupSwitcherProps {
   /** Shared browser-local group scope state and catalog projection. */
   scope: ProjectGroupsScope;
-  /** Width-budgeted presentation mode owned by TopBar. */
-  mode: ProjectGroupSwitcherMode;
   /** Opens global Settings directly on the Project groups tab. */
   onManageGroups: () => void;
 }
 
 /** Multi-select global project-groups switcher mounted in TopBar. */
-export function ProjectGroupSwitcher({ scope, mode, onManageGroups }: ProjectGroupSwitcherProps) {
+export function ProjectGroupSwitcher({ scope, onManageGroups }: ProjectGroupSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -129,7 +123,6 @@ export function ProjectGroupSwitcher({ scope, mode, onManageGroups }: ProjectGro
     Boolean(normalizedQuery) && !showAllRow && filteredGroups.length === 0 && !showUngrouped;
 
   const fullSummary = formatFullSummary(scope.fullScopeLabel);
-  const isIconMode = mode === 'icon';
 
   function renderOptionRow({
     token,
@@ -274,67 +267,39 @@ export function ProjectGroupSwitcher({ scope, mode, onManageGroups }: ProjectGro
   ) : null;
 
   return (
-    <div className="sf-group-switcher" data-mode={mode}>
-      <Popover
-        fresh
-        trigger="click"
-        placement="bottomLeft"
-        align={{ overflow: { adjustX: false, shiftX: true, adjustY: true } }}
-        arrow={false}
-        open={open}
-        onOpenChange={handleOpenChange}
-        destroyOnHidden
-        classNames={{
-          root: 'sf-group-popover-root',
-          container: 'sf-group-popover-container',
+    <Popover
+      fresh
+      trigger="click"
+      placement="bottomRight"
+      align={{ overflow: { adjustX: false, shiftX: true, adjustY: true } }}
+      arrow={false}
+      open={open}
+      onOpenChange={handleOpenChange}
+      destroyOnHidden
+      classNames={{
+        root: 'sf-group-popover-root',
+        container: 'sf-group-popover-container',
+      }}
+      content={popoverContent}
+    >
+      <IconButton
+        ref={triggerRef}
+        className="sf-group-switcher"
+        icon={<ProjectGroupsIcon size={16} />}
+        label={fullSummary}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        // AntD Popover skips click binding while content is omitted in the closed state.
+        onClick={() => {
+          if (!open) handleOpenChange(true);
         }}
-        content={popoverContent}
       >
-        <button
-          ref={triggerRef}
-          type="button"
-          className={
-            isIconMode
-              ? 'sf-icon-btn sf-group-switcher-trigger sf-group-switcher-icon-only'
-              : 'sf-group-switcher-trigger'
-          }
-          data-filtered={scope.active || undefined}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-label={fullSummary}
-          title={fullSummary}
-          // AntD Popover skips click binding while content is omitted in the closed state.
-          onClick={() => {
-            if (!open) handleOpenChange(true);
-          }}
-        >
-          <span className="sf-group-switcher-icon">
-            <ProjectGroupsIcon size={isIconMode ? 15 : 14} />
-          </span>
-          {!isIconMode && (
-            <>
-              <span className="sf-group-switcher-label">{scope.scopeLabel}</span>
-              <span className="sf-group-switcher-caret" aria-hidden="true">
-                <DownOutlined style={{ fontSize: 9 }} />
-              </span>
-            </>
-          )}
-          {isIconMode && scope.active && (
-            <b className="sf-group-switcher-badge" aria-hidden="true">
-              {scope.selected.length}
-            </b>
-          )}
-        </button>
-      </Popover>
-      {mode === 'full' && scope.active && (
-        <IconButton
-          className="sf-group-switcher-reset"
-          icon={<CloseOutlined />}
-          label={CLEAR_SCOPE_LABEL}
-          title={CLEAR_SCOPE_LABEL}
-          onClick={scope.reset}
-        />
-      )}
-    </div>
+        {scope.active && (
+          <b aria-hidden="true" data-state="active">
+            {scope.selected.length}
+          </b>
+        )}
+      </IconButton>
+    </Popover>
   );
 }
