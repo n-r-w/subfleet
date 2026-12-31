@@ -305,6 +305,7 @@ func TestManagedToolProjection(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	marker := chat.Item{
+		NestedTools:         nil,
 		ID:                  "shell",
 		AttemptID:           1,
 		ToolID:              "shell",

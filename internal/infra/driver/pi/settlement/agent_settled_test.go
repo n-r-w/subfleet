@@ -55,6 +55,44 @@ func TestToolResultContent(t *testing.T) {
 	}
 }
 
+// TestNestedEmptyResult keeps wire evidence separate from empty display output in both streams.
+func TestNestedEmptyResult(t *testing.T) {
+	t.Parallel()
+	for _, managed := range []bool{false, true} {
+		for _, failed := range []bool{false, true} {
+			// Arrange a nested foreground call without a text payload.
+			var turn Observation
+			start, ok := framing.DecodeEnvelope(
+				[]byte(
+					`{"type":"tool_execution_start","toolCallId":"child","parentToolCallId":"script","toolName":"bash","args":{}}`,
+				),
+			)
+			require.True(t, ok)
+			turn.Observe(start, managed)
+			end, ok := framing.DecodeEnvelope(
+				[]byte(
+					`{"type":"tool_execution_end","toolCallId":"child","parentToolCallId":"script","toolName":"bash",
+					"result":{"content":[]}}`,
+				),
+			)
+			require.True(t, ok)
+			end.IsError = failed
+
+			// Act on the terminal observation.
+			progress, _ := turn.Observe(end, managed)
+
+			// Assert empty output is terminal and does not display the native envelope.
+			require.Len(t, progress, 1)
+			require.Len(t, progress[0].NestedTools, 1)
+			child := progress[0].NestedTools[0]
+			require.True(t, child.Done)
+			require.Equal(t, failed, child.Failed)
+			require.JSONEq(t, `{"content":[]}`, child.Raw)
+			require.Empty(t, child.Output)
+		}
+	}
+}
+
 // TestObservationDiscardsFailedAttemptText checks recovery and ordered block normalization.
 func TestObservationDiscardsFailedAttemptText(t *testing.T) {
 	t.Parallel()
@@ -158,23 +196,24 @@ func TestFailedAssistantToolClosure(t *testing.T) {
 // finalMessage wraps an assistant or tool result in Pi's final message event.
 func finalMessage(body string) framing.Envelope {
 	return framing.Envelope{
-		Entry:         nil,
-		Type:          "message_end",
-		ID:            "",
-		Aborted:       nil,
-		ExtensionPath: "",
-		Event:         "",
-		Error:         "",
-		Steering:      nil,
-		FollowUp:      nil,
-		Message:       jsontext.Value(body),
-		Method:        "",
-		NotifyType:    "",
-		Update:        framing.AssistantUpdate{},
-		ToolCallID:    "",
-		ToolName:      "",
-		Result:        nil,
-		Args:          nil,
-		IsError:       false,
+		ParentToolCallID: "",
+		Entry:            nil,
+		Type:             "message_end",
+		ID:               "",
+		Aborted:          nil,
+		ExtensionPath:    "",
+		Event:            "",
+		Error:            "",
+		Steering:         nil,
+		FollowUp:         nil,
+		Message:          jsontext.Value(body),
+		Method:           "",
+		NotifyType:       "",
+		Update:           framing.AssistantUpdate{},
+		ToolCallID:       "",
+		ToolName:         "",
+		Result:           nil,
+		Args:             nil,
+		IsError:          false,
 	}
 }

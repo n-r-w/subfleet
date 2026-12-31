@@ -242,6 +242,7 @@ if [ -n "$action" ]; then
                 printf '%s\n' '{"type":"message_end","message":{"role":"toolResult","toolCallId":"prior-tool"}}'
                 printf '%s\n' '{"type":"queue_update","steering":[],"followUp":[]}' '{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"expanded fixture input"}]}}'
                 if [ "$message" = background-after-steer ]; then
+                  printf '%s\n' '{"type":"entry_appended","entry":{"type":"custom_message","customType":"background-task-result","content":"failed child","details":{"taskId":"nested","status":"failed"}}}'
                   printf '%s\n' '{"type":"entry_appended","entry":{"type":"custom_message","customType":"background-task-result","content":"original background answer","details":{"taskId":"background-prior","toolName":"bash","status":"completed","summary":"original background answer"}}}'
                 fi
               else
@@ -251,7 +252,12 @@ if [ -n "$action" ]; then
                 background-before-steer)
                   busy=true
                   printf '%s\n' \
-                    '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"original-shell","name":"bash","arguments":{"command":"prior work"}}]}}' \
+                    '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"script","name":"codemode","arguments":{}},{"type":"toolCall","id":"original-shell","name":"bash","arguments":{"command":"prior work"}}]}}' \
+                    '{"type":"tool_execution_start","toolCallId":"script/0","parentToolCallId":"script","toolName":"read","args":{"path":"notes"}}' \
+                    '{"type":"tool_execution_end","toolCallId":"script/0","parentToolCallId":"script","toolName":"read","result":{"content":[{"type":"text","text":"read output"}]}}' \
+                    '{"type":"tool_execution_start","toolCallId":"script/1","parentToolCallId":"script","toolName":"bash","args":{"command":"prior work"}}' \
+                    '{"type":"tool_execution_end","toolCallId":"script/1","parentToolCallId":"script","toolName":"bash","result":{"structuredContent":{"backgrounded":true,"task_id":"nested"}}}' \
+                    '{"type":"message_end","message":{"role":"toolResult","toolCallId":"script","toolName":"codemode","content":[{"type":"text","text":"returned"}]}}' \
                     '{"type":"tool_execution_end","toolCallId":"original-shell","toolName":"bash","result":{"structuredContent":{"backgrounded":true,"task_id":"background-prior"}}}' ;;
                 '/template busy native turn')
                   busy=true

@@ -162,10 +162,11 @@ async function correlateTools() {
 function backgroundCommands() {
   const progress = (waiting, commands) => line({type:'extension_ui_request',method:'notify',id:'progress',notifyType:'info',
     message:JSON.stringify({nonce:config.nonce,type:'progress',waiting,commands,subagents:0})});
-  const launch = id => {
-    const args = {command:'same command',background:true};
-    line({type:'tool_execution_start',toolCallId:id,toolName:'bash',args});
-    line({type:'tool_execution_end',toolCallId:id,toolName:'bash',result:{
+  const launch = (id, parentToolCallId) => {
+    const command = id === 'script/2' ? 'echo ' + 'x'.repeat(500) : 'same command';
+    const args = {command,background:true};
+    line({type:'tool_execution_start',toolCallId:id,parentToolCallId,toolName:'bash',args});
+    line({type:'tool_execution_end',toolCallId:id,parentToolCallId,toolName:'bash',result:{
       content:[{type:'text',text:'launch receipt'}],structuredContent:{backgrounded:true,task_id:`bg-${id}`}}});
   };
   const result = (id, status, output) => line({type:'entry_appended',entry:{type:'custom_message',
@@ -173,18 +174,24 @@ function backgroundCommands() {
       ...(status==='failed'?{error:output}:{summary:output})}}});
   const release = watch('.', (_, name) => {
     if (!active) { release.close(); return; }
-    if (name === 'background-park') progress(true, 3);
+    if (name === 'background-park') progress(true, 5);
     if (name === 'background-results') {
       release.close();
       line({type:'entry_appended',entry:{type:'custom_message',customType:'subfleet-subagent-result',content:'unrelated result'}});
+      result('script/2','failed','child failure');
+      result('script/1','completed','child success');
       result('three','failed','shell failure');
       result('two','completed','');
       result('one','completed','shell success');
       settle();
     }
   });
+  line({type:'tool_execution_start',toolCallId:'script',toolName:'codemode',args:{}});
+  launch('script/1','script');
+  launch('script/2','script');
+  line({type:'tool_execution_end',toolCallId:'script',toolName:'codemode',result:{content:[{type:'text',text:'returned'}]}});
   for (const id of ['one','two','three']) launch(id);
-  progress(false, 3);
+  progress(false, 5);
 }
 // Run the installed coordinator against the peer's lifecycle events and a gated background result.
 async function parkSteeringReply() {

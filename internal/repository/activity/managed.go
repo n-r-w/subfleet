@@ -41,10 +41,18 @@ func ManagedAt(
 		}
 		args = data
 	}
+	var nested []byte
+	if len(item.NestedTools) > 0 {
+		data, err := json.Marshal(item.NestedTools)
+		if err != nil {
+			return err
+		}
+		nested = data
+	}
 	const insert = `INSERT INTO managed_events(owner,attempt_id,kind,item_id,body,tool,delta,diagnostic,outcome,
- tool_id,tool_subject,tool_args,tool_failed,interrupted_answer_id,tool_server,tool_output,tool_background)
+ tool_id,tool_subject,tool_args,tool_failed,interrupted_answer_id,tool_server,tool_output,tool_background,nested_tools)
  VALUES(?,nullif(?,0),?,?,nullif(?,''),nullif(?,''),?,nullif(?,''),nullif(?,''),
- nullif(?,''),nullif(?,''),?,?,?,nullif(?,''),nullif(?,''),?)
+ nullif(?,''),nullif(?,''),?,?,?,nullif(?,''),nullif(?,''),?,?)
  RETURNING id`
 	var event int64
 	if err := tx.QueryRowContext(
@@ -66,7 +74,7 @@ func ManagedAt(
 		item.InterruptedAnswerID,
 		item.ToolServer,
 		item.ToolOutput,
-		item.ToolBackground,
+		item.ToolBackground, nested,
 	).
 		Scan(&event); err != nil {
 		return err

@@ -79,7 +79,13 @@ func TestHistorySuccessSchemaSeparatesFramingFromRecords(t *testing.T) {
 	payload := contract.Components.Schemas["HistoryPayload"]
 	require.Equal(t, "object", payload.Type)
 	require.Empty(t, payload.Required)
-	require.Len(t, payload.Properties, 21)
+	require.Len(t, payload.Properties, 22)
+	require.Equal(t, "array", payload.Properties["nested_tools"].Type)
+	require.ElementsMatch(
+		t,
+		[]string{"id", "name", "done", "failed"},
+		contract.Components.Schemas["NestedToolObservation"].Required,
+	)
 	require.Equal(t, "object", payload.Properties["args"].Type)
 	for _, name := range []string{
 		"backend_session_id", "prompt", "text", "tool", "tool_id", "response", "detail", "pane_screen",

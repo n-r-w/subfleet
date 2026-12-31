@@ -13,7 +13,7 @@ const (
 	// Live background evidence must already exist at the observation being replayed.
 	taskToolLiveColumns = `coalesce(m.tool_background,0) OR (` + keyedTool + ` AND EXISTS (
  SELECT 1 FROM managed_events k WHERE ` + toolKey + ` AND k.id<=m.id AND k.tool_background=1)),
- coalesce(started_act.cursor,0),0,NULL,0`
+ coalesce(started_act.cursor,0),0,terminal_act.created_at_ms,coalesce(terminal.tool_failed,0)`
 	keyedTool              = `m.tool_id IS NOT NULL AND m.tool_id<>'' AND ` + taskByToolKind
 	toolKey                = `k.owner=m.owner AND k.attempt_id=m.attempt_id AND k.tool_id=m.tool_id`
 	taskToolHistoryColumns = `coalesce(m.tool_background,0) OR (` + keyedTool + ` AND EXISTS (
@@ -25,10 +25,13 @@ const (
  LEFT JOIN session_activity first_act ON first_act.cursor=(
  SELECT min(q.cursor) FROM managed_events k JOIN session_activity q ON q.managed_event=k.id
  WHERE ` + keyedTool + ` AND ` + toolKey + `)
- LEFT JOIN managed_events started ON started.id=first_act.managed_event AND first_act.cursor<a.cursor
+ LEFT JOIN managed_events started ON started.id=first_act.managed_event AND first_act.cursor<a.cursor`
+	// Only child observations can carry a prior script settlement in live replay.
+	taskToolTerminalJoins = `
  LEFT JOIN session_activity terminal_act ON terminal_act.managed_event=(
  SELECT k.id FROM managed_events k JOIN session_activity q ON q.managed_event=k.id
  WHERE ` + keyedTool + ` AND m.kind='tool_call' AND ` + toolKey + ` AND k.kind='tool_result'
+ AND (NOT ?2 OR (m.nested_tools IS NOT NULL AND k.id<m.id))
  ORDER BY k.id DESC LIMIT 1)
  LEFT JOIN managed_events terminal ON terminal.id=terminal_act.managed_event`
 )

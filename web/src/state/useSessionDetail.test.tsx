@@ -356,15 +356,24 @@ it.each(['overlapping tail', 'forward reattachment'])(
 
 // Rerendering a settled detached viewport does not authorize a read on every live cursor.
 it('keeps stationary detached spans quiet until navigation, pending work or recovery', async () => {
-  // Arrange a detached window with two settled rows and one visible-on-demand pending call.
+  // Arrange settled rows, an ordinary pending call and a returned script with pending work.
   const pending = { ...fact(3), kind: 'tool' as const, tool_state: 'pending' as const };
-  const detached = { ...page(10, [fact(1), fact(2), pending]), has_after: true };
+  const script = {
+    ...fact(4),
+    kind: 'tool' as const,
+    tool_state: 'succeeded' as const,
+    completed_at: fact(4).created_at,
+    tool_payload_deferred: true,
+    nested_tools: [{ id: 'one', name: 'bash', state: 'pending' as const }],
+  };
+  const rows = [fact(1), fact(2), pending, script];
+  const detached = { ...page(10, rows), has_after: true };
   vi.mocked(fetchSessionDetail).mockImplementation(async (_id, params) =>
     params.before
       ? {
           ...page(
             13,
-            [fact(1), fact(2), pending].filter((row) => row.index < (params.before ?? 0)),
+            rows.filter((row) => row.index < (params.before ?? 0)),
           ),
           has_after: true,
         }
@@ -407,18 +416,20 @@ it('keeps stationary detached spans quiet until navigation, pending work or reco
   await waitFor(() => expect(result.current.sessionDetailQuery.isFetching).toBe(false));
 
   // Act and assert: pending work refreshes even if the visible range stays unchanged.
-  act(() => result.current.setViewport(3, 3, false));
-  await waitFor(() => expect(result.current.sessionDetailQuery.isFetching).toBe(false));
-  vi.mocked(fetchSessionDetail).mockClear();
-  rerender({ task: summary(page(14, [])) });
-  await waitFor(() =>
-    expect(fetchSessionDetail).toHaveBeenCalledExactlyOnceWith(
-      's',
-      { limit: 50, before: 4 },
-      expect.any(AbortSignal),
-    ),
-  );
-  await waitFor(() => expect(result.current.sessionDetailQuery.isFetching).toBe(false));
+  for (const index of [pending.index, script.index]) {
+    act(() => result.current.setViewport(index, index, false));
+    await waitFor(() => expect(result.current.sessionDetailQuery.isFetching).toBe(false));
+    vi.mocked(fetchSessionDetail).mockClear();
+    rerender({ task: summary(page(11 + index, [])) });
+    await waitFor(() =>
+      expect(fetchSessionDetail).toHaveBeenCalledExactlyOnceWith(
+        's',
+        { limit: 50, before: index + 1 },
+        expect.any(AbortSignal),
+      ),
+    );
+    await waitFor(() => expect(result.current.sessionDetailQuery.isFetching).toBe(false));
+  }
 
   // Act and assert: a direct refetch still revalidates the detached viewport.
   vi.mocked(fetchSessionDetail).mockClear();
@@ -427,7 +438,7 @@ it('keeps stationary detached spans quiet until navigation, pending work or reco
   });
   expect(fetchSessionDetail).toHaveBeenCalledExactlyOnceWith(
     's',
-    { limit: 50, before: 4 },
+    { limit: 50, before: script.index + 1 },
     expect.any(AbortSignal),
   );
 });

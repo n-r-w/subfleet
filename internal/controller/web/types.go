@@ -401,6 +401,8 @@ type SessionEntryDetail struct {
 	Detail string
 	// ToolBackground reports whether the invocation moved to the background.
 	ToolBackground bool
+	// NestedTools records child observations under the parent tool ID.
+	NestedTools execution.NestedTools
 }
 
 // TranscriptEntry holds one projected semantic transcript entry for the Web API.
@@ -433,6 +435,8 @@ type TranscriptEntry struct {
 	ToolState string
 	// ToolBackground marks an invocation that moved to the background.
 	ToolBackground bool
+	// NestedTools records child observations under the parent tool ID.
+	NestedTools execution.NestedTools
 	// ToolPreview is the bounded collapsed label for a tool.
 	ToolPreview string
 	// ToolPayloadDeferred marks a tool whose logical payload requires another read.

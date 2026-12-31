@@ -174,6 +174,34 @@ func mapToolArgLinks(links map[string][]TranscriptFileLink) map[string][]webapi.
 	return out
 }
 
+// mapNestedTools exposes commands and results only on detail reads, not repeated timeline snapshots.
+func mapNestedTools(tools execution.NestedTools, detail bool) *[]webapi.NestedTool {
+	if len(tools) == 0 {
+		return nil
+	}
+	result := make([]webapi.NestedTool, len(tools))
+	for i, child := range tools {
+		state := webapi.TranscriptToolPending
+		if child.Failed {
+			state = webapi.TranscriptToolFailed
+		} else if child.Done {
+			state = webapi.TranscriptToolSucceeded
+		}
+		result[i] = webapi.NestedTool{
+			Id:      child.ID,
+			Name:    child.Name,
+			Command: nil,
+			State:   state,
+			Output:  nil,
+		}
+		if detail {
+			result[i].Command = optionalStringPtr(child.Command)
+			result[i].Output = optionalStringPtr(child.Output)
+		}
+	}
+	return &result
+}
+
 // mapTranscriptEntry adds the standalone SSE index to the shared entry projection.
 func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 	entry := mapSessionTranscriptEntry(e)
@@ -198,6 +226,7 @@ func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 		ToolServer:          entry.ToolServer,
 		ToolState:           entry.ToolState,
 		ToolBackground:      entry.ToolBackground,
+		NestedTools:         entry.NestedTools,
 		ToolPreview:         entry.ToolPreview,
 		ToolPayloadDeferred: entry.ToolPayloadDeferred,
 		TurnNumber:          entry.TurnNumber,
@@ -240,6 +269,7 @@ func mapSessionTranscriptEntry(e *TranscriptEntry) webapi.SessionTranscriptEntry
 		ToolServer:          optionalStringPtr(e.ToolServer),
 		ToolState:           toolState,
 		ToolBackground:      mo.EmptyableToOption(e.ToolBackground).ToPointer(),
+		NestedTools:         mapNestedTools(e.NestedTools, false),
 		ToolPreview:         optionalStringPtr(e.ToolPreview),
 		ToolPayloadDeferred: mo.EmptyableToOption(e.ToolPayloadDeferred).ToPointer(),
 		Text:                optionalStringPtr(e.Text),

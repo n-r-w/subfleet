@@ -27,6 +27,7 @@ func sessionOrigin(id string) webcontroller.FileOrigin {
 
 func fileEntry(kind transcript.EntryKind, body string, args []transcript.ToolArgument) transcript.Entry {
 	return transcript.Entry{
+		NestedTools:    nil,
 		ToolBackground: false,
 		Index:          0,
 		Kind:           kind,

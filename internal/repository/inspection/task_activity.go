@@ -366,7 +366,7 @@ func taskSliceQuery(streamPhases bool) string {
  ` + eventrow.Columns + `
  ` + taskCandidateSource + childSettlementResult + `
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
- ` + joins + `
+ ` + joins + taskToolTerminalJoins + `
  LEFT JOIN session_activity started_act ON started_act.managed_event=started.id
  LEFT JOIN orchestrators o ON o.id=m.owner
  LEFT JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id
@@ -435,6 +435,9 @@ func readTaskActivityRows(
 	}
 	if readErr := errors.Join(rows.Err(), rows.Close()); readErr != nil {
 		return webmonitor.ActivityPage{}, readErr
+	}
+	if nestedErr := projectNestedTools(ctx, tx, timeline, streamPhases); nestedErr != nil {
+		return webmonitor.ActivityPage{}, nestedErr
 	}
 	if actionErr := projectActions(ctx, tx, timeline, streamPhases); actionErr != nil {
 		return webmonitor.ActivityPage{}, actionErr

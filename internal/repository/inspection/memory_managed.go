@@ -186,7 +186,8 @@ const managedMemoryItems = `SELECT a.cursor,m.kind,a.created_at_ms,m.outcome,m.a
  JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id ` + nativeStartJoin + `
  ` + managedInputMembers + `
  ` + managedSteerOperation + `
- WHERE m.owner=? AND a.visibility=0 AND m.attempt_id IN (SELECT value FROM json_each(?)) ORDER BY a.cursor`
+ WHERE m.owner=? AND m.nested_tools IS NULL AND a.visibility=0
+ AND m.attempt_id IN (SELECT value FROM json_each(?)) ORDER BY a.cursor`
 
 // scanManagedMemoryItem decodes a text fact while retaining the original tool argument number types.
 func scanManagedMemoryItem(row *sql.Rows) (memory.ManagedItem, error) {

@@ -313,7 +313,8 @@ export type ErrorDetail = components['schemas']['ErrorDetail'];
 export type Failure = components['schemas']['Failure'];
 export type ReloadResult = components['schemas']['ReloadResult'];
 export type SessionDetailResponse = components['schemas']['SessionDetailResponse'];
-type SessionTranscriptEntry = components['schemas']['SessionTranscriptEntry'];
+// Wire entry before the view adds its history coordinates.
+export type SessionTranscriptEntry = components['schemas']['SessionTranscriptEntry'];
 // View entries use the REST row cursor as their source coordinate, not the standalone SSE index.
 export type TranscriptEntry = SessionTranscriptEntry & { index: number; slot?: number };
 export type TranscriptEntryKind = components['schemas']['TranscriptEntryKind'];

@@ -28,6 +28,7 @@ func TestTaskActivityDetailResponse(t *testing.T) {
 		s := New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 		kind := execution.EventKind(execution.ToolResult)
 		monitor.EXPECT().GetTaskActivityDetail(gomock.Any(), "task", int64(3)).Return(TaskActivityDetail{
+			NestedTools:    nil,
 			ResolvedCursor: 2,
 			Kind:           kind,
 			CompletedAt:    mo.None[time.Time](),
@@ -66,6 +67,7 @@ func TestSessionEntryDetailResponse(t *testing.T) {
 	readErr := errors.New("history read failed")
 	monitor.EXPECT().GetSessionEntryDetail(gomock.Any(), "session", int64(2), 1).Return(SessionEntryDetail{}, readErr)
 	monitor.EXPECT().GetSessionEntryDetail(gomock.Any(), "session", int64(2), 2).Return(SessionEntryDetail{
+		NestedTools:    nil,
 		ToolState:      "succeeded",
 		CompletedAt:    mo.None[time.Time](),
 		Subject:        "",

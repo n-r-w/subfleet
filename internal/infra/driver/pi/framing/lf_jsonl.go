@@ -93,24 +93,25 @@ func FailedAssistant(reason string) bool { return reason == reasonError || reaso
 
 // Envelope selects a single protocol record without decoding unrelated payloads.
 type Envelope struct {
-	Type          string          `json:"type"`                  // Wire record kind.
-	ID            string          `json:"id"`                    // Correlation ID on response frames.
-	Message       jsontext.Value  `json:"message"`               // Raw message payload for start/end events.
-	Aborted       *bool           `json:"aborted"`               // Abort flag on settlement and compaction.
-	ExtensionPath string          `json:"extensionPath"`         // Originating extension or command scope on errors.
-	Event         string          `json:"event"`                 // Failing extension lifecycle event name.
-	Error         string          `json:"error"`                 // Error detail reported by an extension failure.
-	Steering      []string        `json:"steering"`              // Pending steering queue snapshot.
-	FollowUp      []string        `json:"followUp"`              // Pending follow-up queue snapshot.
-	Method        string          `json:"method"`                // UI request method name.
-	NotifyType    string          `json:"notifyType"`            // Notification severity (info, warning, error).
-	Update        AssistantUpdate `json:"assistantMessageEvent"` // Partial assistant delta payload.
-	ToolCallID    string          `json:"toolCallId"`            // Tool call identifier for execution events.
-	ToolName      string          `json:"toolName"`              // Invoked tool name for execution events.
-	Args          jsontext.Value  `json:"args"`                  // Tool arguments on execution start.
-	Result        jsontext.Value  `json:"result"`                // Tool or compaction result JSON.
-	Entry         jsontext.Value  `json:"entry,omitempty"`       // Raw committed native session entry.
-	IsError       bool            `json:"isError"`               // Whether the tool execution ended in error.
+	Type             string          `json:"type"`                  // Wire record kind.
+	ID               string          `json:"id"`                    // Correlation ID on response frames.
+	Message          jsontext.Value  `json:"message"`               // Raw message payload for start/end events.
+	Aborted          *bool           `json:"aborted"`               // Abort flag on settlement and compaction.
+	ExtensionPath    string          `json:"extensionPath"`         // Originating extension or command scope on errors.
+	Event            string          `json:"event"`                 // Failing extension lifecycle event name.
+	Error            string          `json:"error"`                 // Error detail reported by an extension failure.
+	Steering         []string        `json:"steering"`              // Pending steering queue snapshot.
+	FollowUp         []string        `json:"followUp"`              // Pending follow-up queue snapshot.
+	Method           string          `json:"method"`                // UI request method name.
+	NotifyType       string          `json:"notifyType"`            // Notification severity (info, warning, error).
+	Update           AssistantUpdate `json:"assistantMessageEvent"` // Partial assistant delta payload.
+	ParentToolCallID string          `json:"parentToolCallId"`      // Native caller for a nested invocation.
+	ToolCallID       string          `json:"toolCallId"`            // Tool call identifier for execution events.
+	ToolName         string          `json:"toolName"`              // Invoked tool name for execution events.
+	Args             jsontext.Value  `json:"args"`                  // Tool arguments on execution start.
+	Result           jsontext.Value  `json:"result"`                // Tool or compaction result JSON.
+	Entry            jsontext.Value  `json:"entry,omitempty"`       // Raw committed native session entry.
+	IsError          bool            `json:"isError"`               // Whether the tool execution ended in error.
 }
 
 // Acknowledgment keeps missing success distinct from an explicit refusal.

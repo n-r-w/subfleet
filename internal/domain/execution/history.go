@@ -57,6 +57,8 @@ type HistoryFacts struct {
 	ToolArgs    map[string]any // ToolArgs is nil when no argument object was recorded.
 	// ToolBackground marks an observation that moved a running tool to the background.
 	ToolBackground mo.Option[bool]
+	// NestedTools records child observations under the parent tool ID.
+	NestedTools NestedTools
 	// Failed reports whether the tool call or operation failed.
 	Failed mo.Option[bool]
 	// Outcome holds the terminal outcome recorded on turn completion.

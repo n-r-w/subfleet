@@ -182,6 +182,7 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 
 	// Arrange a command moving to the background instead of a structured setup result.
 	item.Chat = mo.Some(chat.Item{
+		NestedTools:         nil,
 		ID:                  "shell",
 		AttemptID:           1,
 		ToolID:              "shell",

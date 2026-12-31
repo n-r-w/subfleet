@@ -178,6 +178,8 @@ type Progress struct {
 	Args    map[string]any // Args is nil when the call supplied no argument object.
 	// Background marks a running tool call that has moved to the background.
 	Background bool
+	// NestedTools records child observations under the parent tool ID.
+	NestedTools NestedTools
 	// Failed reports whether the tool invocation returned an error.
 	Failed bool
 }

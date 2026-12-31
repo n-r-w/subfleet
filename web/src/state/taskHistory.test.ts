@@ -197,6 +197,58 @@ it('keeps keyed corrections in the window and advances transport past discarded 
   expect(amended?.transportCursor).toBe(21);
 });
 
+// Child completion can arrive beyond the loaded page after the script has returned.
+it('keeps detached nested outcomes across an overlapping prepend', () => {
+  // Arrange a retained script with an unfinished command.
+  const child = { id: 'one', name: 'bash', state: 'pending' as const };
+  const call = {
+    cursor: 2,
+    kind: 'tool_call',
+    created_at: detail.task.created_at,
+    chat: {
+      attempt_id: 1,
+      item_id: 'invoke',
+      tool_id: 'script',
+      tool: 'codemode',
+      nested_tools: [child],
+      tool_payload_deferred: true,
+    },
+  } satisfies Activity;
+  const state = cut(4, [call], true);
+  const completed_at = '2026-01-01T00:01:00Z';
+  const nested_tools = [{ ...child, state: 'failed' as const }];
+
+  // Act on a child-only marker and then an older snapshot of the same script.
+  const updated = appendActivity(state, {
+    ...call,
+    cursor: 5,
+    completed_at,
+    chat: { ...call.chat, item_id: 'update', tool_anchor_cursor: 2, nested_tools },
+  });
+  if (!updated) throw new Error('Expected retained history');
+  const prepended = joinTaskPage(
+    updated,
+    {
+      ...detail,
+      cursor: 4,
+      has_after: true,
+      timeline: [{ cursor: 1, kind: 'turn_started', created_at: call.created_at }, call],
+      count_before: 0,
+      count_within: 2,
+      count_after: 2,
+      history_indices: [0, 1],
+    } as TaskSnapshot,
+    true,
+    1,
+  );
+
+  // Assert the failure stays on the returned script without attaching the live tail.
+  const expected = { firstDisplayCursor: 2, completed_at, chat: { nested_tools } };
+  expect(updated.history.rows.toArray()).toMatchObject([expected]);
+  expect(updated.loadedBounds).toEqual(state.loadedBounds);
+  expect(prepended.history.rows.last()).toMatchObject(expected);
+});
+
 // A detached background confirmation survives a marker-free result and a historical prepend.
 it('keeps the background marker on the retained invocation across an overlapping prepend', () => {
   // Arrange two attempts that reuse a tool ID in a historical window.

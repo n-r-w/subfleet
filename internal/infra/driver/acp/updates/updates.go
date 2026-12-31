@@ -277,16 +277,17 @@ func (c *Coalescer) CloseStreamedBlock() mo.Option[execution.Progress] {
 // prose constructs text or thinking progress for a chunk or full block.
 func prose(kind execution.OutputKind, text string) execution.Progress {
 	return execution.Progress{
-		Background: false,
-		Kind:       kind,
-		ToolServer: "",
-		ToolOutput: "",
-		Text:       text,
-		Tool:       "",
-		ToolID:     "",
-		Subject:    "",
-		Args:       nil,
-		Failed:     false,
+		NestedTools: nil,
+		Background:  false,
+		Kind:        kind,
+		ToolServer:  "",
+		ToolOutput:  "",
+		Text:        text,
+		Tool:        "",
+		ToolID:      "",
+		Subject:     "",
+		Args:        nil,
+		Failed:      false,
 	}
 }
 
@@ -473,16 +474,17 @@ func (c *Coalescer) handleToolCall(
 	var out []execution.Progress
 	if body.SessionUpdate == KindToolCall {
 		out = append(c.Flush(), execution.Progress{
-			Background: false,
-			ToolServer: payload.ToolServer,
-			ToolOutput: "",
-			Kind:       execution.ToolCall,
-			Text:       "",
-			Tool:       st.label(),
-			ToolID:     payload.ToolID,
-			Subject:    payload.Subject,
-			Args:       payload.Args,
-			Failed:     false,
+			NestedTools: nil,
+			Background:  false,
+			ToolServer:  payload.ToolServer,
+			ToolOutput:  "",
+			Kind:        execution.ToolCall,
+			Text:        "",
+			Tool:        st.label(),
+			ToolID:      payload.ToolID,
+			Subject:     payload.Subject,
+			Args:        payload.Args,
+			Failed:      false,
 		})
 	}
 	if !isTerminalStatus(body.Status) || st.settled {
@@ -504,16 +506,17 @@ func (c *Coalescer) handleToolCall(
 		output = ""
 	}
 	out = append(out, execution.Progress{
-		Background: false,
-		ToolServer: st.toolServer,
-		ToolOutput: output,
-		Kind:       execution.ToolResult,
-		Text:       text,
-		Tool:       st.label(),
-		ToolID:     payload.ToolID,
-		Subject:    subject,
-		Args:       st.updatedArgs,
-		Failed:     body.Status == StatusFailed || result.Failed,
+		NestedTools: nil,
+		Background:  false,
+		ToolServer:  st.toolServer,
+		ToolOutput:  output,
+		Kind:        execution.ToolResult,
+		Text:        text,
+		Tool:        st.label(),
+		ToolID:      payload.ToolID,
+		Subject:     subject,
+		Args:        st.updatedArgs,
+		Failed:      body.Status == StatusFailed || result.Failed,
 	})
 	if st.priorTurns > 0 {
 		prior := make([]int64, len(out))

@@ -330,6 +330,7 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 			ToolArgs:            c.ToolArgs,
 			ToolFailed:          toolFailed.ToPointer(),
 			ToolBackground:      mo.EmptyableToOption(c.ToolBackground).ToPointer(),
+			NestedTools:         mapNestedTools(c.NestedTools, false),
 			Images:              optionalImages(c.Images),
 			AttemptId:           c.AttemptID,
 			MessageId:           mo.EmptyableToOption(c.MessageID).ToPointer(),

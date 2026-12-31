@@ -115,16 +115,17 @@ func (s *State) clearTurnState() {
 // emitDiagnostic publishes one user-facing diagnostic progress event.
 func (s *State) emitDiagnostic(ctx context.Context, msg string) error {
 	diag := execution.Progress{
-		Background: false,
-		ToolServer: "",
-		ToolOutput: "",
-		Kind:       execution.Diagnostic,
-		Text:       msg,
-		Tool:       "",
-		ToolID:     "",
-		Subject:    "",
-		Args:       nil,
-		Failed:     false,
+		NestedTools: nil,
+		Background:  false,
+		ToolServer:  "",
+		ToolOutput:  "",
+		Kind:        execution.Diagnostic,
+		Text:        msg,
+		Tool:        "",
+		ToolID:      "",
+		Subject:     "",
+		Args:        nil,
+		Failed:      false,
 	}
 	return s.Emit(ctx, executionuc.NewOutputEvent(s.Epoch, diag))
 }

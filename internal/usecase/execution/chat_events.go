@@ -389,6 +389,7 @@ func outputChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	c.Item.Tool = p.Tool
 	c.Item.ToolServer, c.Item.ToolOutput = p.ToolServer, p.ToolOutput
 	c.Item.ToolID, c.Item.ToolSubject = p.ToolID, p.Subject
+	c.Item.NestedTools = p.NestedTools
 	c.Item.ToolArgs, c.Item.ToolFailed, c.Item.ToolBackground = p.Args, p.Failed, p.Background
 	c.Item.Delta = e.Delta
 	return c, nil
@@ -461,6 +462,7 @@ func (r ManagedRecord) Instruction(position int) chat.Item {
 		id += ":" + strconv.FormatInt(r.Messages[position].ID, 10)
 	}
 	return chat.Item{
+		NestedTools:         nil,
 		ToolBackground:      false,
 		ToolServer:          "",
 		ToolOutput:          "",

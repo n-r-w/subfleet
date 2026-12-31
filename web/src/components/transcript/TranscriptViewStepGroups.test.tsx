@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import * as api from '../../api/client';
 import type { TranscriptEntry } from '../../api/types';
 import { renderStream as render } from '../../test/virtual';
 import { type TranscriptPosition, TranscriptView } from './TranscriptView';
@@ -123,6 +124,77 @@ it.each(['header', 'first child'] as const)(
     });
   },
 );
+
+// Script completion does not settle its nested commands or change top-level membership.
+it('keeps nested work active inside a completed script', async () => {
+  // Arrange two commands that outlive the script.
+  const nested = [
+    { id: 'one', name: 'bash', command: 'task check', state: 'pending' as const },
+    {
+      id: 'two',
+      name: 'bash',
+      command: 'task lint\n'.repeat(12),
+      state: 'pending' as const,
+    },
+  ];
+  const created_at = '2026-12-17T08:00:00Z';
+  const completed_at = '2026-12-17T08:00:01Z';
+  const prior = makeEntry(1, { kind: 'tool', tool_name: 'bash', tool_state: 'succeeded' });
+  const script = makeEntry(2, {
+    kind: 'tool',
+    tool_name: 'codemode',
+    created_at,
+    completed_at,
+    tool_state: 'succeeded',
+    tool_payload_deferred: true,
+    nested_tools: nested.map(({ id, name, state }) => ({ id, name, state })),
+  });
+  const payload = { completed_at, tool_state: 'succeeded' as const, nested_tools: nested };
+  const fetch = vi.spyOn(api, 'fetchSessionEntryDetail').mockResolvedValue(payload);
+  onTestFinished(() => fetch.mockRestore());
+  const view = (active: boolean, entry = script) => (
+    <TranscriptView
+      sessionId="nested"
+      entries={[prior, entry]}
+      sessionActive={active}
+      activeTurn={1}
+      subagentRoles={{}}
+    />
+  );
+  const { rerender } = render(view(true));
+  // Act and assert: one script contributes activity, but only the direct command is counted.
+  const group = await screen.findByRole('button', { name: /codemode \(1\)/ });
+  expect(group).toHaveTextContent('bash (1)');
+  expect(within(group).getByRole('img', { name: 'Steps: running' })).toBeVisible();
+  fireEvent.click(group);
+  const parent = await screen.findByText('codemode');
+  expect(screen.getByRole('img', { name: 'Tool: running' })).toBeVisible();
+  fireEvent.click(parent);
+  expect(await screen.findAllByRole('img', { name: 'bash: running' })).toHaveLength(2);
+
+  // Act when the second command fails without changing the parent.
+  const settled = nested.map((tool) =>
+    tool.id === 'two' ? { ...tool, state: 'failed' as const } : tool,
+  );
+  fetch.mockResolvedValue({ ...payload, nested_tools: settled });
+  const updated = {
+    ...script,
+    nested_tools: settled.map(({ id, name, state }) => ({ id, name, state })),
+  };
+  rerender(view(true, updated));
+
+  // Assert long input remains expandable even when the failed command had no output.
+  expect(await screen.findByRole('img', { name: 'bash: failed' })).toBeVisible();
+  expect(await screen.findByRole('button', { name: /Show all/ })).toBeVisible();
+  expect(screen.getByText('(no output)')).toBeVisible();
+  expect(screen.getByText('Error')).toBeVisible();
+  expect(screen.getByRole('img', { name: 'bash: running' })).toBeVisible();
+  // Act and assert: stopping the session leaves unfinished work unresolved.
+  rerender(view(false, updated));
+  expect(await screen.findByText('No result')).toBeVisible();
+  expect(screen.queryByRole('img', { name: /running/ })).toBeNull();
+  expect(group).toHaveAttribute('aria-expanded', 'true');
+});
 
 // Starting and successfully settling an adjacent tool preserves the collapsed tail row.
 it('groups live calls immediately and pins failures and inactive calls outside the group', async () => {

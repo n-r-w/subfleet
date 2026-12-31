@@ -5,6 +5,7 @@ import type {
   WebSessionSummary,
 } from '../api/types';
 import { type HistoryWindow, mergeHistoryWindow, readHistoryWindow } from './historyPosition';
+import { hasPendingNested } from './nestedTools';
 import { nextReadSequence } from './readSequence';
 
 // The session cache retains authoritative history coordinates alongside its loaded rows.
@@ -183,8 +184,8 @@ export function reconcileSessionTail(
       if (
         entry?.kind !== 'tool' ||
         entry.hidden ||
-        entry.completed_at ||
-        entry.tool_state !== 'pending'
+        ((entry.completed_at || entry.tool_state !== 'pending') &&
+          !hasPendingNested(entry.nested_tools))
       )
         continue;
       toolRevisions[sessionEntryKey(row)] = { revision, stale: true };

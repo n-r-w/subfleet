@@ -63,6 +63,7 @@ func makeSessionSummary(id string, now time.Time) SessionSummary {
 
 func makeTranscriptEntry(index int, kind, status string, now time.Time) TranscriptEntry {
 	return TranscriptEntry{
+		NestedTools:         nil,
 		Index:               index,
 		Kind:                kind,
 		Hidden:              false,
