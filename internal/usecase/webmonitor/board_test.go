@@ -4,6 +4,7 @@ package webmonitor
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -86,7 +87,7 @@ func TestBoardProjection(t *testing.T) {
 		GroupFilter:     projectgroup.Filter{},
 		ProjectSort:     web.ProjectSortLatestChat,
 		IncludeUnstaged: true,
-		CellLimit:       2,
+		CellLimit:       mo.Some(2),
 		LaneLimit:       1,
 		LaneOffset:      0,
 	}
@@ -226,7 +227,7 @@ func TestBoardGroupScopingAndFocusFallback(t *testing.T) {
 		},
 		ProjectSort:     web.ProjectSortLatestChat,
 		IncludeUnstaged: true,
-		CellLimit:       20,
+		CellLimit:       mo.Some(20),
 		LaneLimit:       30,
 		LaneOffset:      0,
 	})
@@ -247,7 +248,7 @@ func TestBoardGroupScopingAndFocusFallback(t *testing.T) {
 		},
 		ProjectSort:     web.ProjectSortLatestChat,
 		IncludeUnstaged: true,
-		CellLimit:       20,
+		CellLimit:       mo.Some(20),
 		LaneLimit:       30,
 		LaneOffset:      0,
 	})
@@ -256,6 +257,97 @@ func TestBoardGroupScopingAndFocusFallback(t *testing.T) {
 	require.Equal(t, []string{"work"}, projectNames(inScopeZero.Projects))
 	require.Empty(t, inScopeZero.Lanes)
 	require.Zero(t, inScopeZero.TotalLanes)
+}
+
+// TestBoardFallbackCellLimitDefaults verifies that discarding an out-of-group focus applies
+// the overview cell default (20) rather than the focused default (100), while preserving explicit limits.
+func TestBoardFallbackCellLimitDefaults(t *testing.T) {
+	t.Parallel()
+	// Arrange 21 active Work tasks and 1 Personal task.
+	ctrl := gomock.NewController(t)
+	repo, source, probes := NewMockSessionQueryRepository(
+		ctrl,
+	), NewMockSessionSource(
+		ctrl,
+	), NewMockCheckoutInspector(
+		ctrl,
+	)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
+	workKey := projectid.Key("", "/work")
+	personalKey := projectid.Key("", "/personal")
+	tasks := make([]TaskRow, 0, 22)
+	for i := range 21 {
+		tasks = append(
+			tasks,
+			stagedNavigationRow(fmt.Sprintf("w%02d", i), "/work", int64(i+1), workstage.CategoryActive, 0),
+		)
+	}
+	tasks = append(tasks, stagedNavigationRow("p1", "/personal", 100, workstage.CategoryActive, 0))
+	navigation := TaskNavigation{
+		Tasks:    tasks,
+		Registry: CheckoutRegistry{},
+		GroupMemberships: map[string][]string{
+			workKey:     {"grp_work"},
+			personalKey: {"grp_personal"},
+		},
+	}
+	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(navigation, nil).Times(3)
+	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).Times(3)
+	source.EXPECT().InspectLiveFaults().Return(nil).Times(3)
+	source.EXPECT().ChatFaults().Return(nil).Times(3)
+	workFilter := projectgroup.Filter{
+		GroupIDs:         []string{"grp_work"},
+		IncludeUngrouped: false,
+	}
+
+	// Act with omitted cell_limit and stale out-of-group focus.
+	staleFocus, err := svc.GetBoard(t.Context(), web.BoardQuery{
+		Search:          mo.None[string](),
+		Project:         mo.Some(personalKey),
+		GroupFilter:     workFilter,
+		ProjectSort:     web.ProjectSortLatestChat,
+		IncludeUnstaged: true,
+		CellLimit:       mo.None[int](),
+		LaneLimit:       30,
+		LaneOffset:      0,
+	})
+	// Assert fallback overview cell uses the 20-card overview default and reports HasMore.
+	require.NoError(t, err)
+	require.Len(t, staleFocus.Lanes, 1)
+	require.Len(t, staleFocus.Lanes[0].Staged[workstage.CategoryActive].Tasks, 20)
+	require.True(t, staleFocus.Lanes[0].Staged[workstage.CategoryActive].HasMore)
+
+	// Act with explicit cell_limit=100 and stale out-of-group focus.
+	explicitLimit, err := svc.GetBoard(t.Context(), web.BoardQuery{
+		Search:          mo.None[string](),
+		Project:         mo.Some(personalKey),
+		GroupFilter:     workFilter,
+		ProjectSort:     web.ProjectSortLatestChat,
+		IncludeUnstaged: true,
+		CellLimit:       mo.Some(100),
+		LaneLimit:       30,
+		LaneOffset:      0,
+	})
+	// Assert explicit cell_limit is honored even after dropping focus.
+	require.NoError(t, err)
+	require.Len(t, explicitLimit.Lanes[0].Staged[workstage.CategoryActive].Tasks, 21)
+	require.False(t, explicitLimit.Lanes[0].Staged[workstage.CategoryActive].HasMore)
+
+	// Act with omitted cell_limit and in-scope Work focus.
+	inScopeFocus, err := svc.GetBoard(t.Context(), web.BoardQuery{
+		Search:          mo.None[string](),
+		Project:         mo.Some(workKey),
+		GroupFilter:     workFilter,
+		ProjectSort:     web.ProjectSortLatestChat,
+		IncludeUnstaged: true,
+		CellLimit:       mo.None[int](),
+		LaneLimit:       30,
+		LaneOffset:      0,
+	})
+	// Assert retained in-scope focus still gets the 100-card focused default.
+	require.NoError(t, err)
+	require.Len(t, inScopeFocus.Lanes[0].Staged[workstage.CategoryActive].Tasks, 21)
+	require.False(t, inScopeFocus.Lanes[0].Staged[workstage.CategoryActive].HasMore)
 }
 
 func stagedNavigationRow(id, path string, created int64, category workstage.Category, order int) TaskRow {

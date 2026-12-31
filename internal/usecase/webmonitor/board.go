@@ -14,6 +14,12 @@ import (
 // unassignedCategory groups tasks with no assignment without introducing a catalog category.
 const unassignedCategory workstage.Category = ""
 
+// Default per-cell card limits for overview and focused board views.
+const (
+	defaultBoardCellLimit   = 20
+	defaultFocusedCellLimit = 100
+)
+
 // GetBoard returns a bounded overview of matching active tasks.
 func (s *Service) GetBoard(ctx context.Context, query web.BoardQuery) (web.BoardView, error) {
 	nav, err := s.loadNavigation(ctx)
@@ -27,6 +33,10 @@ func (s *Service) GetBoard(ctx context.Context, query web.BoardQuery) (web.Board
 		// Drop an out-of-scope focus immediately so filtered swimlanes and totals render without error.
 		focus = ""
 		query.Project = mo.None[string]()
+	}
+	cellLimit := query.CellLimit.OrElse(defaultBoardCellLimit)
+	if query.CellLimit.IsNone() && focus != "" {
+		cellLimit = defaultFocusedCellLimit
 	}
 	projects := make(map[string]web.TaskProject)
 	byProject := make(map[string][]web.Task)
@@ -48,7 +58,7 @@ func (s *Service) GetBoard(ctx context.Context, query web.BoardQuery) (web.Board
 	}
 	choices := lo.Values(projects)
 	sortTaskProjects(choices, byProject, query.ProjectSort, "", false)
-	lanes, counts, total := boardLanes(choices, byProject, query)
+	lanes, counts, total := boardLanes(choices, byProject, query, cellLimit)
 	return web.BoardView{
 		HomePath:     mo.EmptyableToOption(s.homeDir),
 		Counts:       counts,
@@ -60,7 +70,7 @@ func (s *Service) GetBoard(ctx context.Context, query web.BoardQuery) (web.Board
 }
 
 // boardLanes counts all matches before column hiding, and projects only the requested lane page.
-func boardLanes(projects []web.TaskProject, matches map[string][]web.Task, query web.BoardQuery) (
+func boardLanes(projects []web.TaskProject, matches map[string][]web.Task, query web.BoardQuery, cellLimit int) (
 	[]web.BoardLane, web.BoardCategoryCounts, int,
 ) {
 	lanes := make([]web.BoardLane, 0, min(query.LaneLimit, len(projects)))
@@ -83,7 +93,7 @@ func boardLanes(projects []web.TaskProject, matches map[string][]web.Task, query
 			continue
 		}
 		if total >= query.LaneOffset && len(lanes) < query.LaneLimit {
-			lanes = append(lanes, boardLane(project, laneCounts, cards, query))
+			lanes = append(lanes, boardLane(project, laneCounts, cards, query, cellLimit))
 		}
 		total++
 	}
@@ -112,16 +122,17 @@ func boardLane(
 	counts web.BoardCategoryCounts,
 	cards []web.Task,
 	query web.BoardQuery,
+	cellLimit int,
 ) web.BoardLane {
 	cells := lo.GroupBy(cards, func(task web.Task) workstage.Category { return task.WorkStage.OrEmpty().Category })
 	categories := workstage.AllCategories()
 	staged := make(map[workstage.Category]web.BoardCell, len(categories))
 	for _, category := range categories {
-		staged[category] = boardCell(cells[category], query.CellLimit)
+		staged[category] = boardCell(cells[category], cellLimit)
 	}
 	unstaged := mo.None[web.BoardCell]()
 	if query.IncludeUnstaged {
-		unstaged = mo.Some(boardCell(cells[unassignedCategory], query.CellLimit))
+		unstaged = mo.Some(boardCell(cells[unassignedCategory], cellLimit))
 	}
 	return web.BoardLane{
 		Project:  project,

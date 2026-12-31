@@ -19,8 +19,8 @@ type BoardQuery struct {
 	ProjectSort ProjectSort
 	// IncludeUnstaged includes the unstaged cell and unstaged-only lanes.
 	IncludeUnstaged bool
-	// CellLimit bounds cards returned in each cell.
-	CellLimit int
+	// CellLimit optionally bounds cards returned per cell; when absent, overview or focused defaults apply.
+	CellLimit mo.Option[int]
 	// LaneLimit bounds the number of lanes returned.
 	LaneLimit int
 	// LaneOffset skips included lanes.
