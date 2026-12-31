@@ -15,9 +15,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
-// Quota work and freshness intervals are independent of request deadlines.
+// Quota work, retry, and freshness intervals are independent of request deadlines.
 const (
-	defaultProbeTimeout      = 15 * time.Second
+	defaultProbeTimeout      = 20 * time.Second
+	defaultProbeMaxAttempts  = 3
+	defaultProbeRetryInitial = 2 * time.Second
+	defaultProbeRetryMax     = 5 * time.Second
+	defaultProbeRetryMult    = 2.5
 	defaultTurnDebounce      = 5 * time.Second
 	defaultFreshnessWindow   = 60 * time.Second
 	defaultAutoProbeCooldown = 60 * time.Second

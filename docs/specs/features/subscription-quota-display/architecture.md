@@ -252,8 +252,8 @@ flowchart TD
   - Freshness eligibility is evaluated independently on **every** main-stream attach, **every** live config reload while `connectedClients > 0`, and **every** re-enable of a disabled subscription: a subscription is considered fresh only when it has a complete snapshot with `LastError.IsNone()` and `now.Sub(LastCompleteAt) < freshnessThreshold` (failed or unclassified candidates are always eligible, subject only to single-in-flight coalescing and the per-subscription automatic CLI probe cooldown).
   - **Automatic CLI probe cooldown:** Every subscription enforces a 60-second minimum interval (`defaultAutoProbeCooldown`) after the completion of its previous non-retired CLI probe before admitting another automatic CLI probe (periodic, post-turn, or freshness/error retry). Automatic demand arriving during the cooldown is coalesced and deferred via a per-subscription timer until the cooldown expires (canceled on last-client detach, disable/removal/replacement, complete push recovery, or immediate manual refresh). Manual `POST /api/v1/web/quota/refresh` bypasses the cooldown immediately.
 - **Probe retirement and isolation (`FRQ.10`, `FRQ.12`, `NRQ.04`):**
-  - Each subscription owns at most one active in-flight probe slot (`cancel`, `generation`, `startedAt`).
-  - Disabling, removing, or changing a subscription's probe backend cancels its active probe context, stops its debounce timer, and increments its generation so any late completion or cancellation error is discarded (never recorded as a provider fault). Codex's one-shot probe explicitly closes and reaps its stdio subprocess group on context cancellation.
+  - Each subscription owns at most one active in-flight probe slot (`cancel`, `generation`). Transient probe failures and per-attempt timeouts (`20s`) retry up to twice with short backoff (`2s`, `5s`) via `cenkalti/backoff/v7` inside the active slot before surfacing an error; permanent failures (such as unauthenticated accounts, invalid CLI configuration, missing executables, or JSON decode errors) stop immediately without retrying.
+  - Disabling, removing, or changing a subscription's probe backend cancels its active probe context (aborting both in-flight attempts and any backoff sleep), stops its debounce and cooldown timers, and increments its generation so any late completion or cancellation error is discarded (never recorded as a provider fault). Codex's one-shot probe explicitly closes and reaps its stdio subprocess group on context cancellation.
   - Re-enabling a subscription while an old probe is tearing down serializes admission cleanly so two probes never overlap for the same `SubscriptionID`.
 - **Serialized push vs pull merging and incomplete metadata (`FRQ.04`, `FRQ.09`, `FRQ.10`):**
   - All cache mutations serialize under the coordinator lock. A pull completing with `startedAt` older than a newer push's group update preserves the newer push data instead of reverting it.
@@ -276,7 +276,7 @@ flowchart TD
 - **Operator preferences (SQLite `RM50` `shared_settings`, namespace `quota`, global scope):**
   - `display_mode`: `"remaining"` (default) or `"used"`.
   - `disabled_subscriptions`: `[]` (default; all discovered subscriptions enabled).
-- **Fixed operational bounds (daemon constants, not operator YAML knobs):** Per-probe timeout, post-turn debounce interval, connection freshness threshold, automatic CLI probe cooldown (60 seconds per subscription), and periodic polling interval (~5 minutes).
+- **Fixed operational bounds (daemon constants, not operator YAML knobs):** Per-attempt probe timeout (`20s`), bounded transient probe retries (up to 2 retries with `2s` / `5s` backoff), post-turn debounce interval, connection freshness threshold, automatic CLI probe cooldown (60 seconds per subscription), and periodic polling interval (~5 minutes).
 
 ## Non-Functional Considerations
 
@@ -291,7 +291,7 @@ flowchart TD
 
 - Single-owner trusted local/remote Operator boundary (identical to existing `/api/v1/web/*` endpoints).
 - **Antigravity authentication isolation (`NRQ.01`):** Antigravity CLI-state identity uses purely lexical normalization of effective env/flag selectors; quota collection runs exclusively through standard `agy usage --json`. No code reads, stats, copies, mounts, or passes Antigravity token files, and `auth_paths.go`'s file-browsing denier remains strictly unchanged.
-- Complete captured error messages and causes (bounded by Subfleet's shared 64 KiB `proc` stderr tail with truncation marker) are preserved in `?detail=1` Operator API responses and UI popover error cards (with a concise error cue in closed TopBar tooltips), while keeping tokens and personal account identifiers out of structured logs.
+- Complete captured external CLI diagnostics (bounded by Subfleet's shared 64 KiB `proc` stderr tail with truncation marker) are preserved verbatim in `?detail=1` Operator API responses and UI popover error cards, while Subfleet's own runtime and transport failures (such as Go context timeouts or process kill signals) are translated into plain user-facing messages and logged with full raw Go causes via structured logs, keeping tokens and personal account identifiers out of logs.
 
 ### Reliability and Observability
 

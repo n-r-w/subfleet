@@ -76,13 +76,13 @@
     {"id":"fail-agy","kind":"prepare","handler":"ConfigureQuotaFixture","request":{"agy_mode":"fail"}},
     {"id":"refresh-stale-agy","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
 
-    // Assert stale Antigravity retains cached summary windows and updated_at while omitting detail error text in summary reads and exposing full error and groups in detail reads.
-    {"id":"stale-summary","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb2","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"subscriptions":[{"id":"antigravity:default","name":"Antigravity","updated_at":"{{steps.initial-codex-error.response.body.subscriptions.0.updated_at}}","has_error":true,"summary_windows":[{"key":"5h","remaining_percent":87},{"key":"wk","remaining_percent":77}],"error":{"$absent":true},"groups":{"$absent":true}},{"id":"codex:default","name":"Codex","updated_at":{"$absent":true},"has_error":true,"summary_windows":[],"error":{"$absent":true},"groups":{"$absent":true}}]}},"timeout_ms":10000}},
+    // Assert stale Antigravity retains cached summary windows and updated_at after transient retries exhaust while omitting detail error text in summary reads and exposing full error and groups in detail reads.
+    {"id":"stale-summary","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb2","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"subscriptions":[{"id":"antigravity:default","name":"Antigravity","updated_at":"{{steps.initial-codex-error.response.body.subscriptions.0.updated_at}}","has_error":true,"summary_windows":[{"key":"5h","remaining_percent":87},{"key":"wk","remaining_percent":77}],"error":{"$absent":true},"groups":{"$absent":true}},{"id":"codex:default","name":"Codex","updated_at":{"$absent":true},"has_error":true,"summary_windows":[],"error":{"$absent":true},"groups":{"$absent":true}}]}},"timeout_ms":15000}},
     {"id":"stale-detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/quota","query":{"detail":"true"}},"expect_mode":"partial","expect":{"status":200,"body":{"subscriptions":[{"id":"antigravity:default","updated_at":"{{steps.initial-codex-error.response.body.subscriptions.0.updated_at}}","has_error":true,"error":{"$contains":"upstream quota endpoint timed out after 15s (request_id=agy-timeout-42)"},"groups":[{"name":"Gemini Models","windows":[{"key":"5h","remaining_percent":87},{"key":"wk","remaining_percent":77}]},{"name":"Claude and GPT models"}]},{"id":"codex:default","updated_at":{"$absent":true},"has_error":true,"summary_windows":[],"groups":[],"error":{"$contains":"codex account authentication required to read rate limits"}}]}}},
 
-    // Arrange gated probes for both enabled subscriptions to verify coalescing of overlapping manual refresh requests and clean recovery.
+    // Arrange gated probes for both enabled subscriptions; verify transient Antigravity failure retried twice (3 attempts) while permanent signed-out Codex did not retry.
     {"id":"gate-both","kind":"prepare","handler":"ConfigureQuotaFixture","request":{"agy_mode":"gate","codex_default_mode":"gate"}},
-    {"id":"counts-before-coalesce","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":3,"codex_default_probes":3,"agy_entered":0,"codex_default_entered":0}},
+    {"id":"counts-before-coalesce","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":5,"codex_default_probes":3,"agy_entered":0,"codex_default_entered":0}},
 
     // Act by issuing two overlapping manual refresh calls while both probes are held at their FIFO gates.
     {"id":"refresh-coalesce-1","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
@@ -93,7 +93,7 @@
 
     // Assert both subscriptions recover cleanly and the overlapping refreshes coalesced into exactly one probe per enabled subscription.
     {"id":"recovered-state","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb2","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"subscriptions":[{"id":"antigravity:default","name":"Antigravity","has_error":false,"summary_windows":[{"key":"5h","remaining_percent":92},{"key":"wk","remaining_percent":81}]},{"id":"codex:default","name":"Codex","has_error":false,"updated_at":{"$rfc3339":true},"summary_windows":[{"key":"wk","remaining_percent":73}]}]}},"timeout_ms":10000}},
-    {"id":"counts-after-coalesce","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":4,"codex_default_probes":4,"sentinel_invocations":0}},
+    {"id":"counts-after-coalesce","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":6,"codex_default_probes":4,"sentinel_invocations":0}},
 
     // Act by disabling Codex via shared settings and requesting a manual refresh while Antigravity switches back to healthy data.
     {"id":"disable-codex","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/settings/quota","headers":{"Content-Type":"application/json"},"body":{"values":{"disabled_subscriptions":{"kind":"string_list","string_list_value":["codex:default"]}}}},"expect_mode":"partial","expect":{"status":200,"body":{"namespace":"quota","fields":{"$contains_items":[{"key":"disabled_subscriptions","value":{"kind":"string_list","string_list_value":["codex:default"]},"source":"global","explicit":true}]}}}},
@@ -101,7 +101,7 @@
     {"id":"set-agy-healthy-for-disable-check","kind":"prepare","handler":"ConfigureQuotaFixture","request":{"agy_mode":"healthy"}},
     {"id":"refresh-with-codex-disabled","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
     {"id":"agy-refreshed-codex-skipped","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb2","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"subscriptions":[{"id":"antigravity:default","enabled":true,"summary_windows":[{"key":"5h","remaining_percent":87},{"key":"wk","remaining_percent":77}]},{"id":"codex:default","enabled":false,"summary_windows":[]}]}},"timeout_ms":10000}},
-    {"id":"counts-codex-disabled","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":5,"codex_default_probes":4}},
+    {"id":"counts-codex-disabled","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":7,"codex_default_probes":4}},
 
     // Act by disabling Antigravity as well, restarting the daemon, and requesting a manual refresh while both are disabled.
     {"id":"disable-both","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/settings/quota","headers":{"Content-Type":"application/json"},"body":{"values":{"disabled_subscriptions":{"kind":"string_list","string_list_value":["antigravity:default","codex:default"]}}}},"expect_mode":"partial","expect":{"status":200}},
@@ -117,14 +117,14 @@
     {"id":"all-disabled-settled","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb3","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"disabled_subscriptions":["antigravity:default","codex:default"],"subscriptions":[{"id":"antigravity:default","name":"Antigravity","enabled":false,"summary_windows":[]},{"id":"codex:default","name":"Codex","enabled":false,"summary_windows":[]}]}},"timeout_ms":10000}},
     {"id":"refresh-all-disabled","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
     {"id":"all-disabled-after-refresh","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/quota"},"expect_mode":"partial","expect":{"status":200,"body":{"refreshing":false,"disabled_subscriptions":["antigravity:default","codex:default"],"subscriptions":[{"id":"antigravity:default","name":"Antigravity","enabled":false,"summary_windows":[]},{"id":"codex:default","name":"Codex","enabled":false,"summary_windows":[]}]}}},
-    {"id":"counts-all-disabled","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":5,"codex_default_probes":4,"sentinel_invocations":0}},
+    {"id":"counts-all-disabled","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":7,"codex_default_probes":4,"sentinel_invocations":0}},
 
     // Act by re-enabling Antigravity alone via shared settings.
     {"id":"reenable-agy","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/settings/quota","headers":{"Content-Type":"application/json"},"body":{"values":{"disabled_subscriptions":{"kind":"string_list","string_list_value":["codex:default"]}}}},"expect_mode":"partial","expect":{"status":200}},
 
     // Assert re-enabling Antigravity automatically resumes probing and returns fresh quota while Codex remains disabled with zero probes.
     {"id":"agy-reenabled-fresh","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb3","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"disabled_subscriptions":["codex:default"],"subscriptions":[{"id":"antigravity:default","name":"Antigravity","enabled":true,"has_error":false,"summary_windows":[{"key":"5h","remaining_percent":92},{"key":"wk","remaining_percent":81}]},{"id":"codex:default","name":"Codex","enabled":false,"summary_windows":[]}]}},"timeout_ms":10000}},
-    {"id":"counts-after-reenable","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":6,"codex_default_probes":4,"sentinel_invocations":0}},
+    {"id":"counts-after-reenable","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":8,"codex_default_probes":4,"sentinel_invocations":0}},
 
     // Act by reloading to a non-quota Pi-only configuration and triggering manual refresh.
     {"id":"switch-pi-only","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\nbackends:\n  pi: {type: pi, bin: ./pi-fixture, session_dir: pi-native}\nagents:\n  worker: {backend: pi, description: Non-quota worker}\norchestrator: {agents: [worker]}\n"}},
@@ -133,6 +133,6 @@
     {"id":"refresh-pi-only","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
 
     // Assert zero quota probes ran after switching to Pi-only and the unconfigured sentinel was never invoked.
-    {"id":"counts-pi-only","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":6,"codex_default_probes":4,"sentinel_invocations":0}}
+    {"id":"counts-pi-only","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":8,"codex_default_probes":4,"sentinel_invocations":0}}
   ]
 }

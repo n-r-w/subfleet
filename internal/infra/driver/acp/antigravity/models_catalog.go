@@ -29,7 +29,7 @@ func (*profile) ModelThinkingLevels(
 	}
 	// Model IDs can appear after the stdout prefix retained by version probes.
 	var out strings.Builder
-	if err := proc.RunWithStdout(
+	if stderr, err := proc.RunWithStdout(
 		ctx,
 		executable,
 		[]string{modelsSubcommand},
@@ -38,7 +38,13 @@ func (*profile) ModelThinkingLevels(
 		modelsProbeTimeout,
 		&out,
 	); err != nil {
-		slog.DebugContext(ctx, "probe Antigravity model catalog failed", "executable", executable, "error", err)
+		slog.DebugContext(
+			ctx,
+			"probe Antigravity model catalog failed",
+			"executable", executable,
+			"stderr", stderr,
+			"error", err,
+		)
 		return nil
 	}
 	ids := parseTSVModelIDs(out.String())

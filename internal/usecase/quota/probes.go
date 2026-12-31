@@ -2,8 +2,11 @@ package quota
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"time"
 
+	"github.com/cenkalti/backoff/v7"
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
@@ -22,8 +25,11 @@ const (
 	refreshManual
 )
 
-// missingSnapshotError describes a collector result with neither measurement, classification, nor error.
-const missingSnapshotError = "quota probe returned no snapshot"
+// Probe diagnostic and warning constants.
+const (
+	missingSnapshotError  = "quota probe returned no snapshot"
+	probeAttemptFailedMsg = "quota probe attempt failed"
+)
 
 // probeSlot retains ownership until the probe has returned, including cancellation cleanup.
 type probeSlot struct {
@@ -113,7 +119,7 @@ func (s *Service) admitLocked(entry *subscriptionEntry, reason refreshReason) {
 	}
 	backend := entry.probeBackend
 	collector := s.collectors[backend.Driver]
-	ctx, cancel := context.WithTimeout(s.lifetime, defaultProbeTimeout)
+	slotCtx, cancel := context.WithCancel(s.lifetime)
 	slot := &probeSlot{
 		generation:        entry.generation,
 		cancel:            cancel,
@@ -124,7 +130,7 @@ func (s *Service) admitLocked(entry *subscriptionEntry, reason refreshReason) {
 		offlineSettlement: false,
 	}
 	entry.activeProbe = slot
-	s.workers.Go(func() { s.runProbe(ctx, entry, slot, collector, backend) })
+	s.workers.Go(func() { s.runProbe(slotCtx, entry, slot, collector, backend) })
 	s.notifier.NotifyQuotaChanged()
 }
 
@@ -185,17 +191,81 @@ func (s *Service) retireLocked(entry *subscriptionEntry) {
 	s.stopCooldownLocked(entry)
 }
 
-// runProbe executes outside the coordinator lock and publishes through the slot owner.
-func (s *Service) runProbe(ctx context.Context, entry *subscriptionEntry, slot *probeSlot, collector Collector,
+// runProbe executes bounded retryable attempts outside the coordinator lock and publishes through the slot owner.
+func (s *Service) runProbe(slotCtx context.Context, entry *subscriptionEntry, slot *probeSlot, collector Collector,
 	backend config.Backend,
 ) {
-	var result ProbeResult
-	err := ctx.Err()
-	if err == nil {
-		result, err = collector.ProbeQuota(ctx, backend)
+	bo := backoff.NewExponentialBackOff()
+	bo.InitialInterval = defaultProbeRetryInitial
+	bo.Multiplier = defaultProbeRetryMult
+	bo.MaxInterval = defaultProbeRetryMax
+	bo.RandomizationFactor = 0
+
+	attempt := 0
+	result, err := backoff.Retry(
+		slotCtx,
+		func() (ProbeResult, error) {
+			attempt++
+			if ctxErr := slotCtx.Err(); ctxErr != nil {
+				return ProbeResult{}, backoff.Permanent(ctxErr)
+			}
+			attemptCtx, cancelAttempt := context.WithTimeout(slotCtx, defaultProbeTimeout)
+			defer cancelAttempt()
+			res, probeErr := collector.ProbeQuota(attemptCtx, backend)
+			if probeErr == nil {
+				return res, nil
+			}
+			if ctxErr := slotCtx.Err(); ctxErr != nil {
+				return ProbeResult{}, backoff.Permanent(ctxErr)
+			}
+			permanent := isPermanentProbeError(probeErr)
+			logProbeFailure(slotCtx, entry.descriptor.SubscriptionID, attempt, permanent, probeErr)
+			if permanent {
+				return ProbeResult{}, backoff.Permanent(probeErr)
+			}
+			return ProbeResult{}, probeErr
+		},
+		backoff.WithBackOff(bo),
+		backoff.WithMaxTries(defaultProbeMaxAttempts),
+	)
+	if retryErr := backoff.AsRetryError(err); retryErr != nil {
+		if ctxErr := slotCtx.Err(); ctxErr != nil {
+			err = ctxErr
+		} else if retryErr.LastErr != nil {
+			err = retryErr.LastErr
+		}
 	}
 	slot.cancel()
 	s.finishProbe(entry, slot, result, err)
+}
+
+// logProbeFailure records complete raw probe diagnostics in structured daemon logs.
+func logProbeFailure(ctx context.Context, subscriptionID string, attempt int, permanent bool, err error) {
+	const (
+		logKeySubscription = "subscription"
+		logKeyAttempt      = "attempt"
+		logKeyPermanent    = "permanent"
+		logKeyError        = "error"
+		logKeyCause        = "cause"
+	)
+	attrs := []any{
+		logKeySubscription, subscriptionID,
+		logKeyAttempt, attempt,
+		logKeyPermanent, permanent,
+		logKeyError, err.Error(),
+	}
+	if cause := unwrapDiagnosticCause(err); cause != nil && cause.Error() != err.Error() {
+		attrs = append(attrs, logKeyCause, cause.Error())
+	}
+	slog.WarnContext(ctx, probeAttemptFailedMsg, attrs...)
+}
+
+// unwrapDiagnosticCause exposes the raw underlying cause behind a user-facing probe error for logging.
+func unwrapDiagnosticCause(err error) error {
+	if perm, ok := errors.AsType[permanentProbeError](err); ok {
+		err = perm.err
+	}
+	return errors.Unwrap(err)
 }
 
 // finishProbe drains even retired work and starts queued demand only after the old provider has exited.

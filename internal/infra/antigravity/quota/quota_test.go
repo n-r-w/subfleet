@@ -3,6 +3,11 @@
 package quota
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -373,6 +378,42 @@ func TestExtractGeminiDirAndUnsupportedOverride(t *testing.T) {
 		require.ErrorContains(t, err, "XDG_CONFIG_HOME")
 		require.ErrorContains(t, err, "XDG_DATA_HOME")
 	}
+}
+
+// TestFormatProbeErrorTranslatesRuntimeAndPreservesStderr verifies Antigravity user-facing error translation.
+func TestFormatProbeErrorTranslatesRuntimeAndPreservesStderr(t *testing.T) {
+	t.Parallel()
+
+	// Arrange timeout, missing executable, OS permission error, non-zero stderr, and canceled errors.
+	rawTimeout := errors.Join(errors.New("signal: killed"), context.DeadlineExceeded)
+	missingErr := fmt.Errorf("look up agy: %w", exec.ErrNotFound)
+	permErr := fmt.Errorf("start agy: %w", &os.PathError{
+		Op:   "fork/exec",
+		Path: "/restricted/agy",
+		Err:  os.ErrPermission,
+	})
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	// Act by formatting each failure mode.
+	timeoutPlain := formatProbeError(t.Context(), rawTimeout, "", "agy", 20*time.Second)
+	timeoutWithStderr := formatProbeError(t.Context(), rawTimeout, "  proxy stalled\n", "agy", 20*time.Second)
+	missing := formatProbeError(t.Context(), missingErr, "", "/bad/agy", 20*time.Second)
+	perm := formatProbeError(t.Context(), permErr, "", "/restricted/agy", 20*time.Second)
+	withStderr := formatProbeError(t.Context(), errors.New("exit status 1"), "login required\n", "agy", 20*time.Second)
+	canceled := formatProbeError(canceledCtx, errors.New("signal: killed"), "", "agy", 20*time.Second)
+
+	// Assert Go runtime strings stay out of UI text while OS diagnostics, stderr, and causes remain intact.
+	require.Equal(t, "Antigravity quota check timed out after 20s", timeoutPlain.Error())
+	require.ErrorIs(t, timeoutPlain, context.DeadlineExceeded)
+	require.Equal(t, "Antigravity quota check timed out after 20s\nproxy stalled", timeoutWithStderr.Error())
+	require.ErrorIs(t, timeoutWithStderr, context.DeadlineExceeded)
+	require.Equal(t, "Antigravity CLI executable \"/bad/agy\" was not found", missing.Error())
+	require.ErrorIs(t, missing, exec.ErrNotFound)
+	require.Equal(t, "fork/exec /restricted/agy: permission denied", perm.Error())
+	require.ErrorIs(t, perm, os.ErrPermission)
+	require.Equal(t, "login required", withStderr.Error())
+	require.ErrorIs(t, canceled, context.Canceled)
 }
 
 func uniqueStrings(values []string) map[string]struct{} {

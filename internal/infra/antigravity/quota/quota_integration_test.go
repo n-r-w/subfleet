@@ -214,6 +214,31 @@ sleep 30
 	case <-time.After(5 * time.Second):
 		t.Fatal("probe did not terminate promptly after context cancellation")
 	}
+
+	// Arrange a hanging agy executable that emits stderr before hitting a caller timeout.
+	timeoutDir := t.TempDir()
+	const stderrHint = "upstream proxy stalled"
+	timeoutBin := writeFakeAgy(t, timeoutDir, `#!/bin/sh
+echo "`+stderrHint+`" >&2
+sleep 30
+`)
+	timeoutCtx, timeoutCancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer timeoutCancel()
+
+	// Act by probing with a short timeout.
+	_, timeoutErr := Probe(timeoutCtx, Selectors{
+		Executable: timeoutBin,
+		Env:        nil,
+		ExtraArgs:  nil,
+	})
+
+	// Assert timeout text avoids Go context/signal jargon while preserving stderr and DeadlineExceeded cause.
+	require.Error(t, timeoutErr)
+	require.ErrorIs(t, timeoutErr, context.DeadlineExceeded)
+	require.Contains(t, timeoutErr.Error(), "Antigravity quota check timed out")
+	require.NotContains(t, timeoutErr.Error(), "context deadline exceeded")
+	require.NotContains(t, timeoutErr.Error(), "signal: killed")
+	require.Contains(t, timeoutErr.Error(), stderrHint)
 }
 
 func writeFakeAgy(t *testing.T, dir, script string) string {

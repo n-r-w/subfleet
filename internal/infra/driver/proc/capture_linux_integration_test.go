@@ -41,7 +41,7 @@ func assertProbeKillsPipeHolder(t *testing.T, status string) {
 	var stdout bytes.Buffer
 
 	// Act by running the probe with a deadline longer than the inherited-pipe wait.
-	err := RunWithStdout(
+	_, err := RunWithStdout(
 		t.Context(),
 		"/bin/sh",
 		[]string{"-c", script, "probe", gate, status},

@@ -3,6 +3,7 @@ package quota
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/samber/mo"
@@ -13,6 +14,32 @@ import (
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=quota -build_constraint=!integration
+
+// permanentProbeError marks a probe failure that will not succeed on immediate automatic retry.
+type permanentProbeError struct {
+	// err is the underlying user-facing error whose message and cause remain unchanged.
+	err error
+}
+
+// Error returns the wrapped error text without adding internal wrapper prefixes.
+func (e permanentProbeError) Error() string { return e.err.Error() }
+
+// Unwrap exposes the underlying error for standard inspection and logging.
+func (e permanentProbeError) Unwrap() error { return e.err }
+
+// PermanentProbeError marks err so the coordinator surfaces it immediately without automatic retries.
+func PermanentProbeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return permanentProbeError{err: err}
+}
+
+// isPermanentProbeError reports whether err was marked non-retryable by a collector.
+func isPermanentProbeError(err error) bool {
+	_, ok := errors.AsType[permanentProbeError](err)
+	return ok
+}
 
 // SubscriptionDescriptor identifies a candidate and its provider display labels.
 type SubscriptionDescriptor struct {

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	domainquota "github.com/n-r-w/subfleet/internal/domain/quota"
 )
 
 // TestClientRefreshLifecycle checks client-only polling, trailing debounce, and offline invalidation.
@@ -147,14 +148,24 @@ func TestManualTimeoutAndStaleness(t *testing.T) {
 		first := successfulProbe(quotaGroup("primary", quotaWindow("daily", time.Hour, 80)))
 		nextProbe(t, f).reply <- first
 		noProbe(t, f)
-		// Act: overlapping manual refreshes share the active timeout-bounded request.
+		// Act: overlapping manual refreshes share the active timeout-bounded request and retry twice (2s, 5s).
 		require.NoError(t, svc.RefreshQuota(t.Context()))
 		running := nextProbe(t, f)
 		require.NoError(t, svc.RefreshQuota(t.Context()))
-		time.Sleep(15 * time.Second)
+		time.Sleep(20 * time.Second)
 		noProbe(t, f)
 		require.ErrorIs(t, running.ctx.Err(), context.DeadlineExceeded)
 		running.reply <- probeReply{
+			result: ProbeResult{},
+			err:    errProbe,
+		}
+		time.Sleep(2 * time.Second)
+		nextProbe(t, f).reply <- probeReply{
+			result: ProbeResult{},
+			err:    errProbe,
+		}
+		time.Sleep(5 * time.Second)
+		nextProbe(t, f).reply <- probeReply{
 			result: ProbeResult{},
 			err:    errProbe,
 		}
@@ -334,11 +345,11 @@ func TestAutoProbeCooldown(t *testing.T) {
 		// Assert no automatic CLI probe starts before 60s have elapsed since the previous probe finished.
 		noProbe(t, f)
 
-		// Act: cross the 60s cooldown boundary and fail the deferred probe.
+		// Act: cross the 60s cooldown boundary and fail the deferred probe permanently.
 		time.Sleep(time.Second)
 		nextProbe(t, f).reply <- probeReply{
 			result: ProbeResult{},
-			err:    errProbe,
+			err:    PermanentProbeError(errProbe),
 		}
 		noProbe(t, f)
 
@@ -390,6 +401,79 @@ func TestAutoProbeCooldown(t *testing.T) {
 		c4 := svc.AttachClient()
 		defer c4()
 		nextProbe(t, f).reply <- successfulProbe(quotaGroup("primary", quotaWindow("5h", 5*time.Hour, 60)))
+		noProbe(t, f)
+	})
+}
+
+// TestProbeRetryBackoffAndPermanentFailures checks 2s/5s transient retries, permanent stop, and cancel during backoff.
+func TestProbeRetryBackoffAndPermanentFailures(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a freshly attached subscription whose first two attempts fail transiently and third succeeds.
+		f := newFixture(t)
+		svc := newTestService(t, f, oneBackend())
+		release := svc.AttachClient()
+		defer release()
+
+		first := nextProbe(t, f)
+		first.reply <- probeReply{
+			result: ProbeResult{},
+			err:    errProbe,
+		}
+		noProbe(t, f)
+
+		// Act: advance across the 2s first retry backoff; fail attempt 2 transiently.
+		time.Sleep(time.Second)
+		noProbe(t, f)
+		time.Sleep(time.Second)
+		second := nextProbe(t, f)
+		second.reply <- probeReply{
+			result: ProbeResult{},
+			err:    errProbe,
+		}
+		noProbe(t, f)
+
+		// Act: advance across the 5s second retry backoff; succeed on attempt 3.
+		time.Sleep(4 * time.Second)
+		noProbe(t, f)
+		time.Sleep(time.Second)
+		third := nextProbe(t, f)
+		third.reply <- successfulProbe(quotaGroup("primary", quotaWindow("5h", 5*time.Hour, 88)))
+		noProbe(t, f)
+
+		// Assert no error was surfaced to the view after recovery on the third attempt.
+		recovered := viewQuota(t, svc, true).Subscriptions[0]
+		require.False(t, recovered.HasError)
+		require.Equal(t, 88, recovered.SummaryWindows[0].RemainingPercent)
+
+		// Act: trigger a manual refresh that fails with a permanent error.
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		perm := nextProbe(t, f)
+		perm.reply <- probeReply{
+			result: ProbeResult{},
+			err:    PermanentProbeError(errProbe),
+		}
+		time.Sleep(10 * time.Second)
+
+		// Assert permanent failures stop immediately without retrying and preserve exact error text.
+		noProbe(t, f)
+		failed := viewQuota(t, svc, true).Subscriptions[0]
+		require.True(t, failed.HasError)
+		require.Equal(t, mo.Some(errProbe.Error()), failed.Error)
+
+		// Act: start a manual refresh, fail attempt 1 transiently, and disable during the 2s backoff sleep.
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		attempt := nextProbe(t, f)
+		attempt.reply <- probeReply{
+			result: ProbeResult{},
+			err:    errProbe,
+		}
+		time.Sleep(time.Second)
+		setPreferences(f, domainquota.DisplayModeRemaining, "one")
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		time.Sleep(10 * time.Second)
+
+		// Assert canceling during backoff stops retries immediately without launching attempt 2.
 		noProbe(t, f)
 	})
 }

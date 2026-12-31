@@ -310,9 +310,12 @@ wait "$child"
 	defer cancel()
 	_, probeErr := Probe(ctx, backend, "dev-test")
 
-	// Assert both context.DeadlineExceeded and the stderr sentinel appear, and teardown reaped the process group.
+	// Assert human-readable timeout text + stderr without raw Go context internals, while errors.Is preserves deadline.
 	require.Error(t, probeErr)
 	require.ErrorIs(t, probeErr, context.DeadlineExceeded)
+	require.Contains(t, probeErr.Error(), "Codex quota check timed out")
+	require.NotContains(t, probeErr.Error(), "context deadline exceeded")
+	require.NotContains(t, probeErr.Error(), "await Codex")
 	require.ErrorContains(t, probeErr, sentinel)
 
 	pidBytes, err := os.ReadFile(childPIDFile)

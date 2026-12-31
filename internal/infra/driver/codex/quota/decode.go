@@ -54,6 +54,7 @@ type accountStatus uint8
 // Possible outcomes of inspecting Codex account/read.
 const (
 	accountProceed accountStatus = iota
+	accountUnauthenticated
 	accountUnavailable
 )
 
@@ -129,28 +130,28 @@ type namedBucket struct {
 	snap *rateLimitSnapshot
 }
 
-// rpcFailureError formats a Codex RPC error without JSON-RPC wrapper clutter while keeping its cause unwrappable.
-type rpcFailureError struct {
-	// message is the provider-facing error text and optional detail payload.
+// probeError carries a user-facing diagnostic message while preserving the raw underlying cause chain.
+type probeError struct {
+	// message is the user-facing error text plus any verbatim CLI diagnostic.
 	message string
-	// cause is the underlying wrapped JSON-RPC error.
+	// cause is the underlying runtime, transport, or JSON-RPC error chain.
 	cause error
 }
 
-// Error returns the unwrapped provider diagnostic text.
-func (e *rpcFailureError) Error() string { return e.message }
+// Error returns the user-facing diagnostic text.
+func (e *probeError) Error() string { return e.message }
 
-// Unwrap returns the original wrapped error so callers can inspect framing.RPCError.
-func (e *rpcFailureError) Unwrap() error { return e.cause }
+// Unwrap preserves the original underlying error for inspection and structured logs.
+func (e *probeError) Unwrap() error { return e.cause }
 
 // classifyAccount interprets a Codex account/read JSON result.
 func classifyAccount(raw jsontext.Value) (accountStatus, error) {
 	var resp accountReadResponse
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return accountProceed, fmt.Errorf("decode Codex account/read result: %w", err)
+		return accountProceed, quotauc.PermanentProbeError(fmt.Errorf("decode Codex account/read result: %w", err))
 	}
 	if resp.Account == nil {
-		return accountProceed, nil
+		return accountUnauthenticated, nil
 	}
 	switch resp.Account.Type {
 	case accountTypeChatGPT:
@@ -158,7 +159,9 @@ func classifyAccount(raw jsontext.Value) (accountStatus, error) {
 	case accountTypeAPIKey, accountTypeAmazonBedrock, accountTypeGCP:
 		return accountUnavailable, nil
 	default:
-		return accountProceed, fmt.Errorf("unsupported Codex account authentication type %q", resp.Account.Type)
+		return accountProceed, quotauc.PermanentProbeError(
+			fmt.Errorf("unsupported Codex account authentication type %q", resp.Account.Type),
+		)
 	}
 }
 
@@ -425,8 +428,8 @@ func formatProbeError(ctx context.Context, err error) error {
 			message = detail
 		}
 	}
-	return &rpcFailureError{
-		message: message,
+	return &probeError{
+		message: cmp.Or(message, rpcFallbackMessage),
 		cause:   err,
 	}
 }

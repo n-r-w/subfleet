@@ -428,7 +428,7 @@ func RunCaptured(
 	}, err
 }
 
-// RunWithStdout runs a probe with the same timeout and teardown as RunCaptured, but sends all stdout to dst.
+// RunWithStdout runs a probe with the same timeout and teardown as RunCaptured, writing stdout to dst.
 func RunWithStdout(
 	ctx context.Context,
 	path string,
@@ -437,12 +437,8 @@ func RunWithStdout(
 	env map[string]string,
 	timeout time.Duration,
 	dst io.Writer,
-) error {
-	stderr, err := runCaptured(ctx, path, args, cwd, env, timeout, dst)
-	if err != nil && stderr != "" {
-		return fmt.Errorf("%w\n%s", err, stderr)
-	}
-	return err
+) (string, error) {
+	return runCaptured(ctx, path, args, cwd, env, timeout, dst)
 }
 
 // RunWithStdinStdout sends stdin to a one-shot command and captures bounded output.

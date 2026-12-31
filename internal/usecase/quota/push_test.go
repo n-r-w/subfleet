@@ -61,7 +61,7 @@ func TestPushPreservesNewerData(t *testing.T) {
 		require.NoError(t, svc.RefreshQuota(t.Context()))
 		nextProbe(t, f).reply <- probeReply{
 			result: ProbeResult{},
-			err:    errProbe,
+			err:    PermanentProbeError(errProbe),
 		}
 		noProbe(t, f)
 		time.Sleep(time.Second)
@@ -90,7 +90,7 @@ func TestColdPushMerge(t *testing.T) {
 		f.push(observation("one", quotaGroup("", quotaWindow("unknown", time.Hour, 10))))
 		active.reply <- probeReply{
 			result: ProbeResult{},
-			err:    errProbe,
+			err:    PermanentProbeError(errProbe),
 		}
 		noProbe(t, f)
 		// Assert the cold partial cache is visible but neither the failed pull nor an ambiguous push rewrites it.
@@ -119,7 +119,7 @@ func TestCompletePushRecovers(t *testing.T) {
 		require.NoError(t, svc.RefreshQuota(t.Context()))
 		nextProbe(t, f).reply <- probeReply{
 			result: ProbeResult{},
-			err:    errProbe,
+			err:    PermanentProbeError(errProbe),
 		}
 		noProbe(t, f)
 		svc.NotifyTurnSettled(testDriver, []byte("one"))
@@ -221,7 +221,7 @@ func TestPartialSoleGroupPushDoesNotRecover(t *testing.T) {
 		require.NoError(t, svc.RefreshQuota(t.Context()))
 		nextProbe(t, f).reply <- probeReply{
 			result: ProbeResult{},
-			err:    errProbe,
+			err:    PermanentProbeError(errProbe),
 		}
 		noProbe(t, f)
 		svc.NotifyTurnSettled(testDriver, []byte("one"))
@@ -281,7 +281,7 @@ func TestPartialSoleGroupPushWithOverlappingFailedPull(t *testing.T) {
 		f.push(observation("one", quotaGroup("codex", freshFiveHour)))
 		active.reply <- probeReply{
 			result: ProbeResult{},
-			err:    errProbe,
+			err:    PermanentProbeError(errProbe),
 		}
 		noProbe(t, f)
 
@@ -311,7 +311,7 @@ func TestFullTwoWindowSoleGroupPushRecovers(t *testing.T) {
 		require.NoError(t, svc.RefreshQuota(t.Context()))
 		nextProbe(t, f).reply <- probeReply{
 			result: ProbeResult{},
-			err:    errProbe,
+			err:    PermanentProbeError(errProbe),
 		}
 		noProbe(t, f)
 		svc.NotifyTurnSettled(testDriver, []byte("one"))

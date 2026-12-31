@@ -7,6 +7,8 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"testing"
 	"time"
 
@@ -166,9 +168,9 @@ func TestClassifyAccountAuthModes(t *testing.T) {
 		},
 		{name: "gcp unavailable", raw: `{"account":{"type":"gcp"}}`, want: accountUnavailable, wantErr: false},
 		{
-			name:    "null account proceeds to rate limits error",
+			name:    "null account marks unauthenticated before rate limits error",
 			raw:     `{"account":null}`,
-			want:    accountProceed,
+			want:    accountUnauthenticated,
 			wantErr: false,
 		},
 		{
@@ -546,51 +548,69 @@ func TestResolvePushSubscriptionIDDeclinesRelativeHome(t *testing.T) {
 	require.Empty(t, tildeID)
 }
 
-// TestAttachStderrDiagnosticPreservesCauseWithoutDuplication verifies stderr attachment and deduplication rules.
-func TestAttachStderrDiagnosticPreservesCauseWithoutDuplication(t *testing.T) {
+// TestFinalizeProbeErrorTranslatesRuntimeAndPreservesDiagnostics verifies user-facing text and raw causes.
+func TestFinalizeProbeErrorTranslatesRuntimeAndPreservesDiagnostics(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a deadline error and an exit error that already embeds stderr text.
-	deadlineErr := fmt.Errorf("await Codex initialize response: %w", context.DeadlineExceeded)
+	// Arrange timeout, RPC, missing executable, unexpected close, and canceled failures.
+	deadlineErr := fmt.Errorf("await Codex account/rateLimits/read response: %w", context.DeadlineExceeded)
 	const tail = "auth proxy stalled"
-	exitWithStderr := fmt.Errorf("backend Codex app-server process exited: exit status 1\n%s\n", tail)
-
-	// Act by attaching stderr to deadline, empty, already-present, and nil errors.
-	enriched := attachStderrDiagnostic(deadlineErr, tail+"\n")
-	unchangedEmpty := attachStderrDiagnostic(deadlineErr, "   \n")
-	unchangedDuplicate := attachStderrDiagnostic(exitWithStderr, tail+"\n")
-	unchangedNil := attachStderrDiagnostic(nil, tail)
-
-	// Assert stderr is appended once with %w wrapping only when missing and err is non-nil.
-	require.ErrorIs(t, enriched, context.DeadlineExceeded)
-	require.Equal(t, "await Codex initialize response: context deadline exceeded\n"+tail, enriched.Error())
-	require.Equal(t, deadlineErr, unchangedEmpty)
-	require.Equal(t, exitWithStderr, unchangedDuplicate)
-	require.NoError(t, unchangedNil)
-}
-
-// TestAttachProbeDiagnosticsPreservesOriginalCause verifies teardown errors join alongside RPC and cancellation causes.
-func TestAttachProbeDiagnosticsPreservesOriginalCause(t *testing.T) {
-	t.Parallel()
-
-	// Arrange an RPC failure, a cancellation failure, and an unexpected process teardown error.
-	rpcErr := errors.New("account/read failed")
+	code := -32600
+	rpcErr := formatProbeError(t.Context(), framing.RPCError{
+		Code:    &code,
+		Message: "rate limit lookup failed",
+		Data:    nil,
+	})
 	closeErr := errors.New("signal group failed")
-	const tail = "stderr detail"
+	missingErr := fmt.Errorf("spawn Codex app-server: %w", exec.ErrNotFound)
+	permErr := fmt.Errorf("spawn Codex app-server: %w", &os.PathError{
+		Op:   "fork/exec",
+		Path: "/restricted/codex",
+		Err:  os.ErrPermission,
+	})
+	eofErr := errors.New("await Codex initialize response: EOF")
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
 
-	// Act by combining each probe failure with stderr and teardown errors.
-	withRPC := attachProbeDiagnostics(rpcErr, closeErr, tail)
-	withCancel := attachProbeDiagnostics(context.Canceled, closeErr, "")
-	withoutClose := attachProbeDiagnostics(rpcErr, nil, tail)
-	withoutProbe := attachProbeDiagnostics(nil, closeErr, tail)
+	// Act by finalizing each error category.
+	timedOutNoStderr := finalizeProbeError(t.Context(), deadlineErr, nil, "", "codex", 20*time.Second)
+	timedOutWithStderr := finalizeProbeError(t.Context(), deadlineErr, closeErr, tail+"\n", "codex", 20*time.Second)
+	withRPC := finalizeProbeError(t.Context(), rpcErr, closeErr, tail, "codex", 20*time.Second)
+	withRPCNoClose := finalizeProbeError(t.Context(), rpcErr, nil, "", "codex", 20*time.Second)
+	withMissing := finalizeProbeError(t.Context(), missingErr, nil, "", "/bad/codex", 20*time.Second)
+	withPerm := finalizeProbeError(t.Context(), permErr, nil, "", "/restricted/codex", 20*time.Second)
+	withEOF := finalizeProbeError(t.Context(), eofErr, nil, "", "codex", 20*time.Second)
+	withEOFStderr := finalizeProbeError(t.Context(), eofErr, nil, tail, "codex", 20*time.Second)
+	withCancel := finalizeProbeError(canceledCtx, eofErr, closeErr, "", "codex", 20*time.Second)
+	withoutProbe := finalizeProbeError(t.Context(), nil, closeErr, tail, "codex", 20*time.Second)
 
-	// Assert both the original probe cause and the teardown error remain inspectable without overriding the cause.
-	require.ErrorIs(t, withRPC, rpcErr)
+	// Assert Go runtime/RPC wrappers stay out of user-facing strings while raw causes and stderr remain preserved.
+	require.Equal(t, "Codex quota check timed out after 20s", timedOutNoStderr.Error())
+	require.ErrorIs(t, timedOutNoStderr, context.DeadlineExceeded)
+	require.Equal(t, "Codex quota check timed out after 20s\n"+tail, timedOutWithStderr.Error())
+	require.ErrorIs(t, timedOutWithStderr, context.DeadlineExceeded)
+	require.ErrorIs(t, timedOutWithStderr, closeErr)
+
+	require.Equal(t, "rate limit lookup failed\n"+tail, withRPC.Error())
 	require.ErrorIs(t, withRPC, closeErr)
-	require.ErrorContains(t, withRPC, tail)
+	require.Equal(t, "rate limit lookup failed", withRPCNoClose.Error())
+	unwrappedRPC := errors.Unwrap(withRPCNoClose)
+	require.Error(t, unwrappedRPC)
+	require.NotEqual(t, withRPCNoClose.Error(), unwrappedRPC.Error())
+	var directRPC framing.RPCError
+	require.ErrorAs(t, unwrappedRPC, &directRPC)
+	require.Equal(t, "rate limit lookup failed", directRPC.Message)
+	require.Equal(t, "Codex CLI executable \"/bad/codex\" was not found", withMissing.Error())
+	require.ErrorIs(t, withMissing, exec.ErrNotFound)
+	require.Equal(t, "fork/exec /restricted/codex: permission denied", withPerm.Error())
+	require.ErrorIs(t, withPerm, os.ErrPermission)
+
+	require.Equal(t, unexpectedCloseMessage, withEOF.Error())
+	require.ErrorIs(t, withEOF, eofErr)
+	require.Equal(t, tail, withEOFStderr.Error())
+	require.ErrorIs(t, withEOFStderr, eofErr)
+
 	require.ErrorIs(t, withCancel, context.Canceled)
 	require.ErrorIs(t, withCancel, closeErr)
-	require.ErrorIs(t, withoutClose, rpcErr)
-	require.ErrorContains(t, withoutClose, tail)
 	require.NoError(t, withoutProbe)
 }

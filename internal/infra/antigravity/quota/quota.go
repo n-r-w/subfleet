@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -32,7 +33,13 @@ const (
 	hashPrefixBytes      = 6
 
 	defaultExecutable = "agy"
-	probeTimeout      = 15 * time.Second
+	probeTimeout      = 20 * time.Second
+
+	timeoutBaseMessage   = "Antigravity quota check timed out"
+	timeoutAfterFormat   = "Antigravity quota check timed out after %ds"
+	missingBinFormat     = "Antigravity CLI executable %q was not found"
+	exitStatusFormat     = "Antigravity CLI exited with status %d"
+	genericFailurePrompt = "Antigravity quota check failed"
 
 	geminiCLIHomeEnv = "GEMINI_CLI_HOME"
 	xdgConfigHomeEnv = "XDG_CONFIG_HOME"
@@ -76,7 +83,7 @@ func Resolve(selectors Selectors) quotauc.SubscriptionDescriptor {
 // Probe invokes the Antigravity usage CLI command and decodes the resulting quota snapshot.
 func Probe(ctx context.Context, selectors Selectors) (quotauc.ProbeResult, error) {
 	if geminiDir := extractGeminiDir(selectors.ExtraArgs); geminiDir != "" {
-		return quotauc.ProbeResult{}, fmt.Errorf(
+		return quotauc.ProbeResult{}, quotauc.PermanentProbeError(fmt.Errorf(
 			"antigravity usage --json does not support ACP %s/%s custom directory override (%q); "+
 				"configure %s, %s, or %s instead",
 			geminiDirFlag,
@@ -85,22 +92,111 @@ func Probe(ctx context.Context, selectors Selectors) (quotauc.ProbeResult, error
 			geminiCLIHomeEnv,
 			xdgConfigHomeEnv,
 			xdgDataHomeEnv,
-		)
+		))
 	}
 	executable := cmp.Or(selectors.Executable, defaultExecutable)
+	timeout := effectiveProbeTimeout(ctx)
 	args := []string{usageSubcommand, jsonFlag}
 	var stdout bytes.Buffer
-	if err := proc.RunWithStdout(ctx, executable, args, "", selectors.Env, probeTimeout, &stdout); err != nil {
-		return quotauc.ProbeResult{}, fmt.Errorf("run Antigravity usage probe: %w", err)
+	if stderr, err := proc.RunWithStdout(ctx, executable, args, "", selectors.Env, timeout, &stdout); err != nil {
+		return quotauc.ProbeResult{}, formatProbeError(ctx, err, stderr, executable, timeout)
 	}
 	snapshot, err := parseUsage(stdout.Bytes(), time.Now().UTC())
 	if err != nil {
-		return quotauc.ProbeResult{}, err
+		return quotauc.ProbeResult{}, quotauc.PermanentProbeError(err)
 	}
 	return quotauc.ProbeResult{
 		Unavailable: false,
 		Snapshot:    mo.Some(snapshot),
 	}, nil
+}
+
+// probeError separates user-facing diagnostic text from the raw Go error chain kept for logging and errors.Is.
+type probeError struct {
+	// message is the user-facing error summary plus any verbatim CLI stderr.
+	message string
+	// cause is the underlying runtime or process error chain.
+	cause error
+}
+
+// Error returns the user-facing diagnostic message.
+func (e *probeError) Error() string { return e.message }
+
+// Unwrap preserves the underlying error chain for callers and daemon logs.
+func (e *probeError) Unwrap() error { return e.cause }
+
+// effectiveProbeTimeout honors a shorter caller deadline while bounding standalone calls to probeTimeout.
+func effectiveProbeTimeout(ctx context.Context) time.Duration {
+	if deadline, ok := ctx.Deadline(); ok {
+		if remaining := time.Until(deadline); remaining > 0 && remaining < probeTimeout {
+			return remaining
+		}
+	}
+	return probeTimeout
+}
+
+// formatProbeError translates Go runtime and signal mechanics into user-facing text while preserving CLI stderr.
+func formatProbeError(ctx context.Context, err error, stderr, executable string, timeout time.Duration) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		if errors.Is(err, context.Canceled) {
+			return err
+		}
+		return errors.Join(context.Canceled, err)
+	}
+	trimmedStderr := strings.TrimSpace(stderr)
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		msg := formatTimeoutMessage(timeout)
+		if trimmedStderr != "" {
+			msg += "\n" + trimmedStderr
+		}
+		cause := err
+		if !errors.Is(cause, context.DeadlineExceeded) {
+			cause = errors.Join(context.DeadlineExceeded, err)
+		}
+		return &probeError{
+			message: msg,
+			cause:   cause,
+		}
+	}
+	if errors.Is(err, exec.ErrNotFound) {
+		return quotauc.PermanentProbeError(&probeError{
+			message: fmt.Sprintf(missingBinFormat, executable),
+			cause:   err,
+		})
+	}
+	if trimmedStderr != "" {
+		return &probeError{
+			message: trimmedStderr,
+			cause:   err,
+		}
+	}
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		return &probeError{
+			message: fmt.Sprintf(exitStatusFormat, exitErr.ExitCode()),
+			cause:   err,
+		}
+	}
+	if pathErr, ok := errors.AsType[*os.PathError](err); ok {
+		return &probeError{
+			message: pathErr.Error(),
+			cause:   err,
+		}
+	}
+	return &probeError{
+		message: genericFailurePrompt,
+		cause:   err,
+	}
+}
+
+// formatTimeoutMessage renders a plain timeout message without Go context terminology.
+func formatTimeoutMessage(timeout time.Duration) string {
+	if timeout >= time.Second {
+		return fmt.Sprintf(timeoutAfterFormat, int(timeout.Round(time.Second)/time.Second))
+	}
+	return timeoutBaseMessage
 }
 
 // usagePayload is the top-level JSON envelope emitted by agy usage --json.

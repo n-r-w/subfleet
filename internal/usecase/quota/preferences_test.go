@@ -114,7 +114,7 @@ func TestReloadReclassifiesAndRelabels(t *testing.T) {
 		require.Equal(t, "beta-bin", candidate.backend.Bin)
 		candidate.reply <- probeReply{
 			result: ProbeResult{},
-			err:    errProbe,
+			err:    PermanentProbeError(errProbe),
 		}
 		noProbe(t, f)
 		// Assert both entries now classify as visible, including an uncached error with no invented bars.
