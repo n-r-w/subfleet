@@ -297,8 +297,8 @@ func checkWorkbenchACP(t *testing.T, scenario string) {
 	require.NoError(t, err)
 	bin := filepath.Join(dir, "agy")
 	const peerScriptFormat = `#!/bin/sh
-if [ "$1" = --version ]; then echo 'agy 1.5.25'; exit; fi
-if [ "$1" = models ]; then exit 1; fi
+if [ "$1" = --version ]; then echo 'agy 1.6.6'; exit; fi
+if [ "$1" = models ] || [ "$1" = usage ]; then exit 1; fi
 ` + raceChildShell + `exec %q -test.run=^TestWorkbenchACPPeer$ -- "$@"
 `
 	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, peerScriptFormat, exe), 0o700))

@@ -83,12 +83,12 @@ func checkWorkbenchCodex(t *testing.T, scenario string) {
 	exe, err := os.Executable()
 	require.NoError(t, err)
 	// Exercise the same controls on the route's verified release and a newer unknown release.
-	version := "0.178.0"
+	version := "0.180.0"
 	switch scenario {
 	case "clamp":
-		version = "0.172.0"
-	case "controls", "controls-malformed":
 		version = "0.179.0"
+	case "controls", "controls-malformed":
+		version = "0.181.0"
 	}
 	bin := filepath.Join(dir, "codex")
 	const peerScriptFormat = `#!/bin/sh
@@ -459,6 +459,29 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 		return
 	}
 	// Arrange the same CLI overrides Codex applies before reading thread settings.
+	if os.Getenv("SUBFLEET_MANAGED_PROOF") == "" {
+		// One-shot quota probes launch app-server without managed chat bindings; report API-key mode.
+		scanner := bufio.NewScanner(os.Stdin)
+		for scanner.Scan() {
+			var req struct {
+				ID     int    `json:"id"`
+				Method string `json:"method"`
+			}
+			require.NoError(t, json.Unmarshal(scanner.Bytes(), &req))
+			switch req.Method {
+			case "initialize":
+				_, err := fmt.Fprintf(os.Stdout, "{\"id\":%d,\"result\":{}}\n", req.ID)
+				require.NoError(t, err)
+			case "initialized":
+			case "account/read":
+				_, err := fmt.Fprintf(os.Stdout, "{\"id\":%d,\"result\":{\"account\":{\"type\":\"apiKey\"}}}\n", req.ID)
+				require.NoError(t, err)
+				return
+			}
+		}
+		require.NoError(t, scanner.Err())
+		return
+	}
 	scenario := os.Getenv("SCENARIO")
 	require.Empty(t, os.Getenv("SUBFLEET_SESSION_ID"))
 	require.NotEmpty(t, os.Getenv("SUBFLEET_MANAGED_PROOF"))

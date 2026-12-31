@@ -61,6 +61,7 @@ type transcriptStream struct {
 	workspaceWake      <-chan struct{} // Signal for the next workspace revision.
 	quotaRev           int64           // Last subscription quota revision observed by this stream.
 	quotaWake          <-chan struct{} // Signal for the next subscription quota revision.
+	quotaLast          bool            // Alternates quota wakes with task replay to avoid starvation.
 	releaseQuotaClient func()          // Detaches this stream from quota polling on close or early error.
 
 	feed     MonitorFeed // Optional cursor-free workspace feed.
@@ -143,6 +144,7 @@ func (s *Service) OpenStream(
 		workspaceWake:         workspaceWake,
 		quotaRev:              quotaRev,
 		quotaWake:             quotaWake,
+		quotaLast:             req.TaskID.IsSome(),
 		releaseQuotaClient:    releaseQuotaClient,
 		pending:               nil,
 		feed:                  feed,
@@ -339,28 +341,53 @@ func (s *transcriptStream) nextInterleaved(ctx context.Context) (webcontroller.S
 	if err := s.pollThrottle(ctx); err != nil {
 		return webcontroller.StreamEvent{}, false, err
 	}
-	if len(s.pending) == 0 {
-		if ev, ready := s.pollQuotaChange(); ready {
-			return ev, true, nil
-		}
+	if ev, ready := s.tryQuotaChange(true); ready {
+		return ev, true, nil
 	}
-	if !s.feedLast && s.feed != nil {
-		if ev, ready := s.feed.TryNext(); ready {
-			s.feedLast = true
-			return ev, true, nil
-		}
+	if ev, ready := s.tryMonitorFeed(true); ready {
+		return ev, true, nil
 	}
+	wasPending := len(s.pending) > 0
 	if ev, ready, err := s.nextReady(ctx); ready || err != nil {
 		s.feedLast = false
+		if !wasPending {
+			s.quotaLast = false
+		}
 		return ev, ready, err
 	}
-	if s.feed != nil {
-		if ev, ready := s.feed.TryNext(); ready {
-			s.feedLast = true
-			return ev, true, nil
-		}
+	if ev, ready := s.tryQuotaChange(false); ready {
+		return ev, true, nil
+	}
+	if ev, ready := s.tryMonitorFeed(false); ready {
+		return ev, true, nil
 	}
 	return webcontroller.StreamEvent{}, false, nil
+}
+
+// tryMonitorFeed pulls one cursor-free monitor event while alternating with durable replay.
+func (s *transcriptStream) tryMonitorFeed(respectTurn bool) (webcontroller.StreamEvent, bool) {
+	if s.feed == nil || (respectTurn && s.feedLast) {
+		return webcontroller.StreamEvent{}, false
+	}
+	ev, ready := s.feed.TryNext()
+	if !ready {
+		return webcontroller.StreamEvent{}, false
+	}
+	s.feedLast = true
+	return ev, true
+}
+
+// tryQuotaChange delivers a ready quota_changed wake when no ordered pending frames are ahead of it.
+func (s *transcriptStream) tryQuotaChange(respectTurn bool) (webcontroller.StreamEvent, bool) {
+	if len(s.pending) > 0 || (respectTurn && s.quotaLast) {
+		return webcontroller.StreamEvent{}, false
+	}
+	ev, ready := s.pollQuotaChange()
+	if !ready {
+		return webcontroller.StreamEvent{}, false
+	}
+	s.quotaLast = true
+	return ev, true
 }
 
 // workspaceState excludes checkout-local Git changes when the dedicated monitor feed is active.
