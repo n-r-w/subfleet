@@ -2433,6 +2433,9 @@ button.sf-parent-chip:hover {
   max-width: 100%;
   display: block;
   overflow-x: auto;
+  /* Keep word-sized minimum column widths instead of inheriting single-character break-word sizing. */
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 .sf-markdown th,
@@ -2737,8 +2740,6 @@ button.sf-parent-chip:hover {
 
 .sf-file-markdown {
   padding: 16px;
-  max-width: 960px;
-  margin: auto;
 }
 
 .sf-file-card {
