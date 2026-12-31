@@ -7,6 +7,7 @@
 
 .sf-detail-meta-strip > .sf-detail-facts {
   display: flex;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
 }
@@ -22,7 +23,7 @@
   min-width: 0;
 }
 
-/* Keep timing and context pinned while letting cumulative usage yield before parent chip or overflow. */
+/* Keep timing and unified metrics aligned while allowing fallback labels to truncate cleanly. */
 .sf-detail-timing {
   align-items: center;
   min-width: 0;
@@ -61,44 +62,65 @@
 .sf-subagent-ctx {
   display: inline-flex;
   align-items: center;
-  flex: none;
   white-space: nowrap;
 }
 
 .sf-archived-metrics {
+  min-width: 0;
   margin-left: auto;
 }
 
 .sf-subagent-ctx {
+  flex: none;
   gap: 4px;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   cursor: default;
   color: var(--sf-text-muted);
+  transition:
+    background-color 0.15s,
+    color 0.15s;
 }
 
-.sf-session-usage[data-surface="header"] {
-  flex-shrink: 1;
-  min-width: 0;
-}
-
-@container (max-width: 440px) {
-  .sf-detail-facts > .sf-detail-location,
-  .sf-metrics-unit {
-    display: none;
-  }
-}
-
-.sf-subagent-ctx[data-surface="header"] {
+:is(.sf-subagent-ctx, .sf-session-usage)[data-surface="header"] {
   color: var(--sf-text-secondary);
 }
 
-[data-surface="bar"] {
+@container (max-width: 440px) {
+  .sf-detail-facts > .sf-detail-location {
+    display: none;
+  }
+
+  /* Let the ellipsizable parent chip yield on narrow headers so fallback usage keeps a tappable slot. */
+  .sf-detail-meta-strip > .sf-parent-chip {
+    flex-shrink: 4;
+    max-width: 34%;
+  }
+}
+
+:is(.sf-subagent-ctx, .sf-session-usage)[data-surface="bar"] {
+  padding: 2px 5px;
+  border-radius: 4px;
   font-size: 11.5px;
 }
 
-[data-surface="card"] {
+:is(.sf-subagent-ctx, .sf-session-usage)[data-surface="bar"]:hover {
+  background: var(--sf-surface-hover);
+}
+
+:is(.sf-subagent-ctx, .sf-session-usage)[data-surface="card"] {
+  font-family: var(--sf-font-sans);
   font-weight: 500;
+}
+
+.sf-session-usage[data-surface="card"] {
+  max-width: 55%;
+}
+
+:is(.sf-subagent-ctx, .sf-session-usage):not([data-tone="warning"]):not(
+  [data-tone="danger"]
+):hover {
+  color: var(--sf-text);
 }
 
 .sf-subagent-ctx[data-tone="warning"] {
@@ -116,17 +138,4 @@
   height: 12px;
   flex: none;
   display: block;
-}
-
-/* Secondary section heading inside combined subagent context and cumulative usage popovers. */
-.sf-metrics-body section {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--sf-border);
-}
-
-.sf-metrics-body strong {
-  display: block;
-  margin-bottom: 3px;
-  font-weight: 600;
 }

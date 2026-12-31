@@ -99,14 +99,15 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 	}()
 
 	rawHandle, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-		ID:          "sf-int",
-		AttemptID:   17,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		PhysicalCWD: f.dir,
-		BackendID:   "",
-		Observation: "",
+		ID:           "sf-int",
+		AttemptID:    17,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		PhysicalCWD:  f.dir,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 	h := rawHandle.(*handle)
@@ -216,14 +217,15 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	drainEvents(drainCtx, t, events)
 
 	rawHandle, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-		ID:          "sf-ready",
-		AttemptID:   17,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		PhysicalCWD: f.dir,
-		BackendID:   "conv-idle",
-		Observation: "",
+		ID:           "sf-ready",
+		AttemptID:    17,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		PhysicalCWD:  f.dir,
+		BackendID:    "conv-idle",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 	h := rawHandle.(*handle)

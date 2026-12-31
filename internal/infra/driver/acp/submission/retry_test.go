@@ -62,6 +62,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 				*emitted = append(*emitted, ev)
 				return nil
 			},
+			OnPromptResult: nil,
 		}
 	}
 
@@ -104,6 +105,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 				emitted = append(emitted, ev)
 				return nil
 			},
+			OnPromptResult: nil,
 		}
 
 		// Act: submit initial prompt (id=1), observe thinking-only output, fail, and dispatch retry 1 (id=2).
@@ -413,6 +415,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			NextID:         func() int64 { nextID++; return nextID },
 			Write:          &buf,
 			Emit:           func(context.Context, executionuc.DriverEvent) error { return nil },
+			OnPromptResult: nil,
 		}
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
 			Trailing:  nil,

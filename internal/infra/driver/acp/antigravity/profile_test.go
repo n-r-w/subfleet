@@ -310,3 +310,26 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 	require.True(t, p.NeedsManagedDefinition([]string{}, nil))
 	require.True(t, p.NeedsManagedDefinition(nil, []string{"schedule"}))
 }
+
+// TestExtractTurnUsageMeta verifies Antigravity extracts _meta.antigravity.turnUsage and ignores absent payloads.
+func TestExtractTurnUsageMeta(t *testing.T) {
+	t.Parallel()
+
+	// Arrange the Antigravity profile and representative usage_update _meta payloads.
+	p := &profile{}
+	rawTurn := `{"inputTokens":120,"outputTokens":45,"cachedReadTokens":800,` +
+		`"cachedWriteTokens":80,"thoughtTokens":15,"totalTokens":1045}`
+	validMeta := jsontext.Value(`{"antigravity":{"turnUsage":` + rawTurn + `}}`)
+
+	// Act and assert valid _meta extracts the exact turnUsage JSON object.
+	got := p.ExtractTurnUsageMeta(validMeta)
+	require.JSONEq(t, rawTurn, string(got))
+
+	// Act and assert missing, null, non-object, or malformed payloads return nil.
+	require.Nil(t, p.ExtractTurnUsageMeta(nil))
+	require.Nil(t, p.ExtractTurnUsageMeta(jsontext.Value(`{}`)))
+	require.Nil(t, p.ExtractTurnUsageMeta(jsontext.Value(`{"antigravity":{}}`)))
+	require.Nil(t, p.ExtractTurnUsageMeta(jsontext.Value(`{"antigravity":{"turnUsage":null}}`)))
+	require.Nil(t, p.ExtractTurnUsageMeta(jsontext.Value(`{"antigravity":{"turnUsage":123}}`)))
+	require.Nil(t, p.ExtractTurnUsageMeta(jsontext.Value(`not-json`)))
+}

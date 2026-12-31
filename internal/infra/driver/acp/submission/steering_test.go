@@ -42,6 +42,7 @@ func newDelegatedSteerTestState(
 			*emitted = append(*emitted, ev)
 			return nil
 		},
+		OnPromptResult: nil,
 	}
 	return st, coalescer
 }

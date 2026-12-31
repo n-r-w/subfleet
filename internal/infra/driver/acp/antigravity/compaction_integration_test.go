@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
@@ -224,14 +226,15 @@ done
 		ManagedAgent:     "",
 	}, executionuc.ManagedOpen{
 		Request: executionuc.LaunchRequest{
-			AttemptID:   1,
-			ID:          "compaction-test",
-			PhysicalCWD: dir,
-			Agent:       "",
-			Depth:       0,
-			Epoch:       1,
-			BackendID:   "",
-			Observation: "",
+			AttemptID:    1,
+			ID:           "compaction-test",
+			PhysicalCWD:  dir,
+			Agent:        "",
+			Depth:        0,
+			Epoch:        1,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		DaemonURL:   "http://127.0.0.1:1234",
 		Proof:       "fixture-proof",

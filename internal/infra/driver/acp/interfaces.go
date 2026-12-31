@@ -3,6 +3,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"time"
 
 	"github.com/samber/mo"
@@ -297,6 +298,14 @@ type StartupCleaner interface {
 // conversational skills or workflows rather than silent standalone native commands.
 type PromptBoundCommandsProfile interface {
 	PromptBoundCommands() bool
+}
+
+// TurnUsageMetaProfile optionally extracts a live per-turn ACP token usage object
+// from a usage_update notification's _meta payload.
+type TurnUsageMetaProfile interface {
+	// ExtractTurnUsageMeta returns the raw JSON object holding live per-turn token counts,
+	// or nil when the notification _meta omits or does not contain a valid turn-usage object.
+	ExtractTurnUsageMeta(meta jsontext.Value) jsontext.Value
 }
 
 // QuotaSelectors carries the effective CLI invocation inputs used by an ACP quota profile.

@@ -360,8 +360,8 @@ it.each(['idle', 'busy'])(
   },
 );
 
-// Main chats display cumulative session usage alongside or independently of context_usage and update live.
-it('renders and live-updates main chat cumulative usage with and without context_usage', async () => {
+// Main chats fold cumulative session usage into the context ring popover and fall back when context is absent.
+it('folds main chat cumulative usage into the context ring popover and falls back when context_usage is absent', async () => {
   // Arrange a managed task starting with both context_usage and full cumulative usage.
   let contextUsage: WebContextUsage | undefined = { used_tokens: 156400, limit_tokens: 200000 };
   let sessionUsage: WebSessionUsage | undefined = {
@@ -375,30 +375,42 @@ it('renders and live-updates main chat cumulative usage with and without context
     path === 'tasks/orch-alpha'
       ? Response.json({
           ...managed,
-          chat: { ...ready, controls, context_usage: contextUsage, usage: sessionUsage },
+          chat: {
+            ...ready,
+            controls: { ...controls, compact: true, can_compact: true },
+            context_usage: contextUsage,
+            usage: sessionUsage,
+          },
         })
       : undefined,
   );
   browse('/tasks/orch-alpha');
   await connect();
 
-  // Assert cumulative usage renders immediately before the context ring and opens a breakdown popover.
-  const summary = (await screen.findByText('Session usage: 184K tok, $0.42')).closest(
-    '[data-surface]',
-  ) as HTMLElement;
-  const ring = screen.getByRole('meter', { name: 'Context window' });
-  expect(summary.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K tok, $0.42');
-  expect(summary).not.toHaveAttribute('aria-label');
-  expect(summary.compareDocumentPosition(ring) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(summary).not.toHaveAttribute('tabindex');
-  expect(summary.closest('button')).toBeNull();
+  // Assert only the context ring renders visibly inline while preserving the closed accessible cumulative summary.
+  const ring = await screen.findByRole('meter', { name: 'Context window' });
+  const submitBar = ring.closest('.sf-submit') as HTMLElement;
+  expect(submitBar.querySelector('.sf-session-usage')).toBeNull();
+  const ringSr = within(submitBar).getByText('Session usage: 184K tokens · $0.42');
+  expect(ringSr).toHaveClass('sf-sr-only');
+  expect(ring.closest('.sf-context-ring')).not.toHaveAttribute('tabindex');
 
-  fireEvent.mouseEnter(summary);
-  await waitFor(() => expect(screen.getByText('Session usage')).toBeVisible());
+  fireEvent.mouseEnter(ring);
+  await waitFor(() => expect(screen.getByText('156,400/200,000 (78%)')).toBeVisible());
+  expect(screen.getByText('Session usage')).toBeVisible();
   expect(screen.getByText('184,200')).toBeVisible();
   expect(screen.getByText('120,000 (80%)')).toBeVisible();
   expect(screen.getByText('$0.42')).toBeVisible();
-  fireEvent.mouseLeave(summary);
+  expect(screen.getByRole('button', { name: 'Compact context' })).toBeVisible();
+
+  // Act: clear context_usage after compaction (limit only) while keeping cumulative session usage.
+  contextUsage = { limit_tokens: 200000 };
+  changed();
+  await waitFor(() => expect(screen.getByText('–/200,000')).toBeVisible());
+  expect(screen.getByText('Updates after next reply')).toBeVisible();
+  expect(screen.getByText('Session usage')).toBeVisible();
+  expect(screen.getByText('184,200')).toBeVisible();
+  fireEvent.mouseLeave(ring);
 
   // Act: remove context_usage and switch to cost-only cumulative usage via metadata-only task_changed.
   contextUsage = undefined;
@@ -410,6 +422,8 @@ it('renders and live-updates main chat cumulative usage with and without context
       .getByText('Session usage: $0.14')
       .closest('[data-surface]') as HTMLElement;
     expect(costSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('$0.14');
+    expect(costSummary).not.toHaveAttribute('tabindex');
+    expect(costSummary.closest('button')).toBeNull();
   });
 
   // Act: switch to tokens-only usage, then omit usage completely.
@@ -417,9 +431,9 @@ it('renders and live-updates main chat cumulative usage with and without context
   changed();
   await waitFor(() => {
     const tokenSummary = screen
-      .getByText('Session usage: 52K tok')
+      .getByText('Session usage: 52K tokens')
       .closest('[data-surface]') as HTMLElement;
-    expect(tokenSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('52K tok');
+    expect(tokenSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('52K tokens');
   });
 
   sessionUsage = undefined;
@@ -427,9 +441,9 @@ it('renders and live-updates main chat cumulative usage with and without context
   await waitFor(() => expect(screen.queryByText(/Session usage:/)).toBeNull());
 });
 
-// Archived and removed-worktree read-only bars retain session metrics when present.
+// Archived and removed-worktree read-only bars show one unified context ring with cumulative usage in its popover.
 it.each(['archived', 'removed'] as const)(
-  'shows read-only session metrics in the %s chat bar when available',
+  'shows unified read-only session metrics in the %s chat bar when available',
   async (mode) => {
     // Arrange an archived or removed-worktree managed chat carrying both metrics.
     const taskOverride =
@@ -464,18 +478,51 @@ it.each(['archived', 'removed'] as const)(
     browse('/tasks/orch-alpha');
     await connect();
 
-    // Assert the read-only footer displays both cumulative usage and context metrics.
-    const bar = await waitFor(() => {
-      const el = document.querySelector('.sf-archived-bar');
-      if (!el) throw new Error('Waiting for read-only footer bar');
-      return el as HTMLElement;
-    });
-    const metrics = bar.querySelector('.sf-archived-metrics') as HTMLElement;
+    // Assert the read-only footer displays only the context ring visibly while keeping closed accessible usage text.
+    const sr = await screen.findByText('Session usage: 184K tokens · $0.42');
+    const metrics = sr.closest('.sf-archived-bar .sf-archived-metrics') as HTMLElement;
     expect(metrics).not.toBeNull();
-    const barSummary = within(metrics)
-      .getByText('Session usage: 184K tok, $0.42')
-      .closest('[data-surface]') as HTMLElement;
-    expect(barSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K tok, $0.42');
-    expect(within(metrics).getByRole('meter', { name: 'Context window' })).toHaveTextContent('61%');
+    expect(sr).toHaveClass('sf-sr-only');
+    expect(metrics.querySelector('.sf-session-usage')).toBeNull();
+    const meter = within(metrics).getByRole('meter', { name: 'Context window' });
+    expect(meter).toHaveTextContent('61%');
+
+    fireEvent.click(meter);
+    await waitFor(() => expect(screen.getByText('122,400/200,000 (61%)')).toBeVisible());
+    expect(screen.getByText('Session usage')).toBeVisible();
+    expect(screen.getByText('184,200')).toBeVisible();
+    expect(screen.getByText('$0.42')).toBeVisible();
   },
 );
+
+// Archived bars fall back to a standalone cumulative summary when context usage is absent or cleared.
+it('shows standalone cumulative usage in archived bars when context_usage is unavailable', async () => {
+  // Arrange an archived chat with cleared limit-only context and preserved cumulative usage.
+  peer((path) =>
+    path === 'tasks/orch-alpha'
+      ? Response.json({
+          ...managed,
+          task: { ...managed.task, archived: true },
+          chat: {
+            ...ready,
+            controls,
+            context_usage: { limit_tokens: 200000 },
+            usage: { total_tokens: 184200, input_tokens: 150000, output_tokens: 34200 },
+          },
+        })
+      : undefined,
+  );
+  browse('/tasks/orch-alpha');
+  await connect();
+
+  // Assert the archived footer falls back to a clean cumulative summary chip and opens its breakdown popover.
+  const sr = await screen.findByText('Session usage: 184K tokens');
+  const metrics = sr.closest('.sf-archived-bar .sf-archived-metrics') as HTMLElement;
+  expect(metrics).not.toBeNull();
+  expect(within(metrics).queryByRole('meter', { name: 'Context window' })).toBeNull();
+  const summary = sr.closest('[data-surface]') as HTMLElement;
+  expect(summary.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K tokens');
+
+  fireEvent.click(summary);
+  await waitFor(() => expect(screen.getByText('184,200')).toBeVisible());
+});

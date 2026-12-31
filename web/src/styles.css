@@ -1160,6 +1160,7 @@ details[open] > summary > .sf-chevron,
   place-items: center;
   width: 26px;
   height: 26px;
+  border-radius: 50%;
   cursor: default;
   color: var(--sf-text);
   font:
@@ -1167,6 +1168,10 @@ details[open] > summary > .sf-chevron,
     sans-serif;
   letter-spacing: -0.4px;
   font-variant-numeric: tabular-nums;
+  transition: background-color 0.15s;
+}
+.sf-context-ring:hover {
+  background: var(--sf-surface-hover);
 }
 .sf-context-ring meter {
   position: absolute;

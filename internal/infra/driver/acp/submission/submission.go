@@ -153,6 +153,9 @@ type State struct {
 	BeforeTurn func()
 	// CloseOpenBlock optionally closes any open streamed managed prose block before steer handover.
 	CloseOpenBlock func(context.Context) error
+	// OnPromptResult optionally observes correlated session/prompt results before turn settlement.
+	// finalizePending is true only when the response owns the active prompt's live pending reading.
+	OnPromptResult func(ctx context.Context, raw jsontext.Value, finalizePending bool)
 	// NextID allocates monotonically increasing JSON-RPC request IDs.
 	NextID func() int64
 	// Write sends framed JSON-RPC requests to the subprocess stdin pipe.
@@ -364,6 +367,18 @@ func (s *State) submitSteer(
 	return s.promotePendingSteer(observeCtx)
 }
 
+// observePromptResult notifies OnPromptResult with the decoded JSON-RPC result or nil on RPC error.
+func (s *State) observePromptResult(ctx context.Context, frame framing.Envelope, finalizePending bool) {
+	if s.OnPromptResult == nil {
+		return
+	}
+	if raw, rpcErr := frame.Response(framing.MethodSessionPrompt); rpcErr == nil {
+		s.OnPromptResult(ctx, raw, finalizePending)
+		return
+	}
+	s.OnPromptResult(ctx, nil, finalizePending)
+}
+
 // HandleResponse matches an incoming JSON-RPC response against tracked prompt requests.
 func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (bool, TurnRetryDecision, error) {
 	if s.Managed {
@@ -371,15 +386,20 @@ func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (boo
 		return handled, TurnRetryDecision{}, err
 	}
 	if s.supersededID != 0 && framing.IDMatches(frame.ID, s.supersededID) {
+		// Late superseded responses only commit explicit usage without consuming a newer active turn's pending reading.
+		s.observePromptResult(ctx, frame, false)
 		s.supersededID = 0
 		return true, TurnRetryDecision{}, nil
 	}
 	if s.pendingSteerID != 0 && framing.IDMatches(frame.ID, s.pendingSteerID) {
+		// Only a cancel-drained steer after the original ended owns the live pending reading.
+		s.observePromptResult(ctx, frame, s.priorEnded)
 		return true, TurnRetryDecision{}, s.handlePendingSteerResponse(ctx, frame)
 	}
 	if s.activeID == 0 || !framing.IDMatches(frame.ID, s.activeID) {
 		return false, TurnRetryDecision{}, nil
 	}
+	s.observePromptResult(ctx, frame, true)
 	if s.hasPendingSteer() {
 		if handled, err := s.handleDelegatedActiveWithSteer(ctx, frame); handled || err != nil {
 			return true, TurnRetryDecision{}, err

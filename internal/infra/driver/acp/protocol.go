@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
@@ -39,9 +41,9 @@ type protocol struct {
 	// caps holds negotiated agent capabilities from initialize.
 	caps handshake.AgentCapabilities
 	// sessionID is the active native ACP session identifier once opened or resumed.
-	sessionID           string
-	pendingUsage        map[string]execution.ContextUsage // Latest context report per candidate before session binding.
-	pendingSessionUsage map[string]execution.SessionUsage // Latest cumulative cost per candidate before session binding.
+	sessionID    string
+	pendingUsage map[string]execution.ContextUsage // Latest context report per candidate before session binding.
+	usage        sessionUsageState                 // Cumulative session tokens/cost accumulator and pre-bind buffers.
 	// commandActive suppresses ordinary event emission while a native slash command runs.
 	commandActive bool
 	// suppressUsage drops known-stale usage snapshots during compaction.
@@ -161,35 +163,44 @@ func newProtocol(
 		profile.NormalizeToolResult,
 		sess.NewBlockFilter,
 	)
+	var committedUsage execution.SessionUsage
+	if baseline, ok := h.request.SessionUsage.Get(); ok && baseline.Valid() {
+		committedUsage = baseline
+	}
 	p := &protocol{
-		handle:              h,
-		snapshot:            snapshot,
-		profile:             profile,
-		session:             sess,
-		timeouts:            limits,
-		clientVersion:       clientVersion,
-		nextID:              0,
-		initialized:         false,
-		managedOpened:       false,
-		caps:                handshake.AgentCapabilities{},
-		sessionID:           "",
-		pendingUsage:        nil,
-		pendingSessionUsage: nil,
-		options:             nil,
-		thinking:            thinking,
-		modelThinking:       nil,
-		revision:            0,
-		commandActive:       false,
-		suppressUsage:       false,
-		items:               managedItems{},
-		suppressReplay:      false,
-		coalescer:           coalescer,
-		sub:                 submission.State{},
-		loss:                nil,
-		draining:            false,
-		drained:             nil,
-		retryTimer:          nil,
-		pendingRetry:        nil,
+		handle:        h,
+		snapshot:      snapshot,
+		profile:       profile,
+		session:       sess,
+		timeouts:      limits,
+		clientVersion: clientVersion,
+		nextID:        0,
+		initialized:   false,
+		managedOpened: false,
+		caps:          handshake.AgentCapabilities{},
+		sessionID:     "",
+		pendingUsage:  nil,
+		usage: sessionUsageState{
+			committed:       committedUsage,
+			pendingTurn:     mo.None[execution.SessionUsage](),
+			pendingBindCost: nil,
+			pendingBindTurn: nil,
+		},
+		options:        nil,
+		thinking:       thinking,
+		modelThinking:  nil,
+		revision:       0,
+		commandActive:  false,
+		suppressUsage:  false,
+		items:          managedItems{},
+		suppressReplay: false,
+		coalescer:      coalescer,
+		sub:            submission.State{},
+		loss:           nil,
+		draining:       false,
+		drained:        nil,
+		retryTimer:     nil,
+		pendingRetry:   nil,
 	}
 	coalescer.StreamChunks = h.proof.IsSome()
 	if filter, ok := sess.(StreamFilter); ok {
@@ -216,6 +227,7 @@ func newProtocol(
 		PlanRetry:        planRetry,
 		BeforeTurn:       sess.BeforeTurn,
 		CloseOpenBlock:   p.closeOpenManagedBlock,
+		OnPromptResult:   p.observePromptResult,
 		NextID:           p.allocID,
 		Write:            h.process.Input,
 		Emit:             p.emit,

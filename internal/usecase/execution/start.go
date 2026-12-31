@@ -13,6 +13,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
@@ -135,14 +136,15 @@ func (s *Service) installActor(ctx context.Context, reservation NewSession, star
 		GitCommonDir: reservation.GitCommonDir,
 		Accepted:     false,
 		Request: LaunchRequest{
-			ID:          view.ID,
-			PhysicalCWD: reservation.PhysicalCWD,
-			Agent:       reservation.Settings.Agent,
-			Depth:       reservation.Settings.Depth,
-			Epoch:       0,
-			AttemptID:   0,
-			BackendID:   "",
-			Observation: "",
+			ID:           view.ID,
+			PhysicalCWD:  reservation.PhysicalCWD,
+			Agent:        reservation.Settings.Agent,
+			Depth:        reservation.Settings.Depth,
+			Epoch:        0,
+			AttemptID:    0,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		Prepared:       reservation.Prepared,
 		Backend:        reservation.Settings.Role.Backend,

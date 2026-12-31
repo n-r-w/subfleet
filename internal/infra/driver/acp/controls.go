@@ -12,7 +12,6 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -151,90 +150,6 @@ func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
 		}
 	}
 	return true
-}
-
-// observeUsage records usage_update notifications for managed and delegated sessions, buffering pre-bind reports by ID.
-// Context footprint and cumulative session cost decode independently; suppressUsage suppresses only context.
-func (p *protocol) observeUsage(ctx context.Context, raw jsontext.Value) {
-	var params struct {
-		Session string `json:"sessionId"`
-		Update  struct {
-			Kind string           `json:"sessionUpdate"`
-			Used mo.Option[int64] `json:"used"`
-			Size mo.Option[int64] `json:"size"`
-			Cost *struct {
-				Amount   mo.Option[float64] `json:"amount"`
-				Currency string             `json:"currency"`
-			} `json:"cost"`
-		} `json:"update"`
-	}
-	if json.Unmarshal(raw, &params) != nil || params.Update.Kind != updates.KindUsageUpdate ||
-		params.Session == "" || (p.sessionID != "" && params.Session != p.sessionID) {
-		return
-	}
-	if !p.suppressUsage && params.Update.Used.IsSome() {
-		p.recordContextUsage(ctx, params.Session, execution.ContextUsage{
-			UsedTokens:  params.Update.Used,
-			LimitTokens: params.Update.Size.OrEmpty(),
-		})
-	}
-	if params.Update.Cost != nil {
-		if amount, hasAmount := params.Update.Cost.Amount.Get(); hasAmount {
-			p.recordSessionCost(ctx, params.Session, execution.SessionCost{
-				Amount:   amount,
-				Currency: params.Update.Cost.Currency,
-			})
-		}
-	}
-}
-
-// recordContextUsage buffers or emits a validated ACP context window snapshot.
-func (p *protocol) recordContextUsage(ctx context.Context, sessionID string, usage execution.ContextUsage) {
-	if !usage.Valid() {
-		return
-	}
-	if p.sessionID == "" {
-		if p.pendingUsage == nil {
-			p.pendingUsage = make(map[string]execution.ContextUsage)
-		}
-		p.pendingUsage[sessionID] = usage
-		return
-	}
-	_ = p.emit(ctx, executionuc.NewContextUsageEvent(p.handle.request.Epoch, mo.Some(usage)))
-}
-
-// recordSessionCost buffers or emits a validated ACP cumulative session cost snapshot.
-func (p *protocol) recordSessionCost(ctx context.Context, sessionID string, cost execution.SessionCost) {
-	if !cost.Valid() {
-		return
-	}
-	sessionUsage := execution.SessionUsage{
-		TotalTokens:       mo.None[int64](),
-		InputTokens:       mo.None[int64](),
-		OutputTokens:      mo.None[int64](),
-		CachedInputTokens: mo.None[int64](),
-		Cost:              mo.Some(cost),
-	}
-	if p.sessionID == "" {
-		if p.pendingSessionUsage == nil {
-			p.pendingSessionUsage = make(map[string]execution.SessionUsage)
-		}
-		p.pendingSessionUsage[sessionID] = sessionUsage
-		return
-	}
-	_ = p.emit(ctx, executionuc.NewSessionUsageEvent(p.handle.request.Epoch, sessionUsage))
-}
-
-// flushPendingUsage emits any pre-bind context and session usage recorded for the bound session and clears the buffers.
-func (p *protocol) flushPendingUsage(ctx context.Context) {
-	if usage, ok := p.pendingUsage[p.sessionID]; ok {
-		_ = p.emit(ctx, executionuc.NewContextUsageEvent(p.handle.request.Epoch, mo.Some(usage)))
-	}
-	if sessionUsage, ok := p.pendingSessionUsage[p.sessionID]; ok {
-		_ = p.emit(ctx, executionuc.NewSessionUsageEvent(p.handle.request.Epoch, sessionUsage))
-	}
-	p.pendingUsage = nil
-	p.pendingSessionUsage = nil
 }
 
 // selectSettings applies requested model and thinking settings and republishes capabilities.

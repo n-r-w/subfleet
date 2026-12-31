@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
@@ -219,14 +221,15 @@ done
 			events chan<- executionuc.DriverEvent,
 		) (executionuc.AgentHandle, error) {
 			return svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-				ID:          "session-delegated",
-				Agent:       "worker",
-				PhysicalCWD: dir,
-				Depth:       1,
-				Epoch:       1,
-				AttemptID:   1,
-				BackendID:   "",
-				Observation: "",
+				ID:           "session-delegated",
+				Agent:        "worker",
+				PhysicalCWD:  dir,
+				Depth:        1,
+				Epoch:        1,
+				AttemptID:    1,
+				BackendID:    "",
+				Observation:  "",
+				SessionUsage: mo.None[execution.SessionUsage](),
 			}, events)
 		})
 	})
@@ -263,14 +266,15 @@ done
 		) (executionuc.AgentHandle, error) {
 			return svc.OpenManaged(t.Context(), prepared, executionuc.ManagedOpen{
 				Request: executionuc.LaunchRequest{
-					ID:          "session-managed",
-					Agent:       "",
-					PhysicalCWD: dir,
-					Depth:       0,
-					Epoch:       2,
-					AttemptID:   2,
-					BackendID:   "",
-					Observation: "",
+					ID:           "session-managed",
+					Agent:        "",
+					PhysicalCWD:  dir,
+					Depth:        0,
+					Epoch:        2,
+					AttemptID:    2,
+					BackendID:    "",
+					Observation:  "",
+					SessionUsage: mo.None[execution.SessionUsage](),
 				},
 				DaemonURL:  daemonURL,
 				Proof:      proof,
@@ -369,14 +373,15 @@ done
 		}()
 
 		h, startErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-			ID:          "session-relative-home",
-			Agent:       "worker",
-			PhysicalCWD: dir,
-			Depth:       1,
-			Epoch:       3,
-			AttemptID:   3,
-			BackendID:   "",
-			Observation: "",
+			ID:           "session-relative-home",
+			Agent:        "worker",
+			PhysicalCWD:  dir,
+			Depth:        1,
+			Epoch:        3,
+			AttemptID:    3,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}, events)
 		require.NoError(t, startErr)
 		require.NoError(t, h.Submit(ctx, executionuc.Input{

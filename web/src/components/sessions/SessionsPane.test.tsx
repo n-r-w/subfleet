@@ -520,9 +520,12 @@ describe('SessionsPane', () => {
         .getByText('Unreported subagent')
         .closest('.sf-session-card') as HTMLElement;
 
-      // Assert the combined card renders only the ring inline while exposing both sections in its popover.
+      // Assert the combined card renders only the ring visibly while exposing accessible usage text and combined popover.
       const bothMeter = within(bothCard).getByRole('meter', { name: 'Context window' });
-      expect(within(bothCard).queryByText(/Session usage:/)).toBeNull();
+      expect(bothCard.querySelector('.sf-session-usage')).toBeNull();
+      expect(within(bothCard).getByText('Session usage: 184K tokens · $0.42')).toHaveClass(
+        'sf-sr-only',
+      );
       fireEvent.click(bothMeter);
       await waitFor(() => expect(screen.getByText('156,400/200,000 (78%)')).toBeVisible());
       expect(screen.getByText('Session usage')).toBeVisible();
@@ -530,14 +533,12 @@ describe('SessionsPane', () => {
       expect(screen.getByText('$0.42')).toBeVisible();
       expect(select).not.toHaveBeenCalled();
 
-      // Assert usage-only cards render cumulative labels with unit clarity right-aligned and isolate clicks.
+      // Assert usage-only cards render clean middle-dot cumulative labels right-aligned and isolate clicks.
       const usageSummary = within(usageOnlyCard)
-        .getByText('Session usage: 92K tok, $0.14')
+        .getByText('Session usage: 92K tokens · $0.14')
         .closest('[data-surface]') as HTMLElement;
       expect(usageSummary.closest('.sf-session-card-time')).not.toBeNull();
-      expect(usageSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent(
-        '92K tok, $0.14',
-      );
+      expect(usageSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('92K · $0.14');
       fireEvent.click(usageSummary);
       await waitFor(() => expect(screen.getByText('92,400')).toBeVisible());
       fireEvent.click(screen.getByText('92,400'));

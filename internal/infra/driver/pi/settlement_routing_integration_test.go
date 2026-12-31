@@ -151,14 +151,15 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 			}
 		}()
 		h, launchErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-			ID:          id,
-			AttemptID:   71,
-			Agent:       "worker",
-			Depth:       0,
-			Epoch:       1,
-			PhysicalCWD: dir,
-			BackendID:   "",
-			Observation: "",
+			ID:           id,
+			AttemptID:    71,
+			Agent:        "worker",
+			Depth:        0,
+			Epoch:        1,
+			PhysicalCWD:  dir,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}, events)
 		require.NoError(t, launchErr)
 		t.Cleanup(func() { _ = h.Close() })

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
@@ -80,14 +82,15 @@ done
 	})
 	require.NoError(t, err)
 	genReq := executionuc.LaunchRequest{
-		AttemptID:   71,
-		ID:          "sess-gen-resume",
-		PhysicalCWD: dir,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		BackendID:   "saved-1",
-		Observation: "",
+		AttemptID:    71,
+		ID:           "sess-gen-resume",
+		PhysicalCWD:  dir,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		BackendID:    "saved-1",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	hGen, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
 		Driver:           driver.ACP,
@@ -123,14 +126,15 @@ done
 	})
 	require.NoError(t, err)
 	agyReq := executionuc.LaunchRequest{
-		AttemptID:   71,
-		ID:          "sess-agy-resume",
-		PhysicalCWD: dir,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		BackendID:   "saved-1",
-		Observation: "",
+		AttemptID:    71,
+		ID:           "sess-agy-resume",
+		PhysicalCWD:  dir,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		BackendID:    "saved-1",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	hAgy, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
 		Driver:           driver.ACP,
@@ -296,14 +300,15 @@ done
 		h, openErr := svc.OpenManaged(t.Context(), launch, executionuc.ManagedOpen{
 			DaemonURL: "http://127.0.0.1:7337",
 			Request: executionuc.LaunchRequest{
-				ID:          "managed-chat-1",
-				PhysicalCWD: dir,
-				Agent:       "",
-				Depth:       0,
-				Epoch:       epoch,
-				AttemptID:   attemptID,
-				BackendID:   backendID,
-				Observation: "",
+				ID:           "managed-chat-1",
+				PhysicalCWD:  dir,
+				Agent:        "",
+				Depth:        0,
+				Epoch:        epoch,
+				AttemptID:    attemptID,
+				BackendID:    backendID,
+				Observation:  "",
+				SessionUsage: mo.None[execution.SessionUsage](),
 			},
 			Proof:      "proof-1",
 			RetryProof: nil,

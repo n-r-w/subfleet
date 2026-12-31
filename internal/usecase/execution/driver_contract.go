@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -103,14 +105,15 @@ type PreparedLaunch struct {
 
 // LaunchRequest identifies the handle and the candidate acquiring it. Warm input has its own attempt.
 type LaunchRequest struct {
-	ID          string // Durable session or managed task ID.
-	PhysicalCWD string // Canonical working directory path for the process.
-	Agent       string // Configured delegated agent name.
-	Depth       uint64 // Delegation nesting depth.
-	Epoch       uint64 // Handle generation epoch fencing driver events.
-	AttemptID   int64  // Attempt identifier acquiring or launching the handle.
-	BackendID   string // Native conversation ID when resuming an existing session.
-	Observation string // Last persisted observation cursor for continuation.
+	ID           string                            // Durable session or managed task ID.
+	PhysicalCWD  string                            // Canonical working directory path for the process.
+	Agent        string                            // Configured delegated agent name.
+	Depth        uint64                            // Delegation nesting depth.
+	Epoch        uint64                            // Handle generation epoch fencing driver events.
+	AttemptID    int64                             // Attempt identifier acquiring or launching the handle.
+	BackendID    string                            // Native conversation ID when resuming an existing session.
+	Observation  string                            // Last persisted observation cursor for continuation.
+	SessionUsage mo.Option[execution.SessionUsage] // Last persisted cumulative usage baseline for resuming drivers.
 }
 
 // Prompt associates one message body with its ordered attachments.

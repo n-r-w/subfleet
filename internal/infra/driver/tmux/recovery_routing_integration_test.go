@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -329,14 +331,15 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorContains(t, svc.ValidateSaved(unregLaunch), `unknown saved terminal profile "missing"`)
 	_, launchErr := svc.Launch(t.Context(), unregLaunch, executionuc.LaunchRequest{
-		ID:          "sf-unreg",
-		AttemptID:   17,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		PhysicalCWD: f.dir,
-		BackendID:   "",
-		Observation: "",
+		ID:           "sf-unreg",
+		AttemptID:    17,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		PhysicalCWD:  f.dir,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.ErrorContains(t, launchErr, `unknown terminal profile "missing"`)
 }

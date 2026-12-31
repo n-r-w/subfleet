@@ -95,6 +95,7 @@ var (
 	_ acp.ModelThinkingProfile       = (*profile)(nil)
 	_ acp.StartupCleaner             = (*profile)(nil)
 	_ acp.PromptBoundCommandsProfile = (*profile)(nil)
+	_ acp.TurnUsageMetaProfile       = (*profile)(nil)
 	_ acp.QuotaProfile               = (*profile)(nil)
 )
 
@@ -304,6 +305,22 @@ func (*profile) CompactionCommand() string {
 // SuppressCompactionUsage reports that usage during Antigravity compaction describes the old context.
 func (*profile) SuppressCompactionUsage() bool {
 	return true
+}
+
+// ExtractTurnUsageMeta returns the live per-turn token usage object from usage_update _meta.antigravity.turnUsage.
+func (*profile) ExtractTurnUsageMeta(meta jsontext.Value) jsontext.Value {
+	if len(meta) == 0 || meta.Kind() != jsontext.KindBeginObject {
+		return nil
+	}
+	var parsed struct {
+		Antigravity struct {
+			TurnUsage jsontext.Value `json:"turnUsage"`
+		} `json:"antigravity"`
+	}
+	if json.Unmarshal(meta, &parsed) != nil || parsed.Antigravity.TurnUsage.Kind() != jsontext.KindBeginObject {
+		return nil
+	}
+	return parsed.Antigravity.TurnUsage
 }
 
 // IsCommand preserves bare compaction even before the first command notification.

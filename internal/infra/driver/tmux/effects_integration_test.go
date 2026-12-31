@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -79,14 +81,15 @@ func TestLaunchReservation(t *testing.T) {
 				require.NoError(t, testfs.WriteExecutable(f.fakeTmux, []byte("#!/bin/sh\nexit 42\n")))
 			}
 			req := executionuc.LaunchRequest{
-				ID:          "sf-1",
-				PhysicalCWD: f.dir,
-				Agent:       "worker",
-				Depth:       1,
-				Epoch:       5,
-				AttemptID:   17,
-				BackendID:   "native",
-				Observation: "checkpoint",
+				ID:           "sf-1",
+				PhysicalCWD:  f.dir,
+				Agent:        "worker",
+				Depth:        1,
+				Epoch:        5,
+				AttemptID:    17,
+				BackendID:    "native",
+				Observation:  "checkpoint",
+				SessionUsage: mo.None[execution.SessionUsage](),
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

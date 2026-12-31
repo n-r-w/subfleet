@@ -818,14 +818,15 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 	a.saved = SavedLaunch{
 		Accepted: false,
 		Request: LaunchRequest{
-			ID:          "sf-90",
-			PhysicalCWD: "/work/repo",
-			Agent:       "reviewer",
-			Depth:       1,
-			Epoch:       0,
-			AttemptID:   0,
-			BackendID:   "",
-			Observation: "",
+			ID:           "sf-90",
+			PhysicalCWD:  "/work/repo",
+			Agent:        "reviewer",
+			Depth:        1,
+			Epoch:        0,
+			AttemptID:    0,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		Prepared: PreparedLaunch{
 			Driver:           driver.ACP,

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
@@ -78,14 +80,15 @@ func checkManagedSteeringEcho(t *testing.T, echoFirst bool) {
 		Guidance: Guidance{},
 		Plan:     launch.Snapshot{},
 		Request: uc.LaunchRequest{
-			Epoch:       epoch,
-			ID:          "",
-			PhysicalCWD: "",
-			Agent:       "",
-			Depth:       0,
-			AttemptID:   0,
-			BackendID:   "",
-			Observation: "",
+			Epoch:        epoch,
+			ID:           "",
+			PhysicalCWD:  "",
+			Agent:        "",
+			Depth:        0,
+			AttemptID:    0,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		Events:    events,
 		Thread:    &thread,

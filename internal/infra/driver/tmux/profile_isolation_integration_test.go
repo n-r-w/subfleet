@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/samber/mo"
 
 	"github.com/stretchr/testify/require"
@@ -219,14 +221,15 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		ManagedAgent:     rawDef,
 	}
 	req := executionuc.LaunchRequest{
-		ID:          "sf-cold-def",
-		AttemptID:   17,
-		Agent:       "Worker Role",
-		Depth:       1,
-		Epoch:       1,
-		PhysicalCWD: f.dir,
-		BackendID:   "conv-cold-1",
-		Observation: "",
+		ID:           "sf-cold-def",
+		AttemptID:    17,
+		Agent:        "Worker Role",
+		Depth:        1,
+		Epoch:        1,
+		PhysicalCWD:  f.dir,
+		BackendID:    "conv-cold-1",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 
 	// Act by granting session preparation but denying restoration of the saved file.
@@ -425,14 +428,15 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 		Snapshot:         snapBytes,
 		ManagedAgent:     "",
 	}, executionuc.LaunchRequest{
-		ID:          "sf-fail-args",
-		AttemptID:   17,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		PhysicalCWD: f.dir,
-		BackendID:   "",
-		Observation: "",
+		ID:           "sf-fail-args",
+		AttemptID:    17,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		PhysicalCWD:  f.dir,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.ErrorContains(t, err, "argv build failed")
 }

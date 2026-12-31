@@ -82,6 +82,7 @@ func (s *State) SteerManaged(
 func (s *State) handleManagedResponse(ctx context.Context, frame framing.Envelope) (bool, error) {
 	switch {
 	case s.originalReqID != 0 && framing.IDMatches(frame.ID, s.originalReqID):
+		s.observePromptResult(ctx, frame, true)
 		if s.steerReqID != 0 {
 			promoted, err := s.handleOriginalWithSteer(ctx, frame)
 			if err != nil || promoted {
@@ -95,6 +96,8 @@ func (s *State) handleManagedResponse(ctx context.Context, frame framing.Envelop
 			return true, err
 		}
 	case s.steerReqID != 0 && framing.IDMatches(frame.ID, s.steerReqID):
+		// While the original prompt is still running, a secondary correction response does not finalize its pending reading.
+		s.observePromptResult(ctx, frame, s.originalReqID == 0)
 		if err := s.observeManagedCorrection(ctx, frame); err != nil {
 			return true, err
 		}
@@ -252,6 +255,13 @@ func (s *State) runNativePrompt(
 		Prompt:    []promptBlock{textBlock(text)},
 	}
 	raw, err := call(ctx, framing.MethodSessionPrompt, params)
+	if s.OnPromptResult != nil {
+		if err == nil {
+			s.OnPromptResult(ctx, raw, true)
+		} else {
+			s.OnPromptResult(ctx, nil, true)
+		}
+	}
 	stop, rpcErr := "", err
 	if err == nil {
 		stop = decodeStopReason(raw)

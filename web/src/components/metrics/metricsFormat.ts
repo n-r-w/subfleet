@@ -30,11 +30,11 @@ const inputLabel = 'Input';
 const cachedLabel = 'Cached';
 const outputLabel = 'Output';
 const costLabel = 'Cost';
-const tokensUnit = ' tok';
+const tokensUnit = 'tokens';
 const inputUnit = 'in';
 const outputUnit = 'out';
 const cachedUnit = 'cached';
-const partSeparator = ', ';
+const partSeparator = ' · ';
 
 /** Visual severity tone derived from rounded context window utilization. */
 export type ContextUsageTone = 'normal' | 'warning' | 'danger';
@@ -61,12 +61,8 @@ export interface SessionUsageRow {
 
 /** Formatted inline and popover display model for cumulative session usage. */
 export interface SessionUsageDisplay {
-  /** Compact token text without the collapsible " tok" suffix when total tokens are shown. */
-  tokenText?: string;
-  /** Collapsible " tok" suffix when tokenText represents total tokens. */
-  tokenUnit?: string;
-  /** Formatted cost text prefixed with a separator when paired with token text. */
-  costSuffix?: string;
+  /** Compact inline summary used when context telemetry is unavailable. */
+  summary: string;
   /** Accessible summary exposing the inline reading to assistive technology. */
   ariaLabel: string;
   /** Ordered breakdown lines containing only backend-reported metrics. */
@@ -161,11 +157,11 @@ export function formatSessionUsage(usage?: WebSessionUsage): SessionUsageDisplay
   if (!rows.length) return undefined;
 
   // Prefer total tokens inline; fall back to available partial token counts when total is absent.
-  const tokenUnit = total !== undefined ? tokensUnit : undefined;
   const tok = (count: number, unit: string) => `${formatCompactTokens(count)} ${unit}`;
-  const tokenText =
-    total !== undefined
-      ? formatCompactTokens(total)
+  const compactTotal = total !== undefined ? formatCompactTokens(total) : undefined;
+  const ariaTokenText =
+    compactTotal !== undefined
+      ? `${compactTotal} ${tokensUnit}`
       : input !== undefined
         ? `${tok(input, inputUnit)}${output !== undefined ? ` / ${tok(output, outputUnit)}` : ''}`
         : output !== undefined
@@ -173,13 +169,16 @@ export function formatSessionUsage(usage?: WebSessionUsage): SessionUsageDisplay
           : cached !== undefined
             ? tok(cached, cachedUnit)
             : undefined;
-  const costSuffix = costText && (tokenText ? `${partSeparator}${costText}` : costText);
+  // Keep an explicit token unit in assistive text while dropping it visually when paired with cost.
+  const ariaSummary = [ariaTokenText, costText].filter(Boolean).join(partSeparator);
+  const summary =
+    compactTotal !== undefined && costText
+      ? `${compactTotal}${partSeparator}${costText}`
+      : ariaSummary;
 
   return {
-    tokenText,
-    tokenUnit,
-    costSuffix,
-    ariaLabel: `${sessionUsageTitle}: ${tokenText ?? ''}${tokenUnit ?? ''}${costSuffix ?? ''}`,
+    summary,
+    ariaLabel: `${sessionUsageTitle}: ${ariaSummary}`,
     rows,
   };
 }

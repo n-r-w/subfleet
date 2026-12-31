@@ -46,6 +46,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 			emitted = append(emitted, ev)
 			return nil
 		},
+		OnPromptResult: nil,
 	}
 
 	// Act by submitting the first prompt.
@@ -115,6 +116,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 			emitted = append(emitted, ev)
 			return nil
 		},
+		OnPromptResult: nil,
 	}
 
 	// Act: submit turn 1 (id=1), queue steer (id=2), receive an intervening usage_update, then settle id=1 and id=2.
@@ -224,6 +226,7 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 			emitted = append(emitted, ev)
 			return nil
 		},
+		OnPromptResult: nil,
 	}
 
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
@@ -308,6 +311,7 @@ func newManagedSteerTestState(supports bool, out *bytes.Buffer, emitted *[]execu
 			*emitted = append(*emitted, ev)
 			return nil
 		},
+		OnPromptResult: nil,
 	}
 }
 
@@ -534,4 +538,103 @@ func TestSteerManagedRefusals(t *testing.T) {
 	require.NoError(t, active.SteerManaged(t.Context(), "s1", action, nil))
 	require.ErrorAs(t, active.SteerManaged(t.Context(), "s1", action, nil), &ref)
 	require.ErrorIs(t, ref.Cause, executionuc.ErrStaleHandle)
+}
+
+// TestOnPromptResultCalledOnceBeforeSettlement verifies correlated prompt results invoke OnPromptResult
+// once before settlement with finalizePending distinguishing active vs secondary steering ownership.
+func TestOnPromptResultCalledOnceBeforeSettlement(t *testing.T) {
+	t.Parallel()
+
+	type observedResult struct {
+		raw             string
+		finalizePending bool
+	}
+
+	// Arrange a reusable managed submission setup capturing OnPromptResult calls and relevant events.
+	newTracedState := func() (submission.State, *[]string, *[]observedResult) {
+		var (
+			out     bytes.Buffer
+			trace   []string
+			results []observedResult
+		)
+		st := newManagedSteerTestState(true, &out, nil)
+		st.Emit = func(_ context.Context, ev executionuc.DriverEvent) error {
+			if ev.Kind == executionuc.SteeringUncertain {
+				trace = append(trace, "steering_uncertain")
+			} else if ev.Kind == executionuc.SteeringRefused {
+				trace = append(trace, "steering_refused")
+			} else if ev.Kind == executionuc.TurnSettled {
+				trace = append(trace, "turn_settled")
+			}
+			return nil
+		}
+		st.OnPromptResult = func(_ context.Context, raw jsontext.Value, finalizePending bool) {
+			trace = append(trace, "prompt_result")
+			results = append(results, observedResult{
+				raw:             string(raw),
+				finalizePending: finalizePending,
+			})
+		}
+		return st, &trace, &results
+	}
+
+	origPayload := `{"stopReason":"end_turn","usage":{"inputTokens":10,"outputTokens":5,"totalTokens":15}}`
+	steerPayload := `{"stopReason":"` + submission.StopReasonCancelled +
+		`","usage":{"inputTokens":2,"outputTokens":1,"totalTokens":3}}`
+
+	// Act: submit a managed prompt + correction, enter Stop drain, and deliver original then steer responses.
+	st, trace, results := newTracedState()
+	sendManagedCorrection(t, &st)
+	st.BeginCancel()
+	handled, _, err := st.HandleResponse(t.Context(), managedPromptResponse("1", jsontext.Value(origPayload), nil))
+	require.NoError(t, err)
+	require.True(t, handled)
+	handled, _, err = st.HandleResponse(t.Context(), managedPromptResponse("2", jsontext.Value(steerPayload), nil))
+	require.NoError(t, err)
+	require.True(t, handled)
+
+	// Assert each response invoked OnPromptResult once before settlement
+	// (never repeated on the deferred originalResponse).
+	require.Equal(t, []observedResult{
+		{raw: origPayload, finalizePending: true},
+		{raw: steerPayload, finalizePending: true},
+	}, *results)
+	require.Equal(t, []string{"prompt_result", "prompt_result", "steering_uncertain", "turn_settled"}, *trace)
+
+	// Act: submit a managed turn whose secondary steering request refuses BEFORE the original finishes.
+	st2, trace2, results2 := newTracedState()
+	sendManagedCorrection(t, &st2)
+	refusalPayload := `{"stopReason":"` + submission.StopReasonRefusal + `"}`
+	handled, _, err = st2.HandleResponse(t.Context(), managedPromptResponse("2", jsontext.Value(refusalPayload), nil))
+	require.NoError(t, err)
+	require.True(t, handled)
+	handled, _, err = st2.HandleResponse(t.Context(), managedPromptResponse("1", jsontext.Value(origPayload), nil))
+	require.NoError(t, err)
+	require.True(t, handled)
+
+	// Assert the early secondary refusal passed finalizePending=false while the original passed true.
+	require.Equal(t, []observedResult{
+		{raw: refusalPayload, finalizePending: false},
+		{raw: origPayload, finalizePending: true},
+	}, *results2)
+	require.Equal(t, []string{"prompt_result", "steering_refused", "prompt_result", "turn_settled"}, *trace2)
+
+	// Act: run a native compaction command returning usage in its session/prompt result.
+	compactPayload := `{"stopReason":"end_turn","usage":{"inputTokens":40,"outputTokens":10,"totalTokens":50}}`
+	_, err = st.Compact(
+		t.Context(),
+		func(_ context.Context, _ string, _ any) (jsontext.Value, error) {
+			return jsontext.Value(compactPayload), nil
+		},
+		"s1",
+		"/compact",
+		submission.StandardClassify,
+	)
+	require.NoError(t, err)
+
+	// Assert native compaction also invokes OnPromptResult with finalizePending=true.
+	require.Equal(t, observedResult{
+		raw:             compactPayload,
+		finalizePending: true,
+	}, (*results)[len(*results)-1])
 }

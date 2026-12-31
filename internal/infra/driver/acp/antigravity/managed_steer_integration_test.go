@@ -227,6 +227,7 @@ func newAntigravityManagedSteerState(t *testing.T, logPath string, events *[]uc.
 			*events = append(*events, ev)
 			return nil
 		},
+		OnPromptResult: nil,
 	}
 }
 

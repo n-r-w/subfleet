@@ -1,5 +1,5 @@
 import type { Chat, WebContextUsage, WebSessionUsage } from '../../api/types';
-import { MetricPopover, type MetricSurface, metricsSeparator } from './MetricPopover';
+import { MetricPopover, type MetricSurface } from './MetricPopover';
 import { formatContextUsage, formatSessionUsage, sessionUsageTitle } from './metricsFormat';
 import { SessionUsageBreakdown, SessionUsageSummary } from './SessionUsageSummary';
 import './subagent-metrics.css';
@@ -8,18 +8,18 @@ import './subagent-metrics.css';
 export interface SubagentContextUsageProps {
   /** Latest reported context window usage for the session, if available. */
   usage?: WebContextUsage;
-  /** Optional cumulative usage displayed in the card popover or as a standalone card fallback. */
+  /** Optional cumulative usage folded into the context popover or rendered as a fallback when context is absent. */
   sessionUsage?: WebSessionUsage;
   /** Surface where the indicator is rendered. */
   surface: Exclude<MetricSurface, 'composer'>;
 }
 
-/** Renders a compact read-only context window ring and percentage with a detail popover. */
+/** Renders a compact read-only context window ring and percentage with a unified detail popover. */
 export function SubagentContextUsage({ usage, sessionUsage, surface }: SubagentContextUsageProps) {
   const display = formatContextUsage(usage);
   if (!display) {
-    // Cards without context telemetry fall back to a cumulative summary when available.
-    return surface === 'card' ? <SessionUsageSummary usage={sessionUsage} surface="card" /> : null;
+    // Fall back to a compact cumulative summary on surfaces without active context telemetry.
+    return <SessionUsageSummary usage={sessionUsage} surface={surface} />;
   }
   const cumulative = formatSessionUsage(sessionUsage);
 
@@ -27,6 +27,7 @@ export function SubagentContextUsage({ usage, sessionUsage, surface }: SubagentC
     <MetricPopover
       surface={surface}
       meter={display}
+      label={cumulative?.ariaLabel}
       content={
         <>
           <div>{display.detail}</div>
@@ -59,22 +60,14 @@ export function SubagentContextUsage({ usage, sessionUsage, surface }: SubagentC
   );
 }
 
-/** Renders right-aligned read-only cumulative and context metrics inside archived chat footers. */
+/** Renders right-aligned read-only context and cumulative metrics inside archived chat footers. */
 export function ArchivedBarMetrics({
   chat,
 }: {
   /** Managed chat snapshot, if available. */
   chat?: Chat;
 }) {
-  const hasUsage = Boolean(chat?.usage);
-  const hasContext = chat?.context_usage?.used_tokens !== undefined;
-  if (!hasUsage && !hasContext) return null;
-
   return (
-    <span className="sf-archived-metrics">
-      <SessionUsageSummary usage={chat?.usage} surface="bar" />
-      {hasUsage && hasContext && metricsSeparator}
-      <SubagentContextUsage usage={chat?.context_usage} surface="bar" />
-    </span>
+    <SubagentContextUsage usage={chat?.context_usage} sessionUsage={chat?.usage} surface="bar" />
   );
 }

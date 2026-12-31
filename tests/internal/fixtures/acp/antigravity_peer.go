@@ -451,6 +451,28 @@ func handleAgyPrompt(
 		})
 		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "agy: "+promptText)
 		sendEndTurn(send, req.id, submission.StopReasonEndTurn)
+	case "antigravity-tokens":
+		if promptText == "turn-1" {
+			sendAgyTurnUsageUpdate(send, "agy-sess-1", 12000, 1000000, map[string]any{
+				"inputTokens": 1000, "outputTokens": 200, "cachedReadTokens": 3000,
+				"cachedWriteTokens": 100, "thoughtTokens": 50, "totalTokens": 4300,
+			})
+			turn1 := map[string]any{
+				"inputTokens": 1500, "outputTokens": 500, "cachedReadTokens": 8000,
+				"cachedWriteTokens": 200, "thoughtTokens": 120, "totalTokens": 10200,
+			}
+			sendAgyTurnUsageUpdate(send, "agy-sess-1", 15000, 1000000, turn1)
+			sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "agy: "+promptText)
+			sendEndTurnWithUsage(send, req.id, submission.StopReasonEndTurn, turn1)
+			return
+		}
+		turn2 := map[string]any{
+			"inputTokens": 500, "outputTokens": 300, "cachedReadTokens": 4000,
+			"cachedWriteTokens": 0, "thoughtTokens": 80, "totalTokens": 4800,
+		}
+		sendAgyTurnUsageUpdate(send, "agy-sess-1", 21000, 1000000, turn2)
+		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "agy: "+promptText)
+		sendEndTurnWithUsage(send, req.id, submission.StopReasonEndTurn, turn2)
 	case "retry-ok":
 		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "⚠ Model produced invalid output.")
 		sendUsageUpdate(send, "agy-sess-1")
@@ -649,13 +671,43 @@ func sendUsageUpdate(send func(any), sessionID string) {
 	})
 }
 
+// sendAgyTurnUsageUpdate emits an Antigravity usage_update with _meta.antigravity.turnUsage and no cost.
+func sendAgyTurnUsageUpdate(send func(any), sessionID string, used, size int, turnUsage map[string]any) {
+	send(framing.Notification{
+		Version: framing.RPCVersion,
+		Method:  framing.MethodSessionUpdate,
+		Params: map[string]any{
+			"sessionId": sessionID,
+			"update": map[string]any{
+				"sessionUpdate": "usage_update",
+				"used":          used,
+				"size":          size,
+				"_meta": map[string]any{
+					"antigravity": map[string]any{
+						"turnUsage": turnUsage,
+					},
+				},
+			},
+		},
+	})
+}
+
 // sendEndTurn sends a session/prompt JSON-RPC result with stopReason.
 func sendEndTurn(send func(any), id jsontext.Value, stopReason string) {
+	sendEndTurnWithUsage(send, id, stopReason, nil)
+}
+
+// sendEndTurnWithUsage sends a session/prompt JSON-RPC result with stopReason and optional usage payload.
+func sendEndTurnWithUsage(send func(any), id jsontext.Value, stopReason string, usage map[string]any) {
+	result := map[string]any{
+		"stopReason": stopReason,
+	}
+	if usage != nil {
+		result["usage"] = usage
+	}
 	send(framing.ResultResponse{
 		Version: framing.RPCVersion,
 		ID:      id,
-		Result: map[string]any{
-			"stopReason": stopReason,
-		},
+		Result:  result,
 	})
 }

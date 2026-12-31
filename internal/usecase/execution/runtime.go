@@ -267,6 +267,7 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 		a.epoch = a.manager.epochs.Add(1)
 		handleCtx, a.cancelHandle = context.WithCancel(ctx)
 		a.saved.Request.Epoch = a.epoch
+		a.saved.Request.SessionUsage = a.view.SessionUsage
 	}
 	submitCtx, cancel := context.WithCancel(ctx)
 	a.cancelSubmit = cancel

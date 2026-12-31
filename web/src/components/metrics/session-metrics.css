@@ -20,16 +20,21 @@
   max-width: min(45%, 20ch);
 }
 
-/* Inline read-only cumulative usage trigger shared across composer and deferred surfaces. */
+/* Inline read-only cumulative usage fallback trigger shared across surfaces without context telemetry. */
 .sf-session-usage {
   display: inline-flex;
   align-items: center;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   cursor: default;
   color: var(--sf-text-muted);
+  transition:
+    background-color 0.15s,
+    color 0.15s;
 }
 
 .sf-session-usage > :last-child {
@@ -43,8 +48,18 @@
   color: var(--sf-text-muted);
 }
 
-[data-surface="composer"] {
+.sf-session-usage[data-surface="composer"] {
+  height: 26px;
+  padding: 0 7px;
+  max-width: 18ch;
+  border-radius: 6px;
   font-size: 11.5px;
+  color: var(--sf-text-secondary);
+}
+
+.sf-session-usage[data-surface="composer"]:hover {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
 }
 
 /* Read-only popover body displaying tabular cumulative breakdown rows. */
@@ -71,4 +86,17 @@
 .sf-metrics-body dd {
   margin: 0;
   text-align: right;
+}
+
+/* Secondary section heading inside combined context window and cumulative usage popovers. */
+.sf-metrics-body section {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--sf-border);
+}
+
+.sf-metrics-body strong {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
 }

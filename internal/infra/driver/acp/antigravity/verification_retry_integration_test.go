@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -218,14 +220,15 @@ done
 			Snapshot:         snapBytes,
 			ManagedAgent:     "",
 		}, executionuc.LaunchRequest{
-			AttemptID:   71,
-			ID:          "sess-verify-" + mode,
-			PhysicalCWD: dir,
-			Agent:       "worker",
-			Depth:       1,
-			Epoch:       1,
-			BackendID:   "",
-			Observation: "",
+			AttemptID:    71,
+			ID:           "sess-verify-" + mode,
+			PhysicalCWD:  dir,
+			Agent:        "worker",
+			Depth:        1,
+			Epoch:        1,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}, events)
 		require.NoError(t, err)
 		return h, turn, promptsFile

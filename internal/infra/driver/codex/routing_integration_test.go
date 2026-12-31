@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/samber/mo"
 
 	"github.com/stretchr/testify/require"
@@ -324,14 +326,15 @@ done
 
 	// Act by launching fresh (BackendID == "") so Submit invokes ops.acquire, ops.observe, and ops.answerRequest.
 	req := executionuc.LaunchRequest{
-		ID:          "sf-1",
-		AttemptID:   17,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		PhysicalCWD: dir,
-		BackendID:   "",
-		Observation: "",
+		ID:           "sf-1",
+		AttemptID:    17,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		PhysicalCWD:  dir,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	rawHandle, err := svc.Launch(t.Context(), resumedV2, req, events)
 	require.NoError(t, err)
@@ -534,14 +537,15 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 		}
 	}()
 	handle, launchErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-		ID:          "sf-missing",
-		AttemptID:   61,
-		Agent:       "worker",
-		Depth:       0,
-		Epoch:       1,
-		PhysicalCWD: dir,
-		BackendID:   "",
-		Observation: "",
+		ID:           "sf-missing",
+		AttemptID:    61,
+		Agent:        "worker",
+		Depth:        0,
+		Epoch:        1,
+		PhysicalCWD:  dir,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 
 	// Assert Launch returns an error and an untyped nil executionuc.AgentHandle interface.

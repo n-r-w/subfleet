@@ -1,13 +1,16 @@
 import { CompressOutlined } from '@ant-design/icons';
 import { Popconfirm, Popover, type TooltipRef } from 'antd';
 import { useRef, useState } from 'react';
-import type { Chat } from '../../api/types';
-import { usePinnedPopover } from '../metrics/MetricPopover';
+import type { Chat, WebSessionUsage } from '../../api/types';
+import { metricPopoverRootClass, usePinnedPopover } from '../metrics/MetricPopover';
 import {
   contextWindowTitle,
   formatContextUsage,
   formatExactTokens,
+  formatSessionUsage,
+  sessionUsageTitle,
 } from '../metrics/metricsFormat';
+import { SessionUsageBreakdown } from '../metrics/SessionUsageSummary';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 
@@ -26,6 +29,8 @@ const cancelLabel = 'Cancel';
 interface Props {
   /** Latest backend estimate. */
   usage: NonNullable<Chat['context_usage']>;
+  /** Latest reported cumulative token usage and cost for the session, if available. */
+  sessionUsage?: WebSessionUsage;
   /** Whether to show the compaction control. */
   compactSupported: boolean;
   /** Whether a new compaction can be requested now. */
@@ -35,7 +40,13 @@ interface Props {
 }
 
 // Shows the last reported footprint without taking focus away from the editor on hover.
-export function ContextUsageRing({ usage, compactSupported, canCompact, onCompact }: Props) {
+export function ContextUsageRing({
+  usage,
+  sessionUsage,
+  compactSupported,
+  canCompact,
+  onCompact,
+}: Props) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const ringRef = useRef<HTMLSpanElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -66,6 +77,7 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
     confirmation.current?.nativeElement?.focus();
   });
   const formatted = formatContextUsage(usage);
+  const cumulative = formatSessionUsage(sessionUsage);
   const known = formatted !== undefined;
   const percent = formatted?.clampedPct ?? 0;
   const tone = formatted?.toneColor ?? 'var(--sf-accent)';
@@ -78,6 +90,8 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
   return (
     <Popover
       fresh
+      placement="topRight"
+      classNames={{ root: metricPopoverRootClass }}
       {...popoverProps}
       title={
         <div className="sf-context-header" ref={headerRef}>
@@ -117,13 +131,19 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
         </div>
       }
       content={
-        <>
+        <div className="sf-metrics-body">
           <div>{detail}</div>
           {!known && <div className="sf-context-note">{unknownNote}</div>}
           <div className="sf-context-track" aria-hidden="true">
             <div style={{ background: tone, width: `${percent}%` }} />
           </div>
-        </>
+          {cumulative && (
+            <section>
+              <strong>{sessionUsageTitle}</strong>
+              <SessionUsageBreakdown rows={cumulative.rows} />
+            </section>
+          )}
+        </div>
       }
     >
       <span className="sf-context-ring" ref={ringRef} {...triggerHandlers}>
@@ -134,6 +154,7 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
           max={100}
           aria-valuetext={valueText}
         />
+        {cumulative && <span className="sf-sr-only">{cumulative.ariaLabel}</span>}
         <svg viewBox="0 0 26 26" aria-hidden="true" fill="none" strokeWidth="2">
           <circle cx="13" cy="13" r="12" stroke="var(--sf-border)" />
           {known && (

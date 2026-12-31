@@ -22,43 +22,26 @@ export function SessionUsageBreakdown({ rows }: SessionUsageBreakdownProps) {
   );
 }
 
-/** Props for the inline read-only cumulative session usage summary indicator. */
+/** Props for the inline read-only cumulative session usage fallback indicator. */
 export interface SessionUsageSummaryProps {
   /** Latest reported cumulative token usage and cost for the session, if available. */
   usage?: WebSessionUsage;
   /** Surface where the inline indicator is rendered. */
   surface: MetricSurface;
-  /** Uses the tighter inline label when horizontal space is constrained. */
-  compact?: boolean;
 }
 
 /** Renders a compact read-only cumulative usage summary with a breakdown popover. */
-export function SessionUsageSummary({ usage, surface, compact }: SessionUsageSummaryProps) {
+export function SessionUsageSummary({ usage, surface }: SessionUsageSummaryProps) {
   const display = formatSessionUsage(usage);
   if (!display) return null;
-
-  // Drop the redundant " tok" unit on compact toolbars and let narrow headers hide it via CSS container queries.
-  const { tokenText, tokenUnit, costSuffix, ariaLabel, rows } = display;
-  const unit =
-    tokenUnit && costSuffix ? (
-      compact ? null : surface === 'header' ? (
-        <span className="sf-metrics-unit">{tokenUnit}</span>
-      ) : (
-        tokenUnit
-      )
-    ) : (
-      tokenUnit
-    );
 
   return (
     <MetricPopover
       surface={surface}
-      label={ariaLabel}
-      content={<SessionUsageBreakdown rows={rows} />}
+      label={display.ariaLabel}
+      content={<SessionUsageBreakdown rows={display.rows} />}
     >
-      {tokenText}
-      {unit}
-      {costSuffix}
+      {display.summary}
     </MetricPopover>
   );
 }

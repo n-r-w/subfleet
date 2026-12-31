@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/samber/mo"
 
 	"github.com/stretchr/testify/require"
@@ -397,14 +399,15 @@ func TestTwoRouteTmuxProbingAndValidation(t *testing.T) {
 	drainEvents(drainCtx, t, events)
 
 	h, err := svc.Launch(t.Context(), resumedV2, executionuc.LaunchRequest{
-		ID:          "sf-launch",
-		AttemptID:   17,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		PhysicalCWD: f.dir,
-		BackendID:   "conv-saved-1",
-		Observation: "",
+		ID:           "sf-launch",
+		AttemptID:    17,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		PhysicalCWD:  f.dir,
+		BackendID:    "conv-saved-1",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 
@@ -497,14 +500,15 @@ func TestProfileDefaultEnvMergedIntoProbeAndLaunch(t *testing.T) {
 	drainEvents(drainCtx, t, events)
 
 	h, err := svc.Launch(t.Context(), preparedDefault, executionuc.LaunchRequest{
-		ID:          "sf-env",
-		AttemptID:   17,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		PhysicalCWD: f.dir,
-		BackendID:   "",
-		Observation: "",
+		ID:           "sf-env",
+		AttemptID:    17,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		PhysicalCWD:  f.dir,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = h.Close() })

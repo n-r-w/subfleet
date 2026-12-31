@@ -154,14 +154,15 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 
 	events := AllowPreparation(t)
 	h, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-		AttemptID:   71,
-		ID:          "sess-stall",
-		PhysicalCWD: dir,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		BackendID:   "",
-		Observation: "",
+		AttemptID:    71,
+		ID:           "sess-stall",
+		PhysicalCWD:  dir,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 
@@ -240,14 +241,15 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 
 	events := AllowPreparation(t)
 	h1, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-		AttemptID:   71,
-		ID:          "sess-path-1",
-		PhysicalCWD: dir,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		BackendID:   "",
-		Observation: "",
+		AttemptID:    71,
+		ID:           "sess-path-1",
+		PhysicalCWD:  dir,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 	require.NoError(t, h1.Close())
@@ -255,14 +257,15 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 	resumed, err := svc.PrepareResume(t.Context(), prepared, dir)
 	require.NoError(t, err)
 	h2, err := svc.Launch(t.Context(), resumed, executionuc.LaunchRequest{
-		AttemptID:   82,
-		ID:          "sess-path-1",
-		PhysicalCWD: dir,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       2,
-		BackendID:   "s1",
-		Observation: "",
+		AttemptID:    82,
+		ID:           "sess-path-1",
+		PhysicalCWD:  dir,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        2,
+		BackendID:    "s1",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 	require.NoError(t, h2.Close())
@@ -327,14 +330,15 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 	}()
 
 	h, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-		AttemptID:   71,
-		ID:          "sess-abrupt",
-		PhysicalCWD: dir,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		BackendID:   "",
-		Observation: "",
+		AttemptID:    71,
+		ID:           "sess-abrupt",
+		PhysicalCWD:  dir,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = h.Close() })
@@ -417,14 +421,15 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 
 	req := executionuc.LaunchRequest{
-		AttemptID:   71,
-		ID:          "sess-restore-def",
-		PhysicalCWD: dir,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		BackendID:   "s1",
-		Observation: "",
+		AttemptID:    71,
+		ID:           "sess-restore-def",
+		PhysicalCWD:  dir,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		BackendID:    "s1",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 
 	// Act: deny the first preparation effect before restoring any captured files.
@@ -472,14 +477,15 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 	require.NoError(t, err)
 	prepared.Snapshot = badSnap
 	_, err = svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-		AttemptID:   71,
-		ID:          "sess-bad-def",
-		PhysicalCWD: dir,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		BackendID:   "s1",
-		Observation: "",
+		AttemptID:    71,
+		ID:           "sess-bad-def",
+		PhysicalCWD:  dir,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		BackendID:    "s1",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, AllowPreparation(t))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "does not match")
@@ -533,14 +539,15 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 
 		// Act by launching with the failing session.
 		_, launchErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-			AttemptID:   71,
-			ID:          "sess-args-fail",
-			PhysicalCWD: dir,
-			Agent:       "worker",
-			Depth:       1,
-			Epoch:       1,
-			BackendID:   "",
-			Observation: "",
+			AttemptID:    71,
+			ID:           "sess-args-fail",
+			PhysicalCWD:  dir,
+			Agent:        "worker",
+			Depth:        1,
+			Epoch:        1,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}, AllowPreparation(t))
 
 		// Assert Launch returns the error and closes the prepared session.
@@ -564,14 +571,15 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 
 		// Act by launching against a non-existent working directory.
 		_, launchErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-			AttemptID:   71,
-			ID:          "sess-spawn-fail",
-			PhysicalCWD: filepath.Join(dir, "missing-cwd"),
-			Agent:       "worker",
-			Depth:       1,
-			Epoch:       1,
-			BackendID:   "",
-			Observation: "",
+			AttemptID:    71,
+			ID:           "sess-spawn-fail",
+			PhysicalCWD:  filepath.Join(dir, "missing-cwd"),
+			Agent:        "worker",
+			Depth:        1,
+			Epoch:        1,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}, AllowPreparation(t))
 
 		// Assert Launch returns the spawn error and closes the prepared session.

@@ -313,6 +313,7 @@ func (w *agyWorkbench) compactionPrompt(
 	t *testing.T, send func(any), id jsontext.Value, text string, blocks []string, blockCount int,
 ) bool {
 	t.Helper()
+	var turnUsage map[string]any
 	switch text {
 	case agyCompactPrompt:
 		require.Empty(t, w.active, "compaction reached the peer before the current reply settled")
@@ -320,14 +321,22 @@ func (w *agyWorkbench) compactionPrompt(
 		require.Equal(t, 1, blockCount)
 		w.compactions++
 		recordLine(metaFile, "bare-compact")
-		agyCompactionUsage(send, agyCompactStale, 0.18)
+		turnUsage = map[string]any{
+			"inputTokens": 100, "outputTokens": 50, "cachedReadTokens": 350,
+			"cachedWriteTokens": 0, "thoughtTokens": 0, "totalTokens": 500,
+		}
+		agyCompactionUsage(send, agyCompactStale, 0.18, turnUsage)
 		if w.compactions == 2 {
 			const rejection = "Conversation is too short to compact."
 			sendAgyChunk(send, agySessionID, agyAssistantChunk, rejection)
 		}
 	case agyCompactSetup:
 		w.workflowRun = activateCompactionWorkflow(t, w.bridge)
-		agyCompactionUsage(send, agyCompactPrior, 0.14)
+		turnUsage = map[string]any{
+			"inputTokens": 400, "outputTokens": 100, "cachedReadTokens": 1500,
+			"cachedWriteTokens": 0, "thoughtTokens": 30, "totalTokens": 2000,
+		}
+		agyCompactionUsage(send, agyCompactPrior, 0.14, turnUsage)
 		sendAgyChunk(send, agySessionID, agyAssistantChunk, "workflow started")
 	case agyCompactFollow, agyCompactQueued:
 		require.NotEmpty(t, w.workflowRun)
@@ -338,7 +347,11 @@ func (w *agyWorkbench) compactionPrompt(
 			require.Equal(t, 3, w.compactions, "queue reached the peer before busy compaction")
 		}
 		recordLine(metaFile, "guidance-continued")
-		agyCompactionUsage(send, agyCompactFresh, 0.25)
+		turnUsage = map[string]any{
+			"inputTokens": 200, "outputTokens": 100, "cachedReadTokens": 700,
+			"cachedWriteTokens": 0, "thoughtTokens": 0, "totalTokens": 1000,
+		}
+		agyCompactionUsage(send, agyCompactFresh, 0.25, turnUsage)
 		sendAgyChunk(send, agySessionID, agyAssistantChunk, "continued: "+text)
 	case agyCompactBusy:
 		w.active = id.Clone()
@@ -347,17 +360,23 @@ func (w *agyWorkbench) compactionPrompt(
 	default:
 		return false
 	}
-	sendEndTurn(send, id, submission.StopReasonEndTurn)
+	sendEndTurnWithUsage(send, id, submission.StopReasonEndTurn, turnUsage)
 	return true
 }
 
-// agyCompactionUsage publishes a scripted footprint and cumulative cost for native compaction verification.
-func agyCompactionUsage(send func(any), used int, costUSD float64) {
+// agyCompactionUsage publishes a scripted footprint, cumulative cost, and live turnUsage
+// for native compaction verification.
+func agyCompactionUsage(send func(any), used int, costUSD float64, turnUsage map[string]any) {
 	agyManagedToolUpdate(send, map[string]any{
 		"sessionUpdate": "usage_update",
 		"used":          used,
 		"size":          agyCompactLimit,
 		"cost":          map[string]any{"amount": costUSD, "currency": "USD"},
+		"_meta": map[string]any{
+			"antigravity": map[string]any{
+				"turnUsage": turnUsage,
+			},
+		},
 	})
 }
 

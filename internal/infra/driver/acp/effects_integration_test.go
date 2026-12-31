@@ -11,6 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -110,14 +114,15 @@ done
 		Snapshot:         snapshot,
 		ManagedAgent:     "",
 	}, executionuc.LaunchRequest{
-		ID:          "warm",
-		PhysicalCWD: dir,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       5,
-		AttemptID:   71,
-		BackendID:   "",
-		Observation: "",
+		ID:           "warm",
+		PhysicalCWD:  dir,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        5,
+		AttemptID:    71,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 	defer func() { _ = h.Close() }()

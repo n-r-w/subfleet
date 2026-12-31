@@ -23,6 +23,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/app"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -89,14 +90,15 @@ func TestManagedPiInterrupt(t *testing.T) {
 	}()
 	open := uc.ManagedOpen{
 		Request: uc.LaunchRequest{
-			ID:          owner,
-			PhysicalCWD: dir,
-			Agent:       "",
-			Depth:       0,
-			Epoch:       1,
-			AttemptID:   0,
-			BackendID:   "",
-			Observation: "",
+			ID:           owner,
+			PhysicalCWD:  dir,
+			Agent:        "",
+			Depth:        0,
+			Epoch:        1,
+			AttemptID:    0,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		DaemonURL:   rt.url,
 		Proof:       proof.Proof,

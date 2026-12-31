@@ -136,7 +136,7 @@ describe('formatSessionUsage', () => {
     expect(formatSessionUsage(usage)).toBeUndefined();
   });
 
-  // Full token and cost telemetry builds structured inline parts and breakdown rows with cached share of input.
+  // Full token and cost telemetry builds a middle-dot inline fallback summary and breakdown rows with cached share.
   it('formats complete token and cost usage with cached input percentage', () => {
     // Act on a complete cumulative usage snapshot.
     const result = formatSessionUsage({
@@ -147,12 +147,10 @@ describe('formatSessionUsage', () => {
       cost: { amount: 0.42, currency: 'USD' },
     });
 
-    // Assert structured inline parts, accessible summary, and exact breakdown values with cached share.
+    // Assert middle-dot summary, explicit-unit accessible label, and exact breakdown values with cached share.
     expect(result).toEqual({
-      tokenText: '184K',
-      tokenUnit: ' tok',
-      costSuffix: ', $0.42',
-      ariaLabel: 'Session usage: 184K tok, $0.42',
+      summary: '184K · $0.42',
+      ariaLabel: 'Session usage: 184K tokens · $0.42',
       rows: [
         { label: 'Total', value: '184,200' },
         { label: 'Input', value: '150,000' },
@@ -171,14 +169,12 @@ describe('formatSessionUsage', () => {
 
     // Assert raw exact cached count without a bogus percentage.
     expect(missingInput).toMatchObject({
-      tokenText: '4.5K cached',
-      tokenUnit: undefined,
+      summary: '4.5K cached',
       ariaLabel: 'Session usage: 4.5K cached',
       rows: [{ label: 'Cached', value: '4,500' }],
     });
     expect(zeroInput).toMatchObject({
-      tokenText: '0 in',
-      tokenUnit: undefined,
+      summary: '0 in',
       ariaLabel: 'Session usage: 0 in',
       rows: [
         { label: 'Input', value: '0' },
@@ -193,10 +189,8 @@ describe('formatSessionUsage', () => {
       'zero total tokens',
       { total_tokens: 0 },
       {
-        tokenText: '0',
-        tokenUnit: ' tok',
-        costSuffix: undefined,
-        ariaLabel: 'Session usage: 0 tok',
+        summary: '0 tokens',
+        ariaLabel: 'Session usage: 0 tokens',
         rows: [{ label: 'Total', value: '0' }],
       },
     ],
@@ -204,10 +198,8 @@ describe('formatSessionUsage', () => {
       'tokens only',
       { total_tokens: 184000, input_tokens: 140000, output_tokens: 44000 },
       {
-        tokenText: '184K',
-        tokenUnit: ' tok',
-        costSuffix: undefined,
-        ariaLabel: 'Session usage: 184K tok',
+        summary: '184K tokens',
+        ariaLabel: 'Session usage: 184K tokens',
         rows: [
           { label: 'Total', value: '184,000' },
           { label: 'Input', value: '140,000' },
@@ -219,9 +211,7 @@ describe('formatSessionUsage', () => {
       'cost only USD',
       { cost: { amount: 0.14, currency: 'USD' } },
       {
-        tokenText: undefined,
-        tokenUnit: undefined,
-        costSuffix: '$0.14',
+        summary: '$0.14',
         ariaLabel: 'Session usage: $0.14',
         rows: [{ label: 'Cost', value: '$0.14' }],
       },
@@ -230,9 +220,7 @@ describe('formatSessionUsage', () => {
       'cost only custom unit',
       { cost: { amount: 12.5, currency: 'credits' } },
       {
-        tokenText: undefined,
-        tokenUnit: undefined,
-        costSuffix: '12.5 credits',
+        summary: '12.5 credits',
         ariaLabel: 'Session usage: 12.5 credits',
         rows: [{ label: 'Cost', value: '12.5 credits' }],
       },
@@ -241,9 +229,7 @@ describe('formatSessionUsage', () => {
       'input and output without total',
       { input_tokens: 12000, output_tokens: 3400 },
       {
-        tokenText: '12K in / 3.4K out',
-        tokenUnit: undefined,
-        costSuffix: undefined,
+        summary: '12K in / 3.4K out',
         ariaLabel: 'Session usage: 12K in / 3.4K out',
         rows: [
           { label: 'Input', value: '12,000' },
@@ -255,10 +241,8 @@ describe('formatSessionUsage', () => {
       'output only with cost',
       { output_tokens: 850, cost: { amount: 0.0025, currency: 'USD' } },
       {
-        tokenText: '850 out',
-        tokenUnit: undefined,
-        costSuffix: ', $0.0025',
-        ariaLabel: 'Session usage: 850 out, $0.0025',
+        summary: '850 out · $0.0025',
+        ariaLabel: 'Session usage: 850 out · $0.0025',
         rows: [
           { label: 'Output', value: '850' },
           { label: 'Cost', value: '$0.0025' },
@@ -269,7 +253,7 @@ describe('formatSessionUsage', () => {
     // Act on partial metric shapes.
     const result = formatSessionUsage(usage);
 
-    // Assert only provided metrics appear in both summary parts and breakdown rows.
+    // Assert only provided metrics appear in both summary and breakdown rows.
     expect(result).toEqual(expected);
   });
 });

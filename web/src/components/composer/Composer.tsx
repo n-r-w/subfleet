@@ -379,14 +379,16 @@ export function Composer({
             />
           )}
           <div className="sf-submit">
-            <SessionUsageSummary usage={chat?.usage} surface="composer" compact={compactSubmit} />
-            {chat?.context_usage && (
+            {chat?.context_usage ? (
               <ContextUsageRing
                 usage={chat.context_usage}
+                sessionUsage={chat.usage}
                 compactSupported={compactSupported}
                 canCompact={canCompact}
                 onCompact={() => compact(false)}
               />
+            ) : (
+              <SessionUsageSummary usage={chat?.usage} surface="composer" />
             )}
             <IntentButton
               key={action.intent}

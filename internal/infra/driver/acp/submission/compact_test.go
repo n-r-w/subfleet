@@ -97,6 +97,7 @@ func TestCompactPrompt(t *testing.T) {
 				NextID:           nil,
 				Write:            nil,
 				Emit:             nil,
+				OnPromptResult:   nil,
 			}
 			const notice = "pending assistant text"
 			called := false

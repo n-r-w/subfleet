@@ -235,14 +235,15 @@ done
 		svc, prepared := preparePeer(t, mode, retry, countFile)
 		events, turn := setupEvents(t, 71, prepare)
 		h, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-			AttemptID:   71,
-			ID:          "sess-startup",
-			PhysicalCWD: dir,
-			Agent:       "worker",
-			Depth:       1,
-			Epoch:       1,
-			BackendID:   "",
-			Observation: "",
+			AttemptID:    71,
+			ID:           "sess-startup",
+			PhysicalCWD:  dir,
+			Agent:        "worker",
+			Depth:        1,
+			Epoch:        1,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}, events)
 		require.NoError(t, err)
 		return h, turn
@@ -263,14 +264,15 @@ done
 			}, "", pidFile)
 			events, turn := setupEvents(t, 71, nil)
 			h, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-				AttemptID:   71,
-				ID:          "sess-startup",
-				PhysicalCWD: dir,
-				Agent:       "worker",
-				Depth:       1,
-				Epoch:       1,
-				BackendID:   "",
-				Observation: "",
+				AttemptID:    71,
+				ID:           "sess-startup",
+				PhysicalCWD:  dir,
+				Agent:        "worker",
+				Depth:        1,
+				Epoch:        1,
+				BackendID:    "",
+				Observation:  "",
+				SessionUsage: mo.None[execution.SessionUsage](),
 			}, events)
 			require.NoError(t, err)
 			defer func() { _ = h.Close() }()
@@ -494,14 +496,15 @@ done
 		// Act with inventory delivery held so it cannot signal discovery on the driver's behalf.
 		h, err := svc.OpenManaged(t.Context(), prepared, executionuc.ManagedOpen{
 			Request: executionuc.LaunchRequest{
-				AttemptID:   71,
-				ID:          "managed",
-				PhysicalCWD: dir,
-				Agent:       "",
-				Depth:       0,
-				Epoch:       1,
-				BackendID:   "",
-				Observation: "",
+				AttemptID:    71,
+				ID:           "managed",
+				PhysicalCWD:  dir,
+				Agent:        "",
+				Depth:        0,
+				Epoch:        1,
+				BackendID:    "",
+				Observation:  "",
+				SessionUsage: mo.None[execution.SessionUsage](),
 			},
 			DaemonURL: "http://127.0.0.1:1234",
 			Proof:     "fixture",
@@ -591,14 +594,15 @@ done
 			// Act: open or resume a managed session with no explicit configured model.
 			h, err := svc.OpenManaged(t.Context(), prepared, executionuc.ManagedOpen{
 				Request: executionuc.LaunchRequest{
-					AttemptID:   71,
-					ID:          tc.id,
-					PhysicalCWD: dir,
-					Agent:       "",
-					Depth:       0,
-					Epoch:       1,
-					BackendID:   tc.backendID,
-					Observation: "",
+					AttemptID:    71,
+					ID:           tc.id,
+					PhysicalCWD:  dir,
+					Agent:        "",
+					Depth:        0,
+					Epoch:        1,
+					BackendID:    tc.backendID,
+					Observation:  "",
+					SessionUsage: mo.None[execution.SessionUsage](),
 				},
 				DaemonURL: "http://127.0.0.1:1234",
 				Proof:     "fixture",
@@ -673,14 +677,15 @@ done
 			events, turn := setupEvents(t, 71, nil)
 			awaitSettled := startSettlementReader(t, turn)
 			req := executionuc.LaunchRequest{
-				AttemptID:   71,
-				ID:          "sess-resume-startup",
-				PhysicalCWD: dir,
-				Agent:       "worker",
-				Depth:       1,
-				Epoch:       1,
-				BackendID:   "sess-saved",
-				Observation: "",
+				AttemptID:    71,
+				ID:           "sess-resume-startup",
+				PhysicalCWD:  dir,
+				Agent:        "worker",
+				Depth:        1,
+				Epoch:        1,
+				BackendID:    "sess-saved",
+				Observation:  "",
+				SessionUsage: mo.None[execution.SessionUsage](),
 			}
 			h, err := svc.Launch(t.Context(), prepared, req, events)
 			require.NoError(t, err)
@@ -835,14 +840,15 @@ done
 		events, turn := setupEvents(t, 72, nil)
 		awaitSettled := startSettlementReader(t, turn)
 		req := executionuc.LaunchRequest{
-			AttemptID:   72,
-			ID:          "sess-timeout-scope",
-			PhysicalCWD: dir,
-			Agent:       "worker",
-			Depth:       1,
-			Epoch:       1,
-			BackendID:   "",
-			Observation: "",
+			AttemptID:    72,
+			ID:           "sess-timeout-scope",
+			PhysicalCWD:  dir,
+			Agent:        "worker",
+			Depth:        1,
+			Epoch:        1,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}
 		h, err := svc.Launch(t.Context(), prepared, req, events)
 		require.NoError(t, err)
@@ -906,6 +912,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 			}
 			return nil
 		},
+		OnPromptResult: nil,
 	}
 
 	// Act: stream a Turn 1 failure notice, queue steer, send usage_update and Turn 1 end_turn, then settle Turn 2.
@@ -1011,6 +1018,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 				}
 				return nil
 			},
+			OnPromptResult: nil,
 		}
 		return ls, coalescer, st, &settled
 	}
@@ -1451,14 +1459,15 @@ done
 		}
 	}()
 	h1, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-		AttemptID:   71,
-		ID:          "sess-open-think",
-		PhysicalCWD: dir,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		BackendID:   "",
-		Observation: "",
+		AttemptID:    71,
+		ID:           "sess-open-think",
+		PhysicalCWD:  dir,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 	require.NoError(t, h1.Submit(t.Context(), executionuc.Input{
@@ -1477,14 +1486,15 @@ done
 
 	// Act 2: confirmResume on a fresh handle.
 	resumeReq := executionuc.LaunchRequest{
-		AttemptID:   82,
-		ID:          "sess-resume-think",
-		PhysicalCWD: dir,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       2,
-		BackendID:   "s-fallback",
-		Observation: "",
+		AttemptID:    82,
+		ID:           "sess-resume-think",
+		PhysicalCWD:  dir,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        2,
+		BackendID:    "s-fallback",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	resumeEvents, _ := setupEvents(t, 82, nil)
 	h2, err := svc.Launch(t.Context(), prepared, resumeReq, resumeEvents)
@@ -1617,14 +1627,15 @@ done
 
 	h, err := svc.OpenManaged(ctx, prepared, executionuc.ManagedOpen{
 		Request: executionuc.LaunchRequest{
-			AttemptID:   1,
-			ID:          "managed-cancel",
-			PhysicalCWD: dir,
-			Agent:       "",
-			Depth:       0,
-			Epoch:       1,
-			BackendID:   "",
-			Observation: "",
+			AttemptID:    1,
+			ID:           "managed-cancel",
+			PhysicalCWD:  dir,
+			Agent:        "",
+			Depth:        0,
+			Epoch:        1,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		DaemonURL: "http://127.0.0.1:1234",
 		Proof:     "fixture",

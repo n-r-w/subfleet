@@ -149,13 +149,16 @@ export function MetricPopover({ surface, content, label, meter, children }: Metr
     </Popover>
   );
 
-  // Group the header cumulative separator with its summary so both yield together on narrow panes.
-  if (surface !== 'header') return popover;
-  const headerItem = (
+  // Compose the indicator once, keeping folded meter usage outside the meter and surface wrappers conditional.
+  const item = (
     <>
-      {metricsSeparator}
+      {surface === 'header' && metricsSeparator}
       {popover}
+      {meter && label && <span className="sf-sr-only">{label}</span>}
     </>
   );
-  return meter ? headerItem : <span className="sf-header-usage">{headerItem}</span>;
+
+  if (surface === 'bar') return <span className="sf-archived-metrics">{item}</span>;
+  if (surface === 'header' && !meter) return <span className="sf-header-usage">{item}</span>;
+  return item;
 }

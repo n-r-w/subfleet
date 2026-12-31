@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -213,14 +215,15 @@ func TestSubmitWorkDelegatedMemoryGuidance(t *testing.T) {
 		GitCommonDir: mo.None[string](),
 		Accepted:     false,
 		Request: LaunchRequest{
-			ID:          sessionID,
-			PhysicalCWD: "/tmp/work",
-			Agent:       "analyst",
-			Depth:       1,
-			Epoch:       1,
-			AttemptID:   1,
-			BackendID:   "",
-			Observation: "",
+			ID:           sessionID,
+			PhysicalCWD:  "/tmp/work",
+			Agent:        "analyst",
+			Depth:        1,
+			Epoch:        1,
+			AttemptID:    1,
+			BackendID:    "",
+			Observation:  "",
+			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		Prepared:       PreparedLaunch{},
 		Backend:        "pi",

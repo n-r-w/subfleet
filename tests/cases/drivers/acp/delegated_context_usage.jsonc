@@ -10,20 +10,26 @@
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"wd-ctx","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"context-usage"}},
     {"id":"wd-plain","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"lifecycle"}},
+    {"id":"wd-tokens","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"antigravity-tokens"}},
 
-    // Act by completing one turn on the reporting subagent and one on the unreported subagent.
+    // Act by completing one turn on the cost-reporting subagent, one on the unreported subagent, and one on the Antigravity token-reporting subagent.
     {"id":"start-ctx","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-ctx.response.cwd}}","description":"ctx worker","prompt":"measure"}}},
     {"id":"wait-ctx","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-ctx.response.structured.session_id}}"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: measure"}]}}},
     {"id":"start-plain","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-plain.response.cwd}}","description":"plain worker","prompt":"hello"}}},
     {"id":"wait-plain","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-plain.response.structured.session_id}}"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"agy: hello"}]}}},
+    {"id":"start-tokens","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-tokens.response.cwd}}","description":"tokens worker","prompt":"turn-1"}}},
+    {"id":"wait-tokens","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-tokens.response.structured.session_id}}"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"agy: turn-1"}]}}},
 
-    // Assert session detail exposes context_usage and cost-only usage without synthetic transcript entries and omits both when unreported.
+    // Assert session details expose cost-only usage, token-only Antigravity usage, and absence on unreported sessions.
     {"id":"detail-ctx","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
       "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000},"usage":{"cost":{"amount":0.14,"currency":"USD"},"total_tokens":{"$absent":true},"input_tokens":{"$absent":true},"output_tokens":{"$absent":true},"cached_input_tokens":{"$absent":true}}}}}},
     {"id":"detail-plain","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2"},
       "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-2","context_usage":{"$absent":true},"usage":{"$absent":true}}}}},
+    {"id":"detail-tokens","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-3"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-3","context_usage":{"used_tokens":15000,"limit_tokens":1000000},"usage":{"total_tokens":10200,"input_tokens":9700,"output_tokens":500,"cached_input_tokens":8000,"cost":{"$absent":true}}}}}},
     {"id":"events-ctx","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT kind FROM session_events WHERE session_id='sf-1' ORDER BY seq","format":"column"},
       "expect":{"values":["session_created","backend_session_bound","input_sent","turn_accepted","output","turn_finished"]}},
 
@@ -46,6 +52,12 @@
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: zero"}]}}},
     {"id":"detail-zero","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
       "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":0,"limit_tokens":50000},"usage":{"cost":{"amount":0.25,"currency":"credits"},"total_tokens":{"$absent":true}}}}}},
+    // Act by continuing the Antigravity token-reporting session after daemon restart and asserting cumulative totals add onto the persisted baseline.
+    {"id":"send-tokens-2","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-3","message":"turn-2"}}},
+    {"id":"wait-tokens-2","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-3"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"agy: turn-2"}]}}},
+    {"id":"detail-tokens-2","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-3"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-3","context_usage":{"used_tokens":21000,"limit_tokens":1000000},"usage":{"total_tokens":15000,"input_tokens":14200,"output_tokens":800,"cached_input_tokens":12000,"cost":{"$absent":true}}}}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}}
   ]
 }

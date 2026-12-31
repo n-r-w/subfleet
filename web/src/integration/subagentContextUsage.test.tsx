@@ -233,15 +233,13 @@ describe('Subagent context window usage integration', () => {
     };
     emitTaskChanged();
 
-    // Assert header and usage-only card both show cumulative usage with unit clarity without refetching detail.
-    const headerSr = await sessionRegion.findByText('Session usage: 184K tok, $0.42');
-    const cardSr = await inspector.findByText('Session usage: 184K tok, $0.42');
+    // Assert usage-only header and card both show clean middle-dot cumulative fallback without refetching detail.
+    const headerSr = await sessionRegion.findByText('Session usage: 184K tokens · $0.42');
+    const cardSr = await inspector.findByText('Session usage: 184K tokens · $0.42');
     const headerTrigger = headerSr.closest('[data-surface]') as HTMLElement;
     const cardTrigger = cardSr.closest('[data-surface]') as HTMLElement;
-    expect(headerTrigger.querySelector('[aria-hidden="true"]')).toHaveTextContent(
-      '184K tok, $0.42',
-    );
-    expect(cardTrigger.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K tok, $0.42');
+    expect(headerTrigger.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K · $0.42');
+    expect(cardTrigger.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K · $0.42');
     expect(detailFetchCount).toBe(1);
 
     // Act by clearing cumulative usage via metadata-only task_changed.

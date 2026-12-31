@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+
 	"github.com/samber/mo"
 
 	"github.com/google/uuid"
@@ -306,14 +308,15 @@ done
 	}()
 
 	req := executionuc.LaunchRequest{
-		ID:          "sf-1",
-		AttemptID:   17,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       1,
-		PhysicalCWD: dir,
-		BackendID:   uuid.NewString(),
-		Observation: "",
+		ID:           "sf-1",
+		AttemptID:    17,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        1,
+		PhysicalCWD:  dir,
+		BackendID:    uuid.NewString(),
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	rawHandle, err := svc.Launch(t.Context(), resumed, req, events)
 	require.NoError(t, err)
@@ -529,14 +532,15 @@ done
 		ManagedAgent:     "",
 	}
 	altHandle, err := altSvc.Launch(t.Context(), altPrepared, executionuc.LaunchRequest{
-		ID:          "sf-alt",
-		AttemptID:   53,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       2,
-		PhysicalCWD: dir,
-		BackendID:   "",
-		Observation: "",
+		ID:           "sf-alt",
+		AttemptID:    53,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        2,
+		PhysicalCWD:  dir,
+		BackendID:    "",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
@@ -549,14 +553,15 @@ done
 	// Act and Assert cold Launch with the same non-UUID BackendID reaches launch and child argv.
 	require.NoError(t, os.Remove(argvFile))
 	altColdHandle, err := altSvc.Launch(t.Context(), altPrepared, executionuc.LaunchRequest{
-		ID:          "sf-alt-cold",
-		AttemptID:   55,
-		Agent:       "worker",
-		Depth:       1,
-		Epoch:       3,
-		PhysicalCWD: dir,
-		BackendID:   "custom-non-uuid-id",
-		Observation: "",
+		ID:           "sf-alt-cold",
+		AttemptID:    55,
+		Agent:        "worker",
+		Depth:        1,
+		Epoch:        3,
+		PhysicalCWD:  dir,
+		BackendID:    "custom-non-uuid-id",
+		Observation:  "",
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = altColdHandle.Close() })

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App, ConfigProvider } from 'antd';
 import { describe, expect, it, vi } from 'vitest';
 import type { WebSessionDetail } from '../../api/types';
@@ -276,8 +276,8 @@ describe('SessionHeader compact layout', () => {
     }
   });
 
-  // Cumulative session usage renders inline beside or without context usage and opens a read-only breakdown.
-  it('shows cumulative session usage alongside context usage and standalone with breakdown popover', async () => {
+  // Cumulative session usage folds into the context ring popover and falls back inline when context is absent.
+  it('folds cumulative session usage into the context popover and falls back standalone without context', async () => {
     // Arrange a hover-capable viewport and a session reporting both context and cumulative usage.
     const matchMedia = window.matchMedia.bind(window);
     vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
@@ -308,28 +308,27 @@ describe('SessionHeader compact layout', () => {
         ),
       );
 
-      // Assert non-focusable cumulative summary sits after context usage without roleless aria-label.
+      // Assert only the single context ring renders visibly in the timing strip while preserving accessible usage text.
       const timing = document.querySelector('.sf-detail-timing') as HTMLElement;
-      const summary = screen
-        .getByText('Session usage: 184K tok, $0.42')
-        .closest('[data-surface]') as HTMLElement;
-      expect(timing).toContainElement(summary);
-      expect(summary.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K tok, $0.42');
-      expect(summary).not.toHaveAttribute('aria-label');
-      expect(summary).not.toHaveAttribute('tabindex');
-      expect(summary.closest('button')).toBeNull();
-      expect(timing.querySelectorAll('.sf-metrics-sep')).toHaveLength(2);
+      const meter = screen.getByRole('meter', { name: 'Context window' });
+      expect(timing).toContainElement(meter);
+      expect(timing.querySelector('.sf-session-usage')).toBeNull();
+      expect(within(timing).getByText('Session usage: 184K tokens · $0.42')).toHaveClass(
+        'sf-sr-only',
+      );
+      expect(timing.querySelectorAll('.sf-metrics-sep')).toHaveLength(1);
 
-      // Act by hovering the usage summary to inspect the read-only breakdown.
-      fireEvent.mouseEnter(summary);
-      await waitFor(() => expect(screen.getByText('Session usage')).toBeVisible());
+      // Act by hovering the ring to inspect both context window and cumulative session usage in one popover.
+      fireEvent.mouseEnter(meter);
+      await waitFor(() => expect(screen.getByText('156,400/200,000 (78%)')).toBeVisible());
+      expect(screen.getByText('Session usage')).toBeVisible();
       expect(screen.getByText('184,200')).toBeVisible();
       expect(screen.getByText('150,000')).toBeVisible();
       expect(screen.getByText('120,000 (80%)')).toBeVisible();
       expect(screen.getByText('34,200')).toBeVisible();
       expect(screen.getByText('$0.42')).toBeVisible();
 
-      // Act by removing context_usage while keeping cost-only cumulative usage.
+      // Act by removing context_usage while keeping cumulative usage so the fallback summary appears.
       rerender(
         wrap(
           makeDetail({
@@ -344,6 +343,8 @@ describe('SessionHeader compact layout', () => {
         .getByText('Session usage: $0.14')
         .closest('[data-surface]') as HTMLElement;
       expect(costSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('$0.14');
+      expect(costSummary).not.toHaveAttribute('tabindex');
+      expect(costSummary.closest('button')).toBeNull();
 
       // Act by clearing cumulative usage as well.
       rerender(wrap(makeDetail({ context_usage: undefined, usage: undefined })));
