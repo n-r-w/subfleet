@@ -3,14 +3,19 @@
 package acp
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"os/exec"
 	"testing"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
@@ -21,6 +26,13 @@ import (
 type startupCleanerProfileMock struct {
 	*MockProfile
 	*MockStartupCleaner
+}
+
+// catalogProbeProfileMock composes mockgen-generated Profile, CatalogProbeProfile, and ModelThinkingProfile mocks.
+type catalogProbeProfileMock struct {
+	*MockProfile
+	*MockCatalogProbeProfile
+	*MockModelThinkingProfile
 }
 
 // TestServiceSavedSelectionsAndValidation verifies SavedSelections, ValidateSaved, and unknown profile handling.
@@ -183,6 +195,7 @@ func TestPrepareManagedCapturesManagedAgent(t *testing.T) {
 		ServerSettings: nil,
 		IdleTTLSeconds: 0,
 		ManagedAgent:   string(defBytes),
+		LaunchOverride: mo.None[chat.Selection](),
 	}
 	prof.EXPECT().BindLaunch(gomock.Any(), "/bin/agy", "/repo", gomock.Any(), nil).Return(Binding{
 		HandlerID:        "h1",
@@ -204,4 +217,183 @@ func TestPrepareManagedCapturesManagedAgent(t *testing.T) {
 	settings.ManagedAgent = `{"name":"not-subfleet-prefix","extension":".md","dir":"/tmp/agents"}`
 	_, err = svc.PrepareManaged(t.Context(), settings, "/repo")
 	require.ErrorContains(t, err, "decode ACP managed agent")
+}
+
+// TestServiceCatalogProbeDelegationAndRedaction verifies SupportsCatalogProbe, env layering, executable resolution,
+// thinking-cache invalidation across configured and resolved executable keys, and secret redaction.
+func TestServiceCatalogProbeDelegationAndRedaction(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an ACP service with one probe-capable profile and one plain profile.
+	ctrl := gomock.NewController(t)
+	probeProf := &catalogProbeProfileMock{
+		MockProfile:              NewMockProfile(ctrl),
+		MockCatalogProbeProfile:  NewMockCatalogProbeProfile(ctrl),
+		MockModelThinkingProfile: NewMockModelThinkingProfile(ctrl),
+	}
+	plainProf := NewMockProfile(ctrl)
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
+		driver.Antigravity: {
+			Label: "antigravity",
+			DefaultEnv: map[string]string{
+				"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+				"SHARED":                      "default",
+			},
+			Profile: probeProf,
+		},
+		driver.Generic: {
+			Label:      "generic",
+			DefaultEnv: nil,
+			Profile:    plainProf,
+		},
+	}, "test")
+
+	resolvedSh, err := exec.LookPath("sh")
+	require.NoError(t, err)
+
+	baseSettings := executionuc.ManagedSettings{
+		Choice: policy.ManagedOrchestrator{
+			Backend:        "agy",
+			Model:          "",
+			Thinking:       "",
+			Instructions:   "",
+			Tools:          mo.None[[]string](),
+			ExcludeTools:   mo.None[[]string](),
+			MaxWaitSeconds: mo.None[int](),
+		},
+		Backend: policy.Backend{
+			Driver:    driver.ACP,
+			Profile:   driver.Antigravity,
+			Bin:       "sh",
+			ExtraArgs: nil,
+			Env: map[string]string{
+				"SHARED":      "override",
+				"MY_API_KEY":  "super-secret-api-key",
+				"AUTH_TOKEN":  "secret-token-value",
+				"CLIENT_PASS": "not-redacted-unless-secret",
+			},
+			Settings: nil,
+		},
+		ServerSettings: nil,
+		IdleTTLSeconds: 0,
+		ManagedAgent:   "",
+		LaunchOverride: mo.None[chat.Selection](),
+	}
+	mergedEnv := map[string]string{
+		"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+		"SHARED":                      "override",
+		"MY_API_KEY":                  "super-secret-api-key",
+		"AUTH_TOKEN":                  "secret-token-value",
+		"CLIENT_PASS":                 "not-redacted-unless-secret",
+	}
+
+	// Assert SupportsCatalogProbe distinguishes probe-capable, plain, and unknown profiles.
+	require.True(t, svc.SupportsCatalogProbe(baseSettings))
+	genericSettings := baseSettings
+	genericSettings.Backend.Profile = driver.Generic
+	require.False(t, svc.SupportsCatalogProbe(genericSettings))
+	unknownSettings := baseSettings
+	unknownSettings.Backend.Profile = "unknown"
+	require.False(t, svc.SupportsCatalogProbe(unknownSettings))
+
+	// Arrange cached observed and probed thinking entries under both configured ("sh") and resolved executable keys.
+	configuredSnap := LaunchSnapshot{
+		Profile:         driver.Antigravity,
+		Executable:      "sh",
+		ExtraArgs:       nil,
+		Env:             mergedEnv,
+		Model:           "",
+		Thinking:        "",
+		Mode:            "",
+		Instructions:    "",
+		ManagedAgent:    "",
+		BackendSettings: nil,
+		RoleSettings:    nil,
+	}
+	resolvedSnap := configuredSnap
+	resolvedSnap.Executable = resolvedSh
+	svc.thinking.recordObserved(configuredSnap, "m1", []string{"low"})
+	svc.thinking.recordObserved(resolvedSnap, "m1", []string{"medium"})
+	probeProf.MockModelThinkingProfile.EXPECT().
+		ModelThinkingLevels(gomock.Any(), "sh", mergedEnv, []string{"m1"}).
+		Return(map[string][]string{"m1": {"low"}}).
+		Times(1)
+	probeProf.MockModelThinkingProfile.EXPECT().
+		ModelThinkingLevels(gomock.Any(), resolvedSh, mergedEnv, []string{"m1"}).
+		Return(map[string][]string{"m1": {"medium"}}).
+		Times(1)
+	require.NotEmpty(t, svc.thinking.probe(t.Context(), configuredSnap, []string{"m1"}, probeProf))
+	require.NotEmpty(t, svc.thinking.probe(t.Context(), resolvedSnap, []string{"m1"}, probeProf))
+
+	// Act: successful ProbeModelCatalog checks availability, probes models, and invalidates both cache keys.
+	wantSnap := chat.CatalogSnapshot{
+		Models: []chat.Model{
+			{Name: "m1", Thinking: []string{"low", "high"}, ModelOnly: true},
+		},
+		Images:     nil,
+		ImageKnown: false,
+	}
+	probeProf.MockProfile.EXPECT().
+		CheckAvailability(gomock.Any(), resolvedSh, mergedEnv).
+		Return(catalog.Availability{
+			Version:   "1.6.6",
+			HandlerID: "antigravity-acp",
+			Failure:   nil,
+			Warning:   "",
+		})
+	probeProf.MockCatalogProbeProfile.EXPECT().
+		ProbeModelCatalog(gomock.Any(), resolvedSh, mergedEnv).
+		Return(wantSnap, nil)
+
+	got, err := svc.ProbeModelCatalog(t.Context(), baseSettings)
+
+	// Assert snapshot returned and both configured and resolved observed/probed cache entries were invalidated.
+	require.NoError(t, err)
+	require.Equal(t, wantSnap, got)
+	require.Nil(t, svc.thinking.observedFor(configuredSnap))
+	require.Nil(t, svc.thinking.observedFor(resolvedSnap))
+	probeProf.MockModelThinkingProfile.EXPECT().
+		ModelThinkingLevels(gomock.Any(), "sh", mergedEnv, []string{"m1"}).
+		Return(map[string][]string{"m1": {"high"}}).
+		Times(1)
+	probeProf.MockModelThinkingProfile.EXPECT().
+		ModelThinkingLevels(gomock.Any(), resolvedSh, mergedEnv, []string{"m1"}).
+		Return(map[string][]string{"m1": {"high"}}).
+		Times(1)
+	require.Equal(
+		t,
+		map[string][]string{"m1": {"high"}},
+		svc.thinking.probe(t.Context(), configuredSnap, []string{"m1"}, probeProf),
+	)
+	require.Equal(
+		t,
+		map[string][]string{"m1": {"high"}},
+		svc.thinking.probe(t.Context(), resolvedSnap, []string{"m1"}, probeProf),
+	)
+
+	// Act: probe error with secret env values, Bearer token, and DeadlineExceeded is redacted without losing sentinel.
+	probeProf.MockProfile.EXPECT().
+		CheckAvailability(gomock.Any(), resolvedSh, mergedEnv).
+		Return(catalog.Availability{
+			Version:   "1.6.6",
+			HandlerID: "antigravity-acp",
+			Failure:   nil,
+			Warning:   "",
+		})
+	probeProf.MockCatalogProbeProfile.EXPECT().
+		ProbeModelCatalog(gomock.Any(), resolvedSh, mergedEnv).
+		Return(chat.CatalogSnapshot{}, fmt.Errorf(
+			"probe failed (%w): Authorization: Bearer eyJ-bearer-secret key=super-secret-api-key tok=secret-token-value",
+			context.DeadlineExceeded,
+		))
+
+	_, err = svc.ProbeModelCatalog(t.Context(), baseSettings)
+
+	// Assert all secrets are scrubbed and context.DeadlineExceeded remains detectable via errors.Is.
+	require.Error(t, err)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.NotContains(t, err.Error(), "eyJ-bearer-secret")
+	require.NotContains(t, err.Error(), "super-secret-api-key")
+	require.NotContains(t, err.Error(), "secret-token-value")
+	require.Contains(t, err.Error(), redactedProof)
 }

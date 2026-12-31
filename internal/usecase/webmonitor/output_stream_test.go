@@ -24,7 +24,7 @@ func TestRejectedTaskStreamDoesNotDrainAgain(t *testing.T) {
 	// Arrange a subscribed task whose opening backlog is already too large.
 	ctrl := gomock.NewController(t)
 	repo, source := NewMockSessionQueryRepository(ctrl), NewMockSessionSource(ctrl)
-	service := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, nil)
+	service := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, nil, nil)
 	stubContinuityCuts(source)
 	activity, forced, deletion := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	source.EXPECT().WorkspaceState().Return(int64(0), nil)
@@ -81,7 +81,7 @@ func TestOpenStreamReleasesOutputSubscriptionsOnFailure(t *testing.T) {
 	// Arrange a task stream whose opening metadata read fails after subscribing.
 	ctrl := gomock.NewController(t)
 	repo, source := NewMockSessionQueryRepository(ctrl), NewMockSessionSource(ctrl)
-	service := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, nil)
+	service := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, nil, nil)
 	stubContinuityCuts(source)
 	source.EXPECT().WorkspaceState().Return(int64(0), nil)
 	source.EXPECT().SubscribeChanges().Return(nil)
@@ -129,6 +129,7 @@ func TestTaskActivityWakeDeliversAttentionWithoutMetadata(t *testing.T) {
 		NewMockFileGrantIssuer(ctrl),
 		"",
 		mo.None[string](),
+		nil,
 		nil,
 		nil,
 		nil,
@@ -198,7 +199,7 @@ func TestFleetWakeRemainsPromptDuringReadyActivity(t *testing.T) {
 		repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).Return(nil)
 		var stream transcriptStream
 		defer stream.Close()
-		stream.service = New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, nil)
+		stream.service = New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, nil, nil)
 		stream.task, stream.throttleInterval = "orch", time.Millisecond
 		fleet := make(chan struct{})
 		close(fleet)
@@ -234,7 +235,7 @@ func TestIndependentWakesDuringReadyActivity(t *testing.T) {
 	activity := make(chan struct{}, 1)
 	workspace, deleted := make(chan struct{}), make(chan struct{}, 1)
 	var stream transcriptStream
-	stream.service = New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, nil)
+	stream.service = New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, nil, nil)
 	stream.task, stream.activityWake = "orch", activity
 	stream.workspaceWake, stream.deletionWake = workspace, deleted
 	stream.takeDeleted = func() []string { return []string{"other"} }

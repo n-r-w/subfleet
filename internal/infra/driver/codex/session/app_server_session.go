@@ -222,38 +222,18 @@ func Acquire(
 	if err := Initialize(ctx, t, clientVersion); err != nil {
 		return "", err
 	}
-	method := framing.ThreadStart
-	params := map[string]any{
-		cwdKey:           req.PhysicalCWD,
-		"approvalPolicy": DenyApproval,
-		"sandbox":        plan.Mode,
-	}
 	bridge, managed := plan.Bridge.Get()
 	if managed {
 		if err := t.checkConfig(ctx, req.PhysicalCWD, bridge.Entry); err != nil {
 			return "", err
 		}
-		config := map[string]any{launch.ServerKey: bridge.Entry}
-		if plan.Effort != "" {
-			config[launch.EffortKey] = plan.Effort
-		}
-		params["config"] = config
 	}
-	if plan.Model != "" {
-		params["model"] = plan.Model
-	}
-	if plan.Instructions != "" {
-		params["developerInstructions"] = plan.Instructions
-	}
-	if saved != "" {
-		method = framing.ThreadResume
-		params[framing.NativeThreadKey], params["excludeTurns"] = saved, true
-	}
+	method, params, hasLaunchOverride := buildAcquireRequest(plan, req, saved)
 	prepare := executionuc.NewBarrierEvent(executionuc.PrepareEffect, req.Epoch).ForAttempt(req.AttemptID)
 	if err := prepare.Publish(ctx, events); err != nil {
 		return "", err
 	}
-	raw, err := t.Call(ctx, method, params, ignoreNotification)
+	raw, err := callAcquireThread(ctx, t, method, params, hasLaunchOverride)
 	if err != nil {
 		return "", err
 	}
@@ -262,7 +242,7 @@ func Acquire(
 		return "", err
 	}
 	if managed {
-		return id, t.qualify(ctx, id, raw, req, plan, events)
+		return id, t.qualify(ctx, id, raw, req, plan, hasLaunchOverride, events)
 	}
 	if saved == "" {
 		bound := executionuc.NewBackendBoundEvent(req.Epoch, id).ForAttempt(req.AttemptID)
@@ -274,6 +254,67 @@ func Acquire(
 		return "", bindErr
 	}
 	return id, nil
+}
+
+// buildAcquireRequest constructs the thread/start or thread/resume method and parameters.
+func buildAcquireRequest(
+	plan launch.Plan,
+	req executionuc.LaunchRequest,
+	saved string,
+) (method string, params map[string]any, hasLaunchOverride bool) {
+	method = framing.ThreadStart
+	params = map[string]any{
+		cwdKey:           req.PhysicalCWD,
+		"approvalPolicy": DenyApproval,
+		"sandbox":        plan.Mode,
+	}
+	bridge, managed := plan.Bridge.Get()
+	targetModel, targetEffort := plan.Model, plan.Effort
+	if managed && saved == "" {
+		if override, ok := plan.LaunchOverride.Get(); ok {
+			targetModel = override.Model
+			targetEffort = override.Thinking
+			hasLaunchOverride = true
+		}
+	}
+	if managed {
+		cfg := map[string]any{launch.ServerKey: bridge.Entry}
+		if targetEffort != "" {
+			cfg[launch.EffortKey] = targetEffort
+		}
+		params["config"] = cfg
+	}
+	if targetModel != "" {
+		params["model"] = targetModel
+	}
+	if plan.Instructions != "" {
+		params["developerInstructions"] = plan.Instructions
+	}
+	if saved != "" {
+		method = framing.ThreadResume
+		params[framing.NativeThreadKey], params["excludeTurns"] = saved, true
+	}
+	return method, params, hasLaunchOverride
+}
+
+// callAcquireThread runs thread/start or thread/resume and retries once without stale launch overrides.
+func callAcquireThread(
+	ctx context.Context,
+	t *Transport,
+	method string,
+	params map[string]any,
+	hasLaunchOverride bool,
+) (jsontext.Value, error) {
+	raw, err := t.Call(ctx, method, params, ignoreNotification)
+	if err != nil && hasLaunchOverride && isSelectionRejectionRPCError(err) {
+		// Retry once without the stale launch override so the healthy session opens and reports live capabilities.
+		delete(params, "model")
+		if cfg, ok := params["config"].(map[string]any); ok {
+			delete(cfg, launch.EffortKey)
+		}
+		return t.Call(ctx, method, params, ignoreNotification)
+	}
+	return raw, err
 }
 
 // threadIdentity extracts and validates the thread ID from a thread/start or thread/resume result.

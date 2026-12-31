@@ -173,3 +173,29 @@ it('keeps the newer pinned Steering cut across out-of-order reads at the same cu
   expect(late.chat?.controls?.steering_revision).toBe(2);
   expect(late.chat?.controls?.steering[0]?.text).toBe('Edited');
 });
+
+// A direct send returned to the paused queue must not duplicate into the timeline as a provisional row.
+it('skips provisional Send projection when the same operation is already returned to controls.queue', () => {
+  // Arrange a paused queue containing a returned direct send and its unsettled receipt.
+  const returnedItem = {
+    id: 4,
+    revision: 2,
+    operation_id: 'admission',
+    text: 'Original',
+    images: [],
+  };
+  const state = taskState(page({ paused: true, queue: [returnedItem], queue_revision: 3 }, [], 9));
+  const sendOp = admission('send', {
+    item_id: 4,
+    placement_cursor: 10,
+    delivery: 'preparing',
+  });
+
+  // Act by projecting pending operations against the returned-queue snapshot.
+  const projected = projectOutgoing(state, [sendOp]);
+
+  // Assert the prompt appears only in the paused queue without a duplicate timeline row.
+  expect(projected.timeline.size).toBe(0);
+  expect(projected.chat?.controls?.queue).toEqual([returnedItem]);
+  expect(projected.chat?.can_send).toBe(true);
+});

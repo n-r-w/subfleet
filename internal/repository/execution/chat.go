@@ -23,6 +23,76 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// returnedAttemptSentinel marks definitely-unsent attempts returned to the paused queue without failing the chat.
+const returnedAttemptSentinel = "returned"
+
+// overlayCachedCatalogTx overlays a matching cached orchestrator catalog onto provisional capabilities inside tx.
+func overlayCachedCatalogTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	configuration string,
+	backendBinding string,
+	caps *chat.Capabilities,
+) error {
+	if configuration == "" {
+		return nil
+	}
+	cached, found, err := readOrchestratorStateTx(ctx, tx, configuration)
+	if err != nil {
+		return err
+	}
+	if !found || cached.BackendBinding != backendBinding || len(cached.Catalog.Models) == 0 {
+		return nil
+	}
+	caps.Models = cached.Catalog.Models
+	caps.Images = cached.Catalog.Images
+	caps.ImageKnown = cached.Catalog.ImageKnown
+	caps.Provisional = true
+	caps.Revision = 0
+	return nil
+}
+
+// seedReserveControlsTx seeds provisional capabilities and LaunchOverride inside the ReserveChat transaction.
+func seedReserveControlsTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	r uc.Reservation,
+) (chat.Controls, string, error) {
+	controls := chat.Controls{}
+	if seedErr := overlayCachedCatalogTx(
+		ctx,
+		tx,
+		r.Configuration,
+		r.Settings.BackendBinding(),
+		&controls.Capabilities,
+	); seedErr != nil {
+		return chat.Controls{}, "", seedErr
+	}
+	if override, ok := r.Settings.LaunchOverride.Get(); ok && override.Model != "" {
+		controls.Desired = mo.Some(override)
+		controls.SettingsRevision = 1
+		if defErr := saveOrchestratorDefaultTx(ctx, tx, uc.OrchestratorDefaultUpdate{
+			Configuration:  r.Configuration,
+			BackendBinding: r.Settings.BackendBinding(),
+			StaticSelection: chat.Selection{
+				Model:    r.Settings.Choice.Model,
+				Thinking: r.Settings.Choice.Thinking,
+			},
+			Selection: override,
+		}); defErr != nil {
+			return chat.Controls{}, "", defErr
+		}
+	}
+	if len(controls.Capabilities.Models) == 0 && controls.Desired.IsNone() {
+		return controls, "{}", nil
+	}
+	encoded, marshalErr := json.Marshal(controls)
+	if marshalErr != nil {
+		return chat.Controls{}, "", marshalErr
+	}
+	return controls, string(encoded), nil
+}
+
 // ReserveChat creates the owner, launch intent, operation and initial workflow as one unit.
 func (s *Service) ReserveChat(
 	ctx context.Context,
@@ -40,9 +110,13 @@ func (s *Service) ReserveChat(
 		if reserveErr != nil {
 			return chat.State{}, reserveErr
 		}
+		controls, controlsJSON, seedErr := seedReserveControlsTx(ctx, tx, r)
+		if seedErr != nil {
+			return chat.State{}, seedErr
+		}
 		origin := r.Origin
-		const create = `INSERT INTO managed_chats(orchestrator_id,configuration) VALUES(?,?)`
-		if _, err = tx.ExecContext(ctx, create, id, r.Configuration); err != nil {
+		const create = `INSERT INTO managed_chats(orchestrator_id,configuration,controls) VALUES(?,?,?)`
+		if _, err = tx.ExecContext(ctx, create, id, r.Configuration, controlsJSON); err != nil {
 			return chat.State{}, err
 		}
 		const reserve = `INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status)
@@ -75,10 +149,12 @@ func (s *Service) ReserveChat(
 			Diagnostic:          "",
 			Blocked:             false,
 			ClosedToCorrections: false,
-			Controls:            chat.Controls{},
+			Controls:            controls,
 			Queue:               nil,
 			Compaction:          mo.None[string](),
 			Active:              mo.None[chat.Action](),
+			ConfiguredSelection: chat.SelectionFromStatic(r.Settings.Choice.Model, r.Settings.Choice.Thinking),
+			LaunchFailed:        false,
 		}, bindErr
 	})
 	return receipt, replayed, err == nil && registered, err
@@ -163,6 +239,17 @@ func (s *Service) ChangeChat(
 		if pending, ok := c.Pending.Get(); ok {
 			receipt.ItemID = pending.ID
 			receipt.Revision = pending.Revision
+		}
+		if c.Bind != "" {
+			if seedErr := overlayCachedCatalogTx(
+				ctx,
+				tx,
+				r.Configuration,
+				r.BackendBinding(),
+				&c.Record.State.Controls.Capabilities,
+			); seedErr != nil {
+				return chat.State{}, seedErr
+			}
 		}
 		stamp := time.Now().UnixMilli()
 		state, err := storeChat(ctx, tx, r, c, stamp, receipt)
@@ -258,15 +345,17 @@ func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, err
 
 // readChatRecord includes archived records only for lifecycle inspection.
 func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived bool) (uc.ManagedRecord, error) {
-	const query = `SELECT o.archived_at_ms IS NOT NULL,o.physical_cwd,o.managed_epoch,c.settings,coalesce(c.prepared,''),
+	const query = `SELECT o.archived_at_ms IS NOT NULL,o.physical_cwd,o.managed_epoch,mc.configuration,
+ c.settings,coalesce(c.prepared,''),
  coalesce(c.native_id,''),c.provisional_id,
- c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),
+ c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),c.launch_failed,
  o.git_common_dir,o.worktree_id,coalesce(w.path,''),coalesce(w.status=?,0),
  coalesce(a.queued,0),coalesce(a.selection,'{}'),
- coalesce(a.delivery,''),a.outcome,
+ coalesce(nullif(a.delivery,'` + returnedAttemptSentinel + `'),''),nullif(a.outcome,'` + returnedAttemptSentinel + `'),
  EXISTS(SELECT 1 FROM managed_calls t JOIN session_activity e ON e.call_id=t.id AND e.phase='` +
 		string(delegation.ToolEffect) + `' WHERE t.owner=c.owner AND t.attempt_id=c.attempt_id)
  FROM managed_conversations c JOIN orchestrators o ON o.id=c.owner
+ JOIN managed_chats mc ON mc.orchestrator_id=c.owner
  LEFT JOIN managed_attempts a ON a.owner=c.owner AND a.id=c.attempt_id
  LEFT JOIN worktrees w ON w.id=o.worktree_id
  WHERE c.owner=?`
@@ -276,8 +365,9 @@ func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived 
 	v := &r.State
 	v.ID = id
 	err := tx.QueryRowContext(ctx, query, workspace.WorktreeStatusRemoved, id).
-		Scan(&archived, &r.CWD, &v.Epoch, &settings, &prepared, &r.NativeID, &r.ProvisionalID,
-			&v.Version.Revision, &v.Version.AttemptID, &v.Status, &v.Diagnostic, &r.GitCommonDir, &r.WorktreeID,
+		Scan(&archived, &r.CWD, &v.Epoch, &r.Configuration, &settings, &prepared, &r.NativeID, &r.ProvisionalID,
+			&v.Version.Revision, &v.Version.AttemptID, &v.Status, &v.Diagnostic, &v.LaunchFailed,
+			&r.GitCommonDir, &r.WorktreeID,
 			&r.WorktreePath, &r.WorktreeRemoved,
 			&r.Queued, &selection, &v.Delivery, &v.Outcome, &r.Evidence)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -301,6 +391,7 @@ func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived 
 	if writeErr := json.Unmarshal(settings, &r.Settings); writeErr != nil {
 		return r, writeErr
 	}
+	v.ConfiguredSelection = chat.SelectionFromStatic(r.Settings.Choice.Model, r.Settings.Choice.Thinking)
 	if decodeErr := json.Unmarshal(selection, &r.Selection); decodeErr != nil {
 		return r, decodeErr
 	}
@@ -313,10 +404,10 @@ func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived 
 	return r, err
 }
 
-// readChatControls loads Queue controls and the ordered correction head for execution.
+// readChatControls loads Queue controls and correction head for execution.
 func readChatControls(ctx context.Context, tx *sql.Tx, r *uc.ManagedRecord) error {
 	v := &r.State
-	if err := viewrow.Controls(ctx, tx, v); err != nil {
+	if _, err := viewrow.Controls(ctx, tx, v); err != nil {
 		return err
 	}
 	if v.Version.AttemptID > 0 && (v.InFlight() || v.Delivery == execution.Preparing) {
@@ -353,11 +444,11 @@ func storeChat(
 		_, err := tx.ExecContext(ctx, rename, c.Title, chat.TitleSourceManual, id)
 		return v, err
 	}
-	if err := persistAttempt(ctx, tx, prev.State, r, receipt); err != nil {
+	if err := persistAttempt(ctx, tx, prev.State, r, c.ReturnedAttempt, receipt); err != nil {
 		return v, err
 	}
 	if following, ok := c.Following.Get(); ok {
-		if err := persistAttempt(ctx, tx, v, following, receipt); err != nil {
+		if err := persistAttempt(ctx, tx, v, following, false, receipt); err != nil {
 			return v, err
 		}
 		v = following.State
@@ -369,7 +460,23 @@ func storeChat(
 	if err != nil {
 		return v, err
 	}
-	return v, storeControls(ctx, tx, c, prev.State, v)
+	if ctrlErr := storeControls(ctx, tx, c, prev.State, v); ctrlErr != nil {
+		return v, ctrlErr
+	}
+	if defUpdate, ok := c.SaveDefault.Get(); ok {
+		if defErr := saveOrchestratorDefaultTx(ctx, tx, defUpdate); defErr != nil {
+			return v, defErr
+		}
+	}
+	if catUpdate, ok := c.SaveCatalog.Get(); ok {
+		if catUpdate.ObservedAtMS == 0 {
+			catUpdate.ObservedAtMS = stamp
+		}
+		if catErr := saveOrchestratorCatalogTx(ctx, tx, catUpdate); catErr != nil {
+			return v, catErr
+		}
+	}
+	return v, nil
 }
 
 // storeChatBinding updates the bridge owner without changing conversation identity.
@@ -440,45 +547,30 @@ func persistAttempt(
 	tx *sql.Tx,
 	prev chat.State,
 	r uc.ManagedRecord,
+	returned bool,
 	receipt *chat.Receipt,
 ) error {
 	v := r.State
 	id := v.ID
+	if returned {
+		const markReturned = `UPDATE managed_attempts SET delivery=?,outcome=?,closed_to_corrections=1 WHERE owner=? AND id=?`
+		_, err := tx.ExecContext(
+			ctx,
+			markReturned,
+			returnedAttemptSentinel,
+			returnedAttemptSentinel,
+			id,
+			v.Version.AttemptID,
+		)
+		return err
+	}
 	if v.Delivery == execution.Acknowledged && prev.Delivery != execution.Acknowledged {
 		if err := persistInitialTitle(ctx, tx, r, receipt); err != nil {
 			return err
 		}
 	}
 	if v.Version.AttemptID > prev.Version.AttemptID {
-		selection, err := json.Marshal(r.Selection)
-		if err != nil {
-			return err
-		}
-		// Both a standalone claim and a settlement successor carry post-claim controls on their new record.
-		queueRevision := mo.TupleToOption(v.Controls.QueueRevision, r.Queued)
-		const create = `INSERT INTO managed_attempts(owner,id,delivery,queued,selection,queue_revision) VALUES(?,?,?,?,?,?)`
-		if _, err = tx.ExecContext(
-			ctx,
-			create,
-			id,
-			v.Version.AttemptID,
-			v.Delivery,
-			r.Queued,
-			string(selection),
-			queueRevision,
-		); err != nil {
-			return err
-		}
-		const add = `INSERT INTO managed_members(owner,attempt_id,position,message_id,item_id) VALUES(?,?,?,?,?)`
-		for n, m := range r.Messages {
-			if writeErr := writeMessage(ctx, tx, id, m, false); writeErr != nil {
-				return writeErr
-			}
-			if _, err = tx.ExecContext(ctx, add, id, v.Version.AttemptID, n, m.ID, r.Instruction(n).ID); err != nil {
-				return err
-			}
-		}
-		return nil
+		return insertAttemptTx(ctx, tx, id, r)
 	}
 	if v.Delivery != prev.Delivery || v.Outcome != prev.Outcome || v.ClosedToCorrections != prev.ClosedToCorrections {
 		const update = `UPDATE managed_attempts SET delivery=?,outcome=?,closed_to_corrections=? WHERE owner=? AND id=?`
@@ -517,6 +609,40 @@ func persistInitialTitle(ctx context.Context, tx *sql.Tx, r uc.ManagedRecord, re
 	return nil
 }
 
+// insertAttemptTx writes a newly claimed attempt and its ordered message members.
+func insertAttemptTx(ctx context.Context, tx *sql.Tx, id string, r uc.ManagedRecord) error {
+	v := r.State
+	selection, err := json.Marshal(r.Selection)
+	if err != nil {
+		return err
+	}
+	// Both a standalone claim and a settlement successor carry post-claim controls on their new record.
+	queueRevision := mo.TupleToOption(v.Controls.QueueRevision, r.Queued)
+	const create = `INSERT INTO managed_attempts(owner,id,delivery,queued,selection,queue_revision) VALUES(?,?,?,?,?,?)`
+	if _, err = tx.ExecContext(
+		ctx,
+		create,
+		id,
+		v.Version.AttemptID,
+		v.Delivery,
+		r.Queued,
+		string(selection),
+		queueRevision,
+	); err != nil {
+		return err
+	}
+	const add = `INSERT INTO managed_members(owner,attempt_id,position,message_id,item_id) VALUES(?,?,?,?,?)`
+	for n, m := range r.Messages {
+		if writeErr := writeMessage(ctx, tx, id, m, false); writeErr != nil {
+			return writeErr
+		}
+		if _, err = tx.ExecContext(ctx, add, id, v.Version.AttemptID, n, m.ID, r.Instruction(n).ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // recordInstructions gives each member its own cursor and matching acceptance key.
 func recordInstructions(ctx context.Context, tx *sql.Tx, r uc.ManagedRecord, kind execution.EventKind) error {
 	for n := range r.Messages {
@@ -550,7 +676,7 @@ func updateConversation(
 	const update = `UPDATE managed_conversations SET context_used_tokens=?,context_limit_tokens=?,
  usage_total_tokens=?,usage_input_tokens=?,usage_output_tokens=?,usage_cached_input_tokens=?,
  usage_cost_amount=?,usage_cost_currency=?,
- revision=revision+1,attempt_id=?,status=?,diagnostic=nullif(?,''),
+ revision=revision+1,attempt_id=?,status=?,diagnostic=nullif(?,''),launch_failed=?,
  native_id=nullif(?,''),provisional_id=?,prepared=coalesce(nullif(?,''),prepared)
  WHERE owner=? AND revision=? AND attempt_id=?`
 	res, err := tx.ExecContext(
@@ -567,6 +693,7 @@ func updateConversation(
 		v.Version.AttemptID,
 		v.Status,
 		v.Diagnostic,
+		v.LaunchFailed,
 		r.NativeID,
 		r.ProvisionalID,
 		prepared,

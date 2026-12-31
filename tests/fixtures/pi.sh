@@ -23,6 +23,18 @@ if [ "$1" = --version ]; then
   printf '%s\n' "$version"
   exit
 fi
+# Skip fixture evidence writes during bare catalog probes (--no-session without --session-id).
+probe_no_session=false
+probe_has_session_id=false
+for arg in "$@"; do
+  case "$arg" in
+    --no-session) probe_no_session=true ;;
+    --session-id|--session-id=*) probe_has_session_id=true ;;
+  esac
+done
+if [ "$probe_no_session" = true ] && [ "$probe_has_session_id" = false ]; then
+  exit 1
+fi
 printf '%s\n' "$$" >> pid
 printf '%s' "$SUBFLEET_SESSION_ID" > session-id
 action=

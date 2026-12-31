@@ -27,6 +27,7 @@ export const controls = {
   steering_revision: 0,
   queue: [item, { ...item, id: 6, operation_id: 'queued-later', text: 'Later', images: [] }],
   can_queue: true,
+  can_edit_settings: true,
   compact: false,
   can_compact: false,
   can_resume: false,

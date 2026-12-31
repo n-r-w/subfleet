@@ -181,7 +181,7 @@ func TestListTasksFleetActivity(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	probes := NewMockCheckoutInspector(ctrl)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil, nil)
 
 	noOutcome := mo.None[execution.Outcome]()
 	older := navigationRow("chat-older", "/alpha", chat.Working, 10, 90, noOutcome)

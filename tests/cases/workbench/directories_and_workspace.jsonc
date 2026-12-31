@@ -38,9 +38,9 @@
     // Act by resolving the repository alias against the reviewed launch catalog.
     {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options","capture_headers":["Mcp-Session-Id"]},
       // Assert resolution returns the physical checkout and its workflow choices.
-      "expect":{"status":200,"media_type":"application/json","body":{"configurations":["review"],"revision":{"$not_empty":true},"directories":[],"workflows":["audit"]},"headers":{"Mcp-Session-Id":[]}}},
+      "expect":{"status":200,"media_type":"application/json","body":{"configurations":["review"],"orchestrators":[{"name":"review","models":[],"can_refresh_models":true}],"revision":{"$not_empty":true},"directories":[],"workflows":["audit"],"workflow_options":[{"id":"audit","description":"Audit"}]},"headers":{"Mcp-Session-Id":[]}}},
     {"id":"resolved","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/workspace-resolution","headers":{"Content-Type":"application/json"},"body":{"cwd":"{{steps.repo.response.alias}}","configuration":"review","revision":"{{steps.options.response.body.revision}}"},"capture_headers":["Mcp-Session-Id"]},
-      "expect":{"status":200,"media_type":"application/json","body":{"cwd":"{{steps.repo.response.alias}}","configuration":"review","revision":"{{steps.options.response.body.revision}}","physical_cwd":"{{steps.repo.response.cwd}}","workflows":["audit"]},"headers":{"Mcp-Session-Id":[]}}},
+      "expect":{"status":200,"media_type":"application/json","body":{"cwd":"{{steps.repo.response.alias}}","configuration":"review","revision":"{{steps.options.response.body.revision}}","physical_cwd":"{{steps.repo.response.cwd}}","workflows":["audit"],"workflow_options":[{"id":"audit","description":"Audit"}]},"headers":{"Mcp-Session-Id":[]}}},
     // Act with an invalid cwd and with an unknown configuration at the current revision.
     {"id":"bad-cwd","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/workspace-resolution","headers":{"Content-Type":"application/json"},"body":{"cwd":"relative","configuration":"review","revision":"{{steps.options.response.body.revision}}"}},
       // Assert malformed paths are bad requests and unavailable choices are conflicts.
@@ -57,7 +57,7 @@
     // Act with the current catalog and assert the unchanged choice resolves again.
     {"id":"new-options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
     {"id":"resolved-after-reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/workspace-resolution","headers":{"Content-Type":"application/json"},"body":{"cwd":"{{steps.repo.response.alias}}","configuration":"review","revision":"{{steps.new-options.response.body.revision}}"},"capture_headers":["Mcp-Session-Id"]},
-      "expect":{"status":200,"media_type":"application/json","body":{"cwd":"{{steps.repo.response.alias}}","configuration":"review","revision":"{{steps.new-options.response.body.revision}}","physical_cwd":"{{steps.repo.response.cwd}}","workflows":["audit"]},"headers":{"Mcp-Session-Id":[]}}},
+      "expect":{"status":200,"media_type":"application/json","body":{"cwd":"{{steps.repo.response.alias}}","configuration":"review","revision":"{{steps.new-options.response.body.revision}}","physical_cwd":"{{steps.repo.response.cwd}}","workflows":["audit"],"workflow_options":[{"id":"audit","description":"Audit"}]},"headers":{"Mcp-Session-Id":[]}}},
     // Act on a missing worktree selection through both launch routes. Neither creates a chat.
     {"id":"missing-worktree-resolution","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/workspace-resolution","headers":{"Content-Type":"application/json"},"body":{"cwd":"{{steps.linked.response.cwd}}","configuration":"review","revision":"{{steps.new-options.response.body.revision}}","worktree_id":"wt_forgotten"}},
       "expect_mode":"partial","expect":{"status":409,"body":{"code":"worktree_not_found"}}},

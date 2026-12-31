@@ -17,6 +17,7 @@ func mapTaskChat(view *TaskSnapshot) *webapi.WebChat {
 	}
 	mapped.StartupStatus = view.StartupStatus.ToPointer()
 	controls := mapped.Controls
+	controls.CanRefreshModels = new(view.CanRefreshModels)
 	for i := range controls.Queue {
 		item := &controls.Queue[i]
 		origin := view.PendingOrigins[item.Id]

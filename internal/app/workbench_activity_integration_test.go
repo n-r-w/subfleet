@@ -325,7 +325,7 @@ func assertUnassociatedWait(t *testing.T, ctx context.Context, db *sqlite.Servic
 		"",
 		mo.None[string](),
 		gitworktree.New(hostfile.New(), 0),
-		nil, nil, nil,
+		nil, nil, nil, nil,
 	)
 	rejected, e := monitor.GetTask(ctx, web.TaskQuery{
 		ID: id,
@@ -376,7 +376,7 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 		"",
 		mo.None[string](),
 		gitworktree.New(hostfile.New(), 0),
-		nil, nil, nil,
+		nil, nil, nil, nil,
 	)
 	pending, e := monitor.GetTask(ctx, web.TaskQuery{
 		ID: id,

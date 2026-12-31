@@ -55,3 +55,23 @@ func (e SubmissionExitError) Error() string { return e.Cause.Error() }
 
 // Unwrap preserves the original exit diagnostic.
 func (e SubmissionExitError) Unwrap() error { return e.Cause }
+
+// SelectionMismatchError reports a pre-write model or thinking rejection after live capability reconciliation.
+type SelectionMismatchError struct {
+	Cause  error  // Underlying selection mismatch error, if any.
+	Reason string // Operator-facing reason describing why the selection could not be applied.
+}
+
+// Error returns the mismatch reason or underlying cause text.
+func (e SelectionMismatchError) Error() string {
+	if e.Reason != "" {
+		return e.Reason
+	}
+	if e.Cause != nil {
+		return e.Cause.Error()
+	}
+	return "requested model and thinking selection is unavailable"
+}
+
+// Unwrap exposes the underlying selection mismatch cause.
+func (e SelectionMismatchError) Unwrap() error { return e.Cause }

@@ -1,6 +1,6 @@
 import { EditorView } from '@codemirror/view';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Controls } from '../api/types';
 import { changed, chooseMode, controls, pasteScreenshot, working } from '../test/composer';
 import { stubElementWidth } from '../test/layout';
@@ -16,6 +16,10 @@ import {
 } from '../test/workbench';
 
 describe('Managed composer', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it.each(['Send', 'Queue'])('waits for a complete next-turn choice before %s', async (action) => {
     // Arrange distinct thinking choices and a model with no advertised levels.
     const active = action === 'Queue';
@@ -156,7 +160,12 @@ describe('Managed composer', () => {
             controls: {
               ...controls,
               models: [
-                { model: 'gemini-helium', thinking: ['low', 'medium', 'high'], images: true },
+                {
+                  model: 'gemini-helium',
+                  thinking: ['low', 'medium', 'high'],
+                  images: true,
+                  model_only: true,
+                },
               ],
               effective: { model: 'gemini-helium', thinking: 'medium' },
               desired: { model: 'gemini-helium', thinking: '' },
@@ -186,6 +195,7 @@ describe('Managed composer', () => {
             can_send: !busy,
             controls: {
               ...controls,
+              can_edit_settings: !busy,
               can_queue: false,
               queue: [],
               active_operation: busy ? 'native' : undefined,
@@ -215,6 +225,7 @@ describe('Managed composer', () => {
               can_send: false,
               controls: {
                 ...controls,
+                can_edit_settings: false,
                 can_queue: false,
                 models: [],
                 pending: true,
@@ -477,5 +488,245 @@ describe('Managed composer', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.[0]).toBe('tasks/orch-alpha/messages');
     expect(sent[0]?.[1]).toMatchObject({ text: 'Focus on bottom bar', steer_attempt: 'att-1' });
+  });
+
+  // Starting chats seeded from a cached catalog allow editing model and thinking immediately before live readiness.
+  it('enables cached model and thinking editing during Starting and refreshes cold-start catalogs in place', async () => {
+    // Arrange a cold-start Starting chat with no cached models that gains a catalog upon manual Refresh.
+    let currentControls: Controls = {
+      ...controls,
+      can_queue: false,
+      can_edit_settings: true,
+      can_refresh_models: true,
+      provisional: true,
+      capability_revision: 0,
+      settings_revision: 0,
+      models: [],
+      effective: undefined,
+      desired: undefined,
+      pending: false,
+      commands: [],
+    };
+    const refreshes: string[] = [];
+    const sent: Array<[string, Record<string, unknown>]> = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') {
+        return Response.json({
+          ...managed,
+          chat: { ...ready, status: 'starting', can_send: true, controls: currentControls },
+        });
+      }
+      if (path === 'tasks/orch-alpha/models/refresh') {
+        refreshes.push(path);
+        currentControls = {
+          ...currentControls,
+          models: [
+            { model: 'gemini-4-neon', thinking: ['low', 'high'], images: true },
+            { model: 'claude-opus-5-5', thinking: ['medium', 'high'], images: true },
+          ],
+          configured_selection: { model: 'claude-opus-5-5', thinking: 'medium' },
+        };
+        return Response.json({
+          ...ready,
+          status: 'starting',
+          can_send: true,
+          controls: currentControls,
+        });
+      }
+      if (path === 'tasks/orch-alpha/settings' && body.operation_id) {
+        sent.push([path, body]);
+        return Response.json({
+          task_id: task.id,
+          disposition: 'completed',
+          operation_id: body.operation_id,
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert cold-start Starting renders Default model alongside Refresh models without empty dropdowns.
+    expect(await screen.findByText('Default model')).toBeVisible();
+    expect(screen.queryByLabelText('Model')).toBeNull();
+    const refreshBtn = screen.getByRole('button', { name: 'Refresh models' });
+    expect(refreshBtn).toBeEnabled();
+
+    // Act by clicking Refresh models, then switching model during Starting.
+    fireEvent.click(refreshBtn);
+    await waitFor(() => expect(refreshes).toEqual(['tasks/orch-alpha/models/refresh']));
+    await waitFor(() => expect(screen.getByLabelText('Model')).toBeEnabled());
+    expect(screen.getByText('claude-opus-5-5', { selector: '.ant-select-content' })).toBeVisible();
+    await chooseOption('Model', 'gemini-4-neon');
+    await chooseOption('Thinking', 'high');
+
+    // Assert settings edit submits against the Starting provisional capability revision.
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual([
+      'tasks/orch-alpha/settings',
+      expect.objectContaining({
+        model: 'gemini-4-neon',
+        thinking: 'high',
+        capability_revision: 0,
+      }),
+    ]);
+  });
+
+  // Verifies Refresh button visibility and disabled state across Ready, Working, unsupported assistants, and refresh errors.
+  it('gates Refresh models by capability and status, and shows non-blocking inline errors on refresh failure', async () => {
+    // Arrange a Working chat with refresh support that transitions to Ready and fails a manual refresh.
+    let status: 'working' | 'ready' = 'working';
+    let canRefresh = true;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha') {
+        return Response.json({
+          ...managed,
+          chat: {
+            ...(status === 'working' ? working : ready),
+            status,
+            controls: {
+              ...controls,
+              can_queue: status === 'working',
+              can_edit_settings: true,
+              can_refresh_models: canRefresh,
+            },
+          },
+        });
+      }
+      if (path === 'tasks/orch-alpha/models/refresh') {
+        return Response.json({ error: 'Provider auth failed' }, { status: 502 });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert Refresh models is disabled while Working.
+    const refreshBtn = await screen.findByRole('button', { name: 'Refresh models' });
+    expect(refreshBtn).toBeDisabled();
+
+    // Act by settling to Ready and clicking Refresh models (which returns an error).
+    status = 'ready';
+    changed();
+    await waitFor(() => expect(refreshBtn).toBeEnabled());
+    fireEvent.click(refreshBtn);
+
+    // Assert inline refresh error appears while known models and Send remain usable.
+    expect(await screen.findByRole('alert')).toHaveTextContent('Provider auth failed');
+    expect(screen.getByText('Vision', { selector: '.ant-select-content' })).toBeVisible();
+    const field = screen.getByLabelText('Instruction');
+    typeText(field, 'Still sendable');
+    expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled();
+
+    // Act by disabling refresh capability and assert the button is omitted cleanly.
+    canRefresh = false;
+    changed();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Refresh models' })).toBeNull(),
+    );
+  });
+
+  // Verifies inline notices for fixed-model unavailability, removed effective models, and selection/image-limit queue holds.
+  it('displays contextual inline alerts for fixed-model unavailability, removed effective model, and queue holds', async () => {
+    // Arrange controllable controls state transitioning through each alert condition.
+    let currentControls: Controls = {
+      ...controls,
+      provisional: false,
+      capability_revision: 2,
+      models: [],
+      effective: { model: 'fixed-a', thinking: 'medium' },
+      desired: { model: 'retired-b', thinking: 'high' },
+      pending: true,
+      paused: true,
+      hold: {
+        kind: 'selection',
+        reason: 'retired-b is no longer supported by this session.',
+        selection: { model: 'retired-b', thinking: 'high' },
+        item_id: 5,
+      },
+    };
+    peer((path) => {
+      if (path === 'tasks/orch-alpha') {
+        return Response.json({
+          ...managed,
+          chat: { ...ready, can_send: false, controls: currentControls },
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert fixed-model unavailable desired + selection hold renders a single clear alert above the toolbar with platform-neutral resume guidance.
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent(/retired-b.*unavailable/i);
+    expect(alerts[0]).toHaveTextContent(/press ▶ to resume the queue/i);
+    expect(alerts[0]).not.toHaveTextContent(/click Resume queue/i);
+    const toolbar = document.querySelector('.sf-toolbar') as HTMLElement;
+    expect(toolbar.querySelector('.sf-settings-missing')).toBeNull();
+    expect(alerts[0]?.closest('.sf-settings-alerts')).not.toBeNull();
+
+    // Act by switching to a populated catalog where effective model disappeared and an image-limit hold is active.
+    currentControls = {
+      ...controls,
+      provisional: false,
+      capability_revision: 3,
+      models: [{ model: 'gpt-5.4', thinking: ['high'], images: false }],
+      effective: { model: 'old-vision', thinking: 'low' },
+      desired: undefined,
+      pending: false,
+      paused: true,
+      hold: {
+        kind: 'image_limit',
+        reason: 'Model does not accept image attachments.',
+        item_id: 5,
+      },
+    };
+    changed();
+
+    // Assert both removed effective model notice and image_limit hold notice render outside .sf-toolbar with platform-neutral copy.
+    await waitFor(() => expect(screen.getByText(/old-vision.*no longer available/i)).toBeVisible());
+    expect(screen.getByText(/Model does not accept image attachments\./)).toBeVisible();
+    expect(screen.getByText(/press ▶ to resume the queue/i)).toBeVisible();
+    expect(screen.queryByText(/click Resume queue/i)).toBeNull();
+    expect(toolbar.querySelector('.sf-settings-missing')).toBeNull();
+  });
+
+  // Verifies composer selection validation rejects omitted thinking on non-model-only tiered models and unknown non-empty tiers on model-only models.
+  it('flags omitted thinking on tiered models and unsupported tiers on model-only models as unavailable', async () => {
+    // Arrange a chat whose pending desired selection omits thinking on a tiered non-model-only model.
+    let currentControls: Controls = {
+      ...controls,
+      models: [
+        { model: 'gpt-5.4', thinking: ['low', 'high'], images: true },
+        { model: 'gemini-pro', thinking: ['low', 'high'], images: true, model_only: true },
+      ],
+      effective: { model: 'gpt-5.4', thinking: 'high' },
+      desired: { model: 'gpt-5.4', thinking: '' },
+      pending: true,
+    };
+    peer((path) => {
+      if (path === 'tasks/orch-alpha') {
+        return Response.json({
+          ...managed,
+          chat: { ...ready, can_send: false, controls: currentControls },
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert omitted thinking on a non-model-only tiered model surfaces an unavailable alert.
+    expect(await screen.findByRole('alert')).toHaveTextContent(/gpt-5\.4 is unavailable/i);
+
+    // Act by switching to a model-only model with an unsupported non-empty tier while effective is a different model.
+    currentControls = {
+      ...currentControls,
+      desired: { model: 'gemini-pro', thinking: 'xhigh' },
+    };
+    changed();
+
+    // Assert model_only does not authorize a non-empty tier missing from the model's advertised thinking list.
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(/gemini-pro · xhigh is unavailable/i),
+    );
   });
 });

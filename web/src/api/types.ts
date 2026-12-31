@@ -135,6 +135,20 @@ export type BoardLane = components['schemas']['WebBoardLane'];
 export type BoardCell = components['schemas']['WebBoardCell'];
 /** Matching totals before slicing or hiding unstaged work. */
 export type DirectoryListing = components['schemas']['WebDirectoryListing'];
+/** Permitted workflow option with its configured human-readable description. */
+export type WorkflowOption = components['schemas']['WebWorkflowOption'];
+/** Probe-free workflow catalog returned for choosing or replacing a chat workflow. */
+export type WorkflowOptions = components['schemas']['WebWorkflowOptions'];
+/** Cached model inventory and default selection for one managed orchestrator. */
+export type LaunchOrchestrator = components['schemas']['WebLaunchOrchestrator'];
+/** Selectable model with supported thinking tiers and capability flags. */
+export type ModelChoice = components['schemas']['WebModelChoice'];
+/** Selected model and optional thinking tier. */
+export type Selection = components['schemas']['WebSelection'];
+/** Pre-write hold notice pausing automatic dispatch of a queued prompt. */
+export type HoldNotice = components['schemas']['WebHoldNotice'];
+/** Request payload refreshing an orchestrator's cached model catalog against one catalog revision. */
+export type RefreshOrchestratorRequest = components['schemas']['WebRefreshOrchestratorRequest'];
 export type LaunchOptions = components['schemas']['WebLaunchOptions'];
 export type Workspace = components['schemas']['WebWorkspace'];
 export type Resolution = components['schemas']['WebResolution'];

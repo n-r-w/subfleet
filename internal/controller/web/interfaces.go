@@ -326,6 +326,12 @@ type WorkbenchUsecase interface {
 	Stop(context.Context, string, branch.Scope, string) (chat.Receipt, branch.Scope, error)
 	// LaunchOptions combines the current catalog and known host locations.
 	LaunchOptions(context.Context) (LaunchOptions, error)
+	// WorkflowOptions lists permitted workflows and descriptions without directory scans or model probes.
+	WorkflowOptions(context.Context) (WorkflowOptions, error)
+	// RefreshOrchestrator probes one orchestrator's model catalog against a revision-fenced publication.
+	RefreshOrchestrator(context.Context, string, string) (LaunchOrchestrator, error)
+	// RefreshChatModels refreshes one managed chat's model catalog and returns its updated state and refresh support.
+	RefreshChatModels(context.Context, string) (chat.State, bool, error)
 	ListDirectories(context.Context, string, bool, bool) (DirectoryListing, error)
 	ResolveWorkspace(context.Context, Workspace) (Resolution, error)
 	Execute(context.Context, Command) (chat.Receipt, error)
@@ -360,14 +366,50 @@ type DirectoryListing struct {
 	Entries []DirectoryEntry
 }
 
+// WorkflowOption pairs a permitted workflow identifier with its human-readable description.
+type WorkflowOption struct {
+	// ID is the stable workflow identifier.
+	ID string
+	// Description is the human-readable workflow summary.
+	Description string
+}
+
+// WorkflowOptions lists permitted workflows and descriptions pinned to one catalog revision.
+type WorkflowOptions struct {
+	// Revision identifies the catalog revision for optimistic concurrency.
+	Revision string
+	// Workflows lists permitted workflows with their descriptions.
+	Workflows []WorkflowOption
+}
+
+// LaunchOrchestrator describes one managed orchestrator's cached model catalog and launch defaults.
+type LaunchOrchestrator struct {
+	// Name is the named managed orchestrator configuration key.
+	Name string
+	// Catalog holds the cached model inventory and image support metadata.
+	Catalog chat.CatalogSnapshot
+	// DefaultSelection is the pre-selected launch choice after precedence resolution.
+	DefaultSelection mo.Option[chat.Selection]
+	// ConfiguredSelection is the immutable static configuration baseline, if any.
+	ConfiguredSelection mo.Option[chat.Selection]
+	// CanRefreshModels reports whether pre-session catalog refresh is supported.
+	CanRefreshModels bool
+	// CatalogUpdatedAt records when Catalog was last observed.
+	CatalogUpdatedAt mo.Option[time.Time]
+}
+
 // LaunchOptions combines the current catalog and known host locations.
 type LaunchOptions struct {
 	// Configurations lists selectable agent configuration names.
 	Configurations []string
+	// Orchestrators lists per-configuration launch catalogs, defaults, and refresh capabilities.
+	Orchestrators []LaunchOrchestrator
 	// Directories lists known host workspace directories.
 	Directories []string
 	// Workflows lists selectable workflow identifiers.
 	Workflows []string
+	// WorkflowOptions lists selectable workflows with human-readable descriptions.
+	WorkflowOptions []WorkflowOption
 	// Revision identifies the catalog revision for optimistic concurrency.
 	Revision string
 }
@@ -392,6 +434,8 @@ type (
 		PhysicalCWD string
 		// Workflows lists the workflow identifiers permitted for this target.
 		Workflows []string
+		// WorkflowOptions lists permitted workflows with human-readable descriptions.
+		WorkflowOptions []WorkflowOption
 	}
 )
 
@@ -430,6 +474,18 @@ func (e CommandError) Error() string { return e.Cause.Error() }
 
 // Unwrap returns the underlying cause error.
 func (e CommandError) Unwrap() error { return e.Cause }
+
+// UpstreamError reports a failure from an upstream assistant CLI or live session refresh.
+type UpstreamError struct {
+	// Cause is the sanitized upstream failure returned by the driver or live session.
+	Cause error
+}
+
+// Error returns the underlying upstream failure text.
+func (e UpstreamError) Error() string { return e.Cause.Error() }
+
+// Unwrap returns the underlying upstream failure error.
+func (e UpstreamError) Unwrap() error { return e.Cause }
 
 // MemoryUsecase reads conversation history and manages the derived index.
 type MemoryUsecase interface {
@@ -509,6 +565,8 @@ var (
 	ErrUnknownWorktree = errors.New("unknown worktree")
 	// ErrUnknownTask reports an absent or non-root task identity.
 	ErrUnknownTask = errors.New("unknown task")
+	// ErrUnknownOrchestrator reports an orchestrator configuration absent from the active catalog.
+	ErrUnknownOrchestrator = errors.New("unknown orchestrator")
 	// ErrArchiveScopeChanged reports that archived tasks in the requested group scope changed before admission.
 	ErrArchiveScopeChanged = errors.New("archive scope changed; refresh and confirm again")
 	// ErrUnknownSession reports that the requested session ID does not exist.

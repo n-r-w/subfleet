@@ -212,6 +212,9 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 			UpdatedCorrection:   mo.None[chat.Correction](),
 			AuthorizeCorrection: "",
 			PlaceCorrections:    false,
+			ReturnedAttempt:     false,
+			SaveDefault:         mo.None[execuc.OrchestratorDefaultUpdate](),
+			SaveCatalog:         mo.None[execuc.OrchestratorCatalogUpdate](),
 		}, nil
 	}
 

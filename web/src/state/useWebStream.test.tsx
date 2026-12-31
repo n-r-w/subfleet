@@ -543,6 +543,7 @@ describe('useWebStream hook', () => {
       'worktreeCounts',
       'directories',
       'launch-options',
+      'workflow-options',
       'gitRefs',
       'gitReview',
       'settings',

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
 // Cache TTLs for positive and empty ModelThinkingProfile probe results.
@@ -17,6 +19,8 @@ const (
 
 // probedThinkingEntry stores cached per-model thinking tiers with an expiration timestamp.
 type probedThinkingEntry struct {
+	// backendKey identifies the profile, executable, and env combination that produced levels.
+	backendKey string
 	// levels maps model names to their probed thinking tier values.
 	levels map[string][]string
 	// expiresAt marks when the cached probe entry must be refreshed.
@@ -111,24 +115,46 @@ func (c *thinkingCache) probe(
 		c.probed = make(map[string]probedThinkingEntry)
 	}
 	c.probed[key] = probedThinkingEntry{
-		levels:    cloneThinkingMap(levels),
-		expiresAt: c.now().Add(ttl),
+		backendKey: thinkingBackendKey(snapshot),
+		levels:     cloneThinkingMap(levels),
+		expiresAt:  c.now().Add(ttl),
 	}
 	c.mu.Unlock()
 	return cloneThinkingMap(levels)
 }
 
+// invalidateBackend removes cached observed and probed thinking entries for one backend identity.
+func (c *thinkingCache) invalidateBackend(profile driver.ProfileKind, executable string, env map[string]string) {
+	if c == nil || executable == "" {
+		return
+	}
+	key := thinkingBackendKeyParts(profile, executable, env)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.observed, key)
+	for probeKey, entry := range c.probed {
+		if entry.backendKey == key {
+			delete(c.probed, probeKey)
+		}
+	}
+}
+
 // thinkingBackendKey encodes profile, executable, and sorted env pairs into a unique cache key.
 func thinkingBackendKey(snapshot LaunchSnapshot) string {
+	return thinkingBackendKeyParts(snapshot.Profile, snapshot.Executable, snapshot.Env)
+}
+
+// thinkingBackendKeyParts encodes profile, executable, and sorted env pairs into a unique cache key.
+func thinkingBackendKeyParts(profile driver.ProfileKind, executable string, env map[string]string) string {
 	var b strings.Builder
-	b.WriteString(string(snapshot.Profile))
+	b.WriteString(string(profile))
 	b.WriteByte(0)
-	b.WriteString(snapshot.Executable)
-	for _, k := range slices.Sorted(maps.Keys(snapshot.Env)) {
+	b.WriteString(executable)
+	for _, k := range slices.Sorted(maps.Keys(env)) {
 		b.WriteByte(0)
 		b.WriteString(k)
 		b.WriteByte('=')
-		b.WriteString(snapshot.Env[k])
+		b.WriteString(env[k])
 	}
 	return b.String()
 }

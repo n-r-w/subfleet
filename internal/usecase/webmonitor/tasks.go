@@ -467,8 +467,9 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	progress := s.activeBackground(record.Task.ID, record.Task.Chat)
 	overlayBackground(&card, progress)
 	startupStatus := s.activeStartupStatus(record.Task.ID, record.Task.Chat)
+	canRefreshModels := s.canRefreshChatModels(record)
 	digest, err := computeTaskMetadataDigest(
-		cut, record, progress, startupStatus, origins, sessions, card.Worktree.OrEmpty().Removed,
+		cut, record, progress, startupStatus, origins, sessions, card.Worktree.OrEmpty().Removed, canRefreshModels,
 	)
 	if err != nil {
 		return web.TaskSnapshot{}, fmt.Errorf("hash task metadata: %w", err)
@@ -480,6 +481,7 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 		ReturnedAttemptID:    outgoing.returned,
 		ResolvedAnchorCursor: page.resolvedAnchor,
 		Chat:                 record.Task.Chat,
+		CanRefreshModels:     canRefreshModels,
 		StartupStatus:        startupStatus,
 		Task:                 card,
 		Cursor:               record.Task.Cursor,
@@ -502,4 +504,17 @@ func taskSessionSummaries(records []SessionRecord, faults map[string]delegation.
 		sessions[i] = buildSessionSummary(&records[i], faults)
 	}
 	return sessions
+}
+
+// canRefreshChatModels evaluates on-demand model refresh availability for one managed task detail snapshot.
+func (s *Service) canRefreshChatModels(record TaskRecord) bool {
+	if s.refresh == nil {
+		return false
+	}
+	state, hasChat := record.Task.Chat.Get()
+	backend, hasBackend := record.Backend.Get()
+	if !hasChat || !hasBackend {
+		return false
+	}
+	return s.refresh.CanRefreshChatModels(state, backend)
 }

@@ -237,7 +237,10 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 			}
 			return handshake.OpenSession(attempt, p.rpc, open.Request.PhysicalCWD, system, meta, server)
 		}
-		_, err = p.openAndApply(ctx, fresh, p.applyManagedSession)
+		apply := func(ctx context.Context, result handshake.SessionResult) error {
+			return p.applyManagedSession(ctx, result, open.LaunchOverride)
+		}
+		_, err = p.openAndApply(ctx, fresh, apply)
 		if err == nil {
 			p.managedOpened = true
 		}
@@ -262,26 +265,43 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 			server,
 		)
 	}
-	_, err = p.openAndApply(ctx, resume, p.applyManagedSession)
+	// Never replay creation launch overrides on saved session resumes.
+	apply := func(ctx context.Context, result handshake.SessionResult) error {
+		return p.applyManagedSession(ctx, result, mo.None[chat.Selection]())
+	}
+	_, err = p.openAndApply(ctx, resume, apply)
 	if err == nil {
 		p.managedOpened = true
 	}
 	return err
 }
 
-// applyManagedSession applies saved settings, probes model thinking tiers, and publishes BackendBound.
-func (p *protocol) applyManagedSession(ctx context.Context, result handshake.SessionResult) error {
+// applyManagedSession applies launch or saved settings, probes model thinking tiers, and publishes BackendBound.
+func (p *protocol) applyManagedSession(
+	ctx context.Context,
+	result handshake.SessionResult,
+	launchOverride mo.Option[chat.Selection],
+) error {
 	launch, cancel := context.WithTimeout(ctx, p.timeouts.Session)
 	defer cancel()
 	p.sessionID = result.SessionID
 	p.flushPendingUsage(launch)
 	p.options = result.ConfigOptions
+	override, hasOverride := launchOverride.Get()
 	choice := chat.Selection{
 		Model:    p.snapshot.Model,
 		Thinking: p.snapshot.Thinking,
 	}
+	if hasOverride {
+		choice = override
+	}
 	if settingsErr := p.applySettings(launch, p.call, choice); settingsErr != nil {
-		return settingsErr
+		// Stale launch overrides are non-fatal: keep the healthy session on its actual live options
+		// so upper layers reconcile capabilities and hold any unsent startup prompt cleanly.
+		_, isMismatch := errors.AsType[executionuc.SelectionMismatchError](settingsErr)
+		if !hasOverride || !isMismatch {
+			return settingsErr
+		}
 	}
 	p.refreshModelThinking(launch)
 	p.sub.SupportsSteering = p.profile.SupportsSteering(p.caps)

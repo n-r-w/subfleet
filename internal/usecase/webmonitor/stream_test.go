@@ -15,6 +15,7 @@ import (
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -86,7 +87,7 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	source.EXPECT().SubscribeChanges().Return(changes1)
 	source.EXPECT().SubscribeChanges().Return(changes2)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
 
 	// Act by opening a fleet-only stream and firing changes1.
@@ -142,7 +143,7 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-gone").Return(SessionHistory{}, false, nil)
 	source.EXPECT().SubscribeChanges().Return(changes2)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
 
 	// Act by opening the stream, reading session_missing, then closing changes1 to trigger fleet_changed.
@@ -344,7 +345,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 
 	grants := NewMockFileGrantIssuer(ctrl)
 	grants.EXPECT().IssueGrant(sessionOrigin("sf-live"), wantPath).Return("live").Times(2)
-	svc := New(repo, source, nil, grants, "/injected", mo.None[string](), nil, nil, nil, nil)
+	svc := New(repo, source, nil, grants, "/injected", mo.None[string](), nil, nil, nil, nil, nil)
 	svc.throttleInterval = 40 * time.Millisecond
 
 	// Act: open stream, verify catch-up precedes initial session_updated, test throttle survival across timeout + wake.
@@ -498,7 +499,7 @@ func TestOpenStreamWorkspaceChangeForcesSummaryRefresh(t *testing.T) {
 	}).Return(nil, nil).AnyTimes()
 	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
 
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
@@ -591,7 +592,7 @@ func TestOpenStreamWorkspaceChangeRetriesAfterDeadline(t *testing.T) {
 	}).Return(nil, nil).AnyTimes()
 	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil, nil, nil)
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
 		Monitor:     false,
 		MonitorOnly: false,
@@ -716,8 +717,11 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 		Queue:               nil,
 		Active:              mo.None[chat.Action](),
 		Compaction:          mo.None[string](),
+		ConfiguredSelection: mo.None[chat.Selection](),
+		LaunchFailed:        false,
 	}
 	current := TaskRecord{
+		Backend: mo.None[config.Backend](),
 		Task: TaskRow{
 			WorktreeID:       mo.None[string](),
 			ArchivedAt:       mo.None[time.Time](),
@@ -786,7 +790,7 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 			More:     false,
 		}, TaskActivityOK, nil).Times(3)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), inspector, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), inspector, nil, nil, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
 
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
@@ -908,6 +912,7 @@ func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
 	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
 
 	current := TaskRecord{
+		Backend: mo.None[config.Backend](),
 		Task: TaskRow{
 			WorktreeID:       mo.None[string](),
 			ArchivedAt:       mo.None[time.Time](),
@@ -966,7 +971,7 @@ func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
 			More:     false,
 		}, TaskActivityOK, nil).Times(3)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), inspector, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), inspector, nil, nil, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
 
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
@@ -1038,6 +1043,7 @@ func TestWatchedTaskStartupStatus(t *testing.T) {
 	chatState.Status = chat.Starting
 	chatState.Epoch = 4
 	current := TaskRecord{
+		Backend: mo.None[config.Backend](),
 		Task: TaskRow{
 			WorktreeID:       mo.None[string](),
 			ArchivedAt:       mo.None[time.Time](),
@@ -1099,7 +1105,7 @@ func TestWatchedTaskStartupStatus(t *testing.T) {
 	repo.EXPECT().ReadTaskActivity(gomock.Any(), "orch-start", int64(0), gomock.Any(), maxLiveCatchUpRows).
 		Return(ActivityPage{}, TaskActivityOK, nil).AnyTimes()
 	inspector := stubWatchedCheckout(ctrl, snap)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), inspector, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), inspector, nil, nil, nil, nil)
 	svc.throttleInterval = 15 * time.Millisecond
 
 	readTask := func() webcontroller.TaskSnapshot {
@@ -1196,6 +1202,7 @@ func projectUsageMetrics(
 		FleetRev:    0,
 	}
 	task := TaskRecord{
+		Backend: mo.None[config.Backend](),
 		Task: TaskRow{
 			WorktreeID:       mo.None[string](),
 			ArchivedAt:       mo.None[time.Time](),
@@ -1231,6 +1238,7 @@ func projectUsageMetrics(
 		mo.None[string](),
 		nil,
 		[]webcontroller.SessionSummary{summary},
+		false,
 		false,
 	)
 	require.NoError(t, err)

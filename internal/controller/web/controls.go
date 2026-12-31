@@ -50,43 +50,74 @@ func mapSelection(value mo.Option[chat.Selection]) *webapi.WebSelection {
 	}
 }
 
+// mapHoldNotice converts an optional pre-write queue hold notice to its Web API pointer.
+func mapHoldNotice(value mo.Option[chat.HoldNotice]) *webapi.WebHoldNotice {
+	v, ok := value.Get()
+	if !ok {
+		return nil
+	}
+	return &webapi.WebHoldNotice{
+		Kind:      webapi.WebHoldNoticeKind(v.Kind),
+		Reason:    v.Reason,
+		Selection: mapSelection(v.Selection),
+		ItemId:    v.ItemID,
+	}
+}
+
+// mapModelChoices projects domain model choices and image support onto the generated Web API slice.
+func mapModelChoices(models []chat.Model, images map[string]chat.ImageLimits) []webapi.WebModelChoice {
+	out := make([]webapi.WebModelChoice, len(models))
+	for i, m := range models {
+		thinking := m.Thinking
+		if thinking == nil {
+			thinking = []string{}
+		}
+		out[i] = webapi.WebModelChoice{
+			Model:     m.Name,
+			Thinking:  thinking,
+			Images:    images[m.Name].Supported,
+			ModelOnly: new(m.ModelOnly),
+		}
+	}
+	return out
+}
+
 // mapControls projects chat capabilities, revisions, and queued messages for the UI.
 func mapControls(s chat.State, removed bool) *webapi.WebControls {
 	c := s.Controls
 	caps := c.Capabilities
 	return &webapi.WebControls{
-		EditItemId:         mo.EmptyableToOption(c.EditItemID).ToPointer(),
-		Steering:           []webapi.WebSteeringItem{},
-		SteeringTotal:      0,
-		SteeringRevision:   c.SteeringRevision,
-		HasMoreSteering:    false,
-		Images:             imageLimits(s.ImageBudget(false)),
-		SteerImages:        imageLimits(s.ImageBudget(true)),
-		ActiveOperation:    mo.EmptyableToOption(s.Active.OrEmpty().ID).ToPointer(),
-		Compact:            caps.Compact,
-		CanCompact:         !removed && s.CanCompact(),
-		Compacting:         mo.TupleToOption(true, s.Compacting()).ToPointer(),
-		CanQueue:           !removed && s.CanQueue(),
-		CanResume:          !removed && s.CanResume(),
-		CanSelectWorkflow:  !removed && s.CanSelectWorkflow(),
-		CanSteer:           !removed && s.CanSteer(),
-		CapabilityRevision: caps.Revision,
-		Steer:              caps.Steer,
-		Pending:            c.Pending(),
-		Paused:             c.Held(),
-		Editing:            new(c.EditOwner != ""),
-		Overflow:           mo.EmptyableToOption(s.Overflow()).ToPointer(),
-		QueueRevision:      c.QueueRevision,
-		SettingsRevision:   c.SettingsRevision,
-		Effective:          mapSelection(caps.Effective),
-		Desired:            mapSelection(c.Desired),
-		Models: lo.Map(caps.Models, func(m chat.Model, _ int) webapi.WebModelChoice {
-			return webapi.WebModelChoice{
-				Model:    m.Name,
-				Thinking: m.Thinking,
-				Images:   caps.Images[m.Name].Supported,
-			}
-		}),
+		EditItemId:          mo.EmptyableToOption(c.EditItemID).ToPointer(),
+		Steering:            []webapi.WebSteeringItem{},
+		SteeringTotal:       0,
+		SteeringRevision:    c.SteeringRevision,
+		HasMoreSteering:     false,
+		Images:              imageLimits(s.ImageBudget(false)),
+		SteerImages:         imageLimits(s.ImageBudget(true)),
+		ActiveOperation:     mo.EmptyableToOption(s.Active.OrEmpty().ID).ToPointer(),
+		Compact:             caps.Compact,
+		CanCompact:          !removed && s.CanCompact(),
+		Compacting:          mo.TupleToOption(true, s.Compacting()).ToPointer(),
+		CanEditSettings:     new(!removed && s.CanEditSettings()),
+		CanRefreshModels:    nil,
+		CanQueue:            !removed && s.CanQueue(),
+		CanResume:           !removed && s.CanResume(),
+		CanSelectWorkflow:   !removed && s.CanSelectWorkflow(),
+		CanSteer:            !removed && s.CanSteer(),
+		CapabilityRevision:  caps.Revision,
+		Steer:               caps.Steer,
+		Pending:             c.Pending(),
+		Paused:              c.Held(),
+		Editing:             new(c.EditOwner != ""),
+		Overflow:            mo.EmptyableToOption(s.Overflow()).ToPointer(),
+		Provisional:         new(caps.Provisional),
+		ConfiguredSelection: mapSelection(s.ConfiguredSelection),
+		Hold:                mapHoldNotice(c.Hold),
+		QueueRevision:       c.QueueRevision,
+		SettingsRevision:    c.SettingsRevision,
+		Effective:           mapSelection(caps.Effective),
+		Desired:             mapSelection(c.Desired),
+		Models:              mapModelChoices(caps.Models, caps.Images),
 		Commands: lo.Map(caps.Commands, func(v chat.Command, _ int) webapi.WebNativeCommand {
 			return webapi.WebNativeCommand{
 				Name:        v.Name,

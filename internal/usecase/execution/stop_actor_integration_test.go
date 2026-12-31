@@ -56,6 +56,7 @@ func StopWithBufferedCommand(t *testing.T, s *Service, opened chat.Receipt, comm
 		action:   command.ID,
 		attempt:  0,
 		settings: 0,
+		refresh:  false,
 		handle:   nil,
 		err:      result,
 	}

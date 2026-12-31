@@ -93,6 +93,7 @@ var (
 	_ acp.ManagedDefinitionProfile   = (*profile)(nil)
 	_ acp.OptionFallbackProfile      = (*profile)(nil)
 	_ acp.ModelThinkingProfile       = (*profile)(nil)
+	_ acp.CatalogProbeProfile        = (*profile)(nil)
 	_ acp.StartupCleaner             = (*profile)(nil)
 	_ acp.PromptBoundCommandsProfile = (*profile)(nil)
 	_ acp.TurnUsageMetaProfile       = (*profile)(nil)

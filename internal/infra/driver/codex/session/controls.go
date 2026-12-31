@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -32,6 +33,8 @@ const (
 type sessionControls struct {
 	// thread is the acquired native Codex thread identifier.
 	thread string
+	// provider is the modelProvider reported when the thread was acquired.
+	provider string
 	// epoch identifies the handle generation attached to emitted capability events.
 	epoch uint64
 	// events is the outbound driver event stream receiving capability updates.
@@ -47,10 +50,16 @@ func (t *Transport) qualify(
 	raw jsontext.Value,
 	req uc.LaunchRequest,
 	plan launch.Plan,
+	hasLaunchOverride bool,
 	events chan<- uc.DriverEvent,
 ) error {
 	// Codex materializes a fresh rollout only on user input, not thread/start.
-	if err := checkThread(raw, req.PhysicalCWD, plan.Model, plan.Effort); err != nil {
+	wantModel, wantEffort := plan.Model, plan.Effort
+	if hasLaunchOverride {
+		// Relax only model/effort equality for fresh launch overrides while keeping policy checks strict.
+		wantModel, wantEffort = "", ""
+	}
+	if err := checkThread(raw, req.PhysicalCWD, wantModel, wantEffort); err != nil {
 		return err
 	}
 	if err := t.checkTools(ctx, id, plan.Bridge.OrEmpty()); err != nil {
@@ -76,7 +85,7 @@ func (t *Transport) discover(
 	if err := json.Unmarshal(thread, &initial); err != nil {
 		return err
 	}
-	models, imageLimits, err := t.models(ctx, initial.Provider)
+	models, imageLimits, err := t.ListModels(ctx, initial.Provider)
 	if err != nil {
 		rpc, native := errors.AsType[framing.RPCError](err)
 		if !native {
@@ -97,6 +106,8 @@ func (t *Transport) discover(
 		Steer:           true,
 		Commands:        nil,
 		CommandsPending: false,
+		Provisional:     false,
+		ImageKnown:      true,
 	}
 	if initial.Model != "" {
 		caps.Effective = mo.Some(chat.Selection{
@@ -105,15 +116,16 @@ func (t *Transport) discover(
 		})
 	}
 	t.controls = sessionControls{
-		thread: id,
-		epoch:  epoch,
-		events: events,
-		caps:   caps,
+		thread:   id,
+		provider: initial.Provider,
+		epoch:    epoch,
+		events:   events,
+		caps:     caps,
 	}
 	if bindErr := t.BindUsage(ctx, id, epoch); bindErr != nil {
 		return bindErr
 	}
-	return t.controls.publish(ctx)
+	return t.controls.publish(ctx, t.controls.caps)
 }
 
 // BindUsage associates usage observation with a native thread and flushes any buffered snapshots.
@@ -247,25 +259,92 @@ const credentialName = `(?:authorization|token|secret|password|api[_-]?key)`
 
 // credentialKey and credentialValue redact secret names and values from model discovery errors.
 var (
-	credentialKey   = regexp.MustCompile(`(?i)` + credentialName + `$`)
+	credentialKey   = regexp.MustCompile(`(?i)(?:^|[_-])` + credentialName + `(?:$|[_-])`)
 	credentialValue = regexp.MustCompile(`(?i)(bearer\s+|` + credentialName + `"?\s*[:=]\s*)` +
 		`(?:"(?:\\.|[^"\\])*"|(?:bearer\s+|basic\s+)?[^"\s,;}]+)`)
 )
 
 // modelDiagnostic scrubs the launch proof and credential values from a model discovery error.
 func modelDiagnostic(err error, plan launch.Plan) string {
+	return RedactDiagnostic(err.Error(), plan.Proof, plan.Env)
+}
+
+// RedactDiagnostic scrubs an optional proof, configured secret env values, and inline credential patterns.
+func RedactDiagnostic(message, proof string, env map[string]string) string {
 	const redacted = "[redacted]"
-	message := strings.ReplaceAll(err.Error(), plan.Proof, redacted)
-	for key, value := range plan.Env {
+	if proof != "" {
+		message = strings.ReplaceAll(message, proof, redacted)
+	}
+	secrets := make([]string, 0, len(env))
+	for key, value := range env {
 		if value != "" && credentialKey.MatchString(key) {
-			message = strings.ReplaceAll(message, value, redacted)
+			secrets = append(secrets, value)
 		}
 	}
+	message = common.ReplaceSecrets(message, secrets, redacted)
 	return credentialValue.ReplaceAllString(message, "$1"+redacted)
 }
 
-// models pages through model/list and extracts visible models and advertised image support.
-func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, map[string]chat.ImageLimits, error) {
+// SanitizeError returns an error with sensitive values redacted while preserving context sentinels.
+func SanitizeError(err error, proof string, env map[string]string) error {
+	return common.SanitizeError(err, func(text string) string {
+		return RedactDiagnostic(text, proof, env)
+	})
+}
+
+// EffectiveSelection returns the thread's latest confirmed model and thinking selection.
+func (t *Transport) EffectiveSelection() (chat.Selection, bool) {
+	return t.controls.caps.Effective.Get()
+}
+
+// isSelectionRejectionRPCError reports whether err is a native JSON-RPC error rejecting a model or reasoning effort.
+func isSelectionRejectionRPCError(err error) bool {
+	rpc, ok := errors.AsType[framing.RPCError](err)
+	if !ok || rpc.Code == nil || *rpc.Code == framing.MethodNotFound {
+		return false
+	}
+	text := strings.ToLower(rpc.Message)
+	if len(rpc.Data) != 0 && rpc.Data.Kind() != 'n' {
+		text += " " + strings.ToLower(string(rpc.Data))
+	}
+	if !containsAny(text, "model", "effort", "reasoning") {
+		return false
+	}
+	return !containsAny(
+		text,
+		"unauth",
+		"authenticat",
+		"login",
+		"credential",
+		"api key",
+		"api_key",
+		"token",
+		"sandbox",
+		"approval",
+		"cwd",
+		"working directory",
+		"workspace",
+		"mcp",
+		"rate limit",
+		"quota",
+	)
+}
+
+// containsAny reports whether text contains at least one of the provided substrings.
+func containsAny(text string, terms ...string) bool {
+	for _, term := range terms {
+		if strings.Contains(text, term) {
+			return true
+		}
+	}
+	return false
+}
+
+// ListModels pages through model/list and extracts visible models and advertised image support.
+func (t *Transport) ListModels(
+	ctx context.Context,
+	provider string,
+) ([]chat.Model, map[string]chat.ImageLimits, error) {
 	params := map[string]any{"includeHidden": true}
 	if provider != "" {
 		params["modelProvider"] = provider
@@ -273,6 +352,7 @@ func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, 
 	var models []chat.Model
 	const imageModality = "image"
 	imageLimits := make(map[string]chat.ImageLimits)
+	seenCursors := make(map[string]struct{})
 	for {
 		raw, err := t.Call(ctx, listModels, params, ignoreNotification)
 		if err != nil {
@@ -319,14 +399,44 @@ func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, 
 		if page.Cursor == "" {
 			return models, imageLimits, nil
 		}
+		if _, repeated := seenCursors[page.Cursor]; repeated {
+			return nil, nil, fmt.Errorf("repeated Codex model/list pagination cursor %q", page.Cursor)
+		}
+		seenCursors[page.Cursor] = struct{}{}
 		params["cursor"] = page.Cursor
 	}
 }
 
-// publish emits the current thread capabilities as a barrier event.
-func (c sessionControls) publish(ctx context.Context) error {
+// Refresh rediscovers live model capabilities on the acquired thread without dropping prior controls on failure.
+func (t *Transport) Refresh(ctx context.Context, env map[string]string) error {
+	c := &t.controls
+	if c.thread == "" {
+		return uc.ErrStaleHandle
+	}
+	models, imageLimits, err := t.ListModels(ctx, c.provider)
+	if err != nil {
+		return SanitizeError(err, "", env)
+	}
+	candidate := c.caps
+	candidate.Models = models
+	candidate.Images = imageLimits
+	candidate.ImageKnown = true
+	candidate.Provisional = false
+	if !c.caps.Provisional && c.caps.SameInventory(candidate) {
+		return nil
+	}
+	candidate.Revision++
+	if pubErr := c.publish(ctx, candidate); pubErr != nil {
+		return pubErr
+	}
+	c.caps = candidate
+	return nil
+}
+
+// publish emits the provided thread capabilities as a barrier event.
+func (c sessionControls) publish(ctx context.Context, caps chat.Capabilities) error {
 	e := uc.NewBarrierEvent(uc.CapabilitiesChanged, c.epoch)
-	e.Capabilities = c.caps
+	e.Capabilities = caps
 	return e.Publish(ctx, c.events)
 }
 
@@ -346,21 +456,30 @@ func (t *Transport) observeSettings(ctx context.Context, f framing.Envelope) err
 	if n.Thread != c.thread {
 		return nil
 	}
-	c.caps.Revision++
-	c.caps.Effective = mo.Some(chat.Selection{
+	candidate := c.caps
+	candidate.Revision++
+	candidate.Effective = mo.Some(chat.Selection{
 		Model:    n.Settings.Model,
 		Thinking: n.Settings.Effort,
 	})
-	return c.publish(ctx)
+	if err := c.publish(ctx, candidate); err != nil {
+		return err
+	}
+	c.caps = candidate
+	return nil
 }
 
 // Select requires a thread-scoped readback, not just an empty JSON-RPC result.
-func (t *Transport) Select(ctx context.Context, want chat.Selection) error {
+func (t *Transport) Select(ctx context.Context, want chat.Selection, env map[string]string) error {
 	c := &t.controls
 	if !c.caps.Supports(want) {
-		return errors.New("unsupported Codex model or reasoning effort")
+		cause := errors.New("unsupported Codex model or reasoning effort")
+		return uc.SelectionMismatchError{
+			Cause:  cause,
+			Reason: cause.Error(),
+		}
 	}
-	if c.caps.Effective == mo.Some(want) {
+	if c.caps.Confirms(want) {
 		return nil
 	}
 	before := c.caps.Revision
@@ -369,26 +488,37 @@ func (t *Transport) Select(ctx context.Context, want chat.Selection) error {
 		params["effort"] = want.Thinking
 	}
 	if _, err := t.Call(ctx, updateSettings, params, ignoreNotification); err != nil {
-		return err
+		if isSelectionRejectionRPCError(err) {
+			safeErr := SanitizeError(err, "", env)
+			return uc.SelectionMismatchError{
+				Cause:  safeErr,
+				Reason: safeErr.Error(),
+			}
+		}
+		return SanitizeError(err, "", env)
 	}
 	for before == c.caps.Revision {
 		frame, err := t.Receive(ctx, nil)
 		if err != nil {
-			return fmt.Errorf("await effective Codex settings: %w", err)
+			return SanitizeError(fmt.Errorf("await effective Codex settings: %w", err), "", env)
 		}
 		if dispatchErr := t.Dispatch(ctx, frame, ignoreNotification); dispatchErr != nil {
-			return dispatchErr
+			return SanitizeError(dispatchErr, "", env)
 		}
 	}
-	actual := c.caps.Effective.OrEmpty()
-	if actual != want {
-		return fmt.Errorf(
+	if !c.caps.Confirms(want) {
+		actual := c.caps.Effective.OrEmpty()
+		cause := fmt.Errorf(
 			"effective Codex selection %s / %s instead of %s / %s",
 			actual.Model,
 			actual.Thinking,
 			want.Model,
 			want.Thinking,
 		)
+		return uc.SelectionMismatchError{
+			Cause:  cause,
+			Reason: cause.Error(),
+		}
 	}
 	return nil
 }

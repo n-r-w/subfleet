@@ -39,15 +39,38 @@ type AutomaticDeliveryDriver interface {
 	AutomaticManagedDelivery(prepared PreparedLaunch) bool
 }
 
+// CatalogProber discovers available models and thinking levels without creating a persisted session.
+type CatalogProber interface {
+	// SupportsCatalogProbe reports whether settings can be probed side-effect-free.
+	SupportsCatalogProbe(settings ManagedSettings) bool
+	// ProbeModelCatalog queries available models and thinking levels without creating a session.
+	ProbeModelCatalog(ctx context.Context, settings ManagedSettings) (chat.CatalogSnapshot, error)
+}
+
+// LiveRefreshDriver optionally reports whether a managed driver's live handles support capability refresh.
+type LiveRefreshDriver interface {
+	// SupportsLiveRefresh reports whether open live handles for backend can rediscover capabilities.
+	SupportsLiveRefresh(backend config.Backend) bool
+}
+
+// ManagedRefresher rediscovers live session capabilities on an open idle handle.
+type ManagedRefresher interface {
+	// SupportsLiveRefresh reports whether this live handle can rediscover capabilities on demand.
+	SupportsLiveRefresh() bool
+	// RefreshCapabilities queries live capabilities and publishes CapabilitiesChanged on change.
+	RefreshCapabilities(ctx context.Context) error
+}
+
 // ManagedOpen supplies the proof only to the scoped bridge, never to the prompt.
 // Guidance includes the frozen instructions and current workflow, ready for native setup.
 type ManagedOpen struct {
-	DaemonURL   string                                  // Current loopback origin for subfleet mcp --url.
-	Request     LaunchRequest                           // Session and handle identity for this open attempt.
-	Proof       string                                  // Launch-scoped bridge proof passed to the MCP shim.
-	RetryProof  func() (string, bool)                   // Rotate the attempt bridge proof before another native open.
-	ListedTools func(context.Context) ([]string, error) // First SDK inventory for this binding.
-	Guidance    string                                  // Combined instructions and active workflow guidance.
+	DaemonURL      string                                  // Current loopback origin for subfleet mcp --url.
+	Request        LaunchRequest                           // Session and handle identity for this open attempt.
+	Proof          string                                  // Launch-scoped bridge proof passed to the MCP shim.
+	RetryProof     func() (string, bool)                   // Rotate the attempt bridge proof before another native open.
+	ListedTools    func(context.Context) ([]string, error) // First SDK inventory for this binding.
+	Guidance       string                                  // Combined instructions and active workflow guidance.
+	LaunchOverride mo.Option[chat.Selection]               // Explicit launch selection override for fresh opens only.
 }
 
 // Validate checks the binding and guidance required before any managed launch.
@@ -65,6 +88,37 @@ type ManagedSettings struct {
 	ServerSettings []byte                     // Encoded driver-specific server settings snapshot.
 	IdleTTLSeconds int                        // Idle handle lifetime in seconds; zero disables eviction.
 	ManagedAgent   string                     // Materialized managed definition bound at creation, if any.
+	LaunchOverride mo.Option[chat.Selection]  // Explicit launch selection submitted when creating the chat.
+}
+
+// BackendBinding returns the canonical backend compatibility key for these settings.
+func (s ManagedSettings) BackendBinding() string {
+	return chat.BackendBindingKey(
+		s.Choice.Backend,
+		string(s.Backend.Driver),
+		string(s.Backend.Profile),
+		s.Backend.Bin,
+	)
+}
+
+// OrchestratorLaunchSpec pairs one configured managed orchestrator with its resolved launch settings.
+type OrchestratorLaunchSpec struct {
+	// Configuration is the named managed orchestrator key.
+	Configuration string
+	// Settings freezes the resolved orchestrator preset and backend configuration.
+	Settings ManagedSettings
+}
+
+// ManagedLaunchCatalog captures an atomic publication snapshot of workflows and configured orchestrators.
+type ManagedLaunchCatalog struct {
+	// Revision pins the publication revision for staleness checks and probe deduplication.
+	Revision string
+	// Workflows lists permitted workflow identifiers.
+	Workflows []string
+	// WorkflowOptions lists permitted workflows with human-readable descriptions.
+	WorkflowOptions []workbench.WorkflowOption
+	// Orchestrators lists configured managed orchestrators sorted by configuration name.
+	Orchestrators []OrchestratorLaunchSpec
 }
 
 //go:generate go tool mockgen -destination=managed_mock_test.go -package=execution -build_constraint=!integration . BindingIssuer,ManagedCatalog,ManagedWorkflow
@@ -73,6 +127,8 @@ type ManagedSettings struct {
 type ManagedCatalog interface {
 	ManagedDefinition(string, string) (workflow.Definition, error)
 	ManagedLaunch(string, string, string) (ManagedSettings, mo.Option[workflow.Definition], error)
+	// ManagedLaunchCatalog returns an atomic publication snapshot of workflows and managed orchestrators.
+	ManagedLaunchCatalog() ManagedLaunchCatalog
 	MemoryAccess(actor delegation.Identity) memory.Scope
 }
 
@@ -84,6 +140,7 @@ type ManagedWorkflow interface {
 
 // ManagedRecord is read on the writer at decision time, including tool effects.
 type ManagedRecord struct {
+	Configuration    string                     // Named managed orchestrator configuration key.
 	State            chat.State                 // Current durable chat state snapshot.
 	CWD, NativeID    string                     // Canonical workspace directory and bound native conversation ID.
 	ProvisionalID    mo.Option[string]          // Input target, not a resume target until execution is proven.
@@ -100,6 +157,45 @@ type ManagedRecord struct {
 	Evidence         bool                       // True when a committed tool effect proves input execution.
 	HeadCorrection   mo.Option[chat.Correction] // Oldest admitted correction for this attempt.
 	TargetCorrection mo.Option[chat.Correction] // Correction specifically selected by the command.
+}
+
+// BackendBinding returns the canonical backend compatibility key for the record's frozen settings.
+func (r ManagedRecord) BackendBinding() string {
+	return r.Settings.BackendBinding()
+}
+
+// OrchestratorTarget describes one configured managed orchestrator reconciled during startup or reload.
+type OrchestratorTarget struct {
+	// Configuration is the named managed orchestrator key.
+	Configuration string
+	// BackendBinding is the canonical backend compatibility key.
+	BackendBinding string
+	// StaticSelection is the configured static model and thinking baseline.
+	StaticSelection chat.Selection
+}
+
+// OrchestratorDefaultUpdate records a guarded remembered-default update for one orchestrator configuration.
+type OrchestratorDefaultUpdate struct {
+	// Configuration is the named managed orchestrator key.
+	Configuration string
+	// BackendBinding guards the write against backend reassignment.
+	BackendBinding string
+	// StaticSelection guards the write against static configuration edits.
+	StaticSelection chat.Selection
+	// Selection is the operator-chosen model and thinking pair to remember.
+	Selection chat.Selection
+}
+
+// OrchestratorCatalogUpdate records a guarded model-catalog cache update for one orchestrator configuration.
+type OrchestratorCatalogUpdate struct {
+	// Configuration is the named managed orchestrator key.
+	Configuration string
+	// BackendBinding guards the write against backend reassignment.
+	BackendBinding string
+	// Catalog holds the observed non-empty model inventory and image metadata.
+	Catalog chat.CatalogSnapshot
+	// ObservedAtMS records the observation timestamp in Unix milliseconds.
+	ObservedAtMS int64
 }
 
 // NextSettings freezes the desired pair at the claim boundary.
@@ -121,26 +217,33 @@ type Reservation struct {
 // ManagedChange describes one ordered execution commit. Mutating a borrowed
 // record without returning a successful change cannot advance durable state.
 type ManagedChange struct {
-	OutputOnly                bool                       // True when output is the only change to publish.
-	Uploads                   []chat.ImageInput          // New image bytes persisted alongside the change.
-	Record                    ManagedRecord              // Updated conversation record to commit.
-	Bind, Title               string                     // New proof verifier to bind, or updated conversation title.
-	Revoke                    bool                       // True to revoke the active bridge binding on release.
-	Event                     execution.EventKind        // Journal event kind recorded by this change.
-	Item                      chat.Item                  // History item payload emitted with Event.
-	FinishOpen, FinishInput   string                     // Terminal dispositions for pending open or input receipts.
-	Following                 mo.Option[ManagedRecord]   // Immediately claimed queued record committed in order.
-	Pending                   mo.Option[chat.Message]    // Touched item for receipt and blob reconciliation.
-	Restored                  []chat.Message             // Definitely unsent members returned to pending.
-	Remove                    bool                       // True to delete Pending from the queue.
-	CompactionResult          string                     // Terminal disposition for the admitted compaction.
-	CompactionError           string                     // Diagnostic for an unsuccessful compaction.
-	ActionResult, ActionError string                     // Disposition and diagnostic for the active steer/command.
-	Workflow                  mo.Option[workflow.Run]    // Workflow run replacement committed with the change.
-	NewCorrection             mo.Option[chat.Correction] // Newly admitted correction, independent of the selected head.
-	UpdatedCorrection         mo.Option[chat.Correction] // Revision-fenced change to a selected correction.
-	AuthorizeCorrection       string                     // ID of the admitted head to grant exactly once.
-	PlaceCorrections          bool                       // True when the observed stream is between assistant blocks.
+	OutputOnly          bool                       // True when output is the only change to publish.
+	Uploads             []chat.ImageInput          // New image bytes persisted alongside the change.
+	Record              ManagedRecord              // Updated conversation record to commit.
+	Bind, Title         string                     // New proof verifier to bind, or updated title.
+	Revoke              bool                       // True to revoke the active bridge binding on release.
+	Event               execution.EventKind        // Journal event kind recorded by this change.
+	Item                chat.Item                  // History item payload emitted with Event.
+	FinishOpen          string                     // Terminal disposition for pending open receipt.
+	FinishInput         string                     // Terminal disposition for pending input receipt.
+	Following           mo.Option[ManagedRecord]   // Immediately claimed queued record committed in order.
+	Pending             mo.Option[chat.Message]    // Touched item for receipt and blob reconciliation.
+	Restored            []chat.Message             // Definitely unsent members returned to pending.
+	Remove              bool                       // True to delete Pending from the queue.
+	CompactionResult    string                     // Terminal disposition for the admitted compaction.
+	CompactionError     string                     // Diagnostic for an unsuccessful compaction.
+	ActionResult        string                     // Disposition for the active steer/command.
+	ActionError         string                     // Diagnostic for the active steer/command.
+	Workflow            mo.Option[workflow.Run]    // Workflow run replacement committed with the change.
+	NewCorrection       mo.Option[chat.Correction] // Newly admitted correction.
+	UpdatedCorrection   mo.Option[chat.Correction] // Revision-fenced change to a selected correction.
+	AuthorizeCorrection string                     // ID of the admitted head to grant exactly once.
+	PlaceCorrections    bool                       // True when the stream is between assistant blocks.
+	ReturnedAttempt     bool                       // True to mark the attempt returned before dispatch.
+	// SaveDefault holds an optional guarded remembered-default write committed atomically.
+	SaveDefault mo.Option[OrchestratorDefaultUpdate]
+	// SaveCatalog holds an optional guarded orchestrator catalog write committed atomically.
+	SaveCatalog mo.Option[OrchestratorCatalogUpdate]
 }
 type (
 
@@ -165,6 +268,14 @@ type (
 		) (chat.Receipt, bool, error)
 		ReadImage(context.Context, string, string) ([]byte, error)
 		ActiveChats(context.Context) ([]string, error)
+		// ReconcileOrchestrators reconciles durable per-orchestrator catalog and default state in one transaction.
+		ReconcileOrchestrators(ctx context.Context, targets []OrchestratorTarget) error
+		// ReadOrchestratorStates loads all reconciled per-orchestrator catalog and default rows.
+		ReadOrchestratorStates(ctx context.Context) ([]chat.OrchestratorState, error)
+		// ReadOrchestratorState loads one reconciled per-orchestrator state row by configuration name.
+		ReadOrchestratorState(ctx context.Context, configuration string) (chat.OrchestratorState, bool, error)
+		// SaveOrchestratorCatalog persists an observed non-empty catalog snapshot guarded by backend binding and timestamp.
+		SaveOrchestratorCatalog(ctx context.Context, update OrchestratorCatalogUpdate) error
 	}
 )
 
@@ -204,11 +315,18 @@ type TitleNotifier interface {
 	CancelTask(taskID string)
 }
 
+// Field names reported in managed execution validation and conflict errors.
+const (
+	taskField          = "task"
+	configurationField = "configuration"
+	revisionField      = "revision"
+)
+
 // unavailable supplies current state with a conflict, not a synthetic admission.
 func unavailable(state chat.State) error {
 	return workbench.ConflictError{
 		Cause:   chat.ErrUnavailable,
-		Field:   "task",
+		Field:   taskField,
 		Current: mo.Some(state),
 	}
 }

@@ -1122,6 +1122,24 @@ func (e WebGitReviewProvider) Valid() bool {
 	}
 }
 
+// Defines values for WebHoldNoticeKind.
+const (
+	ImageLimit WebHoldNoticeKind = "image_limit"
+	Selection  WebHoldNoticeKind = "selection"
+)
+
+// Valid indicates whether the value is a known member of the WebHoldNoticeKind enum.
+func (e WebHoldNoticeKind) Valid() bool {
+	switch e {
+	case ImageLimit:
+		return true
+	case Selection:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebMemoryBlockFilter.
 const (
 	WebMemoryFilterConversation WebMemoryBlockFilter = "conversation"
@@ -2899,6 +2917,7 @@ type WebChat struct {
 	Delivery     *string          `json:"delivery,omitempty"`
 	Epoch        int64            `json:"epoch"`
 	Error        *string          `json:"error,omitempty"`
+	LaunchFailed *bool            `json:"launch_failed,omitempty"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome  *WebSessionOutcome `json:"outcome,omitempty"`
@@ -3045,7 +3064,9 @@ type WebControls struct {
 
 	// CanCompact Whether a new compaction can be admitted now.
 	CanCompact         bool               `json:"can_compact"`
+	CanEditSettings    *bool              `json:"can_edit_settings,omitempty"`
 	CanQueue           bool               `json:"can_queue"`
+	CanRefreshModels   *bool              `json:"can_refresh_models,omitempty"`
 	CanResume          bool               `json:"can_resume"`
 	CanSelectWorkflow  bool               `json:"can_select_workflow"`
 	CanSteer           bool               `json:"can_steer"`
@@ -3056,12 +3077,16 @@ type WebControls struct {
 	Compact bool `json:"compact"`
 
 	// Compacting True while compaction occupies the ready handle.
-	Compacting      *bool         `json:"compacting,omitempty"`
-	Desired         *WebSelection `json:"desired,omitempty"`
-	EditItemId      *int64        `json:"edit_item_id,omitempty"`
-	Editing         *bool         `json:"editing,omitempty"`
-	Effective       *WebSelection `json:"effective,omitempty"`
-	HasMoreSteering bool          `json:"has_more_steering"`
+	Compacting          *bool         `json:"compacting,omitempty"`
+	ConfiguredSelection *WebSelection `json:"configured_selection,omitempty"`
+	Desired             *WebSelection `json:"desired,omitempty"`
+	EditItemId          *int64        `json:"edit_item_id,omitempty"`
+	Editing             *bool         `json:"editing,omitempty"`
+	Effective           *WebSelection `json:"effective,omitempty"`
+	HasMoreSteering     bool          `json:"has_more_steering"`
+
+	// Hold Reason a definitely-unsent prompt was returned to the paused queue before dispatch.
+	Hold *WebHoldNotice `json:"hold,omitempty"`
 
 	// Images Available for ordinary input on the desired (otherwise effective) model.
 	Images           *WebImageLimits     `json:"images,omitzero"`
@@ -3069,6 +3094,7 @@ type WebControls struct {
 	Overflow         *string             `json:"overflow,omitempty"`
 	Paused           bool                `json:"paused"`
 	Pending          bool                `json:"pending"`
+	Provisional      *bool               `json:"provisional,omitempty"`
 	Queue            []WebPendingMessage `json:"queue"`
 	QueueRevision    int64               `json:"queue_revision"`
 	SettingsRevision int64               `json:"settings_revision"`
@@ -3119,9 +3145,11 @@ type WebCreateProjectGroup struct {
 type WebCreateTask struct {
 	Configuration string  `json:"configuration"`
 	Cwd           string  `json:"cwd"`
+	Model         *string `json:"model,omitempty"`
 	OperationId   string  `json:"operation_id"`
 	PhysicalCwd   string  `json:"physical_cwd"`
 	Revision      string  `json:"revision"`
+	Thinking      *string `json:"thinking,omitempty"`
 	Workflow      *string `json:"workflow,omitempty"`
 	WorktreeId    *string `json:"worktree_id,omitempty"`
 }
@@ -3762,6 +3790,17 @@ type WebGitReviewStatus struct {
 	TargetTipOid    *string                  `json:"target_tip_oid,omitempty"`
 }
 
+// WebHoldNotice Reason a definitely-unsent prompt was returned to the paused queue before dispatch.
+type WebHoldNotice struct {
+	ItemId    int64             `json:"item_id"`
+	Kind      WebHoldNoticeKind `json:"kind"`
+	Reason    string            `json:"reason"`
+	Selection *WebSelection     `json:"selection,omitempty"`
+}
+
+// WebHoldNoticeKind defines model for WebHoldNotice.Kind.
+type WebHoldNoticeKind string
+
 // WebHostEntriesResponse Bounded listing of one directory on the daemon host.
 type WebHostEntriesResponse struct {
 	// Entries Children matching the requested filters.
@@ -3805,10 +3844,22 @@ type WebIntent struct {
 
 // WebLaunchOptions defines model for WebLaunchOptions.
 type WebLaunchOptions struct {
-	Configurations []string `json:"configurations"`
-	Directories    []string `json:"directories"`
-	Revision       string   `json:"revision"`
-	Workflows      []string `json:"workflows"`
+	Configurations  []string                 `json:"configurations"`
+	Directories     []string                 `json:"directories"`
+	Orchestrators   *[]WebLaunchOrchestrator `json:"orchestrators,omitempty"`
+	Revision        string                   `json:"revision"`
+	WorkflowOptions *[]WebWorkflowOption     `json:"workflow_options,omitempty"`
+	Workflows       []string                 `json:"workflows"`
+}
+
+// WebLaunchOrchestrator Launch metadata and cached model inventory for one managed orchestrator configuration.
+type WebLaunchOrchestrator struct {
+	CanRefreshModels    bool             `json:"can_refresh_models"`
+	CatalogUpdatedAt    *time.Time       `json:"catalog_updated_at,omitempty"`
+	ConfiguredSelection *WebSelection    `json:"configured_selection,omitempty"`
+	DefaultSelection    *WebSelection    `json:"default_selection,omitempty"`
+	Models              []WebModelChoice `json:"models"`
+	Name                string           `json:"name"`
 }
 
 // WebLineCounts defines model for WebLineCounts.
@@ -3963,9 +4014,10 @@ type WebMessage struct {
 
 // WebModelChoice defines model for WebModelChoice.
 type WebModelChoice struct {
-	Images   bool     `json:"images"`
-	Model    string   `json:"model"`
-	Thinking []string `json:"thinking"`
+	Images    bool     `json:"images"`
+	Model     string   `json:"model"`
+	ModelOnly *bool    `json:"model_only,omitempty"`
+	Thinking  []string `json:"thinking"`
 }
 
 // WebMonitorAccepted The latest accepted revision, not an acknowledgment of coverage.
@@ -4517,6 +4569,11 @@ type WebReceipt struct {
 	Text            *string          `json:"text,omitempty"`
 }
 
+// WebRefreshOrchestratorRequest Revision-fenced request to refresh one orchestrator's cached model catalog.
+type WebRefreshOrchestratorRequest struct {
+	Revision string `json:"revision"`
+}
+
 // WebReorderWorkStages A complete ordered permutation of a category's current stage IDs.
 type WebReorderWorkStages struct {
 	// Category Canonical work-stage board columns.
@@ -4526,12 +4583,13 @@ type WebReorderWorkStages struct {
 
 // WebResolution defines model for WebResolution.
 type WebResolution struct {
-	Configuration string   `json:"configuration"`
-	Cwd           string   `json:"cwd"`
-	PhysicalCwd   string   `json:"physical_cwd"`
-	Revision      string   `json:"revision"`
-	Workflows     []string `json:"workflows"`
-	WorktreeId    *string  `json:"worktree_id,omitempty"`
+	Configuration   string               `json:"configuration"`
+	Cwd             string               `json:"cwd"`
+	PhysicalCwd     string               `json:"physical_cwd"`
+	Revision        string               `json:"revision"`
+	WorkflowOptions *[]WebWorkflowOption `json:"workflow_options,omitempty"`
+	Workflows       []string             `json:"workflows"`
+	WorktreeId      *string              `json:"worktree_id,omitempty"`
 }
 
 // WebResolvedSettingField A preference as resolved for the requested scope.
@@ -5431,6 +5489,18 @@ type WebWorkflowChoice struct {
 	Workflow string  `json:"workflow"`
 }
 
+// WebWorkflowOption Selectable workflow with its identifier and human-readable description.
+type WebWorkflowOption struct {
+	Description string `json:"description"`
+	Id          string `json:"id"`
+}
+
+// WebWorkflowOptions Probe-free workflow list for choosing or replacing a chat workflow.
+type WebWorkflowOptions struct {
+	Revision  string              `json:"revision"`
+	Workflows []WebWorkflowOption `json:"workflows"`
+}
+
 // WebWorkspace defines model for WebWorkspace.
 type WebWorkspace struct {
 	Configuration string  `json:"configuration"`
@@ -6204,6 +6274,9 @@ type InspectGitRefsByPathJSONRequestBody = WebProjectPath
 
 // ReplaceMonitorDemandJSONRequestBody defines body for ReplaceMonitorDemand for application/json ContentType.
 type ReplaceMonitorDemandJSONRequestBody = WebMonitorDemand
+
+// RefreshOrchestratorModelsJSONRequestBody defines body for RefreshOrchestratorModels for application/json ContentType.
+type RefreshOrchestratorModelsJSONRequestBody = WebRefreshOrchestratorRequest
 
 // CreateProjectGroupJSONRequestBody defines body for CreateProjectGroup for application/json ContentType.
 type CreateProjectGroupJSONRequestBody = WebCreateProjectGroup
@@ -7910,6 +7983,9 @@ type ServerInterface interface {
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(w http.ResponseWriter, r *http.Request, operationId string)
 
+	// (POST /api/v1/web/orchestrators/{configuration}/models/refresh)
+	RefreshOrchestratorModels(w http.ResponseWriter, r *http.Request, configuration string)
+
 	// (GET /api/v1/web/project-groups)
 	GetProjectGroups(w http.ResponseWriter, r *http.Request)
 
@@ -8168,6 +8244,9 @@ type ServerInterface interface {
 	// (POST /api/v1/web/tasks/{id}/messages)
 	SendMessage(w http.ResponseWriter, r *http.Request, id string)
 
+	// (POST /api/v1/web/tasks/{id}/models/refresh)
+	RefreshTaskModels(w http.ResponseWriter, r *http.Request, id string)
+
 	// (POST /api/v1/web/tasks/{id}/open)
 	OpenTask(w http.ResponseWriter, r *http.Request, id string)
 
@@ -8242,6 +8321,9 @@ type ServerInterface interface {
 
 	// (PATCH /api/v1/web/work-stages/{id})
 	UpdateWorkStage(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/web/workflow-options)
+	GetWorkflowOptions(w http.ResponseWriter, r *http.Request)
 
 	// (POST /api/v1/web/workspace-resolution)
 	ResolveWorkspace(w http.ResponseWriter, r *http.Request)
@@ -9360,6 +9442,32 @@ func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOperation(w, r, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RefreshOrchestratorModels operation middleware
+func (siw *ServerInterfaceWrapper) RefreshOrchestratorModels(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "configuration" -------------
+	var configuration string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "configuration", r.PathValue("configuration"), &configuration, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "configuration", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RefreshOrchestratorModels(w, r, configuration)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12679,6 +12787,32 @@ func (siw *ServerInterfaceWrapper) SendMessage(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// RefreshTaskModels operation middleware
+func (siw *ServerInterfaceWrapper) RefreshTaskModels(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RefreshTaskModels(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // OpenTask operation middleware
 func (siw *ServerInterfaceWrapper) OpenTask(w http.ResponseWriter, r *http.Request) {
 
@@ -13466,6 +13600,20 @@ func (siw *ServerInterfaceWrapper) UpdateWorkStage(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetWorkflowOptions operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkflowOptions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkflowOptions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ResolveWorkspace operation middleware
 func (siw *ServerInterfaceWrapper) ResolveWorkspace(w http.ResponseWriter, r *http.Request) {
 
@@ -13705,6 +13853,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/status", wrapper.GetMemoryStatus)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/monitor/demand", wrapper.ReplaceMonitorDemand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/operations/{operationId}", wrapper.GetOperation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/orchestrators/{configuration}/models/refresh", wrapper.RefreshOrchestratorModels)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/project-groups", wrapper.GetProjectGroups)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/project-groups", wrapper.CreateProjectGroup)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/project-groups/{id}", wrapper.DeleteProjectGroup)
@@ -13791,6 +13940,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/images/{part}", wrapper.GetMessageImage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/mentions", wrapper.GetMentions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/messages", wrapper.SendMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/models/refresh", wrapper.RefreshTaskModels)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/open", wrapper.OpenTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue", wrapper.QueueMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/cancel-edit", wrapper.CancelEdit)
@@ -13816,6 +13966,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/work-stages/order", wrapper.ReorderWorkStages)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/work-stages/{id}", wrapper.DeleteWorkStage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/work-stages/{id}", wrapper.UpdateWorkStage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/workflow-options", wrapper.GetWorkflowOptions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/workspace-resolution", wrapper.ResolveWorkspace)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/worktree-operations/{operationId}", wrapper.CancelWorktreeOperation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/worktree-operations/{operationId}", wrapper.GetWorktreeOperation)
@@ -15610,6 +15761,99 @@ func (response GetOperation500JSONResponse) VisitGetOperationResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshOrchestratorModelsRequestObject struct {
+	Configuration string `json:"configuration"`
+	Body          *RefreshOrchestratorModelsJSONRequestBody
+}
+
+type RefreshOrchestratorModelsResponseObject interface {
+	VisitRefreshOrchestratorModelsResponse(w http.ResponseWriter) error
+}
+
+type RefreshOrchestratorModels200JSONResponse WebLaunchOrchestrator
+
+func (response RefreshOrchestratorModels200JSONResponse) VisitRefreshOrchestratorModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshOrchestratorModels400JSONResponse WebCommandError
+
+func (response RefreshOrchestratorModels400JSONResponse) VisitRefreshOrchestratorModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshOrchestratorModels404JSONResponse WebCommandError
+
+func (response RefreshOrchestratorModels404JSONResponse) VisitRefreshOrchestratorModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshOrchestratorModels409JSONResponse WebCommandError
+
+func (response RefreshOrchestratorModels409JSONResponse) VisitRefreshOrchestratorModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshOrchestratorModels500JSONResponse WebCommandError
+
+func (response RefreshOrchestratorModels500JSONResponse) VisitRefreshOrchestratorModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshOrchestratorModels502JSONResponse WebCommandError
+
+func (response RefreshOrchestratorModels502JSONResponse) VisitRefreshOrchestratorModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -23726,6 +23970,98 @@ func (response SendMessage500JSONResponse) VisitSendMessageResponse(w http.Respo
 	return err
 }
 
+type RefreshTaskModelsRequestObject struct {
+	Id string `json:"id"`
+}
+
+type RefreshTaskModelsResponseObject interface {
+	VisitRefreshTaskModelsResponse(w http.ResponseWriter) error
+}
+
+type RefreshTaskModels200JSONResponse WebChat
+
+func (response RefreshTaskModels200JSONResponse) VisitRefreshTaskModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshTaskModels400JSONResponse WebCommandError
+
+func (response RefreshTaskModels400JSONResponse) VisitRefreshTaskModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshTaskModels404JSONResponse WebCommandError
+
+func (response RefreshTaskModels404JSONResponse) VisitRefreshTaskModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshTaskModels409JSONResponse WebCommandError
+
+func (response RefreshTaskModels409JSONResponse) VisitRefreshTaskModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshTaskModels500JSONResponse WebCommandError
+
+func (response RefreshTaskModels500JSONResponse) VisitRefreshTaskModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshTaskModels502JSONResponse WebCommandError
+
+func (response RefreshTaskModels502JSONResponse) VisitRefreshTaskModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type OpenTaskRequestObject struct {
 	Id   string `json:"id"`
 	Body *OpenTaskJSONRequestBody
@@ -25358,6 +25694,41 @@ func (response UpdateWorkStage500JSONResponse) VisitUpdateWorkStageResponse(w ht
 	return err
 }
 
+type GetWorkflowOptionsRequestObject struct {
+}
+
+type GetWorkflowOptionsResponseObject interface {
+	VisitGetWorkflowOptionsResponse(w http.ResponseWriter) error
+}
+
+type GetWorkflowOptions200JSONResponse WebWorkflowOptions
+
+func (response GetWorkflowOptions200JSONResponse) VisitGetWorkflowOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflowOptions500JSONResponse WebCommandError
+
+func (response GetWorkflowOptions500JSONResponse) VisitGetWorkflowOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ResolveWorkspaceRequestObject struct {
 	Body *ResolveWorkspaceJSONRequestBody
 }
@@ -25755,6 +26126,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(ctx context.Context, request GetOperationRequestObject) (GetOperationResponseObject, error)
 
+	// (POST /api/v1/web/orchestrators/{configuration}/models/refresh)
+	RefreshOrchestratorModels(ctx context.Context, request RefreshOrchestratorModelsRequestObject) (RefreshOrchestratorModelsResponseObject, error)
+
 	// (GET /api/v1/web/project-groups)
 	GetProjectGroups(ctx context.Context, request GetProjectGroupsRequestObject) (GetProjectGroupsResponseObject, error)
 
@@ -26013,6 +26387,9 @@ type StrictServerInterface interface {
 	// (POST /api/v1/web/tasks/{id}/messages)
 	SendMessage(ctx context.Context, request SendMessageRequestObject) (SendMessageResponseObject, error)
 
+	// (POST /api/v1/web/tasks/{id}/models/refresh)
+	RefreshTaskModels(ctx context.Context, request RefreshTaskModelsRequestObject) (RefreshTaskModelsResponseObject, error)
+
 	// (POST /api/v1/web/tasks/{id}/open)
 	OpenTask(ctx context.Context, request OpenTaskRequestObject) (OpenTaskResponseObject, error)
 
@@ -26087,6 +26464,9 @@ type StrictServerInterface interface {
 
 	// (PATCH /api/v1/web/work-stages/{id})
 	UpdateWorkStage(ctx context.Context, request UpdateWorkStageRequestObject) (UpdateWorkStageResponseObject, error)
+
+	// (GET /api/v1/web/workflow-options)
+	GetWorkflowOptions(ctx context.Context, request GetWorkflowOptionsRequestObject) (GetWorkflowOptionsResponseObject, error)
 
 	// (POST /api/v1/web/workspace-resolution)
 	ResolveWorkspace(ctx context.Context, request ResolveWorkspaceRequestObject) (ResolveWorkspaceResponseObject, error)
@@ -26809,6 +27189,39 @@ func (sh *strictHandler) GetOperation(w http.ResponseWriter, r *http.Request, op
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetOperationResponseObject); ok {
 		if err := validResponse.VisitGetOperationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RefreshOrchestratorModels operation middleware
+func (sh *strictHandler) RefreshOrchestratorModels(w http.ResponseWriter, r *http.Request, configuration string) {
+	var request RefreshOrchestratorModelsRequestObject
+
+	request.Configuration = configuration
+
+	var body RefreshOrchestratorModelsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RefreshOrchestratorModels(ctx, request.(RefreshOrchestratorModelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RefreshOrchestratorModels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RefreshOrchestratorModelsResponseObject); ok {
+		if err := validResponse.VisitRefreshOrchestratorModelsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -29403,6 +29816,32 @@ func (sh *strictHandler) SendMessage(w http.ResponseWriter, r *http.Request, id 
 	}
 }
 
+// RefreshTaskModels operation middleware
+func (sh *strictHandler) RefreshTaskModels(w http.ResponseWriter, r *http.Request, id string) {
+	var request RefreshTaskModelsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RefreshTaskModels(ctx, request.(RefreshTaskModelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RefreshTaskModels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RefreshTaskModelsResponseObject); ok {
+		if err := validResponse.VisitRefreshTaskModelsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // OpenTask operation middleware
 func (sh *strictHandler) OpenTask(w http.ResponseWriter, r *http.Request, id string) {
 	var request OpenTaskRequestObject
@@ -30163,6 +30602,30 @@ func (sh *strictHandler) UpdateWorkStage(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateWorkStageResponseObject); ok {
 		if err := validResponse.VisitUpdateWorkStageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkflowOptions operation middleware
+func (sh *strictHandler) GetWorkflowOptions(w http.ResponseWriter, r *http.Request) {
+	var request GetWorkflowOptionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWorkflowOptions(ctx, request.(GetWorkflowOptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkflowOptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkflowOptionsResponseObject); ok {
+		if err := validResponse.VisitGetWorkflowOptionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

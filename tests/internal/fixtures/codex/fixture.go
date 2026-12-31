@@ -61,6 +61,12 @@ if [ "$#" = 1 ] && [ "$1" = --version ]; then
   fi
   exec /bin/cat "$CODEX_HOME/version"
 fi
+fixture_dir=$(cd -- "$(dirname -- "$0")" && /bin/pwd -P)
+work_dir=$(/bin/pwd -P)
+case "$work_dir" in
+  "$fixture_dir"/*) [ -f scenario ] || exit 1 ;;
+  *) exit 1 ;;
+esac
 [ "$#" = 4 ] && [ "$3" = app-server ] && [ "$4" = --stdio ] || exit 1
 if [ -f scenario ] && [ "$(/bin/cat scenario)" = cli-model ]; then
   [ "$1" = --config ]

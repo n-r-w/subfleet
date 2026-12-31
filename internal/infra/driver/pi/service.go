@@ -65,6 +65,8 @@ var (
 	_ executionuc.WaitLimitedDriver       = (*Service)(nil)
 	_ executionuc.AutomaticDeliveryDriver = (*Service)(nil)
 	_ textgenuc.Generator                 = (*Service)(nil)
+	_ executionuc.CatalogProber           = (*Service)(nil)
+	_ executionuc.LiveRefreshDriver       = (*Service)(nil)
 )
 
 // ManagedWaitLimit leaves one minute for overhead before the managed bridge deadline.

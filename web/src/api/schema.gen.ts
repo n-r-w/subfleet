@@ -522,6 +522,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/orchestrators/{configuration}/models/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RefreshOrchestratorModels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/project-groups": {
         parameters: {
             query?: never;
@@ -1732,6 +1748,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/tasks/{id}/models/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RefreshTaskModels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/tasks/{id}/open": {
         parameters: {
             query?: never;
@@ -2070,6 +2102,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["UpdateWorkStage"];
+        trace?: never;
+    };
+    "/api/v1/web/workflow-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetWorkflowOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/web/workspace-resolution": {
@@ -2866,6 +2914,7 @@ export interface components {
             error?: string;
             can_send: boolean;
             can_open: boolean;
+            launch_failed?: boolean;
         };
         /** @description Stable item coordinates within a managed attempt. A full update replaces prior deltas. */
         WebChatItem: {
@@ -3020,6 +3069,11 @@ export interface components {
             /** Format: int64 */
             settings_revision: number;
             active_operation?: string;
+            can_refresh_models?: boolean;
+            can_edit_settings?: boolean;
+            provisional?: boolean;
+            configured_selection?: components["schemas"]["WebSelection"];
+            hold?: components["schemas"]["WebHoldNotice"];
         };
         /** @description A search result's exact timeline position and display text. */
         WebConversationFindMatch: {
@@ -3056,6 +3110,8 @@ export interface components {
             operation_id: string;
             physical_cwd: string;
             workflow?: string;
+            model?: string;
+            thinking?: string;
         } & components["schemas"]["WebWorkspace"];
         /** @description A new stage, appended to its category. */
         WebCreateWorkStage: {
@@ -3552,6 +3608,15 @@ export interface components {
             source_branches: string[];
             target_branches: string[];
         };
+        /** @description Reason a definitely-unsent prompt was returned to the paused queue before dispatch. */
+        WebHoldNotice: {
+            /** @enum {string} */
+            kind: "selection" | "image_limit";
+            reason: string;
+            selection?: components["schemas"]["WebSelection"];
+            /** Format: int64 */
+            item_id: number;
+        };
         /** @description Bounded listing of one directory on the daemon host. */
         WebHostEntriesResponse: {
             /** @description Absolute path of the displayed directory. */
@@ -3592,6 +3657,18 @@ export interface components {
             revision: string;
             directories: string[];
             workflows: string[];
+            orchestrators?: components["schemas"]["WebLaunchOrchestrator"][];
+            workflow_options?: components["schemas"]["WebWorkflowOption"][];
+        };
+        /** @description Launch metadata and cached model inventory for one managed orchestrator configuration. */
+        WebLaunchOrchestrator: {
+            name: string;
+            models: components["schemas"]["WebModelChoice"][];
+            default_selection?: components["schemas"]["WebSelection"];
+            configured_selection?: components["schemas"]["WebSelection"];
+            can_refresh_models: boolean;
+            /** Format: date-time */
+            catalog_updated_at?: string;
         };
         WebLineCounts: {
             added: number;
@@ -3710,6 +3787,7 @@ export interface components {
             model: string;
             thinking: string[];
             images: boolean;
+            model_only?: boolean;
         };
         /** @description The latest accepted revision, not an acknowledgment of coverage. */
         WebMonitorAccepted: {
@@ -4144,6 +4222,10 @@ export interface components {
             run_id?: string;
             text?: string;
         } & components["schemas"]["WebIntent"];
+        /** @description Revision-fenced request to refresh one orchestrator's cached model catalog. */
+        WebRefreshOrchestratorRequest: {
+            revision: string;
+        };
         /** @description A complete ordered permutation of a category's current stage IDs. */
         WebReorderWorkStages: {
             category: components["schemas"]["WebWorkStageCategory"];
@@ -4152,6 +4234,7 @@ export interface components {
         WebResolution: {
             physical_cwd: string;
             workflows: string[];
+            workflow_options?: components["schemas"]["WebWorkflowOption"][];
         } & components["schemas"]["WebWorkspace"];
         /** @description A preference as resolved for the requested scope. */
         WebResolvedSettingField: {
@@ -4922,6 +5005,16 @@ export interface components {
             /** Format: int64 */
             revision?: number;
         } & components["schemas"]["WebIntent"];
+        /** @description Selectable workflow with its identifier and human-readable description. */
+        WebWorkflowOption: {
+            id: string;
+            description: string;
+        };
+        /** @description Probe-free workflow list for choosing or replacing a chat workflow. */
+        WebWorkflowOptions: {
+            revision: string;
+            workflows: components["schemas"]["WebWorkflowOption"][];
+        };
         WebWorkspace: {
             cwd: string;
             worktree_id?: string;
@@ -6958,6 +7051,77 @@ export interface operations {
             };
             /** @description Server error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    RefreshOrchestratorModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                configuration: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebRefreshOrchestratorRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebLaunchOrchestrator"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13178,6 +13342,73 @@ export interface operations {
             };
         };
     };
+    RefreshTaskModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebChat"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
     OpenTask: {
         parameters: {
             query?: never;
@@ -14534,6 +14765,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    GetWorkflowOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkflowOptions"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
                 };
             };
         };

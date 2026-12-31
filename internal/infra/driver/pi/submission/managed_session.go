@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -124,45 +123,45 @@ func (r readiness) matchListedTool(name string, visible, deferred map[string]boo
 // The ordered reader can report a terminal failure to the actor before Qualify
 // sees readerDone. Both paths need the same startup evidence.
 type startupDiagnostics struct {
-	mu       sync.Mutex // Guards finished, notices, and failure.
-	proof    string     // Session proof token redacted from logged diagnostics.
-	finished bool       // True after Qualify finishes and consumes startup evidence.
-	notices  []string   // Redacted warning/error notices observed during startup.
-	failure  error      // First reader failure recorded before startup finished.
+	mu                   sync.Mutex        // Guards finished, suppression, readiness, notices, and failure.
+	proof                string            // Session proof token redacted from logged diagnostics.
+	env                  map[string]string // Configured backend environment whose secret values are redacted.
+	extraArgs            []string          // Configured extra CLI arguments whose inline API keys are redacted.
+	finished             bool              // True after Qualify finishes and consumes startup evidence.
+	suppressPreReadyLoss bool              // Holds back loss event publication before readiness on retryable opens.
+	readinessReached     bool              // True once the extension emits its first readiness notice.
+	notices              []string          // Redacted warning/error notices observed during startup.
+	failure              error             // First reader failure recorded before startup finished.
 }
 
-// Pi may truncate an HTTP error body inside a quoted header or its array.
-const quotedHeaderPattern = `"(?:\\.|[^"\\])*(?:"|$)`
-
-// Redaction patterns for HTTP error bodies and credential headers in startup notices.
-var (
-	noticeHTTPBody   = regexp.MustCompile(`(?m)(MCP HTTP request failed with status \d+):[^\r\n]*`)
-	noticeCredential = regexp.MustCompile(`(?i)\b((?:authorization|(?:x-)?api-key)"?\s*:\s*|bearer[ \t]+)` +
-		`(?:\[(?:` + quotedHeaderPattern + `|[^\]"])*(?:\]|$)|` + quotedHeaderPattern +
-		`|(?:(?:bearer|basic|token|apikey)[ \t]+)?[^"\s,;}]+)`)
-)
-
-// sanitize strips the launch proof, HTTP error bodies, and credential values from diagnostic text.
+// sanitize strips the launch proof, secret env values, inline API keys, HTTP error bodies, and credential values.
 func (d *startupDiagnostics) sanitize(message string) string {
-	if d.proof != "" {
-		message = strings.ReplaceAll(message, d.proof, redactedProof)
-	}
-	message = noticeHTTPBody.ReplaceAllString(message, "$1")
-	return noticeCredential.ReplaceAllString(message, "${1}"+redactedProof)
+	return RedactDiagnostic(message, d.proof, d.env, d.extraArgs)
 }
 
-// readerFailure records a pre-qualification reader error and attaches collected startup notices.
-func (d *startupDiagnostics) readerFailure(err error) error {
+// redactError scrubs configured secrets and credential patterns from err while preserving unchanged errors.
+func (d *startupDiagnostics) redactError(err error) error {
+	return RedactError(err, d.proof, d.env, d.extraArgs)
+}
+
+// recordLoss redacts err, captures pre-qualification failure evidence, and reports whether publication is suppressed.
+func (d *startupDiagnostics) recordLoss(err error) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	err = d.redactError(err)
 	if d.finished {
-		return err
-	}
-	if safe := d.sanitize(err.Error()); safe != err.Error() {
-		err = errors.New(safe)
+		return false, err
 	}
 	d.failure = err
-	return joinDiagnostic(err, strings.Join(d.notices, "\n"))
+	return d.suppressPreReadyLoss && !d.readinessReached, joinDiagnostic(err, strings.Join(d.notices, "\n"))
+}
+
+// markReadinessReached records that Pi booted far enough to emit an extension readiness notice.
+func (d *startupDiagnostics) markReadinessReached() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.readinessReached = true
+	d.suppressPreReadyLoss = false
 }
 
 // finish merges any reader failure and startup notices once, then marks diagnostics complete.
@@ -201,14 +200,73 @@ func (t *Transport) Attach(ext launch.Extension, proof string, steering bool) {
 		extension:    ext,
 		ready:        make(chan readiness, startupReports),
 		startup: startupDiagnostics{
-			mu:       sync.Mutex{},
-			proof:    proof,
-			finished: false,
-			notices:  nil,
-			failure:  nil,
+			mu:                   sync.Mutex{},
+			proof:                proof,
+			env:                  nil,
+			extraArgs:            nil,
+			finished:             false,
+			suppressPreReadyLoss: false,
+			readinessReached:     false,
+			notices:              nil,
+			failure:              nil,
 		},
 		caps: chat.Capabilities{},
 	}
+}
+
+// AttachRedaction records configured environment and extra arguments whose secrets must be redacted.
+func (t *Transport) AttachRedaction(env map[string]string, extraArgs []string) {
+	t.managed.startup.env = maps.Clone(env)
+	t.managed.startup.extraArgs = slices.Clone(extraArgs)
+}
+
+// SuppressPreReadinessLoss holds back loss event publication until the first readiness report arrives.
+func (t *Transport) SuppressPreReadinessLoss() {
+	t.managed.startup.mu.Lock()
+	defer t.managed.startup.mu.Unlock()
+	t.managed.startup.suppressPreReadyLoss = true
+}
+
+// ReadinessReached reports whether the managed extension emitted its initial readiness report.
+func (t *Transport) ReadinessReached() bool {
+	t.managed.startup.mu.Lock()
+	defer t.managed.startup.mu.Unlock()
+	return t.managed.startup.readinessReached
+}
+
+// RefreshCapabilities queries live idle capabilities and publishes changes without corrupting state on error.
+func (t *Transport) RefreshCapabilities(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
+	defer cancel()
+	state, err := t.idle(ctx)
+	if err != nil {
+		return t.managed.startup.redactError(err)
+	}
+	var registry nativeRegistry
+	// Live refresh must propagate model catalog refusals instead of swallowing them.
+	if queryErr := t.query(ctx, getModels, &registry); queryErr != nil {
+		return t.managed.startup.redactError(queryErr)
+	}
+	if registry.Models != nil && len(registry.Models) == 0 {
+		return fmt.Errorf("selected Pi model %s is unavailable", state.Model.name())
+	}
+	if levelErr := t.query(ctx, getLevels, &registry); levelErr != nil {
+		if !isUnsupportedCommandRefusal(levelErr) {
+			return t.managed.startup.redactError(levelErr)
+		}
+	}
+	if cmdErr := t.queryCommands(ctx, &registry); cmdErr != nil {
+		return t.managed.startup.redactError(cmdErr)
+	}
+	caps := registry.capabilities(state, t.managed.caps.Revision+1, t.managed.extension.WakeCommand)
+	caps.Steer = t.managed.steering
+	caps.SteerImages = caps.Steer && caps.Images[state.Model.name()].Supported
+	if replaceErr := t.replace(ctx, caps); replaceErr != nil {
+		return t.managed.startup.redactError(replaceErr)
+	}
+	t.managed.registry = registry
+	t.managed.wakeVerified.Store(true)
+	return nil
 }
 
 // Qualify requires the launch nonce, tool exposure and a verified idle session, not a test prompt.
@@ -228,10 +286,13 @@ func (t *Transport) qualify(ctx context.Context, snapshot launch.Snapshot, open 
 	if err != nil {
 		return err
 	}
+	inlineKey := launch.HasInlineAPIKey(snapshot.ExtraArgs)
 	if req := open.Request; req.BackendID != "" {
 		err = state.validate(req.BackendID, req.PhysicalCWD, t.process.LaunchedAt)
 	} else {
-		err = state.validateFresh(snapshot)
+		// Relax only selector equality when a fresh LaunchOverride was passed on argv so
+		// fallback or clamping opens cleanly and publishes authoritative live capabilities.
+		err = state.validateFresh(snapshot, open.LaunchOverride.IsSome() && !inlineKey)
 	}
 	if err != nil {
 		return err
@@ -242,10 +303,30 @@ func (t *Transport) qualify(ctx context.Context, snapshot launch.Snapshot, open 
 		saved.selection() != state.selection() {
 		return t.applySelection(ctx, state, saved.selection())
 	}
-	if err = t.discover(ctx, state); err == nil {
-		t.refreshUsage(ctx)
+	if discoverErr := t.discover(ctx, state); discoverErr != nil {
+		return discoverErr
 	}
-	return err
+	if open.Request.BackendID == "" && inlineKey {
+		if override, ok := open.LaunchOverride.Get(); ok {
+			return t.applyInlineLaunchOverride(ctx, state, override)
+		}
+	}
+	t.refreshUsage(ctx)
+	return nil
+}
+
+// applyInlineLaunchOverride applies a fresh LaunchOverride over RPC whenever the discovered catalog supports it.
+func (t *Transport) applyInlineLaunchOverride(ctx context.Context, state nativeState, override chat.Selection) error {
+	if !t.managed.caps.Supports(override) || t.managed.caps.Confirms(override) {
+		t.refreshUsage(ctx)
+		return nil
+	}
+	if applyErr := t.applySelection(ctx, state, override); applyErr != nil {
+		if _, mismatch := errors.AsType[uc.SelectionMismatchError](applyErr); !mismatch {
+			return applyErr
+		}
+	}
+	return nil
 }
 
 // awaitReadiness checks the extension's initial inventory against the first bound tools/list response.
@@ -254,6 +335,7 @@ func (t *Transport) awaitReadiness(ctx context.Context, open uc.ManagedOpen) (re
 	if err != nil {
 		return readiness{}, err
 	}
+	t.managed.startup.markReadinessReached()
 	listed, err := open.ListedTools(ctx)
 	if err != nil {
 		return readiness{}, fmt.Errorf("verify bound Pi bridge: %w", err)
@@ -296,10 +378,13 @@ func (state nativeState) selection() chat.Selection {
 	}
 }
 
-// validateFresh confirms a new managed session has no history and matches configured overrides.
-func (state nativeState) validateFresh(snapshot launch.Snapshot) error {
+// validateFresh confirms a new managed session has no history and optionally matches configured overrides.
+func (state nativeState) validateFresh(snapshot launch.Snapshot, relaxSelector bool) error {
 	if state.Messages != 0 {
 		return errors.New("new Pi session already has history")
+	}
+	if relaxSelector {
+		return nil
 	}
 	if snapshot.Model != "" && snapshot.Model != state.Model.ID && snapshot.Model != state.Model.name() ||
 		snapshot.Thinking != "" && snapshot.Thinking != state.Thinking {
@@ -411,6 +496,7 @@ func (m nativeModel) imageLimits() chat.ImageLimits {
 }
 
 // discover queries available models, thinking levels, and commands and publishes changes.
+// It retains actual Effective state even if the active model is no longer in get_available_models.
 func (t *Transport) discover(ctx context.Context, state nativeState) error {
 	var registry nativeRegistry
 	// The three replies populate distinct fields of one live inventory.
@@ -424,24 +510,30 @@ func (t *Transport) discover(ctx context.Context, state nativeState) error {
 	if err := t.discoverCommands(ctx, &registry); err != nil {
 		return err
 	}
-	if registry.Models != nil && !slices.ContainsFunc(registry.Models, func(m nativeModel) bool {
-		return m.name() == state.Model.name()
-	}) {
+	if registry.Models != nil && len(registry.Models) == 0 {
 		return fmt.Errorf("selected Pi model %s is unavailable", state.Model.name())
 	}
-	t.managed.registry = registry
 	caps := registry.capabilities(state, t.managed.caps.Revision+1, t.managed.extension.WakeCommand)
 	caps.Steer = t.managed.steering
 	caps.SteerImages = caps.Steer && caps.Images[state.Model.name()].Supported
-	return t.replace(ctx, caps)
+	if err := t.replace(ctx, caps); err != nil {
+		return err
+	}
+	t.managed.registry = registry
+	return nil
+}
+
+// queryCommands fetches get_commands and verifies the launch-private wake command without mutating state.
+func (t *Transport) queryCommands(ctx context.Context, registry *nativeRegistry) error {
+	if err := t.query(ctx, framing.CommandGetCommands, registry); err != nil {
+		return err
+	}
+	return registry.verifyWake(t.managed.extension.WakeCommand)
 }
 
 // discoverCommands verifies the only native command that the driver may invoke privately.
 func (t *Transport) discoverCommands(ctx context.Context, registry *nativeRegistry) error {
-	err := t.query(ctx, framing.CommandGetCommands, registry)
-	if err == nil {
-		err = registry.verifyWake(t.managed.extension.WakeCommand)
-	}
+	err := t.queryCommands(ctx, registry)
 	t.managed.wakeVerified.Store(err == nil)
 	return err
 }
@@ -449,12 +541,11 @@ func (t *Transport) discoverCommands(ctx context.Context, registry *nativeRegist
 // replace publishes a CapabilitiesChanged event only when effective capabilities differ.
 func (t *Transport) replace(ctx context.Context, caps chat.Capabilities) error {
 	previous := t.managed.caps
-	if previous.Steer == caps.Steer && previous.SteerImages == caps.SteerImages &&
-		previous.Effective == caps.Effective && maps.Equal(previous.Images, caps.Images) &&
+	if previous.Compact == caps.Compact && previous.Provisional == caps.Provisional &&
+		previous.Steer == caps.Steer && previous.SteerImages == caps.SteerImages &&
+		previous.Effective == caps.Effective &&
 		slices.Equal(previous.Commands, caps.Commands) &&
-		slices.EqualFunc(previous.Models, caps.Models, func(a, b chat.Model) bool {
-			return a.Name == b.Name && a.ModelOnly == b.ModelOnly && slices.Equal(a.Thinking, b.Thinking)
-		}) {
+		previous.SameInventory(caps) {
 		return nil
 	}
 	event := uc.NewBarrierEvent(uc.CapabilitiesChanged, t.epoch)
@@ -472,13 +563,17 @@ func (t *Transport) SelectSettings(ctx context.Context, choice chat.Selection) e
 	defer cancel()
 	before, err := t.idle(ctx)
 	if err != nil {
-		return err
+		return t.managed.startup.redactError(err)
 	}
 	if discoveryErr := t.discover(ctx, before); discoveryErr != nil {
-		return discoveryErr
+		return t.managed.startup.redactError(discoveryErr)
 	}
 	if !t.managed.caps.Supports(choice) {
-		return errors.New("unsupported Pi selection")
+		cause := errors.New("unsupported Pi selection")
+		return uc.SelectionMismatchError{
+			Cause:  cause,
+			Reason: cause.Error(),
+		}
 	}
 	return t.applySelection(ctx, before, choice)
 }
@@ -494,7 +589,8 @@ func (t *Transport) applySelection(ctx context.Context, before nativeState, choi
 		call.command.Provider, call.command.ModelID, _ = strings.Cut(choice.Model, modelSeparator)
 		err = t.request(ctx, call)
 	}
-	if err == nil && before.selection() != choice {
+	if err == nil && choice.Thinking != "" &&
+		(before.Model.name() != choice.Model || before.Thinking != choice.Thinking) {
 		call, e := newRPCCall(setThinking, "", "", "")
 		if e != nil {
 			return e
@@ -502,15 +598,82 @@ func (t *Transport) applySelection(ctx context.Context, before nativeState, choi
 		call.command.Level = choice.Thinking
 		err = t.request(ctx, call)
 	}
+	selectionRefusal := isSelectionRefusalError(err)
+	safeErr := t.managed.startup.redactError(err)
 	after, readErr := t.idle(ctx)
 	if readErr != nil {
-		return errors.Join(err, readErr)
+		return t.managed.startup.redactError(errors.Join(safeErr, readErr))
 	}
-	if after.selection() != choice {
-		err = errors.Join(err, fmt.Errorf("effective Pi selection %s / %s instead of %s / %s",
-			after.Model.name(), after.Thinking, choice.Model, choice.Thinking))
-	}
-	err = errors.Join(err, t.discover(ctx, after))
+	discoverErr := t.discover(ctx, after)
 	t.refreshUsage(ctx)
-	return err
+	if discoverErr != nil {
+		return t.managed.startup.redactError(errors.Join(safeErr, discoverErr))
+	}
+	var mismatch error
+	if !t.managed.caps.Confirms(choice) {
+		mismatch = fmt.Errorf("effective Pi selection %s / %s instead of %s / %s",
+			after.Model.name(), after.Thinking, choice.Model, choice.Thinking)
+	}
+	if safeErr == nil {
+		if mismatch != nil {
+			return uc.SelectionMismatchError{
+				Cause:  mismatch,
+				Reason: t.managed.startup.sanitize(mismatch.Error()),
+			}
+		}
+		return nil
+	}
+	if selectionRefusal || !t.managed.caps.Supports(choice) {
+		cause := errors.Join(safeErr, mismatch)
+		return uc.SelectionMismatchError{
+			Cause:  cause,
+			Reason: t.managed.startup.sanitize(cause.Error()),
+		}
+	}
+	return safeErr
+}
+
+// isUnsupportedCommandRefusal reports whether err is a Pi RPC refusal for an unknown or unsupported command.
+func isUnsupportedCommandRefusal(err error) bool {
+	refusal, ok := errors.AsType[uc.RefusalError](err)
+	if !ok {
+		return false
+	}
+	text := strings.ToLower(refusal.Error())
+	return containsAny(text, "unknown command", "unsupported command", "command not found", "not implemented")
+}
+
+// isSelectionRefusalError reports whether err is a Pi RPC refusal rejecting a model, provider, or thinking choice.
+func isSelectionRefusalError(err error) bool {
+	refusal, ok := errors.AsType[uc.RefusalError](err)
+	if !ok {
+		return false
+	}
+	text := strings.ToLower(refusal.Error())
+	if !containsAny(text, "model", "provider", "thinking", "reasoning", "level") {
+		return false
+	}
+	if containsAny(
+		text,
+		"401", "403", "unauth", "authenticat", "forbidden", "permission",
+		"credential", "api key", "api_key", "token", "login",
+		"busy", "streaming", "compacting", "internal", "rate limit", "quota", "timeout",
+	) {
+		return false
+	}
+	return containsAny(
+		text,
+		"not found", "unknown", "unsupported", "invalid", "unavailable",
+		"rejected", "disallowed", "does not exist", "no such", "not allowed", "mismatch",
+	)
+}
+
+// containsAny reports whether text contains at least one of the provided substrings.
+func containsAny(text string, terms ...string) bool {
+	for _, term := range terms {
+		if strings.Contains(text, term) {
+			return true
+		}
+	}
+	return false
 }

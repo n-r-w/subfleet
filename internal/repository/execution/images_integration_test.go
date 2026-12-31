@@ -79,6 +79,9 @@ func TestManagedImagePersistence(t *testing.T) {
 				UpdatedCorrection:   mo.None[chat.Correction](),
 				AuthorizeCorrection: "",
 				PlaceCorrections:    false,
+				ReturnedAttempt:     false,
+				SaveDefault:         mo.None[uc.OrchestratorDefaultUpdate](),
+				SaveCatalog:         mo.None[uc.OrchestratorCatalogUpdate](),
 			}, nil
 		},
 	)

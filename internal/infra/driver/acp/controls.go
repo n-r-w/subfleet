@@ -43,6 +43,8 @@ func (p *protocol) capabilities() chat.Capabilities {
 		Steer:           steer,
 		SteerImages:     steer && p.caps.Images,
 		Images:          nil,
+		Provisional:     false,
+		ImageKnown:      true,
 	}
 	imageLimits := chat.ImageLimits{
 		Supported:     p.caps.Images,
@@ -155,8 +157,17 @@ func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
 // selectSettings applies requested model and thinking settings and republishes capabilities.
 func (p *protocol) selectSettings(ctx context.Context, choice chat.Selection) error {
 	caps := p.capabilities()
-	if !p.sub.Managed || p.sub.Active() || !caps.CanApplySaved(choice) {
+	if !p.sub.Managed || p.sub.Active() {
 		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
+	}
+	if !caps.CanApplySaved(choice) {
+		mismatch := selectionMismatchError(fmt.Errorf("ACP session does not offer %q", formatSelectionChoice(choice)))
+		selection, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+		defer cancel()
+		if publishErr := p.publishCapabilities(selection); publishErr != nil {
+			return errors.Join(mismatch, publishErr)
+		}
+		return mismatch
 	}
 	if caps.Confirms(choice) {
 		return nil
@@ -164,7 +175,10 @@ func (p *protocol) selectSettings(ctx context.Context, choice chat.Selection) er
 	selection, cancel := context.WithTimeout(ctx, p.timeouts.Session)
 	defer cancel()
 	err := p.applySettings(selection, p.rpc, choice)
-	return errors.Join(err, p.publishCapabilities(selection))
+	if publishErr := p.publishCapabilities(selection); publishErr != nil {
+		return errors.Join(err, publishErr)
+	}
+	return err
 }
 
 // Apply the model first: the returned configOptions supersede the entire
@@ -179,6 +193,12 @@ func (p *protocol) applySettings(ctx context.Context, call handshake.CallFunc, c
 		if setting.value == "" || opt.CurrentValue == setting.value {
 			continue
 		}
+		// Classify absent or unadvertised options separately from transport/RPC errors.
+		if opt.ID == "" || !slices.Contains(opt.Values(), setting.value) {
+			return selectionMismatchError(
+				fmt.Errorf("ACP %s option %q does not offer %q", setting.category, opt.ID, setting.value),
+			)
+		}
 		next, err := opt.Select(ctx, call, p.sessionID, setting.value)
 		if err != nil {
 			return err
@@ -189,9 +209,27 @@ func (p *protocol) applySettings(ctx context.Context, call handshake.CallFunc, c
 		for _, expected := range settings[:i+1] {
 			actual := p.option(expected.category).CurrentValue
 			if expected.value != "" && actual != expected.value {
-				return fmt.Errorf("ACP %s requested %q, confirmed %q", expected.category, expected.value, actual)
+				return selectionMismatchError(
+					fmt.Errorf("ACP %s requested %q, confirmed %q", expected.category, expected.value, actual),
+				)
 			}
 		}
 	}
 	return nil
+}
+
+// selectionMismatchError wraps a pre-write option unavailability or readback mismatch in SelectionMismatchError.
+func selectionMismatchError(cause error) executionuc.SelectionMismatchError {
+	return executionuc.SelectionMismatchError{
+		Cause:  cause,
+		Reason: cause.Error(),
+	}
+}
+
+// formatSelectionChoice renders a model and optional thinking tier for mismatch diagnostics.
+func formatSelectionChoice(choice chat.Selection) string {
+	if choice.Thinking == "" {
+		return choice.Model
+	}
+	return choice.Model + "/" + choice.Thinking
 }

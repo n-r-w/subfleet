@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"log/slog"
 	"testing"
@@ -515,7 +516,8 @@ func TestManagedPiStartupDiagnostics(t *testing.T) {
 					}
 					return []string{"init"}, ctx.Err()
 				},
-				Guidance: "",
+				Guidance:       "",
+				LaunchOverride: mo.None[chat.Selection](),
 			}
 			switch scenario {
 			case "deadline":
@@ -590,5 +592,9 @@ func TestManagedPiLateWarning(t *testing.T) {
 	require.NotContains(t, logs.String(), "tok-canary")
 	require.NotContains(t, logs.String(), "sid-canary")
 	require.NotContains(t, logs.String(), "test-proof")
-	require.EqualError(t, transport.managed.startup.readerFailure(context.Canceled), context.Canceled.Error())
+	suppress, lossErr := transport.managed.startup.recordLoss(context.Canceled)
+	require.False(t, suppress)
+	require.EqualError(t, lossErr, context.Canceled.Error())
+	_, redactedLoss := transport.managed.startup.recordLoss(errors.New("late stderr leak test-proof"))
+	require.NotContains(t, redactedLoss.Error(), "test-proof")
 }

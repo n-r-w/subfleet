@@ -91,6 +91,10 @@ type State struct {
 	Active mo.Option[Action]
 	// Compaction identifies the admitted native compaction, if any.
 	Compaction mo.Option[string]
+	// ConfiguredSelection holds the immutable static baseline preset from configuration, hydrated on read.
+	ConfiguredSelection mo.Option[Selection]
+	// LaunchFailed reports whether the latest failure occurred while the chat was still starting.
+	LaunchFailed bool
 }
 
 // CanCompact reports whether this snapshot permits a new compaction.
@@ -113,6 +117,9 @@ func (s State) pendingStart() bool { return s.Status == Starting && s.Delivery =
 
 // CanSend permits a direct turn between replies or reserves the first input of an opening chat.
 func (s State) CanSend() bool {
+	if s.UnavailableSelection() {
+		return false
+	}
 	return s.releasableIdle() || !s.Blocked && s.Status == Starting && !s.pendingStart() &&
 		!s.Stopping && s.Active.IsNone() && s.Compaction.IsNone()
 }

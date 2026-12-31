@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/config/fields"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/memory"
@@ -438,12 +439,13 @@ done
 	// Act with both a fresh and a restored managed request on the selected route.
 	for _, native := range []string{"", req.BackendID} {
 		open := executionuc.ManagedOpen{
-			Request:     req,
-			DaemonURL:   "http://127.0.0.1:1234",
-			Proof:       "fixture",
-			RetryProof:  nil,
-			Guidance:    "initial",
-			ListedTools: func(context.Context) ([]string, error) { return nil, nil },
+			Request:        req,
+			DaemonURL:      "http://127.0.0.1:1234",
+			Proof:          "fixture",
+			RetryProof:     nil,
+			Guidance:       "initial",
+			ListedTools:    func(context.Context) ([]string, error) { return nil, nil },
+			LaunchOverride: mo.None[chat.Selection](),
 		}
 		open.Request.BackendID = native
 		for _, tc := range []struct {
@@ -650,6 +652,7 @@ func TestPrepareManagedForwardsTools(t *testing.T) {
 				ServerSettings: nil,
 				IdleTTLSeconds: 0,
 				ManagedAgent:   "",
+				LaunchOverride: mo.None[chat.Selection](),
 			}, dir)
 			require.NoError(t, err)
 			resumed, err := svc.PrepareResume(t.Context(), prepared, dir)

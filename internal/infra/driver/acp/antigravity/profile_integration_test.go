@@ -3,19 +3,24 @@
 package antigravity
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestAntigravityConfigDecoding verifies defaults, data_dir rejection, flag conflicts, use_agent, and mode allowlist.
@@ -570,4 +575,121 @@ exit 1
 
 	// Assert failure is non-fatal and does not produce a catalog.
 	require.Nil(t, got)
+}
+
+// TestProbeModelCatalog verifies standalone `agy models` catalog probing through acp.Service,
+// including PATH resolution, AGY_CLI_DISABLE_AUTO_UPDATE default, empty/failure errors, secret redaction,
+// and context cancellation.
+func TestProbeModelCatalog(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a fake agy binary supporting --version and models subcommands.
+	dir := t.TempDir()
+	envMarker := filepath.Join(dir, "auto-update.txt")
+	binName := "agy-catalog-fixture"
+	script := filepath.Join(dir, binName)
+	const body = `#!/bin/sh
+set -eu
+if [ "${1:-}" = "--version" ]; then
+  echo "antigravity CLI version: 1.6.6"
+  exit 0
+fi
+if [ "${1:-}" = "models" ]; then
+  printf '%s' "${AGY_CLI_DISABLE_AUTO_UPDATE:-unset}" > "${ENV_MARKER:-/dev/null}"
+  case "${PROBE_MODE:-ok}" in
+    ok)
+      echo "Fetching available models..."
+      printf 'gemini-4-neon-xhigh\tGemini Neon (XHigh)\n'
+      printf 'gemini-4-neon-high\tGemini Neon (High)\n'
+      printf 'gemini-pro-orchestrator-neon\tOrchestrator (Neon)\n'
+      printf 'gemini-pro-orchestrator\tOrchestrator (Carbon)\n'
+      printf 'claude-opus-5-5-low\tClaude Opus 5.5 (Low)\n'
+      exit 0
+      ;;
+    empty)
+      echo "Fetching available models..."
+      exit 0
+      ;;
+    fail)
+      echo "HTTP 401 Authorization: Bearer leak-bearer-token secret=${CUSTOM_API_KEY:-}" >&2
+      exit 1
+      ;;
+    hang)
+      exec sleep 30
+      ;;
+  esac
+fi
+exit 1
+`
+	require.NoError(t, testfs.WriteExecutable(script, []byte(body)))
+
+	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
+		driver.Antigravity: Registration(filepath.Join(dir, "acp-logs")),
+	}, "test")
+	makeSettings := func(mode string) executionuc.ManagedSettings {
+		return executionuc.ManagedSettings{
+			Choice: policy.ManagedOrchestrator{
+				Backend:        "agy",
+				Model:          "",
+				Thinking:       "",
+				Instructions:   "",
+				Tools:          mo.None[[]string](),
+				ExcludeTools:   mo.None[[]string](),
+				MaxWaitSeconds: mo.None[int](),
+			},
+			Backend: policy.Backend{
+				Driver:    driver.ACP,
+				Profile:   driver.Antigravity,
+				Bin:       binName,
+				ExtraArgs: nil,
+				Env: map[string]string{
+					"PATH":           dir + ":" + os.Getenv("PATH"),
+					"ENV_MARKER":     envMarker,
+					"PROBE_MODE":     mode,
+					"CUSTOM_API_KEY": "secret-env-key-999",
+				},
+				Settings: nil,
+			},
+			ServerSettings: nil,
+			IdleTTLSeconds: 0,
+			ManagedAgent:   "",
+			LaunchOverride: mo.None[chat.Selection](),
+		}
+	}
+
+	// Act & Assert: Antigravity supports catalog probing and parses TSV output into a CatalogSnapshot.
+	require.True(t, svc.SupportsCatalogProbe(makeSettings("ok")))
+	snap, err := svc.ProbeModelCatalog(t.Context(), makeSettings("ok"))
+	require.NoError(t, err)
+	require.Equal(t, chat.CatalogSnapshot{
+		Models: []chat.Model{
+			{Name: "gemini-4-neon", Thinking: []string{"high", "xhigh"}, ModelOnly: true},
+			{Name: "gemini-pro-orchestrator-neon", Thinking: nil, ModelOnly: true},
+			{Name: "gemini-pro-orchestrator", Thinking: nil, ModelOnly: true},
+			{Name: "claude-opus-5-5", Thinking: []string{"low"}, ModelOnly: true},
+		},
+		Images:     nil,
+		ImageKnown: false,
+	}, snap)
+	gotAutoUpdate, readErr := os.ReadFile(envMarker)
+	require.NoError(t, readErr)
+	require.Equal(t, "true", string(gotAutoUpdate))
+
+	// Act & Assert: header-only output with 0 parsed models returns an explicit error.
+	_, err = svc.ProbeModelCatalog(t.Context(), makeSettings("empty"))
+	require.Error(t, err)
+
+	// Act & Assert: failing probe returns a redacted error with neither secret env nor Bearer token leaked.
+	_, err = svc.ProbeModelCatalog(t.Context(), makeSettings("fail"))
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "leak-bearer-token")
+	require.NotContains(t, err.Error(), "secret-env-key-999")
+	require.Contains(t, err.Error(), "[redacted]")
+
+	// Act & Assert: canceled or timed-out context stops the probe promptly and returns an error.
+	cancelCtx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	defer cancel()
+	_, err = svc.ProbeModelCatalog(cancelCtx, makeSettings("hang"))
+	require.Error(t, err)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }

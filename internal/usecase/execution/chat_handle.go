@@ -164,13 +164,18 @@ func (a *chatActor) openAttempt(
 		return nil, bindErr
 	}
 	a.setBridgePolicy(d, prepared, r.Settings.Choice.MaxWaitSeconds)
+	launchOverride := mo.TupleToOption(
+		r.Settings.LaunchOverride.OrEmpty(),
+		backendID == "" && r.Settings.LaunchOverride.IsSome(),
+	)
 	h, err := d.OpenManaged(ctx, prepared, ManagedOpen{
-		Request:     req,
-		Proof:       proof,
-		RetryProof:  a.proof.RetryProof,
-		ListedTools: a.proof.ListedTools,
-		Guidance:    openGuidance(r.Settings, guidance),
-		DaemonURL:   a.manager.managed.services.DaemonURL,
+		Request:        req,
+		Proof:          proof,
+		RetryProof:     a.proof.RetryProof,
+		ListedTools:    a.proof.ListedTools,
+		Guidance:       openGuidance(r.Settings, guidance),
+		DaemonURL:      a.manager.managed.services.DaemonURL,
+		LaunchOverride: launchOverride,
 	}, a.events)
 	if err == nil && h == nil {
 		return nil, errors.New("driver returned no managed session")
@@ -250,14 +255,7 @@ func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle, 
 		return err
 	}
 	if r.Selection.Choice.IsSome() {
-		if !caps.CanApplySaved(choice) {
-			return fmt.Errorf("session no longer supports %s / %s", choice.Model, choice.Thinking)
-		}
-		setter, supported := h.(ManagedSelector)
-		if !supported {
-			return errors.New("session does not support changing settings")
-		}
-		if setErr := setter.SelectSettings(ctx, choice); setErr != nil {
+		if setErr := applySubmissionSelection(ctx, h, caps, choice); setErr != nil {
 			return setErr
 		}
 	}
@@ -268,4 +266,32 @@ func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle, 
 		Trailing:  prompts[1:],
 		Context:   guidance,
 	}, false)
+}
+
+// applySubmissionSelection verifies saved selection compatibility and skips selection when fixed readback confirms it.
+func applySubmissionSelection(
+	ctx context.Context,
+	h AgentHandle,
+	caps chat.Capabilities,
+	choice chat.Selection,
+) error {
+	if !caps.CanApplySaved(choice) {
+		reason := "session no longer supports " + formatSelection(choice)
+		return SelectionMismatchError{
+			Cause:  errors.New(reason),
+			Reason: reason,
+		}
+	}
+	if caps.ConfirmsFixed(choice) {
+		return nil
+	}
+	setter, supported := h.(ManagedSelector)
+	if !supported {
+		const reason = "session does not support changing settings"
+		return SelectionMismatchError{
+			Cause:  errors.New(reason),
+			Reason: reason,
+		}
+	}
+	return setter.SelectSettings(ctx, choice)
 }

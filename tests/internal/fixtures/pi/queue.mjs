@@ -12,6 +12,33 @@ if (process.argv.includes('--version')) {
   console.log('1.10.0');
   process.exit(0);
 }
+if (process.argv.includes('--no-session')) {
+  const probesDir = new URL('probes/', import.meta.url);
+  if (existsSync(probesDir)) {
+    writeFileSync(new URL('probes/pi.log', import.meta.url), 'probe\n', {flag: 'a'});
+  }
+  const probeModel = {
+    contextWindow: 32000,
+    provider: 'local',
+    id: 'fixture',
+    input: ['text', 'image'],
+    reasoning: true,
+    inputLimits: {images: {maxPerRequest: 1}},
+  };
+  for await (const input of createInterface({input: process.stdin})) {
+    const req = JSON.parse(input);
+    if (req.type === 'get_available_models') {
+      console.log(JSON.stringify({
+        type: 'response',
+        id: req.id,
+        command: req.type,
+        success: true,
+        data: {models: [probeModel]},
+      }));
+    }
+  }
+  process.exit(0);
+}
 // Capture the native extension selection and managed tool-filter config before proving bridge readiness.
 const extensions = process.argv.flatMap((arg, index) => arg === '--extension' ? [process.argv[index + 1]] : []);
 writeFileSync(new URL('queue-extensions.json', import.meta.url),

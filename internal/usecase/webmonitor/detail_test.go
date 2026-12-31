@@ -42,7 +42,7 @@ func TestToolDetailPreviewMatchesHistory(t *testing.T) {
 			repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).DoAndReturn(
 				func(_ context.Context, call func(SessionReadSnapshot) error) error { return call(read) },
 			).Times(2)
-			service := New(repo, nil, nil, nil, "", mo.None[string](), nil, nil, nil, nil)
+			service := New(repo, nil, nil, nil, "", mo.None[string](), nil, nil, nil, nil, nil)
 			span := CursorSpan{
 				First: cursor,
 				Last:  cursor,

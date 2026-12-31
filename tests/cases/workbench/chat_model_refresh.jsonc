@@ -1,0 +1,95 @@
+{
+  "name": "Workbench chat model refresh across starting ready working released and ACP chats",
+  "steps": [
+    // Arrange gated Codex, Antigravity ACP, and generic ACP peers in one isolated daemon.
+    {"id":"codex-peer","kind":"prepare","handler":"PrepareManagedCodex","request":{"with_worker":false,"gate_catalog":true}},
+    {"id":"agy-peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6","model_catalog":"claude-opus-5-5-high\tClaude Opus (High)\ngemini-pro-orchestrator\tGemini Pro\n"}},
+    {"id":"generic-peer","kind":"prepare","handler":"PrepareACP","request":{}},
+    {"id":"agy-dir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"managed-workbench"}},
+    {"id":"generic-dir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"managed-catalog"}},
+    {"id":"codex-probe-v1","kind":"prepare","handler":"WriteReloadFile","request":{"path":"managed-codex-probe.json","content":"{\"models\":[{\"model\":\"fixture\",\"modalities\":[\"text\",\"image\"],\"efforts\":[\"high\",\"low\"]},{\"model\":\"probed-start\",\"modalities\":[\"text\"],\"efforts\":[\"medium\"]}]}\n"}},
+    {"id":"codex-live-v1","kind":"prepare","handler":"WriteReloadFile","request":{"path":"managed-codex-live-catalog.json","content":"{\"models\":[{\"model\":\"fixture\",\"modalities\":[\"text\",\"image\"],\"efforts\":[\"high\",\"low\"]},{\"model\":\"live-v1\",\"modalities\":[\"text\"],\"efforts\":[\"medium\"]}]}\n"}},
+    {"id":"configure-peers","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator:\n  managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}","to":"  agy_backend:\n    type: acp\n    profile: antigravity\n    startup_retry_max_attempts: 2\n    startup_retry_initial_delay_seconds: 0.05\n    startup_retry_multiplier: 1\n    startup_retry_timeout_seconds: 5\n    agents_dir: {{steps.codex-peer.response.cwd}}/agents\n    env:\n      PATH: {{steps.codex-peer.response.cwd}}/no-tmux-bin\n      AGY_CLI_DISABLE_AUTO_UPDATE: 'false'\n  generic_backend: {type: acp, profile: generic, bin: ./acp-fixture}\norchestrator:\n  managed:\n    agy_orch: {backend: agy_backend, instructions: Shared}\n    coding: {backend: root, model: fixture, thinking: high, instructions: Shared}\n    generic_orch: {backend: generic_backend, instructions: Shared}"}},
+    {"id":"agy-bridge","kind":"prepare","handler":"PrepareManagedACPBridge","request":{}},
+    {"id":"start","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+
+    // Act by launching a Codex chat that remains gated in Starting, then invoking chat-level stateless refresh.
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},
+      "expect_mode":"partial","expect":{"status":200}},
+    {"id":"create-codex","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"create-codex","configuration":"coding","cwd":"{{steps.codex-peer.response.cwd}}","physical_cwd":"{{steps.codex-peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"}},
+      "expect_mode":"partial","expect":{"status":202,"body":{"task_id":{"$not_empty":true}}}},
+    {"id":"refresh-starting","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/models/refresh","path_params":{"task":"{{steps.create-codex.response.body.task_id}}"}},
+      // Assert stateless refresh updates the Starting chat provisionally without spawning a second full session.
+      "expect_mode":"partial","expect":{"status":200,"body":{"status":"starting","controls":{"provisional":true,"can_refresh_models":true,"models":[{"model":"fixture","thinking":["high","low"],"images":true},{"model":"probed-start","thinking":["medium"],"images":false}]}}}},
+    {"id":"starting-cache","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT catalog_json FROM managed_orchestrator_state WHERE configuration='coding'","format":"column"},
+      "expect":{"values":[{"$contains":"probed-start"}]}},
+    {"id":"single-open-during-start","kind":"await","handler":"ObserveManagedCodexWire","request":{},
+      "expect_mode":"partial","expect":{"requests":[{"method":"process/start"},{"method":"thread/start"}]}},
+
+    // Act by releasing live discovery, updating the live catalog file, and refreshing the Ready Codex chat.
+    {"id":"release-codex","kind":"publish","handler":"ReleaseManagedCodexCatalog","request":{}},
+    {"id":"codex-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-codex.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","controls":{"provisional":false,"can_refresh_models":true,"models":[{"model":"fixture","thinking":["high","low"],"images":true},{"model":"live-v1","thinking":["medium"],"images":false}]}}}},"timeout_ms":20000}},
+    {"id":"codex-live-v2","kind":"prepare","handler":"WriteReloadFile","request":{"path":"managed-codex-live-catalog.json","content":"{\"models\":[{\"model\":\"fixture\",\"modalities\":[\"text\",\"image\"],\"efforts\":[\"high\",\"low\"]},{\"model\":\"live-v1\",\"modalities\":[\"text\"],\"efforts\":[\"medium\"]},{\"model\":\"live-v2\",\"modalities\":[\"text\",\"image\"],\"efforts\":[\"high\"]}]}\n"}},
+    {"id":"refresh-ready","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/models/refresh","path_params":{"task":"{{steps.create-codex.response.body.task_id}}"}},
+      // Assert Ready chat refreshes through the live session and updates both chat controls and durable cache.
+      "expect_mode":"partial","expect":{"status":200,"body":{"status":"ready","controls":{"provisional":false,"can_refresh_models":true,"models":[{"model":"fixture","thinking":["high","low"],"images":true},{"model":"live-v1","thinking":["medium"],"images":false},{"model":"live-v2","thinking":["high"],"images":true}]}}}},
+    {"id":"ready-cache","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT catalog_json FROM managed_orchestrator_state WHERE configuration='coding'","format":"column"},
+      "expect":{"values":[{"$contains":"live-v2"}]}},
+
+    // Act by putting the Codex chat into Working and attempting to refresh while busy.
+    {"id":"start-working","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","path_params":{"task":"{{steps.create-codex.response.body.task_id}}"},"body":{"operation_id":"hold-working","text":"hold"}},"images":[],"image_width":1},
+      "expect_mode":"partial","expect":{"status":202}},
+    {"id":"codex-working","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-codex.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"working","delivery":"acknowledged"}}},"timeout_ms":20000}},
+    {"id":"refresh-working-409","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/models/refresh","path_params":{"task":"{{steps.create-codex.response.body.task_id}}"}},
+      // Assert refresh while Working is rejected with 409 Conflict.
+      "expect_mode":"partial","expect":{"status":409}},
+
+    // Arrange a Released Codex chat by stopping the active turn and verifying the live process exited.
+    {"id":"stop-scope","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","path_params":{"task":"{{steps.create-codex.response.body.task_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"available":true}}},
+    {"id":"stop-codex","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/stops","headers":{"Content-Type":"application/json"},"body":{"operation_id":"stop-codex","task_id":"{{steps.create-codex.response.body.task_id}}","scope_token":"{{steps.stop-scope.response.body.scope_token}}"}},
+      "expect_mode":"partial","expect":{"status":202}},
+    {"id":"codex-released","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-codex.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"released","stopping":false,"controls":{"can_refresh_models":true}}}},"timeout_ms":20000}},
+    {"id":"codex-process-gone","kind":"await","handler":"ObserveManagedProcess","request":{},"expect":{"gone":true}},
+
+    // Act by updating the probe catalog and refreshing the Released Codex chat via stateless discovery.
+    {"id":"codex-probe-v2","kind":"prepare","handler":"WriteReloadFile","request":{"path":"managed-codex-probe.json","content":"{\"models\":[{\"model\":\"fixture\",\"modalities\":[\"text\",\"image\"],\"efforts\":[\"high\",\"low\"]},{\"model\":\"probed-released\",\"modalities\":[\"text\"],\"efforts\":[\"low\"]}]}\n"}},
+    {"id":"refresh-released","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/models/refresh","path_params":{"task":"{{steps.create-codex.response.body.task_id}}"}},
+      // Assert Released chat updates via stateless probe, clears live-only flags, and does not spawn a full session.
+      "expect_mode":"partial","expect":{"status":200,"body":{"status":"released","controls":{"provisional":true,"can_refresh_models":true,"steer":false,"commands":[],"models":[{"model":"fixture","thinking":["high","low"],"images":true},{"model":"probed-released","thinking":["low"],"images":false}]}}}},
+    {"id":"released-cache","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT catalog_json FROM managed_orchestrator_state WHERE configuration='coding'","format":"column"},
+      "expect":{"values":[{"$contains":"probed-released"}]}},
+    {"id":"no-session-spawned-on-released","kind":"verify","handler":"ObserveManagedCodexWire","request":{},
+      "expect_mode":"partial","expect":{"requests":[{"method":"process/start"},{"method":"thread/start"},{"method":"catalog/released"},{"method":"turn/start","text":"hold"}]}},
+
+    // Act by launching live Ready Antigravity ACP and generic ACP chats and testing refresh eligibility.
+    {"id":"create-agy","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"create-agy","configuration":"agy_orch","cwd":"{{steps.agy-dir.response.cwd}}","physical_cwd":"{{steps.agy-dir.response.cwd}}","revision":"{{steps.options.response.body.revision}}"}},
+      "expect_mode":"partial","expect":{"status":202,"body":{"task_id":{"$not_empty":true}}}},
+    {"id":"create-generic","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"create-generic","configuration":"generic_orch","cwd":"{{steps.generic-dir.response.cwd}}","physical_cwd":"{{steps.generic-dir.response.cwd}}","revision":"{{steps.options.response.body.revision}}"}},
+      "expect_mode":"partial","expect":{"status":202,"body":{"task_id":{"$not_empty":true}}}},
+    {"id":"agy-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-agy.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","controls":{"can_refresh_models":false}}}},"timeout_ms":20000}},
+    {"id":"generic-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create-generic.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","controls":{"can_refresh_models":false}}}},"timeout_ms":20000}},
+    // Assert live Ready ACP (Antigravity) and generic ACP both reject chat model refresh with 400.
+    {"id":"refresh-ready-agy-400","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/models/refresh","path_params":{"task":"{{steps.create-agy.response.body.task_id}}"}},
+      "expect_mode":"partial","expect":{"status":400}},
+    {"id":"refresh-ready-generic-400","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/models/refresh","path_params":{"task":"{{steps.create-generic.response.body.task_id}}"}},
+      "expect_mode":"partial","expect":{"status":400}},
+
+    // Assert generic ACP populates its cached launch catalog passively from the live session while keeping can_refresh_models=false.
+    {"id":"generic-passive-cache","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"orchestrators":[{"name":"agy_orch"},{"name":"coding"},{"name":"generic_orch","can_refresh_models":false,"models":{"$not_empty":true}}]}}},
+
+    // Arrange Released states for both ACP chats by restarting the daemon.
+    {"id":"close-fleet","kind":"prepare","handler":"CloseSSE","request":{"name":"fleet"}},
+    {"id":"stop-for-release","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart-for-release","kind":"prepare","handler":"Start","request":{}},
+    // Act by refreshing the Released Antigravity chat (stateless agy models) and Released generic ACP chat (still unsupported).
+    {"id":"agy-tsv-update","kind":"prepare","handler":"WriteReloadFile","request":{"path":"agy-models-override.tsv","content":"gemini-4-neon-xhigh\tGemini Neon (XHigh)\ngemini-pro-orchestrator\tGemini Pro\n"}},
+    {"id":"refresh-released-agy","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/models/refresh","path_params":{"task":"{{steps.create-agy.response.body.task_id}}"}},
+      // Assert Released Antigravity refreshes via stateless agy models TSV while Released generic ACP remains 400.
+      "expect_mode":"partial","expect":{"status":200,"body":{"status":"released","controls":{"provisional":true,"can_refresh_models":true,"models":[{"model":"gemini-4-neon","thinking":["xhigh"],"model_only":true},{"model":"gemini-pro-orchestrator","thinking":[],"model_only":true}]}}}},
+    {"id":"refresh-released-generic-400","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/models/refresh","path_params":{"task":"{{steps.create-generic.response.body.task_id}}"}},
+      "expect_mode":"partial","expect":{"status":400}}
+  ]
+}

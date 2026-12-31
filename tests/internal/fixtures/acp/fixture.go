@@ -145,6 +145,10 @@ func (f *Fixture) InstallAntigravity(_ context.Context, in struct {
 	}
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 	probeLog := filepath.Join(f.dir, agyProbeEnvLog)
+	probesDir := filepath.Join(f.dir, "probes")
+	modelsProbeLog := filepath.Join(probesDir, "agy.log")
+	modelsErrFile := filepath.Join(f.dir, "agy-models-error.txt")
+	modelsOverrideFile := filepath.Join(f.dir, "agy-models-override.tsv")
 	const wrapper = `#!/bin/sh
 set -eu
 if command -v tmux >/dev/null 2>&1; then
@@ -157,6 +161,16 @@ if [ "$#" -ge 1 ] && [ "$1" = "--version" ]; then
   exit 0
 fi
 if [ "${1:-}" = "models" ]; then
+  if [ -d %s ]; then printf 'models\n' >> %s; fi
+  if [ -r %s ]; then
+    while IFS= read -r line || [ -n "$line" ]; do printf '%%s\n' "$line" >&2; done < %s
+    if [ -n "${AGY_TEST_API_KEY:-}" ]; then printf ' key=%%s\n' "$AGY_TEST_API_KEY" >&2; fi
+    exit 1
+  fi
+  if [ -r %s ]; then
+    while IFS= read -r line || [ -n "$line" ]; do printf '%%s\n' "$line"; done < %s
+    exit 0
+  fi
   printf '%%s' %s
   exit 0
 fi
@@ -185,7 +199,21 @@ done
 export GORACE=atexit_sleep_ms=0 ACP_ANTIGRAVITY_FIXTURE_PEER=1 ACP_AGY_LOG_FILE="$log_file" ACP_FIXTURE_EXE=%s
 exec %s -test.run='^TestACPAntigravityFixturePeer$'
 `
-	content := fmt.Appendf(nil, wrapper, quote(probeLog), version, quote(in.ModelCatalog), quote(exe), quote(exe))
+	content := fmt.Appendf(
+		nil,
+		wrapper,
+		quote(probeLog),
+		version,
+		quote(probesDir),
+		quote(modelsProbeLog),
+		quote(modelsErrFile),
+		quote(modelsErrFile),
+		quote(modelsOverrideFile),
+		quote(modelsOverrideFile),
+		quote(in.ModelCatalog),
+		quote(exe),
+		quote(exe),
+	)
 	return nil, testfs.WriteExecutable(filepath.Join(binDir, "agy"), content)
 }
 

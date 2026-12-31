@@ -423,6 +423,51 @@ func (mr *MockManagedRepositoryMockRecorder) ReadImage(arg0, arg1, arg2 any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadImage", reflect.TypeOf((*MockManagedRepository)(nil).ReadImage), arg0, arg1, arg2)
 }
 
+// ReadOrchestratorState mocks base method.
+func (m *MockManagedRepository) ReadOrchestratorState(ctx context.Context, configuration string) (chat.OrchestratorState, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadOrchestratorState", ctx, configuration)
+	ret0, _ := ret[0].(chat.OrchestratorState)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ReadOrchestratorState indicates an expected call of ReadOrchestratorState.
+func (mr *MockManagedRepositoryMockRecorder) ReadOrchestratorState(ctx, configuration any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadOrchestratorState", reflect.TypeOf((*MockManagedRepository)(nil).ReadOrchestratorState), ctx, configuration)
+}
+
+// ReadOrchestratorStates mocks base method.
+func (m *MockManagedRepository) ReadOrchestratorStates(ctx context.Context) ([]chat.OrchestratorState, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadOrchestratorStates", ctx)
+	ret0, _ := ret[0].([]chat.OrchestratorState)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadOrchestratorStates indicates an expected call of ReadOrchestratorStates.
+func (mr *MockManagedRepositoryMockRecorder) ReadOrchestratorStates(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadOrchestratorStates", reflect.TypeOf((*MockManagedRepository)(nil).ReadOrchestratorStates), ctx)
+}
+
+// ReconcileOrchestrators mocks base method.
+func (m *MockManagedRepository) ReconcileOrchestrators(ctx context.Context, targets []OrchestratorTarget) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReconcileOrchestrators", ctx, targets)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReconcileOrchestrators indicates an expected call of ReconcileOrchestrators.
+func (mr *MockManagedRepositoryMockRecorder) ReconcileOrchestrators(ctx, targets any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReconcileOrchestrators", reflect.TypeOf((*MockManagedRepository)(nil).ReconcileOrchestrators), ctx, targets)
+}
+
 // ReserveChat mocks base method.
 func (m *MockManagedRepository) ReserveChat(arg0 context.Context, arg1 chat.Intent, arg2 Reservation, arg3 string) (chat.Receipt, bool, bool, error) {
 	m.ctrl.T.Helper()
@@ -438,6 +483,20 @@ func (m *MockManagedRepository) ReserveChat(arg0 context.Context, arg1 chat.Inte
 func (mr *MockManagedRepositoryMockRecorder) ReserveChat(arg0, arg1, arg2, arg3 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReserveChat", reflect.TypeOf((*MockManagedRepository)(nil).ReserveChat), arg0, arg1, arg2, arg3)
+}
+
+// SaveOrchestratorCatalog mocks base method.
+func (m *MockManagedRepository) SaveOrchestratorCatalog(ctx context.Context, update OrchestratorCatalogUpdate) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SaveOrchestratorCatalog", ctx, update)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SaveOrchestratorCatalog indicates an expected call of SaveOrchestratorCatalog.
+func (mr *MockManagedRepositoryMockRecorder) SaveOrchestratorCatalog(ctx, update any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveOrchestratorCatalog", reflect.TypeOf((*MockManagedRepository)(nil).SaveOrchestratorCatalog), ctx, update)
 }
 
 // MockChatSignals is a mock of ChatSignals interface.

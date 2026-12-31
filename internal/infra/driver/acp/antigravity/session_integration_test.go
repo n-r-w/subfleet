@@ -520,7 +520,8 @@ done
 				<-ctx.Done()
 				return nil, ctx.Err()
 			},
-			Guidance: "initial",
+			Guidance:       "initial",
+			LaunchOverride: mo.None[chat.Selection](),
 		}, events)
 
 		// Assert discovery ran at retry authorization and prevented a second session/new.
@@ -613,7 +614,8 @@ done
 				ListedTools: func(context.Context) ([]string, error) {
 					return []string{"init"}, nil
 				},
-				Guidance: "initial",
+				Guidance:       "initial",
+				LaunchOverride: mo.None[chat.Selection](),
 			}, events)
 
 			// Assert the open/resume retried in a fresh process, emitted live startup statuses, rotated proof, and succeeded.
@@ -1645,7 +1647,8 @@ done
 		ListedTools: func(context.Context) ([]string, error) {
 			return []string{"init"}, nil
 		},
-		Guidance: "initial",
+		Guidance:       "initial",
+		LaunchOverride: mo.None[chat.Selection](),
 	}, events)
 	require.NoError(t, err)
 	defer func() { _ = h.Close() }()

@@ -43,6 +43,8 @@ func TestForgetTasksDeliversEachBatch(t *testing.T) {
 		Queue:               nil,
 		Compaction:          mo.None[string](),
 		Active:              mo.None[chat.Action](),
+		ConfiguredSelection: mo.None[chat.Selection](),
+		LaunchFailed:        false,
 	})
 	svc.PublishFault(delegation.View{
 		Delivered:          false,

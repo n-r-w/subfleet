@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // Structured log messages for managed chat startup lifecycle outcomes.
@@ -29,12 +30,28 @@ type stopRequest struct {
 	idleReply chan error
 }
 
+// refreshRequest asks a Ready actor to rediscover live session capabilities.
+type refreshRequest struct {
+	// reply receives the refreshed durable chat state or conflict/upstream error.
+	reply chan refreshResult
+}
+
+// refreshResult returns the outcome of an actor-serialized live capability refresh.
+type refreshResult struct {
+	// state is the latest observed chat state after refresh settles.
+	state chat.State
+	// err is the conflict, unsupported, upstream, or storage error, if any.
+	err error
+}
+
 // chatActor owns the live handle, event pump, and command serialization for one managed conversation.
 type chatActor struct {
-	stop                   chan stopRequest   // Receives explicit stop requests.
-	cancelWork             context.CancelFunc // Cancels the active background submission, action, or setting job.
-	stopErr                error              // Joined error accumulated during stop drain or close.
-	forceClosing           bool               // Lifecycle stop settles durable release only after a successful close.
+	stop                   chan stopRequest    // Receives explicit stop requests.
+	refresh                chan refreshRequest // Receives live model refresh requests while Ready.
+	refreshWaiter          chan refreshResult  // Pending reply channel for an active live refresh job.
+	cancelWork             context.CancelFunc  // Cancels the active background submission, action, or setting job.
+	stopErr                error               // Joined error accumulated during stop drain or close.
+	forceClosing           bool                // Lifecycle stop settles durable release only after a successful close.
 	manager                *Service
 	id                     string              // Durable managed conversation ID.
 	epoch                  int64               // Generation epoch matching the active bridge binding.
@@ -69,6 +86,7 @@ type chatJob struct {
 	action   string      // Action ID for steer or native command jobs.
 	attempt  int64       // Attempt ID for prompt submission jobs.
 	settings int64       // Settings revision for idle selection updates.
+	refresh  bool        // True when the job ran live capability refresh on the idle handle.
 	handle   AgentHandle // Opened handle returned by open jobs.
 	err      error       // Operation error, if any.
 }
@@ -79,10 +97,22 @@ func (job chatJob) checkoutUnavailable() bool {
 	return errors.Is(job.err, workspace.ErrWorktreeRemoved) && !refused
 }
 
-// failedSubmission records a submission failure while retaining healthy handles on refusal or preflight errors.
+// failedSubmission records a submission failure while holding definitely-unsent pre-write rejections cleanly.
 func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
 	if r.State.Version.AttemptID != job.attempt || !r.State.InFlight() {
 		return ManagedChange{}, nil
+	}
+	if kind, reason, overflow, holdable := classifyPreWriteHold(job.err); holdable &&
+		r.State.Delivery == execution.Preparing && canRestoreToQueue(r) {
+		sel := mo.TupleToOption(
+			r.Selection.Choice.OrEmpty(),
+			kind == chat.HoldSelection && r.Selection.Choice.IsSome(),
+		)
+		c := holdUnsentAttempt(change(r), kind, reason, sel)
+		if overflow {
+			c.Record.State.RecordOverflow(job.model, job.err.Error())
+		}
+		return c, nil
 	}
 	c := failChat(r, job.err)
 	if _, overflow := errors.AsType[OverflowError](job.err); overflow && len(c.Restored) > 0 {
@@ -123,8 +153,9 @@ func (a *chatActor) applyTarget(ctx context.Context, target mo.Option[string], d
 			return c, e
 		},
 	)
+	_, imageLimit := errors.AsType[chat.ImageLimitError](err)
 	if err != nil && !errors.Is(err, ErrStaleHandle) && !errors.Is(err, errRetryDenied) &&
-		!errors.Is(err, errSelectionChanged) && !errors.Is(err, chat.ErrStalePrompt) {
+		!errors.Is(err, errSelectionChanged) && !errors.Is(err, chat.ErrStalePrompt) && !imageLimit {
 		a.storageFault(ctx, err)
 	}
 	if err == nil && committed.Record.State.ID != "" {
@@ -194,6 +225,7 @@ func (a *chatActor) run(ctx context.Context) {
 			model:    "",
 			attempt:  0,
 			settings: 0,
+			refresh:  false,
 			err:      err,
 		}
 	}(a.record)
@@ -212,6 +244,7 @@ func (a *chatActor) pump(ctx, lifetime context.Context, wake <-chan struct{}) {
 	a.barriers = make(chan (<-chan error))
 	m.mu.Unlock()
 	defer close(a.barriers)
+	defer a.failPendingRefresh()
 	flushed := make(chan error)
 	// Exceed profile startup retry budgets (60s default) so provider errors surface before readiness expiry.
 	const readinessTimeout = 75 * time.Second
@@ -240,15 +273,10 @@ func (a *chatActor) pumpStep(
 ) (<-chan struct{}, bool) {
 	select {
 	case request := <-a.stop:
-		if request.idleReply != nil {
-			err := a.checkCheckoutIdle(ctx)
-			request.idleReply <- err
-			if err != nil {
-				return listing, true
-			}
-		}
-		a.handleStop(ctx, request)
-		return listing, false
+		return listing, a.processStopRequest(ctx, request)
+	case req := <-a.refresh:
+		a.handleRefresh(lifetime, req)
+		return listing, true
 	case <-a.manager.shutdown:
 		a.shutdown(ctx)
 		return listing, false
@@ -264,11 +292,7 @@ func (a *chatActor) pumpStep(
 	case <-listing:
 		return nil, true
 	case <-a.nextInput():
-		if a.busy {
-			a.refreshSteering(ctx)
-		} else {
-			a.dispatch(lifetime)
-		}
+		a.handleInputWake(ctx, lifetime)
 	case job := <-a.jobs:
 		return listing, a.finishJob(ctx, job)
 	case <-wake:
@@ -277,6 +301,28 @@ func (a *chatActor) pumpStep(
 		a.respond(ctx, event)
 	}
 	return listing, true
+}
+
+// processStopRequest validates optional idle-checkout stops and reports whether the pump should continue.
+func (a *chatActor) processStopRequest(ctx context.Context, request stopRequest) bool {
+	if request.idleReply != nil {
+		err := a.checkCheckoutIdle(ctx)
+		request.idleReply <- err
+		if err != nil {
+			return true
+		}
+	}
+	a.handleStop(ctx, request)
+	return false
+}
+
+// handleInputWake refreshes active steering when busy or dispatches the next pending operation when idle.
+func (a *chatActor) handleInputWake(ctx, lifetime context.Context) {
+	if a.busy {
+		a.refreshSteering(ctx)
+		return
+	}
+	a.dispatch(lifetime)
 }
 
 // handleStop flushes buffered output before interrupting the active turn or closing the handle.
@@ -305,8 +351,12 @@ func (a *chatActor) checkReady(ctx context.Context, listing <-chan struct{}) err
 	}
 	a.logOpenReady(ctx)
 	a.pendingCaps = mo.None[chat.Capabilities]()
-	a.appliedSettings = a.record.State.Controls.SettingsRevision
-	if a.record.State.InFlight() || a.record.State.ReadyForCompaction() {
+	controls := a.record.State.Controls
+	if desired, ok := controls.Desired.Get(); !ok || controls.Capabilities.Confirms(desired) {
+		a.appliedSettings = controls.SettingsRevision
+	}
+	if a.record.State.InFlight() || a.record.State.ReadyForCompaction() ||
+		(a.record.State.ReadyIdle() && a.hasApplicableIdleSettings()) {
 		a.wake()
 	}
 	return nil
@@ -428,6 +478,7 @@ func (a *chatActor) dispatch(ctx context.Context) {
 				model:    "",
 				attempt:  0,
 				settings: 0,
+				refresh:  false,
 				compact:  "",
 				action:   action.ID,
 				err:      a.runAction(ctx, r, h, action),
@@ -444,6 +495,7 @@ func (a *chatActor) dispatch(ctx context.Context) {
 				action:   "",
 				attempt:  0,
 				settings: 0,
+				refresh:  false,
 				handle:   nil,
 				err:      a.runCompaction(ctx, r, h),
 			}
@@ -464,23 +516,29 @@ func (a *chatActor) dispatch(ctx context.Context) {
 			action:   "",
 			attempt:  r.State.Version.AttemptID,
 			settings: 0,
+			refresh:  false,
 			err:      a.submit(ctx, r, h, choice),
 		}
 	}(a.record, a.handle)
 }
 
+// hasApplicableIdleSettings reports whether an unconfirmed desired selection can be applied on the idle handle.
+func (a *chatActor) hasApplicableIdleSettings() bool {
+	controls := a.record.State.Controls
+	choice, ok := controls.Desired.Get()
+	return ok && controls.SettingsRevision != a.appliedSettings &&
+		!controls.Capabilities.Confirms(choice) &&
+		controls.Capabilities.CanApplySaved(choice)
+}
+
 // dispatchIdleSettings applies an unapplied settings override while the handle is ready and idle.
 func (a *chatActor) dispatchIdleSettings(ctx context.Context) {
-	if !a.record.State.ReadyIdle() || a.handle == nil {
+	if !a.record.State.ReadyIdle() || a.handle == nil || !a.hasApplicableIdleSettings() {
 		return
 	}
 	controls := a.record.State.Controls
-	choice, ok := controls.Desired.Get()
+	choice := controls.Desired.OrEmpty()
 	rev := controls.SettingsRevision
-	if !ok || rev == a.appliedSettings || controls.Capabilities.Confirms(choice) ||
-		!controls.Capabilities.CanApplySaved(choice) {
-		return
-	}
 	setter, supported := a.handle.(ManagedSelector)
 	if !supported {
 		return
@@ -493,11 +551,106 @@ func (a *chatActor) dispatchIdleSettings(ctx context.Context) {
 			model:    "",
 			attempt:  0,
 			settings: revision,
+			refresh:  false,
 			compact:  "",
 			action:   "",
 			err:      h.SelectSettings(ctx, sel),
 		}
 	}(setter, choice, rev)
+}
+
+// handleRefresh validates Ready-idle preconditions and starts a bounded live capability refresh job.
+func (a *chatActor) handleRefresh(lifetime context.Context, req refreshRequest) {
+	if !a.record.State.ReadyIdle() || a.busy || a.handle == nil {
+		req.reply <- refreshResult{
+			state: a.record.State,
+			err:   unavailable(a.record.State),
+		}
+		return
+	}
+	refresher, ok := a.handle.(ManagedRefresher)
+	if !ok || !refresher.SupportsLiveRefresh() {
+		req.reply <- refreshResult{
+			state: a.record.State,
+			err: workbench.InvalidError{
+				Cause: errors.New("live model refresh is not supported for this session"),
+				Field: taskField,
+			},
+		}
+		return
+	}
+	ctx, cancel := context.WithTimeout(lifetime, catalogProbeTimeout)
+	a.cancelWork = cancel
+	a.busy = true
+	a.refreshWaiter = req.reply
+	go func(h ManagedRefresher) {
+		a.jobs <- chatJob{
+			model:    "",
+			compact:  "",
+			action:   "",
+			attempt:  0,
+			settings: 0,
+			refresh:  true,
+			handle:   nil,
+			err:      h.RefreshCapabilities(ctx),
+		}
+	}(refresher)
+}
+
+// finishRefreshJob persists refreshed catalog inventory on success and unblocks the waiting caller.
+func (a *chatActor) finishRefreshJob(ctx context.Context, jobErr error) {
+	reply := a.refreshWaiter
+	a.refreshWaiter = nil
+	if jobErr != nil {
+		if reply != nil {
+			reply <- refreshResult{
+				state: a.record.State,
+				err:   workbench.UpstreamError{Cause: jobErr},
+			}
+		}
+		return
+	}
+	// RefreshCapabilities may publish CapabilitiesChanged concurrently before returning; reload snapshot.
+	if err := a.apply(ctx, observeChat); err != nil {
+		if reply != nil {
+			reply <- refreshResult{
+				state: a.record.State,
+				err:   err,
+			}
+		}
+		return
+	}
+	if update, ok := a.catalogUpdate(a.record, a.record.State.Controls.Capabilities).Get(); ok {
+		if err := a.manager.managed.services.Store.SaveOrchestratorCatalog(ctx, update); err != nil {
+			if reply != nil {
+				reply <- refreshResult{
+					state: a.record.State,
+					err:   err,
+				}
+			}
+			return
+		}
+	}
+	if reply != nil {
+		reply <- refreshResult{
+			state: a.record.State,
+			err:   nil,
+		}
+	}
+	a.wake()
+}
+
+// failPendingRefresh unblocks an active refresh caller when the actor stops, expires, or shuts down.
+func (a *chatActor) failPendingRefresh() {
+	if a.refreshWaiter == nil {
+		return
+	}
+	reply := a.refreshWaiter
+	a.refreshWaiter = nil
+	reply <- refreshResult{
+		state: a.record.State,
+		err:   unavailable(a.record.State),
+	}
 }
 
 // finishJob settles a completed job and reports whether the actor should continue running.
@@ -525,10 +678,15 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) bool {
 		a.clearStartupStatus()
 		a.handle = job.handle
 	}
+	if job.refresh {
+		a.finishRefreshJob(ctx, job.err)
+		return true
+	}
 	if job.settings != 0 {
 		if job.err != nil {
 			slog.WarnContext(ctx, "apply idle managed settings", "task", a.id, "error", job.err)
 		}
+		a.appliedSettings = job.settings
 		a.wake()
 		return true
 	}
@@ -664,8 +822,14 @@ func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 		return ManagedChange{}, nil
 	}
 	c := change(r)
+	c.Record.State.LaunchFailed = false
 	if pending, ok := a.pendingCaps.Get(); ok {
-		c.Record.State.ApplyCapabilities(a.available(pending))
+		liveCaps := a.available(pending)
+		liveCaps.Provisional = false
+		c.Record.State.ApplyCapabilities(liveCaps)
+		if len(liveCaps.Models) > 0 {
+			c.SaveCatalog = a.catalogUpdate(r, liveCaps)
+		}
 	} else {
 		c.Record.State.Controls.Capabilities = chat.Capabilities{}
 	}
@@ -677,13 +841,33 @@ func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 	if r.NativeID == "" {
 		c.Record.ProvisionalID = mo.None[string]()
 	}
+	c.FinishOpen = chat.Done
 	if r.State.Delivery == execution.Preparing {
+		if held, ok := holdReadyAttempt(c, r); ok {
+			return held, nil
+		}
 		c.Record.State.Status = chat.Working
 	} else if group, ok := c.Record.State.Claim(false); ok {
 		c.Record = begin(c.Record, group, true)
 	}
-	c.FinishOpen = chat.Done
 	return c, nil
+}
+
+// holdReadyAttempt holds a Preparing startup attempt when live capabilities reject its selection or images.
+func holdReadyAttempt(c ManagedChange, r ManagedRecord) (ManagedChange, bool) {
+	if !canRestoreToQueue(r) {
+		return ManagedChange{}, false
+	}
+	caps := c.Record.State.Controls.Capabilities
+	if choice, ok := r.Selection.Choice.Get(); ok && !caps.CanApplySaved(choice) {
+		reason := "session no longer supports " + formatSelection(choice)
+		return holdUnsentAttempt(c, chat.HoldSelection, reason, mo.Some(choice)), true
+	}
+	if imgErr := caps.ImageBudget(r.Selection.Choice.OrElse(caps.Effective.OrEmpty()), false).
+		CheckGroup(r.Messages); imgErr != nil {
+		return holdUnsentAttempt(c, chat.HoldImageLimit, imgErr.Error(), mo.None[chat.Selection]()), true
+	}
+	return ManagedChange{}, false
 }
 
 // fail persists a terminal failure state for the conversation.

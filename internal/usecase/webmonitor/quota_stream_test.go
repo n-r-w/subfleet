@@ -48,7 +48,7 @@ func TestOpenStreamQuotaAttachDetachAndIdleDelivery(t *testing.T) {
 		OutcomesRev: 0,
 	})
 
-	svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, tracker)
+	svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, tracker, nil)
 
 	// Act by opening the stream, consuming opening sync, waking with a stale revision, then advancing.
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
@@ -128,7 +128,7 @@ func TestOpenStreamQuotaDetachesOnEarlyErrors(t *testing.T) {
 		repo.EXPECT().ReadTaskActivity(gomock.Any(), "task-1", int64(0), 0, maxLiveCatchUpRows).
 			Return(ActivityPage{}, TaskActivityMissing, syncErr)
 
-		svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, tracker)
+		svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, tracker, nil)
 
 		// Act by opening the task stream.
 		stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
@@ -176,7 +176,7 @@ func TestOpenStreamQuotaDetachesOnEarlyErrors(t *testing.T) {
 		historyErr := errors.New("history unavailable")
 		repo.EXPECT().ReadSessionHistory(gomock.Any(), "sess-1").Return(SessionHistory{}, false, historyErr)
 
-		svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, tracker)
+		svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, tracker, nil)
 
 		// Act by opening the session stream.
 		stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
@@ -210,7 +210,7 @@ func TestOpenStreamMonitorOnlySkipsQuotaAttach(t *testing.T) {
 	factory.EXPECT().OpenFeed(gomock.Any()).Return(feed, nil).Times(1)
 	feed.EXPECT().Close().Times(1)
 
-	svc := New(nil, source, nil, nil, "", mo.None[string](), nil, nil, factory, tracker)
+	svc := New(nil, source, nil, nil, "", mo.None[string](), nil, nil, factory, tracker, nil)
 
 	// Act by opening and closing a monitor-only stream.
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
@@ -271,7 +271,7 @@ func TestOpenStreamQuotaDeliveredInBusyInterleavedLane(t *testing.T) {
 	monitorEvent := taskSignal(webcontroller.StreamEventMonitorUpdate)
 	feed.EXPECT().TryNext().Return(monitorEvent, true).AnyTimes()
 
-	svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, factory, tracker)
+	svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, factory, tracker, nil)
 
 	// Act by opening the stream, reading stream_synced, and closing successive quota wakes while the feed stays busy.
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
@@ -352,7 +352,7 @@ func TestOpenStreamQuotaSamplesAfterAttachAndPreservesOpeningSync(t *testing.T) 
 	repo.EXPECT().ReadTaskActivity(gomock.Any(), "task-1", int64(0), 0, maxLiveCatchUpRows).
 		Return(ActivityPage{}, TaskActivityMissing, nil)
 
-	svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, tracker)
+	svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, tracker, nil)
 
 	// Act by opening a stream whose opening sync queues both stream_synced and task_changed.
 	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
@@ -408,7 +408,19 @@ func TestOpenStreamQuotaAlternatesWithTaskReplay(t *testing.T) {
 		}, TaskActivityOK, nil).Times(1)
 
 	var stream transcriptStream
-	stream.service = New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), nil, nil, nil, nil)
+	stream.service = New(
+		repo,
+		source,
+		nil,
+		NewMockFileGrantIssuer(ctrl),
+		"",
+		mo.None[string](),
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
 	stream.task = "task-1"
 	stream.drainTask = true
 	stream.quotaRev = 1

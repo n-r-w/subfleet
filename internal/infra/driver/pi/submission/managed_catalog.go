@@ -79,6 +79,8 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64, wake str
 		Models:          nil,
 		Commands:        nil,
 		CommandsPending: false,
+		Provisional:     false,
+		ImageKnown:      true,
 	}
 	for _, m := range r.Models {
 		if m.ID == "" || m.Provider == "" {

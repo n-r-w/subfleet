@@ -146,6 +146,20 @@ func (mr *MockManagedCatalogMockRecorder) ManagedLaunch(arg0, arg1, arg2 any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ManagedLaunch", reflect.TypeOf((*MockManagedCatalog)(nil).ManagedLaunch), arg0, arg1, arg2)
 }
 
+// ManagedLaunchCatalog mocks base method.
+func (m *MockManagedCatalog) ManagedLaunchCatalog() ManagedLaunchCatalog {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ManagedLaunchCatalog")
+	ret0, _ := ret[0].(ManagedLaunchCatalog)
+	return ret0
+}
+
+// ManagedLaunchCatalog indicates an expected call of ManagedLaunchCatalog.
+func (mr *MockManagedCatalogMockRecorder) ManagedLaunchCatalog() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ManagedLaunchCatalog", reflect.TypeOf((*MockManagedCatalog)(nil).ManagedLaunchCatalog))
+}
+
 // MemoryAccess mocks base method.
 func (m *MockManagedCatalog) MemoryAccess(actor delegation.Identity) memory.Scope {
 	m.ctrl.T.Helper()

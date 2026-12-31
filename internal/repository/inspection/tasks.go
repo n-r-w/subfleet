@@ -10,6 +10,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
@@ -53,7 +54,8 @@ func taskNavigation(navigation, members string) string {
         coalesce(p.id,''),coalesce(p.workflow_id,''),coalesce(p.stage_id,''),coalesce(p.status,''),
         coalesce(p.description,''),coalesce(p.cwd,''),coalesce(p.physical_cwd,''),p.stage_summary,p.session_id,p.reason,
         coalesce(p.revision,0),coalesce(c.status,''),coalesce(c.revision,0),coalesce(c.attempt_id,0),
- coalesce(c.diagnostic,''),coalesce(a1.delivery,''),a1.outcome,
+ coalesce(c.diagnostic,''),coalesce(c.launch_failed,0),
+ coalesce(nullif(a1.delivery,'returned'),''),nullif(a1.outcome,'returned'),
  coalesce(o.managed_epoch,0),o.worktree_id,EXISTS(SELECT 1 FROM managed_calls w
  WHERE w.owner=t.id AND w.attempt_id=c.attempt_id AND ` + outstandingWait + `),
  ` + admittedOperationIDSubquery("t.id", chat.Compact) + `,
@@ -164,6 +166,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			&state.Version.Revision,
 			&state.Version.AttemptID,
 			&state.Diagnostic,
+			&state.LaunchFailed,
 			&state.Delivery,
 			&state.Outcome,
 			&state.Epoch, &row.WorktreeID, &row.Waiting, &state.Compaction, &nativeID,
@@ -205,8 +208,11 @@ func (s *readSnapshot) ReadTask(
 	if err != nil || len(tasks) == 0 {
 		return webmonitor.TaskRecord{}, false, err
 	}
+	var backend mo.Option[config.Backend]
 	if state, ok := tasks[0].Chat.Get(); ok {
-		if readErr := viewrow.Controls(ctx, tx, &state); readErr != nil {
+		var readErr error
+		backend, readErr = viewrow.Controls(ctx, tx, &state)
+		if readErr != nil {
 			return webmonitor.TaskRecord{}, false, readErr
 		}
 		tasks[0].Chat = mo.Some(state)
@@ -221,6 +227,7 @@ func (s *readSnapshot) ReadTask(
 	}
 	return webmonitor.TaskRecord{
 		Task:      tasks[0],
+		Backend:   backend,
 		Sessions:  sessions,
 		Workflows: runs,
 	}, true, nil

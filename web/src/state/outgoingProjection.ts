@@ -72,7 +72,14 @@ export function projectOutgoing(state: TaskState, pending: readonly Operation[])
   let reserved: Receipt | undefined;
   for (const op of pending) {
     const { receipt: r, source } = op;
-    if (!r || r.task_id !== state.task.id || !hasAdmission(op, r) || posted.has(op.id)) continue;
+    if (
+      !r ||
+      r.task_id !== state.task.id ||
+      !hasAdmission(op, r) ||
+      posted.has(op.id) ||
+      (op.intent.kind === 'send' && queue.some((item) => item.operation_id === op.id))
+    )
+      continue;
     if (
       op.intent.kind === 'send' &&
       r.placement_cursor &&

@@ -525,6 +525,74 @@ func (c *ManagedChange) holdQueue() {
 	c.Restored = r.State.Hold(c.Restored)
 }
 
+// canRestoreToQueue reports whether a Preparing attempt's messages precede any already-queued items.
+func canRestoreToQueue(r ManagedRecord) bool {
+	return len(r.Messages) > 0 &&
+		(len(r.State.Queue) == 0 || r.Messages[len(r.Messages)-1].ID < r.State.Queue[0].ID)
+}
+
+// classifyPreWriteHold maps definitely-unsent pre-write rejections onto their hold category.
+func classifyPreWriteHold(err error) (kind chat.HoldKind, reason string, overflow, ok bool) {
+	if imgErr, isImg := errors.AsType[chat.ImageLimitError](err); isImg {
+		return chat.HoldImageLimit, imgErr.Error(), false, true
+	}
+	if ovErr, isOv := errors.AsType[OverflowError](err); isOv {
+		return chat.HoldImageLimit, ovErr.Error(), true, true
+	}
+	if selErr, isSel := errors.AsType[SelectionMismatchError](err); isSel {
+		return chat.HoldSelection, selErr.Error(), false, true
+	}
+	if errors.Is(err, errSelectionChanged) {
+		return chat.HoldSelection, err.Error(), false, true
+	}
+	return "", "", false, false
+}
+
+// formatSelection renders a model and optional thinking choice for pre-write hold notices.
+func formatSelection(sel chat.Selection) string {
+	if sel.Thinking == "" {
+		return sel.Model
+	}
+	return sel.Model + " / " + sel.Thinking
+}
+
+// holdUnsentAttempt returns a definitely-unsent Preparing attempt to the paused queue without marking failure.
+func holdUnsentAttempt(
+	c ManagedChange,
+	kind chat.HoldKind,
+	reason string,
+	selection mo.Option[chat.Selection],
+) ManagedChange {
+	v := &c.Record.State
+	v.Status = chat.Ready
+	v.Blocked = false
+	v.Diagnostic = ""
+	v.LaunchFailed = false
+	v.Delivery = ""
+	v.Outcome = mo.None[execution.Outcome]()
+	v.ClosedToCorrections = true
+	c.Revoke = false
+	c.Event = ""
+	c.ReturnedAttempt = true
+	c.FinishInput = chat.Done
+	c.Restored = v.Hold(c.Record.Messages)
+	v.Controls.Hold = mo.Some(chat.HoldNotice{
+		Kind:      kind,
+		Reason:    reason,
+		Selection: selection,
+		ItemID:    c.Record.Messages[0].ID,
+	})
+	return c
+}
+
+// catalogUpdate builds a guarded orchestrator catalog update when the actor's chat matches the active publication.
+func (a *chatActor) catalogUpdate(r ManagedRecord, caps chat.Capabilities) mo.Option[OrchestratorCatalogUpdate] {
+	if a.manager == nil {
+		return mo.None[OrchestratorCatalogUpdate]()
+	}
+	return a.manager.managed.catalogUpdateForRecord(r, caps)
+}
+
 // failChat marks the conversation failed, revokes its binding, and classifies any unfinished turn.
 func failChat(r ManagedRecord, cause error) ManagedChange {
 	input := r.resolveTerminalInput()
@@ -537,6 +605,7 @@ func failChat(r ManagedRecord, cause error) ManagedChange {
 	v.Blocked = false
 	v.Diagnostic = cause.Error()
 	v.Status = chat.Failed
+	v.LaunchFailed = r.State.Status == chat.Starting
 	if r.State.Status == chat.Starting {
 		c.FinishOpen = chat.Failed
 	}
@@ -587,8 +656,14 @@ func (a *chatActor) replaceCapabilities(r ManagedRecord, caps chat.Capabilities)
 	if caps.Revision <= r.State.Controls.Capabilities.Revision {
 		return ManagedChange{}, nil
 	}
+	liveCaps := a.available(caps)
+	liveCaps.Provisional = false
+	prev := r.State.Controls.Capabilities
 	c := change(r)
-	c.Record.State.ApplyCapabilities(a.available(caps))
+	c.Record.State.ApplyCapabilities(liveCaps)
+	if len(liveCaps.Models) > 0 && !prev.SameInventory(liveCaps) {
+		c.SaveCatalog = a.catalogUpdate(r, liveCaps)
+	}
 	return c, nil
 }
 
@@ -599,8 +674,7 @@ func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, err
 		return ManagedChange{}, ErrStaleHandle
 	}
 	caps := r.State.Controls.Capabilities
-	if choice, ok := r.Selection.Choice.Get(); ok &&
-		(!caps.Supports(choice) || !caps.Confirms(choice)) {
+	if choice, ok := r.Selection.Choice.Get(); ok && !caps.ConfirmsSelection(choice) {
 		return ManagedChange{}, errSelectionChanged
 	}
 	// A settings change or live discovery may have replaced the snapshot during preflight.
@@ -608,7 +682,7 @@ func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, err
 		return ManagedChange{}, err
 	}
 	if err := caps.ImageBudget(caps.Effective.OrEmpty(), false).CheckGroup(r.Messages); err != nil {
-		return ManagedChange{}, errors.Join(errSelectionChanged, err)
+		return ManagedChange{}, err
 	}
 	if r.NativeID == "" {
 		c.Record.ProvisionalID = target

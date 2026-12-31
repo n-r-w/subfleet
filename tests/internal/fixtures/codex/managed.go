@@ -47,8 +47,12 @@ func (h *Fixture) InstallManaged(client string, withWorker, gateCatalog bool) (a
 	}
 	const wrapper = `#!/bin/sh
 if [ "$1" = --version ]; then echo 'codex-cli 0.179.0'; exit; fi
-printf '%%s\n' "$$" > %q
-if [ %t = true ]; then (umask 077; printf '%%s' "$%s" > %q); fi
+case " $* " in
+  *"mcp_servers.subfleet="*)
+    printf '%%s\n' "$$" > %q
+    if [ %t = true ]; then (umask 077; printf '%%s' "$%s" > %q); fi
+    ;;
+esac
 GORACE=atexit_sleep_ms=0 CODEX_FIXTURE_PEER=1 exec %q -test.run='^TestCodexFixturePeer$' -- "$@"
 `
 	script := fmt.Appendf(nil, wrapper, filepath.Join(h.dir, managedPIDFile),
@@ -184,6 +188,7 @@ func RunManagedPeer(t *testing.T) {
 	var turn, prompt, answer string
 	var steerGate *os.File
 	turns := 0
+	discoveredOnce := false
 	// Act on each ordered request using the actual bound tool inventory.
 	for scanner.Scan() {
 		var req struct {
@@ -205,31 +210,43 @@ func RunManagedPeer(t *testing.T) {
 				requested, _ := p[framing.NativeThreadKey].(string)
 				recordManagedWire(t, home, map[string]string{"method": req.Method, "thread_id": requested})
 			}
+			replyModel, replyEffort := managedFixtureModel, "high"
 			if req.Method == framing.ThreadResume {
 				thread = p[framing.NativeThreadKey].(string)
 				if rejectManagedResume(t, thread) {
 					managedRequestError(t, req.ID, managedMissingThread)
 					continue
 				}
-			} else if checkManagedReplacement(t) {
-				thread = managedFreshThread
-			}
-			if settleMemoryTurns {
-				// These cases test the daemon's HTTP MCP contract, not the stdio bridge process.
-				require.Len(t, args, 3)
-				client = mcptest.ConnectHTTP(t, args[2], mcptest.HTTPBinding{
-					Proof:     os.Getenv(configenv.ManagedProofEnv),
-					Delegated: "",
-				})
 			} else {
-				var err error
-				client, err = sdk.Connect(
-					t.Context(),
-					&mcp.CommandTransport{Command: cmd, TerminateDuration: 0, MaxLineLength: 0},
-					nil,
-				)
-				require.NoError(t, err)
-				t.Cleanup(func() { _ = client.Close() })
+				if checkManagedReplacement(t) {
+					thread = managedFreshThread
+				}
+				// Dynamic live-catalog cases validate requested launch models so stale overrides trigger fallback.
+				var rejectReason string
+				replyModel, replyEffort, rejectReason = resolveManagedStartSelection(t, home, p)
+				if rejectReason != "" {
+					managedRequestError(t, req.ID, rejectReason)
+					continue
+				}
+			}
+			if client == nil {
+				if settleMemoryTurns {
+					// These cases test the daemon's HTTP MCP contract, not the stdio bridge process.
+					require.Len(t, args, 3)
+					client = mcptest.ConnectHTTP(t, args[2], mcptest.HTTPBinding{
+						Proof:     os.Getenv(configenv.ManagedProofEnv),
+						Delegated: "",
+					})
+				} else {
+					var err error
+					client, err = sdk.Connect(
+						t.Context(),
+						&mcp.CommandTransport{Command: cmd, TerminateDuration: 0, MaxLineLength: 0},
+						nil,
+					)
+					require.NoError(t, err)
+					t.Cleanup(func() { _ = client.Close() })
+				}
 			}
 			reply(map[string]any{
 				"thread": map[string]any{
@@ -240,11 +257,23 @@ func RunManagedPeer(t *testing.T) {
 				"approvalPolicy":  "never",
 				"cwd":             p["cwd"],
 				"sandbox":         map[string]string{"type": "dangerFullAccess"},
-				"model":           managedFixtureModel,
+				"model":           replyModel,
 				"modelProvider":   "fixture-provider",
-				"reasoningEffort": "high",
+				"reasoningEffort": replyEffort,
 			})
 		case "model/list":
+			if liveSpec, hasLive := loadManagedCatalogSpec(t, home, managedLiveCatalogFile); hasLive {
+				if gatedCatalog && !discoveredOnce {
+					signal, gated := awaitCatalogGate(t, home)
+					if gated && signal == catalogFail {
+						return
+					}
+					recordManagedWire(t, home, map[string]string{"method": "catalog/released"})
+				}
+				discoveredOnce = true
+				reply(managedCatalogSpecPayload(liveSpec))
+				continue
+			}
 			catalog := managedCatalog(t)
 			if catalog == nil {
 				return
@@ -312,6 +341,10 @@ func RunManagedPeer(t *testing.T) {
 					managedCompleteTurn(t, thread, turn, answer)
 				}
 			default:
+				if strings.HasPrefix(prompt, managedCompletePrefix) {
+					managedCompleteTurn(t, thread, turn, prompt+" "+managedSelection(p))
+					continue
+				}
 				managedAnswer(t, thread, turn, prompt)
 			}
 		case framing.ThreadCompactStart:
@@ -591,6 +624,20 @@ func runManagedQuotaProbePeer(t *testing.T) {
 					"account": map[string]any{"type": "apiKey"},
 				},
 			})
+			return
+		case "model/list":
+			home := os.Getenv("CODEX_HOME")
+			recordManagedProbe(t, home)
+			spec, hasSpec := loadManagedCatalogSpec(t, home, managedProbeCatalogFile)
+			if !hasSpec {
+				codexFrame(t, map[string]any{"id": req.ID, "result": map[string]any{"data": []any{}}})
+				return
+			}
+			if spec.Error != "" {
+				managedRequestError(t, req.ID, os.ExpandEnv(spec.Error))
+				return
+			}
+			codexFrame(t, map[string]any{"id": req.ID, "result": managedCatalogSpecPayload(spec)})
 			return
 		}
 	}

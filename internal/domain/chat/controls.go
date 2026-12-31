@@ -2,6 +2,7 @@ package chat
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -144,6 +145,25 @@ type Capabilities struct {
 	Steer bool
 	// Compact reports support for dedicated native context compaction.
 	Compact bool
+	// Provisional reports whether Models and Images were seeded from cached orchestrator state rather than a live handle.
+	Provisional bool
+	// ImageKnown reports whether Images authoritatively describes image support for Models.
+	ImageKnown bool
+}
+
+// HasModel reports whether name is present in the advertised selectable model list.
+func (c Capabilities) HasModel(name string) bool {
+	return modelsContain(c.Models, name)
+}
+
+// SameInventory reports whether c and other describe the same model list, thinking levels, and image limits.
+func (c Capabilities) SameInventory(other Capabilities) bool {
+	if c.ImageKnown != other.ImageKnown || !maps.Equal(c.Images, other.Images) {
+		return false
+	}
+	return slices.EqualFunc(c.Models, other.Models, func(a, b Model) bool {
+		return a.Name == b.Name && a.ModelOnly == b.ModelOnly && slices.Equal(a.Thinking, b.Thinking)
+	})
 }
 
 // ImageBudget reports the discovered allowances for a selection and operation.
@@ -177,6 +197,8 @@ type Controls struct {
 	SettingsRevision, UsedRevision int64
 	// Desired holds the user-selected model and thinking override for subsequent turns.
 	Desired mo.Option[Selection]
+	// Hold records the pre-write selection or image-limit reason that paused the queue.
+	Hold mo.Option[HoldNotice]
 }
 
 // clearEncodedOverflow forgets rejection evidence for the previous model or head group.
@@ -234,7 +256,12 @@ func (c Capabilities) Confirms(v Selection) bool {
 
 // Supports checks the pair, not two independent catalogs.
 func (c Capabilities) Supports(v Selection) bool {
-	for _, model := range c.Models {
+	return modelsSupport(c.Models, v)
+}
+
+// modelsSupport checks whether models contains v.Model with an allowed thinking level.
+func modelsSupport(models []Model, v Selection) bool {
+	for _, model := range models {
 		if model.Name == v.Model && v.Model != "" {
 			return slices.Contains(model.Thinking, v.Thinking) || model.ModelOnly && v.Thinking == ""
 		}
@@ -242,10 +269,35 @@ func (c Capabilities) Supports(v Selection) bool {
 	return false
 }
 
-// CanApplySaved permits switching models to discover dependent levels for an
-// already admitted selection. Dispatch still requires full support and readback.
+// modelsContain reports whether models includes a non-empty entry matching name.
+func modelsContain(models []Model, name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, model := range models {
+		if model.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// ConfirmsFixed reports whether a live fixed-model session without selectable inventory confirms v.
+func (c Capabilities) ConfirmsFixed(v Selection) bool {
+	return len(c.Models) == 0 && !c.Provisional && c.Revision > 0 && c.Confirms(v)
+}
+
+// ConfirmsSelection reports whether live capabilities confirm v either within the selectable inventory
+// or on a live fixed-model session without selectable inventory.
+func (c Capabilities) ConfirmsSelection(v Selection) bool {
+	return c.Confirms(v) && (c.Supports(v) || c.ConfirmsFixed(v))
+}
+
+// CanApplySaved permits applying or retaining an already admitted selection, including
+// confirmed live fixed-model sessions without selectable inventory and model switches
+// that must discover dependent thinking levels. Dispatch still requires confirmation.
 func (c Capabilities) CanApplySaved(v Selection) bool {
-	if c.Supports(v) {
+	if c.Supports(v) || c.ConfirmsFixed(v) {
 		return true
 	}
 	model := Selection{
@@ -353,12 +405,32 @@ func (s State) correctionTarget() bool {
 		(s.Delivery == execution.Preparing || s.Delivery == execution.Dispatching || s.Delivery == execution.Acknowledged)
 }
 
+// UnavailableSelection reports whether the saved Desired choice is rejected by the current catalog or live session.
+func (s State) UnavailableSelection() bool {
+	desired, ok := s.Controls.Desired.Get()
+	if !ok {
+		return false
+	}
+	caps := s.Controls.Capabilities
+	if len(caps.Models) > 0 || (!caps.Provisional && caps.Revision > 0) {
+		return !caps.CanApplySaved(desired)
+	}
+	return false
+}
+
+// CanEditSettings reports whether the operator may choose or repair next-turn model settings.
+func (s State) CanEditSettings() bool {
+	return s.releasableIdle() || s.CanQueue() ||
+		(!s.Stopping && !s.Blocked && s.Status == Starting && s.Active.IsNone())
+}
+
 // CanSelectWorkflow permits a durable workflow change between turns.
 func (s State) CanSelectWorkflow() bool { return s.releasableIdle() }
 
 // CanResume permits explicit queue recovery between turns once startup is no longer pending.
 func (s State) CanResume() bool {
-	return !s.Blocked && s.releasableIdle() && s.Controls.Paused && len(s.prefix()) > 0 && s.Overflow() == ""
+	return !s.Blocked && !s.UnavailableSelection() && s.releasableIdle() &&
+		s.Controls.Paused && len(s.prefix()) > 0 && s.Overflow() == ""
 }
 
 // Current binds a selection to its originating snapshot.
@@ -369,7 +441,7 @@ func (s State) Current(r Request) bool {
 // Select changes only the desired pair for the next ordinary turn.
 func (s *State) Select(r Request) bool {
 	c := &s.Controls
-	if !s.releasableIdle() && !s.CanQueue() || !s.Current(r) || r.Revision != c.SettingsRevision ||
+	if !s.CanEditSettings() || !s.Current(r) || r.Revision != c.SettingsRevision ||
 		!c.Capabilities.Supports(r.Choice) {
 		return false
 	}
@@ -378,6 +450,11 @@ func (s *State) Select(r Request) bool {
 		c.clearEncodedOverflow()
 	}
 	c.Desired = mo.Some(r.Choice)
+	if hold, ok := c.Hold.Get(); ok {
+		if hold.Kind == HoldSelection || (hold.Kind == HoldImageLimit && s.Overflow() == "") {
+			c.Hold = mo.None[HoldNotice]()
+		}
+	}
 	return true
 }
 
@@ -469,13 +546,21 @@ func (s *State) updatePending(n int, kind string, r Request, images []Image) Mes
 	s.Queue = slices.Clone(s.Queue)
 	if kind == Withdraw {
 		s.Queue = slices.Delete(s.Queue, n, n+1)
+		if hold, ok := s.Controls.Hold.Get(); ok && hold.ItemID == m.ID {
+			s.Controls.Hold = mo.None[HoldNotice]()
+		}
 		if len(s.Queue) == 0 {
 			s.Controls.Paused = false
 			s.Controls.EditOwner, s.Controls.EditItemID = "", 0
+			s.Controls.Hold = mo.None[HoldNotice]()
 		}
 	} else {
 		m.Text, m.Images, m.Binding = r.Text, images, s.Prompt(r.Text)
 		s.Queue[n] = m
+		if hold, ok := s.Controls.Hold.Get(); ok && hold.Kind == HoldImageLimit &&
+			hold.ItemID == m.ID && s.Overflow() == "" {
+			s.Controls.Hold = mo.None[HoldNotice]()
+		}
 	}
 	return m
 }
@@ -499,7 +584,7 @@ func (s State) prefix() []Message {
 // QueueModel selects the model that will receive the next claim.
 func (s State) QueueModel() string {
 	c := s.Controls
-	return c.Desired.OrElse(c.Capabilities.Effective.OrEmpty()).Model
+	return c.Desired.OrElse(c.Capabilities.Effective.OrElse(s.ConfiguredSelection.OrEmpty())).Model
 }
 
 // RecordOverflow blocks only the model that rejected the request, not a newer selection.
@@ -540,24 +625,32 @@ func (s *State) PauseOnOverflow() {
 
 // Claim freezes one FIFO turn or imposes a recovery hold without consuming any part.
 func (s *State) Claim(resume bool) ([]Message, bool) {
-	if resume {
-		if !s.CanResume() {
-			return nil, false
-		}
-	} else {
-		if !s.releasableIdle() || s.Controls.Held() || len(s.prefix()) == 0 {
-			return nil, false
-		}
-		s.PauseOnOverflow()
-		if s.Controls.Paused {
-			return nil, false
-		}
+	if !s.canClaim(resume) {
+		return nil, false
 	}
 	group := s.prefix()
 	s.Queue = s.Queue[len(group):]
 	s.Controls.QueueRevision++
 	s.Controls.Paused = false
+	s.Controls.Hold = mo.None[HoldNotice]()
 	return slices.Clip(group), true
+}
+
+// canClaim evaluates resume or automatic claim eligibility, imposing a recovery pause when blocked.
+func (s *State) canClaim(resume bool) bool {
+	if resume {
+		return s.CanResume()
+	}
+	if !s.releasableIdle() || s.Controls.Held() || len(s.prefix()) == 0 {
+		return false
+	}
+	if s.UnavailableSelection() {
+		s.Controls.Paused = true
+		s.Controls.QueueRevision++
+		return false
+	}
+	s.PauseOnOverflow()
+	return !s.Controls.Paused
 }
 
 // Hold pauses Queue recovery and restores only definitely unsubmitted work.

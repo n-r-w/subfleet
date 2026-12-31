@@ -99,7 +99,10 @@ function terminalState({ chat, task }: TaskState) {
   if (task.archived) return { label: archivedLabel, tone: 'muted' };
   if (!chat) return undefined;
   if (chat.status === 'failed')
-    return { label: chat.attempt_id ? failedLabel : launchFailedLabel, tone: 'red' };
+    return {
+      label: chat.launch_failed || !chat.attempt_id ? launchFailedLabel : failedLabel,
+      tone: 'red',
+    };
   // Diagnostics from the prior reply do not describe the active compaction.
   if (chat.controls?.compacting) return undefined;
   if (chat.error) return { label: failedLabel, tone: 'red' };
@@ -340,7 +343,7 @@ export function TaskHeader({
             disabled={!current || !work.enabled || work.blocksOpen(task.id)}
             onClick={() => void work.run({ kind: 'open', task: task.id })}
           >
-            {chat.attempt_id ? resumeLabel : retryLaunchLabel}
+            {chat.launch_failed || !chat.attempt_id ? retryLaunchLabel : resumeLabel}
           </Button>
         )}
         {stopAction}
@@ -535,7 +538,8 @@ export function TaskHeader({
 }
 
 function failureSummary(chat: Chat) {
-  if (chat.status === 'failed' && !chat.attempt_id) return 'Could not start the chat.';
+  if (chat.status === 'failed' && (chat.launch_failed || !chat.attempt_id))
+    return 'Could not start the chat.';
   if (chat.delivery === 'uncertain')
     return 'Delivery uncertain. Check history before sending again.';
   if (chat.delivery === 'refused') return 'The message was not delivered.';

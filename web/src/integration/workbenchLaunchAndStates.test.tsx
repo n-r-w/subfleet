@@ -449,6 +449,7 @@ describe('Managed workbench', () => {
     const controls = {
       models: [{ model: 'Vision', thinking: ['high', 'low'] }],
       effective: { model: 'Vision', thinking: 'high' },
+      can_edit_settings: true,
       can_select_workflow: true,
       paused: true,
       can_resume: true,

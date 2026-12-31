@@ -95,10 +95,10 @@ func RunPeer(t *testing.T) {
 				_, _ = fmt.Fprintln(os.Stderr, "upstream unreachable during session/new")
 				select {}
 			}
-			if scenario == managedCompactionScenario {
+			if scenario == managedCompactionScenario || scenario == "managed-catalog" {
 				discoverGenericManaged(t, env.Params)
 			}
-			handleSessionNew(send, env.ID, env.Params)
+			handleSessionNew(send, env.ID, env.Params, scenario)
 		case framing.MethodSessionResume:
 			if scenario == "stall-resume" {
 				_, _ = fmt.Fprintln(os.Stderr, "upstream unreachable during session/resume")
@@ -142,7 +142,7 @@ func handleInitialize(send func(any), id jsontext.Value, scenario string) {
 }
 
 // handleSessionNew records native instruction metadata and returns a session with advertised configOptions.
-func handleSessionNew(send func(any), id, params jsontext.Value) {
+func handleSessionNew(send func(any), id, params jsontext.Value, scenario string) {
 	var body struct {
 		SystemPrompt *struct {
 			Mode    string `json:"mode"`
@@ -175,16 +175,42 @@ func handleSessionNew(send func(any), id, params jsontext.Value) {
 			},
 		},
 	)
+	configOptions := []map[string]any{
+		{"id": "opt-model", "category": "model", "currentValue": "default"},
+		{"id": "opt-think", "category": "thought_level", "currentValue": "low"},
+		{"id": "opt-mode", "category": "mode", "currentValue": "default"},
+	}
+	if scenario == "managed-catalog" {
+		configOptions = []map[string]any{
+			{
+				"type":         "select",
+				"id":           "opt-model",
+				"category":     "model",
+				"currentValue": "generic-model-1",
+				"options": []map[string]string{
+					{"value": "generic-model-1"},
+					{"value": "generic-model-2"},
+				},
+			},
+			{
+				"type":         "select",
+				"id":           "opt-think",
+				"category":     "thought_level",
+				"currentValue": "low",
+				"options": []map[string]string{
+					{"value": "low"},
+					{"value": "high"},
+				},
+			},
+			{"id": "opt-mode", "category": "mode", "currentValue": "default"},
+		}
+	}
 	send(framing.ResultResponse{
 		Version: framing.RPCVersion,
 		ID:      id,
 		Result: map[string]any{
-			"sessionId": "acp-sess-1",
-			"configOptions": []map[string]any{
-				{"id": "opt-model", "category": "model", "currentValue": "default"},
-				{"id": "opt-think", "category": "thought_level", "currentValue": "low"},
-				{"id": "opt-mode", "category": "mode", "currentValue": "default"},
-			},
+			"sessionId":     "acp-sess-1",
+			"configOptions": configOptions,
 		},
 	})
 }
