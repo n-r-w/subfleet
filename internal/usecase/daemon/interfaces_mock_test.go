@@ -145,10 +145,10 @@ func (m *MockManagedAgentManager) EXPECT() *MockManagedAgentManagerMockRecorder 
 }
 
 // Materialize mocks base method.
-func (m *MockManagedAgentManager) Materialize(arg0 context.Context, arg1 config.Config) (map[string]string, error) {
+func (m *MockManagedAgentManager) Materialize(arg0 context.Context, arg1 config.Config) (ManagedDefinitions, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Materialize", arg0, arg1)
-	ret0, _ := ret[0].(map[string]string)
+	ret0, _ := ret[0].(ManagedDefinitions)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

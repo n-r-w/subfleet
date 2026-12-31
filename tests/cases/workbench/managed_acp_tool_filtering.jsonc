@@ -1,0 +1,58 @@
+// Verify managed Antigravity ACP tool filtering end to end: reload rejections, disjoint .md materialization, --agent launch without _meta duplication, pruning retention for saved managed chats, and cold reopen after removing the profile.
+{
+  "name": "Managed ACP Antigravity tool filtering materialization launch and retention",
+  "steps": [
+    // Arrange an Antigravity ACP daemon with filtered managed profiles (including one sharing a delegated role's name).
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
+    {"id":"workdir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"managed-stop-resume"}},
+    {"id":"configure","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [instructed, restricted, native_agent, override_env]}","to":"orchestrator:\n  agents: [instructed, restricted]\n  managed:\n    coding:\n      backend: agy_acp_override\n      instructions: MANAGED_ORCH_STATIC_RULE\n      tools: [read_file, edit_file]\n    restricted:\n      backend: agy_acp_override\n      exclude_tools: [schedule]"}},
+    {"id":"bridge","kind":"prepare","handler":"PrepareManagedACPBridge","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+
+    // Assert startup materialized disjoint definitions for the delegated role and both managed orchestrators.
+    {"id":"materialized","kind":"verify","handler":"ReadReloadFiles","request":{"path":"agents"},"expect":{"files":[{"$matches":"^subfleet-acp-orch-coding-.*\\.md$"},{"$matches":"^subfleet-acp-orch-restricted-.*\\.md$"},{"$matches":"^subfleet-acp-restricted-.*\\.md$"}]}},
+
+    // Act by attempting reloads with unsupported managed tool filters (Codex, generic ACP empty list, Antigravity --agent conflict).
+    {"id":"bad-codex","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\nbackends:\n  c: {type: codex}\norchestrator:\n  managed: {m: {backend: c, tools: [read]}}\n"}},
+    {"id":"reload-bad-codex","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"managed\\.m.*Codex"}}}},
+
+    {"id":"bad-generic","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\nbackends:\n  g: {type: acp, bin: /bin/true}\norchestrator:\n  managed: {m: {backend: g, tools: []}}\n"}},
+    {"id":"reload-bad-generic","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"managed\\.m.*generic"}}}},
+
+    {"id":"bad-agy-conflict","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\nbackends:\n  a: {type: acp, profile: antigravity, extra_args: [\"--agent\", \"custom\"]}\norchestrator:\n  managed: {m: {backend: a, tools: [read_file]}}\n"}},
+    {"id":"reload-bad-agy-conflict","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"managed\\.m.*--agent"}}}},
+
+    // Act by creating and opening a managed chat on the filtered Antigravity profile.
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch-filtered","configuration":"coding","cwd":"{{steps.workdir.response.cwd}}","physical_cwd":"{{steps.workdir.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready"}}},"timeout_ms":20000}},
+
+    // Assert the spawned peer received --agent subfleet-acp-orch-coding-..., omitted _meta append, and persisted ManagedAgent in SQLite.
+    {"id":"observe","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.workdir.response.cwd}}"},"expect_mode":"partial","expect":{"gone":false,"meta":["headless_caps_ok","no_agy_meta_append","no_std_system_prompt"],"args":[{"$matches":"--agent subfleet-acp-orch-coding-"}]}},
+    {"id":"persisted","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT (json_extract(prepared,'$.ManagedAgent') LIKE '%subfleet-acp-orch-coding-%') AS has_prepared_def, (json_extract(settings,'$.ManagedAgent') LIKE '%subfleet-acp-orch-coding-%') AS has_settings_def FROM managed_conversations"},"expect":{"rows":[{"has_prepared_def":1,"has_settings_def":1}]}},
+
+    // Act by reloading to remove both managed profiles while keeping the saved coding chat.
+    {"id":"restore-base","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
+    {"id":"reload-prune","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload","capture_headers":["Mcp-Session-Id"]},"expect":{"status":200,"body":{"applied":true},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
+
+    // Assert the unreferenced managed orchestrator file (restricted) was pruned while the active delegated role and retained managed chat file (coding) survive.
+    {"id":"after-prune","kind":"verify","handler":"ReadReloadFiles","request":{"path":"agents"},"expect":{"files":[{"$matches":"^subfleet-acp-orch-coding-.*\\.md$"},{"$matches":"^subfleet-acp-restricted-.*\\.md$"}]}},
+
+    // Act by running a turn, stopping and releasing the peer, and cold-reopening from persisted DB state after the profile was removed.
+    {"id":"send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"first","text":"hold this turn"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"working","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"working","delivery":"acknowledged"}}},"timeout_ms":20000}},
+    {"id":"scope","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","path_params":{"task":"{{steps.create.response.body.task_id}}"}}},
+    {"id":"stop","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/stops","body":{"operation_id":"stop","task_id":"{{steps.create.response.body.task_id}}","scope_token":"{{steps.scope.response.body.scope_token}}"},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"stopped","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"outcome":"stopped","stopped_by":"user"}}},"timeout_ms":20000}},
+    {"id":"stop-completed","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/operations/stop"},"event":"fleet_changed","expect":{"status":200,"body":{"disposition":"completed","members":[{"id":"{{steps.create.response.body.task_id}}","disposition":"stopped","stopped_by":"user","retained":false}]}},"timeout_ms":20000}},
+    {"id":"released","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.workdir.response.cwd}}","await_release":true},"expect_mode":"partial","expect":{"gone":true}},
+    {"id":"follow-up","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"second","text":"finish after resume"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"resumed","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","outcome":"completed"}}},"timeout_ms":20000}},
+
+    // Assert cold reopen passed the same --agent subfleet-acp-orch-coding-... without sending _meta on session/resume.
+    {"id":"observe-resumed","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.workdir.response.cwd}}"},"expect_mode":"partial","expect":{"gone":false,"meta":["headless_caps_ok","no_agy_meta_append","no_std_system_prompt","first_prompt_instructions","headless_caps_ok","no_meta_on_resume","first_prompt_instructions"],"args":[{"$matches":"--agent subfleet-acp-orch-coding-"},{"$matches":"--agent subfleet-acp-orch-coding-"}]}},
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}}
+  ]
+}

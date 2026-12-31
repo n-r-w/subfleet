@@ -37,14 +37,15 @@ func TestForegroundDiagnostics(t *testing.T) {
 		WorktreeBranchPrefix: "",
 		StateDir:             stateDir,
 
-		Backends:                 nil,
-		Agents:                   nil,
-		ManagedOrchestrators:     nil,
-		ManagedAgents:            nil,
-		OrchestratorInstructions: "",
-		ServerDriverSettings:     nil,
-		Workflows:                nil,
-		Orchestrator:             config.Permissions{},
+		Backends:                  nil,
+		Agents:                    nil,
+		ManagedOrchestrators:      nil,
+		ManagedAgents:             nil,
+		ManagedOrchestratorAgents: nil,
+		OrchestratorInstructions:  "",
+		ServerDriverSettings:      nil,
+		Workflows:                 nil,
+		Orchestrator:              config.Permissions{},
 	}, &foreground)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, closeLogging()) })

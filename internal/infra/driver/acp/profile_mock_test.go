@@ -278,6 +278,20 @@ func (mr *MockProfileMockRecorder) ValidateBinding(handlerID, installedVersion, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ValidateBinding", reflect.TypeOf((*MockProfile)(nil).ValidateBinding), handlerID, installedVersion, extraArgs)
 }
 
+// ValidateManaged mocks base method.
+func (m *MockProfile) ValidateManaged(choice config.ManagedOrchestrator, backend config.Backend) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ValidateManaged", choice, backend)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ValidateManaged indicates an expected call of ValidateManaged.
+func (mr *MockProfileMockRecorder) ValidateManaged(choice, backend any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ValidateManaged", reflect.TypeOf((*MockProfile)(nil).ValidateManaged), choice, backend)
+}
+
 // MockManagedDefinitionProfile is a mock of ManagedDefinitionProfile interface.
 type MockManagedDefinitionProfile struct {
 	ctrl     *gomock.Controller
@@ -346,17 +360,17 @@ func (mr *MockManagedDefinitionProfileMockRecorder) DefinitionExtension() *gomoc
 }
 
 // NeedsManagedDefinition mocks base method.
-func (m *MockManagedDefinitionProfile) NeedsManagedDefinition(agent config.Agent) bool {
+func (m *MockManagedDefinitionProfile) NeedsManagedDefinition(tools, excludeTools []string) bool {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NeedsManagedDefinition", agent)
+	ret := m.ctrl.Call(m, "NeedsManagedDefinition", tools, excludeTools)
 	ret0, _ := ret[0].(bool)
 	return ret0
 }
 
 // NeedsManagedDefinition indicates an expected call of NeedsManagedDefinition.
-func (mr *MockManagedDefinitionProfileMockRecorder) NeedsManagedDefinition(agent any) *gomock.Call {
+func (mr *MockManagedDefinitionProfileMockRecorder) NeedsManagedDefinition(tools, excludeTools any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NeedsManagedDefinition", reflect.TypeOf((*MockManagedDefinitionProfile)(nil).NeedsManagedDefinition), agent)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NeedsManagedDefinition", reflect.TypeOf((*MockManagedDefinitionProfile)(nil).NeedsManagedDefinition), tools, excludeTools)
 }
 
 // RenderDefinition mocks base method.
@@ -770,6 +784,20 @@ func (m *MockProtectedPathsProfile) ValidateBinding(handlerID, installedVersion 
 func (mr *MockProtectedPathsProfileMockRecorder) ValidateBinding(handlerID, installedVersion, extraArgs any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ValidateBinding", reflect.TypeOf((*MockProtectedPathsProfile)(nil).ValidateBinding), handlerID, installedVersion, extraArgs)
+}
+
+// ValidateManaged mocks base method.
+func (m *MockProtectedPathsProfile) ValidateManaged(choice config.ManagedOrchestrator, backend config.Backend) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ValidateManaged", choice, backend)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ValidateManaged indicates an expected call of ValidateManaged.
+func (mr *MockProtectedPathsProfileMockRecorder) ValidateManaged(choice, backend any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ValidateManaged", reflect.TypeOf((*MockProtectedPathsProfile)(nil).ValidateManaged), choice, backend)
 }
 
 // MockModelThinkingProfile is a mock of ModelThinkingProfile interface.

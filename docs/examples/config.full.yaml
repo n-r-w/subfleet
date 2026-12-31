@@ -184,8 +184,14 @@ orchestrator:
       # instructions_file: prompts/code-review.md
     daily:
       backend: pi
+      # Optional tool filtering (supported on pi and Antigravity acp; rejected on codex and generic acp).
+      # On pi, entries accept exact names or * globs; active MCP tools stay available unless an MCP pattern is listed.
+      # tools: [read, bash, edit, write, grep, find, ls] # [] disables built-in/non-MCP tools while keeping MCP tools
+      # exclude_tools: [write]
     design:
       backend: antigravity
+      # tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, schedule]
+      # exclude_tools: [schedule] # alone, subtracts from the 7-tool Antigravity base list above
     alternate:
       # Configure this CLI to run unattended and discover the supplied stdio MCP server.
       backend: acp_generic

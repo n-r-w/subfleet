@@ -33,8 +33,30 @@ var (
 	_ config.ManagedConfigDecoder = (*ConfigDecoder)(nil)
 )
 
-// SupportsManaged advertises the managed chat capability of Service.
-func (*ConfigDecoder) SupportsManaged() bool { return true }
+// ValidateManaged rejects blank tool entries in managed Pi tool filters.
+func (*ConfigDecoder) ValidateManaged(choice policy.ManagedOrchestrator, _ policy.Backend) error {
+	if tools, ok := choice.Tools.Get(); ok {
+		if err := validateNonBlankToolEntries("tools", tools); err != nil {
+			return err
+		}
+	}
+	if excludeTools, ok := choice.ExcludeTools.Get(); ok {
+		if err := validateNonBlankToolEntries("exclude_tools", excludeTools); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateNonBlankToolEntries ensures every configured tool name or glob pattern is non-blank.
+func validateNonBlankToolEntries(field string, entries []string) error {
+	for i, entry := range entries {
+		if strings.TrimSpace(entry) == "" {
+			return fmt.Errorf("%s[%d] must not be blank", field, i)
+		}
+	}
+	return nil
+}
 
 // NewConfigDecoder constructs the stateless Pi configuration decoder.
 func NewConfigDecoder() *ConfigDecoder {

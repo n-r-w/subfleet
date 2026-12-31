@@ -27,8 +27,10 @@ var (
 	_ config.ManagedConfigDecoder = (*ConfigDecoder)(nil)
 )
 
-// SupportsManaged advertises the managed chat capability of Service.
-func (*ConfigDecoder) SupportsManaged() bool { return true }
+// ValidateManaged rejects tool filters that Codex does not support per session.
+func (*ConfigDecoder) ValidateManaged(choice policy.ManagedOrchestrator, _ policy.Backend) error {
+	return validateToolFilters(choice.Tools.IsPresent() || choice.ExcludeTools.IsPresent())
+}
 
 // NewConfigDecoder constructs the stateless Codex configuration decoder.
 func NewConfigDecoder() *ConfigDecoder {
@@ -86,8 +88,8 @@ func (*ConfigDecoder) DecodeAgent(f fields.Fields, agent policy.Agent, _ policy.
 	if err := errors.Join(f.Read(modeKey, &options.Mode), f.CheckEmpty()); err != nil {
 		return nil, err
 	}
-	if agent.Tools != nil || agent.ExcludeTools != nil {
-		return nil, errors.New("tools and exclude_tools are unsupported by Codex")
+	if err := validateToolFilters(agent.Tools != nil || agent.ExcludeTools != nil); err != nil {
+		return nil, err
 	}
 	switch options.Mode {
 	case launch.WorkspaceWrite, launch.ReadOnly, launch.FullAccess:
@@ -101,4 +103,12 @@ func (*ConfigDecoder) DecodeAgent(f fields.Fields, agent policy.Agent, _ policy.
 			launch.FullAccess,
 		)
 	}
+}
+
+// validateToolFilters rejects configured tool allowlists or denylists for Codex launches.
+func validateToolFilters(hasFilters bool) error {
+	if hasFilters {
+		return errors.New("tools and exclude_tools are unsupported by Codex")
+	}
+	return nil
 }

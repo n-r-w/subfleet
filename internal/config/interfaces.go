@@ -24,10 +24,11 @@ type DriverConfigDecoder interface {
 	DecodeAgent(fields fields.Fields, agent policy.Agent, backend policy.Backend) ([]byte, error)
 }
 
-// ManagedConfigDecoder opts a driver into managed orchestrator launches.
+// ManagedConfigDecoder opts a driver decoder into managed orchestrator launches and validates managed entries.
 type ManagedConfigDecoder interface {
-	// SupportsManaged reports whether the runtime implements managed chat execution.
-	SupportsManaged() bool
+	DriverConfigDecoder
+	// ValidateManaged validates a managed orchestrator choice against its resolved backend.
+	ValidateManaged(choice policy.ManagedOrchestrator, backend policy.Backend) error
 }
 
 // ServerConfigDecoder validates a driver's settings under server.

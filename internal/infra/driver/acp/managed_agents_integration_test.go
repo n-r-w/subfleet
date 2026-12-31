@@ -85,40 +85,78 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 				Settings:         nil,
 			},
 		},
-		ManagedOrchestrators:     nil,
-		ManagedAgents:            nil,
-		OrchestratorInstructions: "",
-		ServerDriverSettings:     nil,
-		Workflows:                nil,
-		Orchestrator:             policy.Permissions{},
+		ManagedOrchestrators: map[string]policy.ManagedOrchestrator{
+			"restricted": {
+				Backend:        "acp_b",
+				Model:          "",
+				Thinking:       "",
+				Instructions:   "orchestrator rules",
+				Tools:          mo.Some([]string{"read_file"}),
+				ExcludeTools:   mo.None[[]string](),
+				MaxWaitSeconds: mo.None[int](),
+			},
+			"unfiltered": {
+				Backend:        "acp_b",
+				Model:          "",
+				Thinking:       "",
+				Instructions:   "plain rules",
+				Tools:          mo.None[[]string](),
+				ExcludeTools:   mo.None[[]string](),
+				MaxWaitSeconds: mo.None[int](),
+			},
+		},
+		ManagedAgents:             nil,
+		ManagedOrchestratorAgents: nil,
+		OrchestratorInstructions:  "",
+		ServerDriverSettings:      nil,
+		Workflows:                 nil,
+		Orchestrator:              policy.Permissions{},
 	}
 
-	mockProf.MockManagedDefinitionProfile.EXPECT().NeedsManagedDefinition(gomock.Any()).Return(true)
-	mockProf.MockManagedDefinitionProfile.EXPECT().AgentsDir(gomock.Any()).Return(agentsDir, nil)
-	mockProf.MockManagedDefinitionProfile.EXPECT().DefinitionExtension().Return(".md")
+	mockProf.MockManagedDefinitionProfile.EXPECT().
+		NeedsManagedDefinition([]string{"read_file"}, nil).
+		Return(true).
+		Times(2)
+	mockProf.MockManagedDefinitionProfile.EXPECT().NeedsManagedDefinition(nil, nil).Return(false)
+	mockProf.MockManagedDefinitionProfile.EXPECT().AgentsDir(gomock.Any()).Return(agentsDir, nil).Times(2)
+	mockProf.MockManagedDefinitionProfile.EXPECT().DefinitionExtension().Return(".md").Times(2)
 	mockProf.MockManagedDefinitionProfile.EXPECT().RenderDefinition(gomock.Any()).DoAndReturn(
 		func(in DefinitionInput) (string, error) {
-			return "---\nname: " + in.Name + "\n---\n" + in.Body + "\n", nil
+			return "---\nname: " + in.Name + "\ndescription: " + in.Description + "\n---\n" + in.Body + "\n", nil
 		},
-	).Times(2)
+	).Times(4)
 
-	// Act: Materialize writes the managed definition with the subfleet-acp- prefix.
+	// Act: Materialize writes separate delegated and managed orchestrator definitions even under the same name.
 	managed, err := svc.Materialize(t.Context(), cfg)
-	require.NoError(t, err)
-	require.Contains(t, managed, "restricted")
 
-	matches, err := filepath.Glob(filepath.Join(agentsDir, "subfleet-acp-restricted-*.md"))
+	// Assert both namespaces materialized disjoint files and skipped the unfiltered managed orchestrator.
 	require.NoError(t, err)
-	require.Len(t, matches, 1)
-	filePath := matches[0]
+	require.Contains(t, managed.Agents, "restricted")
+	require.Contains(t, managed.Orchestrators, "restricted")
+	require.NotContains(t, managed.Orchestrators, "unfiltered")
+	require.NotEqual(t, managed.Agents["restricted"], managed.Orchestrators["restricted"])
 
-	// Act: Prune with the definition still retained in a saved launch must preserve the file.
+	roleMatches, err := filepath.Glob(filepath.Join(agentsDir, "subfleet-acp-restricted-*.md"))
+	require.NoError(t, err)
+	require.Len(t, roleMatches, 1)
+	filePath := roleMatches[0]
+
+	orchMatches, err := filepath.Glob(filepath.Join(agentsDir, "subfleet-acp-orch-restricted-*.md"))
+	require.NoError(t, err)
+	require.Len(t, orchMatches, 1)
+	orchFilePath := orchMatches[0]
+	orchBytes, err := os.ReadFile(orchFilePath)
+	require.NoError(t, err)
+	require.Contains(t, string(orchBytes), "description: Subfleet managed orchestrator.")
+	require.Contains(t, string(orchBytes), "orchestrator rules")
+
+	// Act: Prune with definitions retained (active orchestrator + retained role) preserves both files.
 	retained := []driver.AgentReference{{
 		Driver:     driver.ACP,
-		Definition: managed["restricted"],
+		Definition: managed.Agents["restricted"],
 		Launch:     "",
 	}}
-	emptyCfg := policy.Config{
+	activeOrchCfg := policy.Config{
 		Memory:               policy.MemoryConfig{},
 		Port:                 0,
 		Web:                  policy.WebConfig{},
@@ -131,20 +169,41 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		WorktreesDir:         "",
 		WorktreeBranchPrefix: "",
 
-		Backends:                 cfg.Backends,
-		Agents:                   map[string]policy.Agent{},
-		ManagedOrchestrators:     nil,
-		ManagedAgents:            nil,
-		OrchestratorInstructions: "",
-		ServerDriverSettings:     nil,
-		Workflows:                nil,
-		Orchestrator:             policy.Permissions{},
+		Backends: cfg.Backends,
+		Agents:   map[string]policy.Agent{},
+		ManagedOrchestrators: map[string]policy.ManagedOrchestrator{
+			"restricted": cfg.ManagedOrchestrators["restricted"],
+		},
+		ManagedAgents:             nil,
+		ManagedOrchestratorAgents: managed.Orchestrators,
+		OrchestratorInstructions:  "",
+		ServerDriverSettings:      nil,
+		Workflows:                 nil,
+		Orchestrator:              policy.Permissions{},
 	}
-	require.NoError(t, svc.Prune(t.Context(), emptyCfg, retained))
+	require.NoError(t, svc.Prune(t.Context(), activeOrchCfg, retained))
+
+	// Assert both active orchestrator and retained role files remain on disk.
 	_, statErr := os.Stat(filePath)
 	require.NoError(t, statErr)
+	_, statErr = os.Stat(orchFilePath)
+	require.NoError(t, statErr)
 
-	// Act: Prune with a retained native agent name protects matching native paths and removes unreferenced files.
+	// Act: Prune removing the active orchestrator keeps it when retained via saved managed chat reference.
+	emptyCfg := activeOrchCfg
+	emptyCfg.ManagedOrchestrators = nil
+	emptyCfg.ManagedOrchestratorAgents = nil
+	require.NoError(t, svc.Prune(t.Context(), emptyCfg, []driver.AgentReference{
+		{Driver: driver.ACP, Definition: managed.Orchestrators["restricted"], Launch: ""},
+	}))
+
+	// Assert the unreferenced role file was removed while the retained managed orchestrator file survived.
+	_, statErr = os.Stat(filePath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+	_, statErr = os.Stat(orchFilePath)
+	require.NoError(t, statErr)
+
+	// Act: Prune with a retained native agent name removes unreferenced orchestrator files too.
 	snapBytes, err := json.Marshal(LaunchSnapshot{
 		Profile:         driver.Antigravity,
 		Executable:      "/bin/true",
@@ -171,19 +230,19 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		Launch:     string(snapBytes),
 	}}))
 
-	// Assert unreferenced materialized file was removed.
-	_, statErr = os.Stat(filePath)
+	// Assert unreferenced materialized files were removed.
+	_, statErr = os.Stat(orchFilePath)
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 
 	// Act: Invalid definition extension and relative agents_dir are rejected during Materialize.
-	mockProf.MockManagedDefinitionProfile.EXPECT().NeedsManagedDefinition(gomock.Any()).Return(true)
+	mockProf.MockManagedDefinitionProfile.EXPECT().NeedsManagedDefinition([]string{"read_file"}, nil).Return(true)
 	mockProf.MockManagedDefinitionProfile.EXPECT().AgentsDir(gomock.Any()).Return(agentsDir, nil)
 	mockProf.MockManagedDefinitionProfile.EXPECT().DefinitionExtension().Return("../bad")
 	_, err = svc.Materialize(t.Context(), cfg)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "invalid ACP definition extension")
 
-	mockProf.MockManagedDefinitionProfile.EXPECT().NeedsManagedDefinition(gomock.Any()).Return(true)
+	mockProf.MockManagedDefinitionProfile.EXPECT().NeedsManagedDefinition([]string{"read_file"}, nil).Return(true)
 	mockProf.MockManagedDefinitionProfile.EXPECT().AgentsDir(gomock.Any()).Return("relative/dir", nil)
 	mockProf.MockManagedDefinitionProfile.EXPECT().DefinitionExtension().Return(".md")
 	_, err = svc.Materialize(t.Context(), cfg)

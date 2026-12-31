@@ -16,25 +16,27 @@ import (
 
 // Service owns active actors and admission.
 type Service struct {
-	managed         managedRuntime // State and ports for managed chat actors.
-	workflows       WorkflowSupport
-	repo            SessionRepository
-	views           ViewReader
-	dirs            ProjectDirResolver
-	checkouts       CheckoutInspector
-	quotaNotifier   QuotaTurnNotifier
-	catalog         CatalogPolicy
-	drivers         map[driver.Kind]Driver
-	inFlight        map[*pendingStart]struct{} // Selected launches not yet handed to resident actors.
-	mu              sync.Mutex                 // Guards registry, inFlight, closing, and cleanupErr.
-	registryChanged chan struct{}              // Replaced and closed whenever actor membership changes.
-	live            LivePublisher
-	shutdown        chan struct{}     // Closed once BeginShutdown starts draining actors.
-	closing         bool              // Rejects new admissions once shutdown begins.
-	actors          sync.WaitGroup    // Tracks live actors, managed chats, and in-flight starts.
-	resident        map[string]*actor // Active delegated session actors keyed by session ID.
-	epochs          atomic.Uint64     // Monotonic fence counter for driver handle generations.
-	cleanupErr      error             // Joined non-stop cleanup errors reported by Close.
+	managed           managedRuntime // State and ports for managed chat actors.
+	workflows         WorkflowSupport
+	repo              SessionRepository
+	views             ViewReader
+	dirs              ProjectDirResolver
+	checkouts         CheckoutInspector
+	quotaNotifier     QuotaTurnNotifier
+	catalog           CatalogPolicy
+	drivers           map[driver.Kind]Driver
+	inFlight          map[*pendingStart]struct{} // Selected delegated launches not yet handed to resident actors.
+	managedCreateDone chan struct{}              // Closed when the single in-flight managed CreateChat exits.
+	managedCreateKind driver.Kind                // Driver kind of the in-flight managed CreateChat, if any.
+	mu                sync.Mutex                 // Guards registry, inFlight, managedCreate*, closing, and cleanupErr.
+	registryChanged   chan struct{}              // Replaced and closed whenever actor membership changes.
+	live              LivePublisher
+	shutdown          chan struct{}     // Closed once BeginShutdown starts draining actors.
+	closing           bool              // Rejects new admissions once shutdown begins.
+	actors            sync.WaitGroup    // Tracks live actors, managed chats, and in-flight starts.
+	resident          map[string]*actor // Active delegated session actors keyed by session ID.
+	epochs            atomic.Uint64     // Monotonic fence counter for driver handle generations.
+	cleanupErr        error             // Joined non-stop cleanup errors reported by Close.
 }
 
 // Service provides session execution and lifecycle ports.
@@ -75,24 +77,26 @@ func New(
 	drivers map[driver.Kind]Driver,
 ) *Service {
 	return &Service{
-		managed:         managedRuntime{},
-		workflows:       workflows,
-		repo:            repo,
-		views:           views,
-		dirs:            dirs,
-		checkouts:       nil,
-		quotaNotifier:   nil,
-		catalog:         catalog,
-		drivers:         drivers,
-		inFlight:        make(map[*pendingStart]struct{}),
-		mu:              sync.Mutex{},
-		registryChanged: make(chan struct{}),
-		live:            live,
-		shutdown:        make(chan struct{}),
-		closing:         false,
-		actors:          sync.WaitGroup{},
-		resident:        make(map[string]*actor),
-		epochs:          atomic.Uint64{},
-		cleanupErr:      nil,
+		managed:           managedRuntime{},
+		workflows:         workflows,
+		repo:              repo,
+		views:             views,
+		dirs:              dirs,
+		checkouts:         nil,
+		quotaNotifier:     nil,
+		catalog:           catalog,
+		drivers:           drivers,
+		inFlight:          make(map[*pendingStart]struct{}),
+		managedCreateDone: nil,
+		managedCreateKind: "",
+		mu:                sync.Mutex{},
+		registryChanged:   make(chan struct{}),
+		live:              live,
+		shutdown:          make(chan struct{}),
+		closing:           false,
+		actors:            sync.WaitGroup{},
+		resident:          make(map[string]*actor),
+		epochs:            atomic.Uint64{},
+		cleanupErr:        nil,
 	}
 }

@@ -61,5 +61,6 @@ func (s *Service) ManagedLaunch(
 		Backend:        backend,
 		ServerSettings: p.cfg.ServerDriverSettings[backend.Driver],
 		IdleTTLSeconds: p.cfg.IdleTTLSeconds,
+		ManagedAgent:   p.cfg.ManagedOrchestratorAgents[name],
 	}, mo.TupleToOption(def, allowed), nil
 }

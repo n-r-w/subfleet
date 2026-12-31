@@ -273,6 +273,7 @@ func TestRuntimeCases(t *testing.T) {
 		"PrepareQueuePeer":           itestkit.JSONHandler(prepareQueuePeer(binary)),
 		"PrepareManagedACPBridge":    itestkit.JSONHandler(prepareManagedACPBridge(binary)),
 		"QueueExtensions":            itestkit.JSONHandler(queueExtensions),
+		"QueueTools":                 itestkit.JSONHandler(queueTools),
 		"QueueWrites":                itestkit.JSONHandler(queueWrites),
 		"PreparePiIntent":            itestkit.BindComponent(piFixture, (*pi.Fixture).PrepareIntent),
 		"AwaitWorkflowRead":          itestkit.BindComponent(piFixture, (*pi.Fixture).AwaitWorkflowRead),

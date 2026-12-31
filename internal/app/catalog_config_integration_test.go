@@ -204,6 +204,123 @@ func TestManagedCatalogExample(t *testing.T) {
 	require.Equal(t, []string{"alternate", "coding", "daily", "design", "review"}, options.Names)
 }
 
+// TestManagedOrchestratorToolsValidation verifies driver and profile rules for orchestrator.managed tools filters.
+func TestManagedOrchestratorToolsValidation(t *testing.T) {
+	t.Parallel()
+
+	// Arrange valid Antigravity ACP and Pi managed tool filters (including explicit empty allowlists).
+	const validYAML = `backends:
+  agy: {type: acp, profile: antigravity}
+  pi: {type: pi}
+  codex: {type: codex}
+  gen: {type: acp, bin: /bin/true}
+orchestrator:
+  managed:
+    agy_allow: {backend: agy, tools: [read_file, edit_file]}
+    agy_exclude: {backend: agy, exclude_tools: [schedule]}
+    agy_empty: {backend: agy, tools: []}
+    pi_filtered: {backend: pi, tools: [read, bash], exclude_tools: [edit]}
+    codex_plain: {backend: codex}
+    gen_plain: {backend: gen}
+`
+	dir := t.TempDir()
+	validPath := filepath.Join(dir, "valid.yaml")
+	require.NoError(t, os.WriteFile(validPath, []byte(validYAML), 0o600))
+
+	// Act by loading the valid configuration through production decoders.
+	cfg, err := LoadConfig(validPath)
+
+	// Assert allowed backends preserve None vs Some(empty) vs populated tool lists.
+	require.NoError(t, err)
+	require.Equal(t, mo.Some([]string{"read_file", "edit_file"}), cfg.ManagedOrchestrators["agy_allow"].Tools)
+	require.True(t, cfg.ManagedOrchestrators["agy_allow"].ExcludeTools.IsNone())
+	require.Equal(t, mo.Some([]string{"schedule"}), cfg.ManagedOrchestrators["agy_exclude"].ExcludeTools)
+	require.Equal(t, mo.Some([]string{}), cfg.ManagedOrchestrators["agy_empty"].Tools)
+	require.Equal(t, mo.Some([]string{"read", "bash"}), cfg.ManagedOrchestrators["pi_filtered"].Tools)
+	require.Equal(t, mo.Some([]string{"edit"}), cfg.ManagedOrchestrators["pi_filtered"].ExcludeTools)
+
+	// Arrange invalid configurations across Codex, ACP generic, and Antigravity extra_args --agent conflict.
+	for _, tc := range []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{
+			name: "codex rejects tools",
+			yaml: "backends: {c: {type: codex}}\n" +
+				"orchestrator: {managed: {m: {backend: c, tools: [read]}}}",
+			wantErr: "unsupported by Codex",
+		},
+		{
+			name: "codex rejects exclude_tools",
+			yaml: "backends: {c: {type: codex}}\n" +
+				"orchestrator: {managed: {m: {backend: c, exclude_tools: [bash]}}}",
+			wantErr: "unsupported by Codex",
+		},
+		{
+			name: "codex rejects explicit empty tools",
+			yaml: "backends: {c: {type: codex}}\n" +
+				"orchestrator: {managed: {m: {backend: c, tools: []}}}",
+			wantErr: "unsupported by Codex",
+		},
+		{
+			name: "generic ACP rejects tools",
+			yaml: "backends: {g: {type: acp, bin: /bin/true}}\n" +
+				"orchestrator: {managed: {m: {backend: g, tools: [read_file]}}}",
+			wantErr: "generic ACP profile does not support tools or exclude_tools",
+		},
+		{
+			name: "generic ACP rejects explicit empty tools",
+			yaml: "backends: {g: {type: acp, bin: /bin/true}}\n" +
+				"orchestrator: {managed: {m: {backend: g, tools: []}}}",
+			wantErr: "generic ACP profile does not support tools or exclude_tools",
+		},
+		{
+			name: "generic ACP rejects exclude_tools",
+			yaml: "backends: {g: {type: acp, profile: generic, bin: /bin/true}}\n" +
+				"orchestrator: {managed: {m: {backend: g, exclude_tools: [bash]}}}",
+			wantErr: "generic ACP profile does not support tools or exclude_tools",
+		},
+		{
+			name: "antigravity ACP rejects extra_args --agent with tools",
+			yaml: "backends: {a: {type: acp, profile: antigravity, extra_args: [\"--agent\", \"custom\"]}}\n" +
+				"orchestrator: {managed: {m: {backend: a, tools: [read_file]}}}",
+			wantErr: "extra_args --agent",
+		},
+		{
+			name: "antigravity ACP rejects extra_args --agent with exclude_tools",
+			yaml: "backends: {a: {type: acp, profile: antigravity, extra_args: [\"--agent=custom\"]}}\n" +
+				"orchestrator: {managed: {m: {backend: a, exclude_tools: [schedule]}}}",
+			wantErr: "extra_args --agent",
+		},
+		{
+			name: "pi rejects blank tools entry",
+			yaml: "backends: {p: {type: pi}}\n" +
+				"orchestrator: {managed: {m: {backend: p, tools: [\" \"]}}}",
+			wantErr: "tools[0]",
+		},
+		{
+			name: "pi rejects blank exclude_tools entry",
+			yaml: "backends: {p: {type: pi}}\n" +
+				"orchestrator: {managed: {m: {backend: p, exclude_tools: [\"\"]}}}",
+			wantErr: "exclude_tools[0]",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			badPath := filepath.Join(dir, strings.ReplaceAll(tc.name, " ", "_")+".yaml")
+			require.NoError(t, os.WriteFile(badPath, []byte(tc.yaml), 0o600))
+
+			// Act by validating through the production config loader.
+			_, loadErr := LoadConfig(badPath)
+
+			// Assert rejection identifies the managed profile and driver/profile constraint.
+			require.ErrorContains(t, loadErr, "managed.m")
+			require.ErrorContains(t, loadErr, tc.wantErr)
+		})
+	}
+}
+
 // TestLoadCatalogSettings checks that driver options and workflow selections survive startup loading.
 func TestLoadCatalogSettings(t *testing.T) {
 	t.Parallel()

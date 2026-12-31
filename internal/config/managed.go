@@ -40,8 +40,11 @@ func (d decoders) readManaged(
 			return nil, fmt.Errorf("managed.%s.backend refers to unknown backend %q", name, choice.Backend)
 		}
 		capability, ok := d.backends[backend.Driver].(ManagedConfigDecoder)
-		if !ok || !capability.SupportsManaged() {
+		if !ok {
 			return nil, fmt.Errorf("managed.%s.backend %q does not support managed chats", name, choice.Backend)
+		}
+		if validateErr := capability.ValidateManaged(choice, backend); validateErr != nil {
+			return nil, fmt.Errorf("managed.%s: %w", name, validateErr)
 		}
 		result[name] = choice
 	}
@@ -52,14 +55,23 @@ func (d decoders) readManaged(
 func readManagedChoice(f fields.Fields, shared string) (policy.ManagedOrchestrator, error) {
 	var choice policy.ManagedOrchestrator
 	var inline, path string
+	var tools, excludeTools []string
 	if err := errors.Join(
 		required(f, backendKey, &choice.Backend),
 		f.ReadNonempty(modelKey, &choice.Model),
 		f.ReadNonempty(thinkingKey, &choice.Thinking),
 		f.Read(orchestratorInstructionsKey, &inline),
 		f.ReadPath(orchestratorInstructionsFileKey, &path),
+		f.Read(toolsKey, &tools),
+		f.Read(excludeToolsKey, &excludeTools),
 	); err != nil {
 		return policy.ManagedOrchestrator{}, err
+	}
+	if tools != nil {
+		choice.Tools = mo.Some(tools)
+	}
+	if excludeTools != nil {
+		choice.ExcludeTools = mo.Some(excludeTools)
 	}
 	seconds, waitErr := readMaxWaitSeconds(f)
 	if waitErr != nil {

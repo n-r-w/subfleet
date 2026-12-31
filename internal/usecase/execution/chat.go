@@ -67,14 +67,29 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	services := m.services
+	// Snapshot the catalog selection and register the in-flight creation under s.mu so a concurrent
+	// SweepManagedAgents waits for ReserveChat before querying durable SQLite references.
+	s.mu.Lock()
 	settings, initial, err := services.Catalog.ManagedLaunch(in.Configuration, in.Revision, in.Workflow)
 	if err != nil {
+		s.mu.Unlock()
 		return chat.Receipt{}, workbench.ConflictError{
 			Cause:   err,
 			Field:   "configuration",
 			Current: mo.None[chat.State](),
 		}
 	}
+	createDone := make(chan struct{})
+	s.managedCreateDone = createDone
+	s.managedCreateKind = settings.Backend.Driver
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.managedCreateDone = nil
+		s.managedCreateKind = ""
+		s.mu.Unlock()
+		close(createDone)
+	}()
 	run := mo.None[workflow.Run]()
 	if def, ok := initial.Get(); ok {
 		run = mo.Some(services.Workflows.PrepareWorkflow(def))

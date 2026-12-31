@@ -13,11 +13,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // TestSweepRetainsSelectedAndDurableDefinitions checks the protected handoff to session persistence.
@@ -194,5 +196,124 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 				},
 			),
 		)
+	})
+}
+
+// TestSweepWaitsForInFlightCreateChat checks that SweepManagedAgents does not read durable references
+// before a concurrent CreateChat finishes committing its reserved managed chat.
+func TestSweepWaitsForInFlightCreateChat(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a CreateChat blocked inside ReserveChat after selecting a managed orchestrator definition.
+		ctrl := gomock.NewController(t)
+		repo := NewMockSessionRepository(ctrl)
+		store := NewMockManagedRepository(ctrl)
+		mcat := NewMockManagedCatalog(ctrl)
+		bindings := NewMockBindingIssuer(ctrl)
+		service := New(repo, nil, nil, nil, nil, newPublisher(t), nil)
+		service.ConfigureManaged(ManagedServices{
+			Stops:     nil,
+			DaemonURL: "http://127.0.0.1:1",
+			Signals:   nil,
+			Bindings:  bindings,
+			Store:     store,
+			Catalog:   mcat,
+			Workflows: nil,
+		})
+
+		selectedDef := `{"name":"subfleet-acp-orch-daily-12345678"}`
+		settings := ManagedSettings{
+			Choice: config.ManagedOrchestrator{},
+			Backend: config.Backend{
+				Driver:    driver.ACP,
+				Profile:   driver.Antigravity,
+				Bin:       "/bin/agy",
+				ExtraArgs: nil,
+				Env:       nil,
+				Settings:  nil,
+			},
+			ServerSettings: nil,
+			IdleTTLSeconds: 0,
+			ManagedAgent:   selectedDef,
+		}
+		reserveEntered, finishReserve := make(chan struct{}), make(chan struct{})
+		releaseReserve := sync.OnceFunc(func() { close(finishReserve) })
+		defer releaseReserve()
+
+		mcat.EXPECT().ManagedLaunch("daily", "rev-1", "").Return(settings, mo.None[workflow.Definition](), nil)
+		bindings.EXPECT().IssueBinding().Return(ManagedProof{
+			Proof:                "p",
+			Verifier:             "v",
+			Retire:               func() {},
+			RetryProof:           nil,
+			Ready:                nil,
+			ListedTools:          nil,
+			SetWaitLimit:         nil,
+			SetAutomaticDelivery: nil,
+		})
+		store.EXPECT().ReserveChat(gomock.Any(), gomock.Any(), gomock.Any(), "v").DoAndReturn(
+			func(context.Context, chat.Intent, Reservation, string) (chat.Receipt, bool, bool, error) {
+				close(reserveEntered)
+				<-finishReserve
+				return chat.Receipt{}, true, false, nil
+			},
+		)
+
+		durableRef := driver.AgentReference{
+			Driver:     driver.ACP,
+			Definition: selectedDef,
+			Launch:     "",
+		}
+		readCalled := make(chan struct{}, 1)
+		repo.EXPECT().ReadSavedAgentReferences(gomock.Any(), driver.ACP).DoAndReturn(
+			func(context.Context, driver.Kind) ([]driver.AgentReference, error) {
+				readCalled <- struct{}{}
+				return []driver.AgentReference{durableRef}, nil
+			},
+		)
+
+		// Act by starting CreateChat until it blocks inside ReserveChat, then invoking SweepManagedAgents.
+		created := make(chan error, 1)
+		go func() {
+			_, err := service.CreateChat(t.Context(), chat.Intent{
+				ID:     "op-1",
+				Kind:   chat.Create,
+				Target: "",
+				Digest: "d",
+			}, workbench.Create{
+				Configuration: "daily",
+				Revision:      "rev-1",
+				Workflow:      "",
+				Origin:        NewSession{}.Origin(),
+				Project:       Reservation{}.Project,
+				WorktreeID:    mo.None[string](),
+			})
+			created <- err
+		}()
+		<-reserveEntered
+
+		swept := make(chan []driver.AgentReference, 1)
+		sweepErr := make(chan error, 1)
+		go func() {
+			collect := func(_ context.Context, refs []driver.AgentReference) error {
+				swept <- refs
+				return nil
+			}
+			sweepErr <- service.SweepManagedAgents(t.Context(), driver.ACP, collect)
+		}()
+		synctest.Wait()
+
+		// Assert SweepManagedAgents waited for CreateChat before querying saved references.
+		require.Empty(t, readCalled, "sweep queried durable references before in-flight CreateChat finished")
+
+		// Act by releasing ReserveChat and letting both operations finish.
+		releaseReserve()
+		synctest.Wait()
+
+		// Assert CreateChat finished and SweepManagedAgents queried durable references afterward.
+		require.NoError(t, <-created)
+		require.NoError(t, <-sweepErr)
+		require.Len(t, readCalled, 1)
+		require.Equal(t, []driver.AgentReference{durableRef}, <-swept)
 	})
 }

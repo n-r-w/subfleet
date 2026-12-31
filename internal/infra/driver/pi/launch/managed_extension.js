@@ -10,6 +10,70 @@ import { getOrCreateRpcBackgroundCoordinator } from './rpc_coordinator.js';
 // Private extension UI records are distinct from each other and ordinary notifications.
 const readiness = 'readiness';
 const progress = 'progress';
+const disabledToolReason = 'Tool disabled by Subfleet managed orchestrator configuration.';
+const toolSearchName = 'tool_search';
+
+const hasTools = Boolean(config.hasTools);
+const allowedTools = Array.isArray(config.tools) ? config.tools : [];
+const excludedTools = Array.isArray(config.excludeTools) ? config.excludeTools : [];
+const excludeActive = excludedTools.length > 0;
+
+function globToRegExp(pattern) {
+    const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+    return new RegExp('^' + escaped + '$');
+}
+
+function isMcpTool(name) {
+    return name.startsWith('mcp__') ||
+        name === 'list_mcp_resources' ||
+        name === 'list_mcp_resource_templates' ||
+        name === 'read_mcp_resource';
+}
+
+const allowlistFiltersMcp = hasTools && allowedTools.some(isMcpTool);
+const allowMatchers = allowedTools.map(globToRegExp);
+const excludeMatchers = excludedTools.map(globToRegExp);
+const matchesAllow = name => allowMatchers.some(re => re.test(name));
+const matchesExclude = name => excludeMatchers.some(re => re.test(name));
+
+function isToolAllowed(name, keepToolSearch = false) {
+    if (excludeActive && matchesExclude(name)) return false;
+    if (!hasTools) return true;
+    if (matchesAllow(name)) return true;
+    if (keepToolSearch && name === toolSearchName) return true;
+    return !allowlistFiltersMcp && isMcpTool(name);
+}
+
+function hasAllowedDeferredTools(allTools) {
+    return allTools.some(
+        tool => tool.exposure === 'deferred' && isToolAllowed(tool.name),
+    );
+}
+
+function applyToolFilter(pi) {
+    if (!hasTools && !excludeActive) return;
+    const activeSet = new Set(pi.getActiveTools());
+    const allTools = pi.getAllTools ? pi.getAllTools() : [];
+    const keepToolSearch = hasAllowedDeferredTools(allTools);
+    let nextTools;
+    if (hasTools && allTools.length) {
+        nextTools = allTools
+            .filter(tool => {
+                if (!isToolAllowed(tool.name, keepToolSearch)) return false;
+                if (matchesAllow(tool.name) || (keepToolSearch && tool.name === toolSearchName)) {
+                    return !tool.exposure ||
+                        tool.exposure === 'direct' ||
+                        tool.exposure === 'model-only' ||
+                        activeSet.has(tool.name);
+                }
+                return activeSet.has(tool.name);
+            })
+            .map(tool => tool.name);
+    } else {
+        nextTools = [...activeSet].filter(name => isToolAllowed(name, keepToolSearch));
+    }
+    pi.setActiveTools(nextTools);
+}
 
 // Pi aliases its SDK for temporary extensions, but not pi-mcp. Resolve the public
 // ESM entry from Pi's installation, never a package in the user's project.
@@ -98,6 +162,7 @@ async function mcpConfigLoader() {
         const deferred = [];
         for (const tool of pi.getAllTools()) {
             if (tool.namespace?.name !== reserved) continue;
+            if (!isToolAllowed(tool.name)) continue;
             if (activeSet.has(tool.name)) tools.push(tool.name);
             else if (tool.exposure === 'deferred') deferred.push(tool.name);
         }
@@ -211,6 +276,7 @@ export default async function (pi) {
         // An empty startup report qualifies only if the first bound tools/list
         // confirms zero tools. A later registration supplies the final partition.
         reportReady = () => {
+            applyToolFilter(pi);
             const { tools, deferred } = managedTools(pi);
             const privateWait = delegation.hasPrivateWait();
             if (tools.length || deferred.length || privateWait) reportReady = undefined;
@@ -229,6 +295,17 @@ export default async function (pi) {
         unsubscribe();
     });
     pi.on('before_agent_start', event => {
+        applyToolFilter(pi);
         event.systemPromptOptions.appendSystemPrompt += '\n\n' + readFileSync(config.guidance, 'utf8');
     });
+    if (hasTools || excludeActive) {
+        pi.on('tool_call', event => {
+            if (typeof event?.toolName !== 'string') return;
+            const keepToolSearch = event.toolName === toolSearchName &&
+                hasAllowedDeferredTools(pi.getAllTools ? pi.getAllTools() : []);
+            if (!isToolAllowed(event.toolName, keepToolSearch)) {
+                return { block: true, reason: disabledToolReason };
+            }
+        });
+    }
 }

@@ -120,14 +120,19 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 		dir:          dir,
 		instructions: snapshot.Instructions,
 	}
-	// Never put the guidance on argv.
-	snapshot.Instructions = ""
-	args := buildArgs(snapshot, id, req.BackendID != "")
+	// Never put guidance on argv; enforce managed tool filters in the extension so CLI --tools
+	// does not deactivate required direct MCP bridge tools before qualification.
+	cliSnapshot := snapshot
+	cliSnapshot.Instructions = ""
+	cliSnapshot.HasTools = false
+	cliSnapshot.Tools = nil
+	cliSnapshot.ExcludeTools = nil
+	args := buildArgs(cliSnapshot, id, req.BackendID != "")
 	var restoreBranch bool
 	if req.BackendID != "" {
 		args, restoreBranch = restoreSelection(args)
 	}
-	if err = ext.install(open, restoreBranch); err != nil {
+	if err = ext.install(snapshot, open, restoreBranch); err != nil {
 		return nil, Extension{}, errors.Join(err, ext.Close())
 	}
 	args = append(args, argNoExtensions, argExtension, builtinCodemode, argExtension, builtinToolSearch,
@@ -176,7 +181,7 @@ func restoreSelection(args []string) ([]string, bool) {
 }
 
 // install writes the initial guidance file and configured extension module into the temp directory.
-func (e Extension) install(open uc.ManagedOpen, restoreBranch bool) error {
+func (e Extension) install(snapshot Snapshot, open uc.ManagedOpen, restoreBranch bool) error {
 	exe, args, err := proc.ManagedBridge(open.DaemonURL)
 	if err != nil {
 		return err
@@ -196,6 +201,9 @@ func (e Extension) install(open uc.ManagedOpen, restoreBranch bool) error {
 		"wakeCommand":   e.WakeCommand,
 		"restoreBranch": restoreBranch,
 		"timeout":       ManagedBridgeTimeout.Seconds(),
+		"hasTools":      snapshot.HasTools,
+		"tools":         snapshot.Tools,
+		"excludeTools":  snapshot.ExcludeTools,
 	})
 	if err != nil {
 		return err

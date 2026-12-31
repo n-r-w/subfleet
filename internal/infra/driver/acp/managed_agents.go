@@ -12,50 +12,133 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
+	"github.com/n-r-w/subfleet/internal/usecase/daemon"
+)
+
+// Naming prefix and default frontmatter description for materialized managed orchestrator definitions.
+const (
+	managedOrchestratorDefinitionPrefix = managedDefinitionPrefix + "orch-"
+	managedOrchestratorDescription      = "Subfleet managed orchestrator."
 )
 
 // Materialize installs managed agent definition files for ACP profiles that implement ManagedDefinitionProfile.
-func (s *Service) Materialize(ctx context.Context, cfg policy.Config) (map[string]string, error) {
-	managed := make(map[string]string)
+func (s *Service) Materialize(ctx context.Context, cfg policy.Config) (daemon.ManagedDefinitions, error) {
+	agents := make(map[string]string)
 	for _, name := range slices.Sorted(maps.Keys(cfg.Agents)) {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return daemon.ManagedDefinitions{}, err
 		}
 		agent := cfg.Agents[name]
 		backend := cfg.Backends[agent.Backend]
 		if backend.Driver != driver.ACP {
 			continue
 		}
-		reg, err := s.lookupProfile(backend.Profile)
+		dir, mdp, needed, err := s.resolveManagedProfile(agent.Backend, backend, agent.Tools, agent.ExcludeTools)
 		if err != nil {
-			return nil, fmt.Errorf("backends.%s: %w", agent.Backend, err)
+			return daemon.ManagedDefinitions{}, err
 		}
-		mdp, ok := reg.Profile.(ManagedDefinitionProfile)
-		if !ok || !mdp.NeedsManagedDefinition(agent) {
+		if !needed {
 			continue
 		}
-		dir, err := mdp.AgentsDir(backend.Settings)
+		body, err := common.ReadInstructions(agent.Instructions, agent.InstructionsFile)
 		if err != nil {
-			return nil, fmt.Errorf("backends.%s: %w", agent.Backend, err)
+			return daemon.ManagedDefinitions{}, fmt.Errorf("agents.%s: read instructions: %w", name, err)
 		}
-		def, err := captureManagedDefinition(name, dir, agent, mdp)
+		encoded, err := s.materializeEntry(managedDefinitionPrefix, dir, DefinitionInput{
+			Name:         name,
+			Description:  agent.Description,
+			Body:         body,
+			Tools:        agent.Tools,
+			ExcludeTools: agent.ExcludeTools,
+		}, mdp, "agents."+name)
 		if err != nil {
-			return nil, fmt.Errorf("agents.%s: %w", name, err)
+			return daemon.ManagedDefinitions{}, err
 		}
-		data, err := json.Marshal(def)
-		if err != nil {
-			return nil, fmt.Errorf("encode agents.%s managed definition: %w", name, err)
-		}
-		installed, writeErr := def.Materialize()
-		if info, created := installed.Get(); created {
-			s.installed.Record(def, info)
-		}
-		if writeErr != nil {
-			return nil, fmt.Errorf("materialize agents.%s: %w", name, writeErr)
-		}
-		managed[name] = string(data)
+		agents[name] = encoded
 	}
-	return managed, nil
+
+	orchestrators := make(map[string]string)
+	for _, name := range slices.Sorted(maps.Keys(cfg.ManagedOrchestrators)) {
+		if err := ctx.Err(); err != nil {
+			return daemon.ManagedDefinitions{}, err
+		}
+		choice := cfg.ManagedOrchestrators[name]
+		backend := cfg.Backends[choice.Backend]
+		if backend.Driver != driver.ACP {
+			continue
+		}
+		tools := choice.Tools.OrEmpty()
+		excludeTools := choice.ExcludeTools.OrEmpty()
+		dir, mdp, needed, err := s.resolveManagedProfile(choice.Backend, backend, tools, excludeTools)
+		if err != nil {
+			return daemon.ManagedDefinitions{}, err
+		}
+		if !needed {
+			continue
+		}
+		encoded, err := s.materializeEntry(managedOrchestratorDefinitionPrefix, dir, DefinitionInput{
+			Name:         name,
+			Description:  managedOrchestratorDescription,
+			Body:         choice.Instructions,
+			Tools:        tools,
+			ExcludeTools: excludeTools,
+		}, mdp, "managed."+name)
+		if err != nil {
+			return daemon.ManagedDefinitions{}, err
+		}
+		orchestrators[name] = encoded
+	}
+
+	return daemon.ManagedDefinitions{
+		Agents:        agents,
+		Orchestrators: orchestrators,
+	}, nil
+}
+
+// resolveManagedProfile checks whether backend requires a materialized definition for the given tool filters.
+func (s *Service) resolveManagedProfile(
+	backendName string,
+	backend policy.Backend,
+	tools, excludeTools []string,
+) (dir string, mdp ManagedDefinitionProfile, needed bool, err error) {
+	reg, err := s.lookupProfile(backend.Profile)
+	if err != nil {
+		return "", nil, false, fmt.Errorf("backends.%s: %w", backendName, err)
+	}
+	mdp, ok := reg.Profile.(ManagedDefinitionProfile)
+	if !ok || !mdp.NeedsManagedDefinition(tools, excludeTools) {
+		return "", nil, false, nil
+	}
+	dir, err = mdp.AgentsDir(backend.Settings)
+	if err != nil {
+		return "", nil, false, fmt.Errorf("backends.%s: %w", backendName, err)
+	}
+	return dir, mdp, true, nil
+}
+
+// materializeEntry renders, writes, records, and encodes one ACP managed definition.
+func (s *Service) materializeEntry(
+	prefix, dir string,
+	input DefinitionInput,
+	mdp ManagedDefinitionProfile,
+	scope string,
+) (string, error) {
+	def, err := captureManagedDefinition(prefix, dir, input, mdp)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", scope, err)
+	}
+	data, err := json.Marshal(def)
+	if err != nil {
+		return "", fmt.Errorf("encode %s managed definition: %w", scope, err)
+	}
+	installed, writeErr := def.Materialize()
+	if info, created := installed.Get(); created {
+		s.installed.Record(def, info)
+	}
+	if writeErr != nil {
+		return "", fmt.Errorf("materialize %s: %w", scope, writeErr)
+	}
+	return string(data), nil
 }
 
 // Prune removes only unchanged ACP-managed files installed by this daemon that are no longer referenced.
@@ -70,9 +153,9 @@ func (s *Service) Prune(ctx context.Context, cfg policy.Config, retained []drive
 	return s.installed.Prune(ctx, paths)
 }
 
-// captureManagedDefinition renders and hashes one ACP managed definition with the subfleet-acp- prefix.
+// captureManagedDefinition renders and hashes one ACP managed definition under prefix.
 func captureManagedDefinition(
-	role, dir string, agent policy.Agent, mdp ManagedDefinitionProfile,
+	prefix, dir string, input DefinitionInput, mdp ManagedDefinitionProfile,
 ) (manageddef.ManagedDefinition, error) {
 	ext := mdp.DefinitionExtension()
 	if !manageddef.ValidDefinitionExtension(ext) {
@@ -81,28 +164,14 @@ func captureManagedDefinition(
 	if !filepath.IsAbs(dir) {
 		return manageddef.ManagedDefinition{}, fmt.Errorf("invalid ACP managed definitions directory %q", dir)
 	}
-	body, err := common.ReadInstructions(agent.Instructions, agent.InstructionsFile)
-	if err != nil {
-		return manageddef.ManagedDefinition{}, fmt.Errorf("read instructions: %w", err)
-	}
-	unsigned, err := mdp.RenderDefinition(DefinitionInput{
-		Name:         role,
-		Description:  agent.Description,
-		Body:         body,
-		Tools:        agent.Tools,
-		ExcludeTools: agent.ExcludeTools,
-	})
+	unsigned, err := mdp.RenderDefinition(input)
 	if err != nil {
 		return manageddef.ManagedDefinition{}, fmt.Errorf("render managed definition metadata: %w", err)
 	}
-	name := manageddef.ManagedDefinitionName(managedDefinitionPrefix, role, []byte(unsigned))
-	content, err := mdp.RenderDefinition(DefinitionInput{
-		Name:         name,
-		Description:  agent.Description,
-		Body:         body,
-		Tools:        agent.Tools,
-		ExcludeTools: agent.ExcludeTools,
-	})
+	name := manageddef.ManagedDefinitionName(prefix, input.Name, []byte(unsigned))
+	signedInput := input
+	signedInput.Name = name
+	content, err := mdp.RenderDefinition(signedInput)
 	if err != nil {
 		return manageddef.ManagedDefinition{}, fmt.Errorf("render managed definition content: %w", err)
 	}
@@ -130,6 +199,21 @@ func (s *Service) referencedPaths(cfg policy.Config, retained []driver.AgentRefe
 		}
 		if err := s.retainRole(paths, backend, cfg.Agents[name].Settings); err != nil {
 			return nil, fmt.Errorf("active agents.%s: %w", name, err)
+		}
+	}
+	for name := range cfg.ManagedOrchestrators {
+		backend := cfg.Backends[cfg.ManagedOrchestrators[name].Backend]
+		if backend.Driver != driver.ACP {
+			continue
+		}
+		if data := cfg.ManagedOrchestratorAgents[name]; data != "" {
+			if err := addManagedPath(paths, data); err != nil {
+				return nil, fmt.Errorf("active managed.%s: %w", name, err)
+			}
+			continue
+		}
+		if err := s.retainRole(paths, backend, nil); err != nil {
+			return nil, fmt.Errorf("active managed.%s: %w", name, err)
 		}
 	}
 	for _, ref := range retained {

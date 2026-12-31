@@ -128,6 +128,8 @@ type Profile interface {
 	DecodeAgent(
 		f fields.Fields, agent policy.Agent, backend policy.Backend,
 	) (mode string, settings []byte, err error)
+	// ValidateManaged checks a managed orchestrator entry against its resolved backend.
+	ValidateManaged(choice policy.ManagedOrchestrator, backend policy.Backend) error
 	SavedSelections(snapshot LaunchSnapshot) driver.LaunchSelection
 	CheckAvailability(ctx context.Context, bin string, env map[string]string) catalog.Availability
 	BindLaunch(ctx context.Context, bin, cwd string, env map[string]string, extraArgs []string) (Binding, error)
@@ -262,7 +264,8 @@ type WaitLimitedProfile interface {
 // ManagedDefinitionProfile is an optional capability implemented by ACP profiles that
 // materialize managed agent definition files on disk.
 type ManagedDefinitionProfile interface {
-	NeedsManagedDefinition(agent policy.Agent) bool
+	// NeedsManagedDefinition reports whether the configured tool filters require a materialized definition file.
+	NeedsManagedDefinition(tools, excludeTools []string) bool
 	AgentsDir(backendSettings []byte) (string, error)
 	DefinitionExtension() string
 	RenderDefinition(input DefinitionInput) (string, error)

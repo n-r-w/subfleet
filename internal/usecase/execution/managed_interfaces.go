@@ -64,6 +64,7 @@ type ManagedSettings struct {
 	Backend        config.Backend             // Backend configuration resolved for the choice.
 	ServerSettings []byte                     // Encoded driver-specific server settings snapshot.
 	IdleTTLSeconds int                        // Idle handle lifetime in seconds; zero disables eviction.
+	ManagedAgent   string                     // Materialized managed definition bound at creation, if any.
 }
 
 //go:generate go tool mockgen -destination=managed_mock_test.go -package=execution -build_constraint=!integration . BindingIssuer,ManagedCatalog,ManagedWorkflow

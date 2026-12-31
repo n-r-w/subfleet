@@ -1,0 +1,19 @@
+// Verify managed Pi profiles persist tools/exclude_tools and deliver them to the managed extension without CLI --tools flags that would deactivate required MCP bridge tools.
+{
+  "name": "Managed Pi forwards configured tools and exclude_tools",
+  "steps": [
+    // Arrange a Pi managed profile with explicit tools and exclude_tools.
+    {"id":"peer","kind":"prepare","handler":"PrepareQueuePeer","request":{}},
+    {"id":"workspace","kind":"prepare","handler":"PiGate","request":{}},
+    {"id":"configure","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  managed: {coding: {backend: root, instructions: Shared}}","to":"  managed: {coding: {backend: root, instructions: Shared, tools: [read, bash], exclude_tools: [edit]}}"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    // Act by launching a managed Pi chat from the filtered profile.
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"filtered-pi","configuration":"coding","cwd":"{{steps.workspace.response.cwd}}","physical_cwd":"{{steps.workspace.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},
+      "expect_mode":"partial","expect":{"status":202}},
+    // Assert the chat qualifies, persists the tool filters, and configures the managed extension without CLI --tools flags.
+    {"id":"ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"expect":{"values":["ready"]}},
+    {"id":"persisted","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(settings,'$.Choice.Tools'), json_extract(settings,'$.Choice.ExcludeTools') FROM managed_conversations"},"expect":{"rows":[{"json_extract(settings,'$.Choice.Tools')":"[\"read\",\"bash\"]","json_extract(settings,'$.Choice.ExcludeTools')":"[\"edit\"]"}]}},
+    {"id":"tools","kind":"verify","handler":"QueueTools","request":{},"expect":{"has_tools":true,"tools":["read","bash"],"exclude_tools":["edit"],"argv_has_tools":false,"argv_has_exclude_tools":false}}
+  ]
+}

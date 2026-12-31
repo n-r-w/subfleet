@@ -223,6 +223,11 @@ func queueExtensions(_ context.Context, h *runtimeCase, _ struct{}) (any, error)
 	return pi.QueueExtensions(h.dir)
 }
 
+// queueTools exposes the peer's tool filter flags for JSONC assertions.
+func queueTools(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
+	return pi.QueueTools(h.dir)
+}
+
 // queueWrites exposes the native prompts for JSONC assertions.
 func queueWrites(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return pi.QueueWrites(h.dir)

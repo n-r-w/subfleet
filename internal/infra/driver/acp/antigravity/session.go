@@ -69,9 +69,9 @@ func (s *launchSession) LaunchArgs() ([]string, error) {
 	return buildLaunchArgs(s.ctx, selectedAgent, s.logPath)
 }
 
-// ManagedLaunchArgs uses the unattended ACP flags without a delegated agent.
+// ManagedLaunchArgs uses the unattended ACP flags and any materialized managed agent definition.
 func (s *launchSession) ManagedLaunchArgs() ([]string, error) {
-	return buildLaunchArgs(s.ctx, "", s.logPath)
+	return buildLaunchArgs(s.ctx, s.ctx.Snapshot.ManagedAgent, s.logPath)
 }
 
 // RetryStartup bounds and retries retryable Antigravity startup attempts across fresh subprocesses.

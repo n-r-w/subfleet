@@ -35,14 +35,6 @@ func (s *Service) PrepareLaunch(
 			return executionuc.PreparedLaunch{}, fmt.Errorf("decode ACP role settings: %w", err)
 		}
 	}
-	managedName := ""
-	if settings.ManagedAgent != "" {
-		def, defErr := manageddef.DecodeManagedDefinition(managedDefinitionPrefix, settings.ManagedAgent)
-		if defErr != nil {
-			return executionuc.PreparedLaunch{}, fmt.Errorf("decode ACP managed agent: %w", defErr)
-		}
-		managedName = def.Name
-	}
 	return s.prepare(ctx, physicalCWD, settings.ManagedAgent, LaunchSnapshot{
 		Profile:         settings.Backend.Profile,
 		Executable:      settings.Backend.Bin,
@@ -52,7 +44,7 @@ func (s *Service) PrepareLaunch(
 		Thinking:        settings.Role.Thinking,
 		Mode:            roleOpts.Mode,
 		Instructions:    instructions,
-		ManagedAgent:    managedName,
+		ManagedAgent:    "",
 		BackendSettings: slices.Clone(settings.Backend.Settings),
 		RoleSettings:    slices.Clone(roleOpts.ProfileSettings),
 	})
@@ -62,7 +54,7 @@ func (s *Service) PrepareLaunch(
 func (s *Service) PrepareManaged(
 	ctx context.Context, settings executionuc.ManagedSettings, cwd string,
 ) (executionuc.PreparedLaunch, error) {
-	return s.prepare(ctx, cwd, "", LaunchSnapshot{
+	return s.prepare(ctx, cwd, settings.ManagedAgent, LaunchSnapshot{
 		Profile:         settings.Backend.Profile,
 		Executable:      settings.Backend.Bin,
 		ExtraArgs:       slices.Clone(settings.Backend.ExtraArgs),
@@ -77,10 +69,17 @@ func (s *Service) PrepareManaged(
 	})
 }
 
-// prepare merges profile environment defaults, binds the executable, and marshals the launch snapshot.
+// prepare validates any managed definition, merges profile env defaults, binds the executable, and marshals snapshot.
 func (s *Service) prepare(
 	ctx context.Context, cwd, definition string, snapshot LaunchSnapshot,
 ) (executionuc.PreparedLaunch, error) {
+	if definition != "" {
+		def, defErr := manageddef.DecodeManagedDefinition(managedDefinitionPrefix, definition)
+		if defErr != nil {
+			return executionuc.PreparedLaunch{}, fmt.Errorf("decode ACP managed agent: %w", defErr)
+		}
+		snapshot.ManagedAgent = def.Name
+	}
 	reg, err := s.lookupProfile(snapshot.Profile)
 	if err != nil {
 		return executionuc.PreparedLaunch{}, err

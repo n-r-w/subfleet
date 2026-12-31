@@ -42,7 +42,7 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 		level:   new(slog.LevelVar),
 	}
 	gomock.InOrder(
-		f.managed.EXPECT().Materialize(gomock.Any(), initial).Return(nil, nil),
+		f.managed.EXPECT().Materialize(gomock.Any(), initial).Return(ManagedDefinitions{}, nil),
 
 		f.catalog.EXPECT().Publish(initial),
 	)
@@ -70,14 +70,15 @@ func startupConfig() config.Config {
 		MaxDepth:             3,
 		IdleTTLSeconds:       100,
 
-		Backends:                 nil,
-		Agents:                   nil,
-		ManagedOrchestrators:     nil,
-		ManagedAgents:            nil,
-		OrchestratorInstructions: "",
-		ServerDriverSettings:     nil,
-		Workflows:                nil,
-		Orchestrator:             config.Permissions{},
+		Backends:                  nil,
+		Agents:                    nil,
+		ManagedOrchestrators:      nil,
+		ManagedAgents:             nil,
+		ManagedOrchestratorAgents: nil,
+		OrchestratorInstructions:  "",
+		ServerDriverSettings:      nil,
+		Workflows:                 nil,
+		Orchestrator:              config.Permissions{},
 	}
 }
 
@@ -96,7 +97,7 @@ func TestRejectedReloadKeepsThreshold(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	d.memory, d.workspace, d.quota = NewMockMemoryConfigSync(ctrl), NewMockWorkspaceChangeNotifier(ctrl),
 		NewMockQuotaConfigSync(ctrl)
-	f.managed.EXPECT().Materialize(gomock.Any(), candidate).Return(nil, materializationFailure)
+	f.managed.EXPECT().Materialize(gomock.Any(), candidate).Return(ManagedDefinitions{}, materializationFailure)
 
 	// Act on both candidates, without reinitializing the service.
 	firstWarning, firstErr := d.Reload(t.Context())
@@ -132,9 +133,13 @@ func TestReloadPublishesBeforeSweep(t *testing.T) {
 	candidate.Memory.Enabled = true
 	fixed.Memory = candidate.Memory
 	fixed.WorktreeBranchPrefix = candidate.WorktreeBranchPrefix
-	definitions := map[string]string{"role": "active definition"}
+	definitions := ManagedDefinitions{
+		Agents:        map[string]string{"role": "active definition"},
+		Orchestrators: map[string]string{"role": "managed orchestrator definition"},
+	}
 	prepared := fixed
-	prepared.ManagedAgents = definitions
+	prepared.ManagedAgents = definitions.Agents
+	prepared.ManagedOrchestratorAgents = definitions.Orchestrators
 	pruneErr := errors.New("original cleanup cause")
 	refs := []driver.AgentReference{
 		{Driver: driver.TmuxSession, Definition: "durable", Launch: ""},
@@ -183,7 +188,7 @@ func TestReloadSerializesThroughCleanup(t *testing.T) {
 		loaded <- struct{}{}
 		return initial, nil
 	})
-	f.managed.EXPECT().Materialize(gomock.Any(), initial).Return(nil, nil).Times(2)
+	f.managed.EXPECT().Materialize(gomock.Any(), initial).Return(ManagedDefinitions{}, nil).Times(2)
 
 	f.catalog.EXPECT().Publish(initial).Times(2)
 	gomock.InOrder(
@@ -249,8 +254,8 @@ func TestReloadDrainsAfterAdmissionCloses(t *testing.T) {
 		gomock.InOrder(
 			f.session.EXPECT().BeginShutdown(),
 			f.managed.EXPECT().Materialize(gomock.Any(), initial).DoAndReturn(
-				func(reloadCtx context.Context, _ config.Config) (map[string]string, error) {
-					return nil, reloadCtx.Err()
+				func(reloadCtx context.Context, _ config.Config) (ManagedDefinitions, error) {
+					return ManagedDefinitions{}, reloadCtx.Err()
 				},
 			),
 
@@ -363,11 +368,19 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 	candidate := initial
 	candidate.MaxDepth = 7
 
-	firstDefs := map[string]string{"alpha": "first definition"}
-	secondDefs := map[string]string{"beta": "second definition"}
-	merged := map[string]string{"alpha": "first definition", "beta": "second definition"}
+	firstDefs := ManagedDefinitions{
+		Agents:        map[string]string{"alpha": "first definition"},
+		Orchestrators: map[string]string{"orch-a": "first orch definition"},
+	}
+	secondDefs := ManagedDefinitions{
+		Agents:        map[string]string{"beta": "second definition"},
+		Orchestrators: map[string]string{"orch-b": "second orch definition"},
+	}
+	mergedAgents := map[string]string{"alpha": "first definition", "beta": "second definition"}
+	mergedOrchs := map[string]string{"orch-a": "first orch definition", "orch-b": "second orch definition"}
 	publishedCandidate := candidate
-	publishedCandidate.ManagedAgents = merged
+	publishedCandidate.ManagedAgents = mergedAgents
+	publishedCandidate.ManagedOrchestratorAgents = mergedOrchs
 
 	firstRefs := []driver.AgentReference{{Driver: driver.PiRPC, Definition: "durable-pi", Launch: ""}}
 	secondRefs := []driver.AgentReference{{Driver: driver.TmuxSession, Definition: "durable-tmux", Launch: ""}}
@@ -375,8 +388,11 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 	secondErr := errors.New("tmux prune failed")
 
 	gomock.InOrder(
-		first.EXPECT().Materialize(gomock.Any(), initial).Return(nil, nil),
-		second.EXPECT().Materialize(gomock.Any(), initial).Return(map[string]string{}, nil),
+		first.EXPECT().Materialize(gomock.Any(), initial).Return(ManagedDefinitions{}, nil),
+		second.EXPECT().Materialize(gomock.Any(), initial).Return(ManagedDefinitions{
+			Agents:        map[string]string{},
+			Orchestrators: map[string]string{},
+		}, nil),
 
 		catalog.EXPECT().Publish(initial),
 		first.EXPECT().Materialize(gomock.Any(), candidate).Return(firstDefs, nil),

@@ -109,6 +109,52 @@ func TestMaxWaitSecondsYAML(t *testing.T) {
 	}
 }
 
+// TestManagedToolsYAML verifies managed tools and exclude_tools decoding (omitted vs empty vs malformed).
+func TestManagedToolsYAML(t *testing.T) {
+	t.Parallel()
+
+	// Arrange YAML variants covering omitted lists, populated lists, explicit empty lists, and malformed types.
+	for _, tc := range []struct {
+		name             string
+		extra            string
+		wantTools        mo.Option[[]string]
+		wantExcludeTools mo.Option[[]string]
+		wantErr          string
+	}{
+		{"omitted", "", mo.None[[]string](), mo.None[[]string](), ""},
+		{
+			"tools allowlist",
+			", tools: [read_file, edit_file]",
+			mo.Some([]string{"read_file", "edit_file"}),
+			mo.None[[]string](),
+			"",
+		},
+		{"exclude list", ", exclude_tools: [schedule]", mo.None[[]string](), mo.Some([]string{"schedule"}), ""},
+		{"explicit empty tools", ", tools: []", mo.Some([]string{}), mo.None[[]string](), ""},
+		{"explicit empty exclude", ", exclude_tools: []", mo.None[[]string](), mo.Some([]string{}), ""},
+		{"invalid tools scalar", ", tools: read_file", mo.None[[]string](), mo.None[[]string](), "tools"},
+		{"invalid exclude scalar", ", exclude_tools: 42", mo.None[[]string](), mo.None[[]string](), "exclude_tools"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var nodes map[string]yaml.Node
+			require.NoError(t, fields.Decode(strings.NewReader("{backend: local"+tc.extra+"}"), &nodes))
+
+			// Act through readManagedChoice.
+			choice, err := readManagedChoice(fields.New("/isolated-config", nodes), "")
+
+			// Assert decoded tool options distinguish None from Some(empty) and invalid values report their key.
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantTools, choice.Tools)
+			require.Equal(t, tc.wantExcludeTools, choice.ExcludeTools)
+		})
+	}
+}
+
 // TestBackendTypeAndProfileYAML checks shared input validation before backend-specific decoding.
 func TestBackendTypeAndProfileYAML(t *testing.T) {
 	t.Parallel()

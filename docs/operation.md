@@ -434,6 +434,12 @@ orchestrator:
 
 Each name selects a backend, not a subagent or a client installed by `subfleet setup`. Choices share the top-level [grants](#agent-permissions) and can add `instructions` and `instructions_file` after shared instructions, plus optional `model` and `thinking` defaults. Reloading changes future choices, not the configuration selected for an existing chat. Without choices you can still observe external work.
 
+Set `orchestrator.managed.<name>.tools` and/or `orchestrator.managed.<name>.exclude_tools` to restrict the built-in tools exposed to a managed chat:
+
+- **Antigravity (`type: acp`, `profile: antigravity`)**: supports `tools` (explicit allowlist, including `[]` for no built-in tools while keeping MCP tools) and `exclude_tools` (subtracted from `tools` when both are set, or from Antigravity's fixed built-in base `read_file`, `write_file`, `edit_file`, `run_command`, `manage_task`, `search_web`, `schedule` otherwise). Cannot be combined with `--agent` in the backend's `extra_args`. Existing chats keep their saved toolset across reloads and restarts.
+- **Pi (`type: pi`)**: filters active tools by exact name or `*` glob pattern (`tools` allowlist and `exclude_tools` denylist) and blocks calls to disallowed tools. Active MCP tools (including `mcp__subfleet__*`) and deferred-tool discovery (`tool_search`, when allowed deferred tools exist) remain available unless `tools` includes an MCP pattern (such as `mcp__*` or `mcp__subfleet__*`) or `exclude_tools` matches them. Explicit `tools: []` disables built-in and other non-MCP tools while keeping active MCP tools. Filtering out required Subfleet tools fails managed chat startup. Existing chats keep their saved tool filters across reloads and restarts.
+- **Codex (`type: codex`)** and **generic ACP (`type: acp`, `profile: generic`)**: do not support per-session built-in tool filtering and reject `tools` and `exclude_tools` during configuration validation.
+
 Set `orchestrator.managed.<name>.max_wait_seconds` to an optional positive integer number of seconds. The chat keeps this setting from creation, including after reload and restart. The effective ceiling is the lower of this setting and the backend's limit, if both exist. An omitted tool timeout uses 1800 seconds or the effective ceiling, whichever is lower. A timeout ends the wait, not the child work.
 
 To add Pi extensions to managed chats, set `managed_extensions` on the Pi backend used by your launch choice. For example:

@@ -44,6 +44,10 @@ func (s *Service) SweepManagedAgents(
 			selected = append(selected, pending)
 		}
 	}
+	var createDone <-chan struct{}
+	if s.managedCreateDone != nil && s.managedCreateKind == kind {
+		createDone = s.managedCreateDone
+	}
 	s.mu.Unlock()
 
 	var retained []driver.AgentReference
@@ -57,6 +61,14 @@ func (s *Service) SweepManagedAgents(
 			}
 		}
 	}
+	if createDone != nil {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-createDone:
+		}
+	}
+
 	// A selection absent from the snapshot has already failed or committed.
 	durable, err := s.repo.ReadSavedAgentReferences(ctx, kind)
 	if err != nil {

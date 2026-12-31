@@ -244,11 +244,14 @@ done
 			Backend:        backend,
 			ServerSettings: nil,
 			IdleTTLSeconds: 0,
+			ManagedAgent:   "",
 			Choice: config.ManagedOrchestrator{
 				Backend:        "",
 				Model:          "",
 				Thinking:       "",
 				Instructions:   "",
+				Tools:          mo.None[[]string](),
+				ExcludeTools:   mo.None[[]string](),
 				MaxWaitSeconds: mo.None[int](),
 			},
 		}, dir)

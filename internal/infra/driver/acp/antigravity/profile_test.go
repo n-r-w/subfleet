@@ -7,13 +7,9 @@ import (
 	"encoding/json/v2"
 	"testing"
 
-	"github.com/samber/mo"
-
 	"github.com/stretchr/testify/require"
 
-	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 )
@@ -309,55 +305,8 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 	require.Equal(t, []string{"reviewer"}, p.AgentNames(rawRole, []string{"--agent=reviewer"}))
 
 	// Assert NeedsManagedDefinition triggers only when tools or exclude_tools is non-nil.
-	require.False(t, p.NeedsManagedDefinition(policy.Agent{
-		MemoryScope:      memory.ScopeNone,
-		MaxWaitSeconds:   mo.None[int](),
-		Permissions:      policy.Permissions{},
-		InitialWorkflow:  mo.None[string](),
-		Backend:          "",
-		Description:      "",
-		Model:            "",
-		Thinking:         "",
-		Instructions:     "rules",
-		InstructionsFile: "",
-		Tools:            nil,
-		ExcludeTools:     nil,
-		Tags:             nil,
-		IdleTTLSeconds:   0,
-		Settings:         nil,
-	}))
-	require.True(t, p.NeedsManagedDefinition(policy.Agent{
-		MemoryScope:      memory.ScopeNone,
-		MaxWaitSeconds:   mo.None[int](),
-		Permissions:      policy.Permissions{},
-		InitialWorkflow:  mo.None[string](),
-		Backend:          "",
-		Description:      "",
-		Model:            "",
-		Thinking:         "",
-		Instructions:     "",
-		InstructionsFile: "",
-		Tools:            []string{"read_file"},
-		ExcludeTools:     nil,
-		Tags:             nil,
-		IdleTTLSeconds:   0,
-		Settings:         nil,
-	}))
-	require.True(t, p.NeedsManagedDefinition(policy.Agent{
-		MemoryScope:      memory.ScopeNone,
-		MaxWaitSeconds:   mo.None[int](),
-		Permissions:      policy.Permissions{},
-		InitialWorkflow:  mo.None[string](),
-		Backend:          "",
-		Description:      "",
-		Model:            "",
-		Thinking:         "",
-		Instructions:     "",
-		InstructionsFile: "",
-		Tools:            nil,
-		ExcludeTools:     []string{"schedule"},
-		Tags:             nil,
-		IdleTTLSeconds:   0,
-		Settings:         nil,
-	}))
+	require.False(t, p.NeedsManagedDefinition(nil, nil))
+	require.True(t, p.NeedsManagedDefinition([]string{"read_file"}, nil))
+	require.True(t, p.NeedsManagedDefinition([]string{}, nil))
+	require.True(t, p.NeedsManagedDefinition(nil, []string{"schedule"}))
 }

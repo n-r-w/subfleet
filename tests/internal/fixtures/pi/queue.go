@@ -54,6 +54,12 @@ func QueueExtensions(dir string) (any, error) {
 	return jsontext.Value(data), err
 }
 
+// QueueTools reads the native tool filter flags observed by the peer at startup.
+func QueueTools(dir string) (any, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "queue-tools.json"))
+	return jsontext.Value(data), err
+}
+
 // QueueWrites reads the ordered wire observations from the external peer.
 func QueueWrites(dir string) (any, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "writes.json"))

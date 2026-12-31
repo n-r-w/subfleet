@@ -227,7 +227,7 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 	// Native instructions persist across workflow changes. Only the frozen
 	// configuration belongs here; each ordinary prompt carries fresh guidance.
 	system, meta, native := p.resolveInstructionDelivery(saved != "")
-	p.sub.NativePrompt = native && (system != nil || meta != nil)
+	p.sub.NativePrompt = native && (p.snapshot.ManagedAgent != "" || system != nil || meta != nil)
 	if saved == "" {
 		fresh := func(ctx context.Context) (handshake.SessionResult, error) {
 			attempt, cancel := context.WithTimeout(ctx, p.timeouts.Session)

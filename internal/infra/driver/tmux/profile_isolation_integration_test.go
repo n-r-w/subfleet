@@ -132,19 +132,20 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 				Settings:         nil,
 			},
 		},
-		ManagedOrchestrators:     nil,
-		ManagedAgents:            nil,
-		OrchestratorInstructions: "",
-		ServerDriverSettings:     nil,
-		Workflows:                nil,
-		Orchestrator:             policy.Permissions{},
+		ManagedOrchestrators:      nil,
+		ManagedAgents:             nil,
+		ManagedOrchestratorAgents: nil,
+		OrchestratorInstructions:  "",
+		ServerDriverSettings:      nil,
+		Workflows:                 nil,
+		Orchestrator:              policy.Permissions{},
 	}
 
 	// Act by materializing both managed definitions.
 	managed, err := svc.Materialize(t.Context(), cfg)
 	require.NoError(t, err)
-	rawDef := managed["Worker Role"]
-	orphanDef := managed["Orphan Role"]
+	rawDef := managed.Agents["Worker Role"]
+	orphanDef := managed.Agents["Orphan Role"]
 	require.NotEmpty(t, rawDef)
 	require.NotEmpty(t, orphanDef)
 
@@ -348,16 +349,18 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 				Settings:         nil,
 			},
 		},
-		ManagedOrchestrators:     nil,
-		ManagedAgents:            nil,
-		OrchestratorInstructions: "",
-		ServerDriverSettings:     nil,
-		Workflows:                nil,
-		Orchestrator:             policy.Permissions{},
+		ManagedOrchestrators:      nil,
+		ManagedAgents:             nil,
+		ManagedOrchestratorAgents: nil,
+		OrchestratorInstructions:  "",
+		ServerDriverSettings:      nil,
+		Workflows:                 nil,
+		Orchestrator:              policy.Permissions{},
 	}
 	managed, err := svc.Materialize(t.Context(), cfg)
 	require.NoError(t, err)
-	require.Empty(t, managed)
+	require.Empty(t, managed.Agents)
+	require.Empty(t, managed.Orchestrators)
 
 	paths := make(map[string]struct{})
 	require.NoError(t, svc.retainNative(paths, kind, []byte(`{}`), nil, nil))

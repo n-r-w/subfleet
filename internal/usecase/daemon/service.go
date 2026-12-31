@@ -171,21 +171,27 @@ func (s *Service) apply(ctx context.Context, cfg *config.Config, notifyQuota boo
 	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
 		return false, fmt.Errorf("decode server.log_level: %w", err)
 	}
-	var definitions map[string]string
+	var definitions, orchestrators map[string]string
 	for _, kind := range slices.Sorted(maps.Keys(s.managed)) {
 		defs, err := s.managed[kind].Materialize(ctx, *cfg)
 		if err != nil {
 			return false, err
 		}
-		if len(defs) == 0 {
-			continue
+		if len(defs.Agents) > 0 {
+			if definitions == nil {
+				definitions = make(map[string]string, len(defs.Agents))
+			}
+			maps.Copy(definitions, defs.Agents)
 		}
-		if definitions == nil {
-			definitions = make(map[string]string, len(defs))
+		if len(defs.Orchestrators) > 0 {
+			if orchestrators == nil {
+				orchestrators = make(map[string]string, len(defs.Orchestrators))
+			}
+			maps.Copy(orchestrators, defs.Orchestrators)
 		}
-		maps.Copy(definitions, defs)
 	}
 	cfg.ManagedAgents = definitions
+	cfg.ManagedOrchestratorAgents = orchestrators
 	s.level.Set(level)
 	s.catalog.Publish(*cfg)
 	if notifyQuota && s.quota != nil {

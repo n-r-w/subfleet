@@ -69,6 +69,7 @@ func TestManagedPiInterrupt(t *testing.T) {
 		Backend:        backend,
 		ServerSettings: nil,
 		IdleTTLSeconds: 0,
+		ManagedAgent:   "",
 	}, dir)
 	require.NoError(t, err)
 	events := make(chan uc.DriverEvent)

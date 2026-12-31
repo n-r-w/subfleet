@@ -12,12 +12,19 @@ if (process.argv.includes('--version')) {
   console.log('1.10.0');
   process.exit(0);
 }
-// Capture the native extension selection before the peer proves bridge readiness.
+// Capture the native extension selection and managed tool-filter config before proving bridge readiness.
 const extensions = process.argv.flatMap((arg, index) => arg === '--extension' ? [process.argv[index + 1]] : []);
 writeFileSync(new URL('queue-extensions.json', import.meta.url),
   JSON.stringify({isolated: process.argv.includes('--no-extensions'), extensions}));
 const extension = extensions.find(arg => arg.endsWith('/subfleet.js'));
 const config = JSON.parse(readFileSync(extension, 'utf8').split('\n')[0].slice('const config = '.length,-1));
+writeFileSync(new URL('queue-tools.json', import.meta.url), JSON.stringify({
+  has_tools: Boolean(config.hasTools),
+  tools: config.tools ?? [],
+  exclude_tools: config.excludeTools ?? [],
+  argv_has_tools: process.argv.includes('--tools'),
+  argv_has_exclude_tools: process.argv.includes('--exclude-tools'),
+}));
 const bridge = spawn(process.env.QUEUE_CLIENT,config.args,{stdio:['pipe','pipe','inherit']});
 const replies = createInterface({input:bridge.stdout})[Symbol.asyncIterator]();
 async function call(id,method,params) {

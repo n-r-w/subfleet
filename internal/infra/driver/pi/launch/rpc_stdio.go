@@ -50,6 +50,7 @@ type Snapshot struct {
 	SessionDir          string            `json:"session_dir"`           // Native session storage directory.
 	Model               string            `json:"model"`                 // Configured model identifier.
 	Thinking            string            `json:"thinking"`              // Configured thinking level.
+	HasTools            bool              `json:"has_tools,omitempty"`   // True when Tools holds an explicit allowlist.
 	Tools               []string          `json:"tools"`                 // Explicitly allowed tool names.
 	ExcludeTools        []string          `json:"exclude_tools"`         // Explicitly excluded tool names.
 	UseAgent            string            `json:"use_agent"`             // Optional named Pi subagent.

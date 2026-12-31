@@ -307,7 +307,7 @@ func (*profile) DecodeBackend(fields configfields.Fields, backend policy.Backend
 }
 
 // DecodeAgent validates Antigravity ACP role settings, mode allowlist, and agent-selection conflicts.
-func (*profile) DecodeAgent(
+func (p *profile) DecodeAgent(
 	fields configfields.Fields, agent policy.Agent, backend policy.Backend,
 ) (mode string, settings []byte, err error) {
 	var useAgent string
@@ -318,7 +318,7 @@ func (*profile) DecodeAgent(
 	); readErr != nil {
 		return "", nil, readErr
 	}
-	hasManagedTools := agent.Tools != nil || agent.ExcludeTools != nil
+	hasManagedTools := p.NeedsManagedDefinition(agent.Tools, agent.ExcludeTools)
 	if useAgent != "" && (agent.Instructions != "" || agent.InstructionsFile != "" || hasManagedTools) {
 		return "", nil, errors.New(
 			"use_agent cannot be combined with instructions, instructions_file, tools, or exclude_tools",
@@ -345,6 +345,16 @@ func (*profile) DecodeAgent(
 	return mode, settings, nil
 }
 
+// ValidateManaged checks managed orchestrator tool filters against conflicting extra_args --agent flags.
+func (*profile) ValidateManaged(choice policy.ManagedOrchestrator, backend policy.Backend) error {
+	if (choice.Tools.IsPresent() || choice.ExcludeTools.IsPresent()) && hasFlag(backend.ExtraArgs, agentFlag) {
+		return errors.New(
+			"extra_args --agent conflicts with managed tool filtering (tools/exclude_tools)",
+		)
+	}
+	return nil
+}
+
 // SavedSelections extracts original backend agent, model, and thinking selections from a snapshot without I/O.
 func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) driver.LaunchSelection {
 	backendAgent := ""
@@ -362,9 +372,9 @@ func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) driver.LaunchSelect
 	}
 }
 
-// NeedsManagedDefinition reports whether the role requires a materialized Antigravity .md agent definition.
-func (*profile) NeedsManagedDefinition(agent policy.Agent) bool {
-	return agent.Tools != nil || agent.ExcludeTools != nil
+// NeedsManagedDefinition reports whether configured tool filters require a materialized Antigravity .md definition.
+func (*profile) NeedsManagedDefinition(tools, excludeTools []string) bool {
+	return tools != nil || excludeTools != nil
 }
 
 // AgentsDir returns the resolved Antigravity agents directory from opaque backend settings.

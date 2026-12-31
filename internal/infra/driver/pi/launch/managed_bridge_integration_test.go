@@ -37,7 +37,7 @@ func TestExtensionInstallWritesManagedBridgeTimeout(t *testing.T) {
 	}
 
 	// Act by installing the extension module and reading back its injected config header.
-	require.NoError(t, ext.install(open, false))
+	require.NoError(t, ext.install(Snapshot{}, open, false))
 	raw, err := os.ReadFile(filepath.Join(dir, extensionFile))
 	require.NoError(t, err)
 	header, _, found := strings.Cut(string(raw), "\n")

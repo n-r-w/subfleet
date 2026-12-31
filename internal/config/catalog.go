@@ -183,9 +183,11 @@ func readAgent(f fields.Fields, workflows map[string]workflow.Definition) (polic
 
 // Common launch keys shared by agent roles and managed orchestrator entries.
 const (
-	backendKey  = "backend"
-	modelKey    = "model"
-	thinkingKey = "thinking"
+	backendKey      = "backend"
+	modelKey        = "model"
+	thinkingKey     = "thinking"
+	toolsKey        = "tools"
+	excludeToolsKey = "exclude_tools"
 )
 
 // readLaunch validates the common settings of a delegation target.
@@ -193,8 +195,6 @@ func readLaunch(f fields.Fields, agent policy.Agent) (policy.Agent, error) {
 	const (
 		instructionsKey     = "instructions"
 		instructionsFileKey = "instructions_file"
-		toolsKey            = "tools"
-		excludeToolsKey     = "exclude_tools"
 		tagsKey             = "tags"
 		ttlKey              = "idle_ttl_seconds"
 	)

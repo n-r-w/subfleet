@@ -50,6 +50,13 @@ func (s *Service) PrepareManaged(
 		return executionuc.PreparedLaunch{}, err
 	}
 	snapshot.Model, snapshot.Thinking = settings.Choice.Model, settings.Choice.Thinking
+	if tools, ok := settings.Choice.Tools.Get(); ok {
+		snapshot.HasTools = true
+		snapshot.Tools = slices.Clone(tools)
+	}
+	if excludeTools, ok := settings.Choice.ExcludeTools.Get(); ok {
+		snapshot.ExcludeTools = slices.Clone(excludeTools)
+	}
 	snapshot.Instructions = settings.Choice.Instructions
 	return s.prepare(ctx, snapshot, cwd)
 }
@@ -160,6 +167,7 @@ func captureBackend(settings config.Backend, managed bool) (launch.Snapshot, err
 		SessionDir:          backend.SessionDir,
 		Model:               "",
 		Thinking:            "",
+		HasTools:            false,
 		Tools:               nil,
 		ExcludeTools:        nil,
 		UseAgent:            "",

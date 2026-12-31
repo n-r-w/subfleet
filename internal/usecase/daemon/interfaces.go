@@ -40,8 +40,18 @@ type SessionLifecycle interface {
 	Close(context.Context) error
 }
 
+// ManagedDefinitions groups opaque materialized driver definitions by namespace.
+type ManagedDefinitions struct {
+	// Agents holds materialized definitions keyed by delegated role name.
+	Agents map[string]string
+	// Orchestrators holds materialized definitions keyed by managed orchestrator profile name.
+	Orchestrators map[string]string
+}
+
 // ManagedAgentManager maintains driver-specific definitions without exposing their format.
 type ManagedAgentManager interface {
-	Materialize(context.Context, config.Config) (map[string]string, error)
+	// Materialize writes required definition files for cfg and returns opaque definitions grouped by namespace.
+	Materialize(context.Context, config.Config) (ManagedDefinitions, error)
+	// Prune removes unreferenced daemon-installed definition files not retained by cfg or retained launches.
 	Prune(context.Context, config.Config, []driver.AgentReference) error
 }

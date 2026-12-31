@@ -23,8 +23,14 @@ var (
 	_ config.ManagedConfigDecoder = (*ConfigDecoder)(nil)
 )
 
-// SupportsManaged advertises the managed chat capability of Service.
-func (*ConfigDecoder) SupportsManaged() bool { return true }
+// ValidateManaged delegates managed orchestrator validation to the backend's registered profile.
+func (d *ConfigDecoder) ValidateManaged(choice policy.ManagedOrchestrator, backend policy.Backend) error {
+	reg, err := d.lookupProfile(backend.Profile)
+	if err != nil {
+		return err
+	}
+	return reg.Profile.ValidateManaged(choice, backend)
+}
 
 // NewConfigDecoder constructs a config decoder backed by the registered ACP profiles.
 func NewConfigDecoder(profiles map[driver.ProfileKind]ProfileRegistration) *ConfigDecoder {

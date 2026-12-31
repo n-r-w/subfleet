@@ -65,8 +65,8 @@ func (*profile) DecodeBackend(fields configfields.Fields, backend policy.Backend
 func (*profile) DecodeAgent(
 	fields configfields.Fields, agent policy.Agent, _ policy.Backend,
 ) (mode string, settings []byte, err error) {
-	if len(agent.Tools) > 0 || len(agent.ExcludeTools) > 0 {
-		return "", nil, errors.New("generic ACP profile does not support tools or exclude_tools")
+	if rejectErr := rejectUnsupportedTools(agent.Tools != nil || agent.ExcludeTools != nil); rejectErr != nil {
+		return "", nil, rejectErr
 	}
 	if readErr := errors.Join(
 		fields.Read(modeKey, &mode),
@@ -75,6 +75,19 @@ func (*profile) DecodeAgent(
 		return "", nil, readErr
 	}
 	return mode, nil, nil
+}
+
+// ValidateManaged rejects tool filtering on the generic ACP profile.
+func (*profile) ValidateManaged(choice policy.ManagedOrchestrator, _ policy.Backend) error {
+	return rejectUnsupportedTools(choice.Tools.IsPresent() || choice.ExcludeTools.IsPresent())
+}
+
+// rejectUnsupportedTools returns an explicit error when either tool filter is configured on generic ACP.
+func rejectUnsupportedTools(hasFilters bool) error {
+	if hasFilters {
+		return errors.New("generic ACP profile does not support tools or exclude_tools")
+	}
+	return nil
 }
 
 // SavedSelections returns the saved explicit model and thinking selections without I/O.

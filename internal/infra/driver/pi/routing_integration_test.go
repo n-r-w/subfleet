@@ -419,6 +419,7 @@ done
 		SessionDir:          "",
 		Model:               "",
 		Thinking:            "",
+		HasTools:            false,
 		Tools:               nil,
 		ExcludeTools:        nil,
 		UseAgent:            "",
@@ -511,6 +512,7 @@ done
 		SessionDir:          "",
 		Model:               "",
 		Thinking:            "",
+		HasTools:            false,
 		Tools:               nil,
 		ExcludeTools:        nil,
 		UseAgent:            "",
@@ -573,4 +575,89 @@ done
 
 	resumed.HandlerID = "removed-rpc"
 	require.EqualError(t, svc.ValidateSaved(resumed), `unsupported saved handler "removed-rpc" for CLI version "2.0.0"`)
+}
+
+// TestPrepareManagedForwardsTools verifies PrepareManaged and PrepareResume preserve HasTools, Tools, and ExcludeTools.
+func TestPrepareManagedForwardsTools(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a stub Pi executable advertising a supported version.
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "pi-managed-tools")
+	require.NoError(t, testfs.WriteExecutable(bin, []byte("#!/bin/sh\necho 0.67.68\n")))
+	svc := New()
+	backend := config.Backend{
+		Driver:    driver.PiRPC,
+		Profile:   "",
+		Bin:       bin,
+		ExtraArgs: nil,
+		Env:       nil,
+		Settings:  []byte(`{}`),
+	}
+
+	// Act by preparing and resuming filtered, explicit-empty, and unfiltered managed Pi launches.
+	for _, tc := range []struct {
+		name             string
+		tools            mo.Option[[]string]
+		excludeTools     mo.Option[[]string]
+		wantHasTools     bool
+		wantTools        []string
+		wantExcludeTools []string
+	}{
+		{
+			name:             "allowlist and exclude list",
+			tools:            mo.Some([]string{"read", "bash"}),
+			excludeTools:     mo.Some([]string{"edit"}),
+			wantHasTools:     true,
+			wantTools:        []string{"read", "bash"},
+			wantExcludeTools: []string{"edit"},
+		},
+		{
+			name:             "explicit empty allowlist",
+			tools:            mo.Some([]string{}),
+			excludeTools:     mo.None[[]string](),
+			wantHasTools:     true,
+			wantTools:        []string{},
+			wantExcludeTools: []string{},
+		},
+		{
+			name:             "unfiltered omitted",
+			tools:            mo.None[[]string](),
+			excludeTools:     mo.None[[]string](),
+			wantHasTools:     false,
+			wantTools:        []string{},
+			wantExcludeTools: []string{},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			prepared, err := svc.PrepareManaged(t.Context(), executionuc.ManagedSettings{
+				Choice: config.ManagedOrchestrator{
+					Backend:        "pi",
+					Model:          "m1",
+					Thinking:       "high",
+					Instructions:   "managed rules",
+					Tools:          tc.tools,
+					ExcludeTools:   tc.excludeTools,
+					MaxWaitSeconds: mo.None[int](),
+				},
+				Backend:        backend,
+				ServerSettings: nil,
+				IdleTTLSeconds: 0,
+				ManagedAgent:   "",
+			}, dir)
+			require.NoError(t, err)
+			resumed, err := svc.PrepareResume(t.Context(), prepared, dir)
+			require.NoError(t, err)
+
+			// Assert both initial and resumed snapshots retain HasTools and tool lists accurately.
+			for _, candidate := range []executionuc.PreparedLaunch{prepared, resumed} {
+				snap, decodeErr := launch.DecodeSnapshot(candidate.Snapshot)
+				require.NoError(t, decodeErr)
+				require.Equal(t, tc.wantHasTools, snap.HasTools)
+				require.Equal(t, tc.wantTools, snap.Tools)
+				require.Equal(t, tc.wantExcludeTools, snap.ExcludeTools)
+			}
+		})
+	}
 }

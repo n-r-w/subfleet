@@ -113,7 +113,10 @@ type Config struct {
 	Agents map[string]Agent
 	// ManagedOrchestrators maps named root launch profiles to their launch settings.
 	ManagedOrchestrators map[string]ManagedOrchestrator
-	ManagedAgents        map[string]string // Materialized driver definitions by role, opaque to the catalog.
+	// ManagedAgents holds materialized driver definitions by delegated role, opaque to the catalog.
+	ManagedAgents map[string]string
+	// ManagedOrchestratorAgents holds materialized driver definitions by managed orchestrator name.
+	ManagedOrchestratorAgents map[string]string
 	// ServerDriverSettings maps driver kinds to opaque driver-owned server settings payloads.
 	ServerDriverSettings map[driver.Kind][]byte
 }
@@ -137,6 +140,10 @@ type ManagedOrchestrator struct {
 	Thinking string
 	// Instructions holds the combined shared and launch-specific instructions.
 	Instructions string
+	// Tools optionally lists explicitly allowed tool names; Some(empty) represents an explicit empty allowlist.
+	Tools mo.Option[[]string]
+	// ExcludeTools optionally lists tool names excluded for this launch.
+	ExcludeTools mo.Option[[]string]
 	// MaxWaitSeconds optionally caps waits for chats launched from this profile.
 	MaxWaitSeconds mo.Option[int]
 }

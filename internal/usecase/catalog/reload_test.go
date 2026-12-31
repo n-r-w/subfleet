@@ -199,25 +199,59 @@ func TestMemoryAccessFollowsPublication(t *testing.T) {
 	require.Equal(t, memory.ScopeNone, service.ToolAccess(actor).MemoryScope)
 }
 
+// TestManagedLaunchForwardsIsolatedManagedOrchestratorDefinition checks that ManagedLaunch binds only
+// the managed orchestrator definition namespace without colliding with a same-named delegated role.
+func TestManagedLaunchForwardsIsolatedManagedOrchestratorDefinition(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a catalog with both a delegated role and a managed orchestrator sharing the name "worker".
+	cfg := discoveryConfig("first")
+	cfg.ManagedOrchestrators = map[string]config.ManagedOrchestrator{
+		"worker": {
+			Backend:        "first",
+			Model:          "m1",
+			Thinking:       "high",
+			Instructions:   "orch rules",
+			Tools:          mo.Some([]string{"read_file"}),
+			ExcludeTools:   mo.None[[]string](),
+			MaxWaitSeconds: mo.None[int](),
+		},
+	}
+	cfg.ManagedAgents = map[string]string{"worker": `{"name":"subfleet-acp-worker-11111111"}`}
+	cfg.ManagedOrchestratorAgents = map[string]string{"worker": `{"name":"subfleet-acp-orch-worker-22222222"}`}
+	service := New(cfg, nil)
+	revision := service.LaunchOptions().Revision
+
+	// Act by resolving the managed launch for "worker".
+	settings, wf, err := service.ManagedLaunch("worker", revision, "")
+
+	// Assert ManagedSettings receives the managed orchestrator definition rather than the delegated role definition.
+	require.NoError(t, err)
+	require.True(t, wf.IsNone())
+	require.JSONEq(t, `{"name":"subfleet-acp-orch-worker-22222222"}`, settings.ManagedAgent)
+	require.Equal(t, mo.Some([]string{"read_file"}), settings.Choice.Tools)
+}
+
 // discoveryConfig uses one role and a separately named installation in each policy.
 func discoveryConfig(installation string) config.Config {
 	return config.Config{
-		Memory:                   config.MemoryConfig{},
-		Port:                     0,
-		Web:                      config.WebConfig{},
-		StateDir:                 "",
-		MaxDepth:                 3,
-		IdleTTLSeconds:           100,
-		LogLevel:                 "",
-		LogMaxSizeMiB:            0,
-		LogMaxArchives:           0,
-		WorktreesDir:             "",
-		WorktreeBranchPrefix:     "",
-		ManagedOrchestrators:     nil,
-		ManagedAgents:            nil,
-		OrchestratorInstructions: "",
-		ServerDriverSettings:     nil,
-		Workflows:                nil,
+		Memory:                    config.MemoryConfig{},
+		Port:                      0,
+		Web:                       config.WebConfig{},
+		StateDir:                  "",
+		MaxDepth:                  3,
+		IdleTTLSeconds:            100,
+		LogLevel:                  "",
+		LogMaxSizeMiB:             0,
+		LogMaxArchives:            0,
+		WorktreesDir:              "",
+		WorktreeBranchPrefix:      "",
+		ManagedOrchestrators:      nil,
+		ManagedAgents:             nil,
+		ManagedOrchestratorAgents: nil,
+		OrchestratorInstructions:  "",
+		ServerDriverSettings:      nil,
+		Workflows:                 nil,
 		Orchestrator: config.Permissions{
 			Agents: config.Grants{
 				All:   true,

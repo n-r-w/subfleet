@@ -92,6 +92,7 @@ func TestLaunchArgsProtectNativeBinding(t *testing.T) {
 			SessionDir:          "",
 			Model:               "",
 			Thinking:            "",
+			HasTools:            false,
 			Tools:               nil,
 			ExcludeTools:        nil,
 			UseAgent:            "",

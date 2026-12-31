@@ -7,11 +7,13 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -136,4 +138,70 @@ func TestServiceSweepStaleArtifacts(t *testing.T) {
 	err := svc.SweepStaleArtifacts(t.Context())
 	require.ErrorIs(t, err, cleanErr)
 	require.Contains(t, err.Error(), string(driver.Antigravity))
+}
+
+// TestPrepareManagedCapturesManagedAgent checks that PrepareManaged binds a validated managed orchestrator definition
+// into both PreparedLaunch and LaunchSnapshot and rejects malformed payloads.
+func TestPrepareManagedCapturesManagedAgent(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an ACP service with a mock profile and a valid serialized managed orchestrator definition.
+	ctrl := gomock.NewController(t)
+	prof := NewMockProfile(ctrl)
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
+		driver.Antigravity: {
+			Label:      "mock-acp",
+			DefaultEnv: nil,
+			Profile:    prof,
+		},
+	}, "test")
+	defBytes, err := json.Marshal(manageddef.ManagedDefinition{
+		Name:      "subfleet-acp-orch-daily-1234abcd",
+		Extension: ".md",
+		Dir:       "/tmp/agents",
+		Content:   "---\nname: subfleet-acp-orch-daily-1234abcd\n---\n",
+	})
+	require.NoError(t, err)
+	settings := executionuc.ManagedSettings{
+		Choice: policy.ManagedOrchestrator{
+			Backend:        "agy",
+			Model:          "m1",
+			Thinking:       "high",
+			Instructions:   "orch rules",
+			Tools:          mo.Some([]string{"read_file"}),
+			ExcludeTools:   mo.None[[]string](),
+			MaxWaitSeconds: mo.None[int](),
+		},
+		Backend: policy.Backend{
+			Driver:    driver.ACP,
+			Profile:   driver.Antigravity,
+			Bin:       "/bin/agy",
+			ExtraArgs: nil,
+			Env:       nil,
+			Settings:  nil,
+		},
+		ServerSettings: nil,
+		IdleTTLSeconds: 0,
+		ManagedAgent:   string(defBytes),
+	}
+	prof.EXPECT().BindLaunch(gomock.Any(), "/bin/agy", "/repo", gomock.Any(), nil).Return(Binding{
+		HandlerID:        "h1",
+		InstalledVersion: "1.6.6",
+	}, nil)
+
+	// Act by preparing a managed launch with a materialized definition.
+	prepared, err := svc.PrepareManaged(t.Context(), settings, "/repo")
+
+	// Assert both PreparedLaunch.ManagedAgent and LaunchSnapshot.ManagedAgent preserve the definition.
+	require.NoError(t, err)
+	require.Equal(t, string(defBytes), prepared.ManagedAgent)
+	var snap LaunchSnapshot
+	require.NoError(t, json.Unmarshal(prepared.Snapshot, &snap))
+	require.Equal(t, "subfleet-acp-orch-daily-1234abcd", snap.ManagedAgent)
+	require.Equal(t, "orch rules", snap.Instructions)
+
+	// Act and Assert: a malformed ManagedAgent payload is rejected before binding the executable.
+	settings.ManagedAgent = `{"name":"not-subfleet-prefix","extension":".md","dir":"/tmp/agents"}`
+	_, err = svc.PrepareManaged(t.Context(), settings, "/repo")
+	require.ErrorContains(t, err, "decode ACP managed agent")
 }
