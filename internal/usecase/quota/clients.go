@@ -37,10 +37,10 @@ func (s *Service) detachClient() {
 	}
 	s.stopPollingLocked()
 	for _, entry := range s.entries {
-		discardedTurn := entry.debounceTimer != nil || (entry.pendingForce && !entry.pendingManual)
+		discardedTurn := entry.debounceTimer != nil || entry.pendingReason == refreshForced
 		s.stopDebounceLocked(entry)
-		if !entry.pendingManual {
-			entry.clearPending()
+		if entry.pendingReason != refreshManual {
+			entry.pendingReason = refreshNone
 		}
 		if discardedTurn {
 			entry.invalidateFreshness()
@@ -99,8 +99,8 @@ func (s *Service) NotifyTurnSettled(kind driver.Kind, launchSnapshot []byte) {
 		return
 	}
 	// A newer settlement supersedes work queued by an earlier trailing timer.
-	if entry.pendingForce && !entry.pendingManual {
-		entry.clearPending()
+	if entry.pendingReason == refreshForced {
+		entry.pendingReason = refreshNone
 	}
 	s.stopDebounceLocked(entry)
 	generation, activeAtSettlement := entry.debounceGen, entry.activeProbe
@@ -137,5 +137,5 @@ func (s *Service) refreshAfterTurn(entry *subscriptionEntry, generation uint64, 
 	if prefErr != nil {
 		return
 	}
-	s.admitLocked(entry, refreshTurn)
+	s.admitLocked(entry, refreshForced)
 }

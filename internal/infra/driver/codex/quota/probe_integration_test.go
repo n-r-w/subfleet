@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -21,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	domainquota "github.com/n-r-w/subfleet/internal/domain/quota"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 )
 
 // TestProbeSuccessAndProtocolSequence verifies initialize, account/read, and rateLimits/read without thread/start.
@@ -343,12 +343,9 @@ exit 1
 	require.Equal(t, 1, strings.Count(exitErr.Error(), exitSentinel))
 }
 
-// writeFakeCodexCLI installs a fake codex executable in dir via a child shell to avoid ETXTBSY under parallel tests.
+// writeFakeCodexCLI installs a fake codex executable in dir using testfs.WriteExecutable.
 func writeFakeCodexCLI(t *testing.T, dir, script string) {
 	t.Helper()
 	target := filepath.Join(dir, "codex")
-	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", `cat > "$1" && chmod 0700 "$1"`, "sh", target)
-	cmd.Stdin = strings.NewReader("#!/bin/sh\n" + script + "\n")
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, string(out))
+	require.NoError(t, testfs.WriteExecutable(target, []byte("#!/bin/sh\n"+script+"\n")))
 }

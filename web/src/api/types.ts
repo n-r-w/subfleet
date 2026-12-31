@@ -341,16 +341,12 @@ export type WebSessionSummary = components['schemas']['WebSessionSummary'];
 export type WebStreamFleetChanged = components['schemas']['WebStreamFleetChanged'];
 export type WebStreamSessionMissing = components['schemas']['WebStreamSessionMissing'];
 export type WebStreamTranscriptPatches = components['schemas']['WebStreamTranscriptPatches'];
-/** Cursor-free SSE invalidation for subscription quota changes. */
-export type WebStreamQuotaChanged = components['schemas']['WebStreamQuotaChanged'];
 /** Orientation used to display subscription quota. */
 export type QuotaDisplayMode = components['schemas']['WebQuotaDisplayMode'];
 /** Optional subscription credits without an implied currency. */
 export type WebQuotaCredits = components['schemas']['WebQuotaCredits'];
 /** A measurement for one quota window. */
 export type WebQuotaWindow = components['schemas']['WebQuotaWindow'];
-/** A group of windows sharing a provider quota bucket. */
-export type WebQuotaGroup = components['schemas']['WebQuotaGroup'];
 /** A subscription summary with optional detail. */
 export type WebQuotaSubscription = components['schemas']['WebQuotaSubscription'];
 /** Cached quota and display preferences for the Workbench. */

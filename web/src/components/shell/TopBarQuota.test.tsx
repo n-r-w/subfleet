@@ -136,16 +136,19 @@ describe('TopBarQuota', () => {
 
   // Hides both the quota trigger and its divider when disconnected or when no enabled subscription has data or error.
   it('omits indicator and divider when disconnected or when no enabled subscriptions are visible', () => {
-    // Arrange disconnected and empty states.
-    const { container, rerender } = render(
-      <TopBarQuota quota={makeQuotaController({ live: false })} />,
-    );
+    // Arrange disconnected quota state.
+    const disconnectedQuota = makeQuotaController({ live: false });
+
+    // Act by rendering in the disconnected state.
+    const { container, rerender } = render(<TopBarQuota quota={disconnectedQuota} />);
+
+    // Assert nothing renders while disconnected.
     expect(container).toBeEmptyDOMElement();
 
     // Act by switching to live with zero visible subscriptions.
     rerender(<TopBarQuota quota={makeQuotaController({ visibleSubscriptions: [] })} />);
 
-    // Assert nothing renders.
+    // Assert nothing renders when zero subscriptions are visible.
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -230,12 +233,14 @@ describe('TopBarQuota', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh quotas' }));
     expect(refresh).toHaveBeenCalledOnce();
 
-    // Act by re-rendering in Used mode and asserting inverted percentages and tick orientation.
+    // Act by re-rendering in Used mode.
     rerender(
       <TopBarQuota
         quota={makeQuotaController({ popoverOpen: true, displayMode: 'used' as QuotaDisplayMode })}
       />,
     );
+
+    // Assert popover rows and compact gauge display Used percentages.
     const usedDialog = screen.getByRole('dialog', { name: 'Subscription quota' });
     expect(usedDialog).toHaveTextContent('13%');
     expect(usedDialog).toHaveTextContent('27%');
@@ -311,7 +316,7 @@ describe('TopBarQuota', () => {
     // Act by rendering with stale, error-only, exhausted, and detail-error states.
     render(<TopBarQuota quota={quota} />);
 
-    // Assert TopBar exhausted countdown, critical empty ring dot, stale/error markers, and tooltip cues.
+    // Assert TopBar exhausted countdown text, stale/error classes, compact pill text/alert, and tooltip cues.
     const trigger = screen.getByRole('button', { name: 'Subscription quota' });
     expect(trigger.querySelector('.sf-q-full')).toHaveTextContent('1h:12m');
     expect(trigger.querySelector('.sf-q-item.is-stale')).not.toBeNull();
@@ -348,13 +353,12 @@ describe('TopBarQuota', () => {
         summary_windows: [],
       },
     ];
-    render(
-      <TopBarQuota
-        quota={makeQuotaController({ subscriptions, visibleSubscriptions: subscriptions })}
-      />,
-    );
+    const quota = makeQuotaController({ subscriptions, visibleSubscriptions: subscriptions });
 
-    // Assert compact gauge shows red error marker rather than a ring percentage.
+    // Act by rendering the TopBar quota indicator.
+    render(<TopBarQuota quota={quota} />);
+
+    // Assert compact gauge shows red error marker and fallback label rather than a percentage.
     const trigger = screen.getByRole('button', { name: 'Subscription quota' });
     const compact = trigger.querySelector('.sf-q-compact-pill');
     expect(compact?.querySelector('.sf-q-stale-mark.is-error')).not.toBeNull();
@@ -365,14 +369,15 @@ describe('TopBarQuota', () => {
   it('disables the manual refresh button while refreshing', async () => {
     // Arrange open popover with refreshing=true.
     const refresh = vi.fn();
-    render(
-      <TopBarQuota quota={makeQuotaController({ popoverOpen: true, refreshing: true, refresh })} />,
-    );
+    const quota = makeQuotaController({ popoverOpen: true, refreshing: true, refresh });
 
-    // Assert refresh button is disabled and does not invoke refresh on click.
+    // Act by rendering the open popover and clicking the disabled refresh button.
+    render(<TopBarQuota quota={quota} />);
     const refreshBtn = screen.getByRole('button', { name: 'Refresh quotas' });
-    expect(refreshBtn).toBeDisabled();
     fireEvent.click(refreshBtn);
+
+    // Assert refresh button is disabled and does not invoke refresh.
+    expect(refreshBtn).toBeDisabled();
     await waitFor(() => expect(refresh).not.toHaveBeenCalled());
   });
 

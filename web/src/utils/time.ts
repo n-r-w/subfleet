@@ -89,6 +89,9 @@ const WHOLE_CREDITS_FORMAT = new Intl.NumberFormat('en-US', {
 const DECIMAL_CREDITS_FORMAT = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 2,
 });
+/** Stable prefix and unlimited label for formatted subscription credit balances. */
+const CREDITS_PREFIX = 'Credits: ';
+const CREDITS_UNLIMITED_LABEL = `${CREDITS_PREFIX}Unlimited`;
 
 /** Formats a compact reset countdown for the TopBar micro-bar labels. */
 export function formatQuotaCountdownShort(ms: number): string {
@@ -139,14 +142,14 @@ export function computePacePercent(
 
 /** Formats optional subscription credits without inventing a currency symbol. */
 export function formatQuotaCredits(credits: WebQuotaCredits): string {
-  if (credits.unlimited) return 'Credits: Unlimited';
+  if (credits.unlimited) return CREDITS_UNLIMITED_LABEL;
   const trimmed = credits.balance?.trim() ?? '';
   if (!trimmed) return '';
   const value = Number(trimmed);
-  if (!Number.isFinite(value)) return `Credits: ${trimmed}`;
+  if (!Number.isFinite(value)) return `${CREDITS_PREFIX}${trimmed}`;
   const formatted =
     Math.abs(value) >= 100
       ? WHOLE_CREDITS_FORMAT.format(Math.round(value))
       : DECIMAL_CREDITS_FORMAT.format(value);
-  return `Credits: ${formatted}`;
+  return `${CREDITS_PREFIX}${formatted}`;
 }

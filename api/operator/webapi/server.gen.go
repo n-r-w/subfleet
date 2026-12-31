@@ -4242,8 +4242,11 @@ type WebQueuedMessage struct {
 
 // WebQuotaCredits Optional subscription credits without an implied currency.
 type WebQuotaCredits struct {
-	Balance   *string `json:"balance,omitempty"`
-	Unlimited bool    `json:"unlimited"`
+	// Balance Formatted remaining credit balance as reported by the provider.
+	Balance *string `json:"balance,omitempty"`
+
+	// Unlimited Whether the subscription reports unlimited credits.
+	Unlimited bool `json:"unlimited"`
 }
 
 // WebQuotaDisplayMode Orientation used to display subscription quota.
@@ -4251,49 +4254,86 @@ type WebQuotaDisplayMode string
 
 // WebQuotaGroup A group of windows sharing a provider quota bucket.
 type WebQuotaGroup struct {
-	Description *string          `json:"description,omitempty"`
-	Name        string           `json:"name"`
-	Windows     []WebQuotaWindow `json:"windows"`
+	// Description Optional provider description for the bucket.
+	Description *string `json:"description,omitempty"`
+
+	// Name Display name for the quota bucket or model family.
+	Name string `json:"name"`
+
+	// Windows Normalized windows belonging to this group.
+	Windows []WebQuotaWindow `json:"windows"`
 }
 
 // WebQuotaResponse Cached quota and display preferences for the Workbench.
 type WebQuotaResponse struct {
+	// DisabledSubscriptions Complete persisted disabled subscription ID list, including IDs absent from current config.
 	DisabledSubscriptions []string `json:"disabled_subscriptions"`
 
-	// DisplayMode Orientation used to display subscription quota.
-	DisplayMode   WebQuotaDisplayMode    `json:"display_mode"`
-	Refreshing    bool                   `json:"refreshing"`
+	// DisplayMode Active display orientation shared across Workbench views.
+	DisplayMode WebQuotaDisplayMode `json:"display_mode"`
+
+	// Refreshing Whether at least one enabled subscription currently has a probe in flight.
+	Refreshing bool `json:"refreshing"`
+
+	// Subscriptions Discovered subscriptions in stable display order.
 	Subscriptions []WebQuotaSubscription `json:"subscriptions"`
-	UpdatedAt     *string                `json:"updated_at,omitempty"`
+
+	// UpdatedAt Oldest last-success RFC3339 timestamp across enabled subscriptions with data.
+	UpdatedAt *string `json:"updated_at,omitempty"`
 }
 
 // WebQuotaSubscription A subscription summary with optional detail.
 type WebQuotaSubscription struct {
 	// Credits Present only when detail is requested and credits were reported.
 	Credits *WebQuotaCredits `json:"credits,omitempty"`
-	Enabled bool             `json:"enabled"`
+
+	// Enabled Whether this subscription is enabled for display and automatic probing.
+	Enabled bool `json:"enabled"`
 
 	// Error Present only when detail is requested and a probe failed.
 	Error *string `json:"error,omitempty"`
 
 	// Groups Present only when detail is requested.
-	Groups         *[]WebQuotaGroup `json:"groups,omitempty"`
-	HasError       bool             `json:"has_error"`
-	Id             string           `json:"id"`
-	Name           string           `json:"name"`
-	Plan           *string          `json:"plan,omitempty"`
-	ShortName      string           `json:"short_name"`
+	Groups *[]WebQuotaGroup `json:"groups,omitempty"`
+
+	// HasError Whether the latest probe failed and cached data (if any) is stale.
+	HasError bool `json:"has_error"`
+
+	// Id Stable subscription identifier derived from provider and effective CLI state.
+	Id string `json:"id"`
+
+	// Name Full subscription display name shown in detail views and Settings.
+	Name string `json:"name"`
+
+	// Plan Subscription plan label when reported by the provider.
+	Plan *string `json:"plan,omitempty"`
+
+	// ShortName Compact subscription label used in the TopBar strip.
+	ShortName string `json:"short_name"`
+
+	// SummaryWindows At most two representative windows projected for the TopBar strip.
 	SummaryWindows []WebQuotaWindow `json:"summary_windows"`
-	UpdatedAt      *string          `json:"updated_at,omitempty"`
+
+	// UpdatedAt RFC3339 timestamp of the last successful measurement for this subscription.
+	UpdatedAt *string `json:"updated_at,omitempty"`
 }
 
 // WebQuotaWindow A measurement for one quota window.
 type WebQuotaWindow struct {
-	DurationSeconds  *int64  `json:"duration_seconds,omitempty"`
-	Key              string  `json:"key"`
-	Label            string  `json:"label"`
-	RemainingPercent int32   `json:"remaining_percent"`
-	ResetAt          *string `json:"reset_at,omitempty"`
+	// DurationSeconds Window duration in seconds when reported by the provider.
+	DurationSeconds *int64 `json:"duration_seconds,omitempty"`
+
+	// Key Stable window identifier within its group (for example, 5h or weekly).
+	Key string `json:"key"`
+
+	// Label Short human-readable window label shown in strips and rows.
+	Label string `json:"label"`
+
+	// RemainingPercent Remaining capacity percentage from 0 to 100.
+	RemainingPercent int32 `json:"remaining_percent"`
+
+	// ResetAt RFC3339 timestamp when this window resets, when known.
+	ResetAt *string `json:"reset_at,omitempty"`
 }
 
 // WebReceipt Admission is not evidence that an assistant accepted input.
@@ -4728,6 +4768,7 @@ type WebStreamOutcomesChanged = map[string]any
 
 // WebStreamQuotaChanged Cursor-free SSE invalidation for subscription quota changes.
 type WebStreamQuotaChanged struct {
+	// QuotaRev Monotonic in-memory quota revision incremented on cached state or preference changes.
 	QuotaRev int64 `json:"quota_rev"`
 }
 

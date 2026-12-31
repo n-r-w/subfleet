@@ -3891,7 +3891,9 @@ export interface components {
         } & components["schemas"]["WebIntent"];
         /** @description Optional subscription credits without an implied currency. */
         WebQuotaCredits: {
+            /** @description Whether the subscription reports unlimited credits. */
             unlimited: boolean;
+            /** @description Formatted remaining credit balance as reported by the provider. */
             balance?: string;
         };
         /**
@@ -3901,27 +3903,43 @@ export interface components {
         WebQuotaDisplayMode: "remaining" | "used";
         /** @description A group of windows sharing a provider quota bucket. */
         WebQuotaGroup: {
+            /** @description Display name for the quota bucket or model family. */
             name: string;
+            /** @description Optional provider description for the bucket. */
             description?: string;
+            /** @description Normalized windows belonging to this group. */
             windows: components["schemas"]["WebQuotaWindow"][];
         };
         /** @description Cached quota and display preferences for the Workbench. */
         WebQuotaResponse: {
+            /** @description Active display orientation shared across Workbench views. */
             display_mode: components["schemas"]["WebQuotaDisplayMode"];
+            /** @description Oldest last-success RFC3339 timestamp across enabled subscriptions with data. */
             updated_at?: string;
+            /** @description Whether at least one enabled subscription currently has a probe in flight. */
             refreshing: boolean;
+            /** @description Complete persisted disabled subscription ID list, including IDs absent from current config. */
             disabled_subscriptions: string[];
+            /** @description Discovered subscriptions in stable display order. */
             subscriptions: components["schemas"]["WebQuotaSubscription"][];
         };
         /** @description A subscription summary with optional detail. */
         WebQuotaSubscription: {
+            /** @description Stable subscription identifier derived from provider and effective CLI state. */
             id: string;
+            /** @description Full subscription display name shown in detail views and Settings. */
             name: string;
+            /** @description Compact subscription label used in the TopBar strip. */
             short_name: string;
+            /** @description Whether this subscription is enabled for display and automatic probing. */
             enabled: boolean;
+            /** @description Subscription plan label when reported by the provider. */
             plan?: string;
+            /** @description RFC3339 timestamp of the last successful measurement for this subscription. */
             updated_at?: string;
+            /** @description Whether the latest probe failed and cached data (if any) is stale. */
             has_error: boolean;
+            /** @description At most two representative windows projected for the TopBar strip. */
             summary_windows: components["schemas"]["WebQuotaWindow"][];
             /** @description Present only when detail is requested and credits were reported. */
             credits?: components["schemas"]["WebQuotaCredits"];
@@ -3932,12 +3950,21 @@ export interface components {
         };
         /** @description A measurement for one quota window. */
         WebQuotaWindow: {
+            /** @description Stable window identifier within its group (for example, 5h or weekly). */
             key: string;
+            /** @description Short human-readable window label shown in strips and rows. */
             label: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Window duration in seconds when reported by the provider.
+             */
             duration_seconds?: number;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Remaining capacity percentage from 0 to 100.
+             */
             remaining_percent: number;
+            /** @description RFC3339 timestamp when this window resets, when known. */
             reset_at?: string;
         };
         /** @description Admission is not evidence that an assistant accepted input. */
@@ -4295,7 +4322,10 @@ export interface components {
         WebStreamOutcomesChanged: Record<string, never>;
         /** @description Cursor-free SSE invalidation for subscription quota changes. */
         WebStreamQuotaChanged: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Monotonic in-memory quota revision incremented on cached state or preference changes.
+             */
             quota_rev: number;
         };
         /** @description SSE payload for session_missing events when the watched session does not exist. */

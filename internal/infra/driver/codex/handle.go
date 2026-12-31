@@ -2,7 +2,6 @@ package codex
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
@@ -11,7 +10,6 @@ import (
 	codexsession "github.com/n-r-w/subfleet/internal/infra/driver/codex/session"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/settlement"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/submission"
-	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -240,22 +238,7 @@ func (h *handle) runCommand(ctx context.Context, cmd command) commandResult {
 func (h *handle) scan(ctx context.Context) {
 	defer close(h.scanDone)
 	defer close(h.frames)
-	for line, readErr := range common.StdoutLines(h.process.Output) {
-		if readErr != nil {
-			h.scanErr = readErr
-			return
-		}
-		var frame framing.Envelope
-		if err := json.Unmarshal(line, &frame); err != nil ||
-			(frame.Version != "" && frame.Version != framing.RPCVersion) {
-			continue
-		}
-		select {
-		case h.frames <- frame:
-		case <-ctx.Done():
-			return
-		}
-	}
+	h.scanErr = framing.ScanEnvelopes(ctx, h.process.Output, h.frames)
 }
 
 // run keeps observation active even when the session worker is idle.
@@ -282,7 +265,7 @@ func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 		AnswerRequest: ops.answerRequest,
 		OnLoss:        func(err error) { s.loss = err },
 		OnUsage:       nil,
-		OnRateLimits:  rateLimitsPushHandler(plan.Env, ops.loadQuotaPush),
+		OnRateLimits:  rateLimitsPushHandler(plan.Env, ops.quotaPush),
 	}
 	if plan.Bridge.IsSome() {
 		s.transport.OnUsage = s.emit

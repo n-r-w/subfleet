@@ -69,7 +69,7 @@ func TestParseUsageNormalizesWeeklyFirstAndMapsMetadata(t *testing.T) {
 	observedAt := time.Date(2026, time.April, 20, 12, 0, 0, 0, time.FixedZone("UTC+3", 3*60*60))
 
 	// Act by parsing the usage payload.
-	snap, err := ParseUsage([]byte(payload), observedAt)
+	snap, err := parseUsage([]byte(payload), observedAt)
 
 	// Assert normalized group ordering, window durations, descriptions, percentages, and UTC timestamps.
 	require.NoError(t, err)
@@ -164,7 +164,7 @@ func TestParseUsageRejectsInvalidPayloads(t *testing.T) {
 			t.Parallel()
 
 			// Act by parsing the malformed payload.
-			_, err := ParseUsage([]byte(tc.payload), observedAt)
+			_, err := parseUsage([]byte(tc.payload), observedAt)
 
 			// Assert an explicit error is returned instead of fabricating zero values.
 			require.Error(t, err)

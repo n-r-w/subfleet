@@ -46,12 +46,8 @@ type subscriptionEntry struct {
 	lastError mo.Option[string]
 	// activeProbe reserves the slot until the worker has exited, even after cancellation.
 	activeProbe *probeSlot
-	// pendingRefresh records a request that could not start while a probe was draining.
-	pendingRefresh bool
-	// pendingForce indicates that queued work must ignore cache freshness.
-	pendingForce bool
-	// pendingManual allows queued manual requests to run without connected clients.
-	pendingManual bool
+	// pendingReason records the highest-priority refresh queued while a probe slot drains.
+	pendingReason refreshReason
 	// debounceTimer delays automatic refreshes until a burst of turns has finished.
 	debounceTimer *time.Timer
 	// debounceGen rejects callbacks that were already runnable when stopped.
@@ -71,9 +67,7 @@ func newEntry(descriptor SubscriptionDescriptor, backend config.Backend) *subscr
 		lastCompleteAt: mo.None[time.Time](),
 		lastError:      mo.None[string](),
 		activeProbe:    nil,
-		pendingRefresh: false,
-		pendingForce:   false,
-		pendingManual:  false,
+		pendingReason:  refreshNone,
 		debounceTimer:  nil,
 		debounceGen:    0,
 	}
@@ -83,13 +77,6 @@ func newEntry(descriptor SubscriptionDescriptor, backend config.Backend) *subscr
 func (e *subscriptionEntry) fresh(now time.Time) bool {
 	complete, ok := e.lastCompleteAt.Get()
 	return ok && e.lastError.IsNone() && now.Sub(complete) < defaultFreshnessWindow
-}
-
-// clearPending discards any queued refresh demand.
-func (e *subscriptionEntry) clearPending() {
-	e.pendingRefresh = false
-	e.pendingForce = false
-	e.pendingManual = false
 }
 
 // clearCache invalidates classification, measurements, and freshness for a replaced backend.
@@ -144,7 +131,7 @@ func (e *subscriptionEntry) recordProbeError(slot *probeSlot, message string) {
 	}
 }
 
-// applyPushedGroup updates an identified group and reports whether it covered a complete baseline.
+// applyPushedGroup updates an identified group and reports whether it covered every window of a complete sole baseline.
 func (e *subscriptionEntry) applyPushedGroup(snapshot *domainquota.Snapshot, observed mo.Option[domainquota.Group]) (
 	mo.Option[string], bool,
 ) {
@@ -153,20 +140,21 @@ func (e *subscriptionEntry) applyPushedGroup(snapshot *domainquota.Snapshot, obs
 		return mo.None[string](), false
 	}
 	groups := snapshot.Groups
-	complete := e.lastCompleteAt.IsSome() && len(groups) == 1 && groups[0].ID == group.ID && len(group.Windows) > 0
+	soleMatch := e.lastCompleteAt.IsSome() && len(groups) == 1 && groups[0].ID == group.ID && len(group.Windows) > 0
 	index := matchingGroup(groups, group.ID)
 	if index < 0 && group.ID == "" {
 		return mo.None[string](), false
 	}
 	groups = slices.Clone(groups)
+	coveredAll := false
 	if index >= 0 {
-		group = mergeGroupWindows(groups[index], group)
+		group, coveredAll = mergeGroupWindows(groups[index], group)
 		groups[index] = group
 	} else {
 		groups = append(groups, group)
 	}
 	snapshot.Groups = domainquota.NormalizeGroups(groups)
-	return mo.Some(group.ID), complete
+	return mo.Some(group.ID), soleMatch && coveredAll
 }
 
 // displayName distinguishes visible subscriptions of the same provider by their configured backend names.
@@ -209,7 +197,7 @@ func (e *subscriptionEntry) project(
 	if detail {
 		view.Error = e.lastError
 		view.Credits = snapshot.Credits
-		view.Groups = domainquota.NormalizeGroups(snapshot.Groups)
+		view.Groups = domainquota.CloneGroups(snapshot.Groups)
 	}
 	return view
 }
@@ -267,7 +255,7 @@ func (s *Service) reconcileLocked(next map[string]*subscriptionEntry) bool {
 			if len(entry.backends) != 0 {
 				s.retireLocked(entry)
 				entry.backends = nil
-				entry.clearPending()
+				entry.pendingReason = refreshNone
 				changed = true
 			}
 			if entry.activeProbe == nil {

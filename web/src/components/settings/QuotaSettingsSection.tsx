@@ -6,9 +6,16 @@ import './QuotaSettingsSection.css';
 const SECTION_TITLE = 'Subscription quota';
 const SECTION_NOTE = 'Disabling a subscription stops quota polling and hides it from the top bar.';
 const RETRY_LABEL = 'Retry';
+const ENABLE_QUOTA_PREFIX = 'Enable ';
+const ENABLE_QUOTA_SUFFIX = ' quota';
+
+/** Formats the accessible switch label for a subscription visibility toggle. */
+function formatSwitchAriaLabel(name: string): string {
+  return `${ENABLE_QUOTA_PREFIX}${name}${ENABLE_QUOTA_SUFFIX}`;
+}
 
 /** Props for the Subscription quota section inside Settings > General. */
-export interface QuotaSettingsSectionProps {
+interface QuotaSettingsSectionProps {
   /** Shared quota state and persistence actions owned by MonitorShell. */
   quota: QuotaController;
 }
@@ -44,7 +51,7 @@ export default function QuotaSettingsSection({ quota }: QuotaSettingsSectionProp
               size="small"
               checked={sub.enabled}
               disabled={!quota.live}
-              aria-label={`Enable ${sub.name} quota`}
+              aria-label={formatSwitchAriaLabel(sub.name)}
               onChange={(checked) => quota.setSubscriptionEnabled(sub.id, checked)}
             />
           </div>

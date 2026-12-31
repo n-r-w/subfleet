@@ -10,14 +10,15 @@ import (
 	domainquota "github.com/n-r-w/subfleet/internal/domain/quota"
 )
 
-// refreshReason determines whether an admission bypasses freshness and coalesces with active work.
+// refreshReason orders admission and queued refresh demand by freshness and client policy.
 type refreshReason uint8
 
-// Refresh sources differ in whether an already-running probe can satisfy them.
+// Refresh sources escalate monotonically from none through manual.
 const (
-	refreshFreshness refreshReason = iota
+	refreshNone refreshReason = iota
+	refreshFreshness
 	refreshPeriodic
-	refreshTurn
+	refreshForced
 	refreshManual
 )
 
@@ -92,10 +93,12 @@ func (s *Service) admitLocked(entry *subscriptionEntry, reason refreshReason) {
 		return
 	}
 	if slot := entry.activeProbe; slot != nil {
-		if slot.generation != entry.generation || slot.offlineSettlement || reason == refreshTurn {
-			entry.pendingRefresh = true
-			entry.pendingForce = entry.pendingForce || reason != refreshFreshness
-			entry.pendingManual = entry.pendingManual || reason == refreshManual
+		if slot.generation != entry.generation || slot.offlineSettlement || reason == refreshForced {
+			queued := reason
+			if queued == refreshPeriodic {
+				queued = refreshForced
+			}
+			entry.pendingReason = max(entry.pendingReason, queued)
 		}
 		return
 	}
@@ -159,7 +162,7 @@ func (s *Service) finishProbe(entry *subscriptionEntry, slot *probeSlot, result 
 	if prefErr == nil {
 		s.admitPendingLocked(entry)
 	} else {
-		entry.clearPending()
+		entry.pendingReason = refreshNone
 	}
 	if s.prefs.enabled(entry.descriptor.SubscriptionID) {
 		s.notifier.NotifyQuotaChanged()
@@ -168,16 +171,10 @@ func (s *Service) finishProbe(entry *subscriptionEntry, slot *probeSlot, result 
 
 // admitPendingLocked consumes queued demand with its original freshness and client policies.
 func (s *Service) admitPendingLocked(entry *subscriptionEntry) {
-	if !entry.pendingRefresh {
+	reason := entry.pendingReason
+	if reason == refreshNone {
 		return
 	}
-	reason := refreshFreshness
-	switch {
-	case entry.pendingManual:
-		reason = refreshManual
-	case entry.pendingForce:
-		reason = refreshTurn
-	}
-	entry.clearPending()
+	entry.pendingReason = refreshNone
 	s.admitLocked(entry, reason)
 }

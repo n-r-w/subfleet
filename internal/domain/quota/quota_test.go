@@ -38,6 +38,25 @@ func TestPercentFromUsed(t *testing.T) {
 	}
 }
 
+// TestCloneGroups verifies deep-copy isolation while preserving existing group and window order.
+func TestCloneGroups(t *testing.T) {
+	t.Parallel()
+	// Arrange groups with intentionally unsorted windows.
+	long := window("long", 2*time.Hour, 80)
+	short := window("short", time.Hour, 60)
+	groups := []Group{group(long, short), group()}
+
+	// Act by cloning the groups without sorting.
+	got := CloneGroups(groups)
+
+	// Assert the original order is preserved and mutating the clone does not affect the source.
+	require.Equal(t, groups, got)
+	got[0].Windows[0].Label = "changed"
+	got[0].Windows = nil
+	require.Equal(t, long, groups[0].Windows[0])
+	require.Equal(t, short, groups[0].Windows[1])
+}
+
 // TestNormalizeGroups verifies ordering and independent window storage without reordering groups.
 func TestNormalizeGroups(t *testing.T) {
 	t.Parallel()

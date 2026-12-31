@@ -85,6 +85,11 @@ class FakeEventSource {
       fn(event);
     }
   }
+
+  /** Returns the count of currently registered listeners for an SSE event name. */
+  listenerCount(name: string): number {
+    return this.listeners.get(name)?.size ?? 0;
+  }
 }
 
 function makeSession(overrides: Partial<WebSessionDetail> = {}): WebSessionDetail {
@@ -1199,6 +1204,7 @@ describe('useWebStream hook', () => {
 
     const firstStream = FakeEventSource.instances[0];
     if (!firstStream) throw new Error('Expected initial stream');
+    expect(firstStream.listenerCount('quota_changed')).toBe(1);
 
     // Act by opening the stream so the initial quota read starts, then deliver stream_synced while it is in flight.
     await act(async () => {
@@ -1226,6 +1232,8 @@ describe('useWebStream hook', () => {
     rerender({ taskId: 'orch-2' });
     const replacement = FakeEventSource.instances[1];
     if (!replacement) throw new Error('Expected replacement stream');
+    expect(firstStream.listenerCount('quota_changed')).toBe(0);
+    expect(replacement.listenerCount('quota_changed')).toBe(1);
     await act(async () => {
       replacement.emitOpen();
       replacement.emitEvent('stream_synced', { boot_id: 'boot-1', task_synced: true });
@@ -1245,11 +1253,8 @@ describe('useWebStream hook', () => {
     await act(async () => {});
     expect(fetchQuotaStub).toHaveBeenCalledTimes(5);
 
-    // Act by unmounting and emitting quota_changed on the closed stream; assert listener cleanup.
+    // Act by unmounting and asserting the quota_changed listener is unregistered from the EventSource.
     unmount();
-    await act(async () => {
-      replacement.emitEvent('quota_changed', { quota_rev: 3 });
-    });
-    expect(fetchQuotaStub).toHaveBeenCalledTimes(5);
+    expect(replacement.listenerCount('quota_changed')).toBe(0);
   });
 });

@@ -23,7 +23,6 @@ const (
 	agyHealthyFile     = "agy-healthy.json"
 	agyRecoveredFile   = "agy-recovered.json"
 	agyModeFile        = "agy.mode"
-	agyAfterGateFile   = "agy.after-gate"
 	agyInvocationsFile = "agy.invocations"
 	agyEnteredFile     = "agy.entered"
 	agyGateFIFO        = "agy.fifo"
@@ -158,7 +157,7 @@ mode="$(cat %s)"
 if [ "$mode" = "gate" ]; then
   printf '1\n' >> %s
   IFS= read -r _ < %s || true
-  mode="$(cat %s)"
+  exec cat %s
 fi
 case "$mode" in
   healthy)
@@ -185,7 +184,7 @@ esac
 		shellQuote(filepath.Join(stateDir, agyModeFile)),
 		shellQuote(filepath.Join(stateDir, agyEnteredFile)),
 		shellQuote(filepath.Join(stateDir, agyGateFIFO)),
-		shellQuote(filepath.Join(stateDir, agyAfterGateFile)),
+		shellQuote(filepath.Join(stateDir, agyRecoveredFile)),
 		shellQuote(filepath.Join(stateDir, agyHealthyFile)),
 		shellQuote(filepath.Join(stateDir, agyRecoveredFile)),
 		shellQuote(agyFailStderr),

@@ -19,6 +19,7 @@ type WorkspaceChangeNotifier interface {
 
 // QuotaConfigSync reconciles discovered subscription candidates after a published reload.
 type QuotaConfigSync interface {
+	// ApplyConfig reconciles quota candidates against the published configuration after reload.
 	ApplyConfig(cfg config.Config)
 }
 

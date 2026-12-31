@@ -11,12 +11,6 @@ import (
 	domainquota "github.com/n-r-w/subfleet/internal/domain/quota"
 )
 
-// Quota preference keys identify values in the shared settings schema.
-const (
-	fieldDisplayMode           = "display_mode"
-	fieldDisabledSubscriptions = "disabled_subscriptions"
-)
-
 // preferenceReadWarning identifies a failed refresh of settings that leaves the last known values in use.
 const preferenceReadWarning = "could not refresh quota preferences"
 
@@ -45,14 +39,13 @@ func readPreferences(ctx context.Context, reader SettingsReader) (preferences, e
 	if err != nil {
 		return preferences{}, err
 	}
-	mode, _ := ns.String(fieldDisplayMode)
-	disabled := ns.StringList(fieldDisabledSubscriptions)
-	ids := make(map[string]struct{}, len(disabled))
-	for _, id := range disabled {
+	decoded := domainquota.DecodePreferences(ns)
+	ids := make(map[string]struct{}, len(decoded.DisabledSubscriptions))
+	for _, id := range decoded.DisabledSubscriptions {
 		ids[id] = struct{}{}
 	}
 	return preferences{
-		mode:     domainquota.DisplayMode(mode),
+		mode:     decoded.DisplayMode,
 		disabled: ids,
 	}, nil
 }
@@ -117,7 +110,7 @@ func (s *Service) applyPreferencesLocked(next preferences) {
 		switch {
 		case previous.enabled(id) && !next.enabled(id):
 			s.retireLocked(entry)
-			entry.clearPending()
+			entry.pendingReason = refreshNone
 		case !previous.enabled(id) && next.enabled(id):
 			if entry.state == candidateUnavailable {
 				entry.state = candidateUnclassified

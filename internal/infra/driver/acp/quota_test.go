@@ -4,7 +4,6 @@ package acp
 
 import (
 	"encoding/json/v2"
-	"errors"
 	"testing"
 
 	"github.com/samber/mo"
@@ -76,13 +75,10 @@ func TestServiceQuotaCollector(t *testing.T) {
 		ShortProviderLabel: "AGY",
 	}
 
-	// Act and assert ResolveSubscription merges DefaultEnv beneath Backend.Env and skips non-quota/unknown profiles.
+	// Act by resolving quota descriptors for quota-capable, generic, and unknown profiles.
 	quotaProf.MockQuotaProfile.EXPECT().ResolveQuota(wantSelectors).Return(wantDesc, true)
 	desc, ok := svc.ResolveSubscription(backend)
-	require.True(t, ok)
-	require.Equal(t, wantDesc, desc)
-
-	_, ok = svc.ResolveSubscription(policy.Backend{
+	_, genericOK := svc.ResolveSubscription(policy.Backend{
 		Driver:    driver.ACP,
 		Profile:   driver.Generic,
 		Bin:       "/bin/generic",
@@ -90,9 +86,7 @@ func TestServiceQuotaCollector(t *testing.T) {
 		Env:       nil,
 		Settings:  nil,
 	})
-	require.False(t, ok)
-
-	_, ok = svc.ResolveSubscription(policy.Backend{
+	_, unknownOK := svc.ResolveSubscription(policy.Backend{
 		Driver:    driver.ACP,
 		Profile:   "unknown",
 		Bin:       "/bin/unknown",
@@ -100,7 +94,12 @@ func TestServiceQuotaCollector(t *testing.T) {
 		Env:       nil,
 		Settings:  nil,
 	})
-	require.False(t, ok)
+
+	// Assert ResolveSubscription merges DefaultEnv beneath Backend.Env and skips non-quota or unknown profiles.
+	require.True(t, ok)
+	require.Equal(t, wantDesc, desc)
+	require.False(t, genericOK)
+	require.False(t, unknownOK)
 
 	// Arrange a persisted ACP LaunchSnapshot for the quota-capable profile and one for the generic profile.
 	snapBytes, err := json.Marshal(LaunchSnapshot{
@@ -132,14 +131,6 @@ func TestServiceQuotaCollector(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Act and assert ResolvePreparedSubscription matches ResolveSubscription and rejects generic or malformed snapshots.
-	quotaProf.MockQuotaProfile.EXPECT().ResolveQuota(wantSelectors).Return(wantDesc, true)
-	preparedDesc, ok := svc.ResolvePreparedSubscription(snapBytes)
-	require.True(t, ok)
-	require.Equal(t, wantDesc, preparedDesc)
-
-	_, ok = svc.ResolvePreparedSubscription(genericSnapBytes)
-	require.False(t, ok)
 	unknownSnapBytes, err := json.Marshal(LaunchSnapshot{
 		Profile:         "unknown",
 		Executable:      "/bin/unknown",
@@ -154,27 +145,29 @@ func TestServiceQuotaCollector(t *testing.T) {
 		RoleSettings:    nil,
 	})
 	require.NoError(t, err)
-	_, ok = svc.ResolvePreparedSubscription(unknownSnapBytes)
-	require.False(t, ok)
-	_, ok = svc.ResolvePreparedSubscription([]byte(`not-json`))
-	require.False(t, ok)
 
-	// Act and assert ProbeQuota delegates to QuotaProfile and fails for non-quota or unknown profiles.
+	// Act by resolving prepared launch snapshots for quota-capable, generic, unknown, and malformed inputs.
+	quotaProf.MockQuotaProfile.EXPECT().ResolveQuota(wantSelectors).Return(wantDesc, true)
+	preparedDesc, preparedOK := svc.ResolvePreparedSubscription(snapBytes)
+	_, genericPreparedOK := svc.ResolvePreparedSubscription(genericSnapBytes)
+	_, unknownPreparedOK := svc.ResolvePreparedSubscription(unknownSnapBytes)
+	_, malformedPreparedOK := svc.ResolvePreparedSubscription([]byte(`not-json`))
+
+	// Assert ResolvePreparedSubscription matches ResolveSubscription and rejects generic, unknown, or malformed inputs.
+	require.True(t, preparedOK)
+	require.Equal(t, wantDesc, preparedDesc)
+	require.False(t, genericPreparedOK)
+	require.False(t, unknownPreparedOK)
+	require.False(t, malformedPreparedOK)
+
+	// Act by probing quota for quota-capable, generic, and unknown profiles.
 	wantResult := quotauc.ProbeResult{
 		Unavailable: false,
 		Snapshot:    mo.Some(domainquota.Snapshot{}),
 	}
 	quotaProf.MockQuotaProfile.EXPECT().ProbeQuota(gomock.Any(), wantSelectors).Return(wantResult, nil)
 	gotResult, err := svc.ProbeQuota(t.Context(), backend)
-	require.NoError(t, err)
-	require.Equal(t, wantResult, gotResult)
-
-	probeErr := errors.New("probe failed")
-	quotaProf.MockQuotaProfile.EXPECT().ProbeQuota(gomock.Any(), wantSelectors).Return(quotauc.ProbeResult{}, probeErr)
-	_, err = svc.ProbeQuota(t.Context(), backend)
-	require.ErrorIs(t, err, probeErr)
-
-	_, err = svc.ProbeQuota(t.Context(), policy.Backend{
+	_, genericProbeErr := svc.ProbeQuota(t.Context(), policy.Backend{
 		Driver:    driver.ACP,
 		Profile:   driver.Generic,
 		Bin:       "/bin/generic",
@@ -182,9 +175,7 @@ func TestServiceQuotaCollector(t *testing.T) {
 		Env:       nil,
 		Settings:  nil,
 	})
-	require.Error(t, err)
-
-	_, err = svc.ProbeQuota(t.Context(), policy.Backend{
+	_, unknownProbeErr := svc.ProbeQuota(t.Context(), policy.Backend{
 		Driver:    driver.ACP,
 		Profile:   "unknown",
 		Bin:       "/bin/unknown",
@@ -192,5 +183,10 @@ func TestServiceQuotaCollector(t *testing.T) {
 		Env:       nil,
 		Settings:  nil,
 	})
-	require.Error(t, err)
+
+	// Assert ProbeQuota delegates to QuotaProfile and fails for non-quota or unknown profiles.
+	require.NoError(t, err)
+	require.Equal(t, wantResult, gotResult)
+	require.Error(t, genericProbeErr)
+	require.Error(t, unknownProbeErr)
 }

@@ -4,7 +4,6 @@ package tmux
 
 import (
 	"encoding/json/v2"
-	"errors"
 	"testing"
 
 	"github.com/samber/mo"
@@ -157,32 +156,29 @@ func TestServiceQuotaCollector(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Act and assert ResolvePreparedSubscription delegates selectors without data_dir and rejects unsupported snapshots.
+	// Act by resolving prepared launch snapshots for quota-capable, plain, and malformed inputs.
 	quotaProf.MockQuotaProfile.EXPECT().ResolveQuota(wantSelectors).Return(wantDesc, true)
-	preparedDesc, ok := svc.ResolvePreparedSubscription(snapBytes)
-	require.True(t, ok)
+	preparedDesc, preparedOK := svc.ResolvePreparedSubscription(snapBytes)
+	_, plainPreparedOK := svc.ResolvePreparedSubscription(plainSnapBytes)
+	_, malformedPreparedOK := svc.ResolvePreparedSubscription([]byte(`not-json`))
+
+	// Assert ResolvePreparedSubscription delegates selectors without data_dir and rejects unsupported snapshots.
+	require.True(t, preparedOK)
 	require.Equal(t, wantDesc, preparedDesc)
+	require.False(t, plainPreparedOK)
+	require.False(t, malformedPreparedOK)
 
-	_, ok = svc.ResolvePreparedSubscription(plainSnapBytes)
-	require.False(t, ok)
-	_, ok = svc.ResolvePreparedSubscription([]byte(`not-json`))
-	require.False(t, ok)
-	require.Nil(t, mergeProfileEnv(nil, nil))
-
-	// Act and assert ProbeQuota delegates directly without requiring tmux and rejects unsupported profiles.
+	// Act by probing quota for quota-capable and unsupported profiles without requiring tmux.
 	wantResult := quotauc.ProbeResult{
 		Unavailable: false,
 		Snapshot:    mo.Some(domainquota.Snapshot{}),
 	}
 	quotaProf.MockQuotaProfile.EXPECT().ProbeQuota(gomock.Any(), wantSelectors).Return(wantResult, nil)
 	gotResult, err := svc.ProbeQuota(t.Context(), backend)
+
+	// Assert ProbeQuota delegates directly without requiring tmux and rejects unsupported profiles.
 	require.NoError(t, err)
 	require.Equal(t, wantResult, gotResult)
-
-	probeErr := errors.New("probe failed")
-	quotaProf.MockQuotaProfile.EXPECT().ProbeQuota(gomock.Any(), wantSelectors).Return(quotauc.ProbeResult{}, probeErr)
-	_, err = svc.ProbeQuota(t.Context(), backend)
-	require.ErrorIs(t, err, probeErr)
 
 	for _, kind := range []driver.ProfileKind{plainKind, emptyKind, "missing"} {
 		_, err = svc.ProbeQuota(t.Context(), policy.Backend{

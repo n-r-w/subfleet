@@ -200,3 +200,134 @@ func TestSparsePushOverlayPreservesPulledSiblingsAndMetadata(t *testing.T) {
 		require.Equal(t, []domainquota.Window{pushed5h, pulledWeekly}, summary.SummaryWindows)
 	})
 }
+
+// TestPartialSoleGroupPushDoesNotRecover checks that omitting a known sibling window preserves staleness and recovery.
+func TestPartialSoleGroupPushDoesNotRecover(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a complete two-window sole-group baseline followed by a failed pull and a pending post-turn timer.
+		f := newFixture(t)
+		svc := newTestService(t, f, oneBackend())
+		release := svc.AttachClient()
+		defer release()
+		fiveHour := quotaWindow("5h", 5*time.Hour, 80)
+		weekly := quotaWindow("wk", 7*24*time.Hour, 70)
+		baseline := quotaGroup("codex", fiveHour, weekly)
+		first := successfulProbe(baseline)
+		nextProbe(t, f).reply <- first
+		noProbe(t, f)
+		baselineAt := first.result.Snapshot.MustGet().UpdatedAt
+
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		nextProbe(t, f).reply <- probeReply{
+			result: ProbeResult{},
+			err:    errProbe,
+		}
+		noProbe(t, f)
+		svc.NotifyTurnSettled(testDriver, []byte("one"))
+		require.NotNil(t, f.push)
+
+		// Act: push only the 5h window (including a duplicate 5h window) while the weekly sibling is omitted.
+		time.Sleep(time.Second)
+		freshFiveHour := quotaWindow("5h", 5*time.Hour, 40)
+		f.push(observation("one", quotaGroup("codex", freshFiveHour, freshFiveHour)))
+
+		// Assert the fresh 5h window merges immediately while the sibling, error, and lastSuccessAt stay intact.
+		afterPartial := viewQuota(t, svc, true).Subscriptions[0]
+		require.True(t, afterPartial.HasError)
+		require.Equal(t, mo.Some(errProbe.Error()), afterPartial.Error)
+		require.Equal(t, mo.Some(baselineAt), afterPartial.UpdatedAt)
+		require.Equal(t, []domainquota.Window{freshFiveHour, weekly}, afterPartial.Groups[0].Windows)
+
+		// Act: advance past the turn debounce window so the scheduled recovery pull executes.
+		time.Sleep(5 * time.Second)
+		recovery := nextProbe(t, f)
+		recoveredFiveHour := quotaWindow("5h", 5*time.Hour, 35)
+		recoveredWeekly := quotaWindow("wk", 7*24*time.Hour, 65)
+		recovery.reply <- successfulProbe(quotaGroup("codex", recoveredFiveHour, recoveredWeekly))
+		noProbe(t, f)
+
+		// Assert the scheduled refresh ran once and cleared the error with fresh windows.
+		recovered := viewQuota(t, svc, true).Subscriptions[0]
+		require.False(t, recovered.HasError)
+		require.Equal(t, []domainquota.Window{recoveredFiveHour, recoveredWeekly}, recovered.Groups[0].Windows)
+	})
+}
+
+// TestPartialSoleGroupPushWithOverlappingFailedPull checks that a partial push keeps an overlapping pull error.
+func TestPartialSoleGroupPushWithOverlappingFailedPull(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a complete two-window sole-group baseline and an overlapping manual pull in flight.
+		f := newFixture(t)
+		svc := newTestService(t, f, oneBackend())
+		fiveHour := quotaWindow("5h", 5*time.Hour, 80)
+		weekly := quotaWindow("wk", 7*24*time.Hour, 70)
+		first := successfulProbe(quotaGroup("codex", fiveHour, weekly))
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		nextProbe(t, f).reply <- first
+		noProbe(t, f)
+		baselineAt := first.result.Snapshot.MustGet().UpdatedAt
+
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		active := nextProbe(t, f)
+		require.NotNil(t, f.push)
+
+		// Act: push only the 5h window while the pull is in flight, then fail the pull.
+		time.Sleep(time.Second)
+		freshFiveHour := quotaWindow("5h", 5*time.Hour, 50)
+		f.push(observation("one", quotaGroup("codex", freshFiveHour)))
+		active.reply <- probeReply{
+			result: ProbeResult{},
+			err:    errProbe,
+		}
+		noProbe(t, f)
+
+		// Assert the pull error is preserved alongside the merged 5h window, stale sibling, and baseline timestamp.
+		view := viewQuota(t, svc, true).Subscriptions[0]
+		require.True(t, view.HasError)
+		require.Equal(t, mo.Some(errProbe.Error()), view.Error)
+		require.Equal(t, mo.Some(baselineAt), view.UpdatedAt)
+		require.Equal(t, []domainquota.Window{freshFiveHour, weekly}, view.Groups[0].Windows)
+	})
+}
+
+// TestFullTwoWindowSoleGroupPushRecovers verifies a push covering all known windows recovers and cancels debounce.
+func TestFullTwoWindowSoleGroupPushRecovers(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a complete two-window sole-group baseline followed by a failed pull and a pending post-turn timer.
+		f := newFixture(t)
+		svc := newTestService(t, f, oneBackend())
+		release := svc.AttachClient()
+		defer release()
+		fiveHour := quotaWindow("5h", 5*time.Hour, 80)
+		weekly := quotaWindow("wk", 7*24*time.Hour, 70)
+		nextProbe(t, f).reply <- successfulProbe(quotaGroup("codex", fiveHour, weekly))
+		noProbe(t, f)
+
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		nextProbe(t, f).reply <- probeReply{
+			result: ProbeResult{},
+			err:    errProbe,
+		}
+		noProbe(t, f)
+		svc.NotifyTurnSettled(testDriver, []byte("one"))
+		require.NotNil(t, f.push)
+
+		// Act: push updated measurements covering both known windows (matching one by key and one by duration).
+		time.Sleep(time.Second)
+		freshFiveHour := quotaWindow("5h", 5*time.Hour, 45)
+		freshWeekly := quotaWindow("weekly-alt", 7*24*time.Hour, 55)
+		push := observation("one", quotaGroup("codex", freshFiveHour, freshWeekly))
+		f.push(push)
+		time.Sleep(6 * time.Second)
+
+		// Assert the error cleared, timestamp advanced, both windows updated, and the pending pull was canceled.
+		noProbe(t, f)
+		view := viewQuota(t, svc, true).Subscriptions[0]
+		require.False(t, view.HasError)
+		require.Equal(t, mo.Some(push.ObservedAt), view.UpdatedAt)
+		require.Equal(t, []domainquota.Window{freshFiveHour, freshWeekly}, view.Groups[0].Windows)
+	})
+}

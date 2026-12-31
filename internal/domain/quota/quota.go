@@ -53,11 +53,19 @@ type Group struct {
 	Windows []Window
 }
 
-// NormalizeGroups copies the groups and orders each copy's windows by duration.
-func NormalizeGroups(groups []Group) []Group {
+// CloneGroups returns a deep copy of groups and their window slices without reordering.
+func CloneGroups(groups []Group) []Group {
 	out := slices.Clone(groups)
 	for i := range out {
 		out[i].Windows = slices.Clone(out[i].Windows)
+	}
+	return out
+}
+
+// NormalizeGroups copies the groups and orders each copy's windows by duration.
+func NormalizeGroups(groups []Group) []Group {
+	out := CloneGroups(groups)
+	for i := range out {
 		slices.SortStableFunc(out[i].Windows, compareWindows)
 	}
 	return out

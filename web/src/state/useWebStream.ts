@@ -36,6 +36,8 @@ const BACKOFF_MAX_MS = 15000;
 const monitorReadyEvent = 'monitor_ready';
 const monitorUpdateEvent = 'monitor_update';
 const monitorRemovedEvent = 'monitor_removed';
+/** SSE event signaling subscription quota cache or preference changes. */
+const quotaChangedEvent = 'quota_changed';
 
 /** Selection, accepted continuity proofs and consumers for the shared subscription. */
 export interface UseWebStreamOptions {
@@ -570,7 +572,7 @@ export function useWebStream({
       eventSource.addEventListener('task_activity', onTaskActivity);
       eventSource.addEventListener('fleet_changed', onFleetChanged);
       eventSource.addEventListener('workspace_changed', onWorkspaceChanged);
-      if (!monitorOnly) eventSource.addEventListener('quota_changed', onQuotaChanged);
+      if (!monitorOnly) eventSource.addEventListener(quotaChangedEvent, onQuotaChanged);
 
       return () => {
         if (detachSynced) detachSynced();
@@ -583,7 +585,7 @@ export function useWebStream({
         eventSource.removeEventListener('task_activity', onTaskActivity);
         eventSource.removeEventListener('fleet_changed', onFleetChanged);
         eventSource.removeEventListener('workspace_changed', onWorkspaceChanged);
-        if (!monitorOnly) eventSource.removeEventListener('quota_changed', onQuotaChanged);
+        if (!monitorOnly) eventSource.removeEventListener(quotaChangedEvent, onQuotaChanged);
         eventSource.close();
       };
     }

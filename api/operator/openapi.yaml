@@ -12191,8 +12191,10 @@ components:
       properties:
         unlimited:
           type: boolean
+          description: Whether the subscription reports unlimited credits.
         balance:
           type: string
+          description: Formatted remaining credit balance as reported by the provider.
       description: Optional subscription credits without an implied currency.
     WebQuotaDisplayMode:
       type: string
@@ -12208,12 +12210,15 @@ components:
       properties:
         name:
           type: string
+          description: Display name for the quota bucket or model family.
         description:
           type: string
+          description: Optional provider description for the bucket.
         windows:
           type: array
           items:
             $ref: '#/components/schemas/WebQuotaWindow'
+          description: Normalized windows belonging to this group.
       description: A group of windows sharing a provider quota bucket.
     WebQuotaResponse:
       type: object
@@ -12224,19 +12229,25 @@ components:
         - subscriptions
       properties:
         display_mode:
-          $ref: '#/components/schemas/WebQuotaDisplayMode'
+          allOf:
+            - $ref: '#/components/schemas/WebQuotaDisplayMode'
+          description: Active display orientation shared across Workbench views.
         updated_at:
           type: string
+          description: Oldest last-success RFC3339 timestamp across enabled subscriptions with data.
         refreshing:
           type: boolean
+          description: Whether at least one enabled subscription currently has a probe in flight.
         disabled_subscriptions:
           type: array
           items:
             type: string
+          description: Complete persisted disabled subscription ID list, including IDs absent from current config.
         subscriptions:
           type: array
           items:
             $ref: '#/components/schemas/WebQuotaSubscription'
+          description: Discovered subscriptions in stable display order.
       description: Cached quota and display preferences for the Workbench.
     WebQuotaSubscription:
       type: object
@@ -12250,22 +12261,30 @@ components:
       properties:
         id:
           type: string
+          description: Stable subscription identifier derived from provider and effective CLI state.
         name:
           type: string
+          description: Full subscription display name shown in detail views and Settings.
         short_name:
           type: string
+          description: Compact subscription label used in the TopBar strip.
         enabled:
           type: boolean
+          description: Whether this subscription is enabled for display and automatic probing.
         plan:
           type: string
+          description: Subscription plan label when reported by the provider.
         updated_at:
           type: string
+          description: RFC3339 timestamp of the last successful measurement for this subscription.
         has_error:
           type: boolean
+          description: Whether the latest probe failed and cached data (if any) is stale.
         summary_windows:
           type: array
           items:
             $ref: '#/components/schemas/WebQuotaWindow'
+          description: At most two representative windows projected for the TopBar strip.
         credits:
           allOf:
             - $ref: '#/components/schemas/WebQuotaCredits'
@@ -12288,18 +12307,23 @@ components:
       properties:
         key:
           type: string
+          description: Stable window identifier within its group (for example, 5h or weekly).
         label:
           type: string
+          description: Short human-readable window label shown in strips and rows.
         duration_seconds:
           type: integer
           format: int64
+          description: Window duration in seconds when reported by the provider.
         remaining_percent:
           type: integer
           format: int32
           minimum: 0
           maximum: 100
+          description: Remaining capacity percentage from 0 to 100.
         reset_at:
           type: string
+          description: RFC3339 timestamp when this window resets, when known.
       description: A measurement for one quota window.
     WebReceipt:
       type: object
@@ -13123,6 +13147,7 @@ components:
         quota_rev:
           type: integer
           format: int64
+          description: Monotonic in-memory quota revision incremented on cached state or preference changes.
       description: Cursor-free SSE invalidation for subscription quota changes.
     WebStreamSessionMissing:
       type: object

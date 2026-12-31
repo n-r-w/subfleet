@@ -81,7 +81,7 @@
     {"id":"stale-detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/quota","query":{"detail":"true"}},"expect_mode":"partial","expect":{"status":200,"body":{"subscriptions":[{"id":"antigravity:default","updated_at":"{{steps.initial-codex-error.response.body.subscriptions.0.updated_at}}","has_error":true,"error":{"$contains":"upstream quota endpoint timed out after 15s (request_id=agy-timeout-42)"},"groups":[{"name":"Gemini Models","windows":[{"key":"5h","remaining_percent":87},{"key":"wk","remaining_percent":77}]},{"name":"Claude and GPT models"}]},{"id":"codex:default","updated_at":{"$absent":true},"has_error":true,"summary_windows":[],"groups":[],"error":{"$contains":"codex account authentication required to read rate limits"}}]}}},
 
     // Arrange gated probes for both enabled subscriptions to verify coalescing of overlapping manual refresh requests and clean recovery.
-    {"id":"gate-both","kind":"prepare","handler":"ConfigureQuotaFixture","request":{"agy_mode":"gate","agy_after_gate":"recovered","codex_default_mode":"gate","codex_default_after_gate":"healthy"}},
+    {"id":"gate-both","kind":"prepare","handler":"ConfigureQuotaFixture","request":{"agy_mode":"gate","codex_default_mode":"gate"}},
     {"id":"counts-before-coalesce","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":3,"codex_default_probes":3,"agy_entered":0,"codex_default_entered":0}},
 
     // Act by issuing two overlapping manual refresh calls while both probes are held at their FIFO gates.
@@ -89,7 +89,7 @@
     {"id":"await-gates-entered","kind":"await","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_entered":1,"codex_default_entered":1}},
     {"id":"inflight-refreshing","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/quota"},"expect_mode":"partial","expect":{"status":200,"body":{"refreshing":true}}},
     {"id":"refresh-coalesce-2","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
-    {"id":"release-both-gates","kind":"action","handler":"ReleaseQuotaGate","request":{"targets":["agy","codex_default"]}},
+    {"id":"release-both-gates","kind":"action","handler":"ReleaseQuotaGate","request":{}},
 
     // Assert both subscriptions recover cleanly and the overlapping refreshes coalesced into exactly one probe per enabled subscription.
     {"id":"recovered-state","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb2","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"subscriptions":[{"id":"antigravity:default","name":"Antigravity","has_error":false,"summary_windows":[{"key":"5h","remaining_percent":92},{"key":"wk","remaining_percent":81}]},{"id":"codex:default","name":"Codex","has_error":false,"updated_at":{"$rfc3339":true},"summary_windows":[{"key":"wk","remaining_percent":73}]}]}},"timeout_ms":10000}},

@@ -77,15 +77,25 @@ func matchingGroup(groups []domainquota.Group, id string) int {
 	return slices.IndexFunc(groups, func(group domainquota.Group) bool { return group.ID == id })
 }
 
-// mergeGroupWindows retains the established metadata of an existing bucket.
-func mergeGroupWindows(cached, pushed domainquota.Group) domainquota.Group {
-	cached.Windows = mergeWindows(cached.Windows, pushed.Windows)
-	return cached
+// mergeGroupWindows retains existing bucket metadata and reports whether every cached window was covered.
+func mergeGroupWindows(cached, pushed domainquota.Group) (domainquota.Group, bool) {
+	var coveredAll bool
+	cached.Windows, coveredAll = mergeWindowsWithCoverage(cached.Windows, pushed.Windows)
+	return cached, coveredAll
 }
 
 // mergeWindows updates matching windows by key, falling back to a known duration.
 func mergeWindows(cached, pushed []domainquota.Window) []domainquota.Window {
+	merged, _ := mergeWindowsWithCoverage(cached, pushed)
+	return merged
+}
+
+// mergeWindowsWithCoverage merges pushed windows into cached using key-then-duration matching
+// and reports whether every previously known cached window index was matched at least once.
+func mergeWindowsWithCoverage(cached, pushed []domainquota.Window) ([]domainquota.Window, bool) {
 	merged := slices.Clone(cached)
+	matched := make([]bool, len(cached))
+	matchedCount := 0
 	for _, win := range pushed {
 		idx := slices.IndexFunc(merged, func(current domainquota.Window) bool {
 			return win.Key != "" && current.Key == win.Key
@@ -100,7 +110,11 @@ func mergeWindows(cached, pushed []domainquota.Window) []domainquota.Window {
 			merged = append(merged, win)
 		} else {
 			merged[idx] = win
+			if idx < len(cached) && !matched[idx] {
+				matched[idx] = true
+				matchedCount++
+			}
 		}
 	}
-	return merged
+	return merged, matchedCount == len(cached)
 }

@@ -448,5 +448,6 @@ type FileGrantIssuer interface {
 
 // QuotaClientTracker tracks active non-monitor-only Workbench streams for subscription quota polling.
 type QuotaClientTracker interface {
+	// AttachClient registers an active stream and returns an idempotent release function the caller must invoke on close.
 	AttachClient() func()
 }

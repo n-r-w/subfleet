@@ -86,6 +86,7 @@ type LivePublisher interface {
 
 // QuotaTurnNotifier receives a settled turn's frozen launch identity after durable commit.
 type QuotaTurnNotifier interface {
+	// NotifyTurnSettled schedules a quota refresh for the subscription identified by a committed turn's launch snapshot.
 	NotifyTurnSettled(driverKind driver.Kind, launchSnapshot []byte)
 }
 

@@ -104,15 +104,18 @@ func TestGetWebQuota(t *testing.T) {
 	require.Equal(t, primary.SummaryWindows[0], groups[0].Windows[0])
 	require.Nil(t, groups[0].Windows[1].DurationSeconds)
 	require.Nil(t, groups[0].Windows[1].ResetAt)
-	require.Contains(t, detail.Body.String(), `"windows":[]`)
-	require.Contains(t, detail.Body.String(), `"groups":[]`)
+	require.NotNil(t, groups[1].Windows)
+	require.Empty(t, groups[1].Windows)
+	secondary := response.Subscriptions[1]
+	require.NotNil(t, secondary.Groups)
+	require.NotNil(t, *secondary.Groups)
+	require.Empty(t, *secondary.Groups)
 }
 
 // TestQuotaRouteFailures verifies typed errors for invalid input and unavailable quota data.
 func TestQuotaRouteFailures(t *testing.T) {
 	t.Parallel()
-	// Arrange an unwired service and a use case that reports internal errors.
-	unwired := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	// Arrange a service whose quota use case reports internal errors.
 	uc := NewMockQuotaUsecase(gomock.NewController(t))
 	wired := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
 	cause := errors.New("quota state unavailable")
@@ -120,24 +123,21 @@ func TestQuotaRouteFailures(t *testing.T) {
 	uc.EXPECT().RefreshQuota(gomock.Any()).Return(cause)
 
 	for _, tc := range []struct {
-		svc          *Service
 		method, path string
 		status       int
 	}{
-		{wired, http.MethodGet, quotaURL + "?detail=bad", http.StatusBadRequest},
-		{wired, http.MethodGet, quotaURL, http.StatusInternalServerError},
-		{wired, http.MethodPost, quotaRefreshURL, http.StatusInternalServerError},
-		{unwired, http.MethodGet, quotaURL, http.StatusInternalServerError},
-		{unwired, http.MethodPost, quotaRefreshURL, http.StatusInternalServerError},
+		{http.MethodGet, quotaURL + "?detail=bad", http.StatusBadRequest},
+		{http.MethodGet, quotaURL, http.StatusInternalServerError},
+		{http.MethodPost, quotaRefreshURL, http.StatusInternalServerError},
 	} {
 		// Act by issuing the failing request.
-		response := settingsRequest(t, tc.svc, tc.method, tc.path, "")
+		response := settingsRequest(t, wired, tc.method, tc.path, "")
 		// Assert the transport and quota failures are diagnostic JSON, not successful responses.
 		require.Equal(t, tc.status, response.Code)
 		var detail webapi.ErrorDetail
 		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &detail))
 		require.NotEmpty(t, detail.Error)
-		if tc.svc == wired && tc.status == http.StatusInternalServerError {
+		if tc.status == http.StatusInternalServerError {
 			require.Equal(t, cause.Error(), detail.Error)
 		}
 	}

@@ -28,11 +28,12 @@ func TestClientRefreshLifecycle(t *testing.T) {
 		noProbe(t, f)
 		a()
 		a()
-		// Act and assert: subsequent turns reset the trailing deadline even with a warm cache.
+		// Act: settle two turns within the trailing debounce window.
 		svc.NotifyTurnSettled(testDriver, []byte("one"))
 		time.Sleep(4 * time.Second)
 		svc.NotifyTurnSettled(testDriver, []byte("one"))
 		time.Sleep(4 * time.Second)
+		// Assert the timer reset and fires only after the full trailing window, followed by periodic polling.
 		noProbe(t, f)
 		time.Sleep(time.Second)
 		nextProbe(t, f).reply <- successfulProbe()
@@ -40,10 +41,11 @@ func TestClientRefreshLifecycle(t *testing.T) {
 		time.Sleep(5*time.Minute - 9*time.Second)
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
-		// Act and assert: the last detach cancels debounce and polling; an offline turn invalidates a warm cache.
+		// Act: settle a turn, detach the last client, then settle an offline turn before reconnecting.
 		svc.NotifyTurnSettled(testDriver, []byte("one"))
 		b()
 		time.Sleep(6 * time.Second)
+		// Assert the last detach canceled debounce and polling, and the offline turn invalidated freshness on reconnect.
 		noProbe(t, f)
 		svc.NotifyTurnSettled(testDriver, []byte("one"))
 		c := svc.AttachClient()
@@ -66,15 +68,17 @@ func TestAttachFreshness(t *testing.T) {
 		defer first()
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
-		// Act and assert: a second client reuses healthy data just inside the freshness window.
+		// Act: attach a second client just inside the freshness window.
 		time.Sleep(59 * time.Second)
 		second := svc.AttachClient()
 		defer second()
+		// Assert the second client reuses the healthy cached measurement without probing.
 		noProbe(t, f)
-		// Act and assert: an equally connected third client sees the cache as stale at the boundary.
+		// Act: attach a third client at the freshness boundary.
 		time.Sleep(time.Second)
 		third := svc.AttachClient()
 		defer third()
+		// Assert the cache is now stale and triggers one refresh probe.
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
 	})
@@ -159,11 +163,12 @@ func TestManualTimeoutAndStaleness(t *testing.T) {
 		require.Equal(t, mo.Some(errProbe.Error()), detail.Error)
 		require.Equal(t, mo.Some(first.result.Snapshot.MustGet().UpdatedAt), detail.UpdatedAt)
 		require.Len(t, detail.Groups, 1)
-		// Act and assert: a newly attached client retries an errored entry despite its young snapshot.
+		// Act: attach a new client while the subscription holds an error.
 		release := svc.AttachClient()
 		defer release()
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
+		// Assert the newly attached client retried despite the young snapshot and cleared the error.
 		require.False(t, viewQuota(t, svc, true).Subscriptions[0].HasError)
 	})
 }
@@ -247,11 +252,11 @@ func TestDetachWithPendingTurnInvalidatesFreshness(t *testing.T) {
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
 
-		// Act and assert: an ordinary warm disconnect without pending turn demand stays warm on reconnect.
+		// Act: disconnect and reconnect a warm subscription without any pending turn demand.
 		c1()
 		time.Sleep(6 * time.Second)
-		noProbe(t, f)
 		c2 := svc.AttachClient()
+		// Assert no probes ran offline or on warm reconnect.
 		noProbe(t, f)
 
 		// Act: settle a turn, detach the last client before debounce fires, and reconnect within 60s with no second turn.
@@ -265,7 +270,7 @@ func TestDetachWithPendingTurnInvalidatesFreshness(t *testing.T) {
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
 
-		// Act: start a pre-turn pull, let a turn debounce queue pendingForce behind it, detach, then drain the pull.
+		// Act: start a pre-turn pull, let a turn debounce queue a forced refresh behind it, detach, then drain the pull.
 		require.NoError(t, svc.RefreshQuota(t.Context()))
 		preTurnQueued := nextProbe(t, f)
 		svc.NotifyTurnSettled(testDriver, []byte("one"))

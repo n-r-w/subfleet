@@ -486,8 +486,12 @@ describe('TopBar reload config and status indicators', () => {
       },
     });
 
-    // Assert TopBarQuota trigger appears immediately after the divider following TopBarStatus.
+    // Assert TopBarQuota trigger follows the accessible TopBarStatus indicator after its divider.
+    const status = screen.getByRole('status', { name: 'Connected' });
     const quotaTrigger = await screen.findByRole('button', { name: 'Subscription quota' });
+    expect(
+      status.compareDocumentPosition(quotaTrigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
     expect(quotaTrigger.previousElementSibling).toHaveClass('sf-view-header-divider');
 
     // Act by opening Settings > General and toggling Codex on.

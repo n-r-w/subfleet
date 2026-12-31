@@ -3,7 +3,6 @@ package codex
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/samber/mo"
@@ -43,8 +42,8 @@ type operations struct {
 	answerRequest func(method string) map[string]any
 	// interrupt cancels the active native turn and drains its terminal events.
 	interrupt func(s *protocol, ctx context.Context) error
-	// loadQuotaPush reads the registered passive quota push sink for active sessions.
-	loadQuotaPush func() func(quotauc.PushObservation)
+	// quotaPush receives passive rate-limit updates from active sessions when configured.
+	quotaPush func(quotauc.PushObservation)
 }
 
 // Service prepares, launches and continues Codex conversations.
@@ -53,9 +52,7 @@ type Service struct {
 	compatibility compat.Compatibility[operations]
 	// clientVersion identifies Subfleet during Codex app-server handshakes.
 	clientVersion string
-	// quotaPushMu guards quotaPush registration and reads.
-	quotaPushMu sync.RWMutex
-	// quotaPush receives passive rate-limit updates from active handles.
+	// quotaPush receives passive rate-limit updates from active handles; registered during assembly before launch.
 	quotaPush func(quotauc.PushObservation)
 }
 
@@ -86,7 +83,6 @@ func newWithCompatibility(compatibility compat.Compatibility[operations]) *Servi
 	return &Service{
 		compatibility: compatibility,
 		clientVersion: "",
-		quotaPushMu:   sync.RWMutex{},
 		quotaPush:     nil,
 	}
 }
@@ -165,6 +161,6 @@ func defaultOperations(clientVersion string) operations {
 		interrupt: func(s *protocol, ctx context.Context) error {
 			return s.submission.Interrupt(ctx)
 		},
-		loadQuotaPush: nil,
+		quotaPush: nil,
 	}
 }

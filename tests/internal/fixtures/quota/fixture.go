@@ -33,8 +33,6 @@ const (
 	agyTmuxDataDir      = "agy-tmux-data"
 	agyTmuxAgentsDir    = "agy-tmux-agents"
 	piNativeDir         = "pi-native"
-	gateTargetAgy       = "agy"
-	gateTargetCodex     = "codex_default"
 	gateReleaseToken    = "g\n"
 )
 
@@ -111,9 +109,7 @@ func (f *Fixture) Install(_ context.Context, _ struct{}) (any, error) {
 		return nil, err
 	}
 	return map[string]string{
-		"cwd":             f.dir,
-		"sentinel_bin":    sentinelBin,
-		"codex_work_home": filepath.Join(f.dir, codexWorkHomeDir),
+		"cwd": f.dir,
 	}, nil
 }
 
@@ -121,30 +117,18 @@ func (f *Fixture) Install(_ context.Context, _ struct{}) (any, error) {
 type ConfigureRequest struct {
 	// AgyMode selects the Antigravity stub mode (healthy, recovered, fail, gate).
 	AgyMode string `json:"agy_mode"`
-	// AgyAfterGate selects the Antigravity mode served after the FIFO gate releases.
-	AgyAfterGate string `json:"agy_after_gate"`
-	// CodexDefaultMode selects the default Codex home mode (healthy, signed_out, api_key, gate).
+	// CodexDefaultMode selects the default Codex home mode (healthy, signed_out, gate).
 	CodexDefaultMode string `json:"codex_default_mode"`
-	// CodexDefaultAfterGate selects the default Codex mode served after the FIFO gate releases.
-	CodexDefaultAfterGate string `json:"codex_default_after_gate"`
-	// CodexAPIMode selects the API-key Codex home mode.
-	CodexAPIMode string `json:"codex_api_mode"`
-	// CodexWorkMode selects the secondary work Codex home mode.
-	CodexWorkMode string `json:"codex_work_mode"`
 }
 
-// Configure atomically updates requested Antigravity and Codex stub state files.
+// Configure atomically updates requested Antigravity and default Codex stub state files.
 func (f *Fixture) Configure(_ context.Context, in ConfigureRequest) (any, error) {
 	updates := []struct {
 		path  string
 		value string
 	}{
 		{path: filepath.Join(f.stateDir, agyModeFile), value: in.AgyMode},
-		{path: filepath.Join(f.stateDir, agyAfterGateFile), value: in.AgyAfterGate},
 		{path: codexModePath(f.stateDir, profileDefault), value: in.CodexDefaultMode},
-		{path: codexAfterGatePath(f.stateDir, profileDefault), value: in.CodexDefaultAfterGate},
-		{path: codexModePath(f.stateDir, profileAPI), value: in.CodexAPIMode},
-		{path: codexModePath(f.stateDir, profileWork), value: in.CodexWorkMode},
 	}
 	for _, item := range updates {
 		if item.value == "" {
@@ -157,31 +141,22 @@ func (f *Fixture) Configure(_ context.Context, in ConfigureRequest) (any, error)
 	return struct{}{}, nil
 }
 
-// ReleaseGateRequest selects which blocked probe FIFO gates to unblock.
-type ReleaseGateRequest struct {
-	// Targets names the gates to release ("agy", "codex_default").
-	Targets []string `json:"targets"`
-}
-
-// ReleaseGate writes one release token into each requested probe gate FIFO.
-func (f *Fixture) ReleaseGate(_ context.Context, in ReleaseGateRequest) (any, error) {
-	for _, target := range in.Targets {
-		var gate *os.File
-		switch target {
-		case gateTargetAgy:
-			gate = f.agyGate
-		case gateTargetCodex:
-			gate = f.codexGate
-		default:
-			return nil, fmt.Errorf("unknown quota gate target %q", target)
+// ReleaseGate writes one release token into both Antigravity and default Codex probe gate FIFOs.
+func (f *Fixture) ReleaseGate(_ context.Context, _ struct{}) (any, error) {
+	for _, gate := range []struct {
+		name string
+		file *os.File
+	}{
+		{name: "agy", file: f.agyGate},
+		{name: "codex_default", file: f.codexGate},
+	} {
+		if gate.file == nil {
+			return nil, fmt.Errorf("quota gate %q was not initialized", gate.name)
 		}
-		if gate == nil {
-			return nil, fmt.Errorf("quota gate %q was not initialized", target)
-		}
-		if err := gate.SetWriteDeadline(time.Now().Add(harness.Timeout)); err != nil {
+		if err := gate.file.SetWriteDeadline(time.Now().Add(harness.Timeout)); err != nil {
 			return nil, err
 		}
-		if _, err := gate.WriteString(gateReleaseToken); err != nil {
+		if _, err := gate.file.WriteString(gateReleaseToken); err != nil {
 			return nil, err
 		}
 	}
@@ -195,22 +170,40 @@ func (f *Fixture) Observe(_ context.Context, _ struct{}) (any, error) {
 		return nil, err
 	}
 	digest := sha256.Sum256(configRaw)
-	codexMethods := readNonEmptyLines(codexMethodsPath(f.stateDir, profileDefault))
-	excludeDetails := countNonEmptyLines(codexExcludeDetailsPath(f.stateDir, profileDefault)) > 0
-	sawThreadStart := countNonEmptyLines(codexThreadStartPath(f.stateDir, profileDefault)) > 0
-	return map[string]any{
-		"agy_invocations":                        countNonEmptyLines(filepath.Join(f.stateDir, agyInvocationsFile)),
-		"agy_entered":                            countNonEmptyLines(filepath.Join(f.stateDir, agyEnteredFile)),
-		"codex_default_probes":                   countNonEmptyLines(codexProbesPath(f.stateDir, profileDefault)),
-		"codex_default_entered":                  countNonEmptyLines(codexEnteredPath(f.stateDir, profileDefault)),
-		"codex_api_probes":                       countNonEmptyLines(codexProbesPath(f.stateDir, profileAPI)),
-		"codex_work_probes":                      countNonEmptyLines(codexProbesPath(f.stateDir, profileWork)),
-		"sentinel_invocations":                   countNonEmptyLines(filepath.Join(f.stateDir, sentinelCounterFile)),
-		"codex_default_exclude_details_observed": excludeDetails,
-		"codex_default_saw_thread_start":         sawThreadStart,
-		"codex_default_methods":                  codexMethods,
-		"config_sha256":                          hex.EncodeToString(digest[:]),
-	}, nil
+	codexMethods, err := readNonEmptyLines(codexMethodsPath(f.stateDir, profileDefault))
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]string{
+		"agy_invocations":       filepath.Join(f.stateDir, agyInvocationsFile),
+		"agy_entered":           filepath.Join(f.stateDir, agyEnteredFile),
+		"codex_default_probes":  codexProbesPath(f.stateDir, profileDefault),
+		"codex_default_entered": codexEnteredPath(f.stateDir, profileDefault),
+		"codex_api_probes":      codexProbesPath(f.stateDir, profileAPI),
+		"codex_work_probes":     codexProbesPath(f.stateDir, profileWork),
+		"sentinel_invocations":  filepath.Join(f.stateDir, sentinelCounterFile),
+	}
+	out := make(map[string]any, len(counts)+4)
+	for key, path := range counts {
+		n, countErr := CountLines(path)
+		if countErr != nil {
+			return nil, countErr
+		}
+		out[key] = n
+	}
+	excludeCount, err := CountLines(codexExcludeDetailsPath(f.stateDir, profileDefault))
+	if err != nil {
+		return nil, err
+	}
+	threadStartCount, err := CountLines(codexThreadStartPath(f.stateDir, profileDefault))
+	if err != nil {
+		return nil, err
+	}
+	out["codex_default_exclude_details_observed"] = excludeCount > 0
+	out["codex_default_saw_thread_start"] = threadStartCount > 0
+	out["codex_default_methods"] = codexMethods
+	out["config_sha256"] = hex.EncodeToString(digest[:])
+	return out, nil
 }
 
 // WriteSentinelExecutable installs a shell executable that records any invocation to counterPath and fails.
@@ -224,9 +217,13 @@ exit 99
 	return testfs.WriteExecutable(binPath, fmt.Appendf(nil, script, shellQuote(counterPath)))
 }
 
-// CountLines returns the number of non-empty lines recorded in path, or 0 when the file does not exist.
-func CountLines(path string) int {
-	return countNonEmptyLines(path)
+// CountLines returns the number of non-empty lines recorded in path, or 0 only when the file does not exist.
+func CountLines(path string) (int, error) {
+	lines, err := readNonEmptyLines(path)
+	if err != nil {
+		return 0, err
+	}
+	return len(lines), nil
 }
 
 // writeStaticAgyPayloads writes the immutable Antigravity JSON responses into stateDir.
@@ -237,18 +234,14 @@ func writeStaticAgyPayloads(stateDir string) error {
 	return writeAtomicFile(filepath.Join(stateDir, agyRecoveredFile), agyRecoveredJSON)
 }
 
-// initDefaultModes seeds initial stub modes for Antigravity and all Codex homes.
+// initDefaultModes seeds initial stub modes for Antigravity and the default Codex home.
 func (f *Fixture) initDefaultModes() error {
 	defaults := []struct {
 		path  string
 		value string
 	}{
 		{path: filepath.Join(f.stateDir, agyModeFile), value: ModeHealthy},
-		{path: filepath.Join(f.stateDir, agyAfterGateFile), value: ModeRecovered},
 		{path: codexModePath(f.stateDir, profileDefault), value: ModeHealthy},
-		{path: codexAfterGatePath(f.stateDir, profileDefault), value: ModeHealthy},
-		{path: codexModePath(f.stateDir, profileAPI), value: ModeAPIKey},
-		{path: codexModePath(f.stateDir, profileWork), value: ModeWorkHealthy},
 	}
 	for _, item := range defaults {
 		if err := writeAtomicFile(item.path, item.value); err != nil {
@@ -380,19 +373,14 @@ func writeAtomicFile(path, content string) error {
 	return os.Rename(tmp, path)
 }
 
-// countNonEmptyLines counts non-whitespace lines in path, returning 0 when absent.
-func countNonEmptyLines(path string) int {
-	return len(readNonEmptyLines(path))
-}
-
-// readNonEmptyLines reads trimmed non-empty lines from path, returning an empty slice when absent.
-func readNonEmptyLines(path string) []string {
+// readNonEmptyLines reads trimmed non-empty lines from path, returning an empty slice only when absent.
+func readNonEmptyLines(path string) ([]string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return []string{}
+			return []string{}, nil
 		}
-		return []string{}
+		return nil, fmt.Errorf("read quota fixture file %q: %w", path, err)
 	}
 	lines := strings.Split(string(raw), "\n")
 	out := make([]string, 0, len(lines))
@@ -401,5 +389,5 @@ func readNonEmptyLines(path string) []string {
 			out = append(out, trimmed)
 		}
 	}
-	return out
+	return out, nil
 }

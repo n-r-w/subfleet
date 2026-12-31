@@ -2,11 +2,15 @@
 package framing
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"strings"
 	"time"
+
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
 const (
@@ -194,4 +198,23 @@ func DecodeNotification(raw jsontext.Value) (Notification, bool) {
 	var n Notification
 	decoded := json.Unmarshal(raw, &n) == nil
 	return n, decoded
+}
+
+// ScanEnvelopes reads LF-delimited JSON-RPC envelopes from r and forwards valid frames until EOF, error, or cancel.
+func ScanEnvelopes(ctx context.Context, r io.Reader, frames chan<- Envelope) error {
+	for line, readErr := range common.StdoutLines(r) {
+		if readErr != nil {
+			return readErr
+		}
+		var frame Envelope
+		if err := json.Unmarshal(line, &frame); err != nil || (frame.Version != "" && frame.Version != RPCVersion) {
+			continue
+		}
+		select {
+		case frames <- frame:
+		case <-ctx.Done():
+			return nil
+		}
+	}
+	return nil
 }

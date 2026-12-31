@@ -2364,35 +2364,53 @@ enum WebQuotaDisplayMode { remaining, used }
 
 /** A measurement for one quota window. */
 model WebQuotaWindow {
+  /** Stable window identifier within its group (for example, 5h or weekly). */
   key: string;
+  /** Short human-readable window label shown in strips and rows. */
   label: string;
+  /** Window duration in seconds when reported by the provider. */
   duration_seconds?: int64;
+  /** Remaining capacity percentage from 0 to 100. */
   @minValue(0) @maxValue(100) remaining_percent: int32;
+  /** RFC3339 timestamp when this window resets, when known. */
   reset_at?: string;
 }
 
 /** A group of windows sharing a provider quota bucket. */
 model WebQuotaGroup {
+  /** Display name for the quota bucket or model family. */
   name: string;
+  /** Optional provider description for the bucket. */
   description?: string;
+  /** Normalized windows belonging to this group. */
   windows: WebQuotaWindow[];
 }
 
 /** Optional subscription credits without an implied currency. */
 model WebQuotaCredits {
+  /** Whether the subscription reports unlimited credits. */
   unlimited: boolean;
+  /** Formatted remaining credit balance as reported by the provider. */
   balance?: string;
 }
 
 /** A subscription summary with optional detail. */
 model WebQuotaSubscription {
+  /** Stable subscription identifier derived from provider and effective CLI state. */
   id: string;
+  /** Full subscription display name shown in detail views and Settings. */
   name: string;
+  /** Compact subscription label used in the TopBar strip. */
   short_name: string;
+  /** Whether this subscription is enabled for display and automatic probing. */
   enabled: boolean;
+  /** Subscription plan label when reported by the provider. */
   plan?: string;
+  /** RFC3339 timestamp of the last successful measurement for this subscription. */
   updated_at?: string;
+  /** Whether the latest probe failed and cached data (if any) is stale. */
   has_error: boolean;
+  /** At most two representative windows projected for the TopBar strip. */
   summary_windows: WebQuotaWindow[];
   /** Present only when detail is requested and credits were reported. */
   credits?: WebQuotaCredits;
@@ -2404,10 +2422,15 @@ model WebQuotaSubscription {
 
 /** Cached quota and display preferences for the Workbench. */
 model WebQuotaResponse {
+  /** Active display orientation shared across Workbench views. */
   display_mode: WebQuotaDisplayMode;
+  /** Oldest last-success RFC3339 timestamp across enabled subscriptions with data. */
   updated_at?: string;
+  /** Whether at least one enabled subscription currently has a probe in flight. */
   refreshing: boolean;
+  /** Complete persisted disabled subscription ID list, including IDs absent from current config. */
   disabled_subscriptions: string[];
+  /** Discovered subscriptions in stable display order. */
   subscriptions: WebQuotaSubscription[];
 }
 
@@ -3779,6 +3802,7 @@ model WebStreamWorkspaceChanged {
 
 /** Cursor-free SSE invalidation for subscription quota changes. */
 model WebStreamQuotaChanged {
+  /** Monotonic in-memory quota revision incremented on cached state or preference changes. */
   quota_rev: int64;
 }
 

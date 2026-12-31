@@ -37,39 +37,25 @@ func (s *Service) ProbeQuota(ctx context.Context, backend config.Backend) (quota
 	return codexquota.Probe(ctx, backend, s.clientVersion)
 }
 
-// SubscribeQuotaPush registers the callback receiving passive rate-limit updates from active handles.
+// SubscribeQuotaPush registers the passive rate-limit callback during assembly before handles launch.
 func (s *Service) SubscribeQuotaPush(onUpdate func(quotauc.PushObservation)) {
-	s.quotaPushMu.Lock()
 	s.quotaPush = onUpdate
-	s.quotaPushMu.Unlock()
-}
-
-// loadQuotaPush returns the currently registered passive quota callback, if any.
-func (s *Service) loadQuotaPush() func(quotauc.PushObservation) {
-	s.quotaPushMu.RLock()
-	fn := s.quotaPush
-	s.quotaPushMu.RUnlock()
-	return fn
 }
 
 // rateLimitsPushHandler builds the passive rate-limit notification callback for a handle's frozen environment.
 // It returns nil when passive push is disabled or CODEX_HOME is an indeterminate relative path.
 func rateLimitsPushHandler(
 	env map[string]string,
-	loadQuotaPush func() func(quotauc.PushObservation),
-) func(context.Context, jsontext.Value) error {
-	if loadQuotaPush == nil {
+	sink func(quotauc.PushObservation),
+) func(context.Context, jsontext.Value) {
+	if sink == nil {
 		return nil
 	}
 	subscriptionID, ok := codexquota.ResolvePushSubscriptionID(env)
 	if !ok {
 		return nil
 	}
-	return func(obsCtx context.Context, raw jsontext.Value) error {
-		sink := loadQuotaPush()
-		if sink == nil {
-			return nil
-		}
+	return func(obsCtx context.Context, raw jsontext.Value) {
 		obs, err := codexquota.DecodeRateLimitsNotification(subscriptionID, raw, time.Now().UTC())
 		if err != nil {
 			const (
@@ -78,9 +64,8 @@ func rateLimitsPushHandler(
 				logKeyPushFailure = "error"
 			)
 			slog.WarnContext(obsCtx, warnMsg, logKeySubID, subscriptionID, logKeyPushFailure, err)
-			return nil
+			return
 		}
 		sink(obs)
-		return nil
 	}
 }

@@ -568,3 +568,29 @@ func TestAttachStderrDiagnosticPreservesCauseWithoutDuplication(t *testing.T) {
 	require.Equal(t, exitWithStderr, unchangedDuplicate)
 	require.NoError(t, unchangedNil)
 }
+
+// TestAttachProbeDiagnosticsPreservesOriginalCause verifies teardown errors join alongside RPC and cancellation causes.
+func TestAttachProbeDiagnosticsPreservesOriginalCause(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an RPC failure, a cancellation failure, and an unexpected process teardown error.
+	rpcErr := errors.New("account/read failed")
+	closeErr := errors.New("signal group failed")
+	const tail = "stderr detail"
+
+	// Act by combining each probe failure with stderr and teardown errors.
+	withRPC := attachProbeDiagnostics(rpcErr, closeErr, tail)
+	withCancel := attachProbeDiagnostics(context.Canceled, closeErr, "")
+	withoutClose := attachProbeDiagnostics(rpcErr, nil, tail)
+	withoutProbe := attachProbeDiagnostics(nil, closeErr, tail)
+
+	// Assert both the original probe cause and the teardown error remain inspectable without overriding the cause.
+	require.ErrorIs(t, withRPC, rpcErr)
+	require.ErrorIs(t, withRPC, closeErr)
+	require.ErrorContains(t, withRPC, tail)
+	require.ErrorIs(t, withCancel, context.Canceled)
+	require.ErrorIs(t, withCancel, closeErr)
+	require.ErrorIs(t, withoutClose, rpcErr)
+	require.ErrorContains(t, withoutClose, tail)
+	require.NoError(t, withoutProbe)
+}

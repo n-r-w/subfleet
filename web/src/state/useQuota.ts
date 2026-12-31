@@ -91,7 +91,7 @@ export interface QuotaController {
 }
 
 /** Reports whether a subscription has cached quota data or an error to display. */
-export function hasQuotaDisplayState(sub: WebQuotaSubscription): boolean {
+function hasQuotaDisplayState(sub: WebQuotaSubscription): boolean {
   return (
     sub.has_error ||
     sub.updated_at !== undefined ||
@@ -185,19 +185,15 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
 
   const activeDepth: QuotaDepth = !live ? 'none' : popoverOpen ? 'detail' : 'summary';
   const activeDepthRef = useRef<QuotaDepth>(activeDepth);
-  const prevDepthRef = useRef<QuotaDepth>(activeDepth);
-  const depthGenerationRef = useRef(0);
-  const acceptedSeqRef = useRef(0);
-  const summaryAcceptedSeqRef = useRef(0);
-  const detailAcceptedSeqRef = useRef(0);
+  const fetchEpochRef = useRef(0);
+  const lastAcceptedDepthRef = useRef<'summary' | 'detail' | null>(null);
 
   // Cancel departing depth reads and offline reads before useQuery observers start the next depth,
   // preventing late responses from overwriting newer state or corrupting the preference base.
   useEffect(() => {
-    if (prevDepthRef.current === activeDepth) return;
-    prevDepthRef.current = activeDepth;
+    if (activeDepthRef.current === activeDepth) return;
     activeDepthRef.current = activeDepth;
-    depthGenerationRef.current += 1;
+    fetchEpochRef.current += 1;
     if (activeDepth === 'none') {
       void queryClient.cancelQueries({ queryKey: QUOTA_QUERY_KEY });
     } else if (activeDepth === 'detail') {
@@ -210,16 +206,16 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
   const summaryQuery = useQuery({
     queryKey: QUOTA_SUMMARY_KEY,
     queryFn: async ({ signal }) => {
-      const gen = depthGenerationRef.current;
+      const epoch = fetchEpochRef.current;
       const data = await fetchQuota(false, signal);
       if (
         signal.aborted ||
-        gen !== depthGenerationRef.current ||
+        epoch !== fetchEpochRef.current ||
         activeDepthRef.current !== 'summary'
       ) {
         throw makeAbortError();
       }
-      summaryAcceptedSeqRef.current = ++acceptedSeqRef.current;
+      lastAcceptedDepthRef.current = 'summary';
       return data;
     },
     enabled: live && !popoverOpen,
@@ -229,18 +225,16 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
   const detailQuery = useQuery({
     queryKey: QUOTA_DETAIL_KEY,
     queryFn: async ({ signal }) => {
-      const gen = depthGenerationRef.current;
+      const epoch = fetchEpochRef.current;
       const data = await fetchQuota(true, signal);
       if (
         signal.aborted ||
-        gen !== depthGenerationRef.current ||
+        epoch !== fetchEpochRef.current ||
         activeDepthRef.current !== 'detail'
       ) {
         throw makeAbortError();
       }
-      const seq = ++acceptedSeqRef.current;
-      detailAcceptedSeqRef.current = seq;
-      summaryAcceptedSeqRef.current = seq;
+      lastAcceptedDepthRef.current = 'detail';
       // Keep summary cache synchronized so closing the popover never reverts to older pre-open data.
       queryClient.setQueryData(QUOTA_SUMMARY_KEY, toSummarySnapshot(data));
       return data;
@@ -250,8 +244,8 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
   });
 
   const detailIsAtLeastAsFresh =
-    detailAcceptedSeqRef.current > 0 || summaryAcceptedSeqRef.current > 0
-      ? detailAcceptedSeqRef.current >= summaryAcceptedSeqRef.current
+    lastAcceptedDepthRef.current !== null
+      ? lastAcceptedDepthRef.current === 'detail'
       : detailQuery.dataUpdatedAt >= summaryQuery.dataUpdatedAt;
   const activeData = popoverOpen
     ? detailQuery.data && (!summaryQuery.data || detailIsAtLeastAsFresh)
@@ -259,21 +253,26 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
       : (summaryQuery.data ?? detailQuery.data)
     : (summaryQuery.data ?? detailQuery.data);
 
-  // Sync the confirmed disabled list from fresh reads whenever no preference write is in flight
-  // and no prior ambiguous PATCH still requires explicit reconciliation.
-  useEffect(() => {
+  // Adopts a fresh quota snapshot's disabled list when no preference write or ambiguity is active.
+  const adoptConfirmedResponse = useCallback((response: WebQuotaResponse | undefined) => {
     if (
-      activeData &&
-      activeData !== syncedResponseRef.current &&
+      response &&
+      response !== syncedResponseRef.current &&
       inFlightPreferenceCountRef.current === 0 &&
       !disabledBaseUncertainRef.current
     ) {
-      syncedResponseRef.current = activeData;
-      lastConfirmedDisabledRef.current = Array.isArray(activeData.disabled_subscriptions)
-        ? [...activeData.disabled_subscriptions]
+      syncedResponseRef.current = response;
+      lastConfirmedDisabledRef.current = Array.isArray(response.disabled_subscriptions)
+        ? [...response.disabled_subscriptions]
         : [];
     }
-  }, [activeData]);
+  }, []);
+
+  // Sync the confirmed disabled list from fresh reads whenever no preference write is in flight
+  // and no prior ambiguous PATCH still requires explicit reconciliation.
+  useEffect(() => {
+    adoptConfirmedResponse(activeData);
+  }, [activeData, adoptConfirmedResponse]);
 
   const preferenceMutation = useMutation({
     scope: QUOTA_PREFERENCES_SCOPE,
@@ -290,11 +289,11 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
         const confirmedMode =
           (readStringSetting(resolved, DISPLAY_MODE_KEY) as QuotaDisplayMode | undefined) ??
           intent.mode;
-        return { kind: 'mode' as const, intent, confirmedMode };
+        return { kind: 'mode' as const, confirmedMode, confirmedDisabled };
       }
 
-      // After an ambiguous PATCH failure, reconcile directly from authoritative RM50 settings inside
-      // the serialized mutation queue so SQLite read failures propagate and open detail is never overwritten.
+      // After an ambiguous PATCH failure, reconcile directly from authoritative shared quota settings
+      // inside the serialized mutation queue so SQLite read failures propagate and open detail stays intact.
       if (disabledBaseUncertainRef.current) {
         const list = await fetchSettings(undefined, undefined, QUOTA_SETTINGS_NAMESPACE);
         const quotaNamespace = list.namespaces.find(
@@ -326,7 +325,7 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
           readStringListSetting(resolved, DISABLED_SUBSCRIPTIONS_KEY) ?? nextDisabled;
         lastConfirmedDisabledRef.current = confirmedDisabled;
         disabledBaseUncertainRef.current = false;
-        return { kind: 'toggle' as const, intent, confirmedDisabled };
+        return { kind: 'toggle' as const, confirmedDisabled };
       } catch (err) {
         if (!isDefiniteClientRejection(err)) {
           disabledBaseUncertainRef.current = true;
@@ -335,26 +334,27 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
       }
     },
     onSuccess: (result) => {
+      // Fence and cancel any pre-write quota read before writing confirmed preferences to cache.
+      fetchEpochRef.current += 1;
+      void queryClient.cancelQueries({ queryKey: QUOTA_QUERY_KEY });
       if (result.kind === 'mode') {
-        queryClient.setQueriesData<WebQuotaResponse>({ queryKey: QUOTA_QUERY_KEY }, (prev) =>
-          applyConfirmedDisplayMode(prev, result.confirmedMode),
-        );
-        setPendingMode((current) => (current?.seq === result.intent.seq ? null : current));
+        queryClient.setQueriesData<WebQuotaResponse>({ queryKey: QUOTA_QUERY_KEY }, (prev) => {
+          const withMode = applyConfirmedDisplayMode(prev, result.confirmedMode);
+          return result.confirmedDisabled
+            ? applyConfirmedDisabled(withMode, result.confirmedDisabled)
+            : withMode;
+        });
       } else {
         queryClient.setQueriesData<WebQuotaResponse>({ queryKey: QUOTA_QUERY_KEY }, (prev) =>
           applyConfirmedDisabled(prev, result.confirmedDisabled),
         );
-        setPendingToggles((prev) => {
-          const entry = prev.get(result.intent.id);
-          if (!entry || entry.seq !== result.intent.seq) return prev;
-          const next = new Map(prev);
-          next.delete(result.intent.id);
-          return next;
-        });
       }
-      void queryClient.invalidateQueries({ queryKey: QUOTA_QUERY_KEY }, { cancelRefetch: false });
+      void queryClient.invalidateQueries({ queryKey: QUOTA_QUERY_KEY });
     },
-    onError: (err, intent) => {
+    onError: (err) => {
+      setSaveError(formatQuotaError(err));
+    },
+    onSettled: (_data, _error, intent) => {
       if (intent.kind === 'mode') {
         setPendingMode((current) => (current?.seq === intent.seq ? null : current));
       } else {
@@ -366,9 +366,6 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
           return next;
         });
       }
-      setSaveError(formatQuotaError(err));
-    },
-    onSettled: () => {
       inFlightPreferenceCountRef.current = Math.max(0, inFlightPreferenceCountRef.current - 1);
     },
   });
@@ -441,17 +438,7 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
   const setSubscriptionEnabled = useCallback(
     (id: string, enabled: boolean) => {
       if (!live) return;
-      if (
-        activeData &&
-        activeData !== syncedResponseRef.current &&
-        inFlightPreferenceCountRef.current === 0 &&
-        !disabledBaseUncertainRef.current
-      ) {
-        syncedResponseRef.current = activeData;
-        lastConfirmedDisabledRef.current = Array.isArray(activeData.disabled_subscriptions)
-          ? [...activeData.disabled_subscriptions]
-          : [];
-      }
+      adoptConfirmedResponse(activeData);
       const seq = ++intentSeqRef.current;
       setSaveError(null);
       setPendingToggles((prev) => {
@@ -462,7 +449,7 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
       inFlightPreferenceCountRef.current += 1;
       preferenceMutate({ kind: 'toggle', id, enabled, seq });
     },
-    [activeData, live, preferenceMutate],
+    [activeData, adoptConfirmedResponse, live, preferenceMutate],
   );
 
   const refreshMutate = refreshMutation.mutate;

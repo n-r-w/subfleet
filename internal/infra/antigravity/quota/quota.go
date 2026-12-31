@@ -93,7 +93,7 @@ func Probe(ctx context.Context, selectors Selectors) (quotauc.ProbeResult, error
 	if err := proc.RunWithStdout(ctx, executable, args, "", selectors.Env, probeTimeout, &stdout); err != nil {
 		return quotauc.ProbeResult{}, fmt.Errorf("run Antigravity usage probe: %w", err)
 	}
-	snapshot, err := ParseUsage(stdout.Bytes(), time.Now().UTC())
+	snapshot, err := parseUsage(stdout.Bytes(), time.Now().UTC())
 	if err != nil {
 		return quotauc.ProbeResult{}, err
 	}
@@ -133,10 +133,6 @@ type usageGroup struct {
 
 // usageBucket holds one time-window quota measurement from Antigravity.
 type usageBucket struct {
-	// ID is the provider's bucket identifier.
-	ID string `json:"id"`
-	// Name is the provider's bucket label.
-	Name string `json:"name"`
 	// Window identifies the quota window length.
 	Window string `json:"window"`
 	// RemainingFraction is required and carries the remaining quota fraction in [0, 1].
@@ -145,8 +141,8 @@ type usageBucket struct {
 	ResetTime string `json:"reset_time"`
 }
 
-// ParseUsage decodes raw Antigravity usage JSON into a normalized quota snapshot.
-func ParseUsage(raw []byte, observedAt time.Time) (domainquota.Snapshot, error) {
+// parseUsage decodes raw Antigravity usage JSON into a normalized quota snapshot.
+func parseUsage(raw []byte, observedAt time.Time) (domainquota.Snapshot, error) {
 	var payload usagePayload
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return domainquota.Snapshot{}, fmt.Errorf("decode Antigravity usage JSON: %w", err)

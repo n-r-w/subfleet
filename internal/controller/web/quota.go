@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/samber/lo"
@@ -12,17 +11,11 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/quota"
 )
 
-// errQuotaUnavailable indicates the quota use case is not configured.
-var errQuotaUnavailable = errors.New("quota service is unavailable")
-
 // GetWebQuota returns cached subscription quota at the requested detail level.
 func (s *Service) GetWebQuota(
 	ctx context.Context,
 	req webapi.GetWebQuotaRequestObject,
 ) (webapi.GetWebQuotaResponseObject, error) {
-	if s.quota == nil {
-		return webapi.GetWebQuota500JSONResponse{Error: errQuotaUnavailable.Error()}, nil
-	}
 	detail := lo.FromPtr(req.Params.Detail)
 	view, err := s.quota.GetQuota(ctx, detail)
 	if err == nil {
@@ -36,9 +29,6 @@ func (s *Service) RefreshWebQuota(
 	ctx context.Context,
 	_ webapi.RefreshWebQuotaRequestObject,
 ) (webapi.RefreshWebQuotaResponseObject, error) {
-	if s.quota == nil {
-		return webapi.RefreshWebQuota500JSONResponse{Error: errQuotaUnavailable.Error()}, nil
-	}
 	err := s.quota.RefreshQuota(ctx)
 	if err == nil {
 		return webapi.RefreshWebQuota202Response{}, nil

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 )
 
 // TestProbeInvokesUsageJSONWithArgsAndEnv verifies plain usage --json argv, default .gemini, and custom-dir rejection.
@@ -217,6 +219,6 @@ sleep 30
 func writeFakeAgy(t *testing.T, dir, script string) string {
 	t.Helper()
 	binPath := filepath.Join(dir, "agy")
-	require.NoError(t, os.WriteFile(binPath, []byte(strings.TrimLeft(script, "\n")), 0o700))
+	require.NoError(t, testfs.WriteExecutable(binPath, []byte(strings.TrimLeft(script, "\n"))))
 	return binPath
 }

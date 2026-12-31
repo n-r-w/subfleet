@@ -35,9 +35,8 @@ func TestDispatchRateLimitsNotification(t *testing.T) {
 		AnswerRequest: nil,
 		OnLoss:        nil,
 		OnUsage:       nil,
-		OnRateLimits: func(_ context.Context, raw jsontext.Value) error {
+		OnRateLimits: func(_ context.Context, raw jsontext.Value) {
 			got = raw
-			return nil
 		},
 		pendingUsage: nil,
 		nextID:       0,

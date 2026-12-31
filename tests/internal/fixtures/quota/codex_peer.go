@@ -85,7 +85,15 @@ func resolveCodexProfile(codexHome string) string {
 func runCodexQuotaProbe(t *testing.T, stateDir, profile string) {
 	t.Helper()
 	scanner := bufio.NewScanner(os.Stdin)
-	mode := readTrimmedFile(t, codexModePath(stateDir, profile))
+	var mode string
+	switch profile {
+	case profileAPI:
+		mode = ModeAPIKey
+	case profileWork:
+		mode = ModeWorkHealthy
+	default:
+		mode = readTrimmedFile(t, codexModePath(stateDir, profile))
+	}
 
 	for scanner.Scan() {
 		var req struct {
@@ -108,7 +116,7 @@ func runCodexQuotaProbe(t *testing.T, stateDir, profile string) {
 			if mode == ModeGate {
 				appendLine(t, codexEnteredPath(stateDir, profile), "1")
 				waitCodexGate(t, codexGateFIFOPath(stateDir, profile))
-				mode = readTrimmedFile(t, codexAfterGatePath(stateDir, profile))
+				mode = ModeHealthy
 			}
 			writeCodexFrame(t, map[string]any{"id": req.ID, "result": codexAccountResult(mode)})
 		case "account/rateLimits/read":
@@ -303,11 +311,6 @@ func readTrimmedFile(t *testing.T, path string) string {
 // codexModePath returns the active mode file path for one Codex fixture profile.
 func codexModePath(stateDir, profile string) string {
 	return filepath.Join(stateDir, "codex-"+profile+".mode")
-}
-
-// codexAfterGatePath returns the post-gate mode file path for one Codex fixture profile.
-func codexAfterGatePath(stateDir, profile string) string {
-	return filepath.Join(stateDir, "codex-"+profile+".after-gate")
 }
 
 // codexProbesPath returns the probe invocation log path for one Codex fixture profile.

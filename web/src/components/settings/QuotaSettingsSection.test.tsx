@@ -51,9 +51,10 @@ describe('QuotaSettingsSection', () => {
   // Omits the section completely when no quota-capable subscriptions are discovered.
   it('omits the section when no subscriptions are discovered', () => {
     // Arrange empty discovered subscription list.
-    const { container } = render(
-      <QuotaSettingsSection quota={makeQuotaController({ subscriptions: [] })} />,
-    );
+    const quota = makeQuotaController({ subscriptions: [] });
+
+    // Act by rendering the quota settings section.
+    const { container } = render(<QuotaSettingsSection quota={quota} />);
 
     // Assert nothing renders.
     expect(container).toBeEmptyDOMElement();
@@ -61,13 +62,12 @@ describe('QuotaSettingsSection', () => {
 
   // Lists all discovered subscriptions including disabled ones, toggles them, disables switches offline, and displays save errors.
   it('renders switches for enabled and disabled subscriptions, handles toggles, offline state, and save errors', () => {
-    // Arrange one enabled and one disabled subscription with a plan label.
+    // Arrange one enabled and one disabled subscription with a plan label and save error.
     const setSubscriptionEnabled = vi.fn();
-    const { rerender } = render(
-      <QuotaSettingsSection
-        quota={makeQuotaController({ setSubscriptionEnabled, saveError: 'validation failed' })}
-      />,
-    );
+    const quota = makeQuotaController({ setSubscriptionEnabled, saveError: 'validation failed' });
+
+    // Act by rendering the quota settings section.
+    const { rerender } = render(<QuotaSettingsSection quota={quota} />);
 
     // Assert heading, names, optional plan, switch checked states, note, and inline save error.
     expect(screen.getByText('Subscription quota')).toBeVisible();
@@ -84,10 +84,12 @@ describe('QuotaSettingsSection', () => {
     // Act by toggling both switches.
     fireEvent.click(agySwitch);
     fireEvent.click(codexSwitch);
+
+    // Assert each toggle delegates its subscription ID and target state.
     expect(setSubscriptionEnabled).toHaveBeenNthCalledWith(1, 'antigravity:default', false);
     expect(setSubscriptionEnabled).toHaveBeenNthCalledWith(2, 'codex:default', true);
 
-    // Act by rendering with all subscriptions disabled while disconnected; assert section stays visible and switches are disabled.
+    // Act by re-rendering with all subscriptions disabled while disconnected.
     const allDisabled = makeQuotaController().subscriptions.map((s) => ({ ...s, enabled: false }));
     rerender(
       <QuotaSettingsSection
@@ -98,6 +100,8 @@ describe('QuotaSettingsSection', () => {
         })}
       />,
     );
+
+    // Assert section stays visible and switches are disabled while offline.
     expect(screen.getByText('Subscription quota')).toBeVisible();
     expect(screen.getByRole('switch', { name: 'Enable Antigravity quota' })).toBeDisabled();
     expect(screen.getByRole('switch', { name: 'Enable Codex quota' })).toBeDisabled();
@@ -107,26 +111,27 @@ describe('QuotaSettingsSection', () => {
   it('renders an inline error with Retry when initial summary fetch fails and restores switches on recovery', () => {
     // Arrange empty subscriptions accompanied by a terminal summary read error.
     const retrySummary = vi.fn();
-    const { rerender } = render(
-      <QuotaSettingsSection
-        quota={makeQuotaController({
-          subscriptions: [],
-          visibleSubscriptions: [],
-          summaryError: 'quota service unavailable',
-          retrySummary,
-        })}
-      />,
-    );
+    const quota = makeQuotaController({
+      subscriptions: [],
+      visibleSubscriptions: [],
+      summaryError: 'quota service unavailable',
+      retrySummary,
+    });
 
-    // Assert section heading, inline error alert, and Retry button render cleanly.
+    // Act by rendering the error state.
+    const { rerender } = render(<QuotaSettingsSection quota={quota} />);
+
+    // Assert section heading and inline error alert render cleanly.
     expect(screen.getByText('Subscription quota')).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent('quota service unavailable');
 
     // Act by clicking Retry.
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    // Assert Retry invokes summary refetch.
     expect(retrySummary).toHaveBeenCalledOnce();
 
-    // Act by re-rendering with recovered disabled subscriptions; assert switches appear and error clears.
+    // Act by re-rendering with recovered disabled subscriptions.
     const allDisabled = makeQuotaController().subscriptions.map((s) => ({ ...s, enabled: false }));
     rerender(
       <QuotaSettingsSection
@@ -137,6 +142,8 @@ describe('QuotaSettingsSection', () => {
         })}
       />,
     );
+
+    // Assert switches appear and error alert clears.
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('switch', { name: 'Enable Antigravity quota' })).not.toBeChecked();
     expect(screen.getByRole('switch', { name: 'Enable Codex quota' })).not.toBeChecked();

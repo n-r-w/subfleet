@@ -96,6 +96,10 @@ orchestrator: {agents: [worker]}
 	require.False(t, summary.JSON200.Refreshing)
 	require.Empty(t, after.JSON200.Subscriptions)
 	require.False(t, after.JSON200.Refreshing)
-	require.Zero(t, quotafixture.CountLines(agyCounter))
-	require.Zero(t, quotafixture.CountLines(codexCounter))
+	agyCount, err := quotafixture.CountLines(agyCounter)
+	require.NoError(t, err)
+	require.Zero(t, agyCount)
+	codexCount, err := quotafixture.CountLines(codexCounter)
+	require.NoError(t, err)
+	require.Zero(t, codexCount)
 }

@@ -25,17 +25,19 @@ func TestQuotaSettingsSpec(t *testing.T) {
 		Reset: nil,
 	}
 
-	// Act by resolving defaults and trying a project override.
+	// Act by resolving defaults, decoding non-default values, and trying a project override.
 	defaults := settings.ResolveNamespace(spec, settings.ScopeGlobal, mo.None[string](), nil, nil)
-	mode, ok := defaults.String(fieldDisplayMode)
-	disabled := defaults.StringList(fieldDisabledSubscriptions)
+	defaultPrefs := DecodePreferences(defaults)
+	configured := settings.ResolveNamespace(spec, settings.ScopeGlobal, mo.None[string](), patch.Values, nil)
+	configuredPrefs := DecodePreferences(configured)
 	projectErrors := settings.ValidatePatch(spec, settings.ScopeProject, patch)
 
-	// Assert the global defaults and that neither field accepts project overrides.
+	// Assert decoded defaults and overrides, and that neither field accepts project overrides.
 	require.Equal(t, settings.Namespace("quota"), spec.Namespace)
-	require.True(t, ok)
-	require.Equal(t, "remaining", mode)
-	require.Equal(t, []string{}, disabled)
+	require.Equal(t, DisplayModeRemaining, defaultPrefs.DisplayMode)
+	require.Equal(t, []string{}, defaultPrefs.DisabledSubscriptions)
+	require.Equal(t, DisplayModeUsed, configuredPrefs.DisplayMode)
+	require.Equal(t, []string{"one"}, configuredPrefs.DisabledSubscriptions)
 	require.Len(t, projectErrors, 2)
 }
 

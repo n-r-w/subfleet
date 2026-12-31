@@ -3,8 +3,9 @@ package quota
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -18,7 +19,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/requests"
 	codexsession "github.com/n-r-w/subfleet/internal/infra/driver/codex/session"
-	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 )
@@ -71,15 +71,16 @@ func Probe(ctx context.Context, backend config.Backend, clientVersion string) (q
 	go func() {
 		defer close(scanDone)
 		defer close(frames)
-		scanErr = scanProbeFrames(scanCtx, process, frames)
+		scanErr = framing.ScanEnvelopes(scanCtx, process.Output, frames)
 	}()
 
 	// Single close owner guarantees process-group teardown and scanner exit on normal return or cancellation.
 	var closeOnce sync.Once
+	var closeErr error
 	closeProcess := func() {
 		closeOnce.Do(func() {
 			cancelScan()
-			_ = process.Close()
+			closeErr = process.Close()
 		})
 	}
 	stopCancel := context.AfterFunc(ctx, closeProcess)
@@ -108,9 +109,28 @@ func Probe(ctx context.Context, backend config.Backend, clientVersion string) (q
 	}
 	teardown()
 	if probeErr != nil {
-		return quotauc.ProbeResult{}, attachStderrDiagnostic(probeErr, process.Stderr())
+		return quotauc.ProbeResult{}, attachProbeDiagnostics(probeErr, closeErr, process.Stderr())
+	}
+	if closeErr != nil {
+		const (
+			warnMsg         = "Codex quota probe process teardown failed"
+			logKeyCloseFail = "error"
+		)
+		slog.WarnContext(ctx, warnMsg, logKeyCloseFail, closeErr)
 	}
 	return result, nil
+}
+
+// attachProbeDiagnostics preserves stderr and unexpected teardown errors alongside probeErr without replacing it.
+func attachProbeDiagnostics(probeErr, closeErr error, stderr string) error {
+	if probeErr == nil {
+		return nil
+	}
+	err := attachStderrDiagnostic(probeErr, stderr)
+	if closeErr != nil {
+		return errors.Join(err, fmt.Errorf("close Codex quota probe process: %w", closeErr))
+	}
+	return err
 }
 
 // attachStderrDiagnostic appends a drained process stderr tail to probe failures when not already present.
@@ -123,30 +143,6 @@ func attachStderrDiagnostic(err error, stderr string) error {
 		return err
 	}
 	return fmt.Errorf("%w\n%s", err, trimmed)
-}
-
-// scanProbeFrames reads LF-delimited JSON-RPC frames from stdout until EOF, error, or cancellation.
-func scanProbeFrames(
-	ctx context.Context,
-	process *proc.Process,
-	frames chan<- framing.Envelope,
-) error {
-	for line, readErr := range common.StdoutLines(process.Output) {
-		if readErr != nil {
-			return readErr
-		}
-		var frame framing.Envelope
-		if unmarshalErr := json.Unmarshal(line, &frame); unmarshalErr != nil ||
-			(frame.Version != "" && frame.Version != framing.RPCVersion) {
-			continue
-		}
-		select {
-		case frames <- frame:
-		case <-ctx.Done():
-			return nil
-		}
-	}
-	return nil
 }
 
 // runProbeRPCs executes initialize, account/read, and account/rateLimits/read without starting a thread.

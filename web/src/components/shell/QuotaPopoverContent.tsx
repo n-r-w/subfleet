@@ -2,10 +2,8 @@ import { ReloadOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import { useEffect, useRef } from 'react';
 import type { QuotaDisplayMode, WebQuotaSubscription, WebQuotaWindow } from '../../api/types';
-import { useLiveTick } from '../../state/useLiveNow';
 import type { QuotaController } from '../../state/useQuota';
 import {
-  computePacePercent,
   formatFullCalendarDateTime,
   formatQuotaCountdownFull,
   formatQuotaCredits,
@@ -13,10 +11,10 @@ import {
 } from '../../utils/time';
 import { IconButton } from '../ui/ViewHeader';
 import {
-  displayPercent,
   isStaleSubscription,
   QUOTA_TITLE,
-  toneColor,
+  quotaModeWord,
+  useQuotaWindowMetrics,
   WARNING_REMAINING_MAX,
 } from './quotaMetrics';
 import './QuotaPopoverContent.css';
@@ -34,6 +32,10 @@ const STALE_PREFIX = 'Stale · ';
 const UNUSED_RESET_DASH = '—';
 const GENERIC_PROBE_ERROR = 'Refresh failed.';
 const LOADING_ERROR_DETAIL = 'Loading error details…';
+const RESET_AT_PREFIX = 'Resets ';
+const TIME_LEFT_SUFFIX = ' left';
+const WINDOW_ELAPSED_SUFFIX = '% of window elapsed';
+const WINDOW_LEFT_SUFFIX = '% of window left';
 
 /** Renders one aligned breakdown row with bar, pace tick, tabular percentage, and reset countdown. */
 function PopoverWindowRow({
@@ -45,24 +47,16 @@ function PopoverWindowRow({
   /** Active display orientation. */
   mode: QuotaDisplayMode;
 }) {
-  const now = useLiveTick(Boolean(win.reset_at));
-  const msLeft = win.reset_at && now !== undefined ? Date.parse(win.reset_at) - now : Number.NaN;
-  const pct = displayPercent(win.remaining_percent, mode);
-  const tickPct =
-    now !== undefined ? computePacePercent(win.reset_at, win.duration_seconds, now, mode) : null;
-  const color = toneColor(win.remaining_percent);
-  const exhaustedEmpty = mode === 'remaining' && win.remaining_percent === 0;
+  const { msLeft, pct, tickPct, color, exhaustedEmpty } = useQuotaWindowMetrics(win, mode);
   const resetFull = Number.isFinite(msLeft) ? formatQuotaCountdownFull(msLeft) : '';
   const resetAtLabel = win.reset_at ? formatFullCalendarDateTime(win.reset_at) : '';
-  const modeWord = mode === 'used' ? 'used' : 'remaining';
+  const modeWord = quotaModeWord(mode);
   const paceNote =
     tickPct !== null
-      ? mode === 'used'
-        ? ` · ${tickPct}% of window elapsed`
-        : ` · ${tickPct}% of window left`
+      ? ` · ${tickPct}${mode === 'used' ? WINDOW_ELAPSED_SUFFIX : WINDOW_LEFT_SUFFIX}`
       : '';
   const tooltip = resetAtLabel
-    ? `${pct}% ${modeWord} · Resets ${resetAtLabel} (${resetFull} left)${paceNote}`
+    ? `${pct}% ${modeWord} · ${RESET_AT_PREFIX}${resetAtLabel} (${resetFull}${TIME_LEFT_SUFFIX})${paceNote}`
     : `${pct}% ${modeWord}`;
 
   return (
@@ -101,8 +95,12 @@ function PopoverSubscriptionSection({
   detailLoading: boolean;
 }) {
   const stale = isStaleSubscription(subscription);
-  const groups = subscription.groups;
-  const showGroupHeadings = (groups?.length ?? 0) > 1;
+  const groups: NonNullable<WebQuotaSubscription['groups']> =
+    subscription.groups ??
+    (subscription.summary_windows.length > 0
+      ? [{ name: '', windows: subscription.summary_windows }]
+      : []);
+  const showGroupHeadings = groups.length > 1;
   const creditText = subscription.credits ? formatQuotaCredits(subscription.credits) : '';
   const errorText = subscription.has_error
     ? (subscription.error ?? (detailLoading ? LOADING_ERROR_DETAIL : GENERIC_PROBE_ERROR))
@@ -126,26 +124,18 @@ function PopoverSubscriptionSection({
         )}
       </div>
 
-      {groups !== undefined
-        ? groups.map((group, idx) => (
-            <div key={group.name || `group-${idx}`} className="sf-qp-group">
-              {showGroupHeadings && group.name && (
-                <div className="sf-qp-group-name" title={group.description}>
-                  {group.name}
-                </div>
-              )}
-              {group.windows.map((win) => (
-                <PopoverWindowRow key={win.key} window={win} mode={mode} />
-              ))}
-            </div>
-          ))
-        : subscription.summary_windows.length > 0 && (
-            <div className="sf-qp-group">
-              {subscription.summary_windows.map((win) => (
-                <PopoverWindowRow key={win.key} window={win} mode={mode} />
-              ))}
+      {groups.map((group, idx) => (
+        <div key={group.name || `group-${idx}`} className="sf-qp-group">
+          {showGroupHeadings && group.name && (
+            <div className="sf-qp-group-name" title={group.description}>
+              {group.name}
             </div>
           )}
+          {group.windows.map((win) => (
+            <PopoverWindowRow key={win.key} window={win} mode={mode} />
+          ))}
+        </div>
+      ))}
 
       {creditText && <div className="sf-qp-meta">{creditText}</div>}
       {errorText && (
@@ -158,7 +148,7 @@ function PopoverSubscriptionSection({
 }
 
 /** Props for the unified subscription quota breakdown popover body. */
-export interface QuotaPopoverContentProps {
+interface QuotaPopoverContentProps {
   /** Shared quota state and actions owned by MonitorShell. */
   quota: QuotaController;
 }

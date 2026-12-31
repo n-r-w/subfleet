@@ -3,11 +3,7 @@ import { type ButtonHTMLAttributes, Fragment, type Ref, useRef } from 'react';
 import type { QuotaDisplayMode, WebQuotaSubscription, WebQuotaWindow } from '../../api/types';
 import { useLiveTick } from '../../state/useLiveNow';
 import type { QuotaController } from '../../state/useQuota';
-import {
-  computePacePercent,
-  formatQuotaCountdownFull,
-  formatQuotaCountdownShort,
-} from '../../utils/time';
+import { formatQuotaCountdownFull, formatQuotaCountdownShort } from '../../utils/time';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { QuotaPopoverContent } from './QuotaPopoverContent';
 import {
@@ -16,7 +12,9 @@ import {
   isErrorOnlySubscription,
   isStaleSubscription,
   QUOTA_TITLE,
+  quotaModeWord,
   toneColor,
+  useQuotaWindowMetrics,
   WARNING_REMAINING_MAX,
 } from './quotaMetrics';
 import './TopBarQuota.css';
@@ -45,25 +43,21 @@ function circleDash(radius: number, pct: number): { circumference: string; offse
 }
 
 /** Selects the lowest remaining window across enabled subscriptions, breaking ties by earliest reset. */
-function findWorstWindow(
-  subscriptions: WebQuotaSubscription[],
-): { subscription: WebQuotaSubscription; window: WebQuotaWindow } | null {
-  let worst: { subscription: WebQuotaSubscription; window: WebQuotaWindow } | null = null;
+function findWorstWindow(subscriptions: WebQuotaSubscription[]): WebQuotaWindow | null {
+  let worst: WebQuotaWindow | null = null;
   for (const subscription of subscriptions) {
     for (const window of subscription.summary_windows) {
-      if (!worst || window.remaining_percent < worst.window.remaining_percent) {
-        worst = { subscription, window };
+      if (!worst || window.remaining_percent < worst.remaining_percent) {
+        worst = window;
         continue;
       }
-      if (window.remaining_percent === worst.window.remaining_percent) {
+      if (window.remaining_percent === worst.remaining_percent) {
         const candidateMs = window.reset_at
           ? Date.parse(window.reset_at)
           : Number.POSITIVE_INFINITY;
-        const currentMs = worst.window.reset_at
-          ? Date.parse(worst.window.reset_at)
-          : Number.POSITIVE_INFINITY;
+        const currentMs = worst.reset_at ? Date.parse(worst.reset_at) : Number.POSITIVE_INFINITY;
         if (candidateMs < currentMs) {
-          worst = { subscription, window };
+          worst = window;
         }
       }
     }
@@ -77,7 +71,7 @@ function buildTriggerTooltip(
   mode: QuotaDisplayMode,
   nowMs: number,
 ): string {
-  const modeWord = mode === 'used' ? 'used' : 'remaining';
+  const modeWord = quotaModeWord(mode);
   return subscriptions
     .map((sub) => {
       if (isErrorOnlySubscription(sub)) {
@@ -116,13 +110,7 @@ function TopBarWindowRow({
   /** Whether this subscription displays only one vertically centered bar. */
   single: boolean;
 }) {
-  const now = useLiveTick(Boolean(win.reset_at));
-  const msLeft = win.reset_at && now !== undefined ? Date.parse(win.reset_at) - now : Number.NaN;
-  const pct = displayPercent(win.remaining_percent, mode);
-  const tickPct =
-    now !== undefined ? computePacePercent(win.reset_at, win.duration_seconds, now, mode) : null;
-  const color = toneColor(win.remaining_percent);
-  const exhaustedEmpty = mode === 'remaining' && win.remaining_percent === 0;
+  const { msLeft, pct, tickPct, color, exhaustedEmpty } = useQuotaWindowMetrics(win, mode);
   const timeText = Number.isFinite(msLeft)
     ? win.remaining_percent === 0
       ? formatQuotaCountdownFull(msLeft)
@@ -193,11 +181,11 @@ function TopBarCompactGauge({
   /** Active display orientation. */
   mode: QuotaDisplayMode;
 }) {
-  const worst = findWorstWindow(subscriptions);
-  const needsCountdown = Boolean(worst?.window.reset_at && worst.window.remaining_percent === 0);
+  const worstWindow = findWorstWindow(subscriptions);
+  const needsCountdown = Boolean(worstWindow?.reset_at && worstWindow.remaining_percent === 0);
   const now = useLiveTick(needsCountdown);
 
-  if (!worst) {
+  if (!worstWindow) {
     const hasError = subscriptions.some((sub) => sub.has_error);
     if (hasError) {
       return (
@@ -230,7 +218,6 @@ function TopBarCompactGauge({
     );
   }
 
-  const { window: worstWindow } = worst;
   const pct = displayPercent(worstWindow.remaining_percent, mode);
   const color = toneColor(worstWindow.remaining_percent);
   const exhaustedEmpty = mode === 'remaining' && worstWindow.remaining_percent === 0;
@@ -349,7 +336,7 @@ function QuotaTriggerButton({
 }
 
 /** Props for the TopBar subscription quota strip and unified breakdown popover. */
-export interface TopBarQuotaProps {
+interface TopBarQuotaProps {
   /** Shared quota state and actions owned by MonitorShell. */
   quota: QuotaController;
 }

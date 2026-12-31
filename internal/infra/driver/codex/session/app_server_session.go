@@ -35,8 +35,8 @@ type Transport struct {
 	// OnLoss records a terminal transport or process failure observed during Receive.
 	OnLoss  func(error)
 	OnUsage func(context.Context, executionuc.DriverEvent) error // Managed observation sink including stop drain.
-	// OnRateLimits observes account/rateLimits/updated notifications when configured.
-	OnRateLimits func(context.Context, jsontext.Value) error
+	// OnRateLimits observes account/rateLimits/updated notifications when configured without interrupting turns.
+	OnRateLimits func(context.Context, jsontext.Value)
 	pendingUsage map[string]chat.ContextUsage // Latest pre-bind snapshot per candidate thread.
 	// nextID allocates monotonically increasing JSON-RPC request identifiers.
 	nextID uint64
@@ -170,7 +170,8 @@ func (t *Transport) Dispatch(
 			return t.observeUsage(ctx, frame.Params)
 		}
 		if frame.Method == framing.RateLimitsUpdated && t.OnRateLimits != nil {
-			return t.OnRateLimits(ctx, frame.Params)
+			t.OnRateLimits(ctx, frame.Params)
+			return nil
 		}
 		if frame.Method == settingsUpdated && t.controls.thread != "" {
 			return t.observeSettings(ctx, frame)

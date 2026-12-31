@@ -75,6 +75,23 @@ func ValidateSettings(
 	return errs
 }
 
+// Preferences holds effective daemon-wide quota display and visibility settings.
+type Preferences struct {
+	// DisplayMode controls the orientation of quota indicators.
+	DisplayMode DisplayMode
+	// DisabledSubscriptions lists subscription IDs excluded from monitoring.
+	DisabledSubscriptions []string
+}
+
+// DecodePreferences reads effective quota preferences from a resolved namespace.
+func DecodePreferences(resolved settings.ResolvedNamespace) Preferences {
+	mode, _ := resolved.String(fieldDisplayMode)
+	return Preferences{
+		DisplayMode:           DisplayMode(mode),
+		DisabledSubscriptions: resolved.StringList(fieldDisabledSubscriptions),
+	}
+}
+
 // Diagnostics for invalid quota preferences.
 const (
 	invalidMode             = "display mode must be " + string(DisplayModeRemaining) + " or " + string(DisplayModeUsed)

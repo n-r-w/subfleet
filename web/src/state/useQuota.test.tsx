@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebQuotaResponse } from '../api/types';
+import { createFleetRefreshCoalescer } from './fleetRefresh';
 import { useQuota } from './useQuota';
 import type { StreamConnectionState } from './useWebStream';
 
@@ -539,8 +540,8 @@ describe('useQuota', () => {
     expect(result.current.updatedAt).toBe('2026-12-30T10:20:00Z');
   });
 
-  // Reconciles the authoritative RM50 disabled list before a queued toggle after an ambiguous PATCH failure, without overwriting open detail or blocking definite 4xx rejections.
-  it('reconciles ambiguous PATCH failures via RM50 settings without clobbering open detail or blocking definite 4xx rejections', async () => {
+  // Reconciles the authoritative shared quota settings disabled list before a queued toggle after an ambiguous PATCH failure, without overwriting open detail or blocking definite 4xx rejections.
+  it('reconciles ambiguous PATCH failures via shared quota settings without clobbering open detail or blocking definite 4xx rejections', async () => {
     // Arrange initial state where the first PATCH commits on the server but returns a truncated body,
     // reconciliation runs against GET /api/v1/web/settings?namespace=quota, and a later definite 400 skips reconciliation.
     const queryClient = new QueryClient({
@@ -671,8 +672,8 @@ describe('useQuota', () => {
     });
     await waitFor(() => expect(result.current.subscriptions).toHaveLength(3));
 
-    // Act by queueing disable A then disable B, failing the first RM50 reconciliation read,
-    // and asserting B does NOT send a stale replacement until RM50 confirms [A].
+    // Act by queueing disable A then disable B, failing the first shared quota settings reconciliation read,
+    // and asserting B does NOT send a stale replacement until shared quota settings confirm [A].
     failNextSettingsRead = true;
     act(() => {
       result.current.setSubscriptionEnabled('antigravity:default', false);
@@ -688,7 +689,7 @@ describe('useQuota', () => {
     await waitFor(() => expect(result.current.saveError).toContain('database locked'));
     expect(patchPayloads).toHaveLength(1);
 
-    // Act by holding the next RM50 reconciliation while opening detail, confirming open detail stays intact.
+    // Act by holding the next shared quota settings reconciliation while opening detail, confirming open detail stays intact.
     holdSettingsRead = true;
     act(() => {
       result.current.setSubscriptionEnabled('codex:default', false);
@@ -704,7 +705,7 @@ describe('useQuota', () => {
       releaseSettingsRead?.();
     });
 
-    // Assert B reconciles [A] via RM50 settings before sending [A, B] without clobbering open detail groups.
+    // Assert B reconciles [A] via shared quota settings before sending [A, B] without clobbering open detail groups.
     await waitFor(() => expect(patchPayloads).toHaveLength(2));
     expect(settingsReconcileGets).toBe(2);
     expect(patchPayloads[1]).toEqual(['antigravity:default', 'codex:default']);
@@ -723,7 +724,7 @@ describe('useQuota', () => {
       );
     });
 
-    // Act by queueing re-enable A (definite 400) followed by re-enable B; assert B skips RM50 reconciliation and sends [A].
+    // Act by queueing re-enable A (definite 400) followed by re-enable B; assert B skips shared quota settings reconciliation and sends [A].
     const reconcilesBeforeClientReject = settingsReconcileGets;
     act(() => {
       result.current.setSubscriptionEnabled('antigravity:default', true);
@@ -794,5 +795,288 @@ describe('useQuota', () => {
     await waitFor(() => expect(result.current.subscriptions).toHaveLength(2));
     expect(result.current.summaryError).toBeNull();
     expect(result.current.visibleSubscriptions).toEqual([]);
+  });
+
+  // Fences in-flight summary and detail reads predating confirmed preference writes while allowing later fresh cross-tab reads to reconcile.
+  it('fences pre-write quota reads on confirmed preference PATCHes and reconciles subsequent cross-tab reads', async () => {
+    // Arrange initial state with an absent disabled ID, a real fleet refresh coalescer, and controlled GET/PATCH delivery.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const coalescer = createFleetRefreshCoalescer(queryClient);
+    let serverDisabled = ['codex:old-home'];
+    let serverMode: 'remaining' | 'used' = 'remaining';
+    let summaryCalls = 0;
+    let detailCalls = 0;
+    let resolveStaleSummary!: () => void;
+    let staleSummarySignal: AbortSignal | undefined;
+    let resolveTrailingSummary!: (res: Response) => void;
+    let resolveStaleDetail!: () => void;
+    let staleDetailSignal: AbortSignal | undefined;
+    const patchedDisabled: string[][] = [];
+    const patchedModes: string[] = [];
+
+    const makeCurrentPayload = (
+      disabled: string[],
+      mode: 'remaining' | 'used',
+      withGroups: boolean,
+    ) =>
+      makeQuotaResponse({
+        display_mode: mode,
+        disabled_subscriptions: [...disabled],
+        subscriptions: makeQuotaResponse().subscriptions.map((sub) => ({
+          ...sub,
+          enabled: !disabled.includes(sub.id),
+          ...(withGroups ? { groups: [{ name: 'Default', windows: sub.summary_windows }] } : {}),
+        })),
+      });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/web/quota') {
+        summaryCalls += 1;
+        if (summaryCalls === 1) {
+          return Promise.resolve(
+            Response.json(makeCurrentPayload(serverDisabled, serverMode, false)),
+          );
+        }
+        if (summaryCalls === 2) {
+          // Capture pre-write summary payload before the PATCH commits.
+          const preWritePayload = makeCurrentPayload(serverDisabled, serverMode, false);
+          staleSummarySignal = init?.signal ?? undefined;
+          return new Promise<Response>((resolve) => {
+            resolveStaleSummary = () => resolve(Response.json(preWritePayload));
+          });
+        }
+        if (summaryCalls === 3) {
+          return new Promise<Response>((resolve) => {
+            resolveTrailingSummary = resolve;
+          });
+        }
+        return Promise.resolve(
+          Response.json(makeCurrentPayload(serverDisabled, serverMode, false)),
+        );
+      }
+      if (url === '/api/v1/web/quota?detail=true') {
+        detailCalls += 1;
+        if (detailCalls === 1) {
+          const preModeDetail = makeCurrentPayload(serverDisabled, serverMode, true);
+          staleDetailSignal = init?.signal ?? undefined;
+          return new Promise<Response>((resolve) => {
+            resolveStaleDetail = () => resolve(Response.json(preModeDetail));
+          });
+        }
+        return Promise.resolve(Response.json(makeCurrentPayload(serverDisabled, serverMode, true)));
+      }
+      if (url === '/api/v1/web/settings/quota' && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as {
+          values: {
+            disabled_subscriptions?: { kind: string; string_list_value: string[] };
+            display_mode?: { kind: string; string_value: 'remaining' | 'used' };
+          };
+        };
+        if (body.values.disabled_subscriptions) {
+          serverDisabled = [...body.values.disabled_subscriptions.string_list_value];
+          patchedDisabled.push([...serverDisabled]);
+        }
+        if (body.values.display_mode) {
+          serverMode = body.values.display_mode.string_value;
+          patchedModes.push(serverMode);
+        }
+        return Promise.resolve(
+          Response.json(makeSettingsPatchResponse(serverMode, serverDisabled)),
+        );
+      }
+      throw new Error(`Unexpected ${init?.method ?? 'GET'} ${url}`);
+    });
+
+    try {
+      const { result } = renderHook(() => useQuota('live'), {
+        wrapper: ({ children }) => (
+          <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+        ),
+      });
+      await waitFor(() => expect(result.current.subscriptions).toHaveLength(2));
+
+      // Act by starting an SSE-triggered summary read against the initial list, then disabling Antigravity.
+      act(() => {
+        coalescer.requestFamily('quota');
+      });
+      await waitFor(() => expect(summaryCalls).toBe(2));
+
+      act(() => {
+        result.current.setSubscriptionEnabled('antigravity:default', false);
+      });
+      await waitFor(() => expect(patchedDisabled).toHaveLength(1));
+      expect(patchedDisabled[0]).toEqual(['codex:old-home', 'antigravity:default']);
+
+      // Act by releasing the pre-write summary read after the PATCH confirms, then disabling Codex before trailing reconciliation returns.
+      await act(async () => {
+        resolveStaleSummary();
+      });
+      // Assert the stale read was aborted and Antigravity remains disabled.
+      expect(staleSummarySignal?.aborted).toBe(true);
+      expect(
+        result.current.subscriptions.find((s) => s.id === 'antigravity:default')?.enabled,
+      ).toBe(false);
+
+      act(() => {
+        result.current.setSubscriptionEnabled('codex:default', false);
+      });
+      await waitFor(() => expect(patchedDisabled).toHaveLength(2));
+      // Assert the second PATCH composes on top of the confirmed list with both subscriptions and the absent ID.
+      expect(patchedDisabled[1]).toEqual([
+        'codex:old-home',
+        'antigravity:default',
+        'codex:default',
+      ]);
+
+      // Act by releasing any pending trailing summary, re-enabling Antigravity so the popover can open,
+      // then starting a slow detail read while switching display mode to used.
+      await act(async () => {
+        resolveTrailingSummary?.(
+          Response.json(makeCurrentPayload(serverDisabled, serverMode, false)),
+        );
+      });
+      act(() => {
+        result.current.setSubscriptionEnabled('antigravity:default', true);
+      });
+      await waitFor(() => expect(patchedDisabled).toHaveLength(3));
+      await waitFor(() =>
+        expect(
+          result.current.subscriptions.find((s) => s.id === 'antigravity:default')?.enabled,
+        ).toBe(true),
+      );
+
+      act(() => {
+        result.current.setPopoverOpen(true);
+      });
+      await waitFor(() => expect(detailCalls).toBe(1));
+
+      act(() => {
+        result.current.setDisplayMode('used');
+      });
+      await waitFor(() => expect(patchedModes).toEqual(['used']));
+
+      await act(async () => {
+        resolveStaleDetail();
+      });
+      // Assert the stale detail read was aborted and neither display mode nor confirmed disables reverted.
+      expect(staleDetailSignal?.aborted).toBe(true);
+      expect(result.current.displayMode).toBe('used');
+      expect(result.current.subscriptions.find((s) => s.id === 'codex:default')?.enabled).toBe(
+        false,
+      );
+
+      // Act by simulating a later cross-tab preference edit delivered via a fresh post-write read.
+      act(() => {
+        result.current.setPopoverOpen(false);
+      });
+      serverMode = 'remaining';
+      serverDisabled = ['codex:old-home', 'antigravity:default'];
+      act(() => {
+        coalescer.requestFamily('quota');
+      });
+
+      // Assert the fresh post-write read reconciles display mode, switch state, and next toggle base.
+      await waitFor(() => {
+        expect(result.current.displayMode).toBe('remaining');
+        expect(
+          result.current.subscriptions.find((s) => s.id === 'antigravity:default')?.enabled,
+        ).toBe(false);
+        expect(result.current.subscriptions.find((s) => s.id === 'codex:default')?.enabled).toBe(
+          true,
+        );
+      });
+
+      act(() => {
+        result.current.setSubscriptionEnabled('codex:default', false);
+      });
+      await waitFor(() => expect(patchedDisabled).toHaveLength(4));
+      expect(patchedDisabled[3]).toEqual([
+        'codex:old-home',
+        'antigravity:default',
+        'codex:default',
+      ]);
+    } finally {
+      coalescer.dispose();
+    }
+  });
+
+  // Prefers a newly accepted summary over a previously cached detail snapshot on reopen even within the same millisecond.
+  it('prefers newer summary over stale cached detail on reopen with equal timestamps', async () => {
+    // Arrange fixed Date.now so detail and subsequent summary share identical dataUpdatedAt timestamps.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-30T10:00:00Z'));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const initialSummary = makeQuotaResponse({ display_mode: 'remaining' });
+    const firstDetail = makeQuotaResponse({
+      display_mode: 'remaining',
+      updated_at: '2026-12-30T10:00:00Z',
+      subscriptions: initialSummary.subscriptions.map((sub) => ({
+        ...sub,
+        groups: [{ name: 'Default', windows: sub.summary_windows }],
+      })),
+    });
+    const newerSummary = makeQuotaResponse({
+      display_mode: 'used',
+      updated_at: '2026-12-30T10:00:00Z',
+    });
+    let summaryCalls = 0;
+    let detailCalls = 0;
+    let resolveSecondDetail!: (res: Response) => void;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url === '/api/v1/web/quota') {
+        summaryCalls += 1;
+        return Promise.resolve(Response.json(summaryCalls === 1 ? initialSummary : newerSummary));
+      }
+      if (url === '/api/v1/web/quota?detail=true') {
+        detailCalls += 1;
+        if (detailCalls === 1) return Promise.resolve(Response.json(firstDetail));
+        return new Promise<Response>((resolve) => {
+          resolveSecondDetail = resolve;
+        });
+      }
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    const { result } = renderHook(() => useQuota('live'), {
+      wrapper: ({ children }) => (
+        <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+      ),
+    });
+
+    // Act by loading summary, opening popover to cache detail, closing, refreshing summary at the same ms, and reopening.
+    await waitFor(() => expect(result.current.visibleSubscriptions).toHaveLength(2));
+
+    act(() => result.current.setPopoverOpen(true));
+    await waitFor(() => expect(result.current.subscriptions[0]?.groups).toHaveLength(1));
+
+    act(() => result.current.setPopoverOpen(false));
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['quota'] }, { cancelRefetch: false });
+    });
+    await waitFor(() => expect(result.current.displayMode).toBe('used'));
+
+    act(() => result.current.setPopoverOpen(true));
+    await waitFor(() => expect(detailCalls).toBe(2));
+
+    // Assert the newer summary stays active while the second detail fetch is still pending.
+    expect(result.current.displayMode).toBe('used');
+
+    // Act by completing the second detail fetch; assert updated detail stays consistent.
+    await act(async () => {
+      resolveSecondDetail(
+        Response.json({
+          ...firstDetail,
+          display_mode: 'used',
+        }),
+      );
+    });
+    await waitFor(() => expect(result.current.subscriptions[0]?.groups).toHaveLength(1));
+    expect(result.current.displayMode).toBe('used');
   });
 });
