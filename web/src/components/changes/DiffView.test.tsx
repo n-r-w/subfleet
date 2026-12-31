@@ -1020,8 +1020,8 @@ describe('DiffView', () => {
   // Steps across stacked Staged and Unstaged sections with wrap-around via buttons, Alt+F5 inside CM6, and live edits.
   it('navigates changes across sections with wrap-around via header buttons, Alt+F5, and edits above active chunk', async () => {
     // Arrange a combined diff with 1 Staged hunk and 2 Unstaged hunks.
-    const stagedOld = 'staged 1\nstaged old\nstaged 3\n';
-    const stagedNew = 'staged 1\nstaged new\nstaged 3\n';
+    const stagedOld = 'marker 1\nstaged old\nmarker 3\n';
+    const stagedNew = 'marker 1\nstaged new\nmarker 3\n';
     const unstagedOld = 'u1\nu2\nu3\nu4\nu5\nu6\nu7\nu8\n';
     const unstagedNew = 'u1\nu2 changed\nu3\nu4\nu5\nu6\nu7 changed\nu8\n';
 
@@ -1067,15 +1067,17 @@ describe('DiffView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Find in diff' }));
     const bar = await screen.findByRole('search', { name: 'Find in diff' });
     const input = within(bar).getByRole('textbox', { name: 'Find in diff' });
-    fireEvent.change(input, { target: { value: 'staged new' } });
-    await waitFor(() => expect(within(bar).getByRole('status')).toHaveTextContent('1 / 1'));
+    fireEvent.change(input, { target: { value: 'marker' } });
+    await waitFor(() => expect(within(bar).getByRole('status')).toHaveTextContent('1 / 2'));
+    fireEvent.click(within(bar).getByRole('button', { name: 'Next match' }));
+    await waitFor(() => expect(within(bar).getByRole('status')).toHaveTextContent('2 / 2'));
 
     // Act: click Next change to step from initial Staged hunk into Unstaged hunk 0, then edit u1 above it.
     fireEvent.click(nextBtn);
     // Assert: change navigation does not advance or dismiss the active search.
     expect(highlightedTexts()).toContain('u2 changed');
-    expect(input).toHaveValue('staged new');
-    expect(within(bar).getByRole('status')).toHaveTextContent('1 / 1');
+    expect(input).toHaveValue('marker');
+    expect(within(bar).getByRole('status')).toHaveTextContent('2 / 2');
 
     // Insert a new change on line u1 above the currently active u2 changed hunk, then press Next.
     replaceEditableDiffText('u1', 'u1 new');

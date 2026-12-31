@@ -818,6 +818,8 @@ export function CodeDiffSurface({
       }),
     });
     originalRevealViewRef.current = view;
+    // The extra row moves diff markers without resizing the main editor.
+    onLayoutChangeRef.current?.();
     const pending = pendingOriginalRevealRef.current;
     pendingOriginalRevealRef.current = null;
     if (pending) {
@@ -832,6 +834,7 @@ export function CodeDiffSurface({
     return () => {
       view.destroy();
       originalRevealViewRef.current = null;
+      onLayoutChangeRef.current?.();
     };
   }, [originalRevealOpen, layout, deletedFile]);
 

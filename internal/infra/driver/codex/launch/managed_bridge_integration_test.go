@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -26,12 +27,13 @@ func TestSavedWorkspaceMode(t *testing.T) {
 		Instructions: "",
 	}
 	open := executionuc.ManagedOpen{
-		Request:     executionuc.LaunchRequest{},
-		DaemonURL:   "http://127.0.0.1:7338",
-		Proof:       "proof",
-		RetryProof:  nil,
-		Guidance:    "guidance",
-		ListedTools: func(context.Context) ([]string, error) { return nil, nil },
+		LaunchOverride: mo.None[chat.Selection](),
+		Request:        executionuc.LaunchRequest{},
+		DaemonURL:      "http://127.0.0.1:7338",
+		Proof:          "proof",
+		RetryProof:     nil,
+		Guidance:       "guidance",
+		ListedTools:    func(context.Context) ([]string, error) { return nil, nil },
 	}
 
 	// Act on the same saved mode with and without a managed binding.

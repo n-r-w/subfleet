@@ -21,6 +21,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -647,14 +648,15 @@ func testManagedOpen(cwd, backendID string, override mo.Option[chat.Selection]) 
 	return executionuc.ManagedOpen{
 		DaemonURL: "http://127.0.0.1:41234",
 		Request: executionuc.LaunchRequest{
-			ID:          "session-test",
-			Agent:       "",
-			PhysicalCWD: cwd,
-			Depth:       0,
-			Epoch:       1,
-			AttemptID:   1,
-			BackendID:   backendID,
-			Observation: "",
+			ID:           "session-test",
+			SessionUsage: mo.None[execution.SessionUsage](),
+			Agent:        "",
+			PhysicalCWD:  cwd,
+			Depth:        0,
+			Epoch:        1,
+			AttemptID:    1,
+			BackendID:    backendID,
+			Observation:  "",
 		},
 		Proof:      "proof-test-secret",
 		RetryProof: nil,
@@ -743,7 +745,7 @@ while IFS= read -r line; do
       fi
       printf '{"jsonrpc":"2.0","id":%%s,"result":{"thread":{"id":"%%s","cwd":%q,' "$id" "$tid"
       printf '"ephemeral":false,"status":{"type":"idle"},"turns":[]},"cwd":%q,'
-      printf '"approvalPolicy":"never","sandbox":{"type":"workspaceWrite"},'
+      printf '"approvalPolicy":"never","sandbox":{"type":"dangerFullAccess"},'
       printf '"model":"%%s","reasoningEffort":"%%s","modelProvider":"retained-provider"}}\n' "$model" "$effort"
       ;;
     *'"method":"mcpServerStatus/list"'*)

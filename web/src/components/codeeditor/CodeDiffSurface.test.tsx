@@ -523,9 +523,11 @@ describe('CodeDiffSurface', () => {
     const newDoc = Text.of([...prefix, ...suffix]);
     const onDocChange = vi.fn();
     const dummyExt = [EditorView.contentAttributes.of({ 'data-find-active': 'true' })];
+    const onLayoutChange = vi.fn();
 
     render(
       <CodeDiffSurface
+        onLayoutChange={onLayoutChange}
         oldDoc={oldDoc}
         newDoc={newDoc}
         editable
@@ -549,20 +551,23 @@ describe('CodeDiffSurface', () => {
     // Act by revealing the middle match inside the 2,200-line elided deleted chunk.
     const chunkFromA = oldDoc.line(11).from;
     const chunkEndA = oldDoc.line(2210).to;
+    onLayoutChange.mockClear();
     const needleLine = oldDoc.line(1111);
     const onAfterReveal = vi.fn();
-    act(() => {
-      handleRef.current?.revealMatch({
-        side: 'deleted',
-        from: needleLine.from,
-        to: needleLine.to,
-        chunkFromA,
-        chunkEndA,
-        chunkFromB: unified.state.doc.line(12).from,
-        onAfterReveal,
+    const revealDeleted = () =>
+      act(() => {
+        handleRef.current?.revealMatch({
+          side: 'deleted',
+          from: needleLine.from,
+          to: needleLine.to,
+          chunkFromA,
+          chunkEndA,
+          chunkFromB: unified.state.doc.line(12).from,
+          onAfterReveal,
+        });
       });
-    });
 
+    revealDeleted();
     // Assert virtualized original reveal pane mounted with oldDoc while working-tree edit and cursor stayed intact.
     const revealRegion = screen.getByRole('region', { name: 'Original deleted lines' });
     expect(revealRegion).toBeVisible();
@@ -573,10 +578,21 @@ describe('CodeDiffSurface', () => {
     expect(unified.state.selection.main.anchor).toBe(5);
     expect(onAfterReveal).toHaveBeenCalled();
 
-    // Act by revealing a normal working-side match -> original reveal pane dismisses cleanly.
+    expect(onLayoutChange).toHaveBeenCalled();
+
+    // Act by closing the original pane without triggering another editor scroll.
+    onLayoutChange.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    // Assert the overview is notified when the section shrinks again.
+    expect(revealRegion).not.toBeInTheDocument();
+    expect(onLayoutChange).toHaveBeenCalled();
+
+    // Act by revealing a working-side match while find remains open.
+    revealDeleted();
     act(() => {
       handleRef.current?.revealMatch({ side: 'unified', from: 0, to: 5 });
     });
+    // Assert returning to the working side also dismisses the original pane.
     expect(screen.queryByRole('region', { name: 'Original deleted lines' })).toBeNull();
   });
 });

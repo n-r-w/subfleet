@@ -20,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -428,14 +429,15 @@ func TestPiLaunchOverrideAndRefreshControls(t *testing.T) {
 		open := executionuc.ManagedOpen{
 			DaemonURL: "http://127.0.0.1:4312",
 			Request: executionuc.LaunchRequest{
-				ID:          "session-1",
-				Agent:       "pi",
-				PhysicalCWD: dir,
-				BackendID:   backendID,
-				Epoch:       1,
-				AttemptID:   0,
-				Depth:       0,
-				Observation: "",
+				ID:           "session-1",
+				SessionUsage: mo.None[execution.SessionUsage](),
+				Agent:        "pi",
+				PhysicalCWD:  dir,
+				BackendID:    backendID,
+				Epoch:        1,
+				AttemptID:    0,
+				Depth:        0,
+				Observation:  "",
 			},
 			Proof:          "launch-proof-secret",
 			RetryProof:     nil,
@@ -766,14 +768,15 @@ func TestPiLaunchOverrideAndRefreshControls(t *testing.T) {
 			open := executionuc.ManagedOpen{
 				DaemonURL: "http://127.0.0.1:4312",
 				Request: executionuc.LaunchRequest{
-					ID:          "session-retry",
-					Agent:       "pi",
-					PhysicalCWD: dir,
-					BackendID:   "",
-					Epoch:       1,
-					AttemptID:   0,
-					Depth:       0,
-					Observation: "",
+					ID:           "session-retry",
+					SessionUsage: mo.None[execution.SessionUsage](),
+					Agent:        "pi",
+					PhysicalCWD:  dir,
+					BackendID:    "",
+					Epoch:        1,
+					AttemptID:    0,
+					Depth:        0,
+					Observation:  "",
 				},
 				Proof: "initial-proof",
 				RetryProof: func() (string, bool) {
