@@ -1592,12 +1592,19 @@ body .ant-message .ant-message-notice-title {
 .sf-project-tabs {
   border-bottom: 1px solid var(--sf-border);
   margin-bottom: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sf-project-tabs::-webkit-scrollbar {
+  display: none;
 }
 .sf-project-tabs button {
+  flex: 0 0 auto;
   height: var(--sf-project-control);
   padding-inline: 10px;
   color: var(--sf-text-muted);
   font: inherit;
+  white-space: nowrap;
   background: transparent;
   border: 0;
   border-bottom: 2px solid transparent;

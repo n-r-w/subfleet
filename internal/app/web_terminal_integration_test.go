@@ -130,6 +130,7 @@ func TestWebTerminalUnavailableAndOrigin(t *testing.T) {
 	yaml := fmt.Sprintf(`server:
   port: 0
   state_dir: state
+  auto_archive_after_days: 0
   web: {host: 127.0.0.1, port: 0}
 backends:
   fixture: {type: tmux, profile: antigravity, data_dir: %q}
@@ -210,7 +211,7 @@ func TestWebTerminalCleanup(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	path := prepareWebMonitorConfig(t, "server: {port: 0, state_dir: state}\n")
+	path := prepareWebMonitorConfig(t, "server: {port: 0, state_dir: state, auto_archive_after_days: 0}\n")
 	daemon, done, stop := serveWebMonitorDaemon(t, ctx, path)
 	defer stop()
 	base := "http://" + daemon.Addr()
