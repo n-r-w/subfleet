@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -87,6 +88,8 @@ type workspaceFault struct {
 // Workspace wire codes classify Operator API errors independently of their messages.
 const (
 	workspaceCodeProjectNotFound                = "project_not_found"
+	workspaceCodeProjectNotRegistered           = "project_not_registered"
+	workspaceCodeProjectGroupNotFound           = "project_group_not_found"
 	workspaceCodeProjectAlreadyExists           = "project_already_exists"
 	workspaceCodeManagedWorktreesRemaining      = "managed_worktrees_remaining"
 	workspaceCodeProjectDeleting                = "project_deleting"
@@ -124,6 +127,9 @@ const (
 func workspaceCode(err error) (code string, status int) {
 	for _, fault := range [...]workspaceFault{
 		{workspace.ErrProjectNotFound, workspaceCodeProjectNotFound, http.StatusNotFound},
+		{workspace.ErrProjectNotRegistered, workspaceCodeProjectNotRegistered, http.StatusConflict},
+		{projectgroup.ErrNotFound, workspaceCodeProjectGroupNotFound, http.StatusBadRequest},
+		{projectgroup.ErrInvalidGroupID, workspaceCodeInvalidRequest, http.StatusBadRequest},
 		{workspace.ErrProjectAlreadyExists, workspaceCodeProjectAlreadyExists, http.StatusConflict},
 		{workspace.ErrProjectHasManagedWorktrees, workspaceCodeManagedWorktreesRemaining, http.StatusConflict},
 		{workspace.ErrProjectDeleting, workspaceCodeProjectDeleting, http.StatusConflict},

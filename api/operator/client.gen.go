@@ -250,6 +250,28 @@ type ClientInterface interface {
 	// GetOperation performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 	GetOperation(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetProjectGroups performs a GET /api/v1/web/project-groups (the `GetProjectGroups` operationId) request.
+	GetProjectGroups(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateProjectGroupWithBody performs a POST /api/v1/web/project-groups (the `CreateProjectGroup` operationId) request,
+	// with any type of body and a specified content type.
+	CreateProjectGroupWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateProjectGroup performs a POST /api/v1/web/project-groups (the `CreateProjectGroup` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CreateProjectGroup(ctx context.Context, body CreateProjectGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteProjectGroup performs a DELETE /api/v1/web/project-groups/{id} (the `DeleteProjectGroup` operationId) request.
+	DeleteProjectGroup(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateProjectGroupWithBody performs a PATCH /api/v1/web/project-groups/{id} (the `UpdateProjectGroup` operationId) request,
+	// with any type of body and a specified content type.
+	UpdateProjectGroupWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateProjectGroup performs a PATCH /api/v1/web/project-groups/{id} (the `UpdateProjectGroup` operationId) request.
+	// Takes a body of the `application/json` content type.
+	UpdateProjectGroup(ctx context.Context, id string, body UpdateProjectGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetProjects performs a GET /api/v1/web/projects (the `GetProjects` operationId) request.
 	GetProjects(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -322,6 +344,14 @@ type ClientInterface interface {
 	//
 	// List immediate children of a directory inside the selected project checkout.
 	GetProjectFileTree(ctx context.Context, projectKey string, params *GetProjectFileTreeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateProjectGeneralWithBody performs a PATCH /api/v1/web/projects/{projectKey}/general (the `UpdateProjectGeneral` operationId) request,
+	// with any type of body and a specified content type.
+	UpdateProjectGeneralWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateProjectGeneral performs a PATCH /api/v1/web/projects/{projectKey}/general (the `UpdateProjectGeneral` operationId) request.
+	// Takes a body of the `application/json` content type.
+	UpdateProjectGeneral(ctx context.Context, projectKey string, body UpdateProjectGeneralJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// FetchProjectGitRefsWithBody performs a POST /api/v1/web/projects/{projectKey}/git-fetch (the `FetchProjectGitRefs` operationId) request,
 	// with any type of body and a specified content type.
@@ -1449,6 +1479,88 @@ func (c *Client) GetOperation(ctx context.Context, operationId string, reqEditor
 	return c.Client.Do(req)
 }
 
+// GetProjectGroups performs a GET /api/v1/web/project-groups (the `GetProjectGroups` operationId) request.
+func (c *Client) GetProjectGroups(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProjectGroupsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateProjectGroupWithBody performs a POST /api/v1/web/project-groups (the `CreateProjectGroup` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CreateProjectGroupWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProjectGroupRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateProjectGroup performs a POST /api/v1/web/project-groups (the `CreateProjectGroup` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CreateProjectGroup(ctx context.Context, body CreateProjectGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProjectGroupRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteProjectGroup performs a DELETE /api/v1/web/project-groups/{id} (the `DeleteProjectGroup` operationId) request.
+func (c *Client) DeleteProjectGroup(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteProjectGroupRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateProjectGroupWithBody performs a PATCH /api/v1/web/project-groups/{id} (the `UpdateProjectGroup` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) UpdateProjectGroupWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateProjectGroupRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateProjectGroup performs a PATCH /api/v1/web/project-groups/{id} (the `UpdateProjectGroup` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) UpdateProjectGroup(ctx context.Context, id string, body UpdateProjectGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateProjectGroupRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetProjects performs a GET /api/v1/web/projects (the `GetProjects` operationId) request.
 func (c *Client) GetProjects(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetProjectsRequest(c.Server)
@@ -1702,6 +1814,34 @@ func (c *Client) SearchProjectFiles(ctx context.Context, projectKey string, para
 // List immediate children of a directory inside the selected project checkout.
 func (c *Client) GetProjectFileTree(ctx context.Context, projectKey string, params *GetProjectFileTreeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetProjectFileTreeRequest(c.Server, projectKey, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateProjectGeneralWithBody performs a PATCH /api/v1/web/projects/{projectKey}/general (the `UpdateProjectGeneral` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) UpdateProjectGeneralWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateProjectGeneralRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateProjectGeneral performs a PATCH /api/v1/web/projects/{projectKey}/general (the `UpdateProjectGeneral` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) UpdateProjectGeneral(ctx context.Context, projectKey string, body UpdateProjectGeneralJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateProjectGeneralRequest(c.Server, projectKey, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5635,6 +5775,154 @@ func NewGetOperationRequest(server string, operationId string) (*http.Request, e
 	return req, nil
 }
 
+// NewGetProjectGroupsRequest constructs an http.Request for the GetProjectGroups method
+func NewGetProjectGroupsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/project-groups"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateProjectGroupRequest calls the generic CreateProjectGroup builder with application/json body
+func NewCreateProjectGroupRequest(server string, body CreateProjectGroupJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateProjectGroupRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateProjectGroupRequestWithBody constructs an http.Request for the CreateProjectGroup method, with any body, and a specified content type
+func NewCreateProjectGroupRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/project-groups"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteProjectGroupRequest constructs an http.Request for the DeleteProjectGroup method
+func NewDeleteProjectGroupRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/project-groups/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateProjectGroupRequest calls the generic UpdateProjectGroup builder with application/json body
+func NewUpdateProjectGroupRequest(server string, id string, body UpdateProjectGroupJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateProjectGroupRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewUpdateProjectGroupRequestWithBody constructs an http.Request for the UpdateProjectGroup method, with any body, and a specified content type
+func NewUpdateProjectGroupRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/project-groups/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetProjectsRequest constructs an http.Request for the GetProjects method
 func NewGetProjectsRequest(server string) (*http.Request, error) {
 	var err error
@@ -6649,6 +6937,53 @@ func NewGetProjectFileTreeRequest(server string, projectKey string, params *GetP
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewUpdateProjectGeneralRequest calls the generic UpdateProjectGeneral builder with application/json body
+func NewUpdateProjectGeneralRequest(server string, projectKey string, body UpdateProjectGeneralJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateProjectGeneralRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewUpdateProjectGeneralRequestWithBody constructs an http.Request for the UpdateProjectGeneral method, with any body, and a specified content type
+func NewUpdateProjectGeneralRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/general"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -12610,6 +12945,36 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetOperationWithResponse(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*GetOperationResponse, error)
 
+	// GetProjectGroupsWithResponse performs a GET /api/v1/web/project-groups (the `GetProjectGroups` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetProjectGroupsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetProjectGroupsResponse, error)
+
+	// CreateProjectGroupWithBodyWithResponse performs a POST /api/v1/web/project-groups (the `CreateProjectGroup` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateProjectGroupWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProjectGroupResponse, error)
+
+	// CreateProjectGroupWithResponse performs a POST /api/v1/web/project-groups (the `CreateProjectGroup` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CreateProjectGroupWithResponse(ctx context.Context, body CreateProjectGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProjectGroupResponse, error)
+
+	// DeleteProjectGroupWithResponse performs a DELETE /api/v1/web/project-groups/{id} (the `DeleteProjectGroup` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteProjectGroupWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteProjectGroupResponse, error)
+
+	// UpdateProjectGroupWithBodyWithResponse performs a PATCH /api/v1/web/project-groups/{id} (the `UpdateProjectGroup` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UpdateProjectGroupWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectGroupResponse, error)
+
+	// UpdateProjectGroupWithResponse performs a PATCH /api/v1/web/project-groups/{id} (the `UpdateProjectGroup` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	UpdateProjectGroupWithResponse(ctx context.Context, id string, body UpdateProjectGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectGroupResponse, error)
+
 	// GetProjectsWithResponse performs a GET /api/v1/web/projects (the `GetProjects` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -12710,6 +13075,16 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetProjectFileTreeWithResponse(ctx context.Context, projectKey string, params *GetProjectFileTreeParams, reqEditors ...RequestEditorFn) (*GetProjectFileTreeResponse, error)
+
+	// UpdateProjectGeneralWithBodyWithResponse performs a PATCH /api/v1/web/projects/{projectKey}/general (the `UpdateProjectGeneral` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UpdateProjectGeneralWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectGeneralResponse, error)
+
+	// UpdateProjectGeneralWithResponse performs a PATCH /api/v1/web/projects/{projectKey}/general (the `UpdateProjectGeneral` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	UpdateProjectGeneralWithResponse(ctx context.Context, projectKey string, body UpdateProjectGeneralJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectGeneralResponse, error)
 
 	// FetchProjectGitRefsWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git-fetch (the `FetchProjectGitRefs` operationId) request,
 	// with any type of body and a specified content type.
@@ -15474,6 +15849,240 @@ func (r GetOperationResponse) ContentType() string {
 	return ""
 }
 
+type GetProjectGroupsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebProjectGroupsResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetProjectGroupsResponse) GetJSON200() *WebProjectGroupsResponse {
+	return r.JSON200
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetProjectGroupsResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetProjectGroupsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetProjectGroupsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetProjectGroupsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetProjectGroupsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateProjectGroupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WebProjectGroup
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateProjectGroupResponse) GetJSON201() *WebProjectGroup {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateProjectGroupResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateProjectGroupResponse) GetJSON409() *ErrorDetail {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateProjectGroupResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateProjectGroupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateProjectGroupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateProjectGroupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateProjectGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteProjectGroupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebProjectGroupDeleteResult
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteProjectGroupResponse) GetJSON200() *WebProjectGroupDeleteResult {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteProjectGroupResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DeleteProjectGroupResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteProjectGroupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteProjectGroupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteProjectGroupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteProjectGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateProjectGroupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebProjectGroup
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateProjectGroupResponse) GetJSON200() *WebProjectGroup {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateProjectGroupResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateProjectGroupResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r UpdateProjectGroupResponse) GetJSON409() *ErrorDetail {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UpdateProjectGroupResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateProjectGroupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateProjectGroupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateProjectGroupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateProjectGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetProjectsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -16511,6 +17120,82 @@ func (r GetProjectFileTreeResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetProjectFileTreeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateProjectGeneralResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebProjectDetail
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebWorkspaceError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebWorkspaceError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebWorkspaceError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebWorkspaceError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebWorkspaceError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateProjectGeneralResponse) GetJSON200() *WebProjectDetail {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateProjectGeneralResponse) GetJSON400() *WebWorkspaceError {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateProjectGeneralResponse) GetJSON404() *WebWorkspaceError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r UpdateProjectGeneralResponse) GetJSON409() *WebWorkspaceError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r UpdateProjectGeneralResponse) GetJSON422() *WebWorkspaceError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UpdateProjectGeneralResponse) GetJSON500() *WebWorkspaceError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateProjectGeneralResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateProjectGeneralResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateProjectGeneralResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateProjectGeneralResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -24433,6 +25118,72 @@ func (c *ClientWithResponses) GetOperationWithResponse(ctx context.Context, oper
 	return ParseGetOperationResponse(rsp)
 }
 
+// GetProjectGroupsWithResponse performs a GET /api/v1/web/project-groups (the `GetProjectGroups` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetProjectGroupsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetProjectGroupsResponse, error) {
+	rsp, err := c.GetProjectGroups(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProjectGroupsResponse(rsp)
+}
+
+// CreateProjectGroupWithBodyWithResponse performs a POST /api/v1/web/project-groups (the `CreateProjectGroup` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateProjectGroupWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProjectGroupResponse, error) {
+	rsp, err := c.CreateProjectGroupWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProjectGroupResponse(rsp)
+}
+
+// CreateProjectGroupWithResponse performs a POST /api/v1/web/project-groups (the `CreateProjectGroup` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateProjectGroupWithResponse(ctx context.Context, body CreateProjectGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProjectGroupResponse, error) {
+	rsp, err := c.CreateProjectGroup(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProjectGroupResponse(rsp)
+}
+
+// DeleteProjectGroupWithResponse performs a DELETE /api/v1/web/project-groups/{id} (the `DeleteProjectGroup` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteProjectGroupWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteProjectGroupResponse, error) {
+	rsp, err := c.DeleteProjectGroup(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteProjectGroupResponse(rsp)
+}
+
+// UpdateProjectGroupWithBodyWithResponse performs a PATCH /api/v1/web/project-groups/{id} (the `UpdateProjectGroup` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateProjectGroupWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectGroupResponse, error) {
+	rsp, err := c.UpdateProjectGroupWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateProjectGroupResponse(rsp)
+}
+
+// UpdateProjectGroupWithResponse performs a PATCH /api/v1/web/project-groups/{id} (the `UpdateProjectGroup` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateProjectGroupWithResponse(ctx context.Context, id string, body UpdateProjectGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectGroupResponse, error) {
+	rsp, err := c.UpdateProjectGroup(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateProjectGroupResponse(rsp)
+}
+
 // GetProjectsWithResponse performs a GET /api/v1/web/projects (the `GetProjects` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -24646,6 +25397,28 @@ func (c *ClientWithResponses) GetProjectFileTreeWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseGetProjectFileTreeResponse(rsp)
+}
+
+// UpdateProjectGeneralWithBodyWithResponse performs a PATCH /api/v1/web/projects/{projectKey}/general (the `UpdateProjectGeneral` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateProjectGeneralWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectGeneralResponse, error) {
+	rsp, err := c.UpdateProjectGeneralWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateProjectGeneralResponse(rsp)
+}
+
+// UpdateProjectGeneralWithResponse performs a PATCH /api/v1/web/projects/{projectKey}/general (the `UpdateProjectGeneral` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateProjectGeneralWithResponse(ctx context.Context, projectKey string, body UpdateProjectGeneralJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectGeneralResponse, error) {
+	rsp, err := c.UpdateProjectGeneral(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateProjectGeneralResponse(rsp)
 }
 
 // FetchProjectGitRefsWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/git-fetch (the `FetchProjectGitRefs` operationId) request,
@@ -27911,6 +28684,180 @@ func ParseGetOperationResponse(rsp *http.Response) (*GetOperationResponse, error
 	return response, nil
 }
 
+// ParseGetProjectGroupsResponse parses an HTTP response from a GetProjectGroupsWithResponse call
+func ParseGetProjectGroupsResponse(rsp *http.Response) (*GetProjectGroupsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetProjectGroupsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebProjectGroupsResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateProjectGroupResponse parses an HTTP response from a CreateProjectGroupWithResponse call
+func ParseCreateProjectGroupResponse(rsp *http.Response) (*CreateProjectGroupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateProjectGroupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WebProjectGroup
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteProjectGroupResponse parses an HTTP response from a DeleteProjectGroupWithResponse call
+func ParseDeleteProjectGroupResponse(rsp *http.Response) (*DeleteProjectGroupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteProjectGroupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebProjectGroupDeleteResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateProjectGroupResponse parses an HTTP response from a UpdateProjectGroupWithResponse call
+func ParseUpdateProjectGroupResponse(rsp *http.Response) (*UpdateProjectGroupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateProjectGroupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebProjectGroup
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetProjectsResponse parses an HTTP response from a GetProjectsWithResponse call
 func ParseGetProjectsResponse(rsp *http.Response) (*GetProjectsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -28740,6 +29687,67 @@ func ParseGetProjectFileTreeResponse(rsp *http.Response) (*GetProjectFileTreeRes
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest WebFileBrowserError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateProjectGeneralResponse parses an HTTP response from a UpdateProjectGeneralWithResponse call
+func ParseUpdateProjectGeneralResponse(rsp *http.Response) (*UpdateProjectGeneralResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateProjectGeneralResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebProjectDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebWorkspaceError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

@@ -64,6 +64,18 @@ type QuotaUsecase interface {
 	RefreshQuota(ctx context.Context) error
 }
 
+// ProjectGroupUsecase manages the durable project-group catalog.
+type ProjectGroupUsecase interface {
+	// ListProjectGroups reads the catalog and workspace ungrouped totals.
+	ListProjectGroups(context.Context) (ProjectGroupCatalog, error)
+	// CreateProjectGroup creates a uniquely named project group.
+	CreateProjectGroup(context.Context, string) (ProjectGroupSummary, error)
+	// UpdateProjectGroup renames an existing project group.
+	UpdateProjectGroup(context.Context, string, string) (ProjectGroupSummary, error)
+	// DeleteProjectGroup deletes a project group and clears only its memberships.
+	DeleteProjectGroup(context.Context, string) (DeleteProjectGroupResult, error)
+}
+
 // WorkStageUsecase manages the catalog and active task assignments.
 type WorkStageUsecase interface {
 	ListWorkStages(context.Context) ([]WorkStageSummary, error)
@@ -80,11 +92,11 @@ type ProjectUsecase interface {
 	UpdateProjectMemory(context.Context, string, bool) (ProjectMemoryReceipt, error)
 	ListProjects(context.Context) ([]ProjectSummary, error)
 	InspectPath(context.Context, string) (ProjectSummary, error)
-	// AddProject registers a path with an optional user-facing label.
-	AddProject(context.Context, string, string) (ProjectSummary, error)
+	// AddProject registers a path with an optional user-facing label and group IDs.
+	AddProject(context.Context, string, string, []string) (ProjectSummary, error)
 	GetProject(context.Context, string) (ProjectSummary, error)
-	// UpdateProjectName changes only the label shown to the user.
-	UpdateProjectName(context.Context, string, string) (ProjectSummary, error)
+	// UpdateProjectGeneral atomically updates a project's display name, group memberships, or both.
+	UpdateProjectGeneral(context.Context, string, UpdateProjectGeneralRequest) (ProjectSummary, error)
 	UpdateSetupScript(context.Context, string, string) (ProjectSummary, error)
 	ProjectRefs(context.Context, string) (ProjectRefs, error)
 	PathRefs(context.Context, string) (ProjectRefs, error)
@@ -133,6 +145,8 @@ type ProjectSummary struct {
 	ArchivedChats int
 	// ReadyWorktrees counts live ready linked checkouts.
 	ReadyWorktrees int
+	// GroupIDs lists sorted durable project group IDs assigned to this project.
+	GroupIDs []string
 }
 
 // CreateProjectRequest creates a new child of an existing host directory.
@@ -149,6 +163,8 @@ type CreateProjectRequest struct {
 	InitializeGit bool
 	// RepositoryURL selects a remote clone instead of an empty directory.
 	RepositoryURL mo.Option[string]
+	// GroupIDs optionally assigns the created project to durable project groups.
+	GroupIDs []string
 }
 
 // ProvisionRequest describes one idempotent asynchronous worktree creation.

@@ -1502,6 +1502,138 @@ paths:
                 $ref: '#/components/schemas/WebCommandError'
       tags:
         - web
+  /api/v1/web/project-groups:
+    get:
+      operationId: GetProjectGroups
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGroupsResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+    post:
+      operationId: CreateProjectGroup
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGroup'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebCreateProjectGroup'
+  /api/v1/web/project-groups/{id}:
+    patch:
+      operationId: UpdateProjectGroup
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGroup'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebUpdateProjectGroup'
+    delete:
+      operationId: DeleteProjectGroup
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGroupDeleteResult'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
   /api/v1/web/projects:
     get:
       operationId: GetProjects
@@ -2395,6 +2527,60 @@ paths:
                 $ref: '#/components/schemas/WebFileBrowserError'
       tags:
         - web
+  /api/v1/web/projects/{projectKey}/general:
+    patch:
+      operationId: UpdateProjectGeneral
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectDetail'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebUpdateProjectGeneral'
   /api/v1/web/projects/{projectKey}/git-fetch:
     post:
       operationId: FetchProjectGitRefs
@@ -9295,6 +9481,10 @@ components:
       properties:
         display_name:
           type: string
+        group_ids:
+          type: array
+          items:
+            type: string
       allOf:
         - $ref: '#/components/schemas/WebProjectPath'
     WebArchiveRequest:
@@ -9902,6 +10092,18 @@ components:
           type: boolean
         repository_url:
           type: string
+        group_ids:
+          type: array
+          items:
+            type: string
+    WebCreateProjectGroup:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+      description: Request payload creating a project group.
     WebCreateTask:
       type: object
       required:
@@ -11812,9 +12014,15 @@ components:
       description: Compact registration and chat counts for a project.
     WebProjectDetail:
       type: object
+      required:
+        - group_ids
       properties:
         setup_script:
           type: string
+        group_ids:
+          type: array
+          items:
+            type: string
       allOf:
         - $ref: '#/components/schemas/WebProject'
     WebProjectGitCheckoutRequest:
@@ -11974,6 +12182,51 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebProjectGitCheckoutTarget'
+    WebProjectGroup:
+      type: object
+      required:
+        - id
+        - name
+        - project_count
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        project_count:
+          type: integer
+        project_names:
+          type: array
+          items:
+            type: string
+      description: Project group catalog entry and its assigned projects.
+    WebProjectGroupDeleteResult:
+      type: object
+      required:
+        - deleted_id
+        - cleared_count
+      properties:
+        deleted_id:
+          type: string
+        cleared_count:
+          type: integer
+      description: Project group deletion result reporting cleared membership links.
+    WebProjectGroupsResponse:
+      type: object
+      required:
+        - groups
+        - ungrouped_count
+        - total_project_count
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebProjectGroup'
+        ungrouped_count:
+          type: integer
+        total_project_count:
+          type: integer
+      description: Durable project groups catalog and workspace ungrouped totals.
     WebProjectInspection:
       type: object
       required:
@@ -13849,6 +14102,24 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebIntent'
+    WebUpdateProjectGeneral:
+      type: object
+      properties:
+        display_name:
+          type: string
+        group_ids:
+          type: array
+          items:
+            type: string
+      description: Atomic update for a project's display name, group memberships, or both.
+    WebUpdateProjectGroup:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+      description: Request payload renaming a project group.
     WebUpdateWorkStage:
       type: object
       properties:

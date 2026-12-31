@@ -22,6 +22,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	projectgroupuc "github.com/n-r-w/subfleet/internal/usecase/projectgroup"
 	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 	settingsuc "github.com/n-r-w/subfleet/internal/usecase/settings"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
@@ -105,6 +106,7 @@ var (
 	_ webfile.GrantInvalidationPublisher = (*Service)(nil)
 	_ webmonitor.SessionSource           = (*Service)(nil)
 	_ workstageuc.Live                   = (*Service)(nil)
+	_ projectgroupuc.Live                = (*Service)(nil)
 )
 
 // New creates a shared observation source for the daemon.

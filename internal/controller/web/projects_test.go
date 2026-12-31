@@ -16,6 +16,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -50,6 +51,7 @@ func projectExample() ProjectSummary {
 		ReadyWorktrees: 2,
 		ActiveChats:    1,
 		ArchivedChats:  3,
+		GroupIDs:       []string{"grp_1"},
 	}
 }
 
@@ -58,16 +60,16 @@ func TestProjectRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange exact registrations, path identity and Git picker facts.
 	mock := NewMockProjectUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	ctx := gomock.Any()
 	p := projectExample()
 	const projects = "/api/v1/web/projects"
 	body := `{"path":"/host/demo"}`
 	mock.EXPECT().ListProjects(ctx).Return([]ProjectSummary{p}, nil)
 	mock.EXPECT().InspectPath(ctx, p.Project.RootPath).Return(p, nil)
-	mock.EXPECT().AddProject(ctx, p.Project.RootPath, "").Return(p, nil)
+	mock.EXPECT().AddProject(ctx, p.Project.RootPath, "", []string(nil)).Return(p, nil)
 	mock.EXPECT().
-		AddProject(ctx, p.Project.RootPath, "").
+		AddProject(ctx, p.Project.RootPath, "", []string(nil)).
 		Return(p, &workspace.ProjectAlreadyExistsError{Project: p.Project})
 	mock.EXPECT().GetProject(ctx, p.Project.Key).Return(p, nil)
 	mock.EXPECT().UpdateSetupScript(ctx, p.Project.Key, "printf hello").Return(p, nil)
@@ -102,6 +104,7 @@ func TestProjectRoutes(t *testing.T) {
 	detail := workspaceHTTP(t, svc, http.MethodGet, projects+"/p_demo", "")
 	require.Equal(t, 200, detail.Code)
 	require.Contains(t, detail.Body.String(), `"setup_script":"printf hello"`)
+	require.Contains(t, detail.Body.String(), `"group_ids":["grp_1"]`)
 	updated := workspaceHTTP(t, svc, http.MethodPut, projects+"/p_demo/setup-script", `{"setup_script":"printf hello"}`)
 	require.Equal(t, 200, updated.Code)
 	require.Contains(t, updated.Body.String(), `"setup_script":"printf hello"`)
@@ -112,7 +115,10 @@ func TestProjectRoutes(t *testing.T) {
 	// Act with an explicit name and assert the effective label is returned.
 	renamed := p
 	renamed.Project.DisplayName = mo.Some("Custom")
-	mock.EXPECT().UpdateProjectName(ctx, p.Project.Key, "Custom").Return(renamed, nil)
+	mock.EXPECT().UpdateProjectGeneral(ctx, p.Project.Key, UpdateProjectGeneralRequest{
+		DisplayName: mo.Some("Custom"),
+		GroupIDs:    mo.None[[]string](),
+	}).Return(renamed, nil)
 	response := workspaceHTTP(t, svc, http.MethodPut, projects+"/p_demo/name", `{"display_name":"Custom"}`)
 	require.Equal(t, http.StatusOK, response.Code)
 	require.Contains(t, response.Body.String(), `"name":"Custom"`)
@@ -127,12 +133,112 @@ func TestProjectRoutes(t *testing.T) {
 	require.NotContains(t, clearedResponse.Body.String(), `"setup_script"`)
 }
 
+// TestProjectGeneralAndGroupAssignmentRoutes verifies PATCH /general, AddProject, and CreateProject group mapping.
+func TestProjectGeneralAndGroupAssignmentRoutes(t *testing.T) {
+	t.Parallel()
+	// Arrange project usecase mock for general patch, add with groups, and create with groups.
+	mock := NewMockProjectUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ctx := gomock.Any()
+	p := projectExample()
+	const generalPath = "/api/v1/web/projects/p_demo/general"
+
+	// Act and assert empty general patch is rejected before calling usecase.
+	emptyRes := workspaceHTTP(t, svc, http.MethodPatch, generalPath, `{}`)
+	require.Equal(t, http.StatusBadRequest, emptyRes.Code)
+	require.Contains(t, emptyRes.Body.String(), `"code":"invalid_request"`)
+
+	// Act and assert atomic general patch with both name and group IDs.
+	updated := p
+	updated.Project.DisplayName = mo.Some("Platform")
+	updated.GroupIDs = []string{"grp_a", "grp_b"}
+	mock.EXPECT().UpdateProjectGeneral(ctx, "p_demo", UpdateProjectGeneralRequest{
+		DisplayName: mo.Some("Platform"),
+		GroupIDs:    mo.Some([]string{"grp_b", "grp_a"}),
+	}).Return(updated, nil)
+	res := workspaceHTTP(
+		t,
+		svc,
+		http.MethodPatch,
+		generalPath,
+		`{"display_name":"Platform","group_ids":["grp_b","grp_a"]}`,
+	)
+	require.Equal(t, http.StatusOK, res.Code)
+	require.Contains(t, res.Body.String(), `"name":"Platform"`)
+	require.Contains(t, res.Body.String(), `"group_ids":["grp_a","grp_b"]`)
+
+	// Act and assert clearing group_ids returns an empty JSON array rather than null.
+	cleared := p
+	cleared.GroupIDs = nil
+	mock.EXPECT().UpdateProjectGeneral(ctx, "p_demo", UpdateProjectGeneralRequest{
+		DisplayName: mo.None[string](),
+		GroupIDs:    mo.Some([]string{}),
+	}).Return(cleared, nil)
+	clearRes := workspaceHTTP(t, svc, http.MethodPatch, generalPath, `{"group_ids":[]}`)
+	require.Equal(t, http.StatusOK, clearRes.Code)
+	require.Contains(t, clearRes.Body.String(), `"group_ids":[]`)
+
+	// Act and assert workspace-specific error codes for missing groups and non-explicit projects.
+	mock.EXPECT().UpdateProjectGeneral(ctx, "p_demo", gomock.Any()).Return(ProjectSummary{}, projectgroup.ErrNotFound)
+	missingGroupRes := workspaceHTTP(t, svc, http.MethodPatch, generalPath, `{"group_ids":["grp_gone"]}`)
+	require.Equal(t, http.StatusBadRequest, missingGroupRes.Code)
+	require.Contains(t, missingGroupRes.Body.String(), `"code":"project_group_not_found"`)
+
+	mock.EXPECT().
+		UpdateProjectGeneral(ctx, "p_demo", gomock.Any()).
+		Return(ProjectSummary{}, projectgroup.ErrInvalidGroupID)
+	blankGroupRes := workspaceHTTP(t, svc, http.MethodPatch, generalPath, `{"group_ids":[""]}`)
+	require.Equal(t, http.StatusBadRequest, blankGroupRes.Code)
+	require.Contains(t, blankGroupRes.Body.String(), `"code":"invalid_request"`)
+
+	mock.EXPECT().
+		UpdateProjectGeneral(ctx, "p_demo", gomock.Any()).
+		Return(ProjectSummary{}, workspace.ErrProjectNotRegistered)
+	unregRes := workspaceHTTP(t, svc, http.MethodPatch, generalPath, `{"group_ids":["grp_1"]}`)
+	require.Equal(t, http.StatusConflict, unregRes.Code)
+	require.Contains(t, unregRes.Body.String(), `"code":"project_not_registered"`)
+
+	// Act and assert AddProject and CreateProject forward group_ids and map missing-group 400 code.
+	mock.EXPECT().
+		AddProject(ctx, "/host/demo", "Demo", []string{"grp_1"}).
+		Return(ProjectSummary{}, projectgroup.ErrNotFound)
+	addRes := workspaceHTTP(
+		t,
+		svc,
+		http.MethodPost,
+		"/api/v1/web/projects",
+		`{"path":"/host/demo","display_name":"Demo","group_ids":["grp_1"]}`,
+	)
+	require.Equal(t, http.StatusBadRequest, addRes.Code)
+	require.Contains(t, addRes.Body.String(), `"code":"project_group_not_found"`)
+
+	mock.EXPECT().StartProject(ctx, CreateProjectRequest{
+		DisplayName:   "New",
+		OperationID:   "op-1",
+		ParentPath:    "/host",
+		FolderName:    "new",
+		InitializeGit: true,
+		RepositoryURL: mo.None[string](),
+		GroupIDs:      []string{"grp_1"},
+	}).Return(ProvisionOperation{}, projectgroup.ErrNotFound)
+	createRes := workspaceHTTP(
+		t,
+		svc,
+		http.MethodPost,
+		"/api/v1/web/projects/create",
+		`{"operation_id":"op-1","parent_path":"/host","folder_name":"new",`+
+			`"display_name":"New","initialize_git":true,"group_ids":["grp_1"]}`,
+	)
+	require.Equal(t, http.StatusBadRequest, createRes.Code)
+	require.Contains(t, createRes.Body.String(), `"code":"project_group_not_found"`)
+}
+
 // TestGitRefsRoutes maps cached refs, selected remote and occupied checkouts on the real HTTP wire.
 func TestGitRefsRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange one tracked branch and a remote-only branch with an offline refresh result.
 	mock := NewMockProjectUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	p := projectExample().Project
 	local := workspace.GitRef{
 		Ref:         "refs/heads/main",

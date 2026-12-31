@@ -58,7 +58,7 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 			http.MethodPost, prefix + "projects", `{"path":"/x"}`,
 			[]failure{badRequest, conflict, unprocessable, forbidden, internal},
 			func(m *MockProjectUsecase, err error) {
-				m.EXPECT().AddProject(gomock.Any(), "/x", "").Return(ProjectSummary{}, err)
+				m.EXPECT().AddProject(gomock.Any(), "/x", "", []string(nil)).Return(ProjectSummary{}, err)
 			},
 		},
 		{
@@ -79,7 +79,20 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 			http.MethodPut, prefix + "projects/p/name", `{"display_name":"Label"}`,
 			[]failure{notFound, conflict, unprocessable, internal},
 			func(m *MockProjectUsecase, err error) {
-				m.EXPECT().UpdateProjectName(gomock.Any(), "p", "Label").Return(ProjectSummary{}, err)
+				m.EXPECT().UpdateProjectGeneral(gomock.Any(), "p", UpdateProjectGeneralRequest{
+					DisplayName: mo.Some("Label"),
+					GroupIDs:    mo.None[[]string](),
+				}).Return(ProjectSummary{}, err)
+			},
+		},
+		{
+			http.MethodPatch, prefix + "projects/p/general", `{"display_name":"Label","group_ids":["grp_1"]}`,
+			[]failure{badRequest, notFound, conflict, unprocessable, internal},
+			func(m *MockProjectUsecase, err error) {
+				m.EXPECT().UpdateProjectGeneral(gomock.Any(), "p", UpdateProjectGeneralRequest{
+					DisplayName: mo.Some("Label"),
+					GroupIDs:    mo.Some([]string{"grp_1"}),
+				}).Return(ProjectSummary{}, err)
 			},
 		},
 		{
@@ -184,7 +197,7 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 		for _, f := range r.fails {
 			mock := NewMockProjectUsecase(gomock.NewController(t))
 			r.arrange(mock, f.cause)
-			svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil, nil, nil, nil, nil)
+			svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 			// Act by calling the generated HTTP route.
 			got := workspaceHTTP(t, svc, r.method, r.path, r.json)

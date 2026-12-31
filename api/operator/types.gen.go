@@ -2724,8 +2724,9 @@ type WebActiveWorkConflict struct {
 
 // WebAddProject defines model for WebAddProject.
 type WebAddProject struct {
-	DisplayName *string `json:"display_name,omitempty"`
-	Path        string  `json:"path"`
+	DisplayName *string   `json:"display_name,omitempty"`
+	GroupIds    *[]string `json:"group_ids,omitempty"`
+	Path        string    `json:"path"`
 }
 
 // WebArchiveRequest defines model for WebArchiveRequest.
@@ -3026,12 +3027,18 @@ type WebConversationFindResponse struct {
 
 // WebCreateProject defines model for WebCreateProject.
 type WebCreateProject struct {
-	DisplayName   *string `json:"display_name,omitempty"`
-	FolderName    string  `json:"folder_name"`
-	InitializeGit *bool   `json:"initialize_git,omitempty"`
-	OperationId   string  `json:"operation_id"`
-	ParentPath    string  `json:"parent_path"`
-	RepositoryUrl *string `json:"repository_url,omitempty"`
+	DisplayName   *string   `json:"display_name,omitempty"`
+	FolderName    string    `json:"folder_name"`
+	GroupIds      *[]string `json:"group_ids,omitempty"`
+	InitializeGit *bool     `json:"initialize_git,omitempty"`
+	OperationId   string    `json:"operation_id"`
+	ParentPath    string    `json:"parent_path"`
+	RepositoryUrl *string   `json:"repository_url,omitempty"`
+}
+
+// WebCreateProjectGroup Request payload creating a project group.
+type WebCreateProjectGroup struct {
+	Name string `json:"name"`
 }
 
 // WebCreateTask defines model for WebCreateTask.
@@ -3994,17 +4001,18 @@ type WebProject struct {
 
 // WebProjectDetail defines model for WebProjectDetail.
 type WebProjectDetail struct {
-	ActiveChatsCount    int32   `json:"active_chats_count"`
-	ArchivedChatsCount  int32   `json:"archived_chats_count"`
-	Explicit            bool    `json:"explicit"`
-	HasSetupScript      bool    `json:"has_setup_script"`
-	IsGit               bool    `json:"is_git"`
-	Key                 string  `json:"key"`
-	MemoryExcluded      bool    `json:"memory_excluded"`
-	Name                string  `json:"name"`
-	ReadyWorktreesCount int32   `json:"ready_worktrees_count"`
-	RootPath            string  `json:"root_path"`
-	SetupScript         *string `json:"setup_script,omitempty"`
+	ActiveChatsCount    int32    `json:"active_chats_count"`
+	ArchivedChatsCount  int32    `json:"archived_chats_count"`
+	Explicit            bool     `json:"explicit"`
+	GroupIds            []string `json:"group_ids"`
+	HasSetupScript      bool     `json:"has_setup_script"`
+	IsGit               bool     `json:"is_git"`
+	Key                 string   `json:"key"`
+	MemoryExcluded      bool     `json:"memory_excluded"`
+	Name                string   `json:"name"`
+	ReadyWorktreesCount int32    `json:"ready_worktrees_count"`
+	RootPath            string   `json:"root_path"`
+	SetupScript         *string  `json:"setup_script,omitempty"`
 }
 
 // WebProjectGitCheckoutRequest defines model for WebProjectGitCheckoutRequest.
@@ -4105,6 +4113,27 @@ type WebProjectGitReviewPair struct {
 	SourceBranch string  `json:"source_branch"`
 	TargetBranch string  `json:"target_branch"`
 	WorktreeId   *string `json:"worktree_id,omitempty"`
+}
+
+// WebProjectGroup Project group catalog entry and its assigned projects.
+type WebProjectGroup struct {
+	Id           string    `json:"id"`
+	Name         string    `json:"name"`
+	ProjectCount int       `json:"project_count"`
+	ProjectNames *[]string `json:"project_names,omitempty"`
+}
+
+// WebProjectGroupDeleteResult Project group deletion result reporting cleared membership links.
+type WebProjectGroupDeleteResult struct {
+	ClearedCount int    `json:"cleared_count"`
+	DeletedId    string `json:"deleted_id"`
+}
+
+// WebProjectGroupsResponse Durable project groups catalog and workspace ungrouped totals.
+type WebProjectGroupsResponse struct {
+	Groups            []WebProjectGroup `json:"groups"`
+	TotalProjectCount int               `json:"total_project_count"`
+	UngroupedCount    int               `json:"ungrouped_count"`
 }
 
 // WebProjectInspection defines model for WebProjectInspection.
@@ -5150,6 +5179,17 @@ type WebTitle struct {
 	Title       string `json:"title"`
 }
 
+// WebUpdateProjectGeneral Atomic update for a project's display name, group memberships, or both.
+type WebUpdateProjectGeneral struct {
+	DisplayName *string   `json:"display_name,omitempty"`
+	GroupIds    *[]string `json:"group_ids,omitempty"`
+}
+
+// WebUpdateProjectGroup Request payload renaming a project group.
+type WebUpdateProjectGroup struct {
+	Name string `json:"name"`
+}
+
 // WebUpdateWorkStage Changes to a stage; at least one field is required.
 type WebUpdateWorkStage struct {
 	// Category Canonical work-stage board columns.
@@ -6018,6 +6058,12 @@ type InspectGitRefsByPathJSONRequestBody = WebProjectPath
 // ReplaceMonitorDemandJSONRequestBody defines body for ReplaceMonitorDemand for application/json ContentType.
 type ReplaceMonitorDemandJSONRequestBody = WebMonitorDemand
 
+// CreateProjectGroupJSONRequestBody defines body for CreateProjectGroup for application/json ContentType.
+type CreateProjectGroupJSONRequestBody = WebCreateProjectGroup
+
+// UpdateProjectGroupJSONRequestBody defines body for UpdateProjectGroup for application/json ContentType.
+type UpdateProjectGroupJSONRequestBody = WebUpdateProjectGroup
+
 // AddProjectJSONRequestBody defines body for AddProject for application/json ContentType.
 type AddProjectJSONRequestBody = WebAddProject
 
@@ -6032,6 +6078,9 @@ type ArchiveProjectJSONRequestBody = WebArchiveRequest
 
 // GetProjectFileDecorationsJSONRequestBody defines body for GetProjectFileDecorations for application/json ContentType.
 type GetProjectFileDecorationsJSONRequestBody = WebFileDecorationRequest
+
+// UpdateProjectGeneralJSONRequestBody defines body for UpdateProjectGeneral for application/json ContentType.
+type UpdateProjectGeneralJSONRequestBody = WebUpdateProjectGeneral
 
 // FetchProjectGitRefsJSONRequestBody defines body for FetchProjectGitRefs for application/json ContentType.
 type FetchProjectGitRefsJSONRequestBody = WebGitFetch

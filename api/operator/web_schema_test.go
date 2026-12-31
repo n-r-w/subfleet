@@ -863,6 +863,33 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.Equal(t, "string", enum.Type, name)
 		require.ElementsMatch(t, values, enum.Enum, name)
 	}
+
+	// Assert project groups catalog routes, atomic project general route, and selective group_ids placement.
+	require.Contains(t, schemas["WebProjectDetail"].Required, "group_ids")
+	require.Equal(t, "array", schemas["WebProjectDetail"].Properties["group_ids"].Type)
+	for _, untouched := range []string{"WebProject", "WebProjectInspection", "WebTaskProject"} {
+		require.NotContains(t, schemas[untouched].Properties, "group_ids", untouched)
+	}
+	for _, reqModel := range []string{"WebAddProject", "WebCreateProject", "WebUpdateProjectGeneral"} {
+		require.NotContains(t, schemas[reqModel].Required, "group_ids", reqModel)
+		require.Equal(t, "array", schemas[reqModel].Properties["group_ids"].Type, reqModel)
+	}
+	require.ElementsMatch(
+		t,
+		[]string{"groups", "ungrouped_count", "total_project_count"},
+		schemas["WebProjectGroupsResponse"].Required,
+	)
+	require.ElementsMatch(t, []string{"id", "name", "project_count"}, schemas["WebProjectGroup"].Required)
+	require.Equal(t, "array", schemas["WebProjectGroup"].Properties["project_names"].Type)
+	require.Equal(t, "GetProjectGroups", contract.Paths["/api/v1/web/project-groups"].Get.OperationID)
+	require.Equal(t, "CreateProjectGroup", contract.Paths["/api/v1/web/project-groups"].Post.OperationID)
+	require.Equal(t, "UpdateProjectGroup", contract.Paths["/api/v1/web/project-groups/{id}"].Patch.OperationID)
+	require.Equal(t, "DeleteProjectGroup", contract.Paths["/api/v1/web/project-groups/{id}"].Delete.OperationID)
+	require.Equal(
+		t,
+		"UpdateProjectGeneral",
+		contract.Paths["/api/v1/web/projects/{projectKey}/general"].Patch.OperationID,
+	)
 }
 
 // assertFileBrowserContract verifies browser routes, typed failures, and structured mention entries.

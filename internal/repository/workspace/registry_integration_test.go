@@ -66,8 +66,9 @@ func TestProjectLabel(t *testing.T) {
 	repo, _, p := registry(t)
 	ctx := t.Context()
 	// Act by naming the implicit project and refreshing its canonical facts.
-	saved, err := repo.UpdateProjectName(ctx, p, mo.Some("Custom"))
+	saved, groups, err := repo.UpdateProjectGeneral(ctx, p, mo.Some("Custom"), mo.None[[]string]())
 	require.NoError(t, err)
+	require.Empty(t, groups)
 	require.NoError(t, repo.BackfillProjects(ctx, []wsuc.BackfillProject{{Project: p, ResolvedMain: true}}))
 	current, err := repo.GetProject(ctx, p.Key)
 	// Assert the label survives and naming alone does not pin the project.
@@ -186,7 +187,7 @@ func TestRegistryBackfillAndForget(t *testing.T) {
 	ctx := t.Context()
 	repo, db, p := registry(t)
 	require.NoError(t, repo.BackfillProjects(ctx, []wsuc.BackfillProject{{Project: p, ResolvedMain: false}}))
-	saved, err := repo.UpdateSetupScript(ctx, p, mo.Some("echo setup"))
+	saved, _, err := repo.UpdateSetupScript(ctx, p, mo.Some("echo setup"))
 	require.NoError(t, err)
 	excluded, err := repo.UpdateMemoryExclusion(ctx, p, true)
 	require.NoError(t, err)
@@ -206,7 +207,7 @@ func TestRegistryBackfillAndForget(t *testing.T) {
 		{Project: main, ResolvedMain: true},
 		{Project: p, ResolvedMain: false},
 	}))
-	_, err = repo.UpsertExplicitProject(ctx, p)
+	_, _, err = repo.UpsertExplicitProject(ctx, p, nil, false)
 	// Assert the verified identity replaces the fallback without clobbering settings or creation time.
 	require.ErrorIs(t, err, workspace.ErrProjectAlreadyExists)
 	var duplicate *workspace.ProjectAlreadyExistsError
@@ -224,9 +225,9 @@ func TestRegistryBackfillAndForget(t *testing.T) {
 
 	// Act and assert the guard prevents pinning the project as part of import.
 	require.ErrorIs(t, repo.InsertExternalWorktree(ctx, p, tree), workspace.ErrProjectDeleting)
-	_, err = repo.UpsertExplicitProject(ctx, p)
+	_, _, err = repo.UpsertExplicitProject(ctx, p, nil, false)
 	require.ErrorIs(t, err, workspace.ErrProjectDeleting)
-	_, err = repo.UpdateSetupScript(ctx, p, mo.None[string]())
+	_, _, err = repo.UpdateSetupScript(ctx, p, mo.None[string]())
 	require.ErrorIs(t, err, workspace.ErrProjectDeleting)
 	_, err = repo.UpdateMemoryExclusion(ctx, p, true)
 	require.ErrorIs(t, err, workspace.ErrProjectDeleting)
@@ -347,7 +348,7 @@ func TestRegistryNavigationQueries(t *testing.T) {
 
 	// Arrange a backfilled project and promote it explicitly.
 	require.NoError(t, repo.BackfillProjects(ctx, []wsuc.BackfillProject{{Project: p, ResolvedMain: false}}))
-	result, err := repo.UpsertExplicitProject(ctx, p)
+	result, _, err := repo.UpsertExplicitProject(ctx, p, nil, false)
 	require.NoError(t, err)
 	require.True(t, result.Explicit)
 	// Act and assert every registry reader returns the visible project.
@@ -490,7 +491,7 @@ func TestSetupWriteRollsBackNewRegistration(t *testing.T) {
 	}))
 
 	// Act and assert the original diagnostic survives and no project row is published.
-	_, err := repo.UpdateSetupScript(ctx, p, mo.Some("echo changed"))
+	_, _, err := repo.UpdateSetupScript(ctx, p, mo.Some("echo changed"))
 	require.ErrorContains(t, err, "fixture write failure")
 	_, err = repo.GetProject(ctx, p.Key)
 	require.ErrorIs(t, err, workspace.ErrProjectNotFound)

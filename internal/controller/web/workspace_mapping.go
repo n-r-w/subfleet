@@ -40,9 +40,13 @@ func mapProject(p ProjectSummary) webapi.WebProject {
 	}
 }
 
-// mapProjectDetail includes the editable setup script alongside project metadata.
+// mapProjectDetail includes the editable setup script and group IDs alongside project metadata.
 func mapProjectDetail(p ProjectSummary) webapi.WebProjectDetail {
 	v := mapProject(p)
+	groupIDs := p.GroupIDs
+	if groupIDs == nil {
+		groupIDs = []string{}
+	}
 	return webapi.WebProjectDetail{
 		Key:                 v.Key,
 		Name:                v.Name,
@@ -55,6 +59,7 @@ func mapProjectDetail(p ProjectSummary) webapi.WebProjectDetail {
 		ActiveChatsCount:    v.ActiveChatsCount,
 		ArchivedChatsCount:  v.ArchivedChatsCount,
 		SetupScript:         p.Project.SetupScript.ToPointer(),
+		GroupIds:            groupIDs,
 	}
 }
 

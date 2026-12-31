@@ -100,7 +100,7 @@ func TestMigration28MemoryExclusion(t *testing.T) {
 
 	// Act by naming the implicit project before a launch with the original folder metadata.
 	const label = "Team workspace"
-	_, err = projects.UpdateProjectName(ctx, saved, mo.Some(label))
+	_, _, err = projects.UpdateProjectGeneral(ctx, saved, mo.Some(label), mo.None[[]string]())
 	require.NoError(t, err)
 
 	// Act by launching a managed chat in that project and replaying backfill.

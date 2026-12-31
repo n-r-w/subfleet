@@ -77,6 +77,90 @@ func (mr *MockQuotaUsecaseMockRecorder) RefreshQuota(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RefreshQuota", reflect.TypeOf((*MockQuotaUsecase)(nil).RefreshQuota), ctx)
 }
 
+// MockProjectGroupUsecase is a mock of ProjectGroupUsecase interface.
+type MockProjectGroupUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockProjectGroupUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockProjectGroupUsecaseMockRecorder is the mock recorder for MockProjectGroupUsecase.
+type MockProjectGroupUsecaseMockRecorder struct {
+	mock *MockProjectGroupUsecase
+}
+
+// NewMockProjectGroupUsecase creates a new mock instance.
+func NewMockProjectGroupUsecase(ctrl *gomock.Controller) *MockProjectGroupUsecase {
+	mock := &MockProjectGroupUsecase{ctrl: ctrl}
+	mock.recorder = &MockProjectGroupUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockProjectGroupUsecase) EXPECT() *MockProjectGroupUsecaseMockRecorder {
+	return m.recorder
+}
+
+// CreateProjectGroup mocks base method.
+func (m *MockProjectGroupUsecase) CreateProjectGroup(arg0 context.Context, arg1 string) (ProjectGroupSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateProjectGroup", arg0, arg1)
+	ret0, _ := ret[0].(ProjectGroupSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateProjectGroup indicates an expected call of CreateProjectGroup.
+func (mr *MockProjectGroupUsecaseMockRecorder) CreateProjectGroup(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateProjectGroup", reflect.TypeOf((*MockProjectGroupUsecase)(nil).CreateProjectGroup), arg0, arg1)
+}
+
+// DeleteProjectGroup mocks base method.
+func (m *MockProjectGroupUsecase) DeleteProjectGroup(arg0 context.Context, arg1 string) (DeleteProjectGroupResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteProjectGroup", arg0, arg1)
+	ret0, _ := ret[0].(DeleteProjectGroupResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteProjectGroup indicates an expected call of DeleteProjectGroup.
+func (mr *MockProjectGroupUsecaseMockRecorder) DeleteProjectGroup(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteProjectGroup", reflect.TypeOf((*MockProjectGroupUsecase)(nil).DeleteProjectGroup), arg0, arg1)
+}
+
+// ListProjectGroups mocks base method.
+func (m *MockProjectGroupUsecase) ListProjectGroups(arg0 context.Context) (ProjectGroupCatalog, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListProjectGroups", arg0)
+	ret0, _ := ret[0].(ProjectGroupCatalog)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListProjectGroups indicates an expected call of ListProjectGroups.
+func (mr *MockProjectGroupUsecaseMockRecorder) ListProjectGroups(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjectGroups", reflect.TypeOf((*MockProjectGroupUsecase)(nil).ListProjectGroups), arg0)
+}
+
+// UpdateProjectGroup mocks base method.
+func (m *MockProjectGroupUsecase) UpdateProjectGroup(arg0 context.Context, arg1, arg2 string) (ProjectGroupSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateProjectGroup", arg0, arg1, arg2)
+	ret0, _ := ret[0].(ProjectGroupSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateProjectGroup indicates an expected call of UpdateProjectGroup.
+func (mr *MockProjectGroupUsecaseMockRecorder) UpdateProjectGroup(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProjectGroup", reflect.TypeOf((*MockProjectGroupUsecase)(nil).UpdateProjectGroup), arg0, arg1, arg2)
+}
+
 // MockWorkStageUsecase is a mock of WorkStageUsecase interface.
 type MockWorkStageUsecase struct {
 	ctrl     *gomock.Controller
@@ -216,18 +300,18 @@ func (m *MockProjectUsecase) EXPECT() *MockProjectUsecaseMockRecorder {
 }
 
 // AddProject mocks base method.
-func (m *MockProjectUsecase) AddProject(arg0 context.Context, arg1, arg2 string) (ProjectSummary, error) {
+func (m *MockProjectUsecase) AddProject(arg0 context.Context, arg1, arg2 string, arg3 []string) (ProjectSummary, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AddProject", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "AddProject", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(ProjectSummary)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // AddProject indicates an expected call of AddProject.
-func (mr *MockProjectUsecaseMockRecorder) AddProject(arg0, arg1, arg2 any) *gomock.Call {
+func (mr *MockProjectUsecaseMockRecorder) AddProject(arg0, arg1, arg2, arg3 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddProject", reflect.TypeOf((*MockProjectUsecase)(nil).AddProject), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddProject", reflect.TypeOf((*MockProjectUsecase)(nil).AddProject), arg0, arg1, arg2, arg3)
 }
 
 // CancelOperation mocks base method.
@@ -514,6 +598,21 @@ func (mr *MockProjectUsecaseMockRecorder) StartProvision(arg0, arg1 any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartProvision", reflect.TypeOf((*MockProjectUsecase)(nil).StartProvision), arg0, arg1)
 }
 
+// UpdateProjectGeneral mocks base method.
+func (m *MockProjectUsecase) UpdateProjectGeneral(arg0 context.Context, arg1 string, arg2 UpdateProjectGeneralRequest) (ProjectSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateProjectGeneral", arg0, arg1, arg2)
+	ret0, _ := ret[0].(ProjectSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateProjectGeneral indicates an expected call of UpdateProjectGeneral.
+func (mr *MockProjectUsecaseMockRecorder) UpdateProjectGeneral(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProjectGeneral", reflect.TypeOf((*MockProjectUsecase)(nil).UpdateProjectGeneral), arg0, arg1, arg2)
+}
+
 // UpdateProjectMemory mocks base method.
 func (m *MockProjectUsecase) UpdateProjectMemory(arg0 context.Context, arg1 string, arg2 bool) (ProjectMemoryReceipt, error) {
 	m.ctrl.T.Helper()
@@ -527,21 +626,6 @@ func (m *MockProjectUsecase) UpdateProjectMemory(arg0 context.Context, arg1 stri
 func (mr *MockProjectUsecaseMockRecorder) UpdateProjectMemory(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProjectMemory", reflect.TypeOf((*MockProjectUsecase)(nil).UpdateProjectMemory), arg0, arg1, arg2)
-}
-
-// UpdateProjectName mocks base method.
-func (m *MockProjectUsecase) UpdateProjectName(arg0 context.Context, arg1, arg2 string) (ProjectSummary, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateProjectName", arg0, arg1, arg2)
-	ret0, _ := ret[0].(ProjectSummary)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// UpdateProjectName indicates an expected call of UpdateProjectName.
-func (mr *MockProjectUsecaseMockRecorder) UpdateProjectName(arg0, arg1, arg2 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProjectName", reflect.TypeOf((*MockProjectUsecase)(nil).UpdateProjectName), arg0, arg1, arg2)
 }
 
 // UpdateSetupScript mocks base method.

@@ -36,6 +36,7 @@ func TestWorkbenchProjectDeleteGuardBlocksLaunchAndProvision(t *testing.T) {
 	added, err := client.AddProjectWithResponse(ctx, operator.WebAddProject{
 		Path:        root,
 		DisplayName: nil,
+		GroupIds:    nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, added.JSON201)

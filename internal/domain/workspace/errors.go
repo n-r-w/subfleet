@@ -103,6 +103,8 @@ var (
 	ErrOperationConflict = errors.New("operation identifier already used for a different request")
 	// ErrProjectNotFound indicates that project not found.
 	ErrProjectNotFound = errors.New("project not found")
+	// ErrProjectNotRegistered indicates that an operation requires an explicitly registered project.
+	ErrProjectNotRegistered = errors.New("project is not explicitly registered")
 	// ErrProjectAlreadyExists indicates that project already exists.
 	ErrProjectAlreadyExists = errors.New("project already exists")
 	// ErrProjectHasManagedWorktrees indicates that project still has managed worktrees.

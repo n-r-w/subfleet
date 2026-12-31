@@ -18,7 +18,7 @@ var (
 
 // CheckoutStatus reads one verified checkout without using the workspace roster or task counts.
 func (s *Service) CheckoutStatus(ctx context.Context, key string, id mo.Option[string]) (WorktreeView, error) {
-	p, _, err := s.resolveProject(ctx, key)
+	p, err := s.resolveProject(ctx, key)
 	if err != nil {
 		return WorktreeView{}, err
 	}
@@ -49,7 +49,7 @@ func (s *Service) mainView(ctx context.Context, p workspace.Project, withStatus 
 
 // ResolveCheckoutWatch verifies only the registered row and rejects a replaced or redirected Git root.
 func (s *Service) ResolveCheckoutWatch(ctx context.Context, interest web.MonitorInterest) (string, error) {
-	p, _, err := s.resolveProject(ctx, interest.ProjectKey)
+	p, err := s.resolveProject(ctx, interest.ProjectKey)
 	if err != nil {
 		return "", err
 	}

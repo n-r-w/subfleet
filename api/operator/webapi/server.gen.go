@@ -2733,8 +2733,9 @@ type WebActiveWorkConflict struct {
 
 // WebAddProject defines model for WebAddProject.
 type WebAddProject struct {
-	DisplayName *string `json:"display_name,omitempty"`
-	Path        string  `json:"path"`
+	DisplayName *string   `json:"display_name,omitempty"`
+	GroupIds    *[]string `json:"group_ids,omitempty"`
+	Path        string    `json:"path"`
 }
 
 // WebArchiveRequest defines model for WebArchiveRequest.
@@ -3035,12 +3036,18 @@ type WebConversationFindResponse struct {
 
 // WebCreateProject defines model for WebCreateProject.
 type WebCreateProject struct {
-	DisplayName   *string `json:"display_name,omitempty"`
-	FolderName    string  `json:"folder_name"`
-	InitializeGit *bool   `json:"initialize_git,omitempty"`
-	OperationId   string  `json:"operation_id"`
-	ParentPath    string  `json:"parent_path"`
-	RepositoryUrl *string `json:"repository_url,omitempty"`
+	DisplayName   *string   `json:"display_name,omitempty"`
+	FolderName    string    `json:"folder_name"`
+	GroupIds      *[]string `json:"group_ids,omitempty"`
+	InitializeGit *bool     `json:"initialize_git,omitempty"`
+	OperationId   string    `json:"operation_id"`
+	ParentPath    string    `json:"parent_path"`
+	RepositoryUrl *string   `json:"repository_url,omitempty"`
+}
+
+// WebCreateProjectGroup Request payload creating a project group.
+type WebCreateProjectGroup struct {
+	Name string `json:"name"`
 }
 
 // WebCreateTask defines model for WebCreateTask.
@@ -4003,17 +4010,18 @@ type WebProject struct {
 
 // WebProjectDetail defines model for WebProjectDetail.
 type WebProjectDetail struct {
-	ActiveChatsCount    int32   `json:"active_chats_count"`
-	ArchivedChatsCount  int32   `json:"archived_chats_count"`
-	Explicit            bool    `json:"explicit"`
-	HasSetupScript      bool    `json:"has_setup_script"`
-	IsGit               bool    `json:"is_git"`
-	Key                 string  `json:"key"`
-	MemoryExcluded      bool    `json:"memory_excluded"`
-	Name                string  `json:"name"`
-	ReadyWorktreesCount int32   `json:"ready_worktrees_count"`
-	RootPath            string  `json:"root_path"`
-	SetupScript         *string `json:"setup_script,omitempty"`
+	ActiveChatsCount    int32    `json:"active_chats_count"`
+	ArchivedChatsCount  int32    `json:"archived_chats_count"`
+	Explicit            bool     `json:"explicit"`
+	GroupIds            []string `json:"group_ids"`
+	HasSetupScript      bool     `json:"has_setup_script"`
+	IsGit               bool     `json:"is_git"`
+	Key                 string   `json:"key"`
+	MemoryExcluded      bool     `json:"memory_excluded"`
+	Name                string   `json:"name"`
+	ReadyWorktreesCount int32    `json:"ready_worktrees_count"`
+	RootPath            string   `json:"root_path"`
+	SetupScript         *string  `json:"setup_script,omitempty"`
 }
 
 // WebProjectGitCheckoutRequest defines model for WebProjectGitCheckoutRequest.
@@ -4114,6 +4122,27 @@ type WebProjectGitReviewPair struct {
 	SourceBranch string  `json:"source_branch"`
 	TargetBranch string  `json:"target_branch"`
 	WorktreeId   *string `json:"worktree_id,omitempty"`
+}
+
+// WebProjectGroup Project group catalog entry and its assigned projects.
+type WebProjectGroup struct {
+	Id           string    `json:"id"`
+	Name         string    `json:"name"`
+	ProjectCount int       `json:"project_count"`
+	ProjectNames *[]string `json:"project_names,omitempty"`
+}
+
+// WebProjectGroupDeleteResult Project group deletion result reporting cleared membership links.
+type WebProjectGroupDeleteResult struct {
+	ClearedCount int    `json:"cleared_count"`
+	DeletedId    string `json:"deleted_id"`
+}
+
+// WebProjectGroupsResponse Durable project groups catalog and workspace ungrouped totals.
+type WebProjectGroupsResponse struct {
+	Groups            []WebProjectGroup `json:"groups"`
+	TotalProjectCount int               `json:"total_project_count"`
+	UngroupedCount    int               `json:"ungrouped_count"`
 }
 
 // WebProjectInspection defines model for WebProjectInspection.
@@ -5159,6 +5188,17 @@ type WebTitle struct {
 	Title       string `json:"title"`
 }
 
+// WebUpdateProjectGeneral Atomic update for a project's display name, group memberships, or both.
+type WebUpdateProjectGeneral struct {
+	DisplayName *string   `json:"display_name,omitempty"`
+	GroupIds    *[]string `json:"group_ids,omitempty"`
+}
+
+// WebUpdateProjectGroup Request payload renaming a project group.
+type WebUpdateProjectGroup struct {
+	Name string `json:"name"`
+}
+
 // WebUpdateWorkStage Changes to a stage; at least one field is required.
 type WebUpdateWorkStage struct {
 	// Category Canonical work-stage board columns.
@@ -5949,6 +5989,12 @@ type InspectGitRefsByPathJSONRequestBody = WebProjectPath
 // ReplaceMonitorDemandJSONRequestBody defines body for ReplaceMonitorDemand for application/json ContentType.
 type ReplaceMonitorDemandJSONRequestBody = WebMonitorDemand
 
+// CreateProjectGroupJSONRequestBody defines body for CreateProjectGroup for application/json ContentType.
+type CreateProjectGroupJSONRequestBody = WebCreateProjectGroup
+
+// UpdateProjectGroupJSONRequestBody defines body for UpdateProjectGroup for application/json ContentType.
+type UpdateProjectGroupJSONRequestBody = WebUpdateProjectGroup
+
 // AddProjectJSONRequestBody defines body for AddProject for application/json ContentType.
 type AddProjectJSONRequestBody = WebAddProject
 
@@ -5963,6 +6009,9 @@ type ArchiveProjectJSONRequestBody = WebArchiveRequest
 
 // GetProjectFileDecorationsJSONRequestBody defines body for GetProjectFileDecorations for application/json ContentType.
 type GetProjectFileDecorationsJSONRequestBody = WebFileDecorationRequest
+
+// UpdateProjectGeneralJSONRequestBody defines body for UpdateProjectGeneral for application/json ContentType.
+type UpdateProjectGeneralJSONRequestBody = WebUpdateProjectGeneral
 
 // FetchProjectGitRefsJSONRequestBody defines body for FetchProjectGitRefs for application/json ContentType.
 type FetchProjectGitRefsJSONRequestBody = WebGitFetch
@@ -6954,6 +7003,18 @@ type ServerInterface interface {
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(w http.ResponseWriter, r *http.Request, operationId string)
 
+	// (GET /api/v1/web/project-groups)
+	GetProjectGroups(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/web/project-groups)
+	CreateProjectGroup(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/v1/web/project-groups/{id})
+	DeleteProjectGroup(w http.ResponseWriter, r *http.Request, id string)
+
+	// (PATCH /api/v1/web/project-groups/{id})
+	UpdateProjectGroup(w http.ResponseWriter, r *http.Request, id string)
+
 	// (GET /api/v1/web/projects)
 	GetProjects(w http.ResponseWriter, r *http.Request)
 
@@ -6995,6 +7056,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/projects/{projectKey}/files/tree)
 	GetProjectFileTree(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectFileTreeParams)
+
+	// (PATCH /api/v1/web/projects/{projectKey}/general)
+	UpdateProjectGeneral(w http.ResponseWriter, r *http.Request, projectKey string)
 
 	// (POST /api/v1/web/projects/{projectKey}/git-fetch)
 	FetchProjectGitRefs(w http.ResponseWriter, r *http.Request, projectKey string)
@@ -8303,6 +8367,86 @@ func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetProjectGroups operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectGroups(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectGroups(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateProjectGroup operation middleware
+func (siw *ServerInterfaceWrapper) CreateProjectGroup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateProjectGroup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteProjectGroup operation middleware
+func (siw *ServerInterfaceWrapper) DeleteProjectGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteProjectGroup(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateProjectGroup operation middleware
+func (siw *ServerInterfaceWrapper) UpdateProjectGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateProjectGroup(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetProjects operation middleware
 func (siw *ServerInterfaceWrapper) GetProjects(w http.ResponseWriter, r *http.Request) {
 
@@ -9088,6 +9232,32 @@ func (siw *ServerInterfaceWrapper) GetProjectFileTree(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProjectFileTree(w, r, projectKey, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateProjectGeneral operation middleware
+func (siw *ServerInterfaceWrapper) UpdateProjectGeneral(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateProjectGeneral(w, r, projectKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12808,6 +12978,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/status", wrapper.GetMemoryStatus)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/monitor/demand", wrapper.ReplaceMonitorDemand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/operations/{operationId}", wrapper.GetOperation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/project-groups", wrapper.GetProjectGroups)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/project-groups", wrapper.CreateProjectGroup)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/project-groups/{id}", wrapper.DeleteProjectGroup)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/project-groups/{id}", wrapper.UpdateProjectGroup)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects", wrapper.GetProjects)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects", wrapper.AddProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/create", wrapper.CreateProject)
@@ -12822,6 +12996,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/file-decorations", wrapper.GetProjectFileDecorations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/files/search", wrapper.SearchProjectFiles)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/files/tree", wrapper.GetProjectFileTree)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/general", wrapper.UpdateProjectGeneral)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git-fetch", wrapper.FetchProjectGitRefs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git-refs", wrapper.GetProjectGitRefs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git/checkout", wrapper.ProjectGitCheckout)
@@ -14556,6 +14731,234 @@ func (response GetOperation500JSONResponse) VisitGetOperationResponse(w http.Res
 	return err
 }
 
+type GetProjectGroupsRequestObject struct {
+}
+
+type GetProjectGroupsResponseObject interface {
+	VisitGetProjectGroupsResponse(w http.ResponseWriter) error
+}
+
+type GetProjectGroups200JSONResponse WebProjectGroupsResponse
+
+func (response GetProjectGroups200JSONResponse) VisitGetProjectGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectGroups500JSONResponse ErrorDetail
+
+func (response GetProjectGroups500JSONResponse) VisitGetProjectGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectGroupRequestObject struct {
+	Body *CreateProjectGroupJSONRequestBody
+}
+
+type CreateProjectGroupResponseObject interface {
+	VisitCreateProjectGroupResponse(w http.ResponseWriter) error
+}
+
+type CreateProjectGroup201JSONResponse WebProjectGroup
+
+func (response CreateProjectGroup201JSONResponse) VisitCreateProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectGroup400JSONResponse ErrorDetail
+
+func (response CreateProjectGroup400JSONResponse) VisitCreateProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectGroup409JSONResponse ErrorDetail
+
+func (response CreateProjectGroup409JSONResponse) VisitCreateProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectGroup500JSONResponse ErrorDetail
+
+func (response CreateProjectGroup500JSONResponse) VisitCreateProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProjectGroupRequestObject struct {
+	Id string `json:"id"`
+}
+
+type DeleteProjectGroupResponseObject interface {
+	VisitDeleteProjectGroupResponse(w http.ResponseWriter) error
+}
+
+type DeleteProjectGroup200JSONResponse WebProjectGroupDeleteResult
+
+func (response DeleteProjectGroup200JSONResponse) VisitDeleteProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProjectGroup404JSONResponse ErrorDetail
+
+func (response DeleteProjectGroup404JSONResponse) VisitDeleteProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProjectGroup500JSONResponse ErrorDetail
+
+func (response DeleteProjectGroup500JSONResponse) VisitDeleteProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectGroupRequestObject struct {
+	Id   string `json:"id"`
+	Body *UpdateProjectGroupJSONRequestBody
+}
+
+type UpdateProjectGroupResponseObject interface {
+	VisitUpdateProjectGroupResponse(w http.ResponseWriter) error
+}
+
+type UpdateProjectGroup200JSONResponse WebProjectGroup
+
+func (response UpdateProjectGroup200JSONResponse) VisitUpdateProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectGroup400JSONResponse ErrorDetail
+
+func (response UpdateProjectGroup400JSONResponse) VisitUpdateProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectGroup404JSONResponse ErrorDetail
+
+func (response UpdateProjectGroup404JSONResponse) VisitUpdateProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectGroup409JSONResponse ErrorDetail
+
+func (response UpdateProjectGroup409JSONResponse) VisitUpdateProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectGroup500JSONResponse ErrorDetail
+
+func (response UpdateProjectGroup500JSONResponse) VisitUpdateProjectGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetProjectsRequestObject struct {
 }
 
@@ -15800,6 +16203,99 @@ func (response GetProjectFileTree422JSONResponse) VisitGetProjectFileTreeRespons
 type GetProjectFileTree500JSONResponse WebFileBrowserError
 
 func (response GetProjectFileTree500JSONResponse) VisitGetProjectFileTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectGeneralRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Body       *UpdateProjectGeneralJSONRequestBody
+}
+
+type UpdateProjectGeneralResponseObject interface {
+	VisitUpdateProjectGeneralResponse(w http.ResponseWriter) error
+}
+
+type UpdateProjectGeneral200JSONResponse WebProjectDetail
+
+func (response UpdateProjectGeneral200JSONResponse) VisitUpdateProjectGeneralResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectGeneral400JSONResponse WebWorkspaceError
+
+func (response UpdateProjectGeneral400JSONResponse) VisitUpdateProjectGeneralResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectGeneral404JSONResponse WebWorkspaceError
+
+func (response UpdateProjectGeneral404JSONResponse) VisitUpdateProjectGeneralResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectGeneral409JSONResponse WebWorkspaceError
+
+func (response UpdateProjectGeneral409JSONResponse) VisitUpdateProjectGeneralResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectGeneral422JSONResponse WebWorkspaceError
+
+func (response UpdateProjectGeneral422JSONResponse) VisitUpdateProjectGeneralResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectGeneral500JSONResponse WebWorkspaceError
+
+func (response UpdateProjectGeneral500JSONResponse) VisitUpdateProjectGeneralResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -24463,6 +24959,18 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(ctx context.Context, request GetOperationRequestObject) (GetOperationResponseObject, error)
 
+	// (GET /api/v1/web/project-groups)
+	GetProjectGroups(ctx context.Context, request GetProjectGroupsRequestObject) (GetProjectGroupsResponseObject, error)
+
+	// (POST /api/v1/web/project-groups)
+	CreateProjectGroup(ctx context.Context, request CreateProjectGroupRequestObject) (CreateProjectGroupResponseObject, error)
+
+	// (DELETE /api/v1/web/project-groups/{id})
+	DeleteProjectGroup(ctx context.Context, request DeleteProjectGroupRequestObject) (DeleteProjectGroupResponseObject, error)
+
+	// (PATCH /api/v1/web/project-groups/{id})
+	UpdateProjectGroup(ctx context.Context, request UpdateProjectGroupRequestObject) (UpdateProjectGroupResponseObject, error)
+
 	// (GET /api/v1/web/projects)
 	GetProjects(ctx context.Context, request GetProjectsRequestObject) (GetProjectsResponseObject, error)
 
@@ -24504,6 +25012,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/web/projects/{projectKey}/files/tree)
 	GetProjectFileTree(ctx context.Context, request GetProjectFileTreeRequestObject) (GetProjectFileTreeResponseObject, error)
+
+	// (PATCH /api/v1/web/projects/{projectKey}/general)
+	UpdateProjectGeneral(ctx context.Context, request UpdateProjectGeneralRequestObject) (UpdateProjectGeneralResponseObject, error)
 
 	// (POST /api/v1/web/projects/{projectKey}/git-fetch)
 	FetchProjectGitRefs(ctx context.Context, request FetchProjectGitRefsRequestObject) (FetchProjectGitRefsResponseObject, error)
@@ -25453,6 +25964,120 @@ func (sh *strictHandler) GetOperation(w http.ResponseWriter, r *http.Request, op
 	}
 }
 
+// GetProjectGroups operation middleware
+func (sh *strictHandler) GetProjectGroups(w http.ResponseWriter, r *http.Request) {
+	var request GetProjectGroupsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProjectGroups(ctx, request.(GetProjectGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjectGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectGroupsResponseObject); ok {
+		if err := validResponse.VisitGetProjectGroupsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateProjectGroup operation middleware
+func (sh *strictHandler) CreateProjectGroup(w http.ResponseWriter, r *http.Request) {
+	var request CreateProjectGroupRequestObject
+
+	var body CreateProjectGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateProjectGroup(ctx, request.(CreateProjectGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateProjectGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateProjectGroupResponseObject); ok {
+		if err := validResponse.VisitCreateProjectGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteProjectGroup operation middleware
+func (sh *strictHandler) DeleteProjectGroup(w http.ResponseWriter, r *http.Request, id string) {
+	var request DeleteProjectGroupRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteProjectGroup(ctx, request.(DeleteProjectGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteProjectGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteProjectGroupResponseObject); ok {
+		if err := validResponse.VisitDeleteProjectGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateProjectGroup operation middleware
+func (sh *strictHandler) UpdateProjectGroup(w http.ResponseWriter, r *http.Request, id string) {
+	var request UpdateProjectGroupRequestObject
+
+	request.Id = id
+
+	var body UpdateProjectGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateProjectGroup(ctx, request.(UpdateProjectGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateProjectGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateProjectGroupResponseObject); ok {
+		if err := validResponse.VisitUpdateProjectGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetProjects operation middleware
 func (sh *strictHandler) GetProjects(w http.ResponseWriter, r *http.Request) {
 	var request GetProjectsRequestObject
@@ -25845,6 +26470,39 @@ func (sh *strictHandler) GetProjectFileTree(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProjectFileTreeResponseObject); ok {
 		if err := validResponse.VisitGetProjectFileTreeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateProjectGeneral operation middleware
+func (sh *strictHandler) UpdateProjectGeneral(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request UpdateProjectGeneralRequestObject
+
+	request.ProjectKey = projectKey
+
+	var body UpdateProjectGeneralJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateProjectGeneral(ctx, request.(UpdateProjectGeneralRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateProjectGeneral")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateProjectGeneralResponseObject); ok {
+		if err := validResponse.VisitUpdateProjectGeneralResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -178,6 +178,22 @@ func (mr *MockRepositoryMockRecorder) GetProject(arg0, arg1 any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetProject", reflect.TypeOf((*MockRepository)(nil).GetProject), arg0, arg1)
 }
 
+// GetProjectWithGroups mocks base method.
+func (m *MockRepository) GetProjectWithGroups(arg0 context.Context, arg1 string) (workspace.Project, []string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetProjectWithGroups", arg0, arg1)
+	ret0, _ := ret[0].(workspace.Project)
+	ret1, _ := ret[1].([]string)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// GetProjectWithGroups indicates an expected call of GetProjectWithGroups.
+func (mr *MockRepositoryMockRecorder) GetProjectWithGroups(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetProjectWithGroups", reflect.TypeOf((*MockRepository)(nil).GetProjectWithGroups), arg0, arg1)
+}
+
 // GetWorktree mocks base method.
 func (m *MockRepository) GetWorktree(arg0 context.Context, arg1 string) (workspace.Worktree, error) {
 	m.ctrl.T.Helper()
@@ -413,28 +429,30 @@ func (mr *MockRepositoryMockRecorder) UpdateMemoryExclusion(arg0, arg1, arg2 any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateMemoryExclusion", reflect.TypeOf((*MockRepository)(nil).UpdateMemoryExclusion), arg0, arg1, arg2)
 }
 
-// UpdateProjectName mocks base method.
-func (m *MockRepository) UpdateProjectName(arg0 context.Context, arg1 workspace.Project, arg2 mo.Option[string]) (workspace.Project, error) {
+// UpdateProjectGeneral mocks base method.
+func (m *MockRepository) UpdateProjectGeneral(arg0 context.Context, arg1 workspace.Project, arg2 mo.Option[string], arg3 mo.Option[[]string]) (workspace.Project, []string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateProjectName", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "UpdateProjectGeneral", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(workspace.Project)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret1, _ := ret[1].([]string)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
 }
 
-// UpdateProjectName indicates an expected call of UpdateProjectName.
-func (mr *MockRepositoryMockRecorder) UpdateProjectName(arg0, arg1, arg2 any) *gomock.Call {
+// UpdateProjectGeneral indicates an expected call of UpdateProjectGeneral.
+func (mr *MockRepositoryMockRecorder) UpdateProjectGeneral(arg0, arg1, arg2, arg3 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProjectName", reflect.TypeOf((*MockRepository)(nil).UpdateProjectName), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProjectGeneral", reflect.TypeOf((*MockRepository)(nil).UpdateProjectGeneral), arg0, arg1, arg2, arg3)
 }
 
 // UpdateSetupScript mocks base method.
-func (m *MockRepository) UpdateSetupScript(arg0 context.Context, arg1 workspace.Project, arg2 mo.Option[string]) (workspace.Project, error) {
+func (m *MockRepository) UpdateSetupScript(arg0 context.Context, arg1 workspace.Project, arg2 mo.Option[string]) (workspace.Project, []string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "UpdateSetupScript", arg0, arg1, arg2)
 	ret0, _ := ret[0].(workspace.Project)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret1, _ := ret[1].([]string)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
 }
 
 // UpdateSetupScript indicates an expected call of UpdateSetupScript.
@@ -444,18 +462,33 @@ func (mr *MockRepositoryMockRecorder) UpdateSetupScript(arg0, arg1, arg2 any) *g
 }
 
 // UpsertExplicitProject mocks base method.
-func (m *MockRepository) UpsertExplicitProject(arg0 context.Context, arg1 workspace.Project) (workspace.Project, error) {
+func (m *MockRepository) UpsertExplicitProject(arg0 context.Context, arg1 workspace.Project, arg2 []string, arg3 bool) (workspace.Project, []string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpsertExplicitProject", arg0, arg1)
+	ret := m.ctrl.Call(m, "UpsertExplicitProject", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(workspace.Project)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret1, _ := ret[1].([]string)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
 }
 
 // UpsertExplicitProject indicates an expected call of UpsertExplicitProject.
-func (mr *MockRepositoryMockRecorder) UpsertExplicitProject(arg0, arg1 any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) UpsertExplicitProject(arg0, arg1, arg2, arg3 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertExplicitProject", reflect.TypeOf((*MockRepository)(nil).UpsertExplicitProject), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertExplicitProject", reflect.TypeOf((*MockRepository)(nil).UpsertExplicitProject), arg0, arg1, arg2, arg3)
+}
+
+// ValidateProjectGroupIDs mocks base method.
+func (m *MockRepository) ValidateProjectGroupIDs(arg0 context.Context, arg1 []string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ValidateProjectGroupIDs", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ValidateProjectGroupIDs indicates an expected call of ValidateProjectGroupIDs.
+func (mr *MockRepositoryMockRecorder) ValidateProjectGroupIDs(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ValidateProjectGroupIDs", reflect.TypeOf((*MockRepository)(nil).ValidateProjectGroupIDs), arg0, arg1)
 }
 
 // VerifyCheckoutIdle mocks base method.

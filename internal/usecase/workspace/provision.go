@@ -65,7 +65,7 @@ func (s *Service) startOperation(ctx context.Context, id string, request operati
 		}
 		if !s.expired(op) {
 			s.mu.Unlock()
-			if op.request != request {
+			if !op.request.equal(request) {
 				return ProvisionOperation{}, workspace.ErrOperationConflict
 			}
 			return s.waitAdmission(ctx, op)
@@ -109,11 +109,32 @@ func (s *Service) admitProvisionLocked(
 	}
 	s.operations[id] = op
 	s.wg.Add(1)
-	// New projects need no durable worktree reservation before the worker starts.
+	// New projects need no durable worktree reservation; validate optional groups outside the mutex.
 	if request.project.OperationID != "" {
+		if len(request.project.GroupIDs) == 0 {
+			value := op.value
+			close(op.admitted)
+			s.mu.Unlock()
+			go s.runProject(life, cancel, op)
+			return value, nil
+		}
+		s.mu.Unlock()
+		stopOnDisconnect := context.AfterFunc(ctx, cancel)
+		err := s.repo.ValidateProjectGroupIDs(life, request.project.GroupIDs)
+		stopOnDisconnect()
+		s.mu.Lock()
+		op.admitErr = err
+		if err != nil {
+			delete(s.operations, id)
+		}
 		value := op.value
 		close(op.admitted)
 		s.mu.Unlock()
+		if err != nil {
+			cancel()
+			s.wg.Done()
+			return ProvisionOperation{}, err
+		}
 		go s.runProject(life, cancel, op)
 		return value, nil
 	}
@@ -232,7 +253,7 @@ func (s *Service) provisionProject(ctx context.Context, r ProvisionRequest) (wor
 		)
 	}
 	if r.ProjectKey != "" {
-		p, _, err := s.resolveProject(ctx, r.ProjectKey)
+		p, err := s.resolveProject(ctx, r.ProjectKey)
 		return p, err
 	}
 	p, err := s.resolvePath(ctx, r.ProjectPath)

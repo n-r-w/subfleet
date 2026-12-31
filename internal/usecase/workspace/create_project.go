@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -57,6 +58,11 @@ func (s *Service) StartProject(ctx context.Context, r web.CreateProjectRequest) 
 			workspace.ErrInvalidRequest,
 		)
 	}
+	groupIDs, err := projectgroup.NormalizeIDs(r.GroupIDs)
+	if err != nil {
+		return ProvisionOperation{}, err
+	}
+	r.GroupIDs = groupIDs
 	return s.startOperation(ctx, r.OperationID, operationRequest{
 		worktree: ProvisionRequest{},
 		project:  r,
@@ -116,8 +122,9 @@ func (s *Service) createProject(ctx context.Context, r web.CreateProjectRequest)
 	if err != nil {
 		return ProjectSummary{}, err
 	}
-	// Publication commits the filesystem change. Finish registration even on a late cancellation.
-	project, err := s.registerProject(context.WithoutCancel(ctx), target, r.DisplayName)
+	// Publication commits the filesystem change. Finish registration even on a late cancellation,
+	// omitting any group deleted after admission rather than failing folder registration.
+	project, err := s.registerProject(context.WithoutCancel(ctx), target, r.DisplayName, r.GroupIDs, true)
 	if err != nil {
 		return ProjectSummary{}, fmt.Errorf(
 			"created %q but could not register it; add the existing folder: %w",

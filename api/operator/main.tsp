@@ -676,6 +676,7 @@ model WebProjectInspection extends WebProject {
 
 model WebProjectDetail extends WebProject {
   setup_script?: string;
+  group_ids: string[];
 }
 
 model WebBranchOccupancy {
@@ -764,6 +765,7 @@ model WebCreateProject {
   folder_name: string;
   initialize_git?: boolean;
   repository_url?: string;
+  group_ids?: string[];
 }
 
 /** Shared operation resource for project and worktree creation. */
@@ -820,7 +822,10 @@ model WebGitFetchError {
 }
 
 model WebProjectPath { path: string; }
-model WebAddProject extends WebProjectPath { display_name?: string; }
+model WebAddProject extends WebProjectPath {
+  display_name?: string;
+  group_ids?: string[];
+}
 model WebProjectName {
   /** Blank restores the folder name. */
   @extension("x-go-type", "mo.Option[string]")
@@ -4687,3 +4692,85 @@ model TerminalSocketTextError<Status extends int32> {
   @header contentType: "text/plain";
   @body detail: string;
 }
+
+/** Project group catalog entry and its assigned projects. */
+model WebProjectGroup {
+  id: string;
+  name: string;
+  project_count: integer;
+  project_names?: string[];
+}
+
+/** Durable project groups catalog and workspace ungrouped totals. */
+model WebProjectGroupsResponse {
+  groups: WebProjectGroup[];
+  ungrouped_count: integer;
+  total_project_count: integer;
+}
+
+/** Request payload creating a project group. */
+model WebCreateProjectGroup {
+  name: string;
+}
+
+/** Request payload renaming a project group. */
+model WebUpdateProjectGroup {
+  name: string;
+}
+
+/** Project group deletion result reporting cleared membership links. */
+model WebProjectGroupDeleteResult {
+  deleted_id: string;
+  cleared_count: integer;
+}
+
+/** Atomic update for a project's display name, group memberships, or both. */
+model WebUpdateProjectGeneral {
+  display_name?: string;
+  group_ids?: string[];
+}
+
+@get
+@route("/api/v1/web/project-groups")
+@operationId("GetProjectGroups")
+@tag("web")
+op getProjectGroups(): WebProjectGroupsResponse
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@post
+@route("/api/v1/web/project-groups")
+@operationId("CreateProjectGroup")
+@tag("web")
+op createProjectGroup(@body group: WebCreateProjectGroup): { @statusCode status: 201; @body group: WebProjectGroup; }
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@patch
+@route("/api/v1/web/project-groups/{id}")
+@operationId("UpdateProjectGroup")
+@tag("web")
+op updateProjectGroup(@path id: string, @body group: WebUpdateProjectGroup): WebProjectGroup
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@delete
+@route("/api/v1/web/project-groups/{id}")
+@operationId("DeleteProjectGroup")
+@tag("web")
+op deleteProjectGroup(@path id: string): WebProjectGroupDeleteResult
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@patch
+@route("/api/v1/web/projects/{projectKey}/general")
+@operationId("UpdateProjectGeneral")
+@tag("web")
+op updateProjectGeneral(@path projectKey: string, @body input: WebUpdateProjectGeneral): WebProjectDetail
+  | WebWorkspaceBadRequest
+  | WebWorkspaceNotFound
+  | WebWorkspaceConflict
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceInternal;

@@ -31,7 +31,7 @@ func TestStartupSweepProtectsNestedCheckout(t *testing.T) {
 		OperationTTL:         0,
 	}, output)
 	root, other := fixtureRepository(t), fixtureRepository(t)
-	p, err := s.AddProject(ctx, root, "")
+	p, err := s.AddProject(ctx, root, "", nil)
 	require.NoError(t, err)
 	w := workspace.Worktree{
 		ID:                "wt_interrupted",
@@ -178,7 +178,7 @@ func TestProvisionRejectsEscapingProjectParent(t *testing.T) {
 	require.NoError(t, os.Mkdir(root, 0o700))
 	runGit(t, root, "init", "-qb", "main")
 	runGit(t, root, "commit", "-qm", "initial", "--allow-empty")
-	p, err := s.AddProject(ctx, root, "")
+	p, err := s.AddProject(ctx, root, "", nil)
 	require.NoError(t, err)
 	parent := filepath.Join(storage, "repo-"+strings.TrimPrefix(p.Project.Key, "p_"))
 	require.NoError(t, os.Symlink(outside, parent))

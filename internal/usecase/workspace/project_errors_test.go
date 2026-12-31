@@ -32,7 +32,7 @@ func TestInspectAndAddRejectBareRepository(t *testing.T) {
 	// Act and assert neither read-only inspection nor explicit add attempts to register a bare path.
 	_, err := m.svc.InspectPath(ctx, path)
 	require.ErrorIs(t, err, workspace.ErrBareRepositoryUnsupported)
-	_, err = m.svc.AddProject(ctx, path, "")
+	_, err = m.svc.AddProject(ctx, path, "", nil)
 	require.ErrorIs(t, err, workspace.ErrBareRepositoryUnsupported)
 }
 
@@ -113,7 +113,7 @@ func TestReadModelsPropagateObservationFailures(t *testing.T) {
 			m.repo.EXPECT().ListProjectChats(ctx, "").Return(nil, cause)
 		}, read: func(s *Service) error { _, err := s.ListProjects(ctx); return err }},
 		{name: "project snapshot", arrange: func(m workspaceMocks) {
-			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
+			m.repo.EXPECT().GetProjectWithGroups(ctx, p.Key).Return(p, []string{}, nil)
 			m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{w}, nil)
 			m.git.EXPECT().
 				InspectCheckout(ctx, w.Path).
