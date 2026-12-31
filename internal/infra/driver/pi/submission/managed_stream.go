@@ -192,7 +192,8 @@ func (s *Stream) managedProgress(r framing.Envelope) []execution.Progress {
 	case framing.EventMessageStart:
 		if omission := s.turn.promptOmission(r); omission != "" {
 			return []execution.Progress{{
-				Kind: execution.Diagnostic, Text: omission, Tool: "", ToolServer: "", ToolOutput: "",
+				NestedTools: nil,
+				Kind:        execution.Diagnostic, Text: omission, Tool: "", ToolServer: "", ToolOutput: "",
 				ToolID: "", Subject: "", Args: nil, Background: false, Failed: false,
 			}}
 		}

@@ -40,6 +40,8 @@ type eventRecord struct {
 	ToolSubject string `json:"tool_subject,omitempty"`
 	// ToolArgs stores decoded JSON arguments passed to the tool.
 	ToolArgs map[string]any `json:"tool_args,omitzero"`
+	// NestedTools retains native child observations.
+	NestedTools execution.NestedTools `json:"nested_tools,omitempty"`
 	// Background marks a running invocation that moved to the background.
 	Background bool `json:"background,omitempty,omitzero"`
 	// Failed reports whether the event or tool call ended in error.
@@ -83,6 +85,7 @@ func encodeEvent(update executionuc.TurnUpdate) (string, error) {
 		row.ToolSubject = update.Progress.Subject
 		row.ToolArgs = update.Progress.Args
 		row.Failed = update.Progress.Failed
+		row.NestedTools = update.Progress.NestedTools
 		row.Background = update.Progress.Background
 	case execution.TurnFinished, execution.SteeringFailed:
 		row.Outcome = update.View.Outcome.OrEmpty()

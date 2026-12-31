@@ -64,11 +64,29 @@ func (o *Observation) AdvanceTurn() {
 func (o *Observation) Observe(record framing.Envelope, managed bool) (progress []execution.Progress, priorTurns int64) {
 	switch record.Type {
 	case framing.EventToolStart:
-		return o.startTool(record.ToolCallID, record.ToolName, record.Args), 0
+		// Delegated direct calls are already published from the assistant message.
+		if !managed && record.ParentToolCallID == "" {
+			return nil, 0
+		}
+		progress = o.startTool(record.ToolCallID, record.ToolName, record.Args)
+		if record.ParentToolCallID != "" && len(progress) > 0 {
+			state, parent := o.calls[record.ToolCallID], o.calls[record.ParentToolCallID]
+			state.parentID = cmp.Or(parent.parentID, record.ParentToolCallID)
+			state.parentName = cmp.Or(parent.parentName, parent.tool)
+			o.rememberTool(record.ToolCallID, state)
+			progress[0].Text = string(record.Args)
+			return state.nested(progress), 0
+		}
+		return progress, 0
 	case framing.EventToolEnd:
-		return o.observeToolEnd(record, managed), 0
+		progress = o.observeToolEnd(record, managed || record.ParentToolCallID != "")
+		return o.calls[record.ToolCallID].nested(progress), 0
 	case framing.EventEntryAppended:
-		return o.finishBackground(record.Entry)
+		progress, priorTurns = o.finishBackground(record.Entry)
+		if len(progress) > 0 {
+			progress = o.calls[progress[0].ToolID].nested(progress)
+		}
+		return progress, priorTurns
 	case framing.EventMessageEnd:
 		var m message
 		if json.Unmarshal(record.Message, &m) == nil {
@@ -153,16 +171,17 @@ func (o *Observation) observeAssistant(m message, managed bool) []execution.Prog
 			progress = append(
 				progress,
 				execution.Progress{
-					Background: false,
-					ToolServer: "",
-					ToolOutput: "",
-					Kind:       execution.Text,
-					Text:       b.Text,
-					Tool:       "",
-					ToolID:     "",
-					Subject:    "",
-					Args:       nil,
-					Failed:     false,
+					NestedTools: nil,
+					Background:  false,
+					ToolServer:  "",
+					ToolOutput:  "",
+					Kind:        execution.Text,
+					Text:        b.Text,
+					Tool:        "",
+					ToolID:      "",
+					Subject:     "",
+					Args:        nil,
+					Failed:      false,
 				},
 			)
 			text = append(text, b.Text)
@@ -170,16 +189,17 @@ func (o *Observation) observeAssistant(m message, managed bool) []execution.Prog
 			progress = append(
 				progress,
 				execution.Progress{
-					Background: false,
-					ToolServer: "",
-					ToolOutput: "",
-					Kind:       execution.Thinking,
-					Text:       b.Thinking,
-					Tool:       "",
-					ToolID:     "",
-					Subject:    "",
-					Args:       nil,
-					Failed:     false,
+					NestedTools: nil,
+					Background:  false,
+					ToolServer:  "",
+					ToolOutput:  "",
+					Kind:        execution.Thinking,
+					Text:        b.Thinking,
+					Tool:        "",
+					ToolID:      "",
+					Subject:     "",
+					Args:        nil,
+					Failed:      false,
 				},
 			)
 		case blockToolCall:
@@ -200,16 +220,17 @@ func (o *Observation) observeAssistant(m message, managed bool) []execution.Prog
 		progress = append(
 			progress,
 			execution.Progress{
-				Background: false,
-				ToolServer: "",
-				ToolOutput: "",
-				Kind:       execution.Diagnostic,
-				Text:       cause.Error(),
-				Tool:       "",
-				ToolID:     "",
-				Subject:    "",
-				Args:       nil,
-				Failed:     true,
+				NestedTools: nil,
+				Background:  false,
+				ToolServer:  "",
+				ToolOutput:  "",
+				Kind:        execution.Diagnostic,
+				Text:        cause.Error(),
+				Tool:        "",
+				ToolID:      "",
+				Subject:     "",
+				Args:        nil,
+				Failed:      true,
 			},
 		)
 	case m.recovers(valid, tools):
@@ -247,8 +268,9 @@ func (o *Observation) startTool(id, name string, rawArgs jsontext.Value) []execu
 	o.rememberTool(id, state)
 	args := common.ToolArguments(rawArgs)
 	return []execution.Progress{{
-		Background: false,
-		Kind:       execution.ToolCall, ToolID: id, ToolServer: state.server, Tool: state.tool,
+		NestedTools: nil,
+		Background:  false,
+		Kind:        execution.ToolCall, ToolID: id, ToolServer: state.server, Tool: state.tool,
 		Args: args, Subject: common.DefaultToolSubject(args), Text: "", ToolOutput: "", Failed: false,
 	}}
 }
@@ -295,8 +317,9 @@ func (o *Observation) finishTool(id, name, raw string, result toolOutput, failed
 		output = ""
 	}
 	return []execution.Progress{{
-		Background: false,
-		Kind:       execution.ToolResult, ToolID: id, ToolServer: state.server, Tool: state.tool,
+		NestedTools: nil,
+		Background:  false,
+		Kind:        execution.ToolResult, ToolID: id, ToolServer: state.server, Tool: state.tool,
 		Text: raw, ToolOutput: output, Failed: failed || resultFailed, Subject: "", Args: nil,
 	}}
 }
@@ -329,7 +352,8 @@ func (o *Observation) launchBackground(id, name, taskID string, result toolOutpu
 		priorTurns: 0,
 	}
 	return []execution.Progress{{
-		Kind: execution.ToolCall, ToolID: id, ToolServer: state.server, Tool: state.tool,
+		NestedTools: nil,
+		Kind:        execution.ToolCall, ToolID: id, ToolServer: state.server, Tool: state.tool,
 		Background: true, Text: "", ToolOutput: "", Failed: false, Subject: "", Args: nil,
 	}}
 }
@@ -355,16 +379,17 @@ func (o *Observation) finishBackground(raw jsontext.Value) (progress []execution
 	}
 	return []execution.Progress{
 		{
-			Kind:       execution.ToolResult,
-			ToolID:     task.toolCallID,
-			ToolServer: state.server,
-			Tool:       state.tool,
-			Background: false,
-			Text:       string(raw),
-			ToolOutput: entry.output(),
-			Failed:     entry.Details.Status != backgroundCompleted,
-			Subject:    "",
-			Args:       nil,
+			NestedTools: nil,
+			Kind:        execution.ToolResult,
+			ToolID:      task.toolCallID,
+			ToolServer:  state.server,
+			Tool:        state.tool,
+			Background:  false,
+			Text:        string(raw),
+			ToolOutput:  entry.output(),
+			Failed:      entry.Details.Status != backgroundCompleted,
+			Subject:     "",
+			Args:        nil,
 		},
 	}, task.priorTurns
 }

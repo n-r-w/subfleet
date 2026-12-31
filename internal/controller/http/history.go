@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
@@ -152,6 +154,26 @@ func encodeHistoryEvent(event execution.HistoryEvent, live bool) ([]byte, error)
 	return append(frame, sseFrameEnd...), nil
 }
 
+// nestedObservations keeps individual wire evidence on the raw history stream.
+func nestedObservations(children execution.NestedTools) *[]operator.NestedToolObservation {
+	if len(children) == 0 {
+		return nil
+	}
+	result := make([]operator.NestedToolObservation, len(children))
+	for i, child := range children {
+		result[i] = operator.NestedToolObservation{
+			Id:      child.ID,
+			Name:    child.Name,
+			Done:    child.Done,
+			Failed:  child.Failed,
+			Command: mo.EmptyableToOption(child.Command).ToPointer(),
+			Output:  mo.EmptyableToOption(child.Output).ToPointer(),
+			Raw:     mo.EmptyableToOption(child.Raw).ToPointer(),
+		}
+	}
+	return &result
+}
+
 // historyPayload projects recorded members into the public payload without replacing absence with a zero value.
 func historyPayload(facts *execution.HistoryFacts) operator.HistoryPayload {
 	var failure *operator.Failure
@@ -182,6 +204,7 @@ func historyPayload(facts *execution.HistoryFacts) operator.HistoryPayload {
 		ToolOutput:       facts.ToolOutput.ToPointer(),
 		ToolId:           facts.ToolCallID.ToPointer(),
 		ToolBackground:   background,
+		NestedTools:      nestedObservations(facts.NestedTools),
 		IsError:          facts.Failed.ToPointer(),
 		Subject:          facts.ToolSubject.ToPointer(),
 		Args:             facts.ToolArgs,

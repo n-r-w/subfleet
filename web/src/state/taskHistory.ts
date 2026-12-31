@@ -410,13 +410,9 @@ export function replaceTimeline(
   }
   let history = projectHistory(timeline.toArray(), state.history.sessionCursors);
   if (state.has_after) {
-    // A bounded read cannot supersede a later live result unless its window now includes that fact.
+    // Keep later script results and child snapshots until the window includes their facts.
     for (const result of state.history.rows) {
-      if (
-        result.kind !== 'tool_result' ||
-        result.cursor <= bounds.lastCursor ||
-        !result.chat?.tool_id
-      )
+      if (!isToolSnapshot(result) || result.cursor <= bounds.lastCursor || !result.chat?.tool_id)
         continue;
       const index = history.indices.get(itemKey(result));
       const earlier = index === undefined ? undefined : history.rows.get(index);
@@ -438,16 +434,30 @@ export function isActivityCorrection(row: Activity) {
   );
 }
 
-/** Locates the retained call that a detached result or background marker updates. */
+// Nested updates carry a full child snapshot even when sent as call markers.
+function isNestedMarker(row: Activity) {
+  return row.kind === 'tool_call' && !!row.chat?.nested_tools?.length;
+}
+
+// Both results and nested markers supersede older display state for the invocation.
+function isToolSnapshot(row: Activity) {
+  return row.kind === 'tool_result' || isNestedMarker(row);
+}
+
+/** Locates the retained invocation updated by a detached snapshot or background marker. */
 export function detachedToolInvocation(state: TaskState, row: Activity) {
   if (
     !state.has_after ||
     !row.chat?.tool_id ||
-    !(row.kind === 'tool_result' || (row.kind === 'tool_call' && row.chat.tool_background))
+    !(isToolSnapshot(row) || (row.kind === 'tool_call' && row.chat.tool_background))
   )
     return -1;
   const key = itemKey(row);
-  return state.timeline.findIndex((fact) => fact.kind === 'tool_call' && itemKey(fact) === key);
+  return state.timeline.findIndex(
+    (fact) =>
+      (fact.kind === 'tool_call' || (fact.kind === 'tool_result' && isNestedMarker(row))) &&
+      itemKey(fact) === key,
+  );
 }
 
 // A changed fact must not reuse a pending logical detail even at the same endpoint.
@@ -551,7 +561,7 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
   // Later observations change the loaded invocation without expanding the historical slice.
   const invocationIndex = isNew ? detachedToolInvocation(snapshot, row) : -1;
   if (invocationIndex >= 0) {
-    if (row.kind === 'tool_call') {
+    if (!isToolSnapshot(row)) {
       const call = snapshot.timeline.get(invocationIndex);
       if (call?.chat && !call.chat.tool_background)
         return replaceTimeline(

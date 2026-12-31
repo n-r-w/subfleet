@@ -346,6 +346,7 @@ func testEvent(text string) execution.HistoryEvent {
 		Kind:         execution.Output,
 		CreatedAt:    time.UnixMilli(1).UTC(),
 		Facts: execution.HistoryFacts{
+			NestedTools:      nil,
 			ToolBackground:   mo.None[bool](),
 			ToolServer:       mo.None[string](),
 			ToolOutput:       mo.None[string](),

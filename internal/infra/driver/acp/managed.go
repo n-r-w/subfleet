@@ -334,16 +334,17 @@ func (p *protocol) finishManagedAnswer(ctx context.Context, event *executionuc.D
 	if result, ok := event.Result.Get(); ok && !result.Stopped && result.Failure == nil {
 		if text := p.coalescer.LastAnswer(); p.items.kind == execution.Text && text != "" {
 			final := execution.Progress{
-				Kind:       execution.Text,
-				Text:       text,
-				ToolServer: "",
-				ToolOutput: "",
-				Tool:       "",
-				ToolID:     "",
-				Subject:    "",
-				Args:       nil,
-				Failed:     false,
-				Background: false,
+				NestedTools: nil,
+				Kind:        execution.Text,
+				Text:        text,
+				ToolServer:  "",
+				ToolOutput:  "",
+				Tool:        "",
+				ToolID:      "",
+				Subject:     "",
+				Args:        nil,
+				Failed:      false,
+				Background:  false,
 			}
 			if err := p.closeManagedBlock(ctx, final); err != nil {
 				return err

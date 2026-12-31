@@ -179,7 +179,7 @@ func (s *Stream) ObserveRecord(ctx context.Context, t *Transport, record framing
 		return s.observeManaged(ctx, t, record)
 	}
 	switch record.Type {
-	case framing.EventMessageEnd, framing.EventToolEnd, framing.EventEntryAppended:
+	case framing.EventToolStart, framing.EventMessageEnd, framing.EventToolEnd, framing.EventEntryAppended:
 		outputs, priorTurns := s.settlement.Observe(record, false)
 		for i := range outputs {
 			event := executionuc.NewOutputEvent(t.epoch, outputs[i])

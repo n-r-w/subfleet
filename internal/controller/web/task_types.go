@@ -394,6 +394,8 @@ type TaskActivityDetail struct {
 	ToolFailed bool
 	// ToolBackground reports whether the invocation moved to the background.
 	ToolBackground bool
+	// NestedTools records child observations under the parent tool ID.
+	NestedTools execution.NestedTools
 }
 
 // TaskSnapshot combines the current tree with a page from the same committed history.

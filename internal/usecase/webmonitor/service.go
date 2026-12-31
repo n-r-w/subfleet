@@ -104,7 +104,8 @@ func (s *Service) GetSessionDetail(
 		if entry, ok := row.entry.Get(); ok {
 			preview, deferred := summarizeTranscriptEntry(&entry)
 			mapped := s.mapTranscriptEntry(&entry, query.ID, detail.Summary.PhysicalCWD)
-			mapped.ToolPreview, mapped.ToolPayloadDeferred = preview, deferred
+			mapped.ToolPreview = preview
+			mapped.ToolPayloadDeferred = mapped.ToolPayloadDeferred || deferred
 			row.activity.Entry = mo.Some(mapped)
 		}
 		history = append(history, row.activity)

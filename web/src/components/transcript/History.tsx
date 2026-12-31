@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import type { Activity } from '../../api/types';
+import { hasPendingNested } from '../../state/nestedTools';
 import { ordinaryExceptions, outgoingExceptionKey, outgoingKey } from '../../state/outgoing';
 import {
   type FileRequest,
@@ -182,7 +183,10 @@ function DeferredActivityBody({
   onFile,
   expanded,
   stale,
+  pending,
 }: {
+  /** Whether nested work can still run. */
+  pending?: boolean;
   /** Owner of the logical payload. */
   taskId: string;
   /** Loaded endpoint and projection state. */
@@ -201,7 +205,7 @@ function DeferredActivityBody({
   const version = { revision, grantEpoch };
   const detail = useTaskToolDetail(taskId, row, version);
   useRetainedTaskTool(taskId, row, version, stale && !!detail.payload);
-  return expanded ? <ToolDetailBody detail={detail} onOpenFile={onFile} /> : null;
+  return expanded ? <ToolDetailBody pending={pending} detail={detail} onOpenFile={onFile} /> : null;
 }
 
 // ActivityItem renders one projected fact without interpreting native tool output.
@@ -449,7 +453,15 @@ const ActivityItem = memo(function ActivityItem({
           <DisclosureSummary className="sf-row sf-stream-summary">
             <EntityIcon
               kind={tool ? 'tool' : 'thinking'}
-              callState={toolState === 'pending' && !pending ? undefined : toolState}
+              callState={
+                toolState === 'failed'
+                  ? 'failed'
+                  : pending
+                    ? 'pending'
+                    : toolState === 'pending'
+                      ? undefined
+                      : toolState
+              }
               title={tool ? 'Tool' : 'Thinking'}
             />
             {tool ? (
@@ -474,6 +486,7 @@ const ActivityItem = memo(function ActivityItem({
           </DisclosureSummary>
           {tool && deferred && (expanded || (stale && refreshVisible)) && (
             <DeferredActivityBody
+              pending={pending}
               taskId={taskId}
               row={row}
               revision={revision}
@@ -719,7 +732,11 @@ export function History({
   const isPending = useCallback(
     (row: HistoryRow) => {
       if (row.action) return row.action.returned === undefined;
-      if (row.completed_at || activityCallState(row) !== 'pending') return false;
+      if (
+        !hasPendingNested(row.chat?.nested_tools) &&
+        (row.completed_at || activityCallState(row) !== 'pending')
+      )
+        return false;
       const attempt = row.chat?.attempt_id;
       if (attempt !== undefined && settledAttempts.has(attempt)) return false;
       if (task.archived) return false;

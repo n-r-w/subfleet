@@ -26,6 +26,13 @@ type ManagedTool struct {
 
 // Merge applies the next observation without modifying either input; argument maps are shared read-only.
 func (tool *ManagedTool) Merge(next *ManagedTool) ManagedTool {
+	// Child updates after script return do not replace the script result.
+	if next.Kind == execution.EventKind(execution.ToolCall) && len(next.Item.NestedTools) > 0 &&
+		tool.Kind == execution.EventKind(execution.ToolResult) {
+		merged := *tool
+		merged.Item.NestedTools = next.Item.NestedTools
+		return merged
+	}
 	merged := *next
 	if tool.Cursor != 0 && tool.Cursor < next.Cursor {
 		merged.Cursor, merged.CreatedAt = tool.Cursor, tool.CreatedAt

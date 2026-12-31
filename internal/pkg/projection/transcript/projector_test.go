@@ -15,6 +15,7 @@ import (
 
 func emptyFacts() execution.HistoryFacts {
 	return execution.HistoryFacts{
+		NestedTools:      nil,
 		ToolBackground:   mo.None[bool](),
 		ToolServer:       mo.None[string](),
 		ToolOutput:       mo.None[string](),

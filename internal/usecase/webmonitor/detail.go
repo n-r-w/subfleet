@@ -67,6 +67,7 @@ func (s *Service) GetTaskActivityDetail(ctx context.Context, id string, cursor i
 		Error:          folded.Item.Diagnostic,
 		ToolFailed:     folded.Item.ToolFailed,
 		ToolBackground: folded.Item.ToolBackground,
+		NestedTools:    folded.Item.NestedTools,
 	}, nil
 }
 
@@ -106,6 +107,7 @@ func (s *Service) GetSessionEntryDetail(
 		Result:         mapped.Result,
 		Detail:         detail,
 		ToolBackground: mapped.ToolBackground,
+		NestedTools:    mapped.NestedTools,
 	}, nil
 }
 

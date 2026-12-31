@@ -2327,6 +2327,7 @@ export interface components {
             tool_output?: string;
             /** @description Identifies an invocation and its result within a turn. */
             tool_id?: string;
+            nested_tools?: components["schemas"]["NestedToolObservation"][];
             /** @description A background confirmation updates the existing invocation for the same prompt and tool ID. */
             tool_background?: boolean;
             /** @description The recorded command, path, or other concise subject of the tool call. */
@@ -2441,6 +2442,26 @@ export interface components {
             prompt?: string;
             final: boolean;
             transitions: components["schemas"]["HookWorkflowEdge"][];
+        };
+        /** @description A child invocation within a script, ordered by start time. */
+        NestedTool: {
+            id: string;
+            name: string;
+            /** @description Available in expanded tool details. */
+            command?: string;
+            state: components["schemas"]["TranscriptToolState"];
+            /** @description Available in expanded tool details. */
+            output?: string;
+        };
+        /** @description Child observation on a script progress event, before timeline folding. */
+        NestedToolObservation: {
+            id: string;
+            name: string;
+            command?: string;
+            done: boolean;
+            failed: boolean;
+            output?: string;
+            raw?: string;
         };
         /** @description Publication result with an optional cleanup warning. */
         ReloadResult: {
@@ -2558,6 +2579,7 @@ export interface components {
             tool_state?: components["schemas"]["TranscriptToolState"];
             /** @description The tool invocation moved to the background. */
             tool_background?: boolean;
+            nested_tools?: components["schemas"]["NestedTool"][];
             /** @description Single-line collapsed preview, bounded by the server. */
             tool_preview?: string;
             /** @description Whether opening this tool requires its logical detail. */
@@ -2600,6 +2622,7 @@ export interface components {
             tool_state?: components["schemas"]["TranscriptToolState"];
             /** @description The tool invocation moved to the background. */
             tool_background?: boolean;
+            nested_tools?: components["schemas"]["NestedTool"][];
             /** @description Single-line collapsed preview, bounded by the server. */
             tool_preview?: string;
             /** @description Whether opening this tool requires its logical detail. */
@@ -2939,6 +2962,7 @@ export interface components {
             tool_failed?: boolean;
             /** @description This observation marks a tool invocation as running in the background. */
             tool_background?: boolean;
+            nested_tools?: components["schemas"]["NestedTool"][];
             images?: components["schemas"]["WebImage"][];
             /** Format: int64 */
             attempt_id: number;
@@ -4376,6 +4400,7 @@ export interface components {
             result?: string;
             detail?: string;
             tool_background?: boolean;
+            nested_tools?: components["schemas"]["NestedTool"][];
         };
         /**
          * @description Terminal turn outcome exposed by the Web Monitoring API.
@@ -4709,6 +4734,7 @@ export interface components {
             error?: string;
             tool_failed?: boolean;
             tool_background?: boolean;
+            nested_tools?: components["schemas"]["NestedTool"][];
         };
         /** @description Pending direct work for a managed Pi task. */
         WebTaskBackground: {

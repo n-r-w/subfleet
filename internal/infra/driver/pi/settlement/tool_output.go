@@ -4,14 +4,56 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
+
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // toolState tracks a tool invocation's canonical identity and finality within one turn.
 type toolState struct {
+	parentID   string // Root script ID, retained across steering.
+	parentName string // Root script tool name.
 	server     string // Canonical MCP server, empty without unambiguous identity.
 	tool       string // Canonical name, or the original wire name when not qualified.
 	settled    bool   // Whether the terminal progress event has been emitted.
 	background bool   // Whether a native receipt moved the invocation to the background.
+}
+
+// nested routes child observations to the script without settling or backgrounding it.
+func (s toolState) nested(progress []execution.Progress) []execution.Progress {
+	if s.parentID == "" || len(progress) == 0 {
+		return progress
+	}
+	p := progress[0]
+	// A background receipt leaves the child pending until its native completion.
+	if p.Background {
+		return nil
+	}
+	child := execution.NestedTool{
+		ID:      p.ToolID,
+		Name:    p.Tool,
+		Command: p.Subject,
+		Done:    p.Kind == execution.ToolResult,
+		Failed:  p.Failed,
+		Output:  p.ToolOutput,
+		Raw:     p.Text,
+	}
+	return []execution.Progress{
+		{
+			Kind:   execution.ToolCall,
+			ToolID: s.parentID,
+			Tool:   s.parentName,
+			NestedTools: execution.NestedTools{
+				child,
+			},
+			Background: false,
+			ToolServer: "",
+			Text:       "",
+			ToolOutput: "",
+			Subject:    "",
+			Args:       nil,
+			Failed:     false,
+		},
+	}
 }
 
 // resolve prefers explicit extension identity over an already known or wire-derived identity.
@@ -20,7 +62,7 @@ func (s toolState) resolve(name string, details toolDetails) toolState {
 		s.server, s.tool = details.Server, details.Tool
 	} else if s.server == "" {
 		if fallback := toolStateFromName(name); fallback.server != "" || s.tool == "" {
-			return fallback
+			s.server, s.tool = fallback.server, fallback.tool
 		}
 	}
 	return s
@@ -37,6 +79,8 @@ func toolStateFromName(name string) toolState {
 		if at := strings.Index(rest, separator); at > 0 && at == strings.LastIndex(rest, separator) {
 			if tool := rest[at+len(separator):]; tool != "" {
 				return toolState{
+					parentID:   "",
+					parentName: "",
 					server:     rest[:at],
 					tool:       tool,
 					settled:    false,
@@ -46,6 +90,8 @@ func toolStateFromName(name string) toolState {
 		}
 	}
 	return toolState{
+		parentID:   "",
+		parentName: "",
 		server:     "",
 		tool:       name,
 		settled:    false,

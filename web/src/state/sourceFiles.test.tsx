@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import type { Activity, TranscriptEntry } from '../api/types';
+import type { Activity, TaskSnapshot, TranscriptEntry } from '../api/types';
 import { detail } from '../test/fixtures';
 import { transcriptHistory } from '../test/transcript';
 import { AVAILABILITY_TTL_MS } from './fileAvailabilityStore';
@@ -12,8 +12,114 @@ import {
   taskActivityDetailKey,
   taskInlineFileSource,
   useRetainedSessionTool,
+  useRetainedTaskTool,
   useSessionFiles,
 } from './sourceFiles';
+import { appendActivity, itemKey, type TaskState, taskState } from './taskHistory';
+import { joinTaskPage, retainTaskCut } from './taskWindow';
+
+// A detached child marker remains the display endpoint through reconnect and pagination.
+it('repairs missed nested completion without attaching the live tail', () => {
+  // Arrange two commands, with a failure arriving beyond the retained window.
+  const client = new QueryClient();
+  const taskKey = ['task', detail.task.id];
+  const first = { id: 'one', name: 'bash', state: 'pending' as const };
+  const second = { ...first, id: 'two' };
+  const failed = { ...second, state: 'failed' as const };
+  const succeeded = { ...first, state: 'succeeded' as const };
+  const call = {
+    cursor: 2,
+    kind: 'tool_call',
+    created_at: detail.task.created_at,
+    chat: {
+      attempt_id: 1,
+      item_id: 'invoke',
+      tool_id: 'script',
+      tool: 'codemode',
+      nested_tools: [first, second],
+      tool_payload_deferred: true,
+    },
+  } satisfies Activity;
+  const page = {
+    ...detail,
+    cursor: 4,
+    timeline: [call],
+    has_after: true,
+    count_before: 1,
+    count_within: 1,
+    count_after: 2,
+    history_indices: [1],
+  } as TaskSnapshot;
+  const completed_at = '2026-01-01T00:01:00Z';
+  const marker = {
+    ...call,
+    cursor: 5,
+    completed_at,
+    chat: { ...call.chat, item_id: 'update', tool_anchor_cursor: 2, nested_tools: [first, failed] },
+  };
+  const updated = appendActivity(taskState(page), marker);
+  if (!updated) throw new Error('Missing retained window');
+  const retained = retainTaskCut(
+    updated,
+    {
+      ...page,
+      cursor: 6,
+      timeline: [
+        { ...marker, cursor: 6, chat: { ...marker.chat, nested_tools: [succeeded, failed] } },
+      ],
+    },
+    2,
+    1,
+    false,
+  );
+  const row = retained.history.rows.first();
+  const mark = retained.toolRevisions.get(itemKey(call));
+  if (!row || !mark?.stale) throw new Error('Missing stale script');
+  const version = { revision: mark.revision, grantEpoch: retained.grantEpoch };
+  const payload = {
+    resolved_cursor: 2,
+    completed_at,
+    kind: 'tool_result',
+    nested_tools: [
+      { ...succeeded, command: 'task check', output: 'passed' },
+      { ...failed, command: 'task lint', output: 'diagnostic' },
+    ],
+  };
+  client.setQueryData(taskKey, retained);
+  client.setQueryData(taskActivityDetailKey(detail.task.id, row, version), payload);
+
+  // Act when the retained detail read recovers the missed completion.
+  renderHook(() => useRetainedTaskTool(detail.task.id, row, version, true), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+
+  // Assert only display state changes, and a prepend cannot restore pending activity.
+  const repaired = client.getQueryData<TaskState>(taskKey);
+  const current = repaired?.history.rows.first();
+  if (!repaired || !current) throw new Error('Missing repaired script');
+  expect(current.chat?.nested_tools).toEqual([succeeded, failed]);
+  expect(repaired.toolRevisions.get(itemKey(call))?.stale).toBeFalsy();
+  expect(repaired.loadedBounds).toEqual(updated.loadedBounds);
+  expect(repaired.timeline.toArray()).toEqual([call]);
+  expect(client.getQueryData(taskActivityDetailKey(detail.task.id, current, version))).toEqual(
+    payload,
+  );
+  const older = joinTaskPage(
+    repaired,
+    {
+      ...page,
+      timeline: [{ cursor: 1, kind: 'turn_started', created_at: call.created_at }, call],
+      count_before: 0,
+      count_within: 2,
+      history_indices: [0, 1],
+    },
+    true,
+    3,
+  );
+  expect(older.history.rows.last()?.chat?.nested_tools).toEqual([succeeded, failed]);
+});
 
 // A session repair uses the server preview, retaining the existing preview only if the server omitted it.
 it.each([true, false])('keeps session tool bodies separate (server preview=%s)', (hasPreview) => {
@@ -31,6 +137,8 @@ it.each([true, false])('keeps session tool bodies separate (server preview=%s)',
     created_at: detail.task.created_at,
     status: 'info',
     tool_preview: 'Original compact preview',
+    tool_state: 'succeeded',
+    nested_tools: [{ id: 'one', name: 'bash', state: 'pending' as const }],
   };
   const state = {
     history: transcriptHistory([entry]),
@@ -39,6 +147,15 @@ it.each([true, false])('keeps session tool bodies separate (server preview=%s)',
   client.setQueryData(sessionKey, state);
   const payload = {
     tool_state: 'succeeded' as const,
+    nested_tools: [
+      {
+        id: 'one',
+        name: 'bash',
+        state: 'failed' as const,
+        command: 'task lint',
+        output: 'diagnostic',
+      },
+    ],
     subject: 'Command '.repeat(200),
     detail: 'Details from the read',
     tool_args: [{ key: 'cmd', value: 'command' }],
@@ -57,6 +174,7 @@ it.each([true, false])('keeps session tool bodies separate (server preview=%s)',
   // Assert the row contains only compact data and the settled slot's detail still has the full body.
   expect(client.getQueryData<typeof state>(sessionKey)?.history[0]?.entry).toMatchObject({
     tool_state: payload.tool_state,
+
     tool_preview: payload.tool_preview ?? entry.tool_preview,
     subject: undefined,
     detail: undefined,
@@ -65,7 +183,13 @@ it.each([true, false])('keeps session tool bodies separate (server preview=%s)',
     tool_args: undefined,
     tool_payload_deferred: true,
   });
-  const settled = { ...entry, tool_state: payload.tool_state };
+  expect(client.getQueryData<typeof state>(sessionKey)?.history[0]?.entry?.nested_tools).toEqual([
+    { id: 'one', name: 'bash', state: 'failed' },
+  ]);
+  const settled = { ...entry, tool_state: payload.tool_state, nested_tools: payload.nested_tools };
+  expect(sessionEntryDetailKey(sessionId, settled, version)).not.toEqual(
+    sessionEntryDetailKey(sessionId, entry, version),
+  );
   expect(client.getQueryData(sessionEntryDetailKey(sessionId, settled, version))).toEqual(payload);
 });
 

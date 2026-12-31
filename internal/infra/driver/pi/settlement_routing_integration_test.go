@@ -54,8 +54,9 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 			Observe: func(framing.Envelope, bool) ([]execution.Progress, int64) {
 				obs++
 				return []execution.Progress{{
-					Background: false,
-					Kind:       execution.Text, Text: fmt.Sprintf("h%d-r%d-o%d", inst, resets, obs),
+					NestedTools: nil,
+					Background:  false,
+					Kind:        execution.Text, Text: fmt.Sprintf("h%d-r%d-o%d", inst, resets, obs),
 					Tool: "", ToolID: "", Subject: "", Args: nil, Failed: false, ToolServer: "", ToolOutput: "",
 				}}, 0
 			},

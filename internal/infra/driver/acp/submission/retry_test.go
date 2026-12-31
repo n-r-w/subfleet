@@ -117,16 +117,17 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Context:   "",
 		}, false))
 		st.NoteOutputs([]execution.Progress{{
-			Background: false,
-			Kind:       execution.Thinking,
-			ToolServer: "",
-			ToolOutput: "",
-			Text:       "planning...",
-			Tool:       "",
-			ToolID:     "",
-			Subject:    "",
-			Args:       nil,
-			Failed:     false,
+			NestedTools: nil,
+			Background:  false,
+			Kind:        execution.Thinking,
+			ToolServer:  "",
+			ToolOutput:  "",
+			Text:        "planning...",
+			Tool:        "",
+			ToolID:      "",
+			Subject:     "",
+			Args:        nil,
+			Failed:      false,
 		}}, nil)
 		buf.Reset()
 		handled, retry1, err := st.HandleResponse(t.Context(), transient("1"))
@@ -151,16 +152,17 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 
 		// Act: observe concrete tool progress during attempt 2, fail again, dispatch retry 2 (id=3), then succeed.
 		st.NoteOutputs([]execution.Progress{{
-			Background: false,
-			Kind:       execution.ToolCall,
-			ToolServer: "",
-			ToolOutput: "",
-			Text:       "",
-			Tool:       "read_file",
-			ToolID:     "tc-1",
-			Subject:    "a.go",
-			Args:       nil,
-			Failed:     false,
+			NestedTools: nil,
+			Background:  false,
+			Kind:        execution.ToolCall,
+			ToolServer:  "",
+			ToolOutput:  "",
+			Text:        "",
+			Tool:        "read_file",
+			ToolID:      "tc-1",
+			Subject:     "a.go",
+			Args:        nil,
+			Failed:      false,
 		}}, nil)
 		buf.Reset()
 		handled, retry2, err := st.HandleResponse(t.Context(), framing.Envelope{

@@ -2232,7 +2232,8 @@ type HistoryPayload struct {
 	IsError *bool `json:"is_error,omitempty"`
 
 	// Kind The content of an output event.
-	Kind *HistoryOutputKind `json:"kind,omitempty"`
+	Kind        *HistoryOutputKind       `json:"kind,omitempty"`
+	NestedTools *[]NestedToolObservation `json:"nested_tools,omitempty"`
 
 	// Outcome The recorded outcome of a turn.
 	Outcome *HistoryOutcome `json:"outcome,omitempty"`
@@ -2368,6 +2369,31 @@ type HookWorkflowStage struct {
 	Transitions []HookWorkflowEdge `json:"transitions"`
 }
 
+// NestedTool A child invocation within a script, ordered by start time.
+type NestedTool struct {
+	// Command Available in expanded tool details.
+	Command *string `json:"command,omitempty"`
+	Id      string  `json:"id"`
+	Name    string  `json:"name"`
+
+	// Output Available in expanded tool details.
+	Output *string `json:"output,omitempty"`
+
+	// State Execution lifecycle state of a projected generic tool entry.
+	State TranscriptToolState `json:"state"`
+}
+
+// NestedToolObservation Child observation on a script progress event, before timeline folding.
+type NestedToolObservation struct {
+	Command *string `json:"command,omitempty"`
+	Done    bool    `json:"done"`
+	Failed  bool    `json:"failed"`
+	Id      string  `json:"id"`
+	Name    string  `json:"name"`
+	Output  *string `json:"output,omitempty"`
+	Raw     *string `json:"raw,omitempty"`
+}
+
 // ReloadResult Publication result with an optional cleanup warning.
 type ReloadResult struct {
 	Applied ReloadResultApplied `json:"applied"`
@@ -2478,9 +2504,10 @@ type SessionTranscriptEntry struct {
 	Hidden      bool                  `json:"hidden"`
 
 	// Kind Semantic category of a projected transcript entry.
-	Kind    TranscriptEntryKind `json:"kind"`
-	Outcome *string             `json:"outcome,omitempty"`
-	Result  *string             `json:"result,omitempty"`
+	Kind        TranscriptEntryKind `json:"kind"`
+	NestedTools *[]NestedTool       `json:"nested_tools,omitempty"`
+	Outcome     *string             `json:"outcome,omitempty"`
+	Result      *string             `json:"result,omitempty"`
 
 	// Settlement Prompt settlement annotation attached when a turn is stopped.
 	Settlement *TranscriptSettlement `json:"settlement,omitempty"`
@@ -2535,9 +2562,10 @@ type TranscriptEntry struct {
 	Index       int                   `json:"index"`
 
 	// Kind Semantic category of a projected transcript entry.
-	Kind    TranscriptEntryKind `json:"kind"`
-	Outcome *string             `json:"outcome,omitempty"`
-	Result  *string             `json:"result,omitempty"`
+	Kind        TranscriptEntryKind `json:"kind"`
+	NestedTools *[]NestedTool       `json:"nested_tools,omitempty"`
+	Outcome     *string             `json:"outcome,omitempty"`
+	Result      *string             `json:"result,omitempty"`
 
 	// Settlement Prompt settlement annotation attached when a turn is stopped.
 	Settlement *TranscriptSettlement `json:"settlement,omitempty"`
@@ -2939,10 +2967,11 @@ type WebChatItem struct {
 	ItemId              string  `json:"item_id"`
 
 	// MessageId Stable identity of the original direct or queued instruction.
-	MessageId *int64  `json:"message_id,omitempty"`
-	TargetId  *string `json:"target_id,omitempty"`
-	Text      *string `json:"text,omitempty"`
-	Tool      *string `json:"tool,omitempty"`
+	MessageId   *int64        `json:"message_id,omitempty"`
+	NestedTools *[]NestedTool `json:"nested_tools,omitempty"`
+	TargetId    *string       `json:"target_id,omitempty"`
+	Text        *string       `json:"text,omitempty"`
+	Tool        *string       `json:"tool,omitempty"`
 
 	// ToolAnchorCursor First fact of a keyed tool when its invocation is outside the page.
 	ToolAnchorCursor *int64                           `json:"tool_anchor_cursor,omitempty"`
@@ -4750,6 +4779,7 @@ type WebSessionDetail struct {
 type WebSessionEntryDetail struct {
 	CompletedAt    *time.Time                `json:"completed_at,omitempty"`
 	Detail         *string                   `json:"detail,omitempty"`
+	NestedTools    *[]NestedTool             `json:"nested_tools,omitempty"`
 	Result         *string                   `json:"result,omitempty"`
 	Subject        *string                   `json:"subject,omitempty"`
 	ToolArgs       *[]TranscriptToolArgument `json:"tool_args,omitempty"`
@@ -5132,6 +5162,7 @@ type WebTaskActivityDetail struct {
 	CompletedAt    *time.Time                       `json:"completed_at,omitempty"`
 	Error          *string                          `json:"error,omitempty"`
 	Kind           string                           `json:"kind"`
+	NestedTools    *[]NestedTool                    `json:"nested_tools,omitempty"`
 	ResolvedCursor int64                            `json:"resolved_cursor"`
 	Text           *string                          `json:"text,omitempty"`
 	ToolArgLinks   *map[string][]TranscriptFileLink `json:"tool_arg_links,omitempty"`

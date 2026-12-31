@@ -2,7 +2,7 @@ import type { CallIconState } from '../ui/EntityIcon';
 
 // Qualifiers for a background invocation that has not reported its outcome.
 const BACKGROUND_RUNNING = 'Background';
-const BACKGROUND_NO_RESULT = 'No result';
+export const NO_TOOL_RESULT = 'No result';
 
 // Only an unfinished background invocation needs a qualifier or stays outside step groups.
 export function backgroundToolQualifier(
@@ -11,7 +11,7 @@ export function backgroundToolQualifier(
   pending: boolean,
 ) {
   if (!background || state !== 'pending') return undefined;
-  return pending ? BACKGROUND_RUNNING : BACKGROUND_NO_RESULT;
+  return pending ? BACKGROUND_RUNNING : NO_TOOL_RESULT;
 }
 
 // A successful background command can have an expandable result even when its output is empty.

@@ -130,16 +130,17 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	output.View.Version.Revision++
 	output.Event = execution.Output
 	output.Progress = execution.Progress{
-		Background: false,
-		Kind:       execution.ToolResult,
-		Text:       `{"raw":"tool failed"}`,
-		Tool:       "workflow_inspect",
-		ToolServer: "subfleet",
-		ToolOutput: "tool failed\n ",
-		ToolID:     "native",
-		Subject:    "",
-		Args:       nil,
-		Failed:     true,
+		NestedTools: nil,
+		Background:  false,
+		Kind:        execution.ToolResult,
+		Text:        `{"raw":"tool failed"}`,
+		Tool:        "workflow_inspect",
+		ToolServer:  "subfleet",
+		ToolOutput:  "tool failed\n ",
+		ToolID:      "native",
+		Subject:     "",
+		Args:        nil,
+		Failed:      true,
 	}
 
 	// Act by committing the observation and reading the new event through history inspection.

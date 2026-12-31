@@ -109,7 +109,7 @@ func taskActivity(row *ActivityRow) webcontroller.TaskActivity {
 		Cursor:              row.Cursor,
 		EndCursor:           mo.None[int64](),
 		ToolPreview:         "",
-		ToolPayloadDeferred: false,
+		ToolPayloadDeferred: deferNestedPayload(row.Chat.OrEmpty().NestedTools),
 		ToolAnchorCursor:    mo.None[int64](),
 		CreatedAt:           row.CreatedAt,
 		CompletedAt:         row.CompletedAt,

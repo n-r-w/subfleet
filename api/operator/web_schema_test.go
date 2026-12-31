@@ -1144,7 +1144,7 @@ func assertLogicalToolDetail(t *testing.T, schemas map[string]webSchema, task, s
 	require.ElementsMatch(t, []string{"resolved_cursor", "kind"}, taskModel.Required)
 	require.ElementsMatch(t, []string{
 		"resolved_cursor", "kind", "completed_at", "tool_subject", "tool_preview", "tool_args",
-		"tool_arg_links", "text", "error", "tool_failed", "tool_background",
+		"tool_arg_links", "text", "error", "tool_failed", "tool_background", "nested_tools",
 	}, slices.Collect(maps.Keys(taskModel.Properties)))
 	require.Equal(t, "int64", taskModel.Properties["resolved_cursor"].Format)
 	require.Equal(t, schemas["WebTaskActivity"].Properties["kind"].Type, taskModel.Properties["kind"].Type)
@@ -1160,8 +1160,21 @@ func assertLogicalToolDetail(t *testing.T, schemas map[string]webSchema, task, s
 	require.Empty(t, sessionModel.Required)
 	require.ElementsMatch(t, []string{
 		"tool_state", "completed_at", "subject", "tool_preview", "tool_args", "result", "detail",
-		"tool_background",
+		"tool_background", "nested_tools",
 	}, slices.Collect(maps.Keys(sessionModel.Properties)))
+
+	// Assert both timelines and their detail routes expose the same optional child snapshot.
+	for _, name := range []string{
+		"WebChatItem", "WebTaskActivityDetail", "SessionTranscriptEntry", "WebSessionEntryDetail", "TranscriptEntry",
+	} {
+		field := schemas[name].Properties["nested_tools"]
+		require.NotContains(t, schemas[name].Required, "nested_tools", name)
+		require.Equal(t, "array", field.Type, name)
+		require.NotNil(t, field.Items, name)
+		require.Equal(t, "#/components/schemas/NestedTool", field.Items.Ref, name)
+	}
+	require.ElementsMatch(t, []string{"id", "name", "state"}, schemas["NestedTool"].Required)
+	require.Equal(t, "#/components/schemas/TranscriptToolState", schemas["NestedTool"].Properties["state"].Ref)
 	require.Equal(t, "#/components/schemas/TranscriptToolState", sessionModel.Properties["tool_state"].Ref)
 	require.NotNil(t, sessionModel.Properties["tool_args"].Items)
 	require.Equal(t, "#/components/schemas/TranscriptToolArgument", sessionModel.Properties["tool_args"].Items.Ref)

@@ -8558,6 +8558,10 @@ components:
           description: Identifies an invocation and its result within a turn.
           x-omitzero: true
           x-omitempty: false
+        nested_tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/NestedToolObservation'
         tool_background:
           type: boolean
           description: A background confirmation updates the existing invocation for the same prompt and tool ID.
@@ -8801,6 +8805,49 @@ components:
           items:
             $ref: '#/components/schemas/HookWorkflowEdge'
       description: Current stage details of a restored active workflow run (workflow_inspect level).
+    NestedTool:
+      type: object
+      required:
+        - id
+        - name
+        - state
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        command:
+          type: string
+          description: Available in expanded tool details.
+        state:
+          $ref: '#/components/schemas/TranscriptToolState'
+        output:
+          type: string
+          description: Available in expanded tool details.
+      description: A child invocation within a script, ordered by start time.
+    NestedToolObservation:
+      type: object
+      required:
+        - id
+        - name
+        - done
+        - failed
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        command:
+          type: string
+        done:
+          type: boolean
+        failed:
+          type: boolean
+        output:
+          type: string
+        raw:
+          type: string
+      description: Child observation on a script progress event, before timeline folding.
     ReloadResult:
       type: object
       required:
@@ -9029,6 +9076,10 @@ components:
         tool_background:
           type: boolean
           description: The tool invocation moved to the background.
+        nested_tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/NestedTool'
         tool_preview:
           type: string
           description: Single-line collapsed preview, bounded by the server.
@@ -9112,6 +9163,10 @@ components:
         tool_background:
           type: boolean
           description: The tool invocation moved to the background.
+        nested_tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/NestedTool'
         tool_preview:
           type: string
           description: Single-line collapsed preview, bounded by the server.
@@ -9904,6 +9959,10 @@ components:
         tool_background:
           type: boolean
           description: This observation marks a tool invocation as running in the background.
+        nested_tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/NestedTool'
         images:
           type: array
           items:
@@ -13325,6 +13384,10 @@ components:
           type: string
         tool_background:
           type: boolean
+        nested_tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/NestedTool'
       description: Complete display payload of a tool entry in session history.
     WebSessionOutcome:
       type: string
@@ -14029,6 +14092,10 @@ components:
           type: boolean
         tool_background:
           type: boolean
+        nested_tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/NestedTool'
       description: Complete display payload of a managed tool.
     WebTaskBackground:
       type: object

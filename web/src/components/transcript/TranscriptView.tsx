@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../../api/types';
+import { hasPendingEntryWork } from '../../state/nestedTools';
 import { sessionEntryKey } from '../../state/sessionCache';
 import { type OpenFile, useRetainedSessionTool, useSessionFiles } from '../../state/sourceFiles';
 import {
@@ -113,7 +114,10 @@ function DeferredEntryBody({
   onOpenFile,
   stale,
   expanded,
+  pending,
 }: {
+  /** Whether nested work can still run. */
+  pending?: boolean;
   /** Task that owns the cache entry. */
   taskId: string;
   /** Transcript containing the exact entry slot. */
@@ -134,7 +138,9 @@ function DeferredEntryBody({
   const version = { revision, grantEpoch };
   const detail = useSessionToolDetail(taskId, sessionId, entry, version);
   useRetainedSessionTool(taskId, sessionId, entry, version, stale && !!detail.payload);
-  return expanded ? <ToolDetailBody detail={detail} onOpenFile={onOpenFile} /> : null;
+  return expanded ? (
+    <ToolDetailBody pending={pending} detail={detail} onOpenFile={onOpenFile} />
+  ) : null;
 }
 
 // Keeps the final transcript card's bottom border clear of the viewport edge.
@@ -295,18 +301,9 @@ export function TranscriptView({
   const isPendingPanel = useCallback(
     ({ entry, row }: TranscriptPanel) => {
       if (!entry) return !!row?.action && row.action.returned === undefined;
-      if (
-        !sessionActive ||
-        activeTurn === undefined ||
-        entry.completed_at ||
-        entry.turn_number < activeTurn
-      )
+      if (!sessionActive || activeTurn === undefined || entry.turn_number < activeTurn)
         return false;
-      return (
-        entry.tool_state === 'pending' ||
-        entry.subagent?.state === 'pending' ||
-        entry.workflow_call?.state === 'pending'
-      );
+      return hasPendingEntryWork(entry);
     },
     [sessionActive, activeTurn],
   );
@@ -725,6 +722,7 @@ export function TranscriptView({
         ) : expandable && entry ? (
           deferred ? (
             <DeferredEntryBody
+              pending={pending}
               taskId={taskId}
               sessionId={sessionId}
               entry={entry}

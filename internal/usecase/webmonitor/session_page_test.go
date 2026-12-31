@@ -129,6 +129,7 @@ func sessionPageEvent(
 		Kind:         kind,
 		CreatedAt:    createdAt,
 		Facts: execution.HistoryFacts{
+			NestedTools:      nil,
 			ToolBackground:   mo.None[bool](),
 			StoppedBy:        mo.None[string](),
 			BackendID:        mo.None[string](),

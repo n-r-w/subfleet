@@ -76,6 +76,7 @@ func makeHistoryFacts(
 	toolArgs map[string]any,
 ) execution.HistoryFacts {
 	return execution.HistoryFacts{
+		NestedTools:      nil,
 		ToolBackground:   mo.None[bool](),
 		ToolServer:       mo.TupleToOption("subfleet", toolName.OrEmpty() == "subagent_status"),
 		ToolOutput:       mo.None[string](),
@@ -328,6 +329,7 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 	// Arrange a transcript.Entry with tool args and all SubagentCall collections populated.
 	now := time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC)
 	src := transcript.Entry{
+		NestedTools:    nil,
 		ToolBackground: false,
 		Index:          4,
 		Kind:           transcript.Subagent,

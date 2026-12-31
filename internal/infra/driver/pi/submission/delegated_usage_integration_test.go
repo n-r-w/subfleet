@@ -294,8 +294,9 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 			})
 			stream.active = true
 			pricedMsg := framing.Envelope{
-				Type: framing.EventMessageEnd,
-				ID:   "",
+				ParentToolCallID: "",
+				Type:             framing.EventMessageEnd,
+				ID:               "",
 				Message: []byte(
 					`{"role":"assistant","stopReason":"stop","usage":{` +
 						`"input":1000,"output":200,"cacheRead":0,"cacheWrite":0,"totalTokens":1200,"cost":{"total":0.02}}}`,

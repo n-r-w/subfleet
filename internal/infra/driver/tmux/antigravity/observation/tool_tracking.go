@@ -67,16 +67,17 @@ type backgroundTask struct {
 // result closes the tracked tool invocation with its original identity.
 func (task backgroundTask) result(text string, failed bool) execution.Progress {
 	return execution.Progress{
-		Background: false,
-		ToolServer: task.ToolServer,
-		ToolOutput: "",
-		Kind:       execution.ToolResult,
-		Text:       text,
-		Tool:       task.Tool,
-		ToolID:     task.ToolID,
-		Subject:    "",
-		Args:       nil,
-		Failed:     failed,
+		NestedTools: nil,
+		Background:  false,
+		ToolServer:  task.ToolServer,
+		ToolOutput:  "",
+		Kind:        execution.ToolResult,
+		Text:        text,
+		Tool:        task.Tool,
+		ToolID:      task.ToolID,
+		Subject:     "",
+		Args:        nil,
+		Failed:      failed,
 	}
 }
 
@@ -114,16 +115,17 @@ func (c *checkpoint) applyGeneric(r recordBody, progress *[]execution.Progress) 
 			Tool:       matched.Tool,
 		})
 		*progress = append(*progress, execution.Progress{
-			Kind:       execution.ToolCall,
-			ToolID:     matched.ToolID,
-			ToolServer: matched.ToolServer,
-			Tool:       matched.Tool,
-			Background: true,
-			Text:       "",
-			ToolOutput: "",
-			Failed:     false,
-			Subject:    "",
-			Args:       nil,
+			NestedTools: nil,
+			Kind:        execution.ToolCall,
+			ToolID:      matched.ToolID,
+			ToolServer:  matched.ToolServer,
+			Tool:        matched.Tool,
+			Background:  true,
+			Text:        "",
+			ToolOutput:  "",
+			Failed:      false,
+			Subject:     "",
+			Args:        nil,
 		})
 		return
 	}
@@ -149,16 +151,17 @@ func (c *checkpoint) applyGeneric(r recordBody, progress *[]execution.Progress) 
 		}
 	}
 	*progress = append(*progress, execution.Progress{
-		Background: false,
-		ToolServer: matched.ToolServer,
-		ToolOutput: output,
-		Kind:       execution.ToolResult,
-		Text:       text,
-		Tool:       matched.Tool,
-		ToolID:     matched.ToolID,
-		Subject:    "",
-		Args:       nil,
-		Failed:     failed,
+		NestedTools: nil,
+		Background:  false,
+		ToolServer:  matched.ToolServer,
+		ToolOutput:  output,
+		Kind:        execution.ToolResult,
+		Text:        text,
+		Tool:        matched.Tool,
+		ToolID:      matched.ToolID,
+		Subject:     "",
+		Args:        nil,
+		Failed:      failed,
 	})
 	if !failed && matched.KillTaskID != "" {
 		c.resolveBackgroundTask(matched.KillTaskID, false, "", progress)

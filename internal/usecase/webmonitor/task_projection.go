@@ -172,6 +172,12 @@ func projectTaskPage(page ActivityPage) (rows []web.TaskActivity, attempts map[i
 		item := taskActivity(row)
 		attempt := attempts[row.AttemptID]
 		applyTaskProjection(&item, attempt)
+		// Correlate visibility and diagnostics before applying known terminal evidence.
+		if fact, ok := item.Chat.Get(); ok && row.ToolCompletedAt.IsSome() && genericTaskTool(&item) {
+			item.CompletedAt = row.ToolCompletedAt
+			fact.ToolFailed = row.ToolResultFailed
+			item.Chat = mo.Some(fact)
+		}
 		rows = append(rows, item)
 	}
 	return rows, attempts

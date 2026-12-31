@@ -890,6 +890,99 @@ it('renders requested targets and inline error text for failed multi-target wait
   expect(container).not.toHaveTextContent('Technical details');
 });
 
+// Script completion does not settle its nested commands or change top-level membership.
+it('keeps nested work active inside a completed script', async () => {
+  // Arrange a script with one unfinished command and one failed command.
+  const [first, second] = [
+    { id: 'one', name: 'bash', command: 'task check', state: 'pending' as const },
+    {
+      id: 'two',
+      name: 'bash',
+      command: 'task lint',
+      state: 'failed' as const,
+      output: 'lint diagnostic',
+    },
+  ] as const;
+  const created_at = '2026-12-17T08:00:00Z';
+  const completed_at = '2026-12-17T08:00:01Z';
+  const prior: Activity = {
+    cursor: 1,
+    created_at,
+    kind: 'tool_result',
+    chat: {
+      attempt_id: 1,
+      item_id: 'direct',
+      tool: 'bash',
+      tool_background: true,
+      tool_subject: 'task check',
+    },
+  };
+  const script = {
+    cursor: 2,
+    created_at,
+    completed_at,
+    kind: 'tool_result',
+    chat: {
+      attempt_id: 1,
+      item_id: 'script',
+      tool_id: 'script',
+      tool: 'codemode',
+      tool_payload_deferred: true,
+      nested_tools: [first, second].map(({ id, name, state }) => ({ id, name, state })),
+    },
+  } satisfies Activity;
+  const payload = {
+    resolved_cursor: 2,
+    kind: 'tool_result',
+    completed_at,
+    nested_tools: [first, second],
+  };
+  const fetch = vi.spyOn(api, 'fetchTaskActivityDetail').mockResolvedValue(payload);
+  onTestFinished(() => fetch.mockRestore());
+  const { update } = history([prior, script]);
+  // Act and assert: one script contributes activity, but only the direct command is counted.
+  const group = await screen.findByRole('button', { name: /codemode \(1\)/ });
+  expect(group).toHaveTextContent('bash (1)');
+  expect(within(group).getByRole('img', { name: 'Steps: running' })).toBeVisible();
+  fireEvent.click(group);
+  const parent = await screen.findByText('codemode');
+  expect(screen.getByRole('img', { name: 'Tool: running' })).toBeVisible();
+  fireEvent.click(parent);
+  expect(await screen.findByText('lint diagnostic')).toBeVisible();
+  expect(screen.getByRole('img', { name: 'bash: failed' })).toBeVisible();
+  expect(screen.getByRole('img', { name: 'bash: running' })).toBeVisible();
+  // Act and assert: the last result updates the open parent.
+  fetch.mockResolvedValue({
+    ...payload,
+    nested_tools: [{ ...first, state: 'succeeded', output: 'checks passed' }, second],
+  });
+  update([
+    prior,
+    {
+      ...script,
+      chat: {
+        ...script.chat,
+        nested_tools: script.chat.nested_tools.map((tool) =>
+          tool.id === first.id ? { ...tool, state: 'succeeded' } : tool,
+        ),
+      },
+    },
+  ]);
+  expect(await screen.findByText('checks passed')).toBeVisible();
+  expect(screen.getByText('lint diagnostic')).toBeVisible();
+  expect(screen.queryByRole('img', { name: /running/ })).toBeNull();
+  expect(group).toHaveAttribute('aria-expanded', 'true');
+
+  // Act and assert: a script failure remains visible while child work keeps the timer live.
+  fetch.mockResolvedValue({ ...payload, tool_failed: true, error: 'script failed' });
+  update([
+    prior,
+    { ...script, chat: { ...script.chat, tool_failed: true, error: 'script failed' } },
+  ]);
+  const failure = await screen.findByRole('img', { name: 'Tool: failed' });
+  expect(failure.closest('summary')?.querySelector('[data-pending="true"]')).toBeVisible();
+});
+
 // A live tool joins the History group without adding a row, but a failure stays visible.
 it('shows a live step group through a successful settlement and breaks out a failure', async () => {
   // Arrange an external timeline with a thought and a completed tool at its tail.

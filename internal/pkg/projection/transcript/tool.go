@@ -29,7 +29,7 @@ func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled
 	}
 	index, update := p.calls[key]
 	if update && !settled {
-		return p.updatePendingTool(index, facts.ToolBackground.OrEmpty())
+		return p.updateTool(index, facts)
 	}
 	entry := newEntry(Tool, ev.PromptNumber, ev.CreatedAt, ev.Kind, "", "", StatusInfo)
 	meta := entryMeta{}
@@ -88,13 +88,19 @@ func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled
 	}
 }
 
-// updatePendingTool marks the original pending invocation without replacing its input or correlation data.
-func (p *Projector) updatePendingTool(index int, background bool) ApplyResult {
+// updateTool changes child state independently of the script's own settlement.
+func (p *Projector) updateTool(index int, facts *execution.HistoryFacts) ApplyResult {
 	entry := &p.entries[index]
-	if entry.ToolState != ToolPending || !background || entry.ToolBackground {
+	switch {
+	case len(facts.NestedTools) > 0:
+		for _, child := range facts.NestedTools {
+			entry.NestedTools = entry.NestedTools.Apply(child)
+		}
+	case entry.ToolState == ToolPending && facts.ToolBackground.OrEmpty() && !entry.ToolBackground:
+		entry.ToolBackground = true
+	default:
 		return ApplyResult{}
 	}
-	entry.ToolBackground = true
 	return ApplyResult{
 		Patches:      []Patch{{Op: PatchUpdate, Entry: *entry}},
 		RolesChanged: false,

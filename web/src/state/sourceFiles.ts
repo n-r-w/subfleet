@@ -39,6 +39,11 @@ export type ToolDetailVersion = {
   grantEpoch: number;
 };
 
+// Retained summaries omit the nested commands and output held by the detail cache.
+function nestedSummary(tools: TranscriptEntry['nested_tools']) {
+  return tools?.map(({ id, name, state }) => ({ id, name, state }));
+}
+
 // Cache identity of a managed logical tool, independent of its endpoint cursor.
 export function taskActivityDetailKey(id: string, row: Activity, version: ToolDetailVersion) {
   const logicalKey = row.chat?.tool_id ? itemKey(row) : String(row.cursor);
@@ -51,6 +56,7 @@ export function taskActivityDetailKey(id: string, row: Activity, version: ToolDe
     Boolean(row.chat?.tool_failed),
     version.revision,
     version.grantEpoch,
+    row.chat?.nested_tools?.map(({ id, state }) => [id, state]),
   ] as const;
 }
 
@@ -69,6 +75,7 @@ export function sessionEntryDetailKey(
     entry.completed_at ?? '',
     version.revision,
     version.grantEpoch,
+    entry.nested_tools?.map(({ id, state }) => [id, state]),
   ] as const;
 }
 
@@ -141,7 +148,8 @@ export function useRetainedTaskTool(
     if (!state || !mark?.stale || mark.revision !== revision || state.grantEpoch !== grantEpoch)
       return;
     const displayedAt = state.history.indices.get(key);
-    const displayed = displayedAt === undefined ? undefined : state.history.rows.get(displayedAt);
+    if (displayedAt === undefined) return;
+    const displayed = state.history.rows.get(displayedAt);
     if (
       !displayed ||
       displayed.cursor !== row.cursor ||
@@ -153,8 +161,10 @@ export function useRetainedTaskTool(
     const index = state.timeline.findIndex(
       (fact) => fact.cursor === row.cursor && itemKey(fact) === key,
     );
-    const current = state.timeline.get(index);
-    if (index < 0 || !current?.chat || current.completed_at !== row.completed_at) return;
+    // Beyond the loaded cut only the folded display carries the latest marker.
+    const detached = state.has_after && displayed.cursor > state.loadedBounds.lastCursor;
+    const current = detached ? displayed : index < 0 ? undefined : state.timeline.get(index);
+    if (!current?.chat || current.completed_at !== row.completed_at) return;
     const patched: Activity = {
       ...current,
       completed_at: data.completed_at,
@@ -163,6 +173,7 @@ export function useRetainedTaskTool(
         tool_anchor_cursor:
           data.resolved_cursor < row.firstDisplayCursor ? data.resolved_cursor : undefined,
         tool_background: current.chat.tool_background || data.tool_background,
+        nested_tools: nestedSummary(data.nested_tools),
         tool_failed: data.tool_failed,
         tool_preview: data.tool_preview ?? row.chat?.tool_preview,
         tool_subject: undefined,
@@ -174,16 +185,15 @@ export function useRetainedTaskTool(
     };
     // Settlement can change the cache key even though it came from this very read.
     seedToolDetail(client, taskActivityDetailKey(taskId, patched, versions), taskId, data);
+    const refreshed = { ...state, toolRevisions: state.toolRevisions.set(key, { revision }) };
+    if (detached) {
+      const rows = state.history.rows.set(displayedAt, { ...displayed, ...patched });
+      client.setQueryData(taskKey, { ...refreshed, history: { ...state.history, rows } });
+      return;
+    }
     client.setQueryData(
       taskKey,
-      replaceTimeline(
-        {
-          ...state,
-          toolRevisions: state.toolRevisions.set(key, { revision }),
-        },
-        state.timeline.set(index, patched),
-        state.loadedBounds,
-      ),
+      replaceTimeline(refreshed, state.timeline.set(index, patched), state.loadedBounds),
     );
   }, [client, grantEpoch, ready, revision, row, taskId]);
 }
@@ -225,6 +235,7 @@ export function useRetainedSessionTool(
       completed_at: data.completed_at,
       tool_state: data.tool_state,
       tool_background: current.tool_background || data.tool_background,
+      nested_tools: nestedSummary(data.nested_tools),
       tool_preview: data.tool_preview ?? entry.tool_preview,
       subject: undefined,
       detail: undefined,

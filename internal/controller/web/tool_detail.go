@@ -42,6 +42,7 @@ func (s *Service) GetTaskActivityDetail(
 		Error:          optionalStringPtr(detail.Error),
 		ToolFailed:     mo.EmptyableToOption(detail.ToolFailed).ToPointer(),
 		ToolBackground: mo.EmptyableToOption(detail.ToolBackground).ToPointer(),
+		NestedTools:    mapNestedTools(detail.NestedTools, true),
 	}, nil
 }
 
@@ -71,5 +72,6 @@ func (s *Service) GetSessionEntryDetail(
 		Result:         optionalStringPtr(detail.Result),
 		Detail:         optionalStringPtr(detail.Detail),
 		ToolBackground: mo.EmptyableToOption(detail.ToolBackground).ToPointer(),
+		NestedTools:    mapNestedTools(detail.NestedTools, true),
 	}, nil
 }

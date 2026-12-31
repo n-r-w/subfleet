@@ -7,6 +7,7 @@ import {
   mergeHistoryWindow,
   readHistoryWindow,
 } from './historyPosition';
+import { hasPendingEntryWork } from './nestedTools';
 import { nextReadSequence } from './readSequence';
 import {
   applySessionDetail,
@@ -358,12 +359,8 @@ function shouldRevalidate(cache: SessionDetailCache, span: SessionViewport, rang
         (row) =>
           row.cursor >= span.first &&
           row.cursor <= span.last &&
-          ((row.action && row.action.returned === undefined) ||
-            (row.entry &&
-              !row.entry.completed_at &&
-              (row.entry.tool_state === 'pending' ||
-                row.entry.subagent?.state === 'pending' ||
-                row.entry.workflow_call?.state === 'pending'))),
+          ((row.entry && hasPendingEntryWork(row.entry)) ||
+            (row.action && row.action.returned === undefined)),
       ))
   );
 }

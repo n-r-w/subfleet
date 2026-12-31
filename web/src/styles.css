@@ -2538,6 +2538,19 @@ button.sf-parent-chip:hover {
   gap: 10px;
 }
 
+.sf-nested-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  border-top: 1px solid var(--sf-border);
+  padding-top: 6px;
+}
+
+.sf-nested-tool > .sf-row {
+  flex-wrap: nowrap;
+}
+
 .sf-tool-detail-error,
 .sf-tool-detail-loading {
   flex-direction: row;

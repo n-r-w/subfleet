@@ -253,6 +253,7 @@ func newEntry(
 	status EntryStatus,
 ) Entry {
 	return Entry{
+		NestedTools:    nil,
 		ToolBackground: false,
 		Index:          0,
 		Kind:           kind,

@@ -465,18 +465,13 @@ func setTaskToolAnchor(row *web.TaskActivity, firstCursor int64) {
 	}
 }
 
-// projectTaskHistory applies known terminal data only after the shared visibility and diagnostic projection.
+// projectTaskHistory attaches anchors and invocation spans to projected observations.
 func projectTaskHistory(page ActivityPage) []taskWindowRow {
 	projected, _ := projectTaskPage(page)
 	rows := make([]taskWindowRow, len(projected))
 	for i := range projected {
 		row, fact := &projected[i], &page.Rows[i]
 		setTaskToolAnchor(row, fact.ToolFirstCursor)
-		if item, ok := row.Chat.Get(); ok && fact.ToolCompletedAt.IsSome() && genericTaskTool(row) {
-			row.CompletedAt = fact.ToolCompletedAt
-			item.ToolFailed = fact.ToolResultFailed
-			row.Chat = mo.Some(item)
-		}
 		rows[i] = taskWindowRow{
 			activity:  *row,
 			cwd:       fact.ManagedCWD,

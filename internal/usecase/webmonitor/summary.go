@@ -18,6 +18,11 @@ const (
 	toolPreviewMaxRunes       = 200
 )
 
+// deferNestedPayload reserves child commands and results for detail reads on pages and live streams.
+func deferNestedPayload(children execution.NestedTools) bool {
+	return len(children) > 0
+}
+
 // genericTaskTool identifies tools whose payload is not already owned by a structured projection.
 func genericTaskTool(row *web.TaskActivity) bool {
 	return row.Chat.IsSome() && row.Action.IsNone() && row.ChildSettlement.IsNone() &&
@@ -91,7 +96,7 @@ func summarizeTaskActivity(row *web.TaskActivity, split, oversized bool) {
 	args := transcript.FormatToolArguments(item.ToolArgs)
 	row.ToolPreview = transcript.BuildToolPreview(item.ToolSubject, args, item.Text, toolPreviewMaxRunes)
 	oversized = oversized || toolPayloadBytes(item.ToolSubject, "", item.Text, args) > summaryInlinePayloadBytes
-	row.ToolPayloadDeferred = split || oversized
+	row.ToolPayloadDeferred = row.ToolPayloadDeferred || split || oversized
 	if oversized {
 		item.ToolArgs, row.ToolArgLinks = nil, nil
 		item.Text, item.ToolOutput = "", ""

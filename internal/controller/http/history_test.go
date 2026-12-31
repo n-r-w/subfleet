@@ -120,6 +120,7 @@ func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
 		Kind:         execution.TurnFinished,
 		CreatedAt:    time.UnixMilli(17).UTC(),
 		Facts: execution.HistoryFacts{
+			NestedTools:      nil,
 			ToolBackground:   mo.None[bool](),
 			StoppedBy:        mo.None[string](),
 			BackendID:        mo.Some("conversation"),

@@ -207,30 +207,32 @@ func TestActorThinkingNormalization(t *testing.T) {
 
 	thinkingProgress := func(text string) execution.Progress {
 		return execution.Progress{
-			Background: false,
-			Kind:       execution.Thinking,
-			Text:       text,
-			Tool:       "",
-			ToolServer: "",
-			ToolOutput: "",
-			ToolID:     "",
-			Subject:    "",
-			Args:       nil,
-			Failed:     false,
+			NestedTools: nil,
+			Background:  false,
+			Kind:        execution.Thinking,
+			Text:        text,
+			Tool:        "",
+			ToolServer:  "",
+			ToolOutput:  "",
+			ToolID:      "",
+			Subject:     "",
+			Args:        nil,
+			Failed:      false,
 		}
 	}
 	textProgress := func(text string) execution.Progress {
 		return execution.Progress{
-			Background: false,
-			Kind:       execution.Text,
-			Text:       text,
-			Tool:       "",
-			ToolServer: "",
-			ToolOutput: "",
-			ToolID:     "",
-			Subject:    "",
-			Args:       nil,
-			Failed:     false,
+			NestedTools: nil,
+			Background:  false,
+			Kind:        execution.Text,
+			Text:        text,
+			Tool:        "",
+			ToolServer:  "",
+			ToolOutput:  "",
+			ToolID:      "",
+			Subject:     "",
+			Args:        nil,
+			Failed:      false,
 		}
 	}
 

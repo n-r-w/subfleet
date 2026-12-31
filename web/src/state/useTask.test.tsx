@@ -202,18 +202,33 @@ it.each([true, false])(
   'accepts a rejected cursor cut in one read (following=%s)',
   async (following) => {
     // Arrange two separated retained pending tools at an attached edge with a rejected future cursor.
-    const pending = (cursor: number, deferred: boolean): Activity => ({
-      ...fact(cursor),
-      kind: 'tool_call',
-      chat: {
-        attempt_id: 1,
-        item_id: String(cursor),
-        tool_id: String(cursor),
-        tool_payload_deferred: deferred,
-        tool: 'read',
+    const pending = (cursor: number, deferred: boolean) =>
+      ({
+        ...fact(cursor),
+        kind: 'tool_call',
+        chat: {
+          attempt_id: 1,
+          item_id: String(cursor),
+          tool_id: String(cursor),
+          tool_payload_deferred: deferred,
+          tool: 'read',
+        },
+      }) satisfies Activity;
+    const script = pending(11, true);
+    const rows: Activity[] = [
+      pending(10, false),
+      {
+        ...script,
+        kind: 'tool_result',
+        completed_at: script.created_at,
+        chat: {
+          ...script.chat,
+          tool: 'codemode',
+          nested_tools: [{ id: 'one', name: 'bash', state: 'pending' as const }],
+        },
       },
-    });
-    const rows = [pending(10, false), fact(11), pending(12, true)];
+      pending(12, true),
+    ];
     const tail = deferred<TaskSnapshot>();
     vi.mocked(fetchTask)
       .mockResolvedValueOnce(page(rows, 900))
@@ -245,7 +260,7 @@ it.each([true, false])(
     expect(current()?.timeline.toArray()).toEqual(following ? [fact(30)] : rows);
     if (!following)
       expect([...(current()?.toolRevisions.keys() ?? [])]).toEqual(
-        expect.arrayContaining(['tool:1:10', 'tool:1:12']),
+        expect.arrayContaining(['tool:1:10', 'tool:1:11', 'tool:1:12']),
       );
   },
 );

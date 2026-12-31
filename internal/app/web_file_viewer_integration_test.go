@@ -495,6 +495,7 @@ func sessionViewerEntries(rows []operator.WebSessionActivity) []operator.Session
 // sessionViewerEntry adapts the fields compared by the file viewer parity check.
 func sessionViewerEntry(entry operator.TranscriptEntry) operator.SessionTranscriptEntry {
 	return operator.SessionTranscriptEntry{
+		NestedTools:         nil,
 		ToolBackground:      nil,
 		ToolPayloadDeferred: nil,
 		ToolPreview:         nil,

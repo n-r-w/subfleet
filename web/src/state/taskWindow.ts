@@ -1,6 +1,7 @@
 import { List } from 'immutable';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { mergeHistoryWindow, readHistoryWindow } from './historyPosition';
+import { hasPendingNested } from './nestedTools';
 import { mergeOutgoingChanges, outgoingEvidence, unsettledOutgoing } from './outgoing';
 import { nextReadSequence } from './readSequence';
 import {
@@ -37,8 +38,8 @@ export function retainTaskCut(
   const stale = toolRevisions.withMutations((versions) => {
     for (const row of state.history.rows) {
       if (
-        row.kind !== 'tool_call' ||
-        row.completed_at ||
+        ((row.kind !== 'tool_call' || row.completed_at) &&
+          !hasPendingNested(row.chat?.nested_tools)) ||
         row.workflow_call ||
         row.subagent ||
         row.action

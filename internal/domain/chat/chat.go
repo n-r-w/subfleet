@@ -248,6 +248,8 @@ type Item struct {
 	ToolArgs map[string]any
 	// ToolBackground marks a running tool call that has moved to the background.
 	ToolBackground bool
+	// NestedTools records child observations under the parent tool ID.
+	NestedTools execution.NestedTools
 	// ToolFailed reports whether the tool invocation returned an error.
 	ToolFailed bool
 	// Images holds metadata for images attached to the message item.

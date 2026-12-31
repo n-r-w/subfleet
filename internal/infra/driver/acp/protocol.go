@@ -539,16 +539,17 @@ func (p *protocol) dispatchRequest(ctx, effectsCtx context.Context, frame framin
 	}
 	if diag != "" {
 		_ = p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, execution.Progress{
-			Background: false,
-			ToolServer: "",
-			ToolOutput: "",
-			Kind:       execution.Diagnostic,
-			Text:       diag,
-			Tool:       "",
-			ToolID:     "",
-			Subject:    "",
-			Args:       nil,
-			Failed:     false,
+			NestedTools: nil,
+			Background:  false,
+			ToolServer:  "",
+			ToolOutput:  "",
+			Kind:        execution.Diagnostic,
+			Text:        diag,
+			Tool:        "",
+			ToolID:      "",
+			Subject:     "",
+			Args:        nil,
+			Failed:      false,
 		}))
 	}
 	if err != nil && p.loss == nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {

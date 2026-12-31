@@ -142,6 +142,17 @@ enum HistoryOutcome {
   stopped,
 }
 
+/** Child observation on a script progress event, before timeline folding. */
+model NestedToolObservation {
+  id: string;
+  name: string;
+  command?: string;
+  done: boolean;
+  failed: boolean;
+  output?: string;
+  raw?: string;
+}
+
 /** Facts recorded for this event. Members depend on the event kind and are absent when not recorded. An event with no facts has an empty object. */
 model HistoryPayload {
   // Omit nil pointers, not present empty JSON strings.
@@ -170,6 +181,7 @@ model HistoryPayload {
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
   tool_id?: string;
+  nested_tools?: NestedToolObservation[];
   /** A background confirmation updates the existing invocation for the same prompt and tool ID. */
   tool_background?: boolean;
   /** The recorded command, path, or other concise subject of the tool call. */
@@ -597,6 +609,17 @@ enum TranscriptToolState {
   pending,
   succeeded,
   failed,
+}
+
+/** A child invocation within a script, ordered by start time. */
+model NestedTool {
+  id: string;
+  name: string;
+  /** Available in expanded tool details. */
+  command?: string;
+  state: TranscriptToolState;
+  /** Available in expanded tool details. */
+  output?: string;
 }
 
 /** Subfleet init or subagent_* MCP tool operation name. */
@@ -1941,6 +1964,7 @@ model WebChatItem {
   tool_failed?: boolean;
   /** This observation marks a tool invocation as running in the background. */
   tool_background?: boolean;
+  nested_tools?: NestedTool[];
   images?: WebImage[];
   attempt_id: int64;
   /** Stable identity of the original direct or queued instruction. */
@@ -2824,6 +2848,7 @@ model WebTaskActivityDetail {
   error?: string;
   tool_failed?: boolean;
   tool_background?: boolean;
+  nested_tools?: NestedTool[];
 }
 
 @get
@@ -3864,6 +3889,7 @@ model SessionTranscriptEntry {
   tool_state?: TranscriptToolState;
   /** The tool invocation moved to the background. */
   tool_background?: boolean;
+  nested_tools?: NestedTool[];
   /** Single-line collapsed preview, bounded by the server. */
   tool_preview?: string;
   /** Whether opening this tool requires its logical detail. */
@@ -4001,6 +4027,7 @@ model WebSessionEntryDetail {
   result?: string;
   detail?: string;
   tool_background?: boolean;
+  nested_tools?: NestedTool[];
 }
 
 @get

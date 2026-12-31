@@ -1,8 +1,10 @@
 import { Button } from 'antd';
-import type { TranscriptFileLink, TranscriptToolArgument } from '../../api/types';
+import type { TranscriptEntry, TranscriptFileLink, TranscriptToolArgument } from '../../api/types';
 import type { FileSource, OpenFile } from '../../state/sourceFiles';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
+import { EntityIcon } from '../ui/EntityIcon';
+import { NO_TOOL_RESULT } from './backgroundTool';
 import { ToolArgumentsList, toolArguments } from './ToolArgumentsList';
 
 // Text for a completed background command with no reported output.
@@ -34,8 +36,11 @@ type ToolDetailView = {
 // The detail disclosure presents the current query state in place.
 export function ToolDetailBody({
   detail,
+  pending: active,
   onOpenFile,
 }: {
+  /** Whether nested work can still run. */
+  pending?: boolean;
   /** Current read, retry and payload state for the mounted tool. */
   detail: ToolDetailView;
   /** Opens a file grant from the loaded tool arguments. */
@@ -61,7 +66,7 @@ export function ToolDetailBody({
   if (detail.payload) {
     return (
       <div data-tool-detail-state="ready">
-        <ToolPayload {...detail.payload} onOpenFile={onOpenFile} />
+        <ToolPayload {...detail.payload} pending={active} onOpenFile={onOpenFile} />
       </div>
     );
   }
@@ -79,6 +84,10 @@ export function ToolDetailBody({
 
 // Structured input, output and argument file targets for one logical tool.
 type ToolPayloadProps = {
+  /** Ordered calls made by the script. */
+  nested?: TranscriptEntry['nested_tools'];
+  /** Whether unfinished nested calls are still active. */
+  pending?: boolean;
   /** Managed native arguments or preformatted session arguments. */
   args?: Record<string, unknown> | TranscriptToolArgument[];
   /** Managed argument file grants indexed by their original keys. */
@@ -101,6 +110,13 @@ type ToolPayloadProps = {
   error?: string;
 };
 
+// Input displayed verbatim for each nested command.
+const COMMAND_LABEL = 'Command';
+
+// Output labels shared by parent and nested calls.
+const RESULT_LABEL = 'Result';
+const ERROR_LABEL = 'Error';
+
 // Both timelines display structured, independently available input and output exactly once.
 export function ToolPayload({
   args,
@@ -111,6 +127,8 @@ export function ToolPayload({
   result,
   detail,
   showEmptyResult,
+  pending,
+  nested,
   failed,
   error,
 }: ToolPayloadProps) {
@@ -129,19 +147,46 @@ export function ToolPayload({
       )}
       {output && output !== error && (
         <BoundedPayloadBlock
-          label={failed && !error ? 'Error' : 'Result'}
+          label={failed && !error ? ERROR_LABEL : RESULT_LABEL}
           text={output}
           error={failed && !error}
         />
       )}
       {detail && detail !== subject && detail !== output && detail !== error && (
         <BoundedPayloadBlock
-          label={failed && !error ? 'Error' : DETAIL_LABEL}
+          label={failed && !error ? ERROR_LABEL : DETAIL_LABEL}
           text={detail}
           error={failed && !error}
         />
       )}
-      {error && <BoundedPayloadBlock label="Error" text={error} error />}
+      {error && <BoundedPayloadBlock label={ERROR_LABEL} text={error} error />}
+      {nested?.map((tool) => {
+        const unresolved = tool.state === 'pending' && !pending;
+        const failed = tool.state === 'failed';
+        return (
+          <section key={tool.id} className="sf-nested-tool">
+            <div className="sf-row">
+              <EntityIcon
+                kind="tool"
+                title={tool.name}
+                callState={unresolved ? undefined : tool.state}
+              />
+              <span className="sf-priority-primary" title={tool.name}>
+                {tool.name}
+              </span>
+              {unresolved && <span className="sf-tool-qualifier">{NO_TOOL_RESULT}</span>}
+            </div>
+            {tool.command && <BoundedPayloadBlock label={COMMAND_LABEL} text={tool.command} />}
+            {(tool.output || tool.state !== 'pending') && (
+              <BoundedPayloadBlock
+                label={failed ? ERROR_LABEL : RESULT_LABEL}
+                text={tool.output || EMPTY_TOOL_RESULT}
+                error={failed}
+              />
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }
