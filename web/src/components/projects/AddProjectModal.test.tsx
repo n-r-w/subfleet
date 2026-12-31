@@ -9,6 +9,17 @@ it('registers a selected folder and leaves the dialog open on a concurrent dupli
   // Arrange a browsable host directory and sequential add responses.
   const added = { key: 'p', name: 'Repo' };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/project-groups')) {
+      return Response.json({
+        groups: [
+          { id: 'grp_infra', name: 'Infra', project_count: 0 },
+          { id: 'grp_work', name: 'Work', project_count: 1, project_names: ['api'] },
+        ],
+        ungrouped_count: 0,
+        total_project_count: 1,
+      });
+    }
     if (init?.method === 'POST') {
       if (JSON.parse(String(init.body)).path === '/dev/repo')
         return Response.json(
@@ -83,6 +94,96 @@ it('registers a selected folder and leaves the dialog open on a concurrent dupli
     fireEvent.click(screen.getByRole('button', { name: /^Plain folder/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Add project' }));
     await vi.waitFor(() => expect(onAdded).toHaveBeenCalledWith(added));
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+// AddProjectModal pre-fills initialGroupIds and sends selected group_ids on both local add and clone/create.
+it('pre-fills active groups and sends group_ids on local add and clone submission', async () => {
+  // Arrange mocked directory listing, project groups catalog, and POST captures.
+  const posted: Array<{ path: string; body: Record<string, unknown> }> = [];
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/project-groups')) {
+      return Response.json({
+        groups: [
+          { id: 'grp_infra', name: 'Infra', project_count: 0 },
+          { id: 'grp_work', name: 'Work', project_count: 0 },
+        ],
+        ungrouped_count: 0,
+        total_project_count: 0,
+      });
+    }
+    if (url.pathname.endsWith('/directories')) {
+      return Response.json({
+        path: '/dev',
+        entries: [{ name: 'billing', path: '/dev/billing', is_git: true }],
+      });
+    }
+    if (init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      posted.push({ path: url.pathname, body });
+      if (url.pathname.endsWith('/projects/create')) {
+        return Response.json(
+          {
+            operation_id: body.operation_id,
+            status: 'succeeded',
+            project: { key: 'cloned', name: 'billing', root_path: '/dev/billing' },
+          },
+          { status: 202 },
+        );
+      }
+      return Response.json(
+        { key: 'p', name: 'billing', root_path: '/dev/billing' },
+        { status: 201 },
+      );
+    }
+    return Response.json({});
+  });
+  const onAdded = vi.fn();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  try {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <AddProjectModal initialGroupIds={['grp_work']} onAdded={onAdded} onClose={vi.fn()} />
+        </ConfigProvider>
+      </QueryClientProvider>,
+    );
+
+    // Assert pre-filled Work group tag renders in the shared picker.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove Work' })).toBeVisible());
+
+    // Act by adding Infra, selecting the local folder, and submitting.
+    fireEvent.click(screen.getByRole('combobox', { name: 'Project groups' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Infra' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^billing/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }));
+
+    // Assert local POST /projects carries the sorted selected group_ids.
+    await waitFor(() =>
+      expect(posted[0]).toEqual({
+        path: '/api/v1/web/projects',
+        body: { path: '/dev/billing', group_ids: ['grp_infra', 'grp_work'] },
+      }),
+    );
+
+    // Act by switching to Clone repository tab and submitting a clone with the same group picker.
+    fireEvent.click(screen.getByRole('tab', { name: 'Clone repository' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Repository URL' }), {
+      target: { value: 'https://example.com/org/service.git' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Clone and add' }));
+
+    // Assert POST /projects/create carries the selected group_ids.
+    await waitFor(() => expect(posted[1]?.path).toBe('/api/v1/web/projects/create'));
+    expect(posted[1]?.body).toMatchObject({
+      parent_path: '/dev',
+      folder_name: 'service',
+      repository_url: 'https://example.com/org/service.git',
+      group_ids: ['grp_infra', 'grp_work'],
+    });
   } finally {
     fetch.mockRestore();
   }

@@ -8,16 +8,18 @@ import { ProjectTabs } from '../projects/ProjectTabs';
 import SendingPreferences from '../shell/SendingPreferences';
 import { ViewHeader } from '../ui/ViewHeader';
 import { GitWritingForm } from './GitWritingForm';
+import ProjectGroupsSettings from './ProjectGroupsSettings';
 import QuotaSettingsSection from './QuotaSettingsSection';
 import './git-settings.css';
 import './settings-modal.css';
 
 /** Top-level global Workbench settings tabs. */
-export type SettingsTab = 'general' | 'memory' | 'git';
+export type SettingsTab = 'general' | 'groups' | 'memory' | 'git';
 
 /** Fixed tab order matching global Workbench preference groups. */
 const tabs = [
   { key: 'general', label: 'General' },
+  { key: 'groups', label: 'Project groups' },
   { key: 'memory', label: 'Memory & Search' },
   { key: 'git', label: 'Git writing' },
 ] as const;
@@ -79,6 +81,23 @@ export default function SettingsModal({
           <div className="sf-settings-slot">
             <SendingPreferences sending={sending} />
             {quota && <QuotaSettingsSection quota={quota} />}
+          </div>
+          <div className="sf-project-footer">
+            <Button size="small" onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        </div>
+      )}
+      {activeTab === 'groups' && (
+        <div
+          role="tabpanel"
+          id="sf-settings-groups-panel"
+          aria-labelledby="sf-settings-groups-tab"
+          className="sf-settings-panel"
+        >
+          <div className="sf-settings-slot">
+            <ProjectGroupsSettings />
           </div>
           <div className="sf-project-footer">
             <Button size="small" onClick={onClose}>

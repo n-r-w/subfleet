@@ -1,10 +1,11 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, type UseQueryResult } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
-import type { ReloadResult } from '../../api/types';
+import type { ProjectGroupsResponse, ReloadResult } from '../../api/types';
+import type { ProjectGroupsScope } from '../../state/useProjectGroups';
 import { stubElementWidth } from '../../test/layout';
 import type { SettingsTab } from '../settings/SettingsModal';
 import { TopBar } from './TopBar';
@@ -607,4 +608,121 @@ describe('TopBar reload config and status indicators', () => {
     expect(quotaTrigger).toHaveAttribute('data-compact', 'pill');
     expect(screen.getByRole('button', { name: 'Settings' })).toBeVisible();
   });
+
+  // TopBar jointly budgets ProjectGroupSwitcher and TopBarQuota across every responsive width tier.
+  it.each([
+    { width: 340, expectedGroupMode: 'icon', expectedQuotaMode: 'icon', compactUtilities: true },
+    {
+      width: 480,
+      expectedGroupMode: 'no-reset',
+      expectedQuotaMode: 'icon',
+      compactUtilities: false,
+    },
+    {
+      width: 539,
+      expectedGroupMode: 'no-reset',
+      expectedQuotaMode: 'icon',
+      compactUtilities: false,
+    },
+    { width: 540, expectedGroupMode: 'full', expectedQuotaMode: 'icon', compactUtilities: false },
+    { width: 679, expectedGroupMode: 'full', expectedQuotaMode: 'icon', compactUtilities: false },
+    { width: 680, expectedGroupMode: 'full', expectedQuotaMode: 'pill', compactUtilities: false },
+    { width: 1079, expectedGroupMode: 'full', expectedQuotaMode: 'pill', compactUtilities: false },
+    { width: 1080, expectedGroupMode: 'full', expectedQuotaMode: null, compactUtilities: false },
+  ])(
+    'budgets group switcher and quota cleanly at $width px',
+    async ({ width, expectedGroupMode, expectedQuotaMode, compactUtilities }) => {
+      // Arrange a bar at the target width with an active group filter and two quota subscriptions.
+      stubElementWidth('sf-topbar', width, 34);
+      const subscriptions = ['sub-1', 'sub-2'].map((id) => ({
+        id,
+        name: id,
+        short_name: id,
+        enabled: true,
+        updated_at: '2026-12-30T09:58:12Z',
+        has_error: false,
+        summary_windows: [
+          { key: '5h', label: '5h', duration_seconds: 18000, remaining_percent: 72 },
+        ],
+      }));
+      const catalogData: ProjectGroupsResponse = {
+        groups: [{ id: 'grp_work', name: 'Work', project_count: 2 }],
+        ungrouped_count: 0,
+        total_project_count: 2,
+      };
+      const projectGroups: ProjectGroupsScope = {
+        catalog: {
+          data: catalogData,
+          isPending: false,
+          isError: false,
+          error: null,
+          refetch: vi.fn(),
+        } as unknown as UseQueryResult<ProjectGroupsResponse>,
+        selected: ['grp_work'],
+        scopeKey: 'grp_work',
+        active: true,
+        realGroupIds: ['grp_work'],
+        scopeLabel: 'Work',
+        fullScopeLabel: 'Work',
+        toggle: vi.fn(),
+        selectOnly: vi.fn(),
+        reset: vi.fn(),
+        matches: () => true,
+      };
+
+      renderTopBar(vi.fn(), {
+        projectGroups,
+        quota: {
+          live: true,
+          displayMode: 'remaining',
+          updatedAt: '2026-12-30T09:58:12Z',
+          refreshing: false,
+          subscriptions,
+          visibleSubscriptions: subscriptions,
+          popoverOpen: false,
+          setPopoverOpen: vi.fn(),
+          summaryError: null,
+          retrySummary: vi.fn(),
+          detailLoading: false,
+          detailError: null,
+          retryDetail: vi.fn(),
+          saveError: null,
+          refreshError: null,
+          setDisplayMode: vi.fn(),
+          setSubscriptionEnabled: vi.fn(),
+          refresh: vi.fn(),
+        },
+      });
+
+      // Assert group switcher placement between status and quota and exact tier modes.
+      const status = screen.getByRole('status', { name: 'Connected' });
+      const groupTrigger = screen.getByRole('button', { name: 'Project groups: Work' });
+      const quotaTrigger = await screen.findByRole('button', { name: 'Subscription quota' });
+      expect(
+        status.compareDocumentPosition(groupTrigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).not.toBe(0);
+      expect(
+        groupTrigger.compareDocumentPosition(quotaTrigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).not.toBe(0);
+
+      const switcherContainer = groupTrigger.closest('.sf-group-switcher');
+      expect(switcherContainer).toHaveAttribute('data-mode', expectedGroupMode);
+      if (expectedGroupMode === 'full') {
+        expect(screen.getByRole('button', { name: 'Show all project groups' })).toBeVisible();
+      } else {
+        expect(screen.queryByRole('button', { name: 'Show all project groups' })).toBeNull();
+      }
+      if (expectedQuotaMode === null) {
+        expect(quotaTrigger).not.toHaveAttribute('data-compact');
+      } else {
+        expect(quotaTrigger).toHaveAttribute('data-compact', expectedQuotaMode);
+      }
+      if (compactUtilities) {
+        expect(screen.getByRole('button', { name: 'More actions' })).toBeVisible();
+        expect(document.querySelector('.sf-topbar')).toHaveAttribute('data-compact-left', 'true');
+      } else {
+        expect(screen.getByRole('button', { name: 'Settings' })).toBeVisible();
+      }
+    },
+  );
 });

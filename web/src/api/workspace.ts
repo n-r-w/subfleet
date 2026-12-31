@@ -24,6 +24,7 @@ import type {
   Resolution,
   TaskDeleteResult,
   TaskLifecycleResult,
+  UpdateProjectGeneralRequest,
   Workspace,
   WorkspaceError,
   WorkspaceTarget,
@@ -169,22 +170,22 @@ export function inspectProjectPath(path: string, signal?: AbortSignal) {
   });
 }
 
-/** Register a host folder as a project. */
-export function addProject(path: string, display_name?: string) {
-  return requestWorkspace<Project>(projectsUrl, jsonBody({ path, display_name }));
+/** Register a host folder as a project with optional group assignments. */
+export function addProject(path: string, display_name?: string, group_ids?: string[]) {
+  return requestWorkspace<Project>(
+    projectsUrl,
+    jsonBody({ path, display_name, ...(group_ids?.length ? { group_ids } : {}) }),
+  );
 }
 
-/** Read project settings including the setup script. */
+/** Read project settings including the setup script and group memberships. */
 export function getProject(key: string, signal?: AbortSignal) {
   return requestWorkspace<ProjectDetail>(projectUrl(key), { signal });
 }
 
-/** Change the visible label without modifying the checkout. */
-export function updateProjectName(key: string, display_name: string) {
-  return requestWorkspace<ProjectDetail>(
-    `${projectUrl(key)}/name`,
-    jsonBody({ display_name }, 'PUT'),
-  );
+/** Atomically update a project's display name, group memberships, or both. */
+export function updateProjectGeneral(key: string, patch: UpdateProjectGeneralRequest) {
+  return requestWorkspace<ProjectDetail>(`${projectUrl(key)}/general`, jsonBody(patch, 'PATCH'));
 }
 
 /** Save or clear the default setup script. */

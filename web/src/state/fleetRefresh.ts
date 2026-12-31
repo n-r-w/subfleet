@@ -13,6 +13,7 @@ const REFRESH_MATRIX = {
     'board',
     'workStages',
     'projectSummary',
+    'projectGroups',
   ],
   workspace: [
     'projects',
@@ -32,6 +33,8 @@ const REFRESH_MATRIX = {
     memoryKey[0],
     'board',
     'workStages',
+    'projectGroups',
+    'outcomes',
   ],
   quota: ['quota'],
 } as const;
@@ -41,7 +44,7 @@ type RefreshSignal = keyof typeof REFRESH_MATRIX | 'reconnect';
 /** A cache family refreshed by one or both signals. */
 type FleetQueryFamily = (typeof REFRESH_MATRIX)[keyof typeof REFRESH_MATRIX][number];
 /** Families whose initial reads may predate the subscription without a continuity proof. */
-type CutFamily = 'tasks' | 'outcomes';
+type CutFamily = 'tasks' | 'outcomes' | 'projectGroups';
 /** Every family that participates in coalescing. */
 const trackedFamilies = new Set([
   ...REFRESH_MATRIX.fleet,
@@ -52,6 +55,16 @@ const trackedFamilies = new Set([
 /** Refreshes active queries in a family without interrupting an ongoing read. */
 export function invalidateQueryFamily(queryClient: QueryClient, family: FleetQueryFamily) {
   return queryClient.invalidateQueries({ queryKey: [family] }, { cancelRefetch: false });
+}
+
+/** Refreshes every query family associated with a named refresh signal without duplicating lists. */
+export function invalidateRefreshSignal(
+  queryClient: QueryClient,
+  signal: keyof typeof REFRESH_MATRIX,
+) {
+  for (const family of REFRESH_MATRIX[signal]) {
+    void invalidateQueryFamily(queryClient, family);
+  }
 }
 
 /** Coalesces invalidations while keeping unrelated task snapshots fresh. */

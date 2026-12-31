@@ -10,8 +10,10 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { addProject, createProject, inspectProjectPath, WorkspaceApiError } from '../../api/client';
 import type { CreateProjectRequest, Project } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
+import { normalizeProjectGroupTokens } from '../../state/useProjectGroups';
 import { useProvision } from '../../state/useProvision';
 import { abbreviateHomePath } from '../../utils/format';
+import { ProjectGroupPicker } from '../projectgroups/ProjectGroupPicker';
 import {
   DirectoryPathInput,
   EmptyFolders,
@@ -46,6 +48,7 @@ const CLONING = 'Cloning repository…';
 const CREATING = 'Creating project…';
 const CANCEL_CLONE = 'Cancel clone';
 const CANCELING = 'Canceling…';
+const PROJECT_GROUPS_LABEL = 'Project groups';
 const TABS = [
   { key: 'local', label: 'Local folder' },
   { key: 'clone', label: 'Clone repository' },
@@ -73,9 +76,15 @@ function repositoryFolder(url: string) {
 
 /** Register a host folder, preparing a fresh directory first when requested. */
 export default function AddProjectModal({
+  initialGroupIds,
+  onManageGroups,
   onAdded,
   onClose,
 }: {
+  /** Pre-selected non-virtual group IDs from the active global TopBar scope. */
+  initialGroupIds?: readonly string[];
+  /** Opens global Settings directly on the Project groups tab. */
+  onManageGroups?: () => void;
   /** Reveals a successful registration. */
   onAdded: (project: Project) => void;
   /** Dismisses the dialog. */
@@ -96,7 +105,11 @@ export default function AddProjectModal({
   const [remote, setRemote] = useState('');
   const [customName, setCustomName] = useState<string>();
   const [displayName, setDisplayName] = useState('');
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>(() =>
+    normalizeProjectGroupTokens(initialGroupIds ?? []),
+  );
   const label = displayName.trim() || undefined;
+  const groupIds = selectedGroupIds.length > 0 ? selectedGroupIds : undefined;
   const clone = tab === 'clone';
   const addingExisting = !clone && !creating;
   const url = remote.trim();
@@ -113,7 +126,7 @@ export default function AddProjectModal({
     retry: false,
   });
   const register = useMutation({
-    mutationFn: (path: string) => addProject(path, label),
+    mutationFn: (path: string) => addProject(path, label, groupIds),
     onSuccess: (project) => onAdded(project),
   });
   const provision = useProvision<Omit<CreateProjectRequest, 'operation_id'>>(createProject);
@@ -184,6 +197,7 @@ export default function AddProjectModal({
       parent_path: directory.path,
       folder_name: name,
       display_name: label,
+      ...(groupIds ? { group_ids: groupIds } : {}),
       ...(clone ? { repository_url: url } : { initialize_git: initGit }),
     });
   }
@@ -415,6 +429,24 @@ export default function AddProjectModal({
             onPressEnter={submit}
           />
         </label>
+        <div className="sf-project-field">
+          <span>{PROJECT_GROUPS_LABEL}</span>
+          <ProjectGroupPicker
+            id="sf-add-project-groups"
+            ariaLabel={PROJECT_GROUPS_LABEL}
+            value={selectedGroupIds}
+            onChange={(next) => setSelectedGroupIds(normalizeProjectGroupTokens(next))}
+            disabled={pending}
+            onManageGroups={
+              onManageGroups
+                ? () => {
+                    onClose();
+                    onManageGroups();
+                  }
+                : undefined
+            }
+          />
+        </div>
         <div className="sf-project-message">
           {message ? (
             <div role="alert">{message}</div>

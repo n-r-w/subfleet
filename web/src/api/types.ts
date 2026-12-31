@@ -85,8 +85,25 @@ export type WebMemoryRebuildResponse = undefined;
 
 /** Ordering of project sections in the task list. */
 export type ProjectSort = components['schemas']['WebProjectSort'];
+/** Active sidebar text search mode. */
+export type TaskSearchMode = components['schemas']['WebTaskSearchMode'];
 /** Query parameters for project-grouped chat navigation. */
 export type TaskFilters = NonNullable<operations['GetTasks']['parameters']['query']>;
+/** Query parameters for scoped archive emptying. */
+export type EmptyArchiveFilters = NonNullable<operations['EmptyArchive']['parameters']['query']>;
+
+/** Durable project group catalog entry with assigned project metadata. */
+export type ProjectGroup = components['schemas']['WebProjectGroup'];
+/** Durable project groups catalog and workspace ungrouped totals. */
+export type ProjectGroupsResponse = components['schemas']['WebProjectGroupsResponse'];
+/** Request payload creating a project group. */
+export type CreateProjectGroupRequest = components['schemas']['WebCreateProjectGroup'];
+/** Request payload renaming a project group. */
+export type UpdateProjectGroupRequest = components['schemas']['WebUpdateProjectGroup'];
+/** Result reporting cleared membership links when deleting a project group. */
+export type ProjectGroupDeleteResult = components['schemas']['WebProjectGroupDeleteResult'];
+/** Atomic update payload for a project's display name and group memberships. */
+export type UpdateProjectGeneralRequest = components['schemas']['WebUpdateProjectGeneral'];
 
 /** Work-stage and board contracts generated from the Operator API. */
 export type WorkStageCategory = components['schemas']['WebWorkStageCategory'];
