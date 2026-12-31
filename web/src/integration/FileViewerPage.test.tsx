@@ -461,7 +461,8 @@ describe('standalone viewer', () => {
       if (denied) {
         reply = Response.json({ error: 'Access denied' }, { status: 403 });
         await act(async () => dirty());
-        expect(await screen.findByRole('alert')).toHaveTextContent('Access denied');
+        expect(await screen.findByRole('status')).toBeVisible();
+        expect(screen.queryByText('Access denied')).toBeNull();
         expect(screen.queryByRole('img', { name: file.name })).toBeNull();
       }
 
@@ -476,10 +477,10 @@ describe('standalone viewer', () => {
       await act(async () => document.dispatchEvent(new Event('visibilitychange')));
       await act(async () => dirty());
       if (denied) {
-        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('gone'));
+        expect(await screen.findByText('File not found on the host')).toBeVisible();
         expect(screen.queryByRole('img', { name: file.name })).toBeNull();
       } else {
-        expect(await screen.findByRole('alert')).toHaveTextContent('File is out of date');
+        expect(await screen.findByRole('status')).toHaveTextContent('File is out of date');
         expect(screen.getByRole('img', { name: file.name })).toBeVisible();
       }
       if (!denied) expect(reads).toBe(beforeHidden + 1);

@@ -17,6 +17,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type MenuProps, Modal, Popconfirm, Popover } from 'antd';
 import { lazy, type ReactElement, Suspense, useRef, useState } from 'react';
 import type { TaskCard } from '../../api/types';
+import { useManualRead } from '../../state/readFeedback';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { isEditorMenuKey, useOpenInEditorMenuItem } from '../editor/OpenInEditorMenuItem';
 import { COPY_REFERENCE } from '../memory/referenceLabels';
@@ -396,6 +397,7 @@ export function ProjectLifecycleMenu({
     staleTime: 0,
     enabled: open && !archived,
   });
+  const manual = useManualRead(summary.refetch);
   const active = summary.data?.active_count ?? 0;
   const archivedCount = summary.data?.archived_count ?? 0;
   const managed = summary.data?.managed_worktrees_count ?? 0;
@@ -428,7 +430,7 @@ export function ProjectLifecycleMenu({
       icon: <ReloadOutlined aria-hidden />,
       label: (
         <span className="sf-project-menu-detail">
-          Retry project actions: {summary.error.message}
+          Retry project actions{summary.error === manual.failure && `: ${summary.error.message}`}
         </span>
       ),
     });
@@ -459,7 +461,7 @@ export function ProjectLifecycleMenu({
         items,
         onClick: ({ key }) => {
           if (key === 'retry') {
-            void summary.refetch();
+            void manual.refresh();
             return;
           }
           setOpen(false);

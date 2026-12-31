@@ -10,6 +10,7 @@ import {
   useUpdateProjectGroup,
 } from '../../state/useProjectGroups';
 import { ProjectGroupsIcon } from '../projectgroups/ProjectGroupSwitcher';
+import { ReadIssue } from '../ui/ReadIssue';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 import './project-groups-settings.css';
@@ -336,11 +337,12 @@ export default function ProjectGroupsSettings() {
           {createError}
         </div>
       )}
+      {catalog.isRefetchError && <ReadIssue query={catalog} />}
       {catalog.isPending ? (
         <div className="sf-pg-settings-status" role="status">
           {LOADING_LABEL}
         </div>
-      ) : catalog.isError ? (
+      ) : catalog.isError && !catalog.data ? (
         <div className="sf-pg-settings-status" role="alert">
           <span>{LOAD_ERROR_FALLBACK}</span>
           <Button size="small" onClick={() => void catalog.refetch()}>

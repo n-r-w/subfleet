@@ -11,6 +11,7 @@ import {
 } from '../api/settings';
 import { ApiError } from '../api/transport';
 import type { QuotaDisplayMode, WebQuotaResponse, WebQuotaSubscription } from '../api/types';
+import { useManualRead } from './readFeedback';
 import type { StreamConnectionState } from './useWebStream';
 
 /** Shared TanStack Query prefix invalidated by quota SSE and reconnect reconciliation. */
@@ -68,7 +69,11 @@ export interface QuotaController {
   popoverOpen: boolean;
   /** Opens or closes the TopBar breakdown popover. */
   setPopoverOpen: (open: boolean) => void;
-  /** Error message when fetching initial quota summary fails without cached subscriptions. */
+  /** Automatic reads failed without confirming the current quota. */
+  summaryUnavailable?: boolean;
+  /** A previously loaded breakdown could not be refreshed. */
+  detailStale?: boolean;
+  /** Diagnostic for an explicit summary retry. */
   summaryError: string | null;
   /** Retries fetching the quota summary snapshot. */
   retrySummary: () => void;
@@ -461,22 +466,27 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
     refreshMutate();
   }, [live, refreshMutate, refreshPending, serverRefreshing]);
 
-  const refetchSummary = summaryQuery.refetch;
+  const { refresh: refetchSummary, failure: summaryFailure } = useManualRead(summaryQuery.refetch);
   const retrySummary = useCallback(() => {
     if (!live) return;
     void refetchSummary();
   }, [live, refetchSummary]);
 
-  const refetchDetail = detailQuery.refetch;
+  const { refresh: refetchDetail, failure: detailFailure } = useManualRead(detailQuery.refetch);
   const retryDetail = useCallback(() => {
     void refetchDetail();
   }, [refetchDetail]);
 
+  const summaryUnavailable = summaryQuery.isError && summaryQuery.error !== summaryFailure;
   const summaryError =
-    !activeData && summaryQuery.isError ? formatQuotaError(summaryQuery.error) : null;
+    summaryQuery.error && !summaryUnavailable ? formatQuotaError(summaryQuery.error) : null;
+  const detailStale =
+    effectivePopoverOpen && detailQuery.isRefetchError && detailQuery.error !== detailFailure;
   const detailLoading = effectivePopoverOpen && detailQuery.isFetching && !detailQuery.data;
   const detailError =
-    effectivePopoverOpen && detailQuery.isError ? formatQuotaError(detailQuery.error) : null;
+    effectivePopoverOpen && detailQuery.isError && !detailStale
+      ? formatQuotaError(detailQuery.error)
+      : null;
   const updatedAt = activeData?.updated_at;
 
   return useMemo<QuotaController>(
@@ -489,6 +499,8 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
       visibleSubscriptions,
       popoverOpen: effectivePopoverOpen,
       setPopoverOpen,
+      summaryUnavailable,
+      detailStale,
       summaryError,
       retrySummary,
       detailLoading,
@@ -509,6 +521,8 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
       visibleSubscriptions,
       effectivePopoverOpen,
       setPopoverOpen,
+      summaryUnavailable,
+      detailStale,
       summaryError,
       retrySummary,
       detailLoading,

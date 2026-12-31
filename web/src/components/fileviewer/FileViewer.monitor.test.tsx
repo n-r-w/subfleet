@@ -181,8 +181,9 @@ it('clears retained attribution after an incompatible refresh', async () => {
     ),
   );
 
-  // Assert the diagnostic replaces the gutter and its open details, not the source.
-  expect(await screen.findByRole('alert')).toBeVisible();
+  // Assert a quiet status replaces the gutter and its open details, not the source.
+  expect(await screen.findByText('Git blame unavailable')).toBeVisible();
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(
     screen.queryByRole('button', { name: 'Git blame details (Line 1)' }),
   ).not.toBeInTheDocument();

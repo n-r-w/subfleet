@@ -11,6 +11,7 @@ import { type CodeSourceHandle, CodeSourceSurface } from '../codeeditor/CodeSour
 import { EditorNotices } from '../codeeditor/EditorNotices';
 import type { LineRange, TextFormat } from '../codeeditor/textFormat';
 import type { ExternalDiskNotice, SaveConflict } from '../codeeditor/useDocumentBuffer';
+import { ReadStatus } from '../ui/ReadIssue';
 import { useCopyText } from '../ui/useCopyText';
 import { BlameErrorBar, BlamePopover } from './BlamePopover';
 import { type BlameLineEntry, createBlameGutterExtension, indexFileBlame } from './blameGutter';
@@ -108,6 +109,8 @@ interface BodyProps {
   blame?: WebFileBlameResponse;
   /** True while active Git blame is paused due to unsaved local edits. */
   blamePaused?: boolean;
+  /** Automatically refreshed attribution is unavailable. */
+  backgroundBlameFailure?: boolean;
   /** Complete diagnostic for an attribution-only failure. */
   blameDiagnostic?: string;
   /** Retries the attribution without re-opening source. */
@@ -120,6 +123,8 @@ interface BodyProps {
   inspectFrame: () => Promise<WebFileResponse | undefined>;
   // Current inspection failure, which takes precedence over stale data.
   error: Error | null;
+  /** A monitor update, rather than a user action, failed. */
+  backgroundFailure?: boolean;
   /** Whether the document was opened directly from the Files browser rather than a transcript grant. */
   isBrowserOpen?: boolean;
   /** Interactive selection, separate from a file locator. */
@@ -405,7 +410,11 @@ function SourceEditorWithBlame(props: BodyProps & { file: WebFileResponse }) {
   return (
     <>
       {blameDiagnostic !== undefined && (
-        <BlameErrorBar diagnostic={blameDiagnostic} onRetry={onRetryBlame} />
+        <BlameErrorBar
+          background={props.backgroundBlameFailure}
+          diagnostic={blameDiagnostic}
+          onRetry={onRetryBlame}
+        />
       )}
       {currentLineEntry && (
         <div className="sf-blame-a11y-bar">
@@ -471,12 +480,16 @@ export function FileViewerBody(props: BodyProps) {
         {stale && !props.externalNotice && (
           <div
             className="sf-html-preview-actions"
-            role="alert"
+            role={props.backgroundFailure ? undefined : 'alert'}
             data-code={error instanceof WebFileApiError ? error.code : undefined}
           >
-            <span>
-              {staleLabel}: {error?.message}
-            </span>
+            {props.backgroundFailure ? (
+              <ReadStatus stale label={staleLabel} />
+            ) : (
+              <span>
+                {staleLabel}: {error?.message}
+              </span>
+            )}
             {!props.frameMounted ? (
               <Button
                 size="small"
@@ -500,9 +513,13 @@ export function FileViewerBody(props: BodyProps) {
         : (error.code ?? 'internal_error')
       : 'internal_error';
   return (
-    <section className="sf-file-card" role="alert" data-code={code}>
+    <section
+      className="sf-file-card"
+      role={props.backgroundFailure ? 'status' : 'alert'}
+      data-code={code}
+    >
       <h3>{isBrowserOpen && code === 'grant_invalid' ? openFailureTitle : errorTitles[code]}</h3>
-      <p>{error.message}</p>
+      {!props.backgroundFailure && <p>{error.message}</p>}
       {isBrowserOpen ? (
         <Button
           size="small"

@@ -15,6 +15,7 @@ import type {
   UpdateProjectGeneralRequest,
 } from '../api/types';
 import { invalidateRefreshSignal } from './fleetRefresh';
+import { useManualRead } from './readFeedback';
 import { useStoredValue } from './usePreference';
 
 /** Reserved scope token representing projects without any assigned group. */
@@ -94,7 +95,7 @@ export interface ProjectGroupsCatalog {
   readonly isPending: boolean;
   /** True when the latest catalog read failed. */
   readonly isError: boolean;
-  /** Latest catalog read failure, if any. */
+  /** Detailed diagnostic only for an unsuccessful manual retry. */
   readonly error: Error | null;
   /** Retries the catalog query after a failure. */
   readonly refetch: () => Promise<unknown>;
@@ -251,6 +252,7 @@ export function useProjectGroupsScope(): ProjectGroupsScope {
     false,
   );
   const catalogQuery = useProjectGroups(true);
+  const manual = useManualRead(catalogQuery.refetch);
   const groups = catalogQuery.data?.groups;
 
   useEffect(() => {
@@ -299,10 +301,10 @@ export function useProjectGroupsScope(): ProjectGroupsScope {
     selected,
     selectedSet,
     setStored,
-    refetch: catalogQuery.refetch,
+    refetch: manual.refresh,
   });
   useLayoutEffect(() => {
-    handlersRef.current = { selected, selectedSet, setStored, refetch: catalogQuery.refetch };
+    handlersRef.current = { selected, selectedSet, setStored, refetch: manual.refresh };
   });
 
   // Keep action identities stable across renders even though useStoredValue returns a fresh setter.
@@ -342,7 +344,7 @@ export function useProjectGroupsScope(): ProjectGroupsScope {
       totalProjectCount: catalogQuery.data?.total_project_count ?? 0,
       isPending: catalogQuery.isPending,
       isError: catalogQuery.isError,
-      error: catalogQuery.error,
+      error: catalogQuery.error === manual.failure ? catalogQuery.error : null,
       refetch: actions.refetch,
     }),
     [
@@ -350,6 +352,7 @@ export function useProjectGroupsScope(): ProjectGroupsScope {
       catalogQuery.data?.total_project_count,
       catalogQuery.data?.ungrouped_count,
       catalogQuery.error,
+      manual.failure,
       catalogQuery.isError,
       catalogQuery.isPending,
       groups,

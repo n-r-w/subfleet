@@ -5,6 +5,7 @@ import { rebuildMemoryIndex } from '../../api/client';
 import type { WebMemoryProviderStatus, WebMemoryStatusResponse } from '../../api/types';
 import { memoryKey, memoryStatusOptions } from '../../state/memoryQueries';
 import { formatDuration } from '../../utils/time';
+import { ReadIssue } from '../ui/ReadIssue';
 import './memory-settings.css';
 
 /** Labels distinguish interactive retrieval from agent-only reranking. */
@@ -123,11 +124,7 @@ export default function MemorySettingsSection() {
           </Button>
         )}
       </div>
-      {query.error && (
-        <p role="alert" className="sf-memory-error">
-          {query.error.message}
-        </p>
-      )}
+      <ReadIssue query={query} />
       {status?.enabled === false && <p>{modes.disabled}</p>}
       {loading && (
         <dl aria-busy="true">

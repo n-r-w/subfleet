@@ -9,6 +9,7 @@ import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { ProjectFilesState } from '../../state/useFileBrowser';
 import { monitorOwner, useMonitorInterest } from '../../state/useLiveWorkspace';
 import { treeDepthStyle } from '../ui/ActionRow';
+import { ReadIssue } from '../ui/ReadIssue';
 import { DecorationNotice } from './CoverageNotice';
 import {
   browserLabels,
@@ -115,20 +116,24 @@ function ProjectFolder({
   /** Git refresh generation inherited from the project tree. */
   gitTick: number;
 }) {
-  const { data, error, refetch, snapshot } = useProjectFolder(project, path);
+  const folder = useProjectFolder(project, path);
+  const { data, error, refetch, snapshot } = folder;
   if (checkoutUnavailable(error))
     return <UnavailableCheckout error={error} onSwitch={project.onSwitch} />;
   if (error && !data) return <ListingError error={error} retry={() => void refetch()} />;
   if (!data) return <ListingLoading />;
   return (
-    <ProjectRows
-      project={project}
-      entries={data.entries}
-      depth={depth}
-      truncated={data.truncated}
-      membership={snapshot}
-      gitTick={gitTick}
-    />
+    <>
+      <ReadIssue query={folder} />
+      <ProjectRows
+        project={project}
+        entries={data.entries}
+        depth={depth}
+        truncated={data.truncated}
+        membership={snapshot}
+        gitTick={gitTick}
+      />
+    </>
   );
 }
 
@@ -335,6 +340,8 @@ export function ProjectTree(project: ProjectProps) {
           }
         />
       )}
+      {root.data && <ReadIssue query={root} />}
+      {input && search.data && <ReadIssue query={search} />}
       <DecorationNotice {...decorationIssues} />
       <FileScroll
         id={navigation.listId}

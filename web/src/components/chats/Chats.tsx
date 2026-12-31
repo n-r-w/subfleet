@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
 import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import { useChatCheckout } from '../../state/useChatCheckout';
+import type { useOutcomes } from '../../state/useOutcomes';
 import { formatNoProjectsInScope, type ProjectGroupsScope } from '../../state/useProjectGroups';
 import { taskDestination } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
@@ -19,6 +20,7 @@ import { REFERENCE_COPIED } from '../memory/referenceLabels';
 import { ActionRow } from '../ui/ActionRow';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
+import { ReadIssue } from '../ui/ReadIssue';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton } from '../ui/ViewHeader';
 import { WorkflowBadge } from '../ui/WorkflowBadge';
@@ -348,7 +350,7 @@ interface ChatsProps {
   /** Opens global history search scoped directly to the chosen project. */
   onSearchProject?: (project: TaskCard['project'], trigger: HTMLElement | null) => void;
   /** Outcome refresh failure, shown inside the sidebar. */
-  error: Error | null;
+  outcomeQuery: ReturnType<typeof useOutcomes>['outcomeQuery'];
 }
 
 // Sidebar for the active workspace and Archive.
@@ -366,7 +368,7 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
   onOpenAddProject,
   onOpenProjectSettings,
   onSearchProject,
-  error,
+  outcomeQuery,
 }: ChatsProps) {
   const navigate = useNavigate();
   const { search: routeSearch } = useLocation();
@@ -460,14 +462,12 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
     <>
       {manualDialog}
       <ChatListControls chatList={chatList} onOpenAddProject={onOpenAddProject} />
-      {error && <div role="alert">Cannot refresh outcomes: {error.message}</div>}
-      {showError && (
+      {outcomeQuery && <ReadIssue query={outcomeQuery} />}
+      {showError && !list.isFetchNextPageError && <ReadIssue query={list} />}
+      {showError && list.isFetchNextPageError && (
         <div role="alert">
           {list.error?.message}{' '}
-          <Button
-            size="small"
-            onClick={() => (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
-          >
+          <Button size="small" onClick={() => list.fetchNextPage()}>
             {RETRY}
           </Button>
         </div>

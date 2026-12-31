@@ -33,6 +33,8 @@ interface Facts {
   review?: components['schemas']['WebGitReviewStatus'];
   /** Hosted status lookup is currently in flight. */
   checkingReview?: boolean;
+  /** A failed lookup cannot confirm the remote branch is safe to republish. */
+  reviewFailed?: boolean;
 }
 
 /** One recommendation, alternate commands and the separate hosted review shortcut. */
@@ -68,6 +70,7 @@ export function gitDecision({
   partial,
   review,
   checkingReview,
+  reviewFailed,
 }: Facts): Decision {
   if (!state || running || state.has_conflicts) {
     return {
@@ -110,7 +113,7 @@ export function gitDecision({
   const remoteUpstreamGone =
     upstream_gone && !!state.upstream_remote && state.upstream_remote !== '.';
   const awaitingGoneReview = remoteUpstreamGone && !!checkingReview;
-  const failedGoneReview = remoteUpstreamGone && review?.lookup_status === 'error';
+  const failedGoneReview = remoteUpstreamGone && reviewFailed;
   // A remote rejection is newer evidence than the locally cached tracking ref.
   const requiresFetch = partial?.push_error_kind === 'non_fast_forward';
   const push = tracking && !detached && !unborn && ahead > 0 && !behind && !requiresFetch;

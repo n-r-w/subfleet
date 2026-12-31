@@ -8,6 +8,7 @@ import { stopKey, type Workbench } from '../../state/useWorkbench';
 import { outcomeLabel } from '../../utils/format';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { IntentButton } from '../ui/IntentButton';
+import { ReadIssue } from '../ui/ReadIssue';
 
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 
@@ -36,7 +37,6 @@ export function useStop(
     queryKey: ['stopScope', task, session, generation],
     enabled: !!chat && work.live,
     queryFn: ({ signal }) => fetchStopScope(task, session, signal),
-    retry: false,
   });
   const preview = scope.data;
   const [review, setReview] = useState<StopScope>();
@@ -199,14 +199,7 @@ export function useStop(
   const hasIssues = !!(scope.error || (error && !dialog) || pending?.error || problems.length);
   const issues = (
     <div className="sf-stop-issues">
-      {scope.error && (
-        <div role="alert">
-          {scope.error.message}{' '}
-          <Button size="small" disabled={!work.live} onClick={() => void scope.refetch()}>
-            Try again
-          </Button>
-        </div>
-      )}
+      <ReadIssue query={scope} disabled={!work.live} />
       {error && !dialog && <div role="alert">{error.message}</div>}
       {pending?.error && (
         <div>
@@ -225,7 +218,7 @@ export function useStop(
       )}
       {problems.map(({ r, members, id }) => (
         <Fragment key={id}>
-          {r.error && <div role="alert">{r.error.message}</div>}
+          <ReadIssue query={r} disabled={!work.live} />
           {r.data?.error && <div role="alert">{r.data.error}</div>}
           {members.map((m) => (
             <div key={m.id} data-state={m.disposition}>

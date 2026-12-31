@@ -3,6 +3,7 @@ import { App, Button, Popover } from 'antd';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { WebFileBlameCommit } from '../../api/types';
 import { formatCalendarDateTime, formatFullCalendarDateTime } from '../../utils/time';
+import { ReadStatus } from '../ui/ReadIssue';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton } from '../ui/ViewHeader';
 import './BlameGutter.css';
@@ -186,6 +187,7 @@ export function BlamePopover({
 
 /** Recovery labels for unavailable attribution, independent of file inspection. */
 const errorLabels = {
+  unavailable: 'Git blame unavailable',
   summary: 'Git blame could not be loaded for this file.',
   show: 'Details',
   hide: 'Hide details',
@@ -194,13 +196,25 @@ const errorLabels = {
 
 /** Leaves source readable while exposing the complete blame failure on demand. */
 export function BlameErrorBar({
+  background,
   diagnostic,
   onRetry,
 }: {
+  /** Monitor updates only report availability. */
+  background?: boolean;
   diagnostic: string;
   onRetry: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  if (background)
+    return (
+      <div>
+        <ReadStatus stale={false} label={errorLabels.unavailable} />{' '}
+        <Button size="small" onClick={onRetry}>
+          {errorLabels.retry}
+        </Button>
+      </div>
+    );
   return (
     <div role="alert" className="sf-blame-error">
       <div className="sf-blame-error-bar">

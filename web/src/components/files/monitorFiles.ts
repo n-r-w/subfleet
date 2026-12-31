@@ -35,10 +35,8 @@ export function useMembership<T>(
     queryKey: key,
     enabled: visible && enabled,
     staleTime: Infinity,
-    retry: false,
     queryFn: async ({ signal }): Promise<Membership<T>> => {
       const automatic = pending.current;
-      pending.current = false;
       return { data: await read(signal), automatic };
     },
   });
@@ -49,7 +47,9 @@ export function useMembership<T>(
     query.fetchStatus,
     () => {
       pending.current = true;
-      void query.refetch({ cancelRefetch: false });
+      void query.refetch({ cancelRefetch: false }).finally(() => {
+        pending.current = false;
+      });
     },
     enabled,
   );
@@ -85,13 +85,12 @@ export function useFileDecorations(
     queryKey: key,
     enabled: visible && git && paths.length > 0,
     staleTime: Infinity,
-    retry: false,
     queryFn: async ({ signal }): Promise<DecorationBatch> => {
       // A new batch created by a monitor-driven membership read uses the same scheduling policy.
       const state = client.getQueryState(key);
       const cold = !state?.data && !state?.error;
       const background = automatic.current || (cold && !!membership?.automatic);
-      automatic.current = false;
+
       if (background) readDirty.current = { owner, tick: dirty };
       const decorations = new Map<string, FileDecoration>();
       const errors = new Set<string>();
@@ -117,7 +116,9 @@ export function useFileDecorations(
     () => {
       if (readDirty.current?.owner === owner && readDirty.current.tick === dirty) return;
       automatic.current = true;
-      void refetch({ cancelRefetch: false });
+      void refetch({ cancelRefetch: false }).finally(() => {
+        automatic.current = false;
+      });
     },
     git,
   );

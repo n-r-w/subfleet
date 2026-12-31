@@ -82,9 +82,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.queryByRole('button', { name: /send|stop|steer/i })).toBeNull();
     fail = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
-    await waitFor(() =>
-      expect(screen.getAllByText(/Network unavailable/).length).toBeGreaterThan(0),
-    );
+    await waitFor(() => expect(screen.getAllByText('Data out of date').length).toBeGreaterThan(0));
+    expect(screen.queryByText(/Network unavailable/)).toBeNull();
     expect(screen.getByTitle('Check dependencies')).toBeVisible();
     expect(screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ })).toBeVisible();
   });

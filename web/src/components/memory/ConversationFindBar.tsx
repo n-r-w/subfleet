@@ -8,6 +8,7 @@ import { memoryKey } from '../../state/memoryQueries';
 import { nextReadSequence } from '../../state/readSequence';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { historyPlacementAttribute } from '../stream/useHistorySeek';
+import { ReadIssue } from '../ui/ReadIssue';
 import { IconButton } from '../ui/ViewHeader';
 import './conversation-find.css';
 
@@ -264,7 +265,6 @@ export default function ConversationFindBar({
     queryKey: baseKey,
     queryFn: ({ signal }) => findInConversation({ ...target, q: activeQuery }, signal),
     enabled: !!activeQuery,
-    retry: false,
   });
   const total = activeQuery ? (initial.data?.total_entries ?? 0) : 0;
   const index = Math.min(selected ?? total - 1, total - 1);
@@ -274,7 +274,6 @@ export default function ConversationFindBar({
     queryKey: [...baseKey, offset],
     queryFn: ({ signal }) => findInConversation({ ...target, q: activeQuery, offset }, signal),
     enabled: !!activeQuery && index >= 0 && !firstMatch,
-    retry: false,
   });
   const match = firstMatch ?? (activeQuery ? page.data?.matches[index - offset] : undefined);
   const error = activeQuery ? (initial.error ?? page.error) : null;
@@ -358,11 +357,14 @@ export default function ConversationFindBar({
       <IconButton label="Previous match" icon="‹" disabled={!total} onClick={() => step(-1)} />
       <IconButton label="Next match" icon="›" disabled={!total} onClick={() => step(1)} />
       <IconButton label="Close find" icon="×" onClick={onClose} />
-      {error && (
-        <span className="sf-find-error" role="alert">
-          {error.message}
-        </span>
-      )}
+      {error &&
+        (initial.isRefetchError || page.isRefetchError ? (
+          <ReadIssue query={initial.error ? initial : page} />
+        ) : (
+          <span className="sf-find-error" role="alert">
+            {error.message}
+          </span>
+        ))}
     </div>
   );
 }

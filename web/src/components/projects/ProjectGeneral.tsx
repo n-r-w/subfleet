@@ -6,6 +6,7 @@ import type { UpdateProjectGeneralRequest } from '../../api/types';
 import { normalizeProjectGroupTokens, useUpdateProjectGeneral } from '../../state/useProjectGroups';
 import { abbreviateHomePath } from '../../utils/format';
 import { ProjectGroupPicker } from '../projectgroups/ProjectGroupPicker';
+import { ReadIssue } from '../ui/ReadIssue';
 
 /** Stable UI labels and help copy for Project settings > General. */
 const PROJECT_FOLDER_LABEL = 'Project folder';
@@ -14,8 +15,6 @@ const PROJECT_NAME_HELP = 'Leave blank to use the folder name. The folder won’
 const PROJECT_GROUPS_LABEL = 'Project groups';
 const PROJECT_GROUPS_HELP = 'Optional. Include this project in one or more groups.';
 const OBSERVED_GROUPS_NOTE = 'Register via Add project to assign it to project groups.';
-const LOAD_GROUPS_ERROR_FALLBACK = 'Could not load project settings.';
-const RETRY_LABEL = 'Retry';
 const CANCEL_LABEL = 'Cancel';
 const CLOSE_LABEL = 'Close';
 const SAVE_LABEL = 'Save';
@@ -151,14 +150,7 @@ export function ProjectGeneral({
             <span className="sf-project-root">{OBSERVED_GROUPS_NOTE}</span>
           </div>
         )}
-        {projectQuery.isError && (
-          <div className="sf-project-message">
-            <div role="alert">{projectQuery.error?.message || LOAD_GROUPS_ERROR_FALLBACK}</div>
-            <Button size="small" type="text" onClick={() => void projectQuery.refetch()}>
-              {RETRY_LABEL}
-            </Button>
-          </div>
-        )}
+        <ReadIssue query={projectQuery} />
         {save.error && (
           <div className="sf-project-message">
             <div role="alert">{save.error.message}</div>

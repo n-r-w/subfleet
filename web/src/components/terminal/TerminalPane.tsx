@@ -1,3 +1,4 @@
+import { ReadIssue } from '../ui/ReadIssue';
 import '@xterm/xterm/css/xterm.css';
 import './TerminalPane.css';
 import { CompressOutlined, ExpandOutlined, PlusOutlined } from '@ant-design/icons';
@@ -188,9 +189,7 @@ function ScopedTerminalPane({
     await client.invalidateQueries(terminalLists);
   }
 
-  const diagnostics = new Set(
-    [data?.launch_error?.error, query.error?.message, mutation.error?.message].filter(Boolean),
-  );
+  const diagnostics = new Set([data?.launch_error?.error, mutation.error?.message].filter(Boolean));
   return (
     <div className="sf-terminal-pane">
       {(sessions.length > 0 || focusExpanded) && (
@@ -227,6 +226,7 @@ function ScopedTerminalPane({
           {abbreviateHomePath(scope, homePath)}
         </code>
       )}
+      <ReadIssue query={query} />
       {diagnostics.size > 0 && (
         <div className={active ? 'sf-terminal-status' : 'sf-terminal-state sf-terminal-failure'}>
           <div className="sf-terminal-alert" role="alert">
@@ -235,11 +235,7 @@ function ScopedTerminalPane({
               <span key={diagnostic}>{diagnostic}</span>
             ))}
           </div>
-          {query.isError && (
-            <Button size="small" onClick={() => query.refetch()}>
-              {labels.retry}
-            </Button>
-          )}
+
           {!active && canLaunch && mutation.isError && !query.isError && (
             <Button size="small" disabled={busy} onClick={openTab}>
               {labels.newTerminal}

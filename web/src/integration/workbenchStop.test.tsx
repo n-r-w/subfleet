@@ -167,7 +167,8 @@ describe('Managed workbench', () => {
     // Act: lose confirmation of the already mounted parent chat.
     parentUnavailable = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    await screen.findByText('Parent temporarily unavailable');
+    await screen.findByText('Data out of date');
+    expect(screen.queryByText('Parent temporarily unavailable')).toBeNull();
     // Assert the retained warning remains visible but cannot authorize another stop.
     await waitFor(() => expect(screen.getByText(/may still be running/)).toBeVisible());
     fireEvent.click(warning);

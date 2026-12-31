@@ -3,6 +3,7 @@ import { Button, Input } from 'antd';
 import { useState } from 'react';
 import { getProject, updateProjectSetupScript } from '../../api/client';
 import { useDelayedValue } from '../../state/useDelayedValue';
+import { ReadIssue } from '../ui/ReadIssue';
 
 /** Values supplied by Subfleet when it runs project setup. */
 const SETUP_ENV = [
@@ -55,7 +56,7 @@ export function ProjectSetupScript({
     },
   });
   const loading = useDelayedValue(project.isPending ? 'Loading setup script…' : undefined);
-  const error = save.error ?? project.error;
+  const error = save.error;
   return (
     <div
       role="tabpanel"
@@ -92,17 +93,9 @@ export function ProjectSetupScript({
         </dl>
         <div className="sf-project-message">
           {error ? (
-            <div role="alert">
-              {error.message}
-              {project.error && (
-                <>
-                  {' '}
-                  <Button size="small" type="text" onClick={() => project.refetch()}>
-                    Retry
-                  </Button>
-                </>
-              )}
-            </div>
+            <div role="alert">{error.message}</div>
+          ) : project.error ? (
+            <ReadIssue query={project} />
           ) : draft && isDirty && draft.base !== saved ? (
             <small role="status">
               The saved script changed elsewhere. Your draft is unchanged.

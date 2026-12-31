@@ -7,6 +7,7 @@ import {
   UNGROUPED_PROJECT_GROUP_TOKEN,
   useProjectGroups,
 } from '../../state/useProjectGroups';
+import { ReadIssue } from '../ui/ReadIssue';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import './project-groups.css';
 import './project-group-picker.css';
@@ -149,11 +150,12 @@ export function ProjectGroupPicker({
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
+      {catalog.isRefetchError && <ReadIssue query={catalog} />}
       {catalog.isPending ? (
         <div className="sf-group-pop-status" role="status">
           {LOADING_LABEL}
         </div>
-      ) : catalog.isError ? (
+      ) : catalog.isError && !catalog.data ? (
         <div className="sf-group-pop-status" role="alert">
           <span>{catalog.error?.message || LOAD_ERROR_FALLBACK}</span>
           <Button size="small" onClick={() => void catalog.refetch()}>

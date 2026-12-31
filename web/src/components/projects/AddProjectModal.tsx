@@ -22,6 +22,7 @@ import {
   useDirectoryBrowser,
 } from '../ui/DirectoryBrowser';
 import { EntityIcon } from '../ui/EntityIcon';
+import { ReadIssue } from '../ui/ReadIssue';
 import { IconButton } from '../ui/ViewHeader';
 import { ProjectDialog } from './ProjectDialog';
 import { ProjectTabs } from './ProjectTabs';
@@ -124,7 +125,6 @@ export default function AddProjectModal({
     queryKey: ['directories', 'project-inspection', selected?.path],
     queryFn: ({ signal }) => inspectProjectPath(selected?.path ?? '', signal),
     enabled: addingExisting && !!selected?.inspect,
-    retry: false,
   });
   const register = useMutation({
     mutationFn: (path: string) => addProject(path, label, groupIds),
@@ -159,10 +159,7 @@ export default function AddProjectModal({
   const failure = provision.lost
     ? LOST
     : (provision.rejection?.message ?? (failed ? operation.error : undefined));
-  const message =
-    (addingExisting ? (register.error?.message ?? inspected.error?.message) : failure) ??
-    listing.error?.message ??
-    invalid;
+  const message = (addingExisting ? register.error?.message : failure) ?? invalid;
   const disabled =
     pending ||
     browser.typed !== undefined ||
@@ -229,9 +226,8 @@ export default function AddProjectModal({
           {clone && <code>{url}</code>}
           <code>{abbreviateHomePath(target ?? '', directory?.home_path)}</code>
           <progress aria-label={progress} />
-          {(provision.cancelError || provision.status.error) && (
-            <div role="alert">{(provision.cancelError ?? provision.status.error)?.message}</div>
-          )}
+          <ReadIssue query={provision.status} />
+          {provision.cancelError && <small role="alert">{provision.cancelError.message}</small>}
         </div>
       </ProjectDialog>
     );
@@ -463,11 +459,8 @@ export default function AddProjectModal({
           ) : addingExisting && duplicate ? (
             <small>This folder is already added.</small>
           ) : null}
-          {listing.error && (
-            <Button type="text" size="small" onClick={() => listing.refetch()}>
-              Retry
-            </Button>
-          )}
+          <ReadIssue query={listing} />
+          {addingExisting && <ReadIssue query={inspected} />}
         </div>
       </div>
     </ProjectDialog>

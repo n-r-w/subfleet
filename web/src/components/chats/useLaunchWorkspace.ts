@@ -66,7 +66,6 @@ export function useLaunchWorkspace(
     queryFn: ({ signal }) =>
       key ? getProjectGitRefs(key, signal) : inspectGitRefsByPath(path ?? '', signal),
     enabled: !!project?.is_git && (mode === 'new_worktree' || (mode === 'main' && !key)),
-    retry: false,
   });
   const counts = useQuery({
     ...worktreeCountsQuery(key),

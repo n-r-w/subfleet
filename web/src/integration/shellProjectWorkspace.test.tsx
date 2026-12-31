@@ -827,8 +827,12 @@ describe('Project Workspace in the Workbench', () => {
     browse(`${route}?checkout=${linked.id}`, { browser: true });
     await connect();
     await center().findByRole('button', { name: /Linked worktree.*topic/i });
-    // Act by refreshing checkouts during a temporary request failure.
+    // Act and assert that automatic refresh retains the checkout without a diagnostic.
     inventory = 'unavailable';
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    expect(await center().findByText('Data out of date')).toBeVisible();
+    expect(center().queryByText('Inventory unavailable')).toBeNull();
+    // Act by explicitly refreshing the same inventory.
     fireEvent.click(center().getByRole('button', { name: 'Refresh checkouts' }));
     // Assert the error is surfaced and the URL does not change.
     expect(await center().findByText('Inventory unavailable')).toBeVisible();

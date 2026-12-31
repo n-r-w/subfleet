@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { fetchReviewStatus, type GitSchemas, type ReviewPair } from '../../api/git';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import { retryRead, useManualRead } from '../../state/readFeedback';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 
 /** Selector for the status lookup; the host resolves an omitted target. */
@@ -83,6 +84,19 @@ export function reviewLabel(
   return kind === 'review' ? 'Prepare review text' : `Prepare ${kind} text`;
 }
 
+/** Diagnostic for a failed lookup without CLI output. */
+const lookupFailed = 'Could not check pull or merge request status.';
+
+/** Preserve the provider when the first lookup fails before the cache has a snapshot. */
+class LookupFailure extends Error {
+  /** Hosting service reported by the provider CLI. */
+  readonly provider: GitSchemas['WebGitReviewProvider'];
+  constructor(status: GitSchemas['WebGitReviewStatus']) {
+    super(status.lookup_error ?? lookupFailed);
+    this.provider = status.provider;
+  }
+}
+
 /** Uses pair, publication state, and focus refreshes so external pushes and PRs stay current. */
 export function useReviewStatus(context: ReviewContext | undefined, pair?: ReviewSelection) {
   const active = pair ?? context?.pair;
@@ -109,11 +123,14 @@ export function useReviewStatus(context: ReviewContext | undefined, pair?: Revie
       context?.state.base_ref,
     ],
     enabled: visible && !!context,
-    queryFn: ({ signal }) => {
+    queryFn: async ({ signal }) => {
       if (!context) throw Error('Checkout is unavailable.');
-      return fetchReviewStatus(context.target, active ?? context.pair, signal);
+      const status = await fetchReviewStatus(context.target, active ?? context.pair, signal);
+      // The provider can fail inside a successful HTTP response. Keep the last confirmed snapshot.
+      if (status.lookup_status === 'error') throw new LookupFailure(status);
+      return status;
     },
-    retry: false,
+    retry: retryRead,
     refetchOnWindowFocus: false,
   });
   const { refetch } = query;
@@ -125,5 +142,11 @@ export function useReviewStatus(context: ReviewContext | undefined, pair?: Revie
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [context, refetch]);
-  return query;
+  const manual = useManualRead(refetch);
+  return {
+    ...query,
+    refresh: manual.refresh,
+    provider: query.error instanceof LookupFailure ? query.error.provider : query.data?.provider,
+    manualError: query.error && query.error === manual.failure,
+  };
 }

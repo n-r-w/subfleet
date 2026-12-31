@@ -785,8 +785,9 @@ describe('useQuota', () => {
       ),
     });
 
-    // Assert summaryError is exposed with empty subscriptions until retry succeeds.
-    await waitFor(() => expect(result.current.summaryError).toBe('quota service unavailable'));
+    // Assert an automatic summary failure exposes only its freshness state.
+    await waitFor(() => expect(result.current.summaryUnavailable).toBe(true));
+    expect(result.current.summaryError).toBeNull();
     expect(result.current.subscriptions).toEqual([]);
     expect(result.current.visibleSubscriptions).toEqual([]);
 

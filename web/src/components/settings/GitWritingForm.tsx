@@ -10,6 +10,7 @@ import {
   type SettingsSchemas,
   SettingsValidationError,
 } from '../../api/settings';
+import { ReadIssue } from '../ui/ReadIssue';
 
 /** Git writing namespaces can be edited and reset independently. */
 const sections = { 'git.commit': 'Commit', 'git.review': 'MR / PR' } as const;
@@ -77,22 +78,8 @@ export function GitWritingForm({
         value={section}
         onChange={setSection}
       />
-      {settings.error && (
-        <div role="alert">
-          {settings.error.message}{' '}
-          <Button size="small" onClick={() => settings.refetch()}>
-            Retry
-          </Button>
-        </div>
-      )}
-      {backends.error && (
-        <div role="alert">
-          {backends.error.message}{' '}
-          <Button size="small" onClick={() => backends.refetch()}>
-            Retry
-          </Button>
-        </div>
-      )}
+      <ReadIssue query={settings} />
+      <ReadIssue query={backends} />
       {backends.data && !backends.data.backends.length && (
         <p className="sf-git-settings-empty">No isolated writing backend is configured.</p>
       )}

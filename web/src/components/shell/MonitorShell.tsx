@@ -1,5 +1,5 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Empty, Spin } from 'antd';
+import { Alert, Empty, Spin } from 'antd';
 import {
   lazy,
   type ReactNode,
@@ -81,6 +81,7 @@ import type { HistoryPositions } from '../transcript/History';
 import type { TranscriptPosition } from '../transcript/TranscriptView';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
+import { ReadIssue } from '../ui/ReadIssue';
 import { FindInConversationIcon } from '../ui/SearchIcons';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { BoardHeader, WORKSPACE_BOARD } from './BoardHeader';
@@ -97,6 +98,9 @@ const TranscriptView = lazy(() =>
     default: TranscriptView,
   })),
 );
+/** Pending commands whose status cannot be verified. */
+const operationUnavailable = 'Operation status unavailable';
+/** Session header chunk fallback. */
 const SESSION_HEADER_LOAD_ERROR = 'Session header could not be loaded.';
 const TRANSCRIPT_LOAD_ERROR = 'Session transcript could not be loaded.';
 
@@ -460,7 +464,7 @@ function WorkbenchShell({
   const {
     unseen,
     filterUnseen,
-    error,
+    outcomeQuery,
     outcomeCursor,
     outcomesCut,
     awaitingOutcomesCut,
@@ -1016,7 +1020,6 @@ function WorkbenchShell({
     [clearLocalInspection, confirmNavigation, dismiss, selectSessionRoute],
   );
   useRefreshSessionDetail(detail, snapshot, id, sessionId);
-  const { refetch } = sessionDetailQuery;
 
   const returnFocus = useRef<Element | null>(null);
   useLayoutEffect(() => {
@@ -1092,9 +1095,7 @@ function WorkbenchShell({
             type="warning"
             showIcon
             title="Session not found or unavailable"
-            description={
-              sessionErrorMessage ?? 'Choose another session or project from the navigation panel.'
-            }
+            description="Choose another session or project from the navigation panel."
           />
         </div>
       );
@@ -1127,14 +1128,7 @@ function WorkbenchShell({
 
     return (
       <>
-        {sessionErrorMessage && (
-          <div role="alert">
-            {sessionErrorMessage}{' '}
-            <Button size="small" onClick={() => refetch()}>
-              Retry
-            </Button>
-          </div>
-        )}
+        <ReadIssue query={sessionDetailQuery} />
 
         <ChunkErrorBoundary key={`transcript:${sessionId}`} errorTitle={TRANSCRIPT_LOAD_ERROR}>
           <Suspense fallback={<ChunkLoading />}>
@@ -1362,6 +1356,13 @@ function WorkbenchShell({
           />
         )}
         <Panel panel={chats} inert={boardOpen || overlay === 'Activity' || focusMode !== 'none'}>
+          {work.receiptIssue && (
+            <ReadIssue
+              query={work.receiptIssue}
+              disabled={!work.live}
+              label={operationUnavailable}
+            />
+          )}
           <Chats
             exposed={chats.visible && !boardOpen && overlay !== 'Activity' && focusMode === 'none'}
             chatList={chatList}
@@ -1376,7 +1377,7 @@ function WorkbenchShell({
             onOpenProjectSettings={handleOpenProjectSettings}
             onSearchProject={handleSearchProject}
             unseen={unseen}
-            error={error}
+            outcomeQuery={outcomeQuery}
           />
           <Launch
             homePath={homePath}
@@ -1393,14 +1394,7 @@ function WorkbenchShell({
             inert={viewingSession || (!projectKey && centerStageActive)}
             key={id}
           >
-            {readError && (
-              <div role="alert">
-                {readError.message}{' '}
-                <Button size="small" onClick={() => task.refetch()}>
-                  Retry
-                </Button>
-              </div>
-            )}
+            {readError && <ReadIssue query={{ ...task, error: readError }} />}
             {projectKey ? (
               <ChunkErrorBoundary key={projectKey} errorTitle={PROJECT_LOAD_ERROR}>
                 <Suspense fallback={<ChunkLoading />}>

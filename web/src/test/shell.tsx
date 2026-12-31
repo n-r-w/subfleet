@@ -94,7 +94,7 @@ export function browse(
   path = '/',
   {
     browser = false,
-    client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } }),
   } = {},
 ) {
   const Router = browser ? BrowserRouter : MemoryRouter;

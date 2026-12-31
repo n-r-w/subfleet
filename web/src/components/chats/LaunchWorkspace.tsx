@@ -5,6 +5,7 @@ import type { Project, Worktree } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
 import { WorktreeLabel } from '../ui/EntityIcon';
+import { ReadIssue } from '../ui/ReadIssue';
 import { SearchSelect } from '../ui/SearchSelect';
 import { IconButton } from '../ui/ViewHeader';
 import type { LaunchProvision } from './useLaunchProvision';
@@ -116,7 +117,7 @@ function ExistingPicker({
       />
       <section className="sf-project-list sf-existing-list" aria-label={existingLabel(0)}>
         {progress && <small role="status">{progress}</small>}
-        {workspace.counts.error && <small role="alert">{workspace.counts.error.message}</small>}
+        <ReadIssue query={workspace.counts} />
         {workspace.counts.isSuccess && !matches.length && (
           <small>{search.trim() ? noMatches : noCheckouts}</small>
         )}
@@ -182,9 +183,8 @@ function ProvisionStatus({
             {cancelLabel}
           </Button>
         )}
-        {(provision.status.error || provision.cancelError) && (
-          <small role="alert">{(provision.status.error ?? provision.cancelError)?.message}</small>
-        )}
+        <ReadIssue query={provision.status} />
+        {provision.cancelError && <small role="alert">{provision.cancelError.message}</small>}
       </div>
     );
   if (operation?.worktree && operation.status === 'succeeded')
@@ -261,7 +261,6 @@ export function LaunchWorkspace({
     ['new_worktree', newLabel],
     ['existing', existingLabel(worktrees.length)],
   ];
-  const mainError = mode === 'main' && (workspace.counts.error ?? workspace.refs.error);
   return (
     <>
       {project?.is_git && (
@@ -293,7 +292,12 @@ export function LaunchWorkspace({
             <CheckoutPath path={project.root_path} homePath={homePath} />
           </div>
         )}
-        {mainError && <div role="alert">{mainError.message}</div>}
+        {mode === 'main' && (
+          <>
+            <ReadIssue query={workspace.counts} />
+            <ReadIssue query={workspace.refs} />
+          </>
+        )}
         {mode === 'existing' && <ExistingPicker workspace={workspace} homePath={homePath} />}
         {mode === 'new_worktree' &&
           (provision.running || ready ? (
@@ -343,14 +347,7 @@ export function LaunchWorkspace({
                     : noBranches}
                 </small>
               )}
-              {workspace.refs.error && (
-                <div role="alert">
-                  {workspace.refs.error.message}{' '}
-                  <Button size="small" type="text" onClick={() => void workspace.refs.refetch()}>
-                    {retryLabel}
-                  </Button>
-                </div>
-              )}
+              <ReadIssue query={workspace.refs} />
               {workspace.refresh.error && (
                 <div className="sf-launch-feedback" role="alert">
                   <div className="sf-launch-diagnostic">{workspace.refresh.error.message}</div>

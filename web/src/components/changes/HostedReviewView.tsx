@@ -3,6 +3,7 @@ import { Button, Checkbox, Input, Select, Spin } from 'antd';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { type GitSchemas, git } from '../../api/git';
 import { copyText } from '../../utils/clipboard';
+import { ReadStatus } from '../ui/ReadIssue';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import {
   canonicalReviewPair,
@@ -148,8 +149,7 @@ export default function HostedReviewView({
       setCopied(reason instanceof Error ? reason.message : String(reason));
     }
   };
-  const diagnostic =
-    status?.cli_reason ?? (status?.lookup_status === 'error' ? status.lookup_error : undefined);
+  const diagnostic = status?.cli_reason;
   const cliPrefix = status?.cli_name ? `${status.cli_name}:` : undefined;
   const normalizedDiagnostic = diagnostic?.trimStart().toLowerCase();
   const showCLIPrefix =
@@ -219,10 +219,14 @@ export default function HostedReviewView({
           </label>
         </div>
         {query.error && (
-          <div role="alert">
-            {query.error.message}{' '}
+          <div>
+            {query.manualError ? (
+              <span role="alert">{query.error.message}</span>
+            ) : (
+              <ReadStatus stale={!!status} />
+            )}{' '}
             {!draft.needsRecheck && (
-              <Button size="small" onClick={() => query.refetch()}>
+              <Button size="small" loading={query.isFetching} onClick={() => query.refresh()}>
                 Recheck open {kind}
               </Button>
             )}
@@ -325,7 +329,7 @@ export default function HostedReviewView({
                     className="sf-stable-loading"
                     loading={query.isFetching}
                     onClick={async () => {
-                      const result = await query.refetch();
+                      const result = await query.refresh();
                       if (!result.error && result.data?.lookup_status === 'not_found')
                         save({ needsRecheck: false, submitError: undefined });
                     }}
@@ -367,11 +371,6 @@ export default function HostedReviewView({
                           : cliReady
                             ? 'Publish and synchronize the source branch before creating a review.'
                             : 'Hosted submission is unavailable.')}
-                    {status.lookup_status === 'error' && !draft.needsRecheck && (
-                      <Button size="small" onClick={() => query.refetch()}>
-                        Recheck open {kind}
-                      </Button>
-                    )}
                   </div>
                 )
               )}

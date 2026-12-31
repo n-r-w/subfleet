@@ -420,7 +420,8 @@ it('blocks creation after a background lookup fails without disabling drafting',
   await act(() => client.invalidateQueries({ queryKey: ['gitReview'] }));
 
   // Assert
-  expect(await screen.findByText('Lookup unavailable')).toBeVisible();
+  expect(await screen.findByText('Data out of date')).toBeVisible();
+  expect(screen.queryByText('Lookup unavailable')).toBeNull();
   expect(screen.getByRole('button', { name: 'Create MR' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Copy title' })).toBeEnabled();
   expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Manual');

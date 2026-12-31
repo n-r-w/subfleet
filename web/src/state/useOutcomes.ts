@@ -199,7 +199,7 @@ export function useOutcomes(snapshot?: TaskState, { timelineCovered = false } = 
   return {
     unseen,
     filterUnseen,
-    error: query.error,
+    outcomeQuery: query.error ? query : undefined,
     // A reply-only row and a missing row both mean no settlement for Changes.
     outcomeCursor: (id && outcomes.get(id)?.cursor) || undefined,
     outcomesCut: query.data?.outcomes_cut,

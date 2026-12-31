@@ -3,6 +3,7 @@ import { Button } from 'antd';
 import { type ReactNode, useState } from 'react';
 import { fetchTasks } from '../../api/client';
 import type { BoardCell, TaskCard, WorkStageCategory } from '../../api/types';
+import { ReadIssue } from '../ui/ReadIssue';
 import { WorkStageIcon } from './WorkStageIcon';
 import type { workStageCategories } from './workStageMeta';
 
@@ -109,12 +110,13 @@ export function FocusedCards({
   return (
     <>
       {Array.from(cards.values(), renderCard)}
-      {pages.error && (
+      {pages.isRefetchError && <ReadIssue query={pages} />}
+      {pages.error && !pages.isRefetchError && (
         <div role="alert" className="sf-board-page-error">
           {pages.error.message}
         </div>
       )}
-      {cell.has_more && (!started || !pages.data || pages.hasNextPage) && (
+      {cell.has_more && !pages.isRefetchError && (!started || !pages.data || pages.hasNextPage) && (
         <Button
           type="text"
           size="small"

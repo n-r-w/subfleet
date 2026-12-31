@@ -57,7 +57,6 @@ export function useChatCheckout(task: TaskCard, exposed: boolean) {
     queryKey,
     queryFn: ({ signal }) => fetchCheckoutObservation(task.id, undefined, true, signal),
     enabled: false,
-    retry: false,
   });
   useMonitorRead(key, tick, fetchStatus, () => void refetch({ cancelRefetch: false }), enabled);
   if (!tree) return undefined;

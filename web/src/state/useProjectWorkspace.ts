@@ -40,7 +40,6 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   const summary = useQuery({
     ...projectSummaryQuery(key),
     enabled: visible && !!projectKey,
-    retry: false,
   });
   const registered = summary.data?.registered === true;
   const project = registered ? summary.data?.project : undefined;
@@ -55,7 +54,7 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   const inventory = useWorktreeOverview(
     key,
     options.exposed && project?.is_git === true,
-    !project?.is_git || status.isError ? undefined : status.data,
+    project?.is_git ? status.data : undefined,
     counts.data,
     worktreeId,
   );

@@ -1,5 +1,6 @@
 import { Button, Switch } from 'antd';
 import type { QuotaController } from '../../state/useQuota';
+import { ReadStatus } from '../ui/ReadIssue';
 import './QuotaSettingsSection.css';
 
 /** Stable section copy for per-subscription quota visibility controls. */
@@ -22,24 +23,23 @@ interface QuotaSettingsSectionProps {
 
 /** Renders per-subscription quota visibility switches in Settings > General. */
 export default function QuotaSettingsSection({ quota }: QuotaSettingsSectionProps) {
-  if (quota.subscriptions.length === 0) {
-    if (!quota.summaryError) return null;
-    return (
-      <section className="sf-quota-settings" aria-label={SECTION_TITLE}>
-        <h3 className="sf-quota-settings-title">{SECTION_TITLE}</h3>
-        <div className="sf-quota-settings-error sf-quota-settings-inline-error" role="alert">
-          <span>{quota.summaryError}</span>
-          <Button size="small" disabled={!quota.live} onClick={quota.retrySummary}>
-            {RETRY_LABEL}
-          </Button>
-        </div>
-      </section>
-    );
-  }
+  if (!quota.subscriptions.length && !quota.summaryUnavailable && !quota.summaryError) return null;
 
   return (
     <section className="sf-quota-settings" aria-label={SECTION_TITLE}>
       <h3 className="sf-quota-settings-title">{SECTION_TITLE}</h3>
+      {(quota.summaryUnavailable || quota.summaryError) && (
+        <div>
+          {quota.summaryUnavailable ? (
+            <ReadStatus stale={!!quota.subscriptions.length} />
+          ) : (
+            <span role="alert">{quota.summaryError}</span>
+          )}
+          <Button size="small" disabled={!quota.live} onClick={quota.retrySummary}>
+            {RETRY_LABEL}
+          </Button>
+        </div>
+      )}
       <div className="sf-quota-settings-list">
         {quota.subscriptions.map((sub) => (
           <div key={sub.id} className="sf-quota-settings-row">

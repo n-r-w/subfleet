@@ -117,10 +117,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
       // Assert a missing session stays unavailable; a transient failure can recover.
       if (status === 404) {
-        expect(await screen.findByText('refresh failed')).toBeInTheDocument();
+        expect(screen.queryByText('refresh failed')).not.toBeInTheDocument();
         expect(StubEventSource.instances.at(-1)?.url).not.toContain('session=');
         return;
       }
+      expect(await screen.findByText('Data out of date')).toBeVisible();
       expect(StubEventSource.instances.at(-1)).toBe(stream);
       recovered = true;
       advanceSession(10);

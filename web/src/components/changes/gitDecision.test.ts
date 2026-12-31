@@ -230,11 +230,8 @@ describe('checkout command recommendations', () => {
     const failedLookup = gitDecision({
       ...base,
       state: gone,
-      review: {
-        ...unmergedStatus,
-        lookup_status: 'error',
-        lookup_error: 'glab timed out',
-      },
+      review: unmergedStatus,
+      reviewFailed: true,
     });
     const unmerged = gitDecision({ ...base, state: gone, review: unmergedStatus });
     const stagedReady = gitDecision({

@@ -1,7 +1,8 @@
-import { Button, Popover } from 'antd';
+import { Popover } from 'antd';
 import { type KeyboardEvent, type ReactElement, useEffect, useId, useRef, useState } from 'react';
 import type { WorkStage } from '../../api/types';
 import { useSetTaskWorkStage, useWorkStages } from '../../state/useWorkStages';
+import { ReadIssue } from '../ui/ReadIssue';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { WorkStageIcon } from './WorkStageIcon';
 import {
@@ -16,7 +17,6 @@ import {
 /** Picker feedback and accessibility labels. */
 const NO_MATCHES = 'No matching stages';
 const LOADING = 'Loading stages…';
-const RETRY = 'Retry';
 const OPTIONS_LABEL = 'Work stages';
 
 /** Preferred initial focus when the popover finishes opening after the list mounts. */
@@ -224,14 +224,7 @@ function TaskStageOptions({
           </div>
         )
       )}
-      {catalog.error && (
-        <div className="sf-stage-feedback" role="alert">
-          {catalog.error.message}{' '}
-          <Button size="small" type="text" onClick={() => void catalog.refetch()}>
-            {RETRY}
-          </Button>
-        </div>
-      )}
+      <ReadIssue query={catalog} />
       {mutation.error && (
         <div className="sf-stage-feedback" role="alert">
           {mutation.error.message}

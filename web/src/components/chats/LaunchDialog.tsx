@@ -9,10 +9,12 @@ import {
   inspectProjectPath,
   launchOptions,
 } from '../../api/client';
+import { useManualRead } from '../../state/readFeedback';
 import { useStoredValue } from '../../state/usePreference';
 import type { LaunchPreset, Workbench } from '../../state/useWorkbench';
 import { OperationStatus } from '../composer/ManagedControls';
 import { EntityIcon } from '../ui/EntityIcon';
+import { ReadStatus } from '../ui/ReadIssue';
 import { SearchSelect } from '../ui/SearchSelect';
 import { ViewHeader } from '../ui/ViewHeader';
 import { LaunchForm } from './LaunchForm';
@@ -65,7 +67,6 @@ export default function LaunchDialog({
     queryKey: ['projects'],
     queryFn: ({ signal }) => getProjects(signal),
     enabled: !!projectKey,
-    retry: false,
   });
   const registeredProject = projects.data?.find(({ key }) => key === projectKey);
   const lookup = useQuery({
@@ -83,7 +84,6 @@ export default function LaunchDialog({
       }
     },
     enabled: !registeredProject && (!!cwd || !!projectKey) && (!projectKey || !projects.isPending),
-    retry: false,
   });
   const project = registeredProject ?? lookup.data;
   const registered = !!registeredProject || !!lookup.data?.registered;
@@ -91,7 +91,6 @@ export default function LaunchDialog({
     queryKey: ['launch-options'],
     queryFn: ({ signal }) => launchOptions(signal),
     enabled: work.live,
-    retry: false,
   });
   const catalog = options.data;
   const [last, remember] = useStoredValue(rememberedOrchestrator, '', String);
@@ -103,6 +102,7 @@ export default function LaunchDialog({
   const busy = checking || provision.running;
   const navigate = useNavigate();
   const { refetch } = options;
+  const manual = useManualRead(refetch);
   useEffect(() => {
     if (work.live && (field === 'revision' || field === 'configuration' || field === 'workflow'))
       void refetch();
@@ -200,7 +200,12 @@ export default function LaunchDialog({
         </div>
         <div className="sf-launch-notes" aria-live="polite">
           {lookup.error && <small role="alert">{lookup.error.message}</small>}
-          {options.error && <small role="alert">{options.error.message}</small>}
+          {options.error &&
+            (options.error === manual.failure ? (
+              <small role="alert">{options.error.message}</small>
+            ) : (
+              <ReadStatus stale={!!catalog} />
+            ))}
           {catalog && !choices.length && <small role="alert">{noOrchestrators}</small>}
           {choice && !choices.includes(choice) && <small role="alert">{unavailable(choice)}</small>}
           {workflow && catalog && !catalog.workflows.includes(workflow) && (
@@ -229,8 +234,9 @@ export default function LaunchDialog({
           <Button
             type="text"
             size="small"
-            disabled={!work.live || busy}
-            onClick={() => void refetch()}
+            disabled={!work.live || busy || options.isFetching}
+            loading={options.isFetching}
+            onClick={() => void manual.refresh()}
           >
             {refreshChoices}
           </Button>

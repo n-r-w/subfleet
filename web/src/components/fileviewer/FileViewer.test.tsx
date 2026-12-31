@@ -59,7 +59,7 @@ it.each(['available', 'transient failure'])(
     // Arrange an inspection with a pending initial Git probe.
     const pending = pendingResponse();
     const blame = vi.fn(() => Response.json(attribution));
-    fileRequests(() => pending.promise, blame);
+    fileRequests(async () => (await pending.promise).clone(), blame);
     openViewer();
     const button = await toggle();
     expect(screen.getByRole('textbox')).toHaveTextContent('const x = 1;');
@@ -928,6 +928,10 @@ it('locks browser Retry and stale Refresh buttons with stable loading while retr
     }),
   );
 
+  // Assert the monitor reports freshness without the diagnostic.
+  await waitFor(() => expect(openCalls).toBe(3));
+  expect(screen.queryByText(/Transient stale error/)).toBeNull();
+
   // Act: click stale Refresh twice while its refetch stays pending.
   const refreshBtn = await screen.findByRole('button', { name: 'Refresh' });
   fireEvent.click(refreshBtn);
@@ -936,6 +940,7 @@ it('locks browser Retry and stale Refresh buttons with stable loading while retr
   // Assert stale Refresh locks immediately with a loading indicator and deduplicates clicks.
   await waitFor(() => expectPendingButton(refreshBtn));
   expect(openCalls).toBe(4);
+  expect(screen.queryByText(/Transient stale error/)).toBeNull();
 
   // Act: resolve stale Refresh with the current file.
   await act(async () => {

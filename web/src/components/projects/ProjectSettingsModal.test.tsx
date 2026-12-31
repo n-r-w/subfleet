@@ -489,7 +489,8 @@ it('keeps the lightweight list on status failure and retries without losing the 
   try {
     // Assert the main checkout is first and remains pinned when searching.
     const main = await screen.findByText('Main checkout');
-    await waitFor(() => expect(screen.getByText('Status restricted by policy')).toBeVisible());
+    expect(await screen.findByText('Git status unavailable')).toBeVisible();
+    expect(screen.queryByText('Status restricted by policy')).toBeNull();
     expect(
       main.compareDocumentPosition(screen.getByText('feat/0')) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();

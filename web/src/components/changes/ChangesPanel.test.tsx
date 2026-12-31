@@ -111,6 +111,66 @@ function installCheckout(
 
 beforeEach(() => localStorage.clear());
 
+it('groups independent Git history and PR failures in one tooltip without displacing Push', async () => {
+  // Arrange
+  installCheckout(
+    {
+      ...mixedChanges,
+      files: [],
+      git_state: { ...checkoutState, ahead: 7, behind: 0, history_error: 'history unavailable' },
+    },
+    undefined,
+    async () =>
+      Response.json({
+        ...reviewStatus,
+        provider: 'github',
+        lookup_status: 'error',
+        lookup_error: 'TLS handshake timeout',
+      }),
+  );
+  browse('/tasks/orch-alpha?panel=changes');
+  // Act
+  const refresh = await screen.findByRole('button', { name: 'Refresh changes' });
+  await waitFor(() =>
+    expect(refresh).toHaveAttribute('aria-description', 'Automatic update failed. Click to retry.'),
+  );
+  expect(screen.queryByText('history unavailable')).toBeNull();
+  fireEvent.mouseEnter(refresh);
+  // Assert
+  const tip = await screen.findByRole('tooltip');
+  expect(tip).toHaveTextContent('PR status');
+  expect(tip).toHaveTextContent('TLS handshake timeout');
+  expect(tip).toHaveTextContent('history unavailable');
+  expect(screen.getByRole('button', { name: 'Push' })).toBeEnabled();
+});
+
+it('keeps the last checkout visible on a focus failure and reports an explicit refresh failure', async () => {
+  // Arrange
+  installCheckout(mixedChanges);
+  const fetch = globalThis.fetch;
+  browse('/tasks/orch-alpha?panel=changes');
+  await screen.findAllByRole('button', { name: 'new.ts' });
+  globalThis.fetch = async (input, init) =>
+    String(input).includes('/changes')
+      ? Response.json({ error: 'temporary checkout failure' }, { status: 502 })
+      : fetch(input, init);
+  // Act
+  fireEvent(window, new Event('focus'));
+  // Assert
+  const refresh = screen.getByRole('button', { name: 'Refresh changes' });
+  await waitFor(() =>
+    expect(refresh).toHaveAttribute('aria-description', 'Automatic update failed. Click to retry.'),
+  );
+  expect(screen.getAllByRole('button', { name: 'new.ts' })[0]).toBeVisible();
+  expect(screen.queryByText('temporary checkout failure')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+  await waitFor(() =>
+    expect(refresh).toHaveAttribute('aria-description', 'Refresh failed. Click to retry.'),
+  );
+  fireEvent.focus(refresh);
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('temporary checkout failure');
+});
+
 // Staging and unstaging use only the selected Git layer, including both ends of a rename.
 it('stages the working copy and unstages both paths of a rename', async () => {
   // Arrange
@@ -579,7 +639,7 @@ it('rechecks hosted review after push and manual refresh without showing stale U
 
   // Assert the panel indicates review checking rather than reporting a false disabled Up to date.
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Up to date' })).toBeNull());
-  expect(await screen.findByRole('button', { name: /Checking review/i })).toBeDisabled();
+  expect(await screen.findByRole('button', { name: /Checking status/i })).toBeDisabled();
 
   // Act by opening the command menu while the lookup is still pending.
   const menu = screen.getByRole('button', { name: 'Other Git actions' });
@@ -665,10 +725,10 @@ it('shows a neutral merged link and deleted-remote tracking state instead of Cre
   fixture.replace(cleanAfterFetch);
   fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
 
-  // Assert the tracking line reports deletion and holds Checking review while lookup is pending.
+  // Assert the tracking line reports deletion and holds Checking status while lookup is pending.
   expect(await screen.findByText('deleted on remote')).toBeVisible();
   expect(screen.queryByText('↑0 ↓0')).toBeNull();
-  expect(await screen.findByRole('button', { name: /Checking review/i })).toBeDisabled();
+  expect(await screen.findByRole('button', { name: /Checking status/i })).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Publish Branch' })).toBeNull();
 
   // Act by settling the post-prune lookup and opening the Git menu.
@@ -706,11 +766,27 @@ it('guards republication on gone upstreams across remote names, local upstreams,
   );
   browse('/tasks/orch-alpha?panel=changes');
 
-  // Assert a failed hosted lookup surfaces its error and recommends Refresh instead of blindly promoting Publish Branch.
+  // Assert a background failure leaves republication blocked without exposing the diagnostic.
   expect(await screen.findByText('deleted on remote')).toBeVisible();
-  expect(await screen.findByText(/glab timed out/)).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
-  expect(screen.queryByRole('button', { name: 'Recheck review' })).toBeNull();
+  const refresh = screen.getByRole('button', { name: 'Refresh changes' });
+  await waitFor(() =>
+    expect(refresh).toHaveAttribute('aria-description', 'Automatic update failed. Click to retry.'),
+  );
+  expect(fixture.reviews.length).toBeGreaterThan(1);
+  expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+  expect(screen.queryByText(/glab timed out/)).toBeNull();
+
+  // Act and assert that an explicit refresh reports the diagnostic.
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+  await waitFor(() =>
+    expect(refresh).toHaveAttribute('aria-description', 'Refresh failed. Click to retry.'),
+  );
+  expect(screen.queryByText(/glab timed out/)).toBeNull();
+  fireEvent.mouseEnter(refresh);
+  const tip = await screen.findByRole('tooltip');
+  expect(tip).toHaveTextContent('MR status');
+  expect(tip).toHaveTextContent('glab timed out');
+  fireEvent.mouseLeave(refresh);
 
   const openPublishConfirmation = async () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Publish Branch' }));
@@ -721,8 +797,9 @@ it('guards republication on gone upstreams across remote names, local upstreams,
 
   // Act by resolving the lookup via Refresh, opening confirmation, and discovering a merge before confirming.
   reviewResponse = { ...reviewStatus, source_published: false, lookup_status: 'not_found' };
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  fireEvent.click(refresh);
   await openPublishConfirmation();
+  expect(refresh).not.toHaveAttribute('aria-description');
   reviewResponse = {
     ...reviewStatus,
     source_published: false,
@@ -796,9 +873,9 @@ it('guards republication on gone upstreams across remote names, local upstreams,
   );
 });
 
-// Warm cached negative review lookups show Checking review and manual Refresh supersedes an outdated in-flight lookup.
-it('shows Checking review on cached refetch and cancels stale in-flight lookups on manual refresh', async () => {
-  // Arrange a synced branch with a cached zero-commit review result, followed by a slow focus lookup and a newer manual refresh.
+// A slow provider keeps the common refresh locked even after local Git has returned.
+it('waits for the remote lookup before allowing another refresh', async () => {
+  // Arrange a cached negative lookup and a slow focus update.
   const syncedCheckout: Changes = {
     ...mixedChanges,
     files: [],
@@ -834,18 +911,21 @@ it('shows Checking review on cached refetch and cancels stale in-flight lookups 
   // Act by triggering a window focus refetch that stays in flight.
   fireEvent(window, new Event('focus'));
 
-  // Assert Checking review replaces disabled Up to date during the cached refetch.
-  expect(await screen.findByRole('button', { name: /Checking review/i })).toBeDisabled();
+  // Assert Checking status replaces disabled Up to date during the cached refetch.
+  expect(await screen.findByRole('button', { name: /Checking status/i })).toBeDisabled();
 
-  // Act by clicking manual Refresh changes before the slow focus lookup finishes, then resolving the stale lookup.
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
-  expect(await screen.findByRole('link', { name: 'Open MR !7' })).toHaveAttribute(
-    'href',
-    created.url,
-  );
+  // Act: a click while the remote is still busy must not issue another request.
+  const refresh = screen.getByRole('button', { name: 'Refresh changes' });
+  expect(refresh).toHaveAttribute('aria-busy', 'true');
+  fireEvent.click(refresh);
+  fireEvent.mouseEnter(refresh);
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Refreshing…');
+  expect(callCount).toBe(2);
   releaseFocusLookup();
 
-  // Assert the newer manual refresh result remains active after the outdated lookup settles.
+  // Assert a new explicit check can run after both reads settle.
+  await waitFor(() => expect(refresh).toHaveAttribute('aria-busy', 'false'));
+  fireEvent.click(refresh);
   await waitFor(() =>
     expect(screen.getByRole('link', { name: 'Open MR !7' })).toHaveAttribute('href', created.url),
   );
@@ -882,8 +962,8 @@ it('shows non-Git directories as a neutral state without alert chrome or duplica
   expect(screen.getByRole('button', { name: 'Refresh changes' })).toBeVisible();
 });
 
-// Expanding Technical details on a review error survives an in-flight refresh that fails again.
-it('keeps expanded error details open while Changes refreshes in place', async () => {
+// Cold failures use the same header control without adding a separate recovery row.
+it('reports a missing Git executable on the refresh control and locks it while retrying', async () => {
   // Arrange a repeatable review error whose second read pauses in flight.
   let calls = 0;
   let releaseRetry!: () => void;
@@ -910,23 +990,23 @@ it('keeps expanded error details open while Changes refreshes in place', async (
     return Response.json(page);
   });
   browse('/tasks/orch-alpha?panel=changes');
-  const summary = await screen.findByText('Technical details');
-  const details = summary.closest('details') as HTMLDetailsElement;
-  details.open = true;
-
-  // Act by triggering a refresh while the user is reading the expanded details.
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+  const refresh = await screen.findByRole('button', { name: 'Refresh changes' });
+  await waitFor(() =>
+    expect(refresh).toHaveAttribute('aria-description', 'Automatic update failed. Click to retry.'),
+  );
+  // Act
+  fireEvent.click(refresh);
   await waitFor(() => expect(calls).toBe(2));
-
-  // Assert the disclosure stays mounted and open during and after the failed refetch.
-  expect(screen.getByText('Technical details').closest('details')).toBe(details);
-  expect(details.open).toBe(true);
+  fireEvent.click(refresh);
+  // Assert
+  expect(refresh).toHaveAttribute('aria-disabled', 'true');
   await act(async () => releaseRetry());
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Refresh' })).not.toHaveClass('ant-btn-loading'),
+    expect(refresh).toHaveAttribute('aria-description', 'Refresh failed. Click to retry.'),
   );
-  expect(screen.getByText('Technical details').closest('details')).toBe(details);
-  expect(details.open).toBe(true);
+  expect(calls).toBe(2);
+  fireEvent.focus(refresh);
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('executable file not found');
 });
 
 // Changes group and directory disclosures keep interactive controls outside summary and restore summary focus on Escape.

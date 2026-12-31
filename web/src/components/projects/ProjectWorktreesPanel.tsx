@@ -13,16 +13,21 @@ import {
   importExternalWorktree,
 } from '../../api/client';
 import type { ExternalWorktrees, Worktree } from '../../api/types';
+import { useManualRead } from '../../state/readFeedback';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import { abbreviateHomePath } from '../../utils/format';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { CopyButton } from '../ui/CopyButton';
 import { EntityIcon } from '../ui/EntityIcon';
+import { ReadStatus } from '../ui/ReadIssue';
 import { IconButton } from '../ui/ViewHeader';
 import { RemoveWorktreeDialog } from './RemoveWorktreeDialog';
 import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
 import { useWorktreeOverview, worktreeCountsQuery, worktreeStatusQuery } from './worktreeOverview';
+
+/** Unavailable automatic checkout preview. */
+const gitUnavailable = 'Git status unavailable';
 
 /** Keeps checkout actions aligned even when the main checkout cannot be removed. */
 function CheckoutRow({
@@ -151,7 +156,7 @@ export function ProjectWorktreesPanel({
     queryKey: ['gitRefs', projectKey],
     queryFn: ({ signal }) => getProjectGitRefs(projectKey, signal),
     enabled: visible && active,
-    retry: false,
+
     refetchOnWindowFocus: false,
   });
   const counts = useQuery({
@@ -162,7 +167,6 @@ export function ProjectWorktreesPanel({
     queryKey: discoveryKey,
     queryFn: ({ signal }) => discoverExternalWorktrees(projectKey, signal),
     enabled: visible && active && importing,
-    retry: false,
   });
   const add = useMutation({
     mutationFn: (path: string) => importExternalWorktree(projectKey, path),
@@ -214,17 +218,24 @@ export function ProjectWorktreesPanel({
       !term || tree.branch?.toLowerCase().includes(term) || tree.path.toLowerCase().includes(term),
   );
   const liveTarget = target && trees.find((tree) => tree.id === target.id);
+  const previewRead = useManualRead(preview.refetch);
+  const countsRead = useManualRead(counts.refetch);
+  const refsRead = useManualRead(refs.refetch);
   const error = importing
     ? (add.error ?? discovery.error)
     : (preview.error ?? counts.error ?? refs.error);
+  const background =
+    !!error &&
+    !importing &&
+    ![previewRead.failure, countsRead.failure, refsRead.failure].includes(error);
   const loading = importing ? importLoading : statusLoading;
 
   function refresh() {
     if (importing) void discovery.refetch();
     else {
-      void refs.refetch();
-      void preview.refetch();
-      void counts.refetch();
+      void refsRead.refresh();
+      void previewRead.refresh();
+      void countsRead.refresh();
     }
   }
   function goBack() {
@@ -328,11 +339,21 @@ export function ProjectWorktreesPanel({
         </section>
         <div className="sf-project-message">
           {error ? (
-            <div role="alert" className="sf-project-status-error">
-              <span>
-                {!importing && preview.error && <strong>Git status unavailable. </strong>}
-                <span>{error.message}</span>
-              </span>
+            <div
+              role={background ? undefined : 'alert'}
+              className={background ? undefined : 'sf-project-status-error'}
+            >
+              {background ? (
+                <ReadStatus
+                  label={preview.error ? gitUnavailable : undefined}
+                  stale={!!(counts.error ? counts.data : refs.data)}
+                />
+              ) : (
+                <span>
+                  {!importing && preview.error && <strong>{gitUnavailable}. </strong>}
+                  <span>{error.message}</span>
+                </span>
+              )}
               {(!importing || !add.error) && (
                 <Button size="small" type="text" onClick={refresh}>
                   Retry
@@ -368,7 +389,7 @@ export function ProjectWorktreesPanel({
           homePath={homePath}
           tree={liveTarget ? { ...liveTarget, id: target.id } : { ...target, status: undefined }}
           checkingStatus={preview.isFetching}
-          onRetryStatus={() => void preview.refetch()}
+          onRetryStatus={() => void previewRead.refresh()}
           onClose={() => setTarget(undefined)}
           onChanged={() => onChanged?.()}
         />

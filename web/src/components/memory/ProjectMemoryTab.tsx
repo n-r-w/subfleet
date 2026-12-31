@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { fetchMemoryStatus, updateProjectMemory } from '../../api/client';
 import type { WebMemoryStatusResponse } from '../../api/types';
 import { memoryKey, memoryStatusOptions } from '../../state/memoryQueries';
+import { ReadIssue } from '../ui/ReadIssue';
 import './memory-settings.css';
 
 /** Accessible switch name used across included and excluded states. */
@@ -85,11 +86,7 @@ export function ProjectMemoryTab({
   return (
     <section role="tabpanel" id="sf-project-memory-panel" aria-labelledby="sf-project-memory-tab">
       <div className="sf-project-slot sf-project-memory">
-        {status.error && (
-          <p className="sf-memory-error" role="alert">
-            {status.error.message}
-          </p>
-        )}
+        <ReadIssue query={status} />
         {loading && (
           <div aria-busy="true">
             <div className="sf-project-memory-toggle">

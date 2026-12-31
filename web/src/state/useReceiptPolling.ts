@@ -1,14 +1,9 @@
-import { type RefObject, useEffect, useEffectEvent } from 'react';
+import { type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ApiError, fetchReceipt, fetchTask } from '../api/client';
 import type { Chat, Receipt } from '../api/types';
 import { hasAdmission } from './outgoingProjection';
-import { keyOf, type Local, type Operation, operationOwner } from './workbenchJournal';
+import { type Local, type Operation, operationOwner } from './workbenchJournal';
 import type { WorkbenchJournalStore } from './workbenchJournalStore';
-
-// Preserve API error details when displaying a receipt or owner read failure.
-function pollingError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
-}
 
 // Polls outstanding journal entries and reconciles confirmed deletions of known owners.
 export function useReceiptPolling({
@@ -19,7 +14,6 @@ export function useReceiptPolling({
   store,
   sending,
   reconcile,
-  report,
   onDeleted,
 }: {
   live: boolean;
@@ -34,12 +28,28 @@ export function useReceiptPolling({
   sending: RefObject<Set<Operation>>;
   /** Applies a receipt only to the same current operation. */
   reconcile: (op: Operation, receipt: Receipt) => void;
-  /** Surfaces task or receipt errors to the operator. */
-  report: (key: string, error?: Error) => void;
   onDeleted: (ids: string[]) => void;
 }) {
-  // Returns whether the current entry still needs polling after an authoritative read.
-  const check = useEffectEvent(async (op: Operation, signal: AbortSignal) => {
+  const [unavailable, setUnavailable] = useState<Record<string, Error>>({});
+  // A failed probe is not a failed command. Keep it separate from the operation journal.
+  function record(op: Operation, error?: Error) {
+    setUnavailable((previous) => {
+      if (!error && !previous[op.id]) return previous;
+      const next = { ...previous };
+      if (error) next[op.id] = error;
+      else delete next[op.id];
+      return next;
+    });
+  }
+  const polling = useRef<AbortSignal>(undefined);
+  const [retrying, setRetrying] = useState(false);
+  function failed(op: Operation, reason: unknown) {
+    const error = reason instanceof Error ? reason : new Error(String(reason));
+    record(op, error);
+    return error;
+  }
+  // Errors keep the original command pending. Only a confirmed result can settle it.
+  async function check(op: Operation, signal: AbortSignal) {
     const stale = () => signal.aborted || store.getLocal().pending[op.id] !== op;
     if (stale() || (op.receipt && hasAdmission(op, op.receipt))) return false;
     // Disconnect may release dispatched POSTs for recovery, but cannot supersede initial dispatch.
@@ -50,6 +60,7 @@ export function useReceiptPolling({
     try {
       const receipt = await fetchReceipt(op.id, signal);
       if (stale()) return false;
+      record(op);
       if (
         !op.receipt ||
         receipt.disposition !== 'admitted' ||
@@ -60,7 +71,6 @@ export function useReceiptPolling({
       }
     } catch (error) {
       if (stale()) return false;
-      const key = keyOf(op.intent);
       if (error instanceof ApiError && error.status === 404) {
         const owner = operationOwner(op);
         if (owner !== undefined) {
@@ -68,15 +78,15 @@ export function useReceiptPolling({
           try {
             await fetchTask(owner, {}, signal);
             if (stale()) return false;
-            report(key);
+            record(op);
           } catch (taskError) {
             if (stale()) return false;
             if (taskError instanceof ApiError && taskError.status === 404) {
-              report(key);
+              record(op);
               onDeleted([owner]);
               return false;
             }
-            report(key, pollingError(taskError));
+            return failed(op, taskError);
           }
         }
         // Without a receipt the original POST may still arrive, even after a 404.
@@ -88,10 +98,11 @@ export function useReceiptPolling({
           });
           return false;
         }
-      } else report(key, pollingError(error));
+      } else return failed(op, error);
     }
     return true;
-  });
+  }
+  const pollOnce = useEffectEvent(check);
 
   useEffect(() => {
     if (!live) {
@@ -101,9 +112,10 @@ export function useReceiptPolling({
     }
     if (!Object.keys(pending).length) return;
     const controller = new AbortController();
+    polling.current = controller.signal;
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
     async function poll(op: Operation) {
-      if (!(await check(op, controller.signal)) || controller.signal.aborted) return;
+      if (!(await pollOnce(op, controller.signal)) || controller.signal.aborted) return;
       timers.set(
         op.id,
         setTimeout(() => void poll(op), op.receipt ? 3000 : 1500),
@@ -145,4 +157,23 @@ export function useReceiptPolling({
     checkSettledAttempt(task, attempt, controller.signal);
     return () => controller.abort();
   }, [live, task, attempt, status, delivery]);
+  const id = Object.keys(unavailable).find((id) => pending[id]);
+  const op = id && pending[id];
+  if (!op) return;
+  return {
+    error: unavailable[op.id],
+    data: op.receipt,
+    isFetching: retrying,
+    refetch: async () => {
+      const signal = polling.current;
+      if (!signal || signal.aborted) return { error: null };
+      setRetrying(true);
+      try {
+        const result = await check(op, signal);
+        return { error: result instanceof Error ? result : null };
+      } finally {
+        setRetrying(false);
+      }
+    },
+  };
 }

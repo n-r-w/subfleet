@@ -32,7 +32,6 @@ export function useCheckoutRemoval(target: WorkspaceTarget | undefined, active: 
     enabled: active && connected && !current.confirmed && target?.kind === 'task',
     staleTime: Infinity,
     gcTime: 0,
-    retry: false,
     queryFn: ({ signal }) => {
       if (target?.kind !== 'task')
         throw Error('A project locator already identifies its checkout.');

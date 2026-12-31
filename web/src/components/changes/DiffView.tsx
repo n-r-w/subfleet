@@ -47,6 +47,7 @@ import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { WorktreeLabel } from '../ui/EntityIcon';
+import { ReadStatus } from '../ui/ReadIssue';
 import {
   COMPACT_EDITOR_WIDTH,
   ICON_ACTION_WIDTH,
@@ -344,7 +345,7 @@ function SelectedDiff({
     enabled: authorized && generation === dataUpdatedAt,
     staleTime: Infinity,
     gcTime: 0,
-    retry: false,
+    ...(!automatic && { retry: false }),
   });
 
   const directLoss =
@@ -743,7 +744,9 @@ function SelectedDiff({
         (present && (patch.isFetching || generation !== dataUpdatedAt))));
   // Keep an active dirty working-tree editor and its inline recovery banners visible across transient reload failures.
   const retainedDirtyOnError = Boolean(!lost && activeEditableSection && buffer.dirty);
-  const retainedReadError = retainedDirtyOnError ? (checkoutError ?? patchError) : undefined;
+  const backgroundFailure = automatic && !lost && !!(checkoutError || patchError || historyError);
+  const retainedReadError =
+    retainedDirtyOnError && !backgroundFailure ? (checkoutError ?? patchError) : undefined;
   const retainedReadErrorMessage =
     retainedReadError instanceof Error
       ? retainedReadError.message
@@ -1151,9 +1154,10 @@ function SelectedDiff({
       />
       <div className="sf-diff-body">
         {pending && <Spin />}
-        {!pending && problem && <Problem error={problem} />}
+        {!pending && backgroundFailure && <ReadStatus stale={!!result} />}
+        {!pending && !backgroundFailure && problem && <Problem error={problem} />}
         {!lost && result && (
-          <div className="sf-diff-result" hidden={pending || !!problem}>
+          <div className="sf-diff-result" hidden={pending || (!!problem && !backgroundFailure)}>
             {vanished && !dirty && (
               <div className="sf-diff-stale" role="alert">
                 <WarningOutlined aria-hidden="true" />

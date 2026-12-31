@@ -240,7 +240,7 @@ describe('ProjectGroupSwitcher', () => {
         totalProjectCount: 0,
         isPending: false,
         isError: true,
-        error: new Error('Catalog unavailable'),
+        error: null,
         refetch,
       },
     });
@@ -252,7 +252,7 @@ describe('ProjectGroupSwitcher', () => {
 
     // Act by opening the popover and clicking Retry.
     fireEvent.click(screen.getByRole('button', { name: 'Project groups: All groups' }));
-    await waitFor(() => expect(screen.getByText('Catalog unavailable')).toBeVisible());
+    await waitFor(() => expect(screen.getByText('Data unavailable')).toBeVisible());
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalledOnce();
 

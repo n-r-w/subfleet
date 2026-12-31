@@ -1,8 +1,9 @@
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createElement, Fragment, useEffect, useRef, useState } from 'react';
+import { createElement, Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type ChangesOptions, type DiffOptions, fetchChanges } from '../../api/client';
 import { type Diff, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { DiffSelection } from '../../state/diffRoute';
+import { retryRead } from '../../state/readFeedback';
 import type { TaskState } from '../../state/taskHistory';
 import {
   monitorOwner,
@@ -41,8 +42,10 @@ export function useCheckout(
   const removed = useCheckoutRemoval(target, enabled && visible);
   const active = enabled && !!target && visible && !removed;
   const client = useQueryClient();
-  const flags = useRef<{ key: string; automatic: boolean }>(undefined);
-  const automaticResult = useRef<{ key: string; automatic: boolean }>(undefined);
+  // No request marker means an initial read or reconciliation after another action.
+  type Trigger = { key: string; automatic: boolean };
+  const flags = useRef<Trigger>(undefined);
+  const completed = useRef<Trigger>(undefined);
   const selector = target && { ...monitorOwner(target, true), kind: 'git' as const };
   const { tick, reason } = useMonitorInterest(
     enabled && !removed && !scope?.commit ? selector : undefined,
@@ -56,16 +59,16 @@ export function useCheckout(
     queryFn: async ({ signal }) => {
       if (!target) throw Error('Checkout is unavailable.');
       const flagsForRead = flags.current?.key === key ? flags.current : undefined;
-      flags.current = undefined;
       const previous = client.getQueryData<Awaited<ReturnType<typeof fetchChanges>>>(queryKey);
-      const selectedOnly = target.kind === 'task' && (flagsForRead !== undefined || !!previous);
+      const selectedOnly = target.kind === 'task' && (!!flagsForRead?.automatic || !!previous);
       const fresh = await fetchChanges(
         target,
         { ...scope, selectedOnly, automatic: flagsForRead?.automatic },
         signal,
-      );
+      ).finally(() => {
+        if (!signal.aborted) completed.current = flagsForRead;
+      });
       signal.throwIfAborted();
-      automaticResult.current = { key, automatic: !!flagsForRead?.automatic };
       if (!selectedOnly || !previous) return fresh;
       // A selected projection never replaces the independently read navigation roster.
       return {
@@ -85,10 +88,22 @@ export function useCheckout(
     },
     placeholderData: (previous, query) => (query?.queryKey[1] === targetKey ? previous : undefined),
     gcTime: 0,
-    retry: false,
+    retry: (count, error: Error) =>
+      flags.current?.key === key && flags.current.automatic && retryRead(count, error),
     refetchOnWindowFocus: false,
   });
   const { refetch, fetchStatus } = query;
+  const refresh = useCallback(
+    (automatic = false) => {
+      // Keep the scheduling mode across retries until this specific read settles.
+      const request = { key, automatic };
+      flags.current = request;
+      return refetch({ cancelRefetch: false }).finally(() => {
+        if (flags.current === request) flags.current = undefined;
+      });
+    },
+    [key, refetch],
+  );
   useEffect(() => {
     if (!enabled || !targetKey) return;
     const refresh = () => {
@@ -121,7 +136,7 @@ export function useCheckout(
         focus !== prior.focus ||
         outcomeCursor !== prior.cursor ||
         workspaceRevision !== prior.workspaceRevision);
-    const refresh = pending && !waiting && active && fetchStatus === 'idle' && workspaceVisible();
+    const ready = pending && !waiting && active && fetchStatus === 'idle' && workspaceVisible();
     last.current = {
       key,
       tick,
@@ -130,11 +145,9 @@ export function useCheckout(
       cursor: outcomeCursor,
       workspaceRevision,
       waiting,
-      pending: pending && !refresh,
+      pending: pending && !ready,
     };
-    if (!refresh) return;
-    flags.current = { key, automatic: true };
-    void refetch({ cancelRefetch: false });
+    if (ready) void refresh(true);
   }, [
     key,
     active,
@@ -144,17 +157,32 @@ export function useCheckout(
     fetchStatus,
     query.isFetched,
     workspaceRevision,
-    refetch,
+    refresh,
     awaitsAdmission,
   ]);
   const retainedError = useRetainedQueryError(key, query);
   return {
     ...query,
+    refetch: useCallback(
+      (options?: Parameters<typeof refetch>[0]) => {
+        flags.current = undefined;
+        return refetch(options);
+      },
+      [refetch],
+    ),
     error: removed ? removedCheckout : retainedError,
     isError: removed || !!retainedError,
     ...(removed ? { data: undefined, isSuccess: false } : {}),
     removed,
-    automatic: automaticResult.current?.key === key && automaticResult.current.automatic,
+    recoverable:
+      !removed &&
+      !!retainedError &&
+      !!query.data &&
+      !query.isPlaceholderData &&
+      retryRead(0, retainedError),
+    refresh: () => refresh(),
+    manual: completed.current?.key === key && !completed.current.automatic,
+    automatic: completed.current?.key === key && completed.current.automatic,
   };
 }
 

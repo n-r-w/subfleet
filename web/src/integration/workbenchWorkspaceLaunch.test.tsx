@@ -593,7 +593,8 @@ it('stops polling and unlocks after a typed missing-operation response', async (
   await dialog.findByTitle('origin/main');
   // Act by starting provisioning and waiting for the two status reads.
   fireEvent.click(dialog.getByRole('button', { name: 'Start chat' }));
-  await dialog.findByText('Temporarily unavailable');
+  await dialog.findByText('Data out of date');
+  expect(dialog.queryByText('Temporarily unavailable')).toBeNull();
   const cancel = dialog.getByRole('button', { name: 'Cancel' });
   expect(cancel).toBeDisabled();
   await dialog.findByText(/check Existing/i);

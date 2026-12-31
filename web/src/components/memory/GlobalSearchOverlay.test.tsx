@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import type { WebMemorySearchHit } from '../../api/types';
 import { memoryStatusOptions } from '../../state/memoryQueries';
+import { retryRead } from '../../state/readFeedback';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import GlobalSearchOverlay from './GlobalSearchOverlay';
 
@@ -540,7 +541,7 @@ it('preserves current project label, honors live exclusion updates, and retries 
     if (url.pathname.endsWith('/projects')) {
       projectCalls++;
       if (projectCalls === 1) {
-        return Response.json({ error: 'registry unavailable' }, { status: 500 });
+        return Response.json({ error: 'registry unavailable' }, { status: 403 });
       }
       return Response.json([
         {
@@ -556,7 +557,9 @@ it('preserves current project label, honors live exclusion updates, and retries 
   });
   try {
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: retryRead } } })}
+      >
         <MemoryRouter>
           <ConfigProvider theme={{ token: { motion: false } }}>
             <GlobalSearchOverlay

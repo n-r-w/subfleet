@@ -14,6 +14,7 @@ import type { HostFilesState } from '../../state/useFileBrowser';
 import { monitorOwner, useMonitorInterest } from '../../state/useLiveWorkspace';
 import { useMonitorRead } from '../../state/useMonitorRead';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
+import { ReadIssue } from '../ui/ReadIssue';
 import { IconButton } from '../ui/ViewHeader';
 import {
   browserLabels,
@@ -115,7 +116,6 @@ export function HostBrowser({
       }
     },
     staleTime: Infinity,
-    retry: false,
   });
 
   function commit(data: HostEntriesResponse, kind: VisitKind) {
@@ -241,7 +241,6 @@ export function HostBrowser({
       fetchHostEntries({ path: directory?.path, showHidden: state.showHidden, prefix }, signal),
     enabled: exposed && visible && !!directory?.truncated && !!prefix,
     staleTime: Infinity,
-    retry: false,
   });
   useMonitorRead(
     `${identity}:${prefix}`,
@@ -348,6 +347,8 @@ export function HostBrowser({
           }
         />
       )}
+      {listing.data && <ReadIssue query={listing} />}
+      {filter && filtered.data && directory?.truncated && <ReadIssue query={filtered} />}
       {pending && !editingPath && <ListingLoading />}
       <FileScroll
         id={navigation.listId}
@@ -370,9 +371,9 @@ export function HostBrowser({
           </ListingError>
         ) : pending && editingPath ? (
           <ListingLoading />
-        ) : listing.error ? (
+        ) : listing.error && !listing.data ? (
           <ListingError error={listing.error} retry={() => void listing.refetch()} />
-        ) : filter && filtered.error && directory?.truncated ? (
+        ) : filter && filtered.error && !filtered.data && directory?.truncated ? (
           <ListingError error={filtered.error} retry={() => void filtered.refetch()} />
         ) : !result ? (
           <ListingLoading />

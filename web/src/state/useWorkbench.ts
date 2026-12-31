@@ -279,7 +279,7 @@ export function useWorkbench(
     }
   }, [snapshot, local.pending, reconcile]);
 
-  useReceiptPolling({
+  const receiptIssue = useReceiptPolling({
     live,
     pending: local.pending,
     task: snapshot?.task.id,
@@ -287,7 +287,6 @@ export function useWorkbench(
     store,
     sending,
     reconcile,
-    report,
     onDeleted,
   });
 
@@ -445,6 +444,7 @@ export function useWorkbench(
     live,
     storageError,
     errors,
+    receiptIssue,
     draft: store.draft,
     edit: store.edit,
     setLaunchPreset,

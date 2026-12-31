@@ -9,6 +9,7 @@ import {
   formatQuotaCredits,
   formatTime,
 } from '../../utils/time';
+import { ReadStatus } from '../ui/ReadIssue';
 import { IconButton } from '../ui/ViewHeader';
 import {
   isStaleSubscription,
@@ -223,6 +224,14 @@ export function QuotaPopoverContent({ quota }: QuotaPopoverContentProps) {
       </div>
 
       <div className="sf-qp-body">
+        {quota.detailStale && (
+          <div>
+            <ReadStatus stale />{' '}
+            <Button size="small" onClick={quota.retryDetail}>
+              {RETRY_LABEL}
+            </Button>
+          </div>
+        )}
         {quota.detailError && (
           <div className="sf-qp-banner-wrap">
             <div className="sf-qp-error sf-qp-inline-error" role="alert">

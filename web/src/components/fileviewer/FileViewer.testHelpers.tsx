@@ -48,7 +48,7 @@ export function committedAttribution(author: string): WebFileBlameResponse {
 
 /** Opens a granted source through the real request and viewer lifecycle. */
 export function openViewer(monitor?: ReturnType<typeof useLiveWorkspace>) {
-  const client = new QueryClient();
+  const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <QueryClientProvider client={client}>

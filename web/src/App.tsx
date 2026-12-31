@@ -6,6 +6,7 @@ import { MonitorShell } from './components/shell/MonitorShell';
 import { ChunkErrorBoundary, ChunkLoading } from './components/ui/ChunkErrorBoundary';
 import { FeedbackProvider } from './components/ui/FeedbackProvider';
 import { DirtyGuardProvider } from './state/DirtyGuardContext';
+import { retryRead } from './state/readFeedback';
 import { type ThemeMode, ThemeModeContext, useThemeMode } from './state/theme';
 
 /** System sans-serif stack for Workbench chrome and prose. */
@@ -89,7 +90,7 @@ export function App() {
         defaultOptions: {
           queries: {
             refetchOnWindowFocus: false,
-            retry: 1,
+            retry: retryRead,
           },
         },
       }),

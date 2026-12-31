@@ -1,4 +1,4 @@
-import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import type { ReactNode } from 'react';
 import { ApiError } from '../../api/client';
@@ -6,8 +6,9 @@ import { rootCheckoutLabel } from '../../state/useReview';
 import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { WorktreeLabel } from '../ui/EntityIcon';
-import { IconButton } from '../ui/ViewHeader';
+import { ChangesRefresh } from './ChangesRefresh';
 import { restrictedPathsNotice } from './changeFiles';
+import type { useReviewStatus } from './reviewPair';
 import { type CheckoutProps, isNotRepository, notRepositoryLabel, Problem } from './useCheckout';
 
 // Review navigation labels for the root and delegated checkouts.
@@ -27,6 +28,7 @@ export function CheckoutIdentity({
   header,
   actions,
   onRefresh,
+  hosted,
   children,
   select,
 }: {
@@ -36,6 +38,8 @@ export function CheckoutIdentity({
   header?: ReactNode;
   /** Refreshes checkout and dependent status queries together when provided. */
   onRefresh?: () => void;
+  /** Status lookup covered by the same header refresh. */
+  hosted?: ReturnType<typeof useReviewStatus>;
   /** Git controls kept with the checkout identity above the file list. */
   actions?: ReactNode;
   /** Scope controls and files for the selected checkout. */
@@ -44,8 +48,8 @@ export function CheckoutIdentity({
   select: (session?: string) => void;
 } & Pick<CheckoutProps, 'checkout' | 'linkedRoot' | 'target'>) {
   const session = target.kind === 'task' ? target.sessionId : undefined;
-  const { error, isFetching } = checkout;
-  const data = error ? undefined : checkout.data;
+  const { error } = checkout;
+  const data = error && !checkout.recoverable ? undefined : checkout.data;
   const detail = error instanceof ApiError ? error.review : undefined;
   const spaces = data?.workspaces ?? detail?.workspaces ?? [];
   const selected = spaces.find((s) => s.session_id === session);
@@ -145,20 +149,11 @@ export function CheckoutIdentity({
               )}
             </strong>
           )}
-          <IconButton
-            label="Refresh changes"
-            icon={<ReloadOutlined />}
-            loading={isFetching}
-            onClick={() => (onRefresh ? onRefresh() : void checkout.refetch())}
-          />
+          <ChangesRefresh checkout={checkout} hosted={hosted} onRefresh={onRefresh} />
         </div>
         {activePath && <code title={activePath}>{abbreviateHomePath(activePath, homePath)}</code>}
-        {error &&
-          (isNotRepository(error) ? (
-            <div className="sf-changes-empty">{notRepositoryLabel}</div>
-          ) : (
-            <Problem error={error} />
-          ))}
+        {isNotRepository(error) && <div className="sf-changes-empty">{notRepositoryLabel}</div>}
+        {checkout.removed && error && <Problem error={error} />}
         {initial && <div role="alert">{initial}</div>}
         {data && (
           <>

@@ -7,6 +7,7 @@ import {
   UNGROUPED_PROJECT_GROUP_LABEL,
   UNGROUPED_PROJECT_GROUP_TOKEN,
 } from '../../state/useProjectGroups';
+import { ReadStatus } from '../ui/ReadIssue';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 import './project-groups.css';
@@ -26,7 +27,6 @@ const LOADING_LABEL = 'Loading project groups…';
 const EMPTY_CATALOG_LABEL = 'No project groups yet';
 const NO_MATCHES_LABEL = 'No matching groups';
 const RETRY_LABEL = 'Retry';
-const LOAD_ERROR_FALLBACK = 'Could not load project groups.';
 
 /** Formats the full accessible summary for the project groups trigger. */
 function formatFullSummary(scopeLabel: string) {
@@ -187,8 +187,12 @@ export function ProjectGroupSwitcher({ scope, mode, onManageGroups }: ProjectGro
           {LOADING_LABEL}
         </div>
       ) : catalog.isError ? (
-        <div className="sf-group-pop-status" role="alert">
-          <span>{catalog.error?.message || LOAD_ERROR_FALLBACK}</span>
+        <div className="sf-group-pop-status">
+          {catalog.error ? (
+            <span role="alert">{catalog.error.message}</span>
+          ) : (
+            <ReadStatus stale={!!catalog.groups.length} />
+          )}
           <Button size="small" onClick={() => void catalog.refetch()}>
             {RETRY_LABEL}
           </Button>

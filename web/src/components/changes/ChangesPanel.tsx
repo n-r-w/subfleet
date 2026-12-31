@@ -1,5 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Button } from 'antd';
 import { useEffect, useState } from 'react';
 import type { DiffOptions } from '../../api/client';
 import { GitApiError, type GitSchemas, git } from '../../api/git';
@@ -21,7 +20,7 @@ import { CommitComposer, type CommitDraft } from './CommitComposer';
 import { formatRefLabel } from './changeFiles';
 import { type GitAction, gitDecision, hasConfiguredRemoteUpstream } from './gitDecision';
 import { type ReviewContext, useReviewStatus } from './reviewPair';
-import { type CheckoutProps, isNotRepository } from './useCheckout';
+import type { CheckoutProps } from './useCheckout';
 import { useDraftRequest } from './useDraftRequest';
 import './changes.css';
 
@@ -90,24 +89,9 @@ function hostedTarget(ref: string, remotes: string[]) {
 
 /** Keeps unavailable checkout recovery and legacy read-only review usable. */
 export default function ChangesPanel(props: PanelProps) {
-  const data = props.checkout.error ? undefined : props.checkout.data;
-  if (!data)
-    return (
-      <CheckoutIdentity {...props}>
-        {(!props.checkout.isPending || !!props.checkout.error) &&
-          !props.checkout.removed &&
-          !isNotRepository(props.checkout.error) && (
-            <Button
-              size="small"
-              type="primary"
-              loading={props.checkout.isFetching}
-              onClick={() => props.checkout.refetch()}
-            >
-              Refresh
-            </Button>
-          )}
-      </CheckoutIdentity>
-    );
+  const data =
+    props.checkout.isError && !props.checkout.recoverable ? undefined : props.checkout.data;
+  if (!data) return <CheckoutIdentity {...props} />;
   const owner = monitorOwner(props.target, true);
   return (
     <>
@@ -189,7 +173,7 @@ function CheckoutChanges({
   const staged = data.files.filter((file) => file.index.status).length;
   const unstaged = data.files.filter((file) => file.worktree.status).length;
   const staleDraft = !!current.draft.hash && current.draft.hash !== state?.index_hash;
-  const verified = !!state && !checkout.isPlaceholderData && !current.stale;
+  const verified = !!state && !checkout.isError && !checkout.isPlaceholderData && !current.stale;
   const selection = { root };
   const context =
     state?.branch &&
@@ -225,11 +209,13 @@ function CheckoutChanges({
     running: !!current.running,
     partial: synchronized || partial?.fetched ? undefined : partial?.result,
     review: hosted.data,
+    reviewFailed: hosted.isError,
     checkingReview: !!context && hosted.isFetching,
   });
   const blocked = !!current.running || !verified || !!state?.has_conflicts;
-  const refresh = async () => {
-    const result = await checkout.refetch();
+  const refreshing = checkout.isFetching || hosted.isFetching;
+  const refresh = async (manual = false) => {
+    const result = await (manual ? checkout.refresh() : checkout.refetch());
     if (!result.error) update({ stale: false });
   };
   const execute = async (label: string, action: () => Promise<void>) => {
@@ -268,8 +254,9 @@ function CheckoutChanges({
   };
   const runAction = (action: GitAction) => {
     if (action === 'refresh') {
-      void refresh();
-      void hosted.refetch({ cancelRefetch: true });
+      if (refreshing) return;
+      void refresh(true);
+      if (context) void hosted.refresh();
       return;
     }
     if (action === 'branch') {
@@ -359,6 +346,7 @@ function CheckoutChanges({
   return (
     <CheckoutIdentity
       {...props}
+      hosted={hosted}
       onRefresh={() => runAction('refresh')}
       header={
         state && (
@@ -422,6 +410,7 @@ function CheckoutChanges({
             )}
             <ChangesToolbar
               {...decision}
+              refreshFailed={checkout.isError || hosted.isError}
               running={current.running}
               checkingReview={!!context && hosted.isFetching}
               status={hosted.data}
@@ -463,26 +452,6 @@ function CheckoutChanges({
               {current.error && (
                 <div role="alert" className="sf-git-error">
                   {current.error}
-                </div>
-              )}
-              {(hosted.error || hosted.data?.lookup_status === 'error') && (
-                <div role="alert" className="sf-git-error">
-                  {hosted.error?.message ??
-                    hosted.data?.lookup_error ??
-                    'Hosted review lookup failed.'}
-                  {decision.primary !== 'refresh' && (
-                    <>
-                      {' '}
-                      <Button size="small" onClick={() => hosted.refetch({ cancelRefetch: true })}>
-                        Recheck review
-                      </Button>
-                    </>
-                  )}
-                </div>
-              )}
-              {state.history_error && (
-                <div role="alert" className="sf-git-error">
-                  {state.history_error}
                 </div>
               )}
             </ChangesToolbar>

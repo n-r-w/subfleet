@@ -21,6 +21,7 @@ import { abbreviateHomePath } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import type { SearchProjectTarget } from '../shell/useWorkbenchMemory';
 import { EntityIcon } from '../ui/EntityIcon';
+import { ReadIssue } from '../ui/ReadIssue';
 import { SearchSelect } from '../ui/SearchSelect';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton } from '../ui/ViewHeader';
@@ -257,7 +258,6 @@ export default function GlobalSearchOverlay({
     queryFn: ({ signal }) => getProjects(signal),
     enabled: pickerOpened || (effectiveScope === 'project' && !selectedProjectKey),
     staleTime: 30_000,
-    retry: false,
   });
   const { projectChoices, excludedProjectKeys } = useMemo(() => {
     const byKey = new Map<string, SearchProjectTarget>();
@@ -364,7 +364,6 @@ export default function GlobalSearchOverlay({
     queryKey: [...memoryKey, 'search', groupsKey, params],
     queryFn: ({ signal }) => searchMemoryHistory(params, signal),
     enabled: !!activeQuery && (effectiveScope !== 'project' || Boolean(effectiveProjectKey)),
-    retry: false,
   });
   const scopeButtons: readonly MemorySearchQuery['scope'][] = hasActiveGroups
     ? ['current', 'groups', 'all', 'project']
@@ -588,7 +587,10 @@ export default function GlobalSearchOverlay({
             ))}
           </select>
         </div>
-        {effectiveScope === 'project' && registeredProjects.error && (
+        {effectiveScope === 'project' && registeredProjects.isRefetchError && (
+          <ReadIssue query={registeredProjects} />
+        )}
+        {effectiveScope === 'project' && registeredProjects.error && !registeredProjects.data && (
           <div className="sf-search-picker-error" role="alert">
             <span>
               {projectsLoadErrorPrefix}
@@ -600,6 +602,7 @@ export default function GlobalSearchOverlay({
           </div>
         )}
       </div>
+      {result.isRefetchError && <ReadIssue query={result} />}
       {result.data?.degraded_reason && (
         <div className="sf-search-degraded" role="status">
           {result.data.mode === 'full_text_fallback'
@@ -627,7 +630,7 @@ export default function GlobalSearchOverlay({
             Type {remainingChars} more {remainingChars === 1 ? 'character' : 'characters'} to
             search.
           </p>
-        ) : result.error ? (
+        ) : result.error && !result.data ? (
           <p role="alert">{result.error.message}</p>
         ) : hits.length > 0 ? (
           hits.map((hit, index) => {

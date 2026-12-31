@@ -25,7 +25,6 @@ export function worktreeCountsQuery(key: string | undefined) {
   return queryOptions({
     queryKey: ['worktreeCounts', key],
     queryFn: ({ signal }) => getProjectWorktrees(key ?? '', false, signal),
-    retry: false,
   });
 }
 
@@ -38,7 +37,6 @@ export function worktreeStatusQuery(key: string) {
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: false,
   });
 }
 
@@ -101,7 +99,6 @@ export function useWorktreeOverview(
         path,
       ],
       queryFn: ({ signal }) => observe(() => fetchCheckoutStatus(projectKey, id, true, signal)),
-      retry: false,
     }),
   );
   const results = useQueries({

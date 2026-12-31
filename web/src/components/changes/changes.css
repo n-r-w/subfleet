@@ -1,3 +1,41 @@
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text.sf-changes-refresh[aria-disabled="true"] {
+  opacity: 1;
+  cursor: progress;
+}
+.sf-refresh-glyph {
+  display: grid;
+  position: relative;
+  font-size: 15px;
+}
+.sf-refresh-glyph[data-issue="warning"] {
+  color: var(--sf-hl-warning);
+}
+.sf-refresh-glyph[data-issue="error"] {
+  color: var(--sf-hl-keyword);
+}
+.sf-refresh-glyph[data-issue]::after {
+  content: "!";
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  width: 11px;
+  line-height: 11px;
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 800;
+  text-align: center;
+  background: var(--sf-surface);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.sf-refresh-details {
+  display: grid;
+  gap: 6px;
+  max-height: 50dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .sf-git-actions-zone {
   display: flex;
   flex-direction: column;

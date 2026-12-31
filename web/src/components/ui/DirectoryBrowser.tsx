@@ -26,7 +26,6 @@ export function useDirectoryBrowser(initialPath?: string, checkProjects = false)
       ? ['directories', folder, hidden, 'projects']
       : ['directories', folder, hidden],
     queryFn: ({ signal }) => listDirectories(folder, hidden, signal, checkProjects),
-    retry: false,
     refetchOnWindowFocus: !checkProjects,
   });
   const entries = listing.data?.entries;

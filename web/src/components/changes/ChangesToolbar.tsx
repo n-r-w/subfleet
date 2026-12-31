@@ -168,12 +168,16 @@ export interface ConfirmationDisplay {
   /** Additional changes the confirmed action will send, if any. */ sending?: string;
 }
 
+/** Progress label while determining which Git actions are available. */
+const checkingStatus = 'Checking status…';
+
 /** One Git recommendation and the separate hosted review shortcut. */
 export function ChangesToolbar({
   primary,
   disabled,
   running,
   checkingReview,
+  refreshFailed,
   alternatives,
   status,
   context,
@@ -189,6 +193,7 @@ export function ChangesToolbar({
   /** The command whose response is pending. */ running?: string;
   /** Hosted review eligibility check is still in flight on a clean synced branch. */
   checkingReview?: boolean;
+  /** The header already provides recovery for the failed read. */ refreshFailed?: boolean;
   /** Applicable alternative Git commands. */ alternatives: GitAction[];
   /** Observed hosted review state. */ status?: GitSchemas['WebGitReviewStatus'];
   /** Base shown beside the dedicated shortcut. */ context?: string;
@@ -203,79 +208,90 @@ export function ChangesToolbar({
   const existing = primary === 'review' ? status?.existing : undefined;
   const merged = existing?.state === 'merged';
   const label = checking
-    ? 'Checking review…'
+    ? checkingStatus
     : primary === 'review'
       ? reviewLabel(status)
       : gitActionLabels[primary];
   const reviewLink = status?.existing;
+  // Recovery belongs to the header. Keep any independent Git actions accessible.
+  const headerOnly = refreshFailed && primary === 'refresh' && !running && !confirmation;
+
   return (
     <div className="sf-changes-toolbar">
-      <div className="sf-git-inline sf-git-command-row">
-        <Space.Compact size="small">
-          <Popconfirm
-            placement="bottomLeft"
-            open={!!confirmation}
-            onOpenChange={(open) => {
-              if (!open) cancel();
-            }}
-            title={
-              confirmation?.action === 'force' ? 'Force push with lease?' : 'Publish this branch?'
-            }
-            description={
-              confirmation && (
-                <>
-                  <div>{confirmation.destination}</div>
-                  <div>{confirmation.sending}</div>
-                  {confirmation.action === 'force' && (
-                    <div>
-                      Rewrites remote history only if the remote still matches the reviewed lease.
-                    </div>
-                  )}
-                </>
-              )
-            }
-            okText={confirmation ? gitActionLabels[confirmation.action] : undefined}
-            okButtonProps={{ danger: confirmation?.action === 'force' }}
-            onCancel={cancel}
-            onConfirm={confirm}
-          >
-            <Button
-              size="small"
-              type={merged ? 'default' : 'primary'}
-              className={merged ? 'sf-git-command sf-git-merged-link' : 'sf-git-command'}
-              icon={merged ? <ExportOutlined aria-hidden /> : undefined}
-              iconPlacement={merged ? 'end' : undefined}
-              loading={checking}
-              disabled={disabled}
+      {headerOnly ? (
+        alternatives.length > 0 && (
+          <div className="sf-git-inline">
+            <GitActionMenu actions={alternatives} onAction={onAction} primary={false} />
+          </div>
+        )
+      ) : (
+        <div className="sf-git-inline sf-git-command-row">
+          <Space.Compact size="small">
+            <Popconfirm
+              placement="bottomLeft"
+              open={!!confirmation}
+              onOpenChange={(open) => {
+                if (!open) cancel();
+              }}
               title={
-                primary === 'pull'
-                  ? 'Pull (fast-forward only)'
-                  : existing?.title
-                    ? `${existing.title}${merged ? ' (Merged)' : ''}`
-                    : (running ?? label)
+                confirmation?.action === 'force' ? 'Force push with lease?' : 'Publish this branch?'
               }
-              href={existing?.url}
-              target={existing ? '_blank' : undefined}
-              rel={existing ? 'noopener noreferrer' : undefined}
-              onClick={existing ? undefined : () => onAction(primary)}
+              description={
+                confirmation && (
+                  <>
+                    <div>{confirmation.destination}</div>
+                    <div>{confirmation.sending}</div>
+                    {confirmation.action === 'force' && (
+                      <div>
+                        Rewrites remote history only if the remote still matches the reviewed lease.
+                      </div>
+                    )}
+                  </>
+                )
+              }
+              okText={confirmation ? gitActionLabels[confirmation.action] : undefined}
+              okButtonProps={{ danger: confirmation?.action === 'force' }}
+              onCancel={cancel}
+              onConfirm={confirm}
             >
-              {merged ? (
-                <span className="sf-link-text">{running ?? label}</span>
-              ) : (
-                (running ?? label)
-              )}
-            </Button>
-          </Popconfirm>
-          {/* Compact assigns corner radii from its direct children, even if a child renders null. */}
-          {alternatives.length > 0 && (
-            <GitActionMenu
-              actions={alternatives}
-              onAction={onAction}
-              primary={!disabled && !merged}
-            />
-          )}
-        </Space.Compact>
-      </div>
+              <Button
+                size="small"
+                type={merged ? 'default' : 'primary'}
+                className={merged ? 'sf-git-command sf-git-merged-link' : 'sf-git-command'}
+                icon={merged ? <ExportOutlined aria-hidden /> : undefined}
+                iconPlacement={merged ? 'end' : undefined}
+                loading={checking}
+                disabled={disabled}
+                title={
+                  primary === 'pull'
+                    ? 'Pull (fast-forward only)'
+                    : existing?.title
+                      ? `${existing.title}${merged ? ' (Merged)' : ''}`
+                      : (running ?? label)
+                }
+                href={existing?.url}
+                target={existing ? '_blank' : undefined}
+                rel={existing ? 'noopener noreferrer' : undefined}
+                onClick={existing ? undefined : () => onAction(primary)}
+              >
+                {merged ? (
+                  <span className="sf-link-text">{running ?? label}</span>
+                ) : (
+                  (running ?? label)
+                )}
+              </Button>
+            </Popconfirm>
+            {/* Compact assigns corner radii from its direct children, even if a child renders null. */}
+            {alternatives.length > 0 && (
+              <GitActionMenu
+                actions={alternatives}
+                onAction={onAction}
+                primary={!disabled && !merged}
+              />
+            )}
+          </Space.Compact>
+        </div>
+      )}
       {shortcut && (
         <div className="sf-git-review-shortcut">
           <Button

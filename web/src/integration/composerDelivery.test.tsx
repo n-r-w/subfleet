@@ -503,7 +503,8 @@ describe('Managed composer', () => {
       expect(button).toBeDisabled();
       hold = false;
       release();
-      await screen.findByText(/Snapshot unavailable/);
+      await screen.findByText('Data out of date');
+      expect(screen.queryByText(/Snapshot unavailable/)).toBeNull();
       act(() =>
         StubEventSource.instances.at(-1)?.emitEvent('task_activity', {
           cursor: 11,

@@ -1,6 +1,6 @@
-import { Button } from 'antd';
 import { type RefObject, useEffect, useRef } from 'react';
 import type { useWorkStages } from '../../state/useWorkStages';
+import { ReadIssue } from '../ui/ReadIssue';
 import { WorkStageIcon } from './WorkStageIcon';
 import {
   matchesNoStage,
@@ -16,7 +16,6 @@ const SELECT_ALL = 'Select all';
 const CLEAR = 'Clear';
 const LOADING = 'Loading stages…';
 const NO_MATCHES = 'No matching stages';
-const RETRY = 'Retry';
 
 /** Shared searchable work-stage multi-select body props. */
 interface StageFilterBodyProps {
@@ -128,14 +127,7 @@ export function StageFilterBody({
               {NO_MATCHES}
             </div>
           )}
-        {catalog.error && (
-          <div className="sf-stage-feedback" role="alert">
-            {catalog.error.message}{' '}
-            <Button size="small" type="text" onClick={() => void catalog.refetch()}>
-              {RETRY}
-            </Button>
-          </div>
-        )}
+        <ReadIssue query={catalog} />
       </div>
     </>
   );

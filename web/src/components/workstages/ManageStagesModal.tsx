@@ -1,5 +1,5 @@
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined } from '@ant-design/icons';
-import { Alert, Button, Input, Popconfirm, Spin } from 'antd';
+import { Button, Input, Popconfirm, Spin } from 'antd';
 import { type FormEvent, type KeyboardEvent, useRef, useState } from 'react';
 import type { WorkStage, WorkStageCategory } from '../../api/types';
 import {
@@ -9,6 +9,7 @@ import {
   useUpdateWorkStage,
   useWorkStages,
 } from '../../state/useWorkStages';
+import { ReadIssue } from '../ui/ReadIssue';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 import { WorkStageIcon } from './WorkStageIcon';
@@ -28,7 +29,6 @@ const MOVE_UP = 'Move up';
 const MOVE_DOWN = 'Move down';
 const CANCEL = 'Cancel';
 const NO_STAGES = 'No stages';
-const RETRY = 'Retry';
 const DEFAULT_CATEGORY: WorkStageCategory = 'research';
 /** Units distinguish usage from the enclosing category's stage count. */
 const CHAT_UNIT = 'chat';
@@ -295,17 +295,7 @@ export default function ManageStagesModal() {
   return (
     <div className="sf-stage-manager-content">
       <AddStageForm />
-      {catalog.error && (
-        <Alert
-          type="error"
-          title={catalog.error.message}
-          action={
-            <Button size="small" onClick={() => void catalog.refetch()}>
-              {RETRY}
-            </Button>
-          }
-        />
-      )}
+      <ReadIssue query={catalog} />
       {catalog.isPending && <Spin delay={150} />}
       {reorder.error && (
         <div role="alert" className="sf-stage-edit-error">

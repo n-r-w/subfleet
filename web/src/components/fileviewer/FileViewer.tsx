@@ -226,6 +226,7 @@ export function FileViewer({
   const loadedFileKeyRef = useRef<string | undefined>(undefined);
   const lastAppliedUpdateRef = useRef<number>(0);
 
+  const [monitorError, setMonitorError] = useState<Error | null>(null);
   const revokedError =
     revokedToken &&
     (revokedToken === token ||
@@ -242,6 +243,7 @@ export function FileViewer({
     fetchStatus,
   });
   const error = revokedError ?? saveDenial ?? retainedInspectionError;
+  const backgroundFailure = !!error && error === monitorError;
   const isDefinitiveDenial = error instanceof WebFileApiError && deniesSnapshot(error);
   if (isDefinitiveDenial && (data !== deniedSnapshot || admittedSourceFile)) {
     if (data !== deniedSnapshot) setDeniedSnapshot(data);
@@ -265,10 +267,12 @@ export function FileViewer({
     !!data &&
     data !== deniedSnapshot &&
     !triedRecovery.current &&
-    error instanceof WebFileApiError &&
-    (error.code === 'file_not_found' ||
-      (data.preview_kind === 'html' && (error.status === 0 || error.status >= 500)) ||
-      retainedDirtyOnError);
+    !isDefinitiveDenial &&
+    (backgroundFailure ||
+      (error instanceof WebFileApiError &&
+        (error.code === 'file_not_found' ||
+          (data.preview_kind === 'html' && (error.status === 0 || error.status >= 500)) ||
+          retainedDirtyOnError)));
   const [firstRead, setFirstRead] = useState(0);
   if (!firstRead && dataUpdatedAt) setFirstRead(dataUpdatedAt);
   const rawInspected = (error && !stale) || data === deniedSnapshot ? undefined : data;
@@ -551,7 +555,9 @@ export function FileViewer({
     observed.generation,
     fetchStatus,
     () => {
-      if (inspected || !revokedToken) void refetch({ cancelRefetch: false });
+      if (inspected || !revokedToken) {
+        void refetch({ cancelRefetch: false }).then((result) => setMonitorError(result.error));
+      }
     },
     active,
   );
@@ -806,6 +812,7 @@ export function FileViewer({
             blame={blame.blame}
             blamePaused={blame.paused}
             blameDiagnostic={blame.diagnostic}
+            backgroundBlameFailure={blame.backgroundFailure}
             onRetryBlame={blame.retryBlame}
             generation={observed.generation}
             mediaRevision={dataUpdatedAt === firstRead ? undefined : dataUpdatedAt}
@@ -813,6 +820,7 @@ export function FileViewer({
             registeredBase={registeredBase}
             onDownloadFailure={recoverDownload}
             error={error}
+            backgroundFailure={backgroundFailure}
             isBrowserOpen={isBrowserOpen}
             retrying={retrying}
             onRetry={() => void handleRetry()}

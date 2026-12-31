@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import { fetchWebFileBlame, fetchWebFileBlameStatus, WebFileBlameApiError } from '../../api/client';
 import type { WebFileResponse, WorkspaceTarget } from '../../api/types';
 import { fileBlameKey, fileBlameStatusKey } from '../../state/fileQueries';
+import { retryRead } from '../../state/readFeedback';
 import { monitorOwner, useMonitorInterest } from '../../state/useLiveWorkspace';
 import { useMonitorRead } from '../../state/useMonitorRead';
 import { countSourceLines } from '../codeeditor/textFormat';
@@ -105,7 +106,8 @@ export function useFileBlame({
   const status = useQuery({
     queryKey: statusKey,
     enabled: canProbe && !statusBlocked,
-    retry: false,
+    retry: retryRead,
+
     networkMode: 'always',
     gcTime: 0,
     refetchOnWindowFocus: false,
@@ -137,9 +139,10 @@ export function useFileBlame({
   const query = useQuery({
     queryKey: blameKey,
     enabled: canBlame && !blameBlocked,
+    retry: retryRead,
     staleTime: Infinity,
     gcTime: 0,
-    retry: false,
+
     networkMode: 'always',
     queryFn: async ({ signal }) => {
       try {
@@ -183,6 +186,7 @@ export function useFileBlame({
 
   // Keep the last confirmed HEAD across transient probe failures and only refresh a previously requested snapshot.
   const lastHeadOIDRef = useRef<{ token: string; hash?: string; oid?: string }>(undefined);
+  const automaticBlame = useRef(false);
   const [headRefresh, setHeadRefresh] = useState<{ key: string; generation: number }>();
   const confirmed = status.isSuccess ? status.data : undefined;
   const head = confirmed?.head_oid;
@@ -222,7 +226,10 @@ export function useFileBlame({
     snapshotKey,
     headRefresh?.key === snapshotKey ? headRefresh.generation : 0,
     query.fetchStatus,
-    () => void query.refetch({ cancelRefetch: false }),
+    () => {
+      automaticBlame.current = true;
+      void query.refetch({ cancelRefetch: false });
+    },
     canBlame,
   );
 
@@ -314,6 +321,7 @@ export function useFileBlame({
             ? sameBlocked?.blameError
             : undefined;
   function retryBlame() {
+    automaticBlame.current = false;
     reconciliation.current = undefined;
     setReconciliationFailure(undefined);
     setBlockedDenial((prior) =>
@@ -335,6 +343,7 @@ export function useFileBlame({
       (!!waitingForStatus || query.isFetching || mismatchedHash),
     blame: dirty ? undefined : blame,
     diagnostic: dirty ? undefined : diagnostic,
+    backgroundFailure: automaticBlame.current && !!query.error,
     retryBlame,
     toggleBlame,
   };

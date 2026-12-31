@@ -422,7 +422,10 @@ it('reports owner probe errors and clears them on receipt recovery', async () =>
     first.resolve(Response.json({ error: 'Missing receipt' }, { status: 404 })),
   );
 
-  // Assert the original error is visible and the operation remains pending.
+  // Assert a failed probe is distinct from a failed operation.
+  expect(await screen.findByText('Operation status unavailable')).toBeVisible();
+  expect(screen.queryByText('Owner read unavailable')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Owner read unavailable')).toBeVisible();
   expect((await get<Local>(key))?.pending.rename).toBeDefined();
 
@@ -434,7 +437,7 @@ it('reports owner probe errors and clears them on receipt recovery', async () =>
 
   // Assert receipt settlement removes the journal entry and its diagnostic.
   await waitFor(async () => expect((await get<Local>(key))?.pending.rename).toBeUndefined());
-  expect(screen.queryByText('Owner read unavailable')).not.toBeInTheDocument();
+  expect(screen.queryByText('Operation status unavailable')).not.toBeInTheDocument();
 });
 
 // Archive starts expanded and counts hidden items without modifying active disclosure.

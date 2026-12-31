@@ -12,6 +12,7 @@ import { BoardHeader } from '../shell/BoardHeader';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { Chevron } from '../ui/Disclosure';
 import { EntityIcon } from '../ui/EntityIcon';
+import { ReadIssue } from '../ui/ReadIssue';
 import { SearchSelect } from '../ui/SearchSelect';
 import { IconButton } from '../ui/ViewHeader';
 import { BoardCard } from './BoardCard';
@@ -40,7 +41,6 @@ const PROJECT_SCOPE = 'Project scope';
 const SEARCH_PROJECTS = 'Search projects';
 const LOAD_PROJECTS = 'Load more projects';
 const FOCUS_PROJECT = 'Focus project →';
-const RETRY = 'Retry';
 const NO_MATCHES = 'No matching chats';
 const HIDDEN_UNSTAGED = 'Only unstaged chats match. Show Unstaged to see them.';
 const NO_ACTIVE = 'No active chats';
@@ -420,31 +420,11 @@ export default function WorkspaceBoardOverlay({
           onClick={() => setManager('open')}
         />
       </BoardHeader>
-      {catalog.error && (
-        <Alert
-          type="error"
-          title={catalog.error.message}
-          action={
-            <Button size="small" onClick={() => void catalog.refetch()}>
-              {RETRY}
-            </Button>
-          }
-        />
-      )}
+      <ReadIssue query={catalog} />
       {mutation.error && (
         <Alert type="error" title={mutation.error.message} closable onClose={mutation.reset} />
       )}
-      {overview.error && !overview.isFetchNextPageError && (
-        <Alert
-          type="error"
-          title={overview.error.message}
-          action={
-            <Button size="small" onClick={() => void overview.refetch()}>
-              {RETRY}
-            </Button>
-          }
-        />
-      )}
+      {!overview.isFetchNextPageError && <ReadIssue query={overview} />}
       {overview.isPending && (
         <div className="sf-empty-pad">
           <Spin delay={BOARD_DELAY} />

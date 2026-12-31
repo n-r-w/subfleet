@@ -8,6 +8,7 @@ import {
 import { Button, type MenuProps, Select, Spin } from 'antd';
 import { type ReactNode, useRef } from 'react';
 import type { TaskCard, Worktree } from '../../api/types';
+import { useManualRead } from '../../state/readFeedback';
 import type { useProjectWorkspace } from '../../state/useProjectWorkspace';
 import type { ProjectInspectorTab, Review } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
@@ -16,6 +17,7 @@ import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
+import { ReadStatus } from '../ui/ReadIssue';
 import {
   COMPACT_EDITOR_WIDTH,
   EDITOR_WIDE_MIN_WIDTH,
@@ -177,6 +179,9 @@ export default function ProjectWorkspace({
   const closeOverflow = useRef<(() => void) | null>(null);
   const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
   const { project, launch, selected, main, worktrees, summary, counts, status } = workspace;
+  const summaryRead = useManualRead(summary.refetch);
+  const countsRead = useManualRead(counts.refetch);
+  const statusRead = useManualRead(status.refetch);
   const path = project
     ? (selected?.path ?? (!review.checkout ? project.path : undefined))
     : undefined;
@@ -227,12 +232,19 @@ export default function ProjectWorkspace({
     (compactLaunch ? PROJECT_NEW_CHAT_COMPACT_WIDTH : PROJECT_NEW_CHAT_WIDE_WIDTH) +
     PROJECT_LIFECYCLE_DIVIDER_WIDTH;
   const overflowKeys = selectOverflowActions(headerWidth, reservedHeaderWidth, priorityActions);
-  const errors = new Set([summary.error?.message, counts.error?.message, status.error?.message]);
+  const errors = new Set(
+    [summary.error, counts.error, status.error].map((error) =>
+      error && [summaryRead.failure, countsRead.failure, statusRead.failure].includes(error)
+        ? error.message
+        : undefined,
+    ),
+  );
+  const failed = summary.isError || counts.isError || status.isError;
   errors.delete(undefined);
   const refresh = () => {
-    if (summary.isError) void summary.refetch();
-    void counts.refetch();
-    if (project.is_git) void status.refetch();
+    if (summary.isError) void summaryRead.refresh();
+    void countsRead.refresh();
+    if (project.is_git) void statusRead.refresh();
   };
   const overflowItems: NonNullable<MenuProps['items']> = [];
   if (overflowKeys.has('editor') && editorMenu.item) overflowItems.push(editorMenu.item);
@@ -399,8 +411,13 @@ export default function ProjectWorkspace({
             )}
           </>
         )}
-        {errors.size > 0 && (
-          <div role="alert">
+        {failed && (
+          <div role={errors.size ? 'alert' : undefined}>
+            {!errors.size && (
+              <ReadStatus
+                stale={!!(summary.error ? summary.data : counts.error ? counts.data : status.data)}
+              />
+            )}
             {[...errors].map((error) => (
               <div key={error}>{error}</div>
             ))}
