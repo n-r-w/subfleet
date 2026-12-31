@@ -405,8 +405,8 @@ it('keeps plain text tools inline at 480px without an overflow trigger', async (
 
 /** Markdown files with Preview | Raw fold lower-priority utilities before Copy and Git blame. */
 it('folds only lower-priority markdown actions into More actions at intermediate widths', async () => {
-  // Arrange a markdown viewer at 470px where Preview | Raw consumes extra header width.
-  stubElementWidth('sf-viewer-header', 470, 36);
+  // Arrange a markdown viewer at 505px where Preview | Raw and pinned Find in file consume extra header width.
+  stubElementWidth('sf-viewer-header', 505, 36);
   fileRequests(
     () => Response.json({ status: 'available' }),
     () => Response.json(attribution),
@@ -422,7 +422,8 @@ it('folds only lower-priority markdown actions into More actions at intermediate
   openViewer();
   expect(await screen.findByRole('heading', { name: 'Rules' })).toBeVisible();
 
-  // Assert Preview | Raw, Copy, and Git blame stay inline while Download and Open in new tab overflow.
+  // Assert Find in file, Preview | Raw, Copy, and Git blame stay inline while Download and Open in new tab overflow.
+  expect(screen.getByRole('button', { name: 'Find in file' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Copy file contents' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Git blame' })).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
@@ -1106,4 +1107,213 @@ it('keeps Retry save and Overwrite with my changes mounted and spinning during p
   );
   expect(screen.getByRole('textbox')).toHaveTextContent('const x = 7; // extra');
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+});
+
+// Unified find in FileViewer searches virtualized source from 1 char, updates live on edit, preserves L<n>, and closes via Escape/×.
+it('searches source files from 1 char, updates live on edits, preserves line selection, and handles repeat Ctrl+F and Escape', async () => {
+  // Arrange a source file with multiple occurrences of "alpha" and a line selection on line 1.
+  fileRequests(
+    () => Response.json({ status: 'available' }),
+    () => Response.json(attribution),
+    () =>
+      Response.json({
+        ...file,
+        text: 'const alpha = 1;\nconst beta = 2;\nconst ALPHA = 3;\n',
+      }),
+  );
+  openViewer();
+  const editor = await screen.findByRole('textbox');
+  const firstGutter = document.querySelector<HTMLElement>('.cm-lineNumbers .cm-gutterElement');
+  if (firstGutter) fireEvent.click(firstGutter);
+
+  // Act by opening Find via header button, verifying immediate 1-character search ("b"), then searching "alpha".
+  const trigger = screen.getByRole('button', { name: 'Find in file' });
+  fireEvent.click(trigger);
+  const bar = await screen.findByRole('search', { name: 'Find in file' });
+  const input = within(bar).getByRole('textbox', { name: 'Find in file' });
+  expect(trigger).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.change(input, { target: { value: 'b' } });
+  expect(within(bar).getByRole('status')).toHaveTextContent('1 / 1');
+  fireEvent.change(input, { target: { value: 'alpha' } });
+
+  // Assert case-insensitive count, wrap-around stepping, and live edit update.
+  expect(within(bar).getByRole('status')).toHaveTextContent('1 / 2');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(within(bar).getByRole('status')).toHaveTextContent('2 / 2');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(within(bar).getByRole('status')).toHaveTextContent('1 / 2');
+
+  const view = EditorView.findFromDOM(editor);
+  if (!view) throw new Error('Expected mounted EditorView');
+  act(() => {
+    view.dispatch({ changes: { from: view.state.doc.length, insert: 'const alpha3 = 4;\n' } });
+  });
+  await waitFor(() => expect(within(bar).getByRole('status')).toHaveTextContent('1 / 3'));
+
+  // Act by focusing the editor and pressing Ctrl+F again to refocus and select query, then pressing Escape.
+  editor.focus();
+  const repeat = new KeyboardEvent('keydown', {
+    key: 'f',
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  fireEvent(editor, repeat);
+  expect(repeat.defaultPrevented).toBe(true);
+  expect(input).toHaveFocus();
+  expect(input).toHaveProperty('selectionEnd', 'alpha'.length);
+
+  fireEvent.keyDown(editor, { key: 'Escape' });
+  expect(screen.queryByRole('search', { name: 'Find in file' })).toBeNull();
+  expect(trigger).toHaveAttribute('aria-pressed', 'false');
+});
+
+// Markdown find matches visible rendered text in Preview and retains query across Preview <-> Raw transitions.
+it('preserves Markdown find across Preview and Raw transitions and omits raw syntax punctuation in Preview', async () => {
+  // Arrange a Markdown file whose heading and emphasis punctuation exist only in Raw mode.
+  fileRequests(
+    () => Response.json({ status: 'available' }),
+    () => Response.json(attribution),
+    () =>
+      Response.json({
+        ...file,
+        name: 'guide.md',
+        path: '/repo/guide.md',
+        preview_kind: 'markdown',
+        text: '# Heading\n\nSome **bold** word.\n',
+      }),
+  );
+  openViewer();
+  expect(await screen.findByRole('heading', { name: 'Heading' })).toBeVisible();
+
+  // Act by opening Find in Preview and searching for raw "**" (0 matches), then switching to Raw.
+  fireEvent.click(screen.getByRole('button', { name: 'Find in file' }));
+  const bar = await screen.findByRole('search', { name: 'Find in file' });
+  const input = within(bar).getByRole('textbox', { name: 'Find in file' });
+  fireEvent.change(input, { target: { value: '**' } });
+  expect(within(bar).getByRole('status')).toHaveTextContent('0 / 0');
+
+  fireEvent.click(screen.getByText('Raw'));
+  await waitFor(() => expect(within(bar).getByRole('status')).toHaveTextContent('1 / 2'));
+
+  // Act by searching visible word "bold" and toggling back to Preview.
+  fireEvent.change(input, { target: { value: 'bold' } });
+  expect(within(bar).getByRole('status')).toHaveTextContent('1 / 1');
+  fireEvent.click(screen.getByText('Preview'));
+  await waitFor(() => expect(within(bar).getByRole('status')).toHaveTextContent('1 / 1'));
+});
+
+// HTML Preview keeps Find visible as focusable disabled with explanatory tooltip, enables in Raw, and closes on Raw -> Preview.
+it('renders disabled Find trigger in HTML Preview, enables Find in Raw, and closes without stealing focus on Raw -> Preview', async () => {
+  // Arrange an HTML file starting in Preview mode.
+  fileRequests(
+    () => Response.json({ status: 'available' }),
+    () => Response.json(attribution),
+    () =>
+      Response.json({
+        ...file,
+        name: 'demo.html',
+        path: '/repo/demo.html',
+        preview_kind: 'html',
+        text: '<h1>Hello HTML</h1>',
+      }),
+  );
+  openViewer();
+  const disabledTrigger = await screen.findByRole('button', { name: 'Find in file' });
+  expect(disabledTrigger).toHaveAttribute('aria-disabled', 'true');
+
+  // Act by switching to Raw, opening Find, searching, and switching back to Preview during a delayed reinspection.
+  fireEvent.click(screen.getByText('Raw'));
+  const enabledTrigger = await screen.findByRole('button', { name: 'Find in file' });
+  expect(enabledTrigger).not.toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(enabledTrigger);
+  const bar = await screen.findByRole('search', { name: 'Find in file' });
+  fireEvent.change(within(bar).getByRole('textbox', { name: 'Find in file' }), {
+    target: { value: 'Hello' },
+  });
+  expect(within(bar).getByRole('status')).toHaveTextContent('1 / 1');
+
+  const previewRadio = screen.getByRole('radio', { name: 'Preview' });
+  previewRadio.focus();
+  fireEvent.click(previewRadio);
+  await waitFor(() => expect(screen.queryByRole('search', { name: 'Find in file' })).toBeNull());
+  expect(screen.getByRole('button', { name: 'Find in file' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  // Assert closing Find on HTML Raw -> Preview did not steal keyboard focus from the Preview control.
+  expect(previewRadio).toHaveFocus();
+});
+
+// HTML Find trigger stays visible as disabled during a delayed Raw -> Preview reinspection fetch.
+it('keeps disabled Find trigger mounted while HTML Raw to Preview reinspection is pending', async () => {
+  // Arrange an HTML file whose second inspection (Raw -> Preview) stays pending until resolved.
+  let inspectCalls = 0;
+  const pendingReinspect = pendingResponse();
+  const htmlPayload = {
+    ...file,
+    name: 'slow.html',
+    path: '/repo/slow.html',
+    preview_kind: 'html',
+    text: '<h1>Slow HTML</h1>',
+  };
+  fileRequests(
+    () => Response.json({ status: 'available' }),
+    () => Response.json(attribution),
+    () => {
+      inspectCalls += 1;
+      if (inspectCalls === 1) return Response.json(htmlPayload);
+      return pendingReinspect.promise;
+    },
+  );
+  openViewer();
+  expect(await screen.findByRole('button', { name: 'Find in file' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+
+  // Act by switching to Raw, then back to Preview while reinspection stays in flight.
+  fireEvent.click(screen.getByRole('radio', { name: 'Raw' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Find in file' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    ),
+  );
+  fireEvent.click(screen.getByRole('radio', { name: 'Preview' }));
+
+  // Assert Find trigger stays mounted as focusable disabled instead of disappearing mid-fetch.
+  await waitFor(() => expect(inspectCalls).toBe(2));
+  expect(screen.getByRole('button', { name: 'Find in file' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+
+  await act(async () => {
+    pendingReinspect.resolve(Response.json(htmlPayload));
+  });
+  expect(screen.getByRole('button', { name: 'Find in file' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+});
+
+// Non-textual file previews omit the Find trigger entirely.
+it('omits the Find trigger for non-textual image previews', async () => {
+  // Arrange an image file response.
+  fileRequests(
+    () => Response.json({ status: 'available' }),
+    () => Response.json(attribution),
+    () =>
+      Response.json({
+        ...file,
+        name: 'diagram.png',
+        path: '/repo/diagram.png',
+        preview_kind: 'image',
+        text: undefined,
+      }),
+  );
+  openViewer();
+  expect(await screen.findByAltText('diagram.png')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Find in file' })).toBeNull();
 });

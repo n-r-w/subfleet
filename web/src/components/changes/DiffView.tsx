@@ -10,6 +10,7 @@ import {
   RightOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
+import type { Extension } from '@codemirror/state';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App as AntApp, Button, type MenuProps, Segmented, Spin, Tooltip } from 'antd';
 import {
@@ -51,6 +52,9 @@ import { CoverageNotice } from '../files/CoverageNotice';
 import { FilePathTitle } from '../files/FilePathTitle';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
+import { useFindSurface } from '../find/FindShortcutContext';
+import { FindBarBoundary, FindTriggerButton, useFindFocus } from '../find/FindTrigger';
+import '../find/FindViewport.css';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { WorktreeLabel } from '../ui/EntityIcon';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
@@ -99,6 +103,12 @@ const LazyCodeDiffSurface = lazy(() =>
     default: CodeDiffSurface,
   })),
 );
+
+/** Loads the deferred diff find adapter strictly when the operator opens find. */
+const LazyDiffFindBar = lazy(() => import('./DiffFindBar'));
+
+/** Accessible header trigger label for in-diff find. */
+const findDiffLabel = 'Find in diff';
 
 /** Minimum diff body width for legible split columns. */
 const splitMinWidth = 760;
@@ -234,7 +244,10 @@ function ReadOnlyTextSection({
   lineWrap,
   expandUnchanged,
   revealFirstChange,
+  extensions,
   handleRef,
+  onSurfaceReady,
+  onExpandUnchanged,
   onLayoutChange,
 }: {
   /** Bounded non-editable text section from WebDiff. */
@@ -247,8 +260,14 @@ function ReadOnlyTextSection({
   expandUnchanged: boolean;
   /** Only the leading section controls initial scroll. */
   revealFirstChange: boolean;
-  /** Imperative handle registration for cross-section change navigation and overview markers. */
-  handleRef?: Ref<CodeDiffHandle>;
+  /** Optional deferred CM6 extensions attached while in-diff find is open. */
+  extensions?: readonly Extension[];
+  /** Imperative handle registration for find and change navigation. */
+  handleRef?: Ref<CodeDiffHandle | null>;
+  /** Notifies DiffFindBar when CM6 views mount or recreate. */
+  onSurfaceReady?: () => void;
+  /** Fallback callback expanding unchanged context if targeted uncollapse is unavailable. */
+  onExpandUnchanged?: () => void;
   /** Notifies DiffView when chunk geometry or layout updates. */
   onLayoutChange?: () => void;
 }) {
@@ -267,7 +286,10 @@ function ReadOnlyTextSection({
       lineWrap={lineWrap}
       expandUnchanged={expandUnchanged}
       revealFirstChange={revealFirstChange}
+      extensions={extensions}
       handleRef={handleRef}
+      onSurfaceReady={onSurfaceReady}
+      onExpandUnchanged={onExpandUnchanged}
       onLayoutChange={onLayoutChange}
     />
   );
@@ -336,6 +358,27 @@ function SelectedDiff({
   const [reloadingDiff, setReloadingDiff] = useState(false);
   const reloadingDiffRef = useRef(false);
   const [expanded, setExpanded] = useState(true);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findExtensions, setFindExtensions] = useState<readonly Extension[]>();
+  const [surfaceVersion, setSurfaceVersion] = useState(0);
+  const bumpSurfaceVersion = useCallback(() => setSurfaceVersion((value) => value + 1), []);
+  const expandAllUnchanged = useCallback(() => setExpanded(true), []);
+  const sectionHandlesRef = useRef<Map<string, CodeDiffHandle>>(new Map());
+  const sectionBindersRef = useRef<Map<string, (handle: CodeDiffHandle | null) => void>>(new Map());
+  const diffBodyRef = useRef<HTMLDivElement>(null);
+  const findFocus = useFindFocus();
+  const getSectionBinder = useCallback((sectionKey: string) => {
+    let binder = sectionBindersRef.current.get(sectionKey);
+    if (!binder) {
+      binder = (handle: CodeDiffHandle | null) => {
+        if (handle) sectionHandlesRef.current.set(sectionKey, handle);
+        else sectionHandlesRef.current.delete(sectionKey);
+      };
+      sectionBindersRef.current.set(sectionKey, binder);
+    }
+    return binder;
+  }, []);
   const [generation, setGeneration] = useState(dataUpdatedAt);
   const diffQueryKey = useCallback(
     (diffGeneration: number) => ['diff', identity, diffGeneration] as const,
@@ -811,7 +854,6 @@ function SelectedDiff({
 
   const focus = useRef<HTMLElement>(null);
   const closeOverflow = useRef<(() => void) | null>(null);
-  const sectionHandlesRef = useRef(new Map<string, CodeDiffHandle>());
   const sectionElementsRef = useRef(new Map<string, HTMLElement>());
   const sectionsId = useId();
   const [paneRef, paneWidth] = useElementWidth<HTMLElement>(focus);
@@ -891,6 +933,69 @@ function SelectedDiff({
 
   const dirty = Boolean(!lost && activeEditableSection && buffer.dirty);
   const hasTextSections = displayedSections.some((entry) => entry.section.kind === 'text');
+  const searchableSections = useMemo(
+    () =>
+      displayedSections
+        .filter(
+          (
+            entry,
+          ): entry is typeof entry & { section: WebDiffSection & { kind: 'text' | 'metadata' } } =>
+            entry.section.kind === 'text' || entry.section.kind === 'metadata',
+        )
+        .map((entry) => ({ key: entry.key, kind: entry.section.kind })),
+    [displayedSections],
+  );
+  const canFind = Boolean(
+    !lost && !pending && (!problem || backgroundFailure) && result && searchableSections.length > 0,
+  );
+
+  // Trigger a DiffFindBar rescan whenever a refresh replaces diff data or working-tree snapshots.
+  useEffect(() => {
+    void result;
+    void buffer.state.externalSyncVersion;
+    if (findOpen) setSurfaceVersion((value) => value + 1);
+  }, [result, buffer.state.externalSyncVersion, findOpen]);
+
+  const closeFind = useCallback(
+    (restore = true) => {
+      setFindOpen(false);
+      setFindExtensions(undefined);
+      if (restore) {
+        findFocus.restoreFocus(() => focus.current?.focus({ preventScroll: true }));
+      }
+    },
+    [findFocus],
+  );
+
+  const openOrFocusFind = useCallback(
+    (invoker: HTMLElement | null) => {
+      if (!canFind) return;
+      if (findOpen) {
+        findFocus.focusAndSelect();
+        return;
+      }
+      findFocus.rememberInvoker(invoker);
+      setFindOpen(true);
+    },
+    [canFind, findOpen, findFocus],
+  );
+
+  useLayoutEffect(() => {
+    if (findOpen && !canFind) {
+      setFindOpen(false);
+      setFindExtensions(undefined);
+    }
+  }, [findOpen, canFind]);
+
+  const { ownerId: findOwnerId, isForegroundOwner } = useFindSurface({
+    active: exposed,
+    searchable: canFind,
+    open: findOpen,
+    containerRef: focus,
+    onOpenOrFocus: openOrFocusFind,
+    onClose: () => closeFind(true),
+  });
+
   const hasCollapsibleText = displayedSections.some(
     ({ section }) =>
       section.kind === 'text' &&
@@ -981,6 +1086,7 @@ function SelectedDiff({
     (reference ? diffHeaderPathCopyWidth : 0) +
     saveReserveWidth +
     (dirty ? DIRTY_ACTION_WIDTHS.divider : 0) +
+    (canFind ? ICON_ACTION_WIDTH : 0) +
     (showLayoutToggle ? diffHeaderLayoutToggleWidth : 0) +
     (hasDisplayControls ? diffHeaderDisplayDividerWidth + diffHeaderChangeNavWidth : 0) +
     (live && index >= 0 ? diffHeaderSteppersCountedWidth : diffHeaderSteppersBareWidth) +
@@ -1102,7 +1208,13 @@ function SelectedDiff({
   );
 
   return (
-    <section className="sf-diff" aria-label="Diff" tabIndex={-1} ref={paneRef}>
+    <section
+      className="sf-diff"
+      aria-label="Diff"
+      tabIndex={-1}
+      ref={paneRef}
+      inert={!exposed || undefined}
+    >
       <ViewHeader
         className="sf-diff-head"
         onBack={onBack}
@@ -1134,6 +1246,14 @@ function SelectedDiff({
               />
             )}
             {dirty && <span className="sf-view-header-divider" aria-hidden="true" />}
+            {canFind && (
+              <FindTriggerButton
+                ref={findFocus.triggerRef}
+                label={findDiffLabel}
+                pressed={findOpen}
+                onClick={(event) => openOrFocusFind(event.currentTarget)}
+              />
+            )}
             {!overflowKeys.has('editor') && (
               <OpenInEditorButton absPath={editorPath} isDir={false} compact />
             )}
@@ -1263,166 +1383,190 @@ function SelectedDiff({
         }
         refresh={handleRefresh}
       />
-      <div className="sf-diff-body">
-        {pending && <Spin />}
-        {!pending && backgroundFailure && <ReadStatus stale={!!result} />}
-        {!pending && !backgroundFailure && problem && <Problem error={problem} />}
-        {!lost && result && (
-          <div className="sf-diff-result" hidden={pending || (!!problem && !backgroundFailure)}>
-            {vanished && !dirty && (
-              <div className="sf-diff-stale" role="alert">
-                <WarningOutlined aria-hidden="true" />
-                {outOfDate}
-              </div>
-            )}
-            <EditorNotices
-              conflict={buffer.state.conflict}
-              saveError={buffer.state.saveError}
-              externalNotice={buffer.state.externalNotice}
-              dirty={dirty}
-              saving={buffer.state.saving}
-              format={buffer.state.format}
-              reloadLabel={displayLabels.reloadDiff}
-              changedOnDiskMessage={displayLabels.changedOnDisk}
-              reloading={reloadingDiff}
-              onSave={(overrideHash) => void handleSave(overrideHash)}
-              onReload={() => void handleReloadDiff()}
-              onDismissExternalNotice={buffer.dismissExternalNotice}
-            />
-            {!buffer.state.saveError && reloadError && (
-              <div className="sf-editor-banner" data-tone="error" role="alert">
-                <div className="sf-editor-banner-main">
-                  <WarningOutlined aria-hidden />
-                  <span>{reloadError}</span>
+      <div className={findOpen ? 'sf-find-viewport sf-has-find' : 'sf-find-viewport'}>
+        <div ref={diffBodyRef} className="sf-diff-body">
+          {pending && <Spin />}
+          {!pending && backgroundFailure && <ReadStatus stale={!!result} />}
+          {!pending && !backgroundFailure && problem && <Problem error={problem} />}
+          {!lost && result && (
+            <div className="sf-diff-result" hidden={pending || (!!problem && !backgroundFailure)}>
+              {vanished && !dirty && (
+                <div className="sf-diff-stale" role="alert">
+                  <WarningOutlined aria-hidden="true" />
+                  {outOfDate}
                 </div>
-                <div className="sf-editor-banner-actions">
-                  <Button
-                    size="small"
-                    className="sf-stable-loading"
-                    disabled={buffer.state.saving || reloadingDiff}
-                    loading={reloadingDiff}
-                    onClick={() => void handleReloadDiff()}
-                  >
-                    {displayLabels.reloadDiff}
-                  </Button>
-                </div>
-              </div>
-            )}
-            {!reloadError && retainedReadErrorMessage && (
-              <div className="sf-editor-banner" data-tone="error" role="alert">
-                <div className="sf-editor-banner-main">
-                  <WarningOutlined aria-hidden />
-                  <span>{retainedReadErrorMessage}</span>
-                </div>
-              </div>
-            )}
-            <div className="sf-diff-meta-bar">
-              {heading && <h4 title={resolvedBase}>{heading}</h4>}
-              {result.file.original && <span>From {result.file.original}</span>}
-              <Layers file={result.file} layer={layer} committed={result.committed_layer} />
-              {branch && (
-                <span className="sf-pill sf-diff-checkout" title={branch}>
-                  {linkedRoot || (target.kind === 'task' && target.sessionId) ? (
-                    <WorktreeLabel>{branch}</WorktreeLabel>
-                  ) : (
-                    branch
-                  )}
-                </span>
               )}
-            </div>
-            {result.file.diagnostic && <div role="alert">{result.file.diagnostic}</div>}
-            <div className="sf-diff-viewport">
-              <div
-                id={sectionsId}
-                className="sf-diff-sections"
-                ref={overview.setScrollerRef}
-                data-has-ruler={overview.hasRuler ? 'true' : undefined}
-              >
-                <ChunkErrorBoundary errorTitle={rendererFailure}>
-                  <Suspense fallback={<Spin />}>
-                    {displayedSections.map(({ section, isWorking, key }, sectionIndex) => {
-                      const showSectionTitle = displayedSections.length > 1;
-                      const registerSectionEl = (node: HTMLElement | null) => {
-                        if (node) sectionElementsRef.current.set(key, node);
-                        else sectionElementsRef.current.delete(key);
-                      };
-                      const registerSectionHandle = (handle: CodeDiffHandle | null) => {
-                        if (handle) sectionHandlesRef.current.set(key, handle);
-                        else sectionHandlesRef.current.delete(key);
-                      };
-                      return (
-                        <section
-                          key={key}
-                          ref={registerSectionEl}
-                          className="sf-diff-section"
-                          data-section={section.section}
-                        >
-                          {showSectionTitle && (
-                            <h5 className="sf-diff-section-title">
-                              {sectionLabels[section.section]}
-                            </h5>
-                          )}
-                          {section.metadata_note && (
-                            <div className="sf-diff-meta-note">{section.metadata_note}</div>
-                          )}
-                          {section.kind === 'text' ? (
-                            isWorking ? (
-                              <LazyCodeDiffSurface
-                                revealFirstChange={sectionIndex === 0}
-                                oldDoc={editableOldDoc}
-                                newDoc={buffer.state.currentDoc}
-                                externalSyncVersion={buffer.state.externalSyncVersion}
-                                oldName={section.old_name ?? path}
-                                newName={section.new_name ?? path}
-                                editable
-                                layout={activeLayout}
-                                lineWrap={overflow === 'wrap'}
-                                expandUnchanged={expanded}
-                                onDocChange={buffer.applyDocChange}
-                                onSave={() => void handleSave()}
-                                handleRef={registerSectionHandle}
-                                onLayoutChange={overview.scheduleMeasure}
-                              />
+              <EditorNotices
+                conflict={buffer.state.conflict}
+                saveError={buffer.state.saveError}
+                externalNotice={buffer.state.externalNotice}
+                dirty={dirty}
+                saving={buffer.state.saving}
+                format={buffer.state.format}
+                reloadLabel={displayLabels.reloadDiff}
+                changedOnDiskMessage={displayLabels.changedOnDisk}
+                reloading={reloadingDiff}
+                onSave={(overrideHash) => void handleSave(overrideHash)}
+                onReload={() => void handleReloadDiff()}
+                onDismissExternalNotice={buffer.dismissExternalNotice}
+              />
+              {!buffer.state.saveError && reloadError && (
+                <div className="sf-editor-banner" data-tone="error" role="alert">
+                  <div className="sf-editor-banner-main">
+                    <WarningOutlined aria-hidden />
+                    <span>{reloadError}</span>
+                  </div>
+                  <div className="sf-editor-banner-actions">
+                    <Button
+                      size="small"
+                      className="sf-stable-loading"
+                      disabled={buffer.state.saving || reloadingDiff}
+                      loading={reloadingDiff}
+                      onClick={() => void handleReloadDiff()}
+                    >
+                      {displayLabels.reloadDiff}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {!reloadError && retainedReadErrorMessage && (
+                <div className="sf-editor-banner" data-tone="error" role="alert">
+                  <div className="sf-editor-banner-main">
+                    <WarningOutlined aria-hidden />
+                    <span>{retainedReadErrorMessage}</span>
+                  </div>
+                </div>
+              )}
+              <div className="sf-diff-meta-bar">
+                {heading && <h4 title={resolvedBase}>{heading}</h4>}
+                {result.file.original && <span>From {result.file.original}</span>}
+                <Layers file={result.file} layer={layer} committed={result.committed_layer} />
+                {branch && (
+                  <span className="sf-pill sf-diff-checkout" title={branch}>
+                    {linkedRoot || (target.kind === 'task' && target.sessionId) ? (
+                      <WorktreeLabel>{branch}</WorktreeLabel>
+                    ) : (
+                      branch
+                    )}
+                  </span>
+                )}
+              </div>
+              {result.file.diagnostic && <div role="alert">{result.file.diagnostic}</div>}
+              <div className="sf-diff-viewport">
+                <div
+                  id={sectionsId}
+                  className="sf-diff-sections"
+                  ref={overview.setScrollerRef}
+                  data-has-ruler={overview.hasRuler ? 'true' : undefined}
+                >
+                  <ChunkErrorBoundary errorTitle={rendererFailure}>
+                    <Suspense fallback={<Spin />}>
+                      {displayedSections.map(({ section, isWorking, key }, sectionIndex) => {
+                        const showSectionTitle = displayedSections.length > 1;
+                        const registerSectionEl = (node: HTMLElement | null) => {
+                          if (node) sectionElementsRef.current.set(key, node);
+                          else sectionElementsRef.current.delete(key);
+                        };
+                        return (
+                          <section
+                            key={key}
+                            ref={registerSectionEl}
+                            className="sf-diff-section"
+                            data-section={section.section}
+                          >
+                            {showSectionTitle && (
+                              <h5 className="sf-diff-section-title">
+                                {sectionLabels[section.section]}
+                              </h5>
+                            )}
+                            {section.metadata_note && (
+                              <div className="sf-diff-meta-note">{section.metadata_note}</div>
+                            )}
+                            {section.kind === 'text' ? (
+                              isWorking ? (
+                                <LazyCodeDiffSurface
+                                  revealFirstChange={sectionIndex === 0}
+                                  oldDoc={editableOldDoc}
+                                  newDoc={buffer.state.currentDoc}
+                                  externalSyncVersion={buffer.state.externalSyncVersion}
+                                  oldName={section.old_name ?? path}
+                                  newName={section.new_name ?? path}
+                                  editable
+                                  layout={activeLayout}
+                                  lineWrap={overflow === 'wrap'}
+                                  expandUnchanged={expanded}
+                                  extensions={findExtensions}
+                                  onLayoutChange={overview.scheduleMeasure}
+                                  handleRef={getSectionBinder(key)}
+                                  onSurfaceReady={bumpSurfaceVersion}
+                                  onExpandUnchanged={expandAllUnchanged}
+                                  onDocChange={buffer.applyDocChange}
+                                  onSave={() => void handleSave()}
+                                />
+                              ) : (
+                                <ReadOnlyTextSection
+                                  revealFirstChange={sectionIndex === 0}
+                                  section={section}
+                                  layout={activeLayout}
+                                  lineWrap={overflow === 'wrap'}
+                                  expandUnchanged={expanded}
+                                  extensions={findExtensions}
+                                  onLayoutChange={overview.scheduleMeasure}
+                                  handleRef={getSectionBinder(key)}
+                                  onSurfaceReady={bumpSurfaceVersion}
+                                  onExpandUnchanged={expandAllUnchanged}
+                                />
+                              )
+                            ) : section.kind === 'metadata' ? (
+                              <pre className="sf-diff-plain-patch" data-diff-plain-key={key}>
+                                {section.plain_patch ?? ''}
+                              </pre>
                             ) : (
-                              <ReadOnlyTextSection
-                                revealFirstChange={sectionIndex === 0}
-                                section={section}
-                                layout={activeLayout}
-                                lineWrap={overflow === 'wrap'}
-                                expandUnchanged={expanded}
-                                handleRef={registerSectionHandle}
-                                onLayoutChange={overview.scheduleMeasure}
-                              />
-                            )
-                          ) : section.kind === 'metadata' ? (
-                            <pre className="sf-diff-plain-patch">{section.plain_patch ?? ''}</pre>
-                          ) : (
-                            <p className="sf-diff-unavailable">
-                              {section.diagnostic ??
-                                (result.file.preview !== 'text'
-                                  ? displayLabels.previewUnavailableWithReason(
-                                      previews[result.file.preview].toLowerCase(),
-                                    )
-                                  : displayLabels.previewUnavailable)}
-                            </p>
-                          )}
-                        </section>
-                      );
-                    })}
-                  </Suspense>
-                </ChunkErrorBoundary>
+                              <p className="sf-diff-unavailable">
+                                {section.diagnostic ??
+                                  (result.file.preview !== 'text'
+                                    ? displayLabels.previewUnavailableWithReason(
+                                        previews[result.file.preview].toLowerCase(),
+                                      )
+                                    : displayLabels.previewUnavailable)}
+                              </p>
+                            )}
+                          </section>
+                        );
+                      })}
+                    </Suspense>
+                  </ChunkErrorBoundary>
+                </div>
+                {hasDisplayControls && (
+                  <DiffOverviewScrollbar
+                    store={overview.store}
+                    scrollerRef={overview.scrollerRef}
+                    controlsId={sectionsId}
+                    onSelectMarker={overview.selectMarker}
+                  />
+                )}
               </div>
-              {hasDisplayControls && (
-                <DiffOverviewScrollbar
-                  store={overview.store}
-                  scrollerRef={overview.scrollerRef}
-                  controlsId={sectionsId}
-                  onSelectMarker={overview.selectMarker}
-                />
-              )}
             </div>
-          </div>
-        )}
+          )}
+        </div>
+        <FindBarBoundary open={findOpen} onClose={() => closeFind(true)}>
+          <LazyDiffFindBar
+            fieldRef={findFocus.fieldRef}
+            ownerId={findOwnerId}
+            isForegroundOwner={isForegroundOwner}
+            query={findQuery}
+            sections={searchableSections}
+            layout={activeLayout}
+            lineWrap={overflow === 'wrap'}
+            surfaceVersion={surfaceVersion}
+            sectionHandlesRef={sectionHandlesRef}
+            sectionsContainerRef={overview.scrollerRef}
+            diffBodyRef={diffBodyRef}
+            onCodeFindExtensions={setFindExtensions}
+            onQueryChange={setFindQuery}
+            onClose={() => closeFind(true)}
+          />
+        </FindBarBoundary>
       </div>
     </section>
   );

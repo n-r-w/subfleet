@@ -826,6 +826,7 @@ export function TranscriptView({
       const { className, label, children } = panel(item, expanded, toggle);
       return (
         <article
+          data-find-row=""
           data-find-match={(landed && !!findQuery) || undefined}
           className={`${className}${virtual.kind === 'group-child' ? ' sf-step-group-child' : ''}${landed ? ' sf-memory-landed' : ''}`}
           data-member={item.key}

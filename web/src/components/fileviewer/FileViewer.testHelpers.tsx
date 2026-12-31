@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { vi } from 'vitest';
 import type { WebFileBlameResponse, WebFileResponse } from '../../api/types';
 import { LiveWorkspaceProvider, type useLiveWorkspace } from '../../state/useLiveWorkspace';
+import { FindShortcutProvider } from '../find/FindShortcutContext';
 import { FileViewer } from './FileViewer';
 
 /** A readable inspection before any Git requests complete. */
@@ -54,16 +55,18 @@ export function openViewer(monitor?: ReturnType<typeof useLiveWorkspace>) {
       <QueryClientProvider client={client}>
         <MemoryRouter>
           <App>
-            <LiveWorkspaceProvider.Provider value={monitor ?? null}>
-              <FileViewer
-                token={file.token}
-                presentation="embedded"
-                positions={new Map()}
-                gitFilesTarget={monitor ? { kind: 'task', taskId: 'task' } : undefined}
-                registeredBase="/repo"
-                onNavigateFile={() => {}}
-              />
-            </LiveWorkspaceProvider.Provider>
+            <FindShortcutProvider>
+              <LiveWorkspaceProvider.Provider value={monitor ?? null}>
+                <FileViewer
+                  token={file.token}
+                  presentation="embedded"
+                  positions={new Map()}
+                  gitFilesTarget={monitor ? { kind: 'task', taskId: 'task' } : undefined}
+                  registeredBase="/repo"
+                  onNavigateFile={() => {}}
+                />
+              </LiveWorkspaceProvider.Provider>
+            </FindShortcutProvider>
           </App>
         </MemoryRouter>
       </QueryClientProvider>

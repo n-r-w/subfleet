@@ -24,8 +24,8 @@ export function SearchIcon({ size = 16 }: SearchIconProps) {
   );
 }
 
-/** Balanced 16x16 text-search icon distinguishing in-conversation Find from global Search. */
-export function FindInConversationIcon({ size = 16 }: SearchIconProps) {
+/** Balanced 16x16 text-search icon distinguishing in-view Find from global Search. */
+export function FindInViewIcon({ size = 16 }: SearchIconProps) {
   return (
     <svg
       aria-hidden="true"

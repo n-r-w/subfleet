@@ -187,8 +187,8 @@ it('closes global search and hides its trigger after a config reload warning dis
   }
 });
 
-// Native browser find is not suppressed once the local transcript find bar is open.
-it('offers local find with memory disabled and leaves the second shortcut to the browser', async () => {
+// Repeat Cmd/Ctrl+F refocuses and selects the open local transcript find bar instead of opening browser find.
+it('offers local find with memory disabled and refocuses on repeat shortcut', async () => {
   // Arrange a managed chat in an excluded project with global memory disabled.
   let superseded: AbortSignal | undefined;
   vi.stubGlobal('EventSource', StubEventSource);
@@ -244,9 +244,9 @@ it('offers local find with memory disabled and leaves the second shortcut to the
     const input = within(bar).getByRole('textbox');
     const second = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
     fireEvent(window, second);
-    // Assert local find takes the first shortcut without suppressing the second.
+    // Assert local find takes both the initial shortcut and repeat refocus/select cleanly.
     expect(first.defaultPrevented).toBe(true);
-    expect(second.defaultPrevented).toBe(false);
+    expect(second.defaultPrevented).toBe(true);
     expect(input).toHaveFocus();
     // Act by replacing a running query and stepping backwards through unloaded entries.
     fireEvent.change(input, { target: { value: 'superseded' } });
@@ -403,9 +403,7 @@ it.each(['child response', 'tool output'])('reveals a match inside %s', async (k
     const scroll = response.closest('.sf-payload-scroll');
     if (!scroll) throw new Error('Expected a bounded payload');
     await waitFor(() => expect(scroll.scrollTop).toBeGreaterThanOrEqual(798));
-    expect([...(CSS.highlights.get('sf-conversation-match') ?? [])].map(String)).toEqual([
-      'Needle',
-    ]);
+    expect([...(CSS.highlights.get('sf-find-active') ?? [])].map(String)).toEqual(['Needle']);
     // Act by manually scrolling and causing a later render mutation in the stream.
     scroll.scrollTop = 42;
     await act(async () => {
@@ -890,6 +888,274 @@ it('opens project-scoped search from an empty project menu, omits excluded proje
       expect(latest.searchParams.get('scope')).toBe('project');
       expect(latest.searchParams.get('project_key')).toBe(task.project.key);
     });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// Preserves conversation find across CenterInspectionStage open/close and routes Cmd/Ctrl+F strictly to the topmost surface.
+it('preserves conversation find across CenterInspectionStage file inspection and routes Ctrl+F to the active foreground surface', async () => {
+  // Arrange a managed chat containing a granted file link and a matching conversation entry.
+  const highlights = new Map<string, Set<Range>>();
+  vi.stubGlobal('EventSource', StubEventSource);
+  vi.stubGlobal('CSS', { ...globalThis.CSS, highlights });
+  vi.stubGlobal('Highlight', Set);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input) => {
+      const path = String(input);
+      if (path.includes('/memory/status')) return Response.json({ enabled: false });
+      if (path.includes('/memory/find')) {
+        return Response.json({
+          total_entries: 1,
+          has_more: false,
+          matches: [match(76, 'trace Gamma')],
+        });
+      }
+      if (path.endsWith('/tasks/outcomes')) {
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      }
+      if (path.endsWith('/work-stages')) return Response.json({ stages: [] });
+      if (path.includes('/file-availability')) {
+        return Response.json({ available: ['tok-src'], expired: [] });
+      }
+      if (path.includes('/files/tok-src/blame/status')) {
+        return Response.json({ status: 'unavailable', reason: 'untracked' });
+      }
+      if (path.endsWith('/files/tok-src')) {
+        return Response.json({
+          token: 'tok-src',
+          path: '/repo/src/demo.ts',
+          name: 'demo.ts',
+          preview_kind: 'text',
+          size: 28,
+          text: 'export const demo = "hello";\n',
+          content_hash: 'h-demo',
+          media_type: 'text/plain',
+          origin: { kind: 'task', id: task.id },
+        });
+      }
+      if (path.startsWith(`/api/v1/web/tasks/${task.id}`)) {
+        return Response.json({
+          ...detail,
+          cursor: 76,
+          timeline: [
+            {
+              ...activity(76, 'turn_finished', ''),
+              chat: {
+                attempt_id: 1,
+                item_id: 'reply',
+                text: 'trace Gamma [demo.ts](src/demo.ts)',
+                file_links: [{ raw_target: 'src/demo.ts', token: 'tok-src' }],
+              },
+            },
+          ],
+        });
+      }
+      return Response.json(page);
+    }),
+  );
+
+  try {
+    browse(`/tasks/${task.id}`);
+    await waitFor(() => expect(StubEventSource.instances.length).toBeGreaterThan(0));
+    act(() => {
+      for (const stream of StubEventSource.instances) stream.emitOpen();
+    });
+    // Act 1: open conversation find and enter a query.
+    fireEvent.click(await screen.findByRole('button', { name: 'Find in conversation' }));
+    const chatBar = await screen.findByRole('search', { name: 'Find in conversation' });
+    const chatInput = within(chatBar).getByRole('textbox', { name: 'Find in full history' });
+    fireEvent.change(chatInput, { target: { value: 'trace' } });
+    await waitFor(() => expect(within(chatBar).getByRole('status')).toHaveTextContent('1 / 1'));
+    await waitFor(() => expect(highlights.get('sf-find-active')?.size).toBe(1));
+
+    // Act 2: open the file link in CenterInspectionStage; chat highlights pause while FileViewer takes Ctrl+F.
+    fireEvent.click(await screen.findByRole('link', { name: 'demo.ts' }));
+    expect(await screen.findByRole('button', { name: 'Find in file' })).toBeVisible();
+    await waitFor(() => expect(highlights.has('sf-find-active')).toBe(false));
+
+    const fileShortcut = new KeyboardEvent('keydown', {
+      key: 'f',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    fireEvent(window, fileShortcut);
+    expect(fileShortcut.defaultPrevented).toBe(true);
+    const fileBar = await screen.findByRole('search', { name: 'Find in file' });
+    fireEvent.change(within(fileBar).getByRole('textbox', { name: 'Find in file' }), {
+      target: { value: 'demo' },
+    });
+    expect(within(fileBar).getByRole('status')).toHaveTextContent('1 / 1');
+
+    // Act 3: Escape #1 closes only FileViewer's FindBar (leaving FileViewer open); Escape #2 steps back to chat.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('search', { name: 'Find in file' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Find in file' })).toBeVisible();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Find in file' })).toBeNull());
+
+    // Assert returning to chat preserved the open conversation find bar, query, counter, and restored highlights.
+    const restoredBar = await screen.findByRole('search', { name: 'Find in conversation' });
+    expect(within(restoredBar).getByRole('textbox')).toHaveValue('trace');
+    expect(within(restoredBar).getByRole('status')).toHaveTextContent('1 / 1');
+    await waitFor(() => expect(highlights.get('sf-find-active')?.size).toBe(1));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// Returning from a transcript file link after an earlier global search jump keeps local conversation find intact while a new global jump resets it.
+it('preserves conversation find when Back restores an already-consumed global jump route token, and resets on a new global jump', async () => {
+  // Arrange a task with two matching entries and a file link, plus global search results.
+  let aroundCalls = 0;
+  vi.stubGlobal('EventSource', StubEventSource);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      const path = url.pathname;
+      if (path.endsWith('/memory/status')) return Response.json({ enabled: true });
+      if (path.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (path.endsWith('/work-stages')) return Response.json({ stages: [] });
+      if (path.endsWith('/memory/search')) {
+        return Response.json({
+          mode: 'full_text',
+          hits: [
+            {
+              ...match(76, 'Global jump target trace'),
+              id: 'hit-global-1',
+              task_id: task.id,
+              title: task.title,
+              archived: false,
+              project_key: task.project.key,
+              project_name: task.project.name,
+              semantic_only: false,
+            },
+          ],
+        });
+      }
+      if (path.endsWith('/memory/find')) {
+        return Response.json({
+          total_entries: 2,
+          has_more: false,
+          matches: [
+            {
+              anchor_cursor: 40,
+              anchor_slot: 0,
+              turn_ordinal: 1,
+              block_kind: 'assistant',
+              created_at: '2026-12-10T14:20:05Z',
+              snippet: 'First local trace',
+              match_ranges: [{ start: 12, end: 17 }],
+            },
+            {
+              anchor_cursor: 76,
+              anchor_slot: 0,
+              turn_ordinal: 2,
+              block_kind: 'assistant',
+              created_at: '2026-12-10T14:22:05Z',
+              snippet: 'Second local trace',
+              match_ranges: [{ start: 13, end: 18 }],
+            },
+          ],
+        });
+      }
+      if (path.endsWith('/file-availability')) {
+        return Response.json({ available: ['tok-src'], expired: [] });
+      }
+      if (path.endsWith('/files/tok-src/blame/status')) {
+        return Response.json({ status: 'unavailable', reason: 'untracked' });
+      }
+      if (path.endsWith('/files/tok-src')) {
+        return Response.json({
+          token: 'tok-src',
+          name: 'demo.ts',
+          path: '/repo/src/demo.ts',
+          size: 20,
+          preview_kind: 'text',
+          text: 'const demo = 1;\n',
+          content_hash: 'h-demo',
+          media_type: 'text/plain',
+          origin: { kind: 'task', id: task.id },
+        });
+      }
+      if (path.startsWith(`/api/v1/web/tasks/${task.id}`)) {
+        if (url.searchParams.has('around_cursor')) aroundCalls += 1;
+        return Response.json({
+          ...detail,
+          cursor: 76,
+          timeline: [
+            {
+              ...activity(40, 'turn_finished', ''),
+              chat: { attempt_id: 1, item_id: 'r1', text: 'First local trace' },
+            },
+            {
+              ...activity(76, 'turn_finished', ''),
+              chat: {
+                attempt_id: 2,
+                item_id: 'r2',
+                text: 'Second local trace [demo.ts](src/demo.ts)',
+                file_links: [{ raw_target: 'src/demo.ts', token: 'tok-src' }],
+              },
+            },
+          ],
+        });
+      }
+      return Response.json(page);
+    }),
+  );
+
+  try {
+    // Act 1: take an initial global history search jump into the task.
+    browse('/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Search query' }), {
+      target: { value: 'trace' },
+    });
+    fireEvent.click(await screen.findByRole('option', { name: new RegExp(task.title) }));
+    await waitFor(() => expect(StubEventSource.instances.length).toBeGreaterThan(0));
+    act(() => {
+      for (const stream of StubEventSource.instances) {
+        if (stream.readyState === StubEventSource.CONNECTING) stream.emitOpen();
+      }
+    });
+    expect(await screen.findByRole('link', { name: 'demo.ts' })).toBeVisible();
+
+    // Act 2: open local Find in the conversation, search, and step to non-default index 1 / 2.
+    fireEvent.click(await screen.findByRole('button', { name: 'Find in conversation' }));
+    const chatBar = await screen.findByRole('search', { name: 'Find in conversation' });
+    const chatInput = within(chatBar).getByRole('textbox', { name: 'Find in full history' });
+    fireEvent.change(chatInput, { target: { value: 'trace' } });
+    await waitFor(() => expect(within(chatBar).getByRole('status')).toHaveTextContent('2 / 2'));
+    fireEvent.click(within(chatBar).getByRole('button', { name: 'Previous match' }));
+    await waitFor(() => expect(within(chatBar).getByRole('status')).toHaveTextContent('1 / 2'));
+    const aroundBeforeInspection = aroundCalls;
+
+    // Act 3: open a transcript file link (pushes route without memoryJump), then press Escape Back.
+    fireEvent.click(screen.getByRole('link', { name: 'demo.ts' }));
+    expect(await screen.findByRole('button', { name: 'Find in file' })).toBeVisible();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Find in file' })).toBeNull());
+
+    // Assert restoring the old route entry preserved local Find, query, index 1 / 2, and fired no extra landing request.
+    const restoredBar = await screen.findByRole('search', { name: 'Find in conversation' });
+    expect(within(restoredBar).getByRole('textbox')).toHaveValue('trace');
+    expect(within(restoredBar).getByRole('status')).toHaveTextContent('1 / 2');
+    expect(aroundCalls).toBe(aroundBeforeInspection);
+
+    // Act 4: take a genuinely new global search jump -> must reset local conversation Find cleanly.
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Search query' }), {
+      target: { value: 'trace' },
+    });
+    fireEvent.click(await screen.findByRole('option', { name: new RegExp(task.title) }));
+    await waitFor(() =>
+      expect(screen.queryByRole('search', { name: 'Find in conversation' })).toBeNull(),
+    );
   } finally {
     vi.unstubAllGlobals();
   }

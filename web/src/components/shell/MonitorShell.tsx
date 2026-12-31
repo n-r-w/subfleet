@@ -74,6 +74,8 @@ import { LifecycleModal } from '../chats/TaskLifecycleMenu';
 import { useChatList } from '../chats/useChatList';
 import { type SidebarView, useTaskLifecycle } from '../chats/useTaskLifecycle';
 import { CenterInspectionStage, centerSurface } from '../fileviewer/CenterInspectionStage';
+import { useTryCloseForegroundFind } from '../find/FindShortcutContext';
+import { FindBarBoundary, FindTriggerButton } from '../find/FindTrigger';
 import { type OpenProjectDialog, ProjectDialogs } from '../projects/ProjectDialogs';
 import { useStop } from '../task/Stop';
 import { Inspector, Timeline } from '../task/TaskActivity';
@@ -82,7 +84,6 @@ import type { TranscriptPosition } from '../transcript/TranscriptView';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { ReadIssue } from '../ui/ReadIssue';
-import { FindInConversationIcon } from '../ui/SearchIcons';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { BoardHeader, WORKSPACE_BOARD } from './BoardHeader';
 import { Panel } from './Panel';
@@ -129,8 +130,6 @@ const FILES_LOAD_ERROR = 'Files could not be loaded.';
 const GlobalSearchOverlay = lazy(() => import('../memory/GlobalSearchOverlay'));
 const ConversationFindBar = lazy(() => import('../memory/ConversationFindBar'));
 const findLabel = 'Find in conversation';
-/** Shortcut hint for the chat and subagent headers. */
-const findTitle = `${findLabel} (Ctrl+F)`;
 const dismissLabel = 'Close';
 
 /** Labels for the inspector destinations. */
@@ -441,10 +440,17 @@ function WorkbenchShell({
   const managedView =
     !!managedTask &&
     (!sessionId || (sessionDetail?.session.id === sessionId && owner === snapshot?.task.id));
+  const conversationKey = managedView
+    ? sessionId
+      ? `session:${sessionId}`
+      : id
+        ? `task:${id}`
+        : undefined
+    : undefined;
   const activeTranscriptCovered =
     !timelineVisible || !!projectDialog || !!launchPreset || !!lifecycle.confirmation;
   const memory = useWorkbenchMemory({
-    managed: managedView,
+    conversationKey,
     ready: managedView && (sessionId ? !!sessionDetail : mounted),
     covered: activeTranscriptCovered,
     contains: (jump) =>
@@ -804,38 +810,32 @@ function WorkbenchShell({
     if (previousLocation.current !== locationKey && navigationType === 'POP') clearTransient();
     previousLocation.current = locationKey;
   }, [locationKey, navigationType]);
-  const findField = useRef<HTMLInputElement>(null);
   const findControl = memory.openFind && (
-    <IconButton
+    <FindTriggerButton
+      ref={memory.findFocus.triggerRef}
       label={findLabel}
-      title={findTitle}
-      aria-pressed={memory.findOpen}
-      icon={<FindInConversationIcon />}
-      onClick={(event) => {
-        if (memory.findOpen) {
-          findField.current?.focus({ preventScroll: true });
-          findField.current?.select();
-        } else memory.openFind?.(event.currentTarget);
-      }}
+      pressed={memory.findOpen}
+      onClick={(event) => memory.openFind?.(event.currentTarget)}
     />
   );
   const findBar = memory.findOpen && (
-    <ChunkErrorBoundary
-      errorTitle="Find could not be loaded."
-      navigation={<IconButton label={dismissLabel} icon="×" onClick={memory.closeFind} />}
-    >
-      <Suspense fallback={null}>
-        <ConversationFindBar
-          key={locationKey}
-          field={findField}
-          landing={memory.landing.jump}
-          taskId={id}
-          sessionId={sessionId}
-          onMatch={memory.selectMatch}
-          onClose={memory.closeFind}
-        />
-      </Suspense>
-    </ChunkErrorBoundary>
+    <FindBarBoundary open={memory.findOpen} onClose={memory.closeFind}>
+      <ConversationFindBar
+        key={memory.conversationKey}
+        field={memory.findFocus.fieldRef}
+        landing={memory.landing.jump}
+        taskId={id}
+        sessionId={sessionId}
+        query={memory.findQuery}
+        selected={memory.findSelected}
+        onQueryChange={memory.setFindQuery}
+        onSelectedChange={memory.setFindSelected}
+        ownerId={memory.findOwnerId}
+        isForegroundOwner={memory.findForegroundOwner}
+        onMatch={memory.selectMatch}
+        onClose={memory.closeFind}
+      />
+    </FindBarBoundary>
   );
   const previewPath =
     route.files.length > 0 || fileBrowser.previewStack.length > 0 ? loadedPreviewPath : undefined;
@@ -1049,20 +1049,36 @@ function WorkbenchShell({
     boardButtonRef.current?.focus({ preventScroll: true });
   }, []);
 
+  const tryCloseForegroundFind = useTryCloseForegroundFind();
   const handleEscape = useEffectEvent((event: KeyboardEvent) => {
     if (
       event.key !== 'Escape' ||
       event.defaultPrevented ||
-      (event.target instanceof HTMLElement &&
-        (event.target.isContentEditable ||
-          event.target.closest('input, textarea, .sf-terminal-viewport'))) ||
+      event.isComposing ||
       hasVisibleOverlayPopup()
-    )
+    ) {
       return;
-    if (boardOpen) closeBoard();
-    else if (overlay) closeOverlay();
-    else if (focusMode === 'terminal') return;
-    else if (focusMode === 'center') setFocusMode('none');
+    }
+    if (boardOpen) {
+      event.preventDefault();
+      closeBoard();
+      return;
+    }
+    if (overlay) {
+      event.preventDefault();
+      closeOverlay();
+      return;
+    }
+    if (tryCloseForegroundFind(event)) return;
+    if (
+      event.target instanceof HTMLElement &&
+      (event.target.isContentEditable ||
+        event.target.closest('input, textarea, .sf-terminal-viewport'))
+    ) {
+      return;
+    }
+    if (focusMode === 'terminal') return;
+    if (focusMode === 'center') setFocusMode('none');
     else if (inspectionKind === 'hosted') setHostedReview(undefined);
     else if (inspectionKind === 'link') confirmNavigation(() => route.back());
     else if (inspectionKind === 'browser') confirmNavigation(() => fileBrowser.back());

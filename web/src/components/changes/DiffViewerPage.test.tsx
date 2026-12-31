@@ -347,3 +347,93 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState({}, '', '/');
 });
+
+// Narrow standalone Changes overlay deactivates DiffView find so Escape dismisses the visible overlay before the covered find bar.
+it('dismisses narrow Changes overlay before an underlying covered DiffView find bar on Escape', async () => {
+  // Arrange a narrow standalone textual diff viewport.
+  const originalWidth = window.innerWidth;
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 640 });
+  const file = {
+    path: 'app.ts',
+    index: { status: '' },
+    worktree: { status: 'M' },
+    preview: 'text',
+  };
+  window.history.replaceState({}, '', '/projects/one/diff?root=%2Frepo&diff=app.ts');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (new URL(input, location.origin).pathname.endsWith('/changes')) {
+        return Response.json({ root: '/repo', branch: 'main', files: [file] });
+      }
+      return Response.json({
+        file,
+        sections: [
+          {
+            section: 'unstaged',
+            kind: 'text',
+            editable: false,
+            old_name: 'app.ts',
+            new_name: 'app.ts',
+            old_content: 'alpha\n',
+            new_content: 'alpha beta\n',
+          },
+        ],
+      });
+    }),
+  );
+
+  try {
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <App />
+      </ConfigProvider>,
+    );
+    const findBtn = await screen.findByRole('button', { name: 'Find in diff' });
+
+    // Act 1: open Find, enter a query, then open the narrow Changes overlay covering the diff.
+    fireEvent.click(findBtn);
+    const bar = await screen.findByRole('search', { name: 'Find in diff' });
+    const findInput = within(bar).getByRole('textbox', { name: 'Find in diff' });
+    fireEvent.change(findInput, { target: { value: 'alpha' } });
+    expect(within(bar).getByRole('status')).toHaveTextContent('1 / 2');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show Changes' }));
+    expect(await screen.findByRole('button', { name: 'Dismiss Changes' })).toBeVisible();
+
+    // Assert covered diff is inert and focus moved into the drawer's Filter paths input.
+    const diffSection = document.querySelector<HTMLElement>('section.sf-diff');
+    expect(diffSection).toHaveAttribute('inert');
+    const filterInput = screen.getByRole('textbox', { name: 'Filter paths' });
+    expect(filterInput).toHaveFocus();
+
+    // Act 2: Escape during IME composition in Filter paths must not dismiss the drawer or Find.
+    fireEvent(
+      filterInput,
+      new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
+    );
+    expect(screen.getByRole('button', { name: 'Dismiss Changes' })).toBeVisible();
+
+    // Act 3: ordinary Escape from the drawer dismisses Changes first, leaving Find open with its query intact.
+    fireEvent.keyDown(filterInput, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Dismiss Changes' })).toBeNull();
+    expect(diffSection).not.toHaveAttribute('inert');
+    expect(screen.getByRole('search', { name: 'Find in diff' })).toBeVisible();
+    expect(within(bar).getByRole('textbox', { name: 'Find in diff' })).toHaveValue('alpha');
+
+    // Act 4: composing Escape inside the Find input does not dismiss Find; ordinary Escape closes Find.
+    fireEvent(
+      findInput,
+      new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
+    );
+    expect(screen.getByRole('search', { name: 'Find in diff' })).toBeVisible();
+    fireEvent.keyDown(findInput, { key: 'Escape' });
+    expect(screen.queryByRole('search', { name: 'Find in diff' })).toBeNull();
+  } finally {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: originalWidth,
+    });
+  }
+});

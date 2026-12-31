@@ -1,5 +1,15 @@
+import type { Extension } from '@codemirror/state';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useLocation } from 'react-router';
 import {
   buildFileContentUrl,
@@ -20,9 +30,13 @@ import {
 import { useMonitorRead } from '../../state/useMonitorRead';
 import { useRetainedQueryError } from '../../state/useRetainedQueryError';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
+import type { CodeSourceHandle } from '../codeeditor/CodeSourceSurface';
 import { countSourceLines, type LineRange } from '../codeeditor/textFormat';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
 import { CoverageNotice } from '../files/CoverageNotice';
+import { useFindSurface } from '../find/FindShortcutContext';
+import { FindBarBoundary, useFindFocus } from '../find/FindTrigger';
+import '../find/FindViewport.css';
 import { FileViewerBody } from './FileViewerBody';
 import { FileViewerHeader, startNativeDownload, type ViewerPresentation } from './FileViewerHeader';
 import { deniesSnapshot } from './snapshotAccess';
@@ -95,6 +109,12 @@ interface SourceSelection {
   dismissed?: boolean;
 }
 
+/** Deferred in-file find adapter loaded only when the operator opens find. */
+const LazyFileFindBar = lazy(() => import('./FileFindBar'));
+
+/** Tooltip shown on the disabled header find button while viewing sandboxed HTML Preview. */
+const htmlPreviewFindReason = 'Switch to Raw to find in source';
+
 /** Message shown once a file grant is revoked. */
 const revokedLinkMessage = 'The file link is no longer available.';
 
@@ -142,6 +162,11 @@ export function FileViewer({
   const [mode, setMode] = useState<PreviewMode>(lineStart ? 'raw' : 'preview');
   const [refreshingPreview, setRefreshingPreview] = useState(false);
   const [scrollNonce, setScrollNonce] = useState(0);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findExtensions, setFindExtensions] = useState<readonly Extension[]>();
+  const sourceHandleRef = useRef<CodeSourceHandle | null>(null);
+  const findFocus = useFindFocus();
   const queryClient = useQueryClient();
   const isBrowserOpen = !!browserRequest;
   const queryKey = browserRequest
@@ -637,6 +662,70 @@ export function FileViewer({
   const viewer = useRef<HTMLDivElement>(null);
   const pendingDownload = useRef(false);
   const previewRefresh = useRef(0);
+
+  const findButtonState: 'hidden' | 'enabled' | 'disabled' =
+    !inspected || (error && !stale)
+      ? 'hidden'
+      : (showFrame || inspected.preview_kind === 'html') && mode === 'preview'
+        ? 'disabled'
+        : inspected.preview_kind === 'text' ||
+            inspected.preview_kind === 'markdown' ||
+            (inspected.preview_kind === 'html' && mode === 'raw')
+          ? 'enabled'
+          : 'hidden';
+  const findSurfaceMode: 'source' | 'markdown' =
+    inspected?.preview_kind === 'markdown' && mode === 'preview' ? 'markdown' : 'source';
+
+  const closeFind = useCallback(
+    (restore = true) => {
+      setFindOpen(false);
+      setFindExtensions(undefined);
+      if (restore) {
+        findFocus.restoreFocus(() => {
+          if (findSurfaceMode === 'source') sourceHandleRef.current?.focus();
+        });
+      }
+    },
+    [findFocus, findSurfaceMode],
+  );
+
+  const openOrFocusFind = useCallback(
+    (invoker: HTMLElement | null) => {
+      if (findButtonState !== 'enabled') return;
+      if (findOpen) {
+        findFocus.focusAndSelect();
+        return;
+      }
+      findFocus.rememberInvoker(invoker);
+      setFindOpen(true);
+    },
+    [findButtonState, findOpen, findFocus],
+  );
+
+  // Reset find state when navigating to a different file or entering an unsearchable state; preserve on same-path refresh.
+  const fileSearchIdentity = inspected ? `${inspected.path}:${inspected.preview_kind}` : undefined;
+  const lastSearchIdentityRef = useRef<string | undefined>(fileSearchIdentity);
+  useLayoutEffect(() => {
+    const previous = lastSearchIdentityRef.current;
+    lastSearchIdentityRef.current = fileSearchIdentity;
+    if (previous !== undefined && previous !== fileSearchIdentity) {
+      setFindOpen(false);
+      setFindQuery('');
+      setFindExtensions(undefined);
+    } else if (findOpen && findButtonState !== 'enabled') {
+      setFindOpen(false);
+      setFindExtensions(undefined);
+    }
+  }, [fileSearchIdentity, findOpen, findButtonState]);
+
+  const { ownerId: findOwnerId, isForegroundOwner } = useFindSurface({
+    active: exposed,
+    searchable: findButtonState === 'enabled',
+    open: findOpen,
+    containerRef: viewer,
+    onOpenOrFocus: openOrFocusFind,
+    onClose: () => closeFind(true),
+  });
   async function recoverDownload() {
     if (!viewer.current || pendingDownload.current) return;
     pendingDownload.current = true;
@@ -663,6 +752,13 @@ export function FileViewer({
     if (next === 'raw') {
       showRaw();
       return;
+    }
+    // Switching HTML Raw -> Preview closes find without stealing focus from Preview | Raw.
+    if (
+      (data?.preview_kind === 'html' || inspected?.preview_kind === 'html' || showFrame) &&
+      findOpen
+    ) {
+      closeFind(false);
     }
     // Clear interactive selection when switching to rendered Preview, while retaining an undismissed link jump locator.
     setSelection((old) => ({ file: inspected, range: undefined, dismissed: old?.dismissed }));
@@ -765,6 +861,11 @@ export function FileViewer({
           focusExpanded={focusExpanded}
           canToggleFocus={canToggleFocus}
           onToggleFocus={onToggleFocus}
+          findButton={findButtonState}
+          findDisabledReason={htmlPreviewFindReason}
+          findOpen={findOpen}
+          findTriggerRef={findFocus.triggerRef}
+          onFindClick={(event) => openOrFocusFind(event.currentTarget)}
         />
         <CoverageNotice
           matches={(interest) =>
@@ -779,62 +880,82 @@ export function FileViewer({
           }
           refresh={refresh}
         />
-        <div
-          ref={body}
-          className={
-            showFrame
-              ? 'sf-viewer-body sf-viewer-body-frame'
-              : !refreshingPreview && inspected && showsSource(inspected.preview_kind, mode)
-                ? 'sf-viewer-body sf-viewer-body-code'
-                : 'sf-viewer-body'
-          }
-        >
-          <FileViewerBody
-            file={inspected}
-            sourceDoc={buffer.state.currentDoc}
-            sourceFormat={buffer.state.format}
-            externalSyncVersion={buffer.state.externalSyncVersion}
-            dirty={sourceCapable && buffer.dirty}
-            saving={buffer.state.saving}
-            reloading={reloading}
-            saveError={buffer.state.saveError}
-            conflict={buffer.state.conflict}
-            externalNotice={buffer.state.externalNotice}
-            markdownDraftText={markdownDraftText}
-            onDocChange={buffer.applyDocChange}
-            onSave={(overrideHash) => void handleSave(overrideHash)}
-            onDiscard={handleDiscard}
-            onReloadFromDisk={() => void handleReloadFromDisk()}
-            onDismissExternalNotice={buffer.dismissExternalNotice}
-            getCopyText={getCopyText}
-            frameMounted={showFrame}
-            stale={stale}
-            blame={blame.blame}
-            blamePaused={blame.paused}
-            blameDiagnostic={blame.diagnostic}
-            backgroundBlameFailure={blame.backgroundFailure}
-            onRetryBlame={blame.retryBlame}
-            generation={observed.generation}
-            mediaRevision={dataUpdatedAt === firstRead ? undefined : dataUpdatedAt}
-            inspectFrame={inspectFrame}
-            registeredBase={registeredBase}
-            onDownloadFailure={recoverDownload}
-            error={error}
-            backgroundFailure={backgroundFailure}
-            isBrowserOpen={isBrowserOpen}
-            retrying={retrying}
-            onRetry={() => void handleRetry()}
-            selectedRange={lineRange}
-            copyNotice={copyNotice}
-            highlightLocator={!locatorDismissed && !lineRange}
-            onSelectRange={setSelectedRange}
-            mode={mode}
-            refreshingPreview={refreshingPreview}
-            lineStart={targetStart}
-            lineEnd={targetEnd}
-            scrollNonce={scrollNonce}
-            onNavigateFile={onNavigateFile}
-          />
+        <div className={findOpen ? 'sf-find-viewport sf-has-find' : 'sf-find-viewport'}>
+          <div
+            ref={body}
+            className={
+              showFrame
+                ? 'sf-viewer-body sf-viewer-body-frame'
+                : !refreshingPreview && inspected && showsSource(inspected.preview_kind, mode)
+                  ? 'sf-viewer-body sf-viewer-body-code'
+                  : 'sf-viewer-body'
+            }
+          >
+            <FileViewerBody
+              file={inspected}
+              sourceDoc={buffer.state.currentDoc}
+              sourceFormat={buffer.state.format}
+              externalSyncVersion={buffer.state.externalSyncVersion}
+              dirty={sourceCapable && buffer.dirty}
+              saving={buffer.state.saving}
+              reloading={reloading}
+              saveError={buffer.state.saveError}
+              conflict={buffer.state.conflict}
+              externalNotice={buffer.state.externalNotice}
+              markdownDraftText={markdownDraftText}
+              onDocChange={buffer.applyDocChange}
+              onSave={(overrideHash) => void handleSave(overrideHash)}
+              onDiscard={handleDiscard}
+              onReloadFromDisk={() => void handleReloadFromDisk()}
+              onDismissExternalNotice={buffer.dismissExternalNotice}
+              getCopyText={getCopyText}
+              frameMounted={showFrame}
+              stale={stale}
+              blame={blame.blame}
+              blamePaused={blame.paused}
+              blameDiagnostic={blame.diagnostic}
+              backgroundBlameFailure={blame.backgroundFailure}
+              onRetryBlame={blame.retryBlame}
+              generation={observed.generation}
+              mediaRevision={dataUpdatedAt === firstRead ? undefined : dataUpdatedAt}
+              inspectFrame={inspectFrame}
+              registeredBase={registeredBase}
+              onDownloadFailure={recoverDownload}
+              error={error}
+              backgroundFailure={backgroundFailure}
+              isBrowserOpen={isBrowserOpen}
+              retrying={retrying}
+              onRetry={() => void handleRetry()}
+              selectedRange={lineRange}
+              copyNotice={copyNotice}
+              highlightLocator={!locatorDismissed && !lineRange}
+              onSelectRange={setSelectedRange}
+              mode={mode}
+              refreshingPreview={refreshingPreview}
+              lineStart={targetStart}
+              lineEnd={targetEnd}
+              scrollNonce={scrollNonce}
+              onNavigateFile={onNavigateFile}
+              findExtensions={findExtensions}
+              sourceHandleRef={sourceHandleRef}
+            />
+          </div>
+          <FindBarBoundary open={findOpen} onClose={() => closeFind(true)}>
+            <LazyFileFindBar
+              fieldRef={findFocus.fieldRef}
+              ownerId={findOwnerId}
+              isForegroundOwner={isForegroundOwner}
+              surfaceMode={findSurfaceMode}
+              query={findQuery}
+              sourceDoc={buffer.state.currentDoc}
+              markdownText={markdownDraftText ?? inspected?.text}
+              sourceHandleRef={sourceHandleRef}
+              bodyRef={body}
+              onCodeFindExtensions={setFindExtensions}
+              onQueryChange={setFindQuery}
+              onClose={() => closeFind(true)}
+            />
+          </FindBarBoundary>
         </div>
       </div>
     </ExternalEditorProvider>
