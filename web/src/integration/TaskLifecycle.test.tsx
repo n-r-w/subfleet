@@ -165,10 +165,12 @@ it('shows the Archive footer only when nonempty and preserves the Archive match 
   await screen.findByRole('button', { name: 'Archive 1' });
 
   // Act through active search and the Archive match hint.
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search projects & chats' }), {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Projects & chats' }), {
     target: { value: 'neighbor' },
   });
-  fireEvent.click(await screen.findByRole('button', { name: /1 match in Archive/ }));
+  const archiveMatch = await screen.findByRole('button', { name: /1 chat in Archive/ });
+  expect(archiveMatch.querySelector('.anticon-arrow-right')).not.toBeNull();
+  fireEvent.click(archiveMatch);
   const search = screen.getByRole('textbox', { name: 'Search archive' });
   // Assert matching state and then clear a no-match search.
   expect(search).toHaveValue('neighbor');
@@ -502,8 +504,8 @@ it('anchors idle delete at the row and redirects after confirmation', async () =
   expect(popover).toHaveTextContent(/repository files.*not.*affected/i);
   expect(items.has(alpha.id)).toBe(true);
   // Act outside the confirmation and assert that it dismisses without deleting.
-  fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Search projects & chats' }));
-  fireEvent.mouseDown(screen.getByRole('textbox', { name: 'Search projects & chats' }));
+  fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Projects & chats' }));
+  fireEvent.mouseDown(screen.getByRole('textbox', { name: 'Projects & chats' }));
   await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   expect(items.has(alpha.id)).toBe(true);
   // Act through the same anchor and confirm.
@@ -593,7 +595,7 @@ it('keeps the inspected chat when restoring a project from Archive', async () =>
       'page',
     ),
   );
-  expect(screen.getByRole('textbox', { name: 'Search projects & chats' })).toBeVisible();
+  expect(screen.getByRole('textbox', { name: 'Projects & chats' })).toBeVisible();
   await waitFor(() => expect(document.activeElement).toHaveClass('cm-content'));
 });
 

@@ -161,7 +161,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await screen.findByRole('button', { name: /alpha-repo 8/ });
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle());
-    fireEvent.change(screen.getByLabelText('Search projects & chats'), {
+    fireEvent.change(screen.getByLabelText('Projects & chats'), {
       target: { value: 'chat' },
     });
     await waitFor(() => expect(chatCards()).toHaveLength(8));
@@ -460,7 +460,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     ).toContainElement(screen.getByText('End of Alpha'));
 
     // Act by searching for the one Beta chat without unread activity.
-    const search = screen.getByRole('textbox', { name: 'Search projects & chats' });
+    const search = screen.getByRole('textbox', { name: 'Projects & chats' });
     fireEvent.change(search, { target: { value: beta.title } });
 
     // Assert the filtered header has no cues from the unfiltered query.
@@ -785,7 +785,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await screen.findByText(task.title);
 
     // Assert the search row only offers Add project, and the project header has both entry points.
-    const search = screen.getByRole('textbox', { name: 'Search projects & chats' });
+    const search = screen.getByRole('textbox', { name: 'Projects & chats' });
     const addProject = screen.getByRole('button', { name: 'Add project' });
     const sortProjects = screen.getByRole('combobox', { name: 'Sort projects' });
     expect(within(search.closest('.sf-row') as HTMLElement).getAllByRole('button')).toEqual([

@@ -1,5 +1,13 @@
 import { QueryClient, QueryClientProvider, type UseQueryResult } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -93,12 +101,14 @@ function SwitcherHarness({
 /** Controlled host for testing ProjectGroupPicker selection and link flows. */
 function PickerHost({
   client,
+  initialIds = ['grp_work'],
   onManageGroups,
 }: {
   client: QueryClient;
+  initialIds?: string[];
   onManageGroups: () => void;
 }) {
-  const [ids, setIds] = useState<string[]>(['grp_work']);
+  const [ids, setIds] = useState<string[]>(initialIds);
   return (
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
@@ -275,5 +285,57 @@ describe('ProjectGroupPicker', () => {
     fireEvent.click(combobox);
     fireEvent.click(await screen.findByRole('button', { name: 'Manage groups in Settings…' }));
     expect(onManageGroups).toHaveBeenCalledOnce();
+  });
+
+  // Focused nested remove buttons activate natively on Enter and Space without opening the dropdown.
+  it('removes tags via Enter and Space on focused remove buttons without opening the popup', async () => {
+    // Arrange a picker with two initially selected tags and a closed dropdown.
+    vi.spyOn(api, 'getProjectGroups').mockResolvedValue(sampleCatalog);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <PickerHost
+        client={client}
+        initialIds={['grp_infra', 'grp_work']}
+        onManageGroups={vi.fn()}
+      />,
+    );
+
+    const removeInfra = await screen.findByRole('button', { name: 'Remove Infra' });
+    const removeWork = await screen.findByRole('button', { name: 'Remove Work' });
+
+    // Act by focusing Remove Infra and activating it with Enter.
+    removeInfra.focus();
+    const enterEvent = createEvent.keyDown(removeInfra, { key: 'Enter' });
+    fireEvent(removeInfra, enterEvent);
+    if (!enterEvent.defaultPrevented) {
+      fireEvent.click(removeInfra);
+    }
+
+    // Assert Enter was not intercepted, the tag was removed, and the dropdown stayed closed.
+    expect(enterEvent.defaultPrevented).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Remove Infra' })).toBeNull();
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    // Act by focusing Remove Work and activating it with Space.
+    removeWork.focus();
+    const spaceEvent = createEvent.keyDown(removeWork, { key: ' ' });
+    fireEvent(removeWork, spaceEvent);
+    if (!spaceEvent.defaultPrevented) {
+      fireEvent.click(removeWork);
+    }
+
+    // Assert Space was not intercepted, the second tag was removed, and the dropdown stayed closed.
+    expect(spaceEvent.defaultPrevented).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Remove Work' })).toBeNull();
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByText('Select project groups…')).toBeVisible();
+
+    // Act by pressing Enter directly on the combobox trigger itself.
+    const combobox = screen.getByRole('combobox', { name: 'Project groups' });
+    combobox.focus();
+    fireEvent.keyDown(combobox, { key: 'Enter' });
+
+    // Assert direct trigger activation still opens the dropdown.
+    expect(await screen.findByRole('searchbox', { name: 'Filter groups' })).toBeInTheDocument();
   });
 });

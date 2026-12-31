@@ -59,6 +59,8 @@ const TaskStagePopoverPanel = lazy(() =>
 const STAGE_SUBMENU_CLASS = 'sf-stage-submenu-popup';
 /** Fallback status shown briefly while the deferred stage picker chunk loads. */
 const LOADING_STAGES = 'Loading stages…';
+/** Recovery title shown when the deferred stage picker chunk fails to load. */
+const STAGE_PICKER_LOAD_ERROR = 'Stage picker could not be loaded.';
 /** Recovery title shown when the deferred DeleteTaskWorktreeModal chunk fails to load. */
 const worktreeDeleteLoadError = 'Worktree delete dialog could not be loaded.';
 
@@ -212,19 +214,21 @@ export function TaskLifecycleMenu({
     const stage = { key: STAGE_KEY, icon: <FlagOutlined aria-hidden />, label: SET_STAGE_LABEL };
     // Use the submenu's own anchor and overflow handling, not another floating popover.
     const picker = point && stageMenuOpen && (
-      <Suspense
-        fallback={
-          <div className="sf-stage-feedback" role="status">
-            {LOADING_STAGES}
-          </div>
-        }
-      >
-        <TaskStageSubmenu
-          taskId={task.id}
-          currentId={task.work_stage?.id}
-          onDismiss={dismissStageMenu}
-        />
-      </Suspense>
+      <ChunkErrorBoundary errorTitle={STAGE_PICKER_LOAD_ERROR}>
+        <Suspense
+          fallback={
+            <div className="sf-stage-feedback" role="status">
+              {LOADING_STAGES}
+            </div>
+          }
+        >
+          <TaskStageSubmenu
+            taskId={task.id}
+            currentId={task.work_stage?.id}
+            onDismiss={dismissStageMenu}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
     );
     items.push(
       point
@@ -267,19 +271,21 @@ export function TaskLifecycleMenu({
         }}
         content={
           stagePopoverOpen && (
-            <Suspense
-              fallback={
-                <div className="sf-stage-feedback" role="status">
-                  {LOADING_STAGES}
-                </div>
-              }
-            >
-              <TaskStagePopoverPanel
-                taskId={task.id}
-                currentId={task.work_stage?.id}
-                onDismiss={dismissStagePopover}
-              />
-            </Suspense>
+            <ChunkErrorBoundary errorTitle={STAGE_PICKER_LOAD_ERROR}>
+              <Suspense
+                fallback={
+                  <div className="sf-stage-feedback" role="status">
+                    {LOADING_STAGES}
+                  </div>
+                }
+              >
+                <TaskStagePopoverPanel
+                  taskId={task.id}
+                  currentId={task.work_stage?.id}
+                  onDismiss={dismissStagePopover}
+                />
+              </Suspense>
+            </ChunkErrorBoundary>
           )
         }
       >

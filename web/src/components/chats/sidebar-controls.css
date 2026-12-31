@@ -57,6 +57,18 @@
   background-color: var(--sf-surface-active);
 }
 
+.sf-search-mode[data-mode="all"] {
+  width: 46px;
+}
+
+.sf-search-mode[data-mode="chats"] {
+  width: 62px;
+}
+
+.sf-search-mode[data-mode="projects"] {
+  width: 72px;
+}
+
 .sf-search-combo .ant-input-affix-wrapper {
   flex: 1;
   min-width: 0;
@@ -230,7 +242,7 @@
   background: color-mix(in srgb, var(--sf-hl-warning) 30%, transparent);
   color: inherit;
   border-radius: 2px;
-  padding: 0 1px;
+  padding: 0;
 }
 
 .sf-project-path-sub {

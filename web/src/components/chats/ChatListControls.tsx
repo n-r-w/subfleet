@@ -30,7 +30,7 @@ const SEARCH_MODE_OPTIONS: readonly { value: TaskSearchMode; label: string }[] =
   { value: 'chats', label: 'Chats' },
 ];
 const SEARCH_PLACEHOLDERS: Record<TaskSearchMode, string> = {
-  all: 'Search projects & chats',
+  all: 'Projects & chats',
   projects: 'Search projects',
   chats: 'Search chats',
 };
@@ -119,6 +119,7 @@ export function ChatListControls({
             <select
               className="sf-search-mode"
               aria-label={SEARCH_MODE_LABEL}
+              data-mode={searchMode}
               data-narrowed={searchMode !== 'all' ? 'true' : undefined}
               value={searchMode}
               onChange={(event) => setSearchMode(event.target.value as TaskSearchMode)}

@@ -228,7 +228,9 @@ it('shows an inline note instead of the group picker for unregistered observed d
   try {
     // Assert the muted explanation renders and no group combobox is mounted.
     await waitFor(() =>
-      expect(screen.getByText('Add this project to assign it to project groups.')).toBeVisible(),
+      expect(
+        screen.getByText('Register via Add project to assign it to project groups.'),
+      ).toBeVisible(),
     );
     expect(screen.queryByRole('combobox', { name: 'Project groups' })).toBeNull();
   } finally {

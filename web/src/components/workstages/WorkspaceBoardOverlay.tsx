@@ -2,7 +2,10 @@ import { SearchOutlined, SlidersOutlined } from '@ant-design/icons';
 import { Alert, Button, Input, Modal, Spin } from 'antd';
 import { type DragEvent, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { BoardCell, BoardLane, ProjectSort, TaskCard, WorkStage } from '../../api/types';
-import type { ProjectGroupsScope } from '../../state/useProjectGroups';
+import {
+  type ProjectGroupsScope,
+  UNGROUPED_PROJECT_GROUP_TOKEN,
+} from '../../state/useProjectGroups';
 import { useSetTaskWorkStage, useWorkStages } from '../../state/useWorkStages';
 import { BoardHeader } from '../shell/BoardHeader';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
@@ -91,6 +94,22 @@ function dropPoint(event: DragEvent<HTMLElement>): DropPoint {
   return { x: rect.left, y: rect.top };
 }
 
+/** Reports whether the loaded group catalog confirms zero assigned projects in the active scope. */
+function scopeHasNoProjects(projectGroups: ProjectGroupsScope) {
+  const data = projectGroups.catalog.data;
+  if (!data || !projectGroups.active) return false;
+  const countById = new Map(data.groups.map((group) => [group.id, group.project_count]));
+  for (const token of projectGroups.selected) {
+    if (token === UNGROUPED_PROJECT_GROUP_TOKEN) {
+      if (data.ungrouped_count > 0) return false;
+      continue;
+    }
+    const count = countById.get(token);
+    if (count === undefined || count > 0) return false;
+  }
+  return true;
+}
+
 /** Mounts an immediately dismissible dialog before the editor chunk resolves. */
 function StageManager({
   open,
@@ -146,7 +165,6 @@ export default function WorkspaceBoardOverlay({
   const {
     overview,
     first,
-    projects,
     lanes,
     project,
     focusedProject,
@@ -332,13 +350,13 @@ export default function WorkspaceBoardOverlay({
 
   const hiddenOnly =
     !showUnstaged && unstagedCount > 0 && !workStageCategories.some(({ id }) => first?.counts[id]);
-  const scopedEmpty = projectGroups.active && !q && !hiddenOnly && lanes.size === 0;
+  const scopedEmpty = !project && projectGroups.active && !q && !hiddenOnly && lanes.size === 0;
   const emptyLabel = hiddenOnly
     ? HIDDEN_UNSTAGED
     : q
       ? NO_MATCHES
       : scopedEmpty
-        ? projects.length === 0
+        ? scopeHasNoProjects(projectGroups)
           ? `No projects in ${projectGroups.scopeLabel}`
           : `No active chats in ${projectGroups.scopeLabel}`
         : NO_ACTIVE;
@@ -444,7 +462,7 @@ export default function WorkspaceBoardOverlay({
             <div className="sf-board-grid sf-board-kanban">
               {columns.map((column) => renderCell(column, lanes.get(project)))}
             </div>
-          ) : (
+          ) : lanes.size > 0 ? (
             <>
               <div className="sf-board-grid sf-board-sticky">
                 {columns.map((column) => (
@@ -469,7 +487,7 @@ export default function WorkspaceBoardOverlay({
                 </Button>
               )}
             </>
-          )}
+          ) : null}
         </div>
       )}
       {pendingDrop && (

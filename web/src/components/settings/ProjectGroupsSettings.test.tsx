@@ -138,4 +138,72 @@ describe('ProjectGroupsSettings', () => {
       ).toBeVisible(),
     );
   });
+
+  // Validates normalized Unicode code-point length without truncating supplementary-plane emoji or whitespace.
+  it('submits 64-code-point emoji names intact and shows inline validation error for 65 code points', async () => {
+    // Arrange a catalog with one existing group and spies for create and rename mutations.
+    const initial: ProjectGroupsResponse = {
+      groups: [{ id: 'grp_work', name: 'Work', project_count: 1, project_names: ['api'] }],
+      ungrouped_count: 0,
+      total_project_count: 1,
+    };
+    const validEmojiName = `🚀${'a'.repeat(63)}`;
+    const tooLongName = `🚀${'b'.repeat(64)}`;
+    expect(validEmojiName.length).toBe(65);
+    expect(Array.from(validEmojiName).length).toBe(64);
+    expect(Array.from(tooLongName).length).toBe(65);
+
+    vi.spyOn(api, 'getProjectGroups').mockResolvedValue(initial);
+    const createSpy = vi
+      .spyOn(api, 'createProjectGroup')
+      .mockResolvedValue({ id: 'grp_emoji', name: validEmojiName, project_count: 0 });
+    const updateSpy = vi
+      .spyOn(api, 'updateProjectGroup')
+      .mockResolvedValue({ id: 'grp_work', name: validEmojiName, project_count: 1 });
+
+    renderGroupsSettings();
+    expect(await screen.findByText('Work')).toBeVisible();
+
+    // Act by submitting a 65-code-point create name.
+    const createInput = screen.getByRole('textbox', { name: 'New group name' });
+    expect(createInput).not.toHaveAttribute('maxlength');
+    fireEvent.change(createInput, { target: { value: tooLongName } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add group' }));
+
+    // Assert inline validation rejects 65 code points without truncating or calling the API.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Group name must be at most 64 characters.',
+    );
+    expect(createInput).toHaveValue(tooLongName);
+    expect(createSpy).not.toHaveBeenCalled();
+
+    // Act by submitting a 64-code-point emoji name with leading/trailing spaces.
+    fireEvent.change(createInput, { target: { value: `  ${validEmojiName}  ` } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add group' }));
+
+    // Assert the full 64-code-point normalized name submits intact.
+    await waitFor(() => expect(createSpy).toHaveBeenCalledWith(validEmojiName));
+
+    // Act by renaming Work to a 65-code-point name, then to the valid 64-code-point emoji name.
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Work' }));
+    const renameInput = screen.getByRole('textbox', { name: 'Rename Work' });
+    expect(renameInput).not.toHaveAttribute('maxlength');
+    fireEvent.change(renameInput, { target: { value: tooLongName } });
+    fireEvent.keyDown(renameInput, { key: 'Enter' });
+
+    // Assert inline validation rejects the oversized rename without truncating input.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Group name must be at most 64 characters.',
+    );
+    expect(renameInput).toHaveValue(tooLongName);
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    // Act by replacing with the valid 64-code-point emoji name and pressing Enter.
+    fireEvent.change(renameInput, { target: { value: ` ${validEmojiName} ` } });
+    fireEvent.keyDown(renameInput, { key: 'Enter' });
+
+    // Assert the full normalized emoji name submits intact.
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith('grp_work', validEmojiName));
+  });
 });

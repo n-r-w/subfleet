@@ -1,6 +1,7 @@
 import { Button, Popover } from 'antd';
-import { lazy, Suspense, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useId, useRef, useState } from 'react';
 import type { useWorkStages } from '../../state/useWorkStages';
+import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 import './sidebar-controls.css';
@@ -21,6 +22,7 @@ const FOLD_PARKED_LABEL = 'Fold waiting & on hold inside projects';
 const FOLD_PAUSED_NOTE = 'Paused while searching or filtering by stage';
 const CLEAR_STAGES_LABEL = 'Clear stages';
 const LOADING_STAGES_LABEL = 'Loading stages…';
+const STAGE_FILTER_LOAD_ERROR = 'Stage filters could not be loaded.';
 
 /** Three-bar filter glyph that flips when the popover is open. */
 function FilterBarsIcon() {
@@ -76,11 +78,20 @@ export function StagesAndFoldingPopover({
 }: StagesAndFoldingPopoverProps) {
   const [query, setQuery] = useState('');
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const panelId = useId();
   const activeCount = selectedStages.length;
   const activeSuffix = activeCount > 0 ? ` (${activeCount} active)` : '';
   const foldingPaused = Boolean(search.trim()) || activeCount > 0;
+
+  const focusSearchIfEligible = useCallback(() => {
+    const input = searchRef.current;
+    if (!input) return;
+    // Focus stage search unless the user already moved focus to a control inside the popover.
+    if (popoverRef.current?.contains(document.activeElement)) return;
+    input.focus({ preventScroll: true });
+  }, []);
 
   function changeOpen(next: boolean, restoreFocus = false) {
     onOpenChange(next);
@@ -94,23 +105,32 @@ export function StagesAndFoldingPopover({
   usePopconfirmEscape(open, () => changeOpen(false, true));
 
   const popoverContent = open ? (
-    <div className="sf-stages-popover" role="dialog" aria-label={POPOVER_DIALOG_LABEL} id={panelId}>
-      <Suspense
-        fallback={
-          <div className="sf-stage-feedback" role="status">
-            {LOADING_STAGES_LABEL}
-          </div>
-        }
-      >
-        <LazyStageFilterBody
-          catalog={catalog}
-          selected={selectedStages}
-          onChange={onChangeStages}
-          query={query}
-          onQueryChange={setQuery}
-          searchRef={searchRef}
-        />
-      </Suspense>
+    <div
+      ref={popoverRef}
+      className="sf-stages-popover"
+      role="dialog"
+      aria-label={POPOVER_DIALOG_LABEL}
+      id={panelId}
+    >
+      <ChunkErrorBoundary errorTitle={STAGE_FILTER_LOAD_ERROR}>
+        <Suspense
+          fallback={
+            <div className="sf-stage-feedback" role="status">
+              {LOADING_STAGES_LABEL}
+            </div>
+          }
+        >
+          <LazyStageFilterBody
+            catalog={catalog}
+            selected={selectedStages}
+            onChange={onChangeStages}
+            query={query}
+            onQueryChange={setQuery}
+            searchRef={searchRef}
+            onMount={focusSearchIfEligible}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
       <div className="sf-stage-divider" aria-hidden="true" />
       <div className="sf-stages-popover-fold">
         <label className="sf-stages-fold-option">
@@ -145,7 +165,7 @@ export function StagesAndFoldingPopover({
         open={open}
         onOpenChange={(next) => changeOpen(next, false)}
         afterOpenChange={(next) => {
-          if (next) searchRef.current?.focus({ preventScroll: true });
+          if (next) focusSearchIfEligible();
         }}
         destroyOnHidden
         classNames={{

@@ -352,7 +352,8 @@ describe('Project groups and streamlined sidebar integration', () => {
 
     // Act: search "auth" in default All mode.
     const modeSelect = screen.getByRole('combobox', { name: 'Search mode' });
-    const searchInput = screen.getByRole('textbox', { name: 'Search projects & chats' });
+    expect(modeSelect).toHaveAttribute('data-mode', 'all');
+    const searchInput = screen.getByRole('textbox', { name: 'Projects & chats' });
     fireEvent.change(searchInput, { target: { value: 'auth' } });
 
     // Assert chat title, linked branch, and active workflow badge are all highlighted inline.
@@ -372,6 +373,7 @@ describe('Project groups and streamlined sidebar integration', () => {
 
     // Act: switch to Projects mode.
     fireEvent.change(modeSelect, { target: { value: 'projects' } });
+    expect(modeSelect).toHaveAttribute('data-mode', 'projects');
     expect(screen.getByRole('textbox', { name: 'Search projects' })).toBeVisible();
     await waitFor(() =>
       expect(requests.some((params) => params.get('search_mode') === 'projects')).toBe(true),
@@ -791,6 +793,315 @@ describe('Project groups and streamlined sidebar integration', () => {
     expect(within(projectSearchDialog).getByRole('button', { name: 'Project' })).toHaveAttribute(
       'aria-pressed',
       'true',
+    );
+  });
+
+  // Completing empty-group Add project while in Chats mode resets search mode so the new zero-chat project appears.
+  it('resets Chats search mode on empty-group Add project so the new zero-chat project surfaces', async () => {
+    // Arrange Side quests as initially empty, then populated with a newly registered zero-chat project.
+    const addedProject: TaskCard['project'] = {
+      key: 'proj-side-new',
+      name: 'side-starter',
+      path: '/home/dev/side-starter',
+      is_git: true,
+      registered: true,
+      memory_excluded: false,
+    };
+    let registered = false;
+    const taskRequests: URLSearchParams[] = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/project-groups')) {
+        return Response.json(
+          makeCatalog({
+            groups: makeCatalog().groups.map((group) =>
+              group.id === 'grp_side' && registered
+                ? { ...group, project_count: 1, project_names: [addedProject.name] }
+                : group,
+            ),
+          }),
+        );
+      }
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (url.pathname.endsWith('/directories')) {
+        return Response.json({
+          path: '/home/dev',
+          home_path: '/home/dev',
+          entries: [{ name: 'side-starter', path: '/home/dev/side-starter', is_git: true }],
+        });
+      }
+      if (url.pathname.endsWith('/projects') && init?.method === 'POST') {
+        registered = true;
+        return Response.json(
+          { key: addedProject.key, name: addedProject.name, root_path: addedProject.path },
+          { status: 201 },
+        );
+      }
+      if (url.pathname.endsWith('/tasks')) {
+        taskRequests.push(url.searchParams);
+        const groups = url.searchParams.getAll('group');
+        const mode = url.searchParams.get('search_mode') ?? 'all';
+        if (groups.includes('grp_side')) {
+          if (registered && mode !== 'chats') {
+            return Response.json({
+              ...page,
+              projects: [addedProject],
+              tasks: [],
+              groups: [{ key: addedProject.key, count: 0 }],
+              total: 0,
+              matching: 0,
+            });
+          }
+          return Response.json({
+            ...page,
+            projects: registered ? [addedProject] : [],
+            tasks: [],
+            groups: [],
+            total: 0,
+            matching: 0,
+          });
+        }
+        return Response.json({
+          ...page,
+          projects: [workProject],
+          tasks: [
+            { group_key: workProject.key, task: makeTask('t-work', 'Work item', workProject) },
+          ],
+          groups: [{ key: workProject.key, count: 1 }],
+        });
+      }
+      return Response.json({});
+    });
+
+    browse();
+    await screen.findByText('Work item');
+
+    // Act: switch sidebar search mode to Chats, then scope TopBar to empty Side quests.
+    const modeSelect = screen.getByRole('combobox', { name: 'Search mode' });
+    fireEvent.change(modeSelect, { target: { value: 'chats' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Project groups: All groups' }));
+    const pop = await screen.findByRole('dialog', { name: 'Project groups' });
+    fireEvent.click(within(pop).getByRole('button', { name: 'Only Side quests' }));
+
+    // Act: use empty-group Add project recovery to register side-starter.
+    expect(await screen.findByText('No projects in Side quests')).toBeVisible();
+    const emptyState = screen.getByText('No projects in Side quests').parentElement as HTMLElement;
+    fireEvent.click(within(emptyState).getByRole('button', { name: 'Add project' }));
+    const folderBtn = await screen.findByRole('button', { name: /^side-starter/ });
+    const addDialog = folderBtn.closest('[role="dialog"]') as HTMLElement;
+    fireEvent.click(folderBtn);
+    taskRequests.length = 0;
+    fireEvent.click(within(addDialog).getByRole('button', { name: 'Add project' }));
+
+    // Assert search mode resets to All (dropping search_mode=chats), TopBar keeps Side quests, and the new project renders.
+    expect(await screen.findByRole('button', { name: addedProject.name })).toBeVisible();
+    expect(modeSelect).toHaveValue('all');
+    expect(
+      taskRequests.some(
+        (params) => params.getAll('group').includes('grp_side') && !params.has('search_mode'),
+      ),
+    ).toBe(true);
+    expect(screen.getByRole('button', { name: 'Project groups: Side quests' })).toBeVisible();
+  });
+
+  // Main-checkout branch matches surface a plain highlighted branch line during metadata search and hide when cleared.
+  it('highlights matching main-checkout branches during metadata search without a linked-worktree fork icon', async () => {
+    // Arrange a chat on a non-linked main checkout whose branch matches the query while its title does not.
+    const mainCheckoutChat = makeTask('t-main-branch', 'Routine maintenance', workProject, {
+      worktree: {
+        id: 'wt-main',
+        path: '/home/dev/work/work-api',
+        branch: 'feat/main-checkout-branch',
+        is_linked: false,
+        removed: false,
+        chat_count: 1,
+      },
+    });
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/project-groups')) return Response.json(makeCatalog());
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (url.pathname.endsWith('/tasks')) {
+        return Response.json({
+          ...page,
+          projects: [workProject],
+          tasks: [{ group_key: workProject.key, task: mainCheckoutChat }],
+          groups: [{ key: workProject.key, count: 1 }],
+        });
+      }
+      return Response.json({});
+    });
+
+    browse();
+    await screen.findByText('Routine maintenance');
+    expect(screen.queryByText('feat/main-checkout-branch')).toBeNull();
+
+    // Act: switch to Chats search mode and search by branch substring.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search mode' }), {
+      target: { value: 'chats' },
+    });
+    const searchInput = screen.getByRole('textbox', { name: 'Search chats' });
+    fireEvent.change(searchInput, { target: { value: 'checkout-branch' } });
+
+    // Assert the plain branch line renders with a highlighted mark and without the linked-worktree icon.
+    const branchRow = await waitFor(() => {
+      const el = document.querySelector('.sf-card-branch');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(branchRow.textContent).toBe('feat/main-checkout-branch');
+    expect(branchRow.querySelector('mark.sf-match-mark')?.textContent).toBe('checkout-branch');
+    expect(branchRow.querySelector('[data-entity="worktree"]')).toBeNull();
+
+    // Act: clear search.
+    fireEvent.change(searchInput, { target: { value: '' } });
+
+    // Assert the main-checkout branch line disappears once search is cleared.
+    await waitFor(() => expect(document.querySelector('.sf-card-branch')).toBeNull());
+  });
+
+  // Board distinguishes idle assigned groups from truly empty groups and omits sticky zero-count column headers when empty.
+  it('shows truthful empty-board copy for assigned idle groups and omits sticky zero-count column headers', async () => {
+    // Arrange Work (with 2 assigned projects in catalog) and Side quests (0 assigned projects), both with 0 active board lanes.
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/project-groups')) return Response.json(makeCatalog());
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      if (url.pathname.endsWith('/board')) {
+        return Response.json(board([], { projects: [] }) satisfies BoardResponse);
+      }
+      if (url.pathname.endsWith('/tasks')) return Response.json({ ...page, projects: [] });
+      return Response.json({});
+    });
+
+    localStorage.setItem('subfleet:project-groups', JSON.stringify(['grp_work']));
+    browse();
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace board', pressed: false }));
+    const boardRegion = within(await screen.findByRole('region', { name: 'Workspace board' }));
+
+    // Assert Work (project_count > 0) reports no active chats rather than no projects, with Show all groups and no sticky headers.
+    expect(await boardRegion.findByText('No active chats in Work')).toBeVisible();
+    expect(boardRegion.queryByText('No projects in Work')).toBeNull();
+    expect(boardRegion.getByRole('button', { name: 'Show all groups' })).toBeVisible();
+    expect(document.querySelector('.sf-board-sticky')).toBeNull();
+
+    // Act: switch TopBar scope to truly empty Side quests (project_count === 0).
+    fireEvent.click(screen.getByRole('button', { name: 'Project groups: Work' }));
+    const pop = await screen.findByRole('dialog', { name: 'Project groups' });
+    fireEvent.click(within(pop).getByRole('button', { name: 'Only Side quests' }));
+
+    // Assert Side quests reports no projects, keeps Show all groups, and still omits sticky headers.
+    expect(await boardRegion.findByText('No projects in Side quests')).toBeVisible();
+    expect(boardRegion.getByRole('button', { name: 'Show all groups' })).toBeVisible();
+    expect(document.querySelector('.sf-board-sticky')).toBeNull();
+  });
+
+  // Stale cached Board focus omissions do not discard valid focus during an in-flight refetch, while settled omissions still clear it.
+  it('preserves Board project focus while a stale cached exclusion refetches and clears only on settled omission', async () => {
+    // Arrange Work containing work-api, and Infra initially excluding work-api before a deferred refetch admits it.
+    const workCard = makeTask('t-focus', 'Focus card', workProject, { work_stage: qa });
+    const workLane = lane(workCard, {
+      unstaged: cell([], 0),
+      research: cell([], 0),
+      active: cell([], 0),
+      waiting: cell([workCard], 1),
+      on_hold: cell([], 0),
+      counts: { unstaged: 0, research: 0, active: 0, waiting: 1, on_hold: 0 },
+    });
+    let deferInfraFocus = false;
+    let resolveInfraFocus!: (response: Response) => void;
+    let infraFocusRefetchStarted = false;
+
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/project-groups')) return Response.json(makeCatalog());
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      if (url.pathname.endsWith('/board')) {
+        const groups = url.searchParams.getAll('group');
+        const focused = url.searchParams.get('project');
+        if (groups.includes('grp_infra')) {
+          if (focused === workProject.key && deferInfraFocus) {
+            infraFocusRefetchStarted = true;
+            return new Promise<Response>((resolve) => {
+              resolveInfraFocus = resolve;
+            });
+          }
+          return Response.json(board([], { projects: [] }) satisfies BoardResponse);
+        }
+        return Response.json(
+          board([workLane], {
+            projects: [workProject],
+            counts: workLane.counts,
+          }) satisfies BoardResponse,
+        );
+      }
+      if (url.pathname.endsWith('/tasks'))
+        return Response.json({ ...page, projects: [workProject] });
+      return Response.json({});
+    });
+
+    localStorage.setItem('subfleet:project-groups', JSON.stringify(['grp_work']));
+    browse();
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace board', pressed: false }));
+    const boardRegion = within(await screen.findByRole('region', { name: 'Workspace board' }));
+
+    // Act: focus work-api in Work, switch to Infra so settled omission clears focus and seeds the Infra+work-api cache entry.
+    await boardRegion.findByRole('link', { name: 'Focus card' });
+    fireEvent.click(boardRegion.getByRole('button', { name: 'Focus project →' }));
+    expect(await boardRegion.findByRole('heading', { name: workProject.name })).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Project groups: Work' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Project groups' })).getByRole('button', {
+        name: 'Only Infra',
+      }),
+    );
+    await waitFor(() =>
+      expect(boardRegion.queryByRole('heading', { name: workProject.name })).toBeNull(),
+    );
+
+    // Act: return to Work, refocus work-api, invalidate board queries via workspace_changed, then switch to Infra with a deferred refetch.
+    fireEvent.click(screen.getByRole('button', { name: 'Project groups: Infra' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Project groups' })).getByRole('button', {
+        name: 'Only Work',
+      }),
+    );
+    await boardRegion.findByRole('link', { name: 'Focus card' });
+    fireEvent.click(boardRegion.getByRole('button', { name: 'Focus project →' }));
+    expect(await boardRegion.findByRole('heading', { name: workProject.name })).toBeVisible();
+
+    deferInfraFocus = true;
+    const stream = StubEventSource.instances.at(-1);
+    act(() => stream?.emitOpen());
+    act(() => stream?.emitEvent('workspace_changed', {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Project groups: Work' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Project groups' })).getByRole('button', {
+        name: 'Only Infra',
+      }),
+    );
+
+    // Assert focus stays mounted while the stale cached exclusion is still refetching.
+    await waitFor(() => expect(infraFocusRefetchStarted).toBe(true));
+    expect(boardRegion.getByRole('heading', { name: workProject.name })).toBeVisible();
+
+    // Act: resolve the refetch returning work-api as a valid member with zero lanes.
+    await act(async () => {
+      resolveInfraFocus(
+        Response.json(board([], { projects: [workProject] }) satisfies BoardResponse),
+      );
+    });
+
+    // Assert focus remains intact after the settled authoritative response includes work-api.
+    await waitFor(() =>
+      expect(boardRegion.getByRole('heading', { name: workProject.name })).toBeVisible(),
     );
   });
 });

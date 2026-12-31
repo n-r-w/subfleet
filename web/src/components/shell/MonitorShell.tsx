@@ -81,7 +81,7 @@ import type { TranscriptPosition } from '../transcript/TranscriptView';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { FindInConversationIcon } from '../ui/SearchIcons';
-import { IconButton } from '../ui/ViewHeader';
+import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { BoardHeader, WORKSPACE_BOARD } from './BoardHeader';
 import { Panel } from './Panel';
 import { TopBar } from './TopBar';
@@ -96,6 +96,7 @@ const TranscriptView = lazy(() =>
     default: TranscriptView,
   })),
 );
+const SESSION_HEADER_LOAD_ERROR = 'Session header could not be loaded.';
 const TRANSCRIPT_LOAD_ERROR = 'Session transcript could not be loaded.';
 
 /** The Changes inspector is not part of the default Activity entry graph. */
@@ -171,21 +172,26 @@ function BranchHeader({
   const session = detail?.session;
   const parent = snapshot?.sessions.find((s) => s.id === session?.parent_session_id);
   return (
-    <Suspense fallback={null}>
-      <SessionHeader
-        homePath={detail?.home_path ?? homePath}
-        session={session}
-        parentAgent={parent?.agent}
-        parentDescription={parent?.description}
-        activeWorkflow={snapshot?.workflows.find(
-          (run) => run.session_id === session?.id && run.status === 'active',
-        )}
-        onSelectSession={onSelect}
-        onBack={onBack}
-        actions={chat && stop.button}
-        findControl={findControl}
-      />
-    </Suspense>
+    <ChunkErrorBoundary
+      errorTitle={SESSION_HEADER_LOAD_ERROR}
+      navigation={<ViewHeader className="sf-detail-head" onBack={onBack} />}
+    >
+      <Suspense fallback={null}>
+        <SessionHeader
+          homePath={detail?.home_path ?? homePath}
+          session={session}
+          parentAgent={parent?.agent}
+          parentDescription={parent?.description}
+          activeWorkflow={snapshot?.workflows.find(
+            (run) => run.session_id === session?.id && run.status === 'active',
+          )}
+          onSelectSession={onSelect}
+          onBack={onBack}
+          actions={chat && stop.button}
+          findControl={findControl}
+        />
+      </Suspense>
+    </ChunkErrorBoundary>
   );
 }
 

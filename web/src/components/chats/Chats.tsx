@@ -64,6 +64,7 @@ function Card({
   task,
   outcome,
   highlight,
+  showMatchedMainBranch,
 }: {
   /** Task summary with its live checkout observation. */
   task: TaskCard;
@@ -71,6 +72,8 @@ function Card({
   outcome?: string;
   /** Active chat-metadata search term highlighted inline when present. */
   highlight?: string;
+  /** Reveals a plain highlighted branch line when a non-linked main checkout branch matches active search. */
+  showMatchedMainBranch?: boolean;
 }) {
   const workflow = task.workflow?.status === 'active' ? task.workflow : undefined;
   const title = taskCardTitle(task);
@@ -84,6 +87,16 @@ function Card({
   const branchContent = checkoutLabel ? (
     <HighlightMatch text={checkoutLabel} query={highlight} />
   ) : undefined;
+  const queryNeedle = highlight?.trim().toLowerCase();
+  const matchedMainBranch =
+    showMatchedMainBranch &&
+    !checkout &&
+    queryNeedle &&
+    task.worktree &&
+    !task.worktree.is_linked &&
+    task.worktree.branch?.toLowerCase().includes(queryNeedle)
+      ? task.worktree.branch
+      : undefined;
   return (
     <>
       <div className="sf-row">
@@ -110,6 +123,11 @@ function Card({
           <WorktreeLabel>
             {checkout.removed ? <del>{branchContent}</del> : branchContent}
           </WorktreeLabel>
+        </div>
+      )}
+      {matchedMainBranch && (
+        <div className="sf-card-branch" title={matchedMainBranch}>
+          <HighlightMatch text={matchedMainBranch} query={highlight} />
         </div>
       )}
       {workflow && (
@@ -145,6 +163,7 @@ const ChatRow = memo(function ChatRow({
   onSelect,
   outcome,
   highlight,
+  showMatchedMainBranch,
   exposed,
   menu,
 }: {
@@ -158,6 +177,8 @@ const ChatRow = memo(function ChatRow({
   outcome?: string;
   /** Active chat-metadata search term highlighted inline when present. */
   highlight?: string;
+  /** Reveals a plain highlighted branch line when a non-linked main checkout branch matches active search. */
+  showMatchedMainBranch?: boolean;
   /** Whether the sidebar is uncovered and the card may observe its checkout. */
   exposed: boolean;
   /** Neighboring contextual action handlers. */
@@ -174,7 +195,12 @@ const ChatRow = memo(function ChatRow({
         aria-current={current ? 'page' : undefined}
         onClick={() => onSelect(task.id)}
       >
-        <Card outcome={outcome} task={observed} highlight={highlight} />
+        <Card
+          outcome={outcome}
+          task={observed}
+          highlight={highlight}
+          showMatchedMainBranch={showMatchedMainBranch}
+        />
       </button>
       <TaskLifecycleMenu {...menu} task={observed} />
     </ActionRow>
@@ -385,6 +411,7 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
     filters.q && (archived || searchMode !== 'chats') ? filters.q : undefined;
   const chatHighlight =
     filters.q && (archived || searchMode !== 'projects') ? filters.q : undefined;
+  const showMatchedMainBranch = !archived && Boolean(filters.q) && searchMode !== 'projects';
   const hasLocalFilter = Boolean(filters.q) || activeFilterCount > 0;
   const isScopedEmptyActive =
     !archived && projectGroups.active && first?.projects.length === 0 && !first.total;
@@ -404,6 +431,7 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
         current={selected === task.id}
         outcome={unseen.get(task.id)}
         highlight={chatHighlight}
+        showMatchedMainBranch={showMatchedMainBranch}
         exposed={exposed && !archived}
         onSelect={selectTask}
         menu={menu}
@@ -686,7 +714,7 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
             iconPlacement="end"
             onClick={() => chatList.openArchive(true)}
           >
-            {first.archive_matches} {first.archive_matches === 1 ? 'match' : 'matches'} in Archive
+            {first.archive_matches} {first.archive_matches === 1 ? 'chat' : 'chats'} in Archive
           </Button>
         )}
       </div>

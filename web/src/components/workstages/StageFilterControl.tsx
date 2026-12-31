@@ -1,5 +1,5 @@
 import { Button, Popover } from 'antd';
-import { type RefObject, useId, useRef, useState } from 'react';
+import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 import type { useWorkStages } from '../../state/useWorkStages';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { WorkStageIcon } from './WorkStageIcon';
@@ -36,6 +36,8 @@ export interface StageFilterBodyProps {
   onQueryChange: (query: string) => void;
   /** Optional ref attached to the stage search input for initial focus management. */
   searchRef?: RefObject<HTMLInputElement | null>;
+  /** Optional callback invoked once the body mounts with its search input attached. */
+  onMount?: () => void;
 }
 
 /** Searchable canonical work-stage multi-select list reused across stage filter popovers. */
@@ -46,7 +48,13 @@ export function StageFilterBody({
   query,
   onQueryChange,
   searchRef,
+  onMount,
 }: StageFilterBodyProps) {
+  const onMountRef = useRef(onMount);
+  onMountRef.current = onMount;
+  useEffect(() => {
+    onMountRef.current?.();
+  }, []);
   const term = query.trim().toLowerCase();
   const stages = catalog.data?.stages ?? [];
   const groups = matchingStageGroups(stages, term);

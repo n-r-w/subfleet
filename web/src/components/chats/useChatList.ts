@@ -356,6 +356,7 @@ export function useChatList(
   function revealProject(project: string) {
     setFilters({});
     setSearch('');
+    setSearchMode(defaultSearchMode);
     expandActiveProject(project);
   }
 

@@ -642,7 +642,7 @@ it('synchronizes the left sidebar between Active and Archive on search navigatio
   try {
     // Act by opening an active chat, then jumping to an archived chat via Global Search.
     browse(`/tasks/${task.id}`);
-    expect(await screen.findByRole('textbox', { name: 'Search projects & chats' })).toBeVisible();
+    expect(await screen.findByRole('textbox', { name: 'Projects & chats' })).toBeVisible();
     const search = await screen.findByRole('button', { name: 'Search' });
     fireEvent.click(search);
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search query' }), {
@@ -661,7 +661,7 @@ it('synchronizes the left sidebar between Active and Archive on search navigatio
 
     // Act by manually returning to active chats while keeping the archived chat open.
     fireEvent.click(screen.getByRole('button', { name: 'Back to chats' }));
-    expect(await screen.findByRole('textbox', { name: 'Search projects & chats' })).toBeVisible();
+    expect(await screen.findByRole('textbox', { name: 'Projects & chats' })).toBeVisible();
 
     // Act by entering Archive manually, then jumping back to the active chat via Global Search.
     fireEvent.click(await screen.findByRole('button', { name: 'Archive 1' }));
@@ -674,7 +674,7 @@ it('synchronizes the left sidebar between Active and Archive on search navigatio
     await connect({ taskId: task.id });
 
     // Assert the left sidebar switches back to Active chats and selects the opened active chat.
-    expect(await screen.findByRole('textbox', { name: 'Search projects & chats' })).toBeVisible();
+    expect(await screen.findByRole('textbox', { name: 'Projects & chats' })).toBeVisible();
     await waitFor(() =>
       expect(screen.getByRole('button', { current: 'page' })).toHaveTextContent(task.title),
     );
@@ -746,7 +746,7 @@ it('expires manual Archive browsing when leaving to root and resynchronizes on b
     await connect({ taskId: task.id });
 
     // Assert Forward arrival resynchronizes the sidebar back to Active chats and selects the chat.
-    expect(await screen.findByRole('textbox', { name: 'Search projects & chats' })).toBeVisible();
+    expect(await screen.findByRole('textbox', { name: 'Projects & chats' })).toBeVisible();
     await waitFor(() =>
       expect(screen.getByRole('button', { current: 'page' })).toHaveTextContent(task.title),
     );

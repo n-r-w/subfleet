@@ -471,7 +471,7 @@ describe('Workbench stages', () => {
     expect(
       screen.queryByRole('button', { name: /^(?!Actions for).*Review parked/ }),
     ).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search projects & chats' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Projects & chats' }), {
       target: { value: 'parked' },
     });
     await screen.findByRole('button', { name: /^(?!Actions for).*Review parked/ });

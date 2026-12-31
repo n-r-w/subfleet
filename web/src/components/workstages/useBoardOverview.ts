@@ -105,12 +105,18 @@ export function useBoardOverview(projectSort: ProjectSort, projectGroups: Projec
   }, [search]);
 
   useEffect(() => {
-    if (!focus || !overview.isSuccess || overview.isPlaceholderData) return;
-    // Clear focus when the authoritative response for the active group scope excludes the focused project.
+    if (
+      !focus ||
+      !overview.isSuccess ||
+      overview.isPlaceholderData ||
+      overview.fetchStatus !== 'idle'
+    )
+      return;
+    // Clear focus only after an authoritative settled response for the active group scope excludes the focused project.
     if (!projects.some((item) => item.key === focus.key)) {
       setFocus(undefined);
     }
-  }, [focus, overview.isPlaceholderData, overview.isSuccess, projects]);
+  }, [focus, overview.fetchStatus, overview.isPlaceholderData, overview.isSuccess, projects]);
 
   useEffect(() => {
     if (!resolvedProject) return;

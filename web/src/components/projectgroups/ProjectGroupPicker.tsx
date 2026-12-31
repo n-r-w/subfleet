@@ -98,7 +98,8 @@ export function ProjectGroupPicker({
   }
 
   function handleTriggerKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (disabled) return;
+    // Only open/toggle when the combobox trigger itself is focused so nested remove buttons activate natively.
+    if (disabled || event.target !== event.currentTarget) return;
     if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
       event.preventDefault();
       handleOpenChange(!open || event.key === 'ArrowDown');

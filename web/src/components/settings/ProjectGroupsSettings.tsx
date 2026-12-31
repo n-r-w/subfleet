@@ -13,8 +13,9 @@ import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 import './project-groups-settings.css';
 
-/** Maximum Unicode length enforced by the backend project group name contract. */
-const MAX_GROUP_NAME_LENGTH = 64;
+/** Maximum normalized Unicode code points enforced by the backend project group name contract. */
+const MAX_GROUP_NAME_RUNES = 64;
+const GROUP_NAME_TOO_LONG_ERROR = 'Group name must be at most 64 characters.';
 
 /** Stable UI copy for the Settings > Project groups catalog tab. */
 const INTRO_TEXT =
@@ -55,6 +56,7 @@ function ProjectGroupRow({
   onStopRename: () => void;
 }) {
   const [draft, setDraft] = useState(group.name);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const renameInputRef = useRef<InputRef>(null);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
@@ -66,6 +68,7 @@ function ProjectGroupRow({
   useEffect(() => {
     if (renaming) {
       setDraft(group.name);
+      setValidationError(null);
       update.reset();
       renameInputRef.current?.focus({ cursor: 'all' });
     }
@@ -79,6 +82,7 @@ function ProjectGroupRow({
   usePopconfirmEscape(confirmDelete, closeDeleteConfirm);
 
   function cancelRename() {
+    setValidationError(null);
     update.reset();
     onStopRename();
     renameButtonRef.current?.focus({ preventScroll: true });
@@ -89,6 +93,11 @@ function ProjectGroupRow({
     if (update.isPending) return;
     const trimmed = draft.trim();
     if (!trimmed) return;
+    if (Array.from(trimmed).length > MAX_GROUP_NAME_RUNES) {
+      setValidationError(GROUP_NAME_TOO_LONG_ERROR);
+      return;
+    }
+    setValidationError(null);
     if (trimmed === group.name) {
       onStopRename();
       return;
@@ -122,7 +131,7 @@ function ProjectGroupRow({
     group.project_count > 0
       ? `Removes this group from ${countLabel}. Projects and chats are not deleted.`
       : DELETE_EMPTY_DESCRIPTION;
-  const rowError = update.error?.message ?? remove.error?.message;
+  const rowError = validationError ?? update.error?.message ?? remove.error?.message;
 
   return (
     <li className="sf-pg-settings-item">
@@ -135,12 +144,12 @@ function ProjectGroupRow({
             <Input
               ref={renameInputRef}
               size="small"
-              maxLength={MAX_GROUP_NAME_LENGTH}
               aria-label={`Rename ${group.name}`}
               value={draft}
               disabled={update.isPending}
               onChange={(event) => {
                 setDraft(event.target.value);
+                if (validationError) setValidationError(null);
                 if (update.error) update.reset();
               }}
               onKeyDown={handleRenameKeyDown}
@@ -220,6 +229,7 @@ function ProjectGroupRow({
 /** Global Settings tab for creating, renaming, and deleting durable project groups. */
 export default function ProjectGroupsSettings() {
   const [newName, setNewName] = useState('');
+  const [createValidationError, setCreateValidationError] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const catalog = useProjectGroups(true);
   const create = useCreateProjectGroup();
@@ -228,6 +238,11 @@ export default function ProjectGroupsSettings() {
     event.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed || create.isPending) return;
+    if (Array.from(trimmed).length > MAX_GROUP_NAME_RUNES) {
+      setCreateValidationError(GROUP_NAME_TOO_LONG_ERROR);
+      return;
+    }
+    setCreateValidationError(null);
     create.mutate(trimmed, {
       onSuccess: () => {
         setNewName('');
@@ -236,6 +251,7 @@ export default function ProjectGroupsSettings() {
   }
 
   const groups = catalog.data?.groups ?? [];
+  const createError = createValidationError ?? create.error?.message;
 
   return (
     <div className="sf-pg-settings">
@@ -243,13 +259,13 @@ export default function ProjectGroupsSettings() {
       <form className="sf-pg-settings-create" onSubmit={handleCreate}>
         <Input
           size="small"
-          maxLength={MAX_GROUP_NAME_LENGTH}
           placeholder={NEW_GROUP_PLACEHOLDER}
           aria-label={NEW_GROUP_PLACEHOLDER}
           value={newName}
           disabled={create.isPending}
           onChange={(event) => {
             setNewName(event.target.value);
+            if (createValidationError) setCreateValidationError(null);
             if (create.error) create.reset();
           }}
         />
@@ -263,9 +279,9 @@ export default function ProjectGroupsSettings() {
           {ADD_GROUP_LABEL}
         </Button>
       </form>
-      {create.error && (
+      {createError && (
         <div role="alert" className="sf-pg-settings-error">
-          {create.error.message}
+          {createError}
         </div>
       )}
       {catalog.isPending ? (
