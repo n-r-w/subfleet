@@ -690,6 +690,33 @@ func TestTaskGroupFilteringAndSearchModes(t *testing.T) {
 		mo.Some(archivescope.Fingerprint([]string{"ungrp-arch"})),
 		ungroupedPage.ArchiveScopeFingerprint,
 	)
+
+	// Act without a group filter to verify global ArchiveScopeFingerprint spans every archived root.
+	unscopedPage, err := svc.ListTasks(t.Context(), web.TasksQuery{
+		Archived:    false,
+		ProjectSort: web.ProjectSortName,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{
+			StageIDs:        nil,
+			IncludeUnstaged: false,
+		},
+		Project:     mo.None[string](),
+		GroupFilter: projectgroup.Filter{},
+		Search:      mo.None[string](),
+		SearchMode:  web.TaskSearchAll,
+		Limit:       20,
+		Offset:      0,
+	})
+
+	// Assert global list emits the deterministic fingerprint across all archived roots regardless of group.
+	require.NoError(t, err)
+	require.EqualValues(t, 2, unscopedPage.ArchivedCount)
+	require.Equal(
+		t,
+		mo.Some(archivescope.Fingerprint([]string{"pay-arch", "ungrp-arch"})),
+		unscopedPage.ArchiveScopeFingerprint,
+	)
 }
 
 // navigationRow supplies a task record with independently controlled timestamps and chat outcome.

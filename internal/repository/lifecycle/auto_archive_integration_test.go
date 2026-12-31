@@ -495,4 +495,30 @@ INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"chat-archived", "chat-stale"}, admittedDelete.IDs)
 	require.NoError(t, env.store.Abort(ctx, admittedDelete))
+
+	// Act by verifying global (All groups) EmptyArchive also rejects a stale snapshot after auto-archive.
+	_, err = env.store.AdmitDelete(ctx, uc.Selection{
+		Task:             "",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.Some(staleFingerprint),
+	}, true, false, false)
+
+	// Assert global stale fingerprint is rejected before guard acquisition.
+	require.ErrorIs(t, err, uc.ErrArchiveScopeChanged)
+
+	// Act by retrying global EmptyArchive with the refreshed snapshot fingerprint.
+	admittedGlobal, err := env.store.AdmitDelete(ctx, uc.Selection{
+		Task:             "",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.Some(refreshedFingerprint),
+	}, true, false, false)
+
+	// Assert global refreshed confirmation admits both archived roots cleanly.
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"chat-archived", "chat-stale"}, admittedGlobal.IDs)
+	require.NoError(t, env.store.Abort(ctx, admittedGlobal))
 }

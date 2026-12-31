@@ -132,11 +132,9 @@ func (s *Service) admit(
 		if err != nil {
 			return err
 		}
-		if filter == selectArchived && selection.Groups.Active() {
-			selected, err = filterArchivedRootsByGroups(ctx, tx, selected, selection.Groups, selection.ScopeFingerprint)
-			if err != nil {
-				return err
-			}
+		selected, err = applyArchiveScope(ctx, tx, selected, filter, selection)
+		if err != nil {
+			return err
 		}
 		deletingProject := filter == selectAll && selection.Project != "" && selection.Task == ""
 		if deletingProject {
@@ -176,29 +174,36 @@ func rootsForAdmission(ctx context.Context, tx *sql.Tx, selection uc.Selection, 
 	return selected, err
 }
 
-// filterArchivedRootsByGroups scopes archived candidates to the requested group filter
-// and verifies the confirmed fingerprint before admission guards are acquired.
-func filterArchivedRootsByGroups(
+// applyArchiveScope narrows archived candidates to any requested group filter
+// and verifies the confirmed archive snapshot fingerprint before admission guards are acquired.
+func applyArchiveScope(
 	ctx context.Context,
 	tx *sql.Tx,
 	selected []root,
-	groups projectgroup.Filter,
-	expectedFingerprint mo.Option[string],
+	filter archiveFilter,
+	selection uc.Selection,
 ) ([]root, error) {
-	memberships, err := workspacetx.LoadProjectGroupMembershipsTx(ctx, tx)
-	if err != nil {
-		return nil, err
+	if filter != selectArchived || (!selection.Groups.Active() && selection.ScopeFingerprint.IsNone()) {
+		return selected, nil
+	}
+	var memberships map[string][]string
+	if selection.Groups.Active() {
+		var err error
+		memberships, err = workspacetx.LoadProjectGroupMembershipsTx(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 	}
 	filtered := make([]root, 0, len(selected))
 	archivedIDs := make([]string, 0, len(selected))
 	for _, r := range selected {
-		if !r.archived || !groups.Matches(memberships[r.project.Key]) {
+		if !r.archived || (selection.Groups.Active() && !selection.Groups.Matches(memberships[r.project.Key])) {
 			continue
 		}
 		filtered = append(filtered, r)
 		archivedIDs = append(archivedIDs, r.id)
 	}
-	expected, present := expectedFingerprint.Get()
+	expected, present := selection.ScopeFingerprint.Get()
 	if !present || archivescope.Fingerprint(archivedIDs) != expected {
 		return nil, uc.ErrArchiveScopeChanged
 	}

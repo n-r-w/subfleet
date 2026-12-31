@@ -781,8 +781,11 @@ describe('API URL builders', () => {
     // Arrange a mock transport for DELETE /archive.
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
     try {
-      // Act with both global and group-scoped calls.
+      // Act with global, fingerprinted global, and group-scoped calls.
       await workspace.emptyArchive();
+      await workspace.emptyArchive({
+        scope_fingerprint: 'fp-global',
+      });
       await workspace.emptyArchive({
         group: ['grp_1', 'ungrouped'],
         scope_fingerprint: 'fp-123',
@@ -790,6 +793,7 @@ describe('API URL builders', () => {
       // Assert the query string matches the archive contract.
       expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
         ['/api/v1/web/archive', 'DELETE'],
+        ['/api/v1/web/archive?scope_fingerprint=fp-global', 'DELETE'],
         ['/api/v1/web/archive?group=grp_1&group=ungrouped&scope_fingerprint=fp-123', 'DELETE'],
       ]);
     } finally {

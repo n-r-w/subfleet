@@ -63,9 +63,7 @@ func collectTaskScope(
 		isArchived := card.ArchivedAt.IsSome()
 		if isArchived {
 			scan.archivedCount++
-			if query.GroupFilter.Active() {
-				scan.archivedIDs = append(scan.archivedIDs, card.ID)
-			}
+			scan.archivedIDs = append(scan.archivedIDs, card.ID)
 		}
 		if query.Archived != isArchived {
 			// The Archive hint uses the plain Archive text predicate across the active group scope,
@@ -104,10 +102,7 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	if !query.Archived {
 		addSplitGroupTail(groups, ordered, start, end)
 	}
-	var archiveFingerprint mo.Option[string]
-	if query.GroupFilter.Active() {
-		archiveFingerprint = mo.Some(archivescope.Fingerprint(scan.archivedIDs))
-	}
+	archiveFingerprint := mo.Some(archivescope.Fingerprint(scan.archivedIDs))
 	return web.TasksPage{
 		FleetCut:                cut.Format(),
 		HomePath:                mo.EmptyableToOption(s.homeDir),

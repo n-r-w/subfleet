@@ -5135,7 +5135,7 @@ type WebTasksResponse struct {
 	Activity       WebFleetActivity `json:"activity"`
 	ArchiveMatches *int32           `json:"archive_matches,omitempty"`
 
-	// ArchiveScopeFingerprint Deterministic digest over archived task IDs matching the active group filter before search and pagination.
+	// ArchiveScopeFingerprint Deterministic digest over archived task IDs in the active scope (all or active group filter) before search and pagination.
 	ArchiveScopeFingerprint *string `json:"archive_scope_fingerprint,omitempty"`
 	ArchivedCount           int32   `json:"archived_count"`
 
@@ -5590,7 +5590,7 @@ type EmptyArchiveParams struct {
 	// Group Scope archive deletion to projects matching any listed group ID or ungrouped.
 	Group *[]string `form:"group,omitempty" json:"group,omitempty"`
 
-	// ScopeFingerprint Required scope fingerprint when deleting a group-scoped archive subset.
+	// ScopeFingerprint Snapshot fingerprint verified before deletion (required with group filter, optional for global Archive).
 	ScopeFingerprint *string `form:"scope_fingerprint,omitempty" json:"scope_fingerprint,omitempty"`
 }
 

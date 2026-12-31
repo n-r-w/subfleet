@@ -81,7 +81,7 @@ interface EmptyArchiveScope {
   groups: string[];
   /** Full human-readable group list displayed in confirmation copy. */
   fullScopeLabel: string;
-  /** Server-provided archive scope fingerprint required when groups is non-empty. */
+  /** Server-provided archive snapshot fingerprint verified before deletion. */
   fingerprint?: string;
 }
 
@@ -487,11 +487,12 @@ export function useTaskLifecycle({
                   stopActive,
                   requiresEmptyProject(action),
                 )
-              : action.kind === 'empty' && action.groups.length > 0
-                ? emptyArchive({
-                    group: action.groups,
-                    scope_fingerprint: action.fingerprint,
-                  })
+              : action.kind === 'empty'
+                ? emptyArchive(
+                    action.groups.length > 0
+                      ? { group: action.groups, scope_fingerprint: action.fingerprint }
+                      : { scope_fingerprint: action.fingerprint },
+                  )
                 : emptyArchive());
           if (action.kind === 'deleteProject' && result.project_deleted)
             latest.current.reconcileProjectDeleted(

@@ -737,8 +737,7 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
             danger={archived}
             disabled={
               archived &&
-              projectGroups.active &&
-              (!archiveScopeFingerprint || !projectGroups.groupsResolved)
+              (!archiveScopeFingerprint || (projectGroups.active && !projectGroups.groupsResolved))
             }
             onClick={() =>
               archived

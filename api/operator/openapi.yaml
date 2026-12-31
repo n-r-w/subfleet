@@ -407,7 +407,7 @@ paths:
         - name: scope_fingerprint
           in: query
           required: false
-          description: Required scope fingerprint when deleting a group-scoped archive subset.
+          description: Snapshot fingerprint verified before deletion (required with group filter, optional for global Archive).
           schema:
             type: string
           explode: false
@@ -13968,7 +13968,7 @@ components:
           format: int32
         archive_scope_fingerprint:
           type: string
-          description: Deterministic digest over archived task IDs matching the active group filter before search and pagination.
+          description: Deterministic digest over archived task IDs in the active scope (all or active group filter) before search and pagination.
         home_path:
           type: string
         host_user:

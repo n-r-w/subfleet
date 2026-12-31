@@ -14,10 +14,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-// Validation messages for group-scoped archive deletion query pairing.
+// Validation messages for archive deletion query parameters.
 const (
-	archiveFingerprintRequired   = "scope_fingerprint is required when group filter is set"
-	archiveFingerprintUnexpected = "scope_fingerprint requires an active group filter"
+	archiveFingerprintRequired = "scope_fingerprint is required when group filter is set"
+	archiveFingerprintBlank    = "scope_fingerprint must not be blank"
 )
 
 // ArchiveTask archives a task after optional confirmation to stop active work.
@@ -204,8 +204,8 @@ func (s *Service) EmptyArchive(
 		detail, _ := commandError(errors.New(archiveFingerprintRequired))
 		return webapi.EmptyArchive400JSONResponse(detail), nil
 	}
-	if !groups.Active() && req.Params.ScopeFingerprint != nil {
-		detail, _ := commandError(errors.New(archiveFingerprintUnexpected))
+	if !groups.Active() && req.Params.ScopeFingerprint != nil && fingerprint.IsNone() {
+		detail, _ := commandError(errors.New(archiveFingerprintBlank))
 		return webapi.EmptyArchive400JSONResponse(detail), nil
 	}
 	ids, err := s.lifecycle.EmptyArchive(ctx, groups, fingerprint)

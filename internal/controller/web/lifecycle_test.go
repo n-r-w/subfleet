@@ -174,7 +174,7 @@ func TestArchiveTaskActiveConflict(t *testing.T) {
 // TestEmptyArchiveGroupScoping validates group/fingerprint pairing and maps scope drift to HTTP 409.
 func TestEmptyArchiveGroupScoping(t *testing.T) {
 	t.Parallel()
-	// Arrange a lifecycle mock expecting one valid scoped delete and one conflicted scoped delete.
+	// Arrange a lifecycle mock expecting valid and conflicted scoped and global fingerprinted deletes.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	filter := projectgroup.Filter{
@@ -183,13 +183,19 @@ func TestEmptyArchiveGroupScoping(t *testing.T) {
 	}
 	lifecycle.EXPECT().EmptyArchive(gomock.Any(), filter, mo.Some("fp-ok")).Return([]string{"task-1"}, nil)
 	lifecycle.EXPECT().EmptyArchive(gomock.Any(), filter, mo.Some("fp-stale")).Return(nil, ErrArchiveScopeChanged)
+	lifecycle.EXPECT().
+		EmptyArchive(gomock.Any(), projectgroup.Filter{}, mo.Some("fp-global-ok")).
+		Return([]string{"task-2"}, nil)
+	lifecycle.EXPECT().
+		EmptyArchive(gomock.Any(), projectgroup.Filter{}, mo.Some("fp-global-stale")).
+		Return(nil, ErrArchiveScopeChanged)
 
-	// Act through invalid query combinations, valid deletion, and stale fingerprint conflict.
+	// Act through invalid query combinations, valid deletions, and stale fingerprint conflicts.
 	for _, invalid := range []string{
 		"/api/v1/web/archive?group=%20",
 		"/api/v1/web/archive?group=grp_a",
 		"/api/v1/web/archive?group=grp_a&scope_fingerprint=%20",
-		"/api/v1/web/archive?scope_fingerprint=fp-only",
+		"/api/v1/web/archive?scope_fingerprint=%20",
 		"/api/v1/web/archive?scope_fingerprint=",
 	} {
 		rec := workspaceHTTP(t, svc, http.MethodDelete, invalid, "")
@@ -209,8 +215,16 @@ func TestEmptyArchiveGroupScoping(t *testing.T) {
 		"/api/v1/web/archive?group=ungrouped&group=grp_a&scope_fingerprint=fp-stale",
 		"",
 	)
+	globalOKRec := workspaceHTTP(t, svc, http.MethodDelete, "/api/v1/web/archive?scope_fingerprint=fp-global-ok", "")
+	globalConflictRec := workspaceHTTP(
+		t,
+		svc,
+		http.MethodDelete,
+		"/api/v1/web/archive?scope_fingerprint=fp-global-stale",
+		"",
+	)
 
-	// Assert valid scoped deletion returns committed IDs and scope drift returns 409 conflict.
+	// Assert valid deletions return committed IDs and scope drift returns 409 conflict in both modes.
 	require.Equal(t, http.StatusOK, okRec.Code)
 	var deleted webapi.WebTaskDeleteResult
 	require.NoError(t, json.Unmarshal(okRec.Body.Bytes(), &deleted))
@@ -219,4 +233,10 @@ func TestEmptyArchiveGroupScoping(t *testing.T) {
 	var conflict webapi.WebCommandError
 	require.NoError(t, json.Unmarshal(conflictRec.Body.Bytes(), &conflict))
 	require.NotEmpty(t, conflict.Error)
+
+	require.Equal(t, http.StatusOK, globalOKRec.Code)
+	var globalDeleted webapi.WebTaskDeleteResult
+	require.NoError(t, json.Unmarshal(globalOKRec.Body.Bytes(), &globalDeleted))
+	require.Equal(t, []string{"task-2"}, globalDeleted.DeletedIds)
+	require.Equal(t, http.StatusConflict, globalConflictRec.Code)
 }

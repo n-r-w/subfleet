@@ -4682,7 +4682,7 @@ export interface components {
             archived_count: number;
             /** Format: int32 */
             archive_matches?: number;
-            /** @description Deterministic digest over archived task IDs matching the active group filter before search and pagination. */
+            /** @description Deterministic digest over archived task IDs in the active scope (all or active group filter) before search and pagination. */
             archive_scope_fingerprint?: string;
             home_path?: string;
             /** @description OS username of the daemon, when known. */
@@ -5437,7 +5437,7 @@ export interface operations {
             query?: {
                 /** @description Scope archive deletion to projects matching any listed group ID or ungrouped. */
                 group?: string[];
-                /** @description Required scope fingerprint when deleting a group-scoped archive subset. */
+                /** @description Snapshot fingerprint verified before deletion (required with group filter, optional for global Archive). */
                 scope_fingerprint?: string;
             };
             header?: never;

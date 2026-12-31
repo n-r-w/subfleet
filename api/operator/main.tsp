@@ -1380,7 +1380,7 @@ model WebTasksResponse {
   fleet_cut: string;
   archived_count: int32;
   archive_matches?: int32;
-  /** Deterministic digest over archived task IDs matching the active group filter before search and pagination. */
+  /** Deterministic digest over archived task IDs in the active scope (all or active group filter) before search and pagination. */
   archive_scope_fingerprint?: string;
   home_path?: string;
   /** OS username of the daemon, when known. */
@@ -1519,7 +1519,7 @@ op deleteProject(
 op emptyArchive(
   /** Scope archive deletion to projects matching any listed group ID or ungrouped. */
   @query(#{explode: true}) group?: string[],
-  /** Required scope fingerprint when deleting a group-scoped archive subset. */
+  /** Snapshot fingerprint verified before deletion (required with group filter, optional for global Archive). */
   @query scope_fingerprint?: string,
 ): WebTaskDeleteResult
   | { @statusCode status: 400; @body detail: WebCommandError; }
