@@ -83,53 +83,23 @@ func TestNormalizeGroups(t *testing.T) {
 	require.Equal(t, short, groups[0].Windows[4])
 }
 
-// TestSummarizeTopBar selects bottleneck buckets independently of provider group order and duration.
-func TestSummarizeTopBar(t *testing.T) {
+// TestCompareRemaining orders lower remaining quota and sooner scheduled resets first.
+func TestCompareRemaining(t *testing.T) {
 	t.Parallel()
-	// Arrange healthy and warning windows, repeated known and unknown bucket keys, and reset ties.
-	short := window("short", time.Hour, 80)
-	middle := window("middle", 2*time.Hour, 40)
-	long := window("long", 3*time.Hour, 70)
-	warning := window("warning", time.Hour, 25)
-	worse := window("worse", 3*time.Hour, 20)
-	worst := window("worst", 2*time.Hour, 10)
-	later := window("later", time.Hour, 50)
-	later.ResetAt = mo.Some(time.Unix(2, 0))
+	// Arrange windows covering lower percentage, earlier reset, and missing reset ties.
+	lower := window("lower", time.Hour, 40)
 	early := window("early", time.Hour, 50)
 	early.ResetAt = mo.Some(time.Unix(1, 0))
-	first := early
-	first.Label = "first encountered"
-	earlier := window("earlier", 2*time.Hour, 50)
-	earlier.ResetAt = early.ResetAt
-	last := window("long", 3*time.Hour, 50)
+	later := window("later", time.Hour, 50)
+	later.ResetAt = mo.Some(time.Unix(2, 0))
 	unscheduled := window("unscheduled", time.Hour, 50)
-	x := window("x", 0, 70)
-	y := window("y", 0, 60)
-	betterX := window("x", 0, 90)
-	for _, tc := range []struct {
-		name   string
-		groups []Group
-		want   []Window
-	}{
-		{"empty", nil, nil},
-		{"single", []Group{group(short)}, []Window{short}},
-		{"middle bottleneck", []Group{group(long, short, middle)}, []Window{middle, long}},
-		{"long bottleneck", []Group{group(short, worse, middle)}, []Window{short, worse}},
-		{"two warnings", []Group{group(warning, worse, worst)}, []Window{worst, worse}},
-		{"warning duration tie", []Group{group(warning, window("long", long.Duration, 25), worst)}, []Window{warning, worst}},
-		{"reset and encounter tie", []Group{group(later, first), group(unscheduled, early, long)}, []Window{first, long}},
-		{"reset across durations", []Group{group(short, later, earlier, last)}, []Window{earlier, last}},
-		{"unknown buckets", []Group{group(y, betterX), group(x)}, []Window{x, y}},
-		{"known before unknown", []Group{group(x, short)}, []Window{short, x}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			// Act by summarizing the windows across groups.
-			got := SummarizeTopBar(tc.groups)
-			// Assert that only the expected representatives remain in display order.
-			require.Equal(t, tc.want, got)
-		})
-	}
+
+	// Act and Assert each pairwise ranking case.
+	require.Negative(t, CompareRemaining(lower, early))
+	require.Negative(t, CompareRemaining(early, later))
+	require.Negative(t, CompareRemaining(early, unscheduled))
+	require.Positive(t, CompareRemaining(unscheduled, early))
+	require.Zero(t, CompareRemaining(unscheduled, unscheduled))
 }
 
 func window(key string, duration time.Duration, remaining int) Window {

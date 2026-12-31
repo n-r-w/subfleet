@@ -19,7 +19,7 @@ Implement subscription quota telemetry in four cohesive layers matching [archite
 - api/operator/ (existing)
   - main.tsp — Add WebSettingValueKind.string_list, WebQuota* schemas, GET /api/v1/web/quota (?detail), POST /api/v1/web/quota/refresh (202), WebStreamQuotaChanged; regenerate openapi.yaml, types.gen.go, client.gen.go, webapi/server.gen.go, and web/src/api/schema.gen.ts via `task generate`.
 - internal/domain/
-  - quota/ (new) — Pure domain types (DisplayMode, Credits, Window, Group, Snapshot), PercentFromFraction, PercentFromUsed, NormalizeGroups, SummarizeTopBar, SettingsNamespaceSpec, ValidateSettings.
+  - quota/ (new) — Pure domain types (DisplayMode, Credits, Window, Group, Snapshot), PercentFromFraction, PercentFromUsed, CloneGroups, NormalizeGroups, CompareWindows, CompareRemaining, SettingsNamespaceSpec, DecodePreferences, ValidateSettings.
   - settings/ (existing) — Add KindStringList, Value.StringList, StringListValue, ResolvedNamespace.StringList, ValidatePatch list checks; update equality checks in settings_test.go and usecase/settings/service_test.go (no Value.Equal production method).
 - internal/repository/
   - settings/ (existing) — Encode/decode native JSON string arrays for KindStringList in shared_settings.payload_json, rejecting null or non-string array elements on read.
@@ -96,15 +96,8 @@ type Snapshot struct {
 Core pure rules in `internal/domain/quota`:
 - `PercentFromFraction(fraction float64) int`: rejects/clamps NaN or `<= 0` to `0`, `>= 1` to `100`, strictly positive `fraction < 0.005` to `1` (preventing non-exhausted fractions from falsely triggering `0%` critical exhaustion), otherwise `int(math.Round(fraction * 100))` clamped to `[1, 99]`. Integer rounded percentages drive health thresholds (`> 25`, `<= 25`, `<= 10`, `0`).
 - `PercentFromUsed(usedPercent int) int`: clamps `100 - usedPercent` to `[0, 100]`.
-- `NormalizeGroups(groups []Group) []Group`: deep-clones groups and windows, sorting each group's windows by ascending positive `Duration`, placing `Duration == 0` last, tie-breaking by `Key`, then `Label`.
-- `SummarizeTopBar(groups []Group) []Window`:
-  - Reduces across all groups by distinct window bucket (`Duration` when `> 0`, otherwise unique `Key` — ensuring two unknown-duration windows with distinct keys do not collapse).
-  - Within each bucket, keeps the lowest `RemainingPercent`, breaking ties by earliest `ResetAt` (`Some` earlier than `None`), then stable encounter order.
-  - Sorts reduced windows by ascending positive `Duration` (unknown last).
-  - If `len(reduced) > 2`, selects 2 windows for the 34px TopBar while **always preserving the true all-window minimum** (so both desktop TopBar and `< 920px` / `<= 480px` compact bottleneck gauge reflect the exact worst window across all groups without a second field):
-    1) Pick slot 1 = the global worst window (lowest `RemainingPercent`, earliest `ResetAt` tie-break).
-    2) Pick slot 2 = any second critical/warning window (`<= 25%`, lowest remaining then shortest duration), otherwise the complementary boundary window (shortest remaining duration if slot 1 is the longest, else longest duration).
-    3) Re-sort the 2 selected windows shortest-to-longest duration for consistent top-to-bottom TopBar display.
+- `CloneGroups(groups []Group) []Group` / `NormalizeGroups(groups []Group) []Group`: deep-clones groups and windows; `NormalizeGroups` additionally sorts each group's windows via `CompareWindows` (ascending positive `Duration`, `Duration == 0` last, tie-breaking by `Key`, then `Label`).
+- `CompareWindows(a, b Window) int` / `CompareRemaining(a, b Window) int`: pure domain orderings for window duration/key/label sorting and bottleneck ranking (lowest `RemainingPercent`, earliest `ResetAt` tie-break).
 - `SettingsNamespaceSpec() settings.NamespaceSpec` (`Namespace: "quota"`):
   - `display_mode`: `KindString`, default `"remaining"`, `AllowProjectOverride: false`, `AllowEmpty: false`, `MaxLength: 0` (exact allowlist enforced by `ValidateSettings`).
   - `disabled_subscriptions`: `KindStringList`, default `[]string{}`, `AllowProjectOverride: false`, `AllowEmpty: true`, `MaxLength: 0` (item and uniqueness rules enforced by `ValidateSettings`).
@@ -429,7 +422,7 @@ Timing tests in `internal/usecase/quota` use Go's `testing/synctest` with these 
   - Per-subscription `updated_at`: `entry.lastSuccessAt` (never moved by a failed attempt or a partial push while `lastError` is set, keeping `Stale · HH:MM` truthful!).
   - Aggregate `updated_at`: maximum `lastSuccessAt` across enabled visible entries (`None` when none have succeeded yet).
   - Aggregate `refreshing`: `true` iff any enabled visible entry (or enabled unclassified entry during initial discovery) has `activeProbe != nil`.
-  - `summary_windows`: `quota.SummarizeTopBar(snapshot.Groups)` when `enabled && snapshot.IsSome()`; empty slice `[]` otherwise.
+  - `summary_windows`: private `summarizeTopBar(snapshot.Groups)` in `internal/usecase/quota/summary.go` when `enabled && snapshot.IsSome()`; empty slice `[]` otherwise. Reduces across all groups by distinct window bucket (`Duration` when `> 0`, else `Key`) via `domainquota.CompareRemaining` / `CompareWindows`, and when `> 2` buckets exist retains slot 1 = global minimum plus slot 2 = worst additional warning (`<= 25%`, shortest duration tie-break) or opposite duration boundary, re-sorted shortest-to-longest.
   - Empty-window / credits-only subscriptions remain visible when `snapshot.IsSome()` (showing plan/credits cleanly in the popover without crashing the gauge).
 
 #### 3. Linear Assembly and Shutdown (`internal/app/service.go`)
@@ -477,9 +470,9 @@ Timing tests in `internal/usecase/quota` use Go's `testing/synctest` with these 
 #### 5. Verification & Test Plan
 
 - **Unit tests (`//go:build !integration`):**
-  - `internal/domain/quota/`: `NormalizeGroups`, `SummarizeTopBar` (including 3-window healthy middle bottleneck `80%/40%/70%` -> keeps `40%`, earliest-reset ties, unknown-duration fallback), `PercentFromFraction` (`0`, `0.001`->`1`, `1`), `ValidateSettings`.
+  - `internal/domain/quota/`: `CloneGroups`, `NormalizeGroups`, `CompareRemaining`, `PercentFromFraction` (`0`, `0.001`->`1`, `1`), `DecodePreferences`, `ValidateSettings`.
   - `internal/domain/settings/` & `internal/usecase/settings/`: `KindStringList` cloning, validation, empty-list normalization, and updated `require.Equal`/`require.NotEqual` tests.
-  - `internal/usecase/quota/` (using **`testing/synctest`** for deterministic timing — no real sleeps, no custom clock hooks): discovery/deduplication, post-classification labeling (`codex` + `codex_api` -> `Codex`), disabled precedence on restart, strict `RegistryState` disable barrier before `RefreshQuota`, probe retirement & non-overlapping re-enable drain, active-slot push vs pull conflict preservation, partial-push error preservation, offline settlement freshness invalidation, 5s debounce burst, 5m client-gated polling (`0 <-> 1`), and `BeginShutdown`/`Close` fencing.
+  - `internal/usecase/quota/` (using **`testing/synctest`** for deterministic timing — no real sleeps, no custom clock hooks): `summarizeTopBar` (including 3-window healthy middle bottleneck `80%/40%/70%` -> keeps `40%`, second warning priority, earliest-reset ties, unknown-duration fallback), discovery/deduplication, post-classification labeling (`codex` + `codex_api` -> `Codex`), disabled precedence on restart, strict `RegistryState` disable barrier before `RefreshQuota`, probe retirement & non-overlapping re-enable drain, active-slot push vs pull conflict preservation, partial-push error preservation, offline settlement freshness invalidation, 5s debounce burst, 5m client-gated polling (`0 <-> 1`), and `BeginShutdown`/`Close` fencing.
   - `internal/infra/antigravity/quota/` & `internal/infra/driver/codex/quota/`: fixture tests covering `weekly`-first `agy` JSON, missing `remaining_fraction` rejection, lexical home identity (ignoring tmux `data_dir`), Codex `{"excludeResetCreditDetails": true}` contract (`0.179.0`), `apiKey`/`amazonBedrock`/`gcp` vs unknown `account.type` vs `account: null`, empty-window/credits-only payloads, relative `CODEX_HOME` error, non-fatal `OnRateLimits` dispatch on managed & delegated handles, and process-group teardown on cancel. Update existing Codex (`codex/routing_integration_test.go`, `tests/fixtures/catalog.yaml`, `tests/internal/fixtures/codex/`, `tests/cases/catalog/operator_discovery.jsonc`, `tests/cases/drivers/codex/`) and Antigravity (`acp/antigravity/*_test.go`, `tmux/antigravity/*_test.go`, `tests/cases/{catalog,drivers,recovery,workbench}/`) compatibility test fixtures to the new `0.179.0` and `1.6.6` floors.
   - `internal/usecase/webmonitor/`, `internal/usecase/daemon/`, `internal/usecase/execution/`, `internal/controller/web/`: stream `quota_changed` idle/busy delivery & early-error detach cleanup, reload `ApplyConfig` before memory return, managed/delegated post-commit turn notification, and in-process HTTP handler tests (`GetWebQuota` summary/detail/400, `RefreshWebQuota` 202, `settings.go` `string_list_value` single-arm rejection).
 - **Integration tests (`//go:build integration`):**

@@ -66,92 +66,13 @@ func CloneGroups(groups []Group) []Group {
 func NormalizeGroups(groups []Group) []Group {
 	out := CloneGroups(groups)
 	for i := range out {
-		slices.SortStableFunc(out[i].Windows, compareWindows)
+		slices.SortStableFunc(out[i].Windows, CompareWindows)
 	}
 	return out
 }
 
-// SummarizeTopBar selects up to two representative bottleneck windows.
-func SummarizeTopBar(groups []Group) []Window {
-	windows := bottleneckWindows(groups)
-	if len(windows) <= maxSummaryWindows {
-		slices.SortStableFunc(windows, compareWindows)
-		return windows
-	}
-	worst := slices.MinFunc(windows, compareRemaining)
-	slices.SortStableFunc(windows, compareWindows)
-	other := complementaryWindow(windows, slices.Index(windows, worst))
-	out := []Window{worst, other}
-	slices.SortStableFunc(out, compareWindows)
-	return out
-}
-
-// Summary selection limits and quota health threshold.
-const (
-	maxSummaryWindows = 2
-	warningPercent    = 25
-)
-
-// windowBucket identifies windows by known duration or, if unknown, by key.
-type windowBucket struct {
-	// duration is the positive duration of the bucket, if known.
-	duration time.Duration
-	// fallback is the identifier of an unknown-duration bucket.
-	fallback string
-}
-
-// bottleneckWindows keeps one worst observation per bucket in bucket encounter order.
-func bottleneckWindows(groups []Group) []Window {
-	positions := make(map[windowBucket]int)
-	var windows []Window
-	for _, group := range groups {
-		for _, window := range group.Windows {
-			bucket := windowBucket{
-				duration: window.Duration,
-				fallback: "",
-			}
-			if window.Duration <= 0 {
-				bucket = windowBucket{
-					duration: 0,
-					fallback: window.Key,
-				}
-			}
-			i, exists := positions[bucket]
-			switch {
-			case !exists:
-				positions[bucket] = len(windows)
-				windows = append(windows, window)
-			case compareRemaining(window, windows[i]) < 0:
-				windows[i] = window
-			}
-		}
-	}
-	return windows
-}
-
-// complementaryWindow selects the worst additional warning, or the opposite duration boundary.
-func complementaryWindow(sorted []Window, worst int) Window {
-	second := -1
-	for i, window := range sorted {
-		if i == worst || window.RemainingPercent > warningPercent {
-			continue
-		}
-		// The shortest wins ties because the candidates are already duration ordered.
-		if second < 0 || window.RemainingPercent < sorted[second].RemainingPercent {
-			second = i
-		}
-	}
-	if second >= 0 {
-		return sorted[second]
-	}
-	if worst == len(sorted)-1 {
-		return sorted[0]
-	}
-	return sorted[len(sorted)-1]
-}
-
-// compareRemaining ranks lower quota and sooner scheduled resets first.
-func compareRemaining(a, b Window) int {
+// CompareRemaining ranks lower remaining quota and sooner scheduled resets first.
+func CompareRemaining(a, b Window) int {
 	if order := cmp.Compare(a.RemainingPercent, b.RemainingPercent); order != 0 {
 		return order
 	}
@@ -169,8 +90,8 @@ func compareRemaining(a, b Window) int {
 	}
 }
 
-// compareWindows orders positive durations before unknown durations, then compares labels for equal buckets.
-func compareWindows(a, b Window) int {
+// CompareWindows orders positive durations before unknown durations, then compares keys and labels.
+func CompareWindows(a, b Window) int {
 	aDuration, bDuration := max(a.Duration, 0), max(b.Duration, 0)
 	switch {
 	case aDuration == 0 && bDuration > 0:

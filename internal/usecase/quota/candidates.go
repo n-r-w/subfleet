@@ -190,7 +190,7 @@ func (e *subscriptionEntry) project(
 		Groups:         nil,
 	}
 	if enabled && e.snapshot.IsSome() {
-		if windows := domainquota.SummarizeTopBar(snapshot.Groups); len(windows) != 0 {
+		if windows := summarizeTopBar(snapshot.Groups); len(windows) != 0 {
 			view.SummaryWindows = windows
 		}
 	}
