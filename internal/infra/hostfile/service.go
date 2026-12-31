@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
@@ -20,12 +21,23 @@ const maxSymlinkHops = 40
 type PathDenier func(path string) bool
 
 // Service enforces the same policy during projection and at open time.
-type Service struct{ deniers []PathDenier }
+type Service struct {
+	deniers []PathDenier // Lexical path denial policies checked before filesystem access.
+	writeMu sync.Mutex   // Serializes final hash verification and atomic replacement across all write scopes.
+}
 
-var _ webfile.HostFileReader = (*Service)(nil)
+var (
+	_ webfile.HostFileReader = (*Service)(nil)
+	_ webfile.HostFileWriter = (*Service)(nil)
+)
 
 // New combines independent denial policies.
-func New(deniers ...PathDenier) *Service { return &Service{deniers: deniers} }
+func New(deniers ...PathDenier) *Service {
+	return &Service{
+		deniers: deniers,
+		writeMu: sync.Mutex{},
+	}
+}
 
 // IsRegular applies the same path and symlink checks as Open without opening the file.
 func (s *Service) IsRegular(path string) bool {

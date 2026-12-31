@@ -173,6 +173,18 @@ type ClientInterface interface {
 	// Inspect metadata and bounded text, Markdown, or HTML source for a transcript-linked or browser-opened file grant.
 	GetWebFile(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// SaveWebFileWithBody performs a PUT /api/v1/web/files/{token} (the `SaveWebFile` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Conditionally and atomically save UTF-8 text to an existing authorized file grant.
+	SaveWebFileWithBody(ctx context.Context, token string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveWebFile performs a PUT /api/v1/web/files/{token} (the `SaveWebFile` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Conditionally and atomically save UTF-8 text to an existing authorized file grant.
+	SaveWebFile(ctx context.Context, token string, body SaveWebFileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetWebFileBlame performs a GET /api/v1/web/files/{token}/blame (the `GetWebFileBlame` operationId) request.
 	//
 	// Compute Git blame line attribution for a granted source file.
@@ -302,8 +314,17 @@ type ClientInterface interface {
 	// GetProjectDiff performs a GET /api/v1/web/projects/{projectKey}/diff (the `GetProjectDiff` operationId) request.
 	GetProjectDiff(ctx context.Context, projectKey string, params *GetProjectDiffParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetProjectDiffContents performs a GET /api/v1/web/projects/{projectKey}/diff/contents (the `GetProjectDiffContents` operationId) request.
-	GetProjectDiffContents(ctx context.Context, projectKey string, params *GetProjectDiffContentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// SaveProjectDiffFileWithBody performs a PUT /api/v1/web/projects/{projectKey}/diff/file (the `SaveProjectDiffFile` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified project checkout.
+	SaveProjectDiffFileWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveProjectDiffFile performs a PUT /api/v1/web/projects/{projectKey}/diff/file (the `SaveProjectDiffFile` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified project checkout.
+	SaveProjectDiffFile(ctx context.Context, projectKey string, body SaveProjectDiffFileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetProjectFileDecorationsWithBody performs a POST /api/v1/web/projects/{projectKey}/file-decorations (the `GetProjectFileDecorations` operationId) request,
 	// with any type of body and a specified content type.
@@ -606,8 +627,17 @@ type ClientInterface interface {
 	// GetDiff performs a GET /api/v1/web/tasks/{id}/diff (the `GetDiff` operationId) request.
 	GetDiff(ctx context.Context, id string, params *GetDiffParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetDiffContents performs a GET /api/v1/web/tasks/{id}/diff/contents (the `GetDiffContents` operationId) request.
-	GetDiffContents(ctx context.Context, id string, params *GetDiffContentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// SaveTaskDiffFileWithBody performs a PUT /api/v1/web/tasks/{id}/diff/file (the `SaveTaskDiffFile` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified task checkout.
+	SaveTaskDiffFileWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveTaskDiffFile performs a PUT /api/v1/web/tasks/{id}/diff/file (the `SaveTaskDiffFile` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified task checkout.
+	SaveTaskDiffFile(ctx context.Context, id string, body SaveTaskDiffFileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetTaskFileDecorationsWithBody performs a POST /api/v1/web/tasks/{id}/file-decorations (the `GetTaskFileDecorations` operationId) request,
 	// with any type of body and a specified content type.
@@ -1182,6 +1212,38 @@ func (c *Client) GetWebFile(ctx context.Context, token string, reqEditors ...Req
 	return c.Client.Do(req)
 }
 
+// SaveWebFileWithBody performs a PUT /api/v1/web/files/{token} (the `SaveWebFile` operationId) request,
+// with any type of body and a specified content type.
+//
+// Conditionally and atomically save UTF-8 text to an existing authorized file grant.
+func (c *Client) SaveWebFileWithBody(ctx context.Context, token string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveWebFileRequestWithBody(c.Server, token, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SaveWebFile performs a PUT /api/v1/web/files/{token} (the `SaveWebFile` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Conditionally and atomically save UTF-8 text to an existing authorized file grant.
+func (c *Client) SaveWebFile(ctx context.Context, token string, body SaveWebFileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveWebFileRequest(c.Server, token, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetWebFileBlame performs a GET /api/v1/web/files/{token}/blame (the `GetWebFileBlame` operationId) request.
 //
 // Compute Git blame line attribution for a granted source file.
@@ -1641,9 +1703,28 @@ func (c *Client) GetProjectDiff(ctx context.Context, projectKey string, params *
 	return c.Client.Do(req)
 }
 
-// GetProjectDiffContents performs a GET /api/v1/web/projects/{projectKey}/diff/contents (the `GetProjectDiffContents` operationId) request.
-func (c *Client) GetProjectDiffContents(ctx context.Context, projectKey string, params *GetProjectDiffContentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetProjectDiffContentsRequest(c.Server, projectKey, params)
+// SaveProjectDiffFileWithBody performs a PUT /api/v1/web/projects/{projectKey}/diff/file (the `SaveProjectDiffFile` operationId) request,
+// with any type of body and a specified content type.
+//
+// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified project checkout.
+func (c *Client) SaveProjectDiffFileWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveProjectDiffFileRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SaveProjectDiffFile performs a PUT /api/v1/web/projects/{projectKey}/diff/file (the `SaveProjectDiffFile` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified project checkout.
+func (c *Client) SaveProjectDiffFile(ctx context.Context, projectKey string, body SaveProjectDiffFileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveProjectDiffFileRequest(c.Server, projectKey, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2745,9 +2826,28 @@ func (c *Client) GetDiff(ctx context.Context, id string, params *GetDiffParams, 
 	return c.Client.Do(req)
 }
 
-// GetDiffContents performs a GET /api/v1/web/tasks/{id}/diff/contents (the `GetDiffContents` operationId) request.
-func (c *Client) GetDiffContents(ctx context.Context, id string, params *GetDiffContentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetDiffContentsRequest(c.Server, id, params)
+// SaveTaskDiffFileWithBody performs a PUT /api/v1/web/tasks/{id}/diff/file (the `SaveTaskDiffFile` operationId) request,
+// with any type of body and a specified content type.
+//
+// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified task checkout.
+func (c *Client) SaveTaskDiffFileWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveTaskDiffFileRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SaveTaskDiffFile performs a PUT /api/v1/web/tasks/{id}/diff/file (the `SaveTaskDiffFile` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified task checkout.
+func (c *Client) SaveTaskDiffFile(ctx context.Context, id string, body SaveTaskDiffFileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveTaskDiffFileRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4751,6 +4851,53 @@ func NewGetWebFileRequest(server string, token string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewSaveWebFileRequest calls the generic SaveWebFile builder with application/json body
+func NewSaveWebFileRequest(server string, token string, body SaveWebFileJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSaveWebFileRequestWithBody(server, token, "application/json", bodyReader)
+}
+
+// NewSaveWebFileRequestWithBody constructs an http.Request for the SaveWebFile method, with any body, and a specified content type
+func NewSaveWebFileRequestWithBody(server string, token string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "token", token, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/files/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetWebFileBlameRequest constructs an http.Request for the GetWebFileBlame method
 func NewGetWebFileBlameRequest(server string, token string) (*http.Request, error) {
 	var err error
@@ -6243,8 +6390,19 @@ func NewGetProjectDiffRequest(server string, projectKey string, params *GetProje
 	return req, nil
 }
 
-// NewGetProjectDiffContentsRequest constructs an http.Request for the GetProjectDiffContents method
-func NewGetProjectDiffContentsRequest(server string, projectKey string, params *GetProjectDiffContentsParams) (*http.Request, error) {
+// NewSaveProjectDiffFileRequest calls the generic SaveProjectDiffFile builder with application/json body
+func NewSaveProjectDiffFileRequest(server string, projectKey string, body SaveProjectDiffFileJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSaveProjectDiffFileRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewSaveProjectDiffFileRequestWithBody constructs an http.Request for the SaveProjectDiffFile method, with any body, and a specified content type
+func NewSaveProjectDiffFileRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -6259,7 +6417,7 @@ func NewGetProjectDiffContentsRequest(server string, projectKey string, params *
 		return nil, err
 	}
 
-	operationPath := "/api/v1/web/projects/" + pathParam0 + "/diff/contents"
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/diff/file"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -6269,106 +6427,12 @@ func NewGetProjectDiffContentsRequest(server string, projectKey string, params *
 		return nil, err
 	}
 
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "root", params.Root, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "path", params.Path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "layer", params.Layer, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "section", params.Section, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if params.WorktreeId != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Base != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "base", *params.Base, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Commit != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "commit", *params.Commit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
 
-	if params != nil {
-
-		var headerParam0 string
-
-		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Subfleet-Patch-Version", params.SubfleetPatchVersion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-		if err != nil {
-			return nil, err
-		}
-
-		req.Header.Set("Subfleet-Patch-Version", headerParam0)
-
-	}
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -9485,8 +9549,19 @@ func NewGetDiffRequest(server string, id string, params *GetDiffParams) (*http.R
 	return req, nil
 }
 
-// NewGetDiffContentsRequest constructs an http.Request for the GetDiffContents method
-func NewGetDiffContentsRequest(server string, id string, params *GetDiffContentsParams) (*http.Request, error) {
+// NewSaveTaskDiffFileRequest calls the generic SaveTaskDiffFile builder with application/json body
+func NewSaveTaskDiffFileRequest(server string, id string, body SaveTaskDiffFileJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSaveTaskDiffFileRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewSaveTaskDiffFileRequestWithBody constructs an http.Request for the SaveTaskDiffFile method, with any body, and a specified content type
+func NewSaveTaskDiffFileRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9501,7 +9576,7 @@ func NewGetDiffContentsRequest(server string, id string, params *GetDiffContents
 		return nil, err
 	}
 
-	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/diff/contents"
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/diff/file"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9511,106 +9586,12 @@ func NewGetDiffContentsRequest(server string, id string, params *GetDiffContents
 		return nil, err
 	}
 
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "root", params.Root, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "path", params.Path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "layer", params.Layer, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "section", params.Section, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if params.SessionId != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Base != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "base", *params.Base, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Commit != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "commit", *params.Commit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
 
-	if params != nil {
-
-		var headerParam0 string
-
-		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Subfleet-Patch-Version", params.SubfleetPatchVersion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-		if err != nil {
-			return nil, err
-		}
-
-		req.Header.Set("Subfleet-Patch-Version", headerParam0)
-
-	}
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -12501,6 +12482,20 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetWebFileWithResponse(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*GetWebFileResponse, error)
 
+	// SaveWebFileWithBodyWithResponse performs a PUT /api/v1/web/files/{token} (the `SaveWebFile` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Conditionally and atomically save UTF-8 text to an existing authorized file grant.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SaveWebFileWithBodyWithResponse(ctx context.Context, token string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveWebFileResponse, error)
+
+	// SaveWebFileWithResponse performs a PUT /api/v1/web/files/{token} (the `SaveWebFile` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Conditionally and atomically save UTF-8 text to an existing authorized file grant.
+	SaveWebFileWithResponse(ctx context.Context, token string, body SaveWebFileJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveWebFileResponse, error)
+
 	// GetWebFileBlameWithResponse performs a GET /api/v1/web/files/{token}/blame (the `GetWebFileBlame` operationId) request.
 	//
 	// Compute Git blame line attribution for a granted source file.
@@ -12682,10 +12677,19 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetProjectDiffWithResponse(ctx context.Context, projectKey string, params *GetProjectDiffParams, reqEditors ...RequestEditorFn) (*GetProjectDiffResponse, error)
 
-	// GetProjectDiffContentsWithResponse performs a GET /api/v1/web/projects/{projectKey}/diff/contents (the `GetProjectDiffContents` operationId) request.
+	// SaveProjectDiffFileWithBodyWithResponse performs a PUT /api/v1/web/projects/{projectKey}/diff/file (the `SaveProjectDiffFile` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified project checkout.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	GetProjectDiffContentsWithResponse(ctx context.Context, projectKey string, params *GetProjectDiffContentsParams, reqEditors ...RequestEditorFn) (*GetProjectDiffContentsResponse, error)
+	SaveProjectDiffFileWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveProjectDiffFileResponse, error)
+
+	// SaveProjectDiffFileWithResponse performs a PUT /api/v1/web/projects/{projectKey}/diff/file (the `SaveProjectDiffFile` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified project checkout.
+	SaveProjectDiffFileWithResponse(ctx context.Context, projectKey string, body SaveProjectDiffFileJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveProjectDiffFileResponse, error)
 
 	// GetProjectFileDecorationsWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/file-decorations (the `GetProjectFileDecorations` operationId) request,
 	// with any type of body and a specified content type.
@@ -13092,10 +13096,19 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetDiffWithResponse(ctx context.Context, id string, params *GetDiffParams, reqEditors ...RequestEditorFn) (*GetDiffResponse, error)
 
-	// GetDiffContentsWithResponse performs a GET /api/v1/web/tasks/{id}/diff/contents (the `GetDiffContents` operationId) request.
+	// SaveTaskDiffFileWithBodyWithResponse performs a PUT /api/v1/web/tasks/{id}/diff/file (the `SaveTaskDiffFile` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified task checkout.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	GetDiffContentsWithResponse(ctx context.Context, id string, params *GetDiffContentsParams, reqEditors ...RequestEditorFn) (*GetDiffContentsResponse, error)
+	SaveTaskDiffFileWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveTaskDiffFileResponse, error)
+
+	// SaveTaskDiffFileWithResponse performs a PUT /api/v1/web/tasks/{id}/diff/file (the `SaveTaskDiffFile` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified task checkout.
+	SaveTaskDiffFileWithResponse(ctx context.Context, id string, body SaveTaskDiffFileJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveTaskDiffFileResponse, error)
 
 	// GetTaskFileDecorationsWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/file-decorations (the `GetTaskFileDecorations` operationId) request,
 	// with any type of body and a specified content type.
@@ -14364,6 +14377,96 @@ func (r GetWebFileResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetWebFileResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SaveWebFileResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebFileResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebFileErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebFileErrorDetail
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *SaveWebFile409JSONResponseBody
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *WebFileErrorDetail
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebFileErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebFileErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SaveWebFileResponse) GetJSON200() *WebFileResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SaveWebFileResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r SaveWebFileResponse) GetJSON403() *WebFileErrorDetail {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r SaveWebFileResponse) GetJSON404() *WebFileErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SaveWebFileResponse) GetJSON409() *SaveWebFile409JSONResponseBody {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r SaveWebFileResponse) GetJSON413() *WebFileErrorDetail {
+	return r.JSON413
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r SaveWebFileResponse) GetJSON422() *WebFileErrorDetail {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r SaveWebFileResponse) GetJSON500() *WebFileErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r SaveWebFileResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SaveWebFileResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SaveWebFileResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SaveWebFileResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -16081,11 +16184,6 @@ func (r GetCheckoutStatusResponse) ContentType() string {
 	return ""
 }
 
-// GetProjectDiffResponse200Headers the declared response headers of an HTTP 200 response for GetProjectDiff
-type GetProjectDiffResponse200Headers struct {
-	SubfleetPatchVersion string
-}
-
 type GetProjectDiffResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -16105,8 +16203,6 @@ type GetProjectDiffResponse struct {
 	JSON500 *WebReviewError
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *WebReviewError
-	// Headers200 the parsed response headers for an HTTP 200 response
-	Headers200 *GetProjectDiffResponse200Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -16178,74 +16274,81 @@ func (r GetProjectDiffResponse) ContentType() string {
 	return ""
 }
 
-type GetProjectDiffContentsResponse struct {
+type SaveProjectDiffFileResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *WebDiffContents
+	JSON200 *WebDiffFileSaveResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
 	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebReviewError
+	JSON403 *SaveProjectDiffFile403JSONResponseBody
 	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *WebReviewError
+	JSON404 *SaveProjectDiffFile404JSONResponseBody
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *WebReviewError
+	JSON409 *SaveProjectDiffFile409JSONResponseBody
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *WebFileErrorDetail
 	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *WebReviewError
+	JSON422 *SaveProjectDiffFile422JSONResponseBody
 	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *WebReviewError
+	JSON500 *SaveProjectDiffFile500JSONResponseBody
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *WebReviewError
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetProjectDiffContentsResponse) GetJSON200() *WebDiffContents {
+func (r SaveProjectDiffFileResponse) GetJSON200() *WebDiffFileSaveResponse {
 	return r.JSON200
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r GetProjectDiffContentsResponse) GetJSON400() *ErrorDetail {
+func (r SaveProjectDiffFileResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetProjectDiffContentsResponse) GetJSON403() *WebReviewError {
+func (r SaveProjectDiffFileResponse) GetJSON403() *SaveProjectDiffFile403JSONResponseBody {
 	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r GetProjectDiffContentsResponse) GetJSON404() *WebReviewError {
+func (r SaveProjectDiffFileResponse) GetJSON404() *SaveProjectDiffFile404JSONResponseBody {
 	return r.JSON404
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r GetProjectDiffContentsResponse) GetJSON409() *WebReviewError {
+func (r SaveProjectDiffFileResponse) GetJSON409() *SaveProjectDiffFile409JSONResponseBody {
 	return r.JSON409
 }
 
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r SaveProjectDiffFileResponse) GetJSON413() *WebFileErrorDetail {
+	return r.JSON413
+}
+
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r GetProjectDiffContentsResponse) GetJSON422() *WebReviewError {
+func (r SaveProjectDiffFileResponse) GetJSON422() *SaveProjectDiffFile422JSONResponseBody {
 	return r.JSON422
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r GetProjectDiffContentsResponse) GetJSON500() *WebReviewError {
+func (r SaveProjectDiffFileResponse) GetJSON500() *SaveProjectDiffFile500JSONResponseBody {
 	return r.JSON500
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r GetProjectDiffContentsResponse) GetJSON503() *WebReviewError {
+func (r SaveProjectDiffFileResponse) GetJSON503() *WebReviewError {
 	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
-func (r GetProjectDiffContentsResponse) GetBody() []byte {
+func (r SaveProjectDiffFileResponse) GetBody() []byte {
 	return r.Body
 }
 
 // Status returns HTTPResponse.Status
-func (r GetProjectDiffContentsResponse) Status() string {
+func (r SaveProjectDiffFileResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -16253,7 +16356,7 @@ func (r GetProjectDiffContentsResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r GetProjectDiffContentsResponse) StatusCode() int {
+func (r SaveProjectDiffFileResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -16261,7 +16364,7 @@ func (r GetProjectDiffContentsResponse) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetProjectDiffContentsResponse) ContentType() string {
+func (r SaveProjectDiffFileResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -19983,11 +20086,6 @@ func (r CompactTaskResponse) ContentType() string {
 	return ""
 }
 
-// GetDiffResponse200Headers the declared response headers of an HTTP 200 response for GetDiff
-type GetDiffResponse200Headers struct {
-	SubfleetPatchVersion string
-}
-
 type GetDiffResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -20007,8 +20105,6 @@ type GetDiffResponse struct {
 	JSON500 *WebReviewError
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *WebReviewError
-	// Headers200 the parsed response headers for an HTTP 200 response
-	Headers200 *GetDiffResponse200Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -20080,74 +20176,81 @@ func (r GetDiffResponse) ContentType() string {
 	return ""
 }
 
-type GetDiffContentsResponse struct {
+type SaveTaskDiffFileResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *WebDiffContents
+	JSON200 *WebDiffFileSaveResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
 	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebReviewError
+	JSON403 *SaveTaskDiffFile403JSONResponseBody
 	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *WebReviewError
+	JSON404 *SaveTaskDiffFile404JSONResponseBody
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *WebReviewError
+	JSON409 *SaveTaskDiffFile409JSONResponseBody
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *WebFileErrorDetail
 	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *WebReviewError
+	JSON422 *SaveTaskDiffFile422JSONResponseBody
 	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *WebReviewError
+	JSON500 *SaveTaskDiffFile500JSONResponseBody
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *WebReviewError
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetDiffContentsResponse) GetJSON200() *WebDiffContents {
+func (r SaveTaskDiffFileResponse) GetJSON200() *WebDiffFileSaveResponse {
 	return r.JSON200
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r GetDiffContentsResponse) GetJSON400() *ErrorDetail {
+func (r SaveTaskDiffFileResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetDiffContentsResponse) GetJSON403() *WebReviewError {
+func (r SaveTaskDiffFileResponse) GetJSON403() *SaveTaskDiffFile403JSONResponseBody {
 	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r GetDiffContentsResponse) GetJSON404() *WebReviewError {
+func (r SaveTaskDiffFileResponse) GetJSON404() *SaveTaskDiffFile404JSONResponseBody {
 	return r.JSON404
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r GetDiffContentsResponse) GetJSON409() *WebReviewError {
+func (r SaveTaskDiffFileResponse) GetJSON409() *SaveTaskDiffFile409JSONResponseBody {
 	return r.JSON409
 }
 
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r SaveTaskDiffFileResponse) GetJSON413() *WebFileErrorDetail {
+	return r.JSON413
+}
+
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r GetDiffContentsResponse) GetJSON422() *WebReviewError {
+func (r SaveTaskDiffFileResponse) GetJSON422() *SaveTaskDiffFile422JSONResponseBody {
 	return r.JSON422
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r GetDiffContentsResponse) GetJSON500() *WebReviewError {
+func (r SaveTaskDiffFileResponse) GetJSON500() *SaveTaskDiffFile500JSONResponseBody {
 	return r.JSON500
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r GetDiffContentsResponse) GetJSON503() *WebReviewError {
+func (r SaveTaskDiffFileResponse) GetJSON503() *WebReviewError {
 	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
-func (r GetDiffContentsResponse) GetBody() []byte {
+func (r SaveTaskDiffFileResponse) GetBody() []byte {
 	return r.Body
 }
 
 // Status returns HTTPResponse.Status
-func (r GetDiffContentsResponse) Status() string {
+func (r SaveTaskDiffFileResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -20155,7 +20258,7 @@ func (r GetDiffContentsResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r GetDiffContentsResponse) StatusCode() int {
+func (r SaveTaskDiffFileResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -20163,7 +20266,7 @@ func (r GetDiffContentsResponse) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetDiffContentsResponse) ContentType() string {
+func (r SaveTaskDiffFileResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -24210,6 +24313,32 @@ func (c *ClientWithResponses) GetWebFileWithResponse(ctx context.Context, token 
 	return ParseGetWebFileResponse(rsp)
 }
 
+// SaveWebFileWithBodyWithResponse performs a PUT /api/v1/web/files/{token} (the `SaveWebFile` operationId) request,
+// with any type of body and a specified content type.
+//
+// Conditionally and atomically save UTF-8 text to an existing authorized file grant.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SaveWebFileWithBodyWithResponse(ctx context.Context, token string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveWebFileResponse, error) {
+	rsp, err := c.SaveWebFileWithBody(ctx, token, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveWebFileResponse(rsp)
+}
+
+// SaveWebFileWithResponse performs a PUT /api/v1/web/files/{token} (the `SaveWebFile` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Conditionally and atomically save UTF-8 text to an existing authorized file grant.
+func (c *ClientWithResponses) SaveWebFileWithResponse(ctx context.Context, token string, body SaveWebFileJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveWebFileResponse, error) {
+	rsp, err := c.SaveWebFile(ctx, token, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveWebFileResponse(rsp)
+}
+
 // GetWebFileBlameWithResponse performs a GET /api/v1/web/files/{token}/blame (the `GetWebFileBlame` operationId) request.
 //
 // Compute Git blame line attribution for a granted source file.
@@ -24589,15 +24718,30 @@ func (c *ClientWithResponses) GetProjectDiffWithResponse(ctx context.Context, pr
 	return ParseGetProjectDiffResponse(rsp)
 }
 
-// GetProjectDiffContentsWithResponse performs a GET /api/v1/web/projects/{projectKey}/diff/contents (the `GetProjectDiffContents` operationId) request.
+// SaveProjectDiffFileWithBodyWithResponse performs a PUT /api/v1/web/projects/{projectKey}/diff/file (the `SaveProjectDiffFile` operationId) request,
+// with any type of body and a specified content type.
+//
+// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified project checkout.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetProjectDiffContentsWithResponse(ctx context.Context, projectKey string, params *GetProjectDiffContentsParams, reqEditors ...RequestEditorFn) (*GetProjectDiffContentsResponse, error) {
-	rsp, err := c.GetProjectDiffContents(ctx, projectKey, params, reqEditors...)
+func (c *ClientWithResponses) SaveProjectDiffFileWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveProjectDiffFileResponse, error) {
+	rsp, err := c.SaveProjectDiffFileWithBody(ctx, projectKey, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseGetProjectDiffContentsResponse(rsp)
+	return ParseSaveProjectDiffFileResponse(rsp)
+}
+
+// SaveProjectDiffFileWithResponse performs a PUT /api/v1/web/projects/{projectKey}/diff/file (the `SaveProjectDiffFile` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified project checkout.
+func (c *ClientWithResponses) SaveProjectDiffFileWithResponse(ctx context.Context, projectKey string, body SaveProjectDiffFileJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveProjectDiffFileResponse, error) {
+	rsp, err := c.SaveProjectDiffFile(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveProjectDiffFileResponse(rsp)
 }
 
 // GetProjectFileDecorationsWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/file-decorations (the `GetProjectFileDecorations` operationId) request,
@@ -25479,15 +25623,30 @@ func (c *ClientWithResponses) GetDiffWithResponse(ctx context.Context, id string
 	return ParseGetDiffResponse(rsp)
 }
 
-// GetDiffContentsWithResponse performs a GET /api/v1/web/tasks/{id}/diff/contents (the `GetDiffContents` operationId) request.
+// SaveTaskDiffFileWithBodyWithResponse performs a PUT /api/v1/web/tasks/{id}/diff/file (the `SaveTaskDiffFile` operationId) request,
+// with any type of body and a specified content type.
+//
+// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified task checkout.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetDiffContentsWithResponse(ctx context.Context, id string, params *GetDiffContentsParams, reqEditors ...RequestEditorFn) (*GetDiffContentsResponse, error) {
-	rsp, err := c.GetDiffContents(ctx, id, params, reqEditors...)
+func (c *ClientWithResponses) SaveTaskDiffFileWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveTaskDiffFileResponse, error) {
+	rsp, err := c.SaveTaskDiffFileWithBody(ctx, id, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseGetDiffContentsResponse(rsp)
+	return ParseSaveTaskDiffFileResponse(rsp)
+}
+
+// SaveTaskDiffFileWithResponse performs a PUT /api/v1/web/tasks/{id}/diff/file (the `SaveTaskDiffFile` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified task checkout.
+func (c *ClientWithResponses) SaveTaskDiffFileWithResponse(ctx context.Context, id string, body SaveTaskDiffFileJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveTaskDiffFileResponse, error) {
+	rsp, err := c.SaveTaskDiffFile(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveTaskDiffFileResponse(rsp)
 }
 
 // GetTaskFileDecorationsWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/file-decorations (the `GetTaskFileDecorations` operationId) request,
@@ -27044,6 +27203,81 @@ func ParseGetWebFileResponse(rsp *http.Response) (*GetWebFileResponse, error) {
 	return response, nil
 }
 
+// ParseSaveWebFileResponse parses an HTTP response from a SaveWebFileWithResponse call
+func ParseSaveWebFileResponse(rsp *http.Response) (*SaveWebFileResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SaveWebFileResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebFileResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SaveWebFile409JSONResponseBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetWebFileBlameResponse parses an HTTP response from a GetWebFileBlameWithResponse call
 func ParseGetWebFileBlameResponse(rsp *http.Response) (*GetWebFileBlameResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -28455,38 +28689,25 @@ func ParseGetProjectDiffResponse(rsp *http.Response) (*GetProjectDiffResponse, e
 
 	}
 
-	switch {
-	case rsp.StatusCode == 200:
-		var headers GetProjectDiffResponse200Headers
-		if values := rsp.Header.Values("Subfleet-Patch-Version"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "Subfleet-Patch-Version", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.SubfleetPatchVersion = value
-		}
-		response.Headers200 = &headers
-	}
-
 	return response, nil
 }
 
-// ParseGetProjectDiffContentsResponse parses an HTTP response from a GetProjectDiffContentsWithResponse call
-func ParseGetProjectDiffContentsResponse(rsp *http.Response) (*GetProjectDiffContentsResponse, error) {
+// ParseSaveProjectDiffFileResponse parses an HTTP response from a SaveProjectDiffFileWithResponse call
+func ParseSaveProjectDiffFileResponse(rsp *http.Response) (*SaveProjectDiffFileResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &GetProjectDiffContentsResponse{
+	response := &SaveProjectDiffFileResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest WebDiffContents
+		var dest WebDiffFileSaveResponse
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -28500,35 +28721,42 @@ func ParseGetProjectDiffContentsResponse(rsp *http.Response) (*GetProjectDiffCon
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebReviewError
+		var dest SaveProjectDiffFile403JSONResponseBody
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest WebReviewError
+		var dest SaveProjectDiffFile404JSONResponseBody
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest WebReviewError
+		var dest SaveProjectDiffFile409JSONResponseBody
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest WebReviewError
+		var dest SaveProjectDiffFile422JSONResponseBody
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON422 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest WebReviewError
+		var dest SaveProjectDiffFile500JSONResponseBody
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -31571,38 +31799,25 @@ func ParseGetDiffResponse(rsp *http.Response) (*GetDiffResponse, error) {
 
 	}
 
-	switch {
-	case rsp.StatusCode == 200:
-		var headers GetDiffResponse200Headers
-		if values := rsp.Header.Values("Subfleet-Patch-Version"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "Subfleet-Patch-Version", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.SubfleetPatchVersion = value
-		}
-		response.Headers200 = &headers
-	}
-
 	return response, nil
 }
 
-// ParseGetDiffContentsResponse parses an HTTP response from a GetDiffContentsWithResponse call
-func ParseGetDiffContentsResponse(rsp *http.Response) (*GetDiffContentsResponse, error) {
+// ParseSaveTaskDiffFileResponse parses an HTTP response from a SaveTaskDiffFileWithResponse call
+func ParseSaveTaskDiffFileResponse(rsp *http.Response) (*SaveTaskDiffFileResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &GetDiffContentsResponse{
+	response := &SaveTaskDiffFileResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest WebDiffContents
+		var dest WebDiffFileSaveResponse
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -31616,35 +31831,42 @@ func ParseGetDiffContentsResponse(rsp *http.Response) (*GetDiffContentsResponse,
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebReviewError
+		var dest SaveTaskDiffFile403JSONResponseBody
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest WebReviewError
+		var dest SaveTaskDiffFile404JSONResponseBody
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest WebReviewError
+		var dest SaveTaskDiffFile409JSONResponseBody
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest WebReviewError
+		var dest SaveTaskDiffFile422JSONResponseBody
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON422 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest WebReviewError
+		var dest SaveTaskDiffFile500JSONResponseBody
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

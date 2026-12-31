@@ -83,6 +83,7 @@ func TestReviewScope(t *testing.T) {
 		checkouts,
 		gitopsinfra.New(files, gitInspector),
 		checkouts,
+		nil,
 		mo.None[string](),
 	)
 	task := web.ReviewTarget{
@@ -138,7 +139,8 @@ func TestReviewScope(t *testing.T) {
 	)
 	// Assert review paths are checkout-relative, not relative to the subdirectory.
 	require.NoError(t, err)
-	require.Contains(t, first.Worktree, "+first")
+	require.Len(t, first.Sections, 1)
+	require.Contains(t, first.Sections[0].Section.NewContent.OrEmpty(), "first")
 	// Act with a linked checkout.
 	second, err := svc.Diff(
 		ctx,
@@ -151,7 +153,8 @@ func TestReviewScope(t *testing.T) {
 	)
 	// Assert the selected session's edit is independent.
 	require.NoError(t, err)
-	require.Contains(t, second.Worktree, "+second")
+	require.Len(t, second.Sections, 1)
+	require.Contains(t, second.Sections[0].Section.NewContent.OrEmpty(), "second")
 	// Act and assert workspace-relative mentions, not repository-wide or sibling matches.
 	matches, err := svc.Mentions(ctx, shared, "")
 	require.NoError(t, err)
@@ -195,7 +198,7 @@ func TestReviewScope(t *testing.T) {
 	diff, err := svc.Diff(ctx, member, linked, "sub/file", gitops.DiffLayerLocal, mo.None[string](), mo.None[string]())
 	// Assert policy is checked again for file contents and mentions.
 	require.ErrorIs(t, err, review.ErrProtected)
-	require.Empty(t, diff.Worktree)
+	require.Empty(t, diff.Sections)
 	matches, err = svc.Mentions(ctx, shared, "")
 	require.NoError(t, err)
 	require.Empty(t, matches.Items)

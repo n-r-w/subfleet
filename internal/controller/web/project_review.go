@@ -68,10 +68,7 @@ func (s *Service) GetProjectDiff(
 				mo.PointerToOption(p.Base), mo.PointerToOption(p.Commit))
 		})
 	if err == nil {
-		return webapi.GetProjectDiff200JSONResponse{
-			Body:    mapReviewDiff(diff),
-			Headers: webapi.GetProjectDiff200ResponseHeaders{SubfleetPatchVersion: diff.Version},
-		}, nil
+		return webapi.GetProjectDiff200JSONResponse(mapReviewDiff(diff)), nil
 	}
 	if invalidDiffRequest(err) {
 		return webapi.GetProjectDiff400JSONResponse{Error: err.Error()}, nil

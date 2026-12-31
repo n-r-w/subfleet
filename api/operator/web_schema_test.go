@@ -141,37 +141,60 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	// Act by decoding the embedded OpenAPI specification.
 	require.NoError(t, yaml.Unmarshal(historySpec, &contract))
 
-	// Assert both patch routes retain WebDiff and version their lazy side reads.
-	const version = "Subfleet-Patch-Version"
-	for route, owner := range map[string]string{
-		"/api/v1/web/tasks/{id}/diff": "session_id", "/api/v1/web/projects/{projectKey}/diff": "worktree_id",
+	// Assert both diff routes return WebDiff directly and expose conditional working-tree file save routes.
+	for route, saveID := range map[string]string{
+		"/api/v1/web/tasks/{id}/diff":            "SaveTaskDiffFile",
+		"/api/v1/web/projects/{projectKey}/diff": "SaveProjectDiffFile",
 	} {
 		diff := contract.Paths[route].Get
 		require.NotNil(t, diff)
 		success := diff.Responses["200"]
 		require.Equal(t, "#/components/schemas/WebDiff", success.Content["application/json"].Schema.Ref)
-		require.Equal(t, "string", success.Headers[version].Schema.Type)
-		lazy := contract.Paths[route+"/contents"].Get
-		require.NotNil(t, lazy)
+		require.NotContains(t, success.Headers, "Subfleet-Patch-Version")
+		save := contract.Paths[route+"/file"].Put
+		require.NotNil(t, save)
+		require.Equal(t, saveID, save.OperationID)
 		require.Equal(
 			t,
-			"#/components/schemas/WebDiffContents",
-			lazy.Responses["200"].Content["application/json"].Schema.Ref,
+			"#/components/schemas/WebDiffFileSaveRequest",
+			save.RequestBody.Content["application/json"].Schema.Ref,
 		)
-		found := make(map[string]bool)
-		for _, param := range lazy.Parameters {
-			found[param.Name] = param.Required
-			if param.Name == version {
-				require.Equal(t, "header", param.In)
-			}
+		require.Equal(
+			t,
+			"#/components/schemas/WebDiffFileSaveResponse",
+			save.Responses["200"].Content["application/json"].Schema.Ref,
+		)
+		for _, status := range []string{"400", "403", "404", "409", "413", "422", "500", "503"} {
+			require.Contains(t, save.Responses, status)
 		}
-		for _, name := range []string{version, "root", "path", "layer", "section"} {
-			require.True(t, found[name], name)
-		}
-		require.Contains(t, found, owner)
-		require.False(t, found[owner])
 	}
-	require.Equal(t, []string{"preview"}, contract.Components.Schemas["WebDiffContents"].Required)
+	diffModel := contract.Components.Schemas["WebDiff"]
+	require.ElementsMatch(t, []string{"file", "sections"}, diffModel.Required)
+	sectionModel := contract.Components.Schemas["WebDiffSection"]
+	require.ElementsMatch(t, []string{"section", "kind", "editable"}, sectionModel.Required)
+	for _, field := range []string{"old_content", "new_content"} {
+		prop := sectionModel.Properties[field]
+		require.Equal(t, new(false), prop.XOmitEmpty, field)
+		require.Equal(t, new(true), prop.XOmitZero, field)
+	}
+	saveFile := contract.Paths["/api/v1/web/files/{token}"].Put
+	require.NotNil(t, saveFile)
+	require.Equal(t, "SaveWebFile", saveFile.OperationID)
+	require.Equal(
+		t,
+		"#/components/schemas/WebFileSaveRequest",
+		saveFile.RequestBody.Content["application/json"].Schema.Ref,
+	)
+	require.Equal(
+		t,
+		"#/components/schemas/WebFileResponse",
+		saveFile.Responses["200"].Content["application/json"].Schema.Ref,
+	)
+	for _, status := range []string{"400", "403", "404", "409", "413", "422", "500"} {
+		require.Contains(t, saveFile.Responses, status)
+	}
+	conflictModel := contract.Components.Schemas["WebFileConflictError"]
+	require.ElementsMatch(t, []string{"code", "error", "current_hash"}, conflictModel.Required)
 
 	// Assert the terminal REST operations and WebSocket upgrade share the Web contract.
 	terminalCollection := contract.Paths["/api/v1/web/tasks/{id}/terminals"]
@@ -725,7 +748,9 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 			"WebFileErrorGrantInvalid",
 			"WebFileErrorFileNotFound",
 			"WebFileErrorPermissionDenied",
+			"WebFileErrorProtectedPath",
 			"WebFileErrorNonRegularFile",
+			"WebFileErrorPayloadTooLarge",
 			"WebFileErrorInternalError",
 			"WebFileErrorUnknownTask",
 			"WebFileErrorUnknownProject",
@@ -834,10 +859,13 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 
 	// Assert all closed string enums carry their exact wire values.
 	for name, values := range map[string][]string{
-		"WebFilePreviewKind": {"markdown", "html", "text", "image", "pdf", "oversized", "binary"},
+		"WebFilePreviewKind":  {"markdown", "html", "text", "image", "pdf", "oversized", "binary"},
+		"WebDiffSectionLayer": {"staged", "unstaged", "committed", "commit"},
+		"WebDiffSectionKind":  {"text", "metadata", "unavailable"},
 		"WebFileErrorCode": {
-			"grant_invalid", "file_not_found", "permission_denied", "non_regular_file", "internal_error",
-			"unknown_task", "unknown_project", "unknown_worktree", "no_working_directory", "missing_directory", "stale_checkout",
+			"grant_invalid", "file_not_found", "permission_denied", "protected_path", "non_regular_file",
+			"payload_too_large", "internal_error", "unknown_task", "unknown_project", "unknown_worktree",
+			"no_working_directory", "missing_directory", "stale_checkout",
 		},
 		"WebFileOriginKind":           {"task", "session", "project"},
 		"WebSessionStatus":            {"starting", "running", "idle", "suspended", "error"},

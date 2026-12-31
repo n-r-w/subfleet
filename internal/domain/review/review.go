@@ -75,26 +75,54 @@ type Status struct {
 	Restricted bool
 }
 
-// Diff contains separate HEAD-to-index and index-to-worktree patches.
+// LayerSelection chooses which local Git diff layers to include in a comparison.
+type LayerSelection string
+
+// Local diff layer selectors.
+const (
+	LayerLocal    LayerSelection = "local"
+	LayerStaged   LayerSelection = "staged"
+	LayerUnstaged LayerSelection = "unstaged"
+)
+
+// SectionKind classifies the exclusive representation of one bounded comparison section.
+type SectionKind string
+
+// Exclusive representations for a bounded comparison section.
+const (
+	SectionText        SectionKind = "text"
+	SectionMetadata    SectionKind = "metadata"
+	SectionUnavailable SectionKind = "unavailable"
+)
+
+// ComparisonSection holds bounded, neutral comparison facts for one layer of a file change.
+type ComparisonSection struct {
+	// Layer names the concrete comparison layer (staged, unstaged, committed, or commit).
+	Layer string
+	// Preview classifies content availability for this section.
+	Preview Preview
+	// Kind selects the exclusive representation (text, metadata, or unavailable).
+	Kind SectionKind
+	// OldName is the path of the before side, when present.
+	OldName mo.Option[string]
+	// NewName is the path of the after side, when present.
+	NewName mo.Option[string]
+	// OldContent holds the bounded before text, preserving empty strings when present.
+	OldContent mo.Option[string]
+	// NewContent holds the bounded after text, preserving empty strings when present.
+	NewContent mo.Option[string]
+	// MetadataNote describes companion metadata changes (such as mode or rename) alongside text edits.
+	MetadataNote mo.Option[string]
+	// PlainPatch holds a bounded Git patch fallback when Kind is SectionMetadata.
+	PlainPatch mo.Option[string]
+	// Diagnostic explains why textual content is unavailable when Kind is SectionUnavailable.
+	Diagnostic mo.Option[string]
+}
+
+// Diff contains the admitted file metadata and bounded comparison sections.
 type Diff struct {
 	// File describes the entry metadata and preview classification.
 	File Change
-	// Index holds the staged HEAD-to-index unified diff; Worktree holds the index-to-worktree diff.
-	Index, Worktree string
-}
-
-// DiffContents holds the bounded text on each side of one comparison.
-type DiffContents struct {
-	// Preview identifies the kind of content available.
-	Preview Preview
-	// Diagnostic explains why textual sides could not be returned.
-	Diagnostic mo.Option[string]
-	// OldName is the path of the before side, when present.
-	OldName mo.Option[string]
-	// OldContent is the before text, including an empty file when present.
-	OldContent mo.Option[string]
-	// NewName is the path of the after side, when present.
-	NewName mo.Option[string]
-	// NewContent is the after text, including an empty file when present.
-	NewContent mo.Option[string]
+	// Sections holds the bounded comparison sections in layer order.
+	Sections []ComparisonSection
 }

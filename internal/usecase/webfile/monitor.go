@@ -54,7 +54,7 @@ func (s *Service) grantCheckout(ctx context.Context, key grantKey) (mo.Option[li
 	if key.checkoutID == "" {
 		return mo.None[liveworkspace.GrantOwner](), nil
 	}
-	path, err := s.resolver.ResolveProjectFile(ctx, BrowserOpenOwner{
+	resolved, err := s.resolver.ResolveProjectFile(ctx, BrowserOpenOwner{
 		Kind:       BrowserOwnerProject,
 		OwnerID:    key.origin.ID,
 		WorktreeID: mo.Some(key.checkoutID),
@@ -65,7 +65,7 @@ func (s *Service) grantCheckout(ctx context.Context, key grantKey) (mo.Option[li
 	if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, workspace.ErrMissingWorkingDirectory) {
 		return owner, nil
 	}
-	if err != nil || path != key.path {
+	if err != nil || resolved.Path != key.path {
 		return mo.None[liveworkspace.GrantOwner](), web.ErrFileGrantInvalid
 	}
 	return owner, nil

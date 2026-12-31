@@ -8,7 +8,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/samber/mo"
 
@@ -31,7 +30,10 @@ const (
 
 // inspectFile classifies worktree previewability and counts lines for untracked text files.
 func inspectFile(dir *os.Root, file *review.Change) {
-	if file.Preview != review.Text || file.Worktree.Status == "" || file.Worktree.Status == deleted {
+	if file.Preview != review.Text ||
+		file.Worktree.Status == "" ||
+		file.Worktree.Status == deleted ||
+		file.Worktree.Status == typeChange {
 		return
 	}
 	data, err := regularBytes(dir, file.Path)
@@ -41,22 +43,24 @@ func inspectFile(dir *os.Root, file *review.Change) {
 	case err != nil:
 		file.Preview = review.Inaccessible
 		file.Diagnostic = err.Error()
-	case binaryData(data):
+	case review.IsBinaryContent(data):
 		file.Preview = review.Binary
 	case file.Worktree.Status == untracked:
-		lines := bytes.Count(data, []byte{'\n'})
-		if len(data) > 0 && data[len(data)-1] != '\n' {
-			lines++
-		}
-		file.Worktree.Lines = mo.Some(review.Lines{
-			Added:   lines,
-			Removed: 0,
-		})
+		file.Worktree.Lines = mo.Some(countUntrackedLines(data))
 	}
 }
 
-// binaryData reports whether data contains a NUL byte or invalid UTF-8.
-func binaryData(data []byte) bool { return bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) }
+// countUntrackedLines counts newline-delimited lines for an untracked regular text file.
+func countUntrackedLines(data []byte) review.Lines {
+	lines := bytes.Count(data, []byte{'\n'})
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		lines++
+	}
+	return review.Lines{
+		Added:   lines,
+		Removed: 0,
+	}
+}
 
 // diffArgs builds standard Git diff flags for index or worktree inspection.
 func diffArgs(index, counts bool) []string {
@@ -79,11 +83,9 @@ func diffArgs(index, counts bool) []string {
 	return append(args, endOptions)
 }
 
-// layerPaths returns the literal Git paths required to diff file in the selected layer.
-func layerPaths(file *review.Change, index bool) []string {
-	if file.Preview != review.Text {
-		return nil
-	}
+// layerDiffPaths returns the literal Git paths required to diff file in the selected layer,
+// independent of aggregate list-level preview flags.
+func layerDiffPaths(file *review.Change, index bool) []string {
 	if index {
 		if file.Index.Status == "" {
 			return nil
@@ -95,6 +97,14 @@ func layerPaths(file *review.Change, index bool) []string {
 		return []string{old, file.Path}
 	}
 	return []string{file.Path}
+}
+
+// layerPaths filters layerDiffPaths by aggregate file previewability for status list counting.
+func layerPaths(file *review.Change, index bool) []string {
+	if file.Preview != review.Text {
+		return nil
+	}
+	return layerDiffPaths(file, index)
 }
 
 // layerOriginal returns the rename source only for the section that renamed it.
@@ -146,88 +156,92 @@ func readCounts(ctx context.Context, root string, args []string, batch map[strin
 	}
 	raw := string(out)
 	for raw != "" {
-		row, rest, _ := strings.Cut(raw, "\x00")
-		raw = rest
-		added, rest, _ := strings.Cut(row, "\t")
-		removed, path, _ := strings.Cut(rest, "\t")
-		if path == "" {
-			_, raw, _ = strings.Cut(raw, "\x00")
-			path, raw, _ = strings.Cut(raw, "\x00")
+		path, binary, lines, rest, parseErr := nextNumstatRow(raw)
+		if parseErr != nil {
+			return parseErr
 		}
+		raw = rest
 		file, ok := batch[path]
 		if !ok {
 			return review.ErrStale
 		}
-		if added == binaryMarker || removed == binaryMarker {
+		if binary {
 			file.Preview = review.Binary
 			continue
-		}
-		a, addErr := strconv.Atoi(added)
-		d, delErr := strconv.Atoi(removed)
-		if addErr != nil || delErr != nil {
-			return fmt.Errorf("invalid numstat row %q: %w", row, errors.Join(addErr, delErr))
 		}
 		layer := &file.Worktree
 		if index {
 			layer = &file.Index
 		}
-		layer.Lines = mo.Some(review.Lines{
-			Added:   a,
-			Removed: d,
-		})
+		layer.Lines = mo.Some(lines)
 	}
 	return nil
 }
 
-// Patch never uses a requested path as a pathspec until fresh status confirms it.
-func (s *Review) Patch(ctx context.Context, root, path string) (review.Diff, error) {
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
-	status, err := s.changes(ctx, root, mo.Some(path))
+// readLayerNumstat inspects Git's per-layer binary indication and line counts for one selected file and layer.
+func readLayerNumstat(
+	ctx context.Context,
+	root string,
+	file *review.Change,
+	staged bool,
+) (binary bool, lines mo.Option[review.Lines], err error) {
+	paths := layerDiffPaths(file, staged)
+	if len(paths) == 0 {
+		return false, mo.None[review.Lines](), nil
+	}
+	out, err := gitOutput(ctx, root, nil, maxGitOutput, append(diffArgs(staged, true), paths...)...)
 	if err != nil {
-		return review.Diff{}, err
+		return false, mo.None[review.Lines](), err
 	}
-	file := status.Files[0]
-	var result review.Diff
-	result.File = file
-	if file.Preview != review.Text {
-		return result, nil
+	raw := string(out)
+	matched := false
+	for raw != "" {
+		path, rowBinary, rowLines, rest, parseErr := nextNumstatRow(raw)
+		if parseErr != nil {
+			return false, mo.None[review.Lines](), parseErr
+		}
+		raw = rest
+		if path != file.Path {
+			continue
+		}
+		matched = true
+		if rowBinary {
+			return true, mo.None[review.Lines](), nil
+		}
+		lines = mo.Some(rowLines)
 	}
-	for _, index := range []bool{true, false} {
-		data, readErr := layerPatch(ctx, root, &file, index)
-		if errors.Is(readErr, errOutputLimit) {
-			file.Preview = review.Oversized
-			break
-		}
-		if readErr != nil {
-			return review.Diff{}, readErr
-		}
-		if binaryData(data) {
-			file.Preview = review.Binary
-			break
-		}
-		if index {
-			result.Index = string(data)
-		} else {
-			result.Worktree = string(data)
-		}
+	if !matched {
+		return false, mo.None[review.Lines](), review.ErrStale
 	}
-	if file.Preview != review.Text {
-		return review.Diff{
-			File:     file,
-			Index:    "",
-			Worktree: "",
-		}, nil
+	return false, lines, nil
+}
+
+// nextNumstatRow decodes one NUL-terminated git diff --numstat -z record.
+func nextNumstatRow(raw string) (path string, binary bool, lines review.Lines, rest string, err error) {
+	row, remaining, _ := strings.Cut(raw, "\x00")
+	added, afterAdded, _ := strings.Cut(row, "\t")
+	removed, entryPath, _ := strings.Cut(afterAdded, "\t")
+	if entryPath == "" {
+		_, remaining, _ = strings.Cut(remaining, "\x00")
+		entryPath, remaining, _ = strings.Cut(remaining, "\x00")
 	}
-	return result, nil
+	if added == binaryMarker || removed == binaryMarker {
+		return entryPath, true, review.Lines{}, remaining, nil
+	}
+	a, addErr := strconv.Atoi(added)
+	d, delErr := strconv.Atoi(removed)
+	if addErr != nil || delErr != nil {
+		return "", false, review.Lines{}, "", fmt.Errorf("invalid numstat row %q: %w", row, errors.Join(addErr, delErr))
+	}
+	return entryPath, false, review.Lines{
+		Added:   a,
+		Removed: d,
+	}, remaining, nil
 }
 
 // layerPatch reads the unified diff for file in the index or worktree layer.
 func layerPatch(ctx context.Context, root string, file *review.Change, index bool) ([]byte, error) {
-	if !index && file.Worktree.Status == untracked {
-		return addition(ctx, root, file.Path)
-	}
-	paths := layerPaths(file, index)
+	paths := layerDiffPaths(file, index)
 	if len(paths) == 0 {
 		return nil, nil
 	}
@@ -237,47 +251,4 @@ func layerPatch(ctx context.Context, root string, file *review.Change, index boo
 		return nil, review.ErrStale
 	}
 	return data, err
-}
-
-// Give Git the checked bytes over stdin, not a second opportunity to open a
-// path that could have become a symlink. Restore the actual path in its header.
-func addition(ctx context.Context, root, path string) (_ []byte, err error) {
-	dir, err := os.OpenRoot(root)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, dir.Close()) }()
-	data, err := regularBytes(dir, path)
-	if err != nil {
-		return nil, err
-	}
-	if binaryData(data) {
-		return nil, review.ErrStale
-	}
-	const stdin = "-"
-	patch, err := gitOutput(
-		ctx,
-		root,
-		bytes.NewReader(data),
-		maxPatch,
-		diffCommand,
-		noExternal,
-		noTextconv,
-		noColor,
-		sourcePrefix, destinationPrefix,
-		noIndex,
-		endOptions,
-		os.DevNull,
-		stdin,
-	)
-	if err != nil {
-		return nil, err
-	}
-	const header = "diff --git a/- b/-\n"
-	const to = "+++ b/-\n"
-	const heading = "diff --git %s %s\n"
-	const destination = "+++ %s\n"
-	a, b := strconv.Quote("a/"+path), strconv.Quote("b/"+path)
-	text := strings.Replace(string(patch), header, fmt.Sprintf(heading, a, b), 1)
-	return []byte(strings.Replace(text, to, fmt.Sprintf(destination, b), 1)), nil
 }

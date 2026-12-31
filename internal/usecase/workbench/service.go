@@ -21,15 +21,16 @@ import (
 	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 )
 
-// Reviewer performs read-only operations on managed and external tasks.
+// Reviewer coordinates read-only Git review projections and checkout-authorized file saves.
 type Reviewer struct {
-	origins  ReviewOrigins
-	files    ReviewFiles
-	checkout RootCheckoutReader
-	tasks    TaskDirectoryVerifier
-	git      GitInspector
-	bindings WorkspaceCheckouts
-	hostUser mo.Option[string] // Daemon OS username resolved at startup.
+	origins   ReviewOrigins
+	files     ReviewFiles
+	checkout  RootCheckoutReader
+	tasks     TaskDirectoryVerifier
+	git       GitInspector
+	bindings  WorkspaceCheckouts
+	fileSaver CheckoutFileSaver
+	hostUser  mo.Option[string] // Daemon OS username resolved at startup.
 }
 
 // Reviewer authorizes checkout commands and supports Workbench reads.
@@ -38,7 +39,7 @@ var (
 	_ gitopsuc.CheckoutAuthorizer = (*Reviewer)(nil)
 )
 
-// NewReviewer binds host reads to durable origins.
+// NewReviewer binds host reads and checkout-scoped file writes to durable origins.
 func NewReviewer(
 	origins ReviewOrigins,
 	files ReviewFiles,
@@ -46,16 +47,18 @@ func NewReviewer(
 	tasks TaskDirectoryVerifier,
 	git GitInspector,
 	bindings WorkspaceCheckouts,
+	fileSaver CheckoutFileSaver,
 	hostUser mo.Option[string],
 ) *Reviewer {
 	return &Reviewer{
-		origins:  origins,
-		files:    files,
-		checkout: checkout,
-		tasks:    tasks,
-		git:      git,
-		bindings: bindings,
-		hostUser: hostUser,
+		origins:   origins,
+		files:     files,
+		checkout:  checkout,
+		tasks:     tasks,
+		git:       git,
+		bindings:  bindings,
+		fileSaver: fileSaver,
+		hostUser:  hostUser,
 	}
 }
 

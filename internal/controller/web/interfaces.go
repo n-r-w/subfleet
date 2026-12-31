@@ -470,7 +470,13 @@ var (
 	ErrFileGrantInvalid     = errors.New("invalid or expired file link")
 	ErrFileNotFound         = errors.New("file not found")
 	ErrFilePermissionDenied = errors.New("permission denied")
+	ErrFileProtectedPath    = errors.New("protected path")
 	ErrFileNonRegular       = errors.New("not a regular file")
+	ErrFilePayloadTooLarge  = errors.New("file content exceeds the size limit")
+	ErrFileTooLarge         = errors.New("target file exceeds the editable size limit")
+	ErrFileInvalidContent   = errors.New("file content must be valid UTF-8 without NUL bytes")
+	ErrBinaryFile           = errors.New("target file is not editable UTF-8 text")
+	ErrFileConflict         = errors.New("file changed on disk before save")
 
 	// ErrFilePreviewTooLarge reports that an HTML document exceeds the preview limit.
 	ErrFilePreviewTooLarge = errors.New("HTML preview exceeds the size limit")

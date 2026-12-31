@@ -16,7 +16,6 @@ import (
 	reflect "reflect"
 
 	gitops "github.com/n-r-w/subfleet/internal/domain/gitops"
-	review "github.com/n-r-w/subfleet/internal/domain/review"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -75,21 +74,6 @@ func (mr *MockReviewUsecaseMockRecorder) Diff(ctx, target, root, path, layer, ba
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Diff", reflect.TypeOf((*MockReviewUsecase)(nil).Diff), ctx, target, root, path, layer, base, commit)
 }
 
-// DiffContents mocks base method.
-func (m *MockReviewUsecase) DiffContents(ctx context.Context, target ReviewTarget, root, path string, layer, section gitops.DiffLayer, base, commit mo.Option[string], expectedVersion string) (review.DiffContents, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DiffContents", ctx, target, root, path, layer, section, base, commit, expectedVersion)
-	ret0, _ := ret[0].(review.DiffContents)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// DiffContents indicates an expected call of DiffContents.
-func (mr *MockReviewUsecaseMockRecorder) DiffContents(ctx, target, root, path, layer, section, base, commit, expectedVersion any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DiffContents", reflect.TypeOf((*MockReviewUsecase)(nil).DiffContents), ctx, target, root, path, layer, section, base, commit, expectedVersion)
-}
-
 // Mentions mocks base method.
 func (m *MockReviewUsecase) Mentions(arg0 context.Context, arg1 ReviewTarget, arg2 string) (Mentions, error) {
 	m.ctrl.T.Helper()
@@ -103,6 +87,21 @@ func (m *MockReviewUsecase) Mentions(arg0 context.Context, arg1 ReviewTarget, ar
 func (mr *MockReviewUsecaseMockRecorder) Mentions(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Mentions", reflect.TypeOf((*MockReviewUsecase)(nil).Mentions), arg0, arg1, arg2)
+}
+
+// SaveDiffFile mocks base method.
+func (m *MockReviewUsecase) SaveDiffFile(ctx context.Context, cmd SaveDiffFileCommand) (SavedDiffFile, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SaveDiffFile", ctx, cmd)
+	ret0, _ := ret[0].(SavedDiffFile)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SaveDiffFile indicates an expected call of SaveDiffFile.
+func (mr *MockReviewUsecaseMockRecorder) SaveDiffFile(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveDiffFile", reflect.TypeOf((*MockReviewUsecase)(nil).SaveDiffFile), ctx, cmd)
 }
 
 // MockGitOpsUsecase is a mock of GitOpsUsecase interface.
@@ -546,4 +545,19 @@ func (m *MockFileUsecase) OpenHTMLPreview(ctx context.Context, token string) (HT
 func (mr *MockFileUsecaseMockRecorder) OpenHTMLPreview(ctx, token any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenHTMLPreview", reflect.TypeOf((*MockFileUsecase)(nil).OpenHTMLPreview), ctx, token)
+}
+
+// SaveFile mocks base method.
+func (m *MockFileUsecase) SaveFile(ctx context.Context, cmd SaveFileCommand) (FileInspectView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SaveFile", ctx, cmd)
+	ret0, _ := ret[0].(FileInspectView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SaveFile indicates an expected call of SaveFile.
+func (mr *MockFileUsecaseMockRecorder) SaveFile(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveFile", reflect.TypeOf((*MockFileUsecase)(nil).SaveFile), ctx, cmd)
 }

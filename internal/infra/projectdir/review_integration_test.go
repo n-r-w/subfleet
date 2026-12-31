@@ -113,27 +113,40 @@ func TestReviewLayers(t *testing.T) {
 	require.Equal(t, review.Oversized, byPath["big"].Preview)
 	require.Equal(t, review.Inaccessible, byPath["link"].Preview)
 	// Act by selecting individual paths, including a non-previewable one.
-	diff, err := svc.Patch(ctx, dir, literal)
-	// Assert only this literal file appears with both patches.
+	diff, err := svc.Diff(ctx, dir, literal, review.LayerLocal)
+	// Assert only this literal file appears with both staged and unstaged sections.
 	require.NoError(t, err)
-	require.Contains(t, diff.Index, "+staged")
-	require.Contains(t, diff.Worktree, "-staged")
-	require.NotContains(t, diff.Index, "rename from")
-	// Act and assert rename, deletion, untracked addition and blocked preview outcomes.
-	diff, err = svc.Patch(ctx, dir, "a\tb\nc")
+	require.Len(t, diff.Sections, 2)
+	require.Equal(t, "staged", diff.Sections[0].Layer)
+	require.Equal(t, review.SectionText, diff.Sections[0].Kind)
+	require.Equal(t, mo.Some("staged\ntwo\n"), diff.Sections[0].NewContent)
+	require.Equal(t, "unstaged", diff.Sections[1].Layer)
+	require.Equal(t, review.SectionText, diff.Sections[1].Kind)
+	require.Equal(t, mo.Some("staged\ntwo\n"), diff.Sections[1].OldContent)
+	require.Equal(t, mo.Some("zone\n"), diff.Sections[1].NewContent)
+	// Act and assert pure rename, deletion, untracked addition and blocked preview outcomes.
+	diff, err = svc.Diff(ctx, dir, "a\tb\nc", review.LayerLocal)
 	require.NoError(t, err)
-	require.Contains(t, diff.Index, "rename from")
-	diff, err = svc.Patch(ctx, dir, "gone")
+	require.Len(t, diff.Sections, 1)
+	require.Equal(t, review.SectionMetadata, diff.Sections[0].Kind)
+	require.Contains(t, diff.Sections[0].PlainPatch.OrEmpty(), "rename from")
+	diff, err = svc.Diff(ctx, dir, "gone", review.LayerLocal)
 	require.NoError(t, err)
-	require.Contains(t, diff.Worktree, "-gone")
-	diff, err = svc.Patch(ctx, dir, "new file")
+	require.Len(t, diff.Sections, 1)
+	require.Equal(t, review.SectionText, diff.Sections[0].Kind)
+	require.Equal(t, mo.Some("gone\n"), diff.Sections[0].OldContent)
+	require.True(t, diff.Sections[0].NewContent.IsNone())
+	diff, err = svc.Diff(ctx, dir, "new file", review.LayerLocal)
 	require.NoError(t, err)
-	require.Contains(t, diff.Worktree, "+two")
-	require.Contains(t, diff.Worktree, "b/new file")
-	diff, err = svc.Patch(ctx, dir, "link")
+	require.Len(t, diff.Sections, 1)
+	require.Equal(t, review.SectionText, diff.Sections[0].Kind)
+	require.True(t, diff.Sections[0].OldContent.IsNone())
+	require.Equal(t, mo.Some("one\ntwo"), diff.Sections[0].NewContent)
+	diff, err = svc.Diff(ctx, dir, "link", review.LayerLocal)
 	require.NoError(t, err)
 	require.Equal(t, review.Inaccessible, diff.File.Preview)
-	require.Empty(t, diff.Worktree)
+	require.Len(t, diff.Sections, 1)
+	require.Equal(t, review.SectionUnavailable, diff.Sections[0].Kind)
 	// Act on an indexed file whose directory was replaced by a symlink.
 	writeReviewFile(t, dir, "tree/gone", "text")
 	runGit(t, dir, "add", "tree")
@@ -146,7 +159,7 @@ func TestReviewLayers(t *testing.T) {
 	// Act after the untracked file disappears and with an arbitrary traversal.
 	require.NoError(t, os.Remove(filepath.Join(dir, "new file")))
 	for _, name := range []string{"new file", "../outside", "ignored", "old name"} {
-		_, err = svc.Patch(ctx, dir, name)
+		_, err = svc.Diff(ctx, dir, name, review.LayerLocal)
 		// Assert current status membership is required.
 		require.ErrorIs(t, err, review.ErrStale)
 	}
@@ -180,11 +193,12 @@ func TestReviewProtection(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, status.Files, 2)
 	require.True(t, status.Restricted)
-	diff, err := svc.Patch(t.Context(), dir, "ordinary")
+	diff, err := svc.Diff(t.Context(), dir, "ordinary", review.LayerLocal)
 	require.NoError(t, err)
-	require.Contains(t, diff.Index, "+text")
+	require.Len(t, diff.Sections, 1)
+	require.Equal(t, mo.Some("text"), diff.Sections[0].NewContent)
 	// Act directly on the protected name.
-	_, err = svc.Patch(t.Context(), dir, "denied")
+	_, err = svc.Diff(t.Context(), dir, "denied", review.LayerLocal)
 	// Assert no preview can be selected.
 	require.ErrorIs(t, err, review.ErrProtected)
 }
@@ -213,10 +227,13 @@ func TestReviewConflict(t *testing.T) {
 	svc := NewReview(hostfile.New(), "")
 	// Act and assert neither selection returns a misleading text patch.
 	for path, want := range map[string]review.Preview{"file": review.Conflict, "module": review.Submodule} {
-		diff, err := svc.Patch(t.Context(), dir, path)
+		diff, err := svc.Diff(t.Context(), dir, path, review.LayerLocal)
 		require.NoError(t, err)
 		require.Equal(t, want, diff.File.Preview)
-		require.Empty(t, diff.Worktree)
+		require.NotEmpty(t, diff.Sections)
+		for _, sec := range diff.Sections {
+			require.Equal(t, review.SectionUnavailable, sec.Kind)
+		}
 	}
 	// Act during a conflict where Git lists the same path for several index stages.
 	matches, more, err := searchPaths(t.Context(), svc, dir, "file", 1)

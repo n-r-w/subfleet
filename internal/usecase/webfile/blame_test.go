@@ -21,7 +21,7 @@ func TestFileBlameUsesPhysicalSnapshot(t *testing.T) {
 	// Arrange a granted alias and a Git adapter that accepts only the resolved path and exact bytes.
 	ctrl := gomock.NewController(t)
 	reader, blame := NewMockHostFileReader(ctrl), NewMockFileBlameReader(ctrl)
-	svc := New(reader, time.Now, "", mo.None[string](), nil, nil, blame)
+	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, blame)
 	const alias, physical, source = "/alias.go", "/repo/real.go", "source\r\n"
 	reader.EXPECT().IsDenied(alias).Return(false)
 	token := svc.IssueGrant(sessionOrigin("s"), alias)
@@ -61,7 +61,7 @@ func TestFileBlamePreservesCommandDiagnostic(t *testing.T) {
 	// Arrange a granted source and a classified Git failure with multiline stderr.
 	ctrl := gomock.NewController(t)
 	reader, blame := NewMockHostFileReader(ctrl), NewMockFileBlameReader(ctrl)
-	svc := New(reader, time.Now, "", mo.None[string](), nil, nil, blame)
+	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, blame)
 	const path, source = "/repo/app.go", "source\n"
 	reader.EXPECT().IsDenied(path).Return(false)
 	token := svc.IssueGrant(sessionOrigin("s"), path)
@@ -90,7 +90,7 @@ func TestBlameRejectsLoneCarriageReturn(t *testing.T) {
 	// Arrange a readable source with a bare CR to which the adapter must not be called.
 	ctrl := gomock.NewController(t)
 	reader := NewMockHostFileReader(ctrl)
-	svc := New(reader, time.Now, "", mo.None[string](), nil, nil, NewMockFileBlameReader(ctrl))
+	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, NewMockFileBlameReader(ctrl))
 	const path = "/repo/app.go"
 	reader.EXPECT().IsDenied(path).Return(false)
 	token := svc.IssueGrant(sessionOrigin("s"), path)

@@ -24,7 +24,7 @@ func TestProjectReviewRejectsRedirectedGitRoot(t *testing.T) {
 			// Arrange a single successful registry lookup whose live Git top level has moved.
 			ctrl := gomock.NewController(t)
 			files, bindings := NewMockReviewFiles(ctrl), NewMockWorkspaceCheckouts(ctrl)
-			reviewer := NewReviewer(nil, files, nil, nil, NewMockGitInspector(ctrl), bindings, mo.None[string]())
+			reviewer := NewReviewer(nil, files, nil, nil, NewMockGitInspector(ctrl), bindings, nil, mo.None[string]())
 			ctx := t.Context()
 			target := web.ReviewTarget{
 				Kind:       web.TargetKindProject,
@@ -85,7 +85,7 @@ func TestProjectChangesHostUser(t *testing.T) {
 			// Arrange a verified registered checkout and its local status.
 			ctrl := gomock.NewController(t)
 			files, bindings, git := NewMockReviewFiles(ctrl), NewMockWorkspaceCheckouts(ctrl), NewMockGitInspector(ctrl)
-			reviewer := NewReviewer(nil, files, nil, nil, git, bindings, tc.user)
+			reviewer := NewReviewer(nil, files, nil, nil, git, bindings, nil, tc.user)
 			none := mo.None[string]()
 			target := web.ReviewTarget{
 				Kind:       web.TargetKindProject,

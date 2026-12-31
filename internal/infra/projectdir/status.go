@@ -28,31 +28,43 @@ const (
 	detached      = "(detached)"
 	untracked     = "?"
 	deleted       = "D"
+	typeChange    = "T"
 	unchanged     = "."
 	gitlink       = "160000"
+	symlinkMode   = "120000"
 	catFile       = "cat-file"
 	batchSize     = "--batch-check=%(objectname) %(objectsize)"
 )
 
-// Status reads one checkout. Even a clean result includes branch metadata.
-func (s *Review) Status(ctx context.Context, root string) (review.Status, error) {
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
-	return s.changes(ctx, root, mo.None[string]())
+// statusModes retains Git octal modes from one porcelain v2 status record.
+type statusModes struct {
+	head     string // Octal mode in HEAD, or "000000" when absent.
+	index    string // Octal mode in the index, or "000000" when absent.
+	worktree string // Octal mode in the working tree, or "000000" when absent.
 }
 
-// Read fresh porcelain on every selection. Limit content and object reads to
-// the requested destination when a single diff is being opened.
-func (s *Review) changes(ctx context.Context, root string, only mo.Option[string]) (_ review.Status, err error) {
+// statusMeta retains porcelain v2 modes and pinned Git blob object IDs for one changed path.
+type statusMeta struct {
+	modes    statusModes // Git octal modes for HEAD, index, and worktree.
+	headOID  string      // Git blob OID in HEAD, or all zeroes when absent.
+	indexOID string      // Git blob OID in the index, or all zeroes when absent.
+}
+
+// hasBlobOID reports whether a porcelain v2 object ID references an existing Git object.
+func hasBlobOID(oid string) bool {
+	return oid != "" && strings.Trim(oid, "0") != ""
+}
+
+// Status reads one checkout. Even a clean result includes branch metadata.
+func (s *Review) Status(ctx context.Context, root string) (_ review.Status, err error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	if dirErr := s.directory(root); dirErr != nil {
 		return review.Status{}, dirErr
 	}
-	status, blobs, err := s.readStatus(ctx, root, only)
+	status, blobs, _, err := s.readStatus(ctx, root, mo.None[string](), true)
 	if err != nil {
 		return review.Status{}, err
-	}
-	if only.IsSome() && len(status.Files) == 0 {
-		return review.Status{}, review.ErrStale
 	}
 	dir, err := os.OpenRoot(root)
 	if err != nil {
@@ -77,26 +89,28 @@ func (s *Review) changes(ctx context.Context, root string, only mo.Option[string
 }
 
 // readStatus runs git status with protected-path exclusions and parses porcelain v2 output.
+// When only is set, meta returns the single admitted path's metadata; blobs is built only when indexBlobs is true.
 func (s *Review) readStatus(
 	ctx context.Context,
 	root string,
 	only mo.Option[string],
-) (review.Status, map[string][]int, error) {
+	indexBlobs bool,
+) (status review.Status, blobs map[string][]int, meta statusMeta, err error) {
 	if path, ok := only.Get(); ok && fs.ValidPath(path) && s.browser.files.IsDenied(filepath.Join(root, path)) {
-		return review.Status{}, nil, review.ErrProtected
+		return review.Status{}, nil, statusMeta{}, review.ErrProtected
 	}
 	excluded, err := s.exclusions(ctx, root)
 	if err != nil {
-		return review.Status{}, nil, err
+		return review.Status{}, nil, statusMeta{}, err
 	}
 	args := []string{statusCommand, porcelain, zeroTerminated, branchFlag, untrackedAll, findRenames, endOptions}
 	out, err := gitOutput(ctx, root, nil, maxGitOutput, append(args, excluded...)...)
 	if err != nil {
-		return review.Status{}, nil, err
+		return review.Status{}, nil, statusMeta{}, err
 	}
-	status, blobs, err := s.parseStatus(root, string(out), only)
+	status, blobs, meta, err = s.parseStatus(root, string(out), only, indexBlobs)
 	status.Restricted = status.Restricted || len(excluded) > 0
-	return status, blobs, err
+	return status, blobs, meta, err
 }
 
 // Git may read tracked content even during status (for example to run a
@@ -127,10 +141,15 @@ func parseHeader(status *review.Status, record string) {
 
 // Porcelain and numstat both encode the second half of a rename as a
 // separate NUL record. Never trim, unquote or split a path on whitespace.
-func (s *Review) parseStatus(root, raw string, only mo.Option[string]) (review.Status, map[string][]int, error) {
-	var status review.Status
+func (s *Review) parseStatus(
+	root, raw string,
+	only mo.Option[string],
+	indexBlobs bool,
+) (status review.Status, blobs map[string][]int, meta statusMeta, err error) {
 	status.Root = root
-	blobs := make(map[string][]int)
+	if indexBlobs && only.IsNone() {
+		blobs = make(map[string][]int)
+	}
 	positions := make(map[string]int)
 	for raw != "" {
 		var record string
@@ -139,16 +158,16 @@ func (s *Review) parseStatus(root, raw string, only mo.Option[string]) (review.S
 			parseHeader(&status, record)
 			continue
 		}
-		file, ids, err := parseEntry(record, &raw)
-		if err != nil {
-			return review.Status{}, nil, err
+		file, entryMeta, parseErr := parseEntry(record, &raw)
+		if parseErr != nil {
+			return review.Status{}, nil, statusMeta{}, parseErr
 		}
 		if path, selected := only.Get(); selected && path != file.Path {
 			continue
 		}
 		if s.blocked(root, file.Path) || file.Original.IsSome() && s.blocked(root, file.Original.OrEmpty()) {
 			if only.IsSome() {
-				return review.Status{}, nil, review.ErrProtected
+				return review.Status{}, nil, statusMeta{}, review.ErrProtected
 			}
 			status.Restricted = true
 			continue
@@ -159,16 +178,26 @@ func (s *Review) parseStatus(root, raw string, only mo.Option[string]) (review.S
 			continue
 		}
 		positions[file.Path] = len(status.Files)
-		if file.Preview == review.Text {
-			for _, id := range ids {
-				if strings.Trim(id, "0") != "" {
-					blobs[id] = append(blobs[id], len(status.Files))
-				}
-			}
+		if only.IsSome() {
+			meta = entryMeta
+		} else {
+			indexEntryBlobs(blobs, entryMeta, file.Preview, len(status.Files))
 		}
 		status.Files = append(status.Files, file)
 	}
-	return status, blobs, nil
+	return status, blobs, meta, nil
+}
+
+// indexEntryBlobs records HEAD and index blob OIDs for full status size checks when blob indexing is enabled.
+func indexEntryBlobs(blobs map[string][]int, entryMeta statusMeta, preview review.Preview, pos int) {
+	if blobs == nil || preview != review.Text {
+		return
+	}
+	for _, id := range [...]string{entryMeta.headOID, entryMeta.indexOID} {
+		if hasBlobOID(id) {
+			blobs[id] = append(blobs[id], pos)
+		}
+	}
 }
 
 // blocked reports whether path is invalid, the checkout root, or denied by hostfile policy.
@@ -177,7 +206,7 @@ func (s *Review) blocked(root, path string) bool {
 }
 
 // parseEntry decodes one porcelain v2 status record and any following rename source path.
-func parseEntry(record string, remaining *string) (review.Change, []string, error) {
+func parseEntry(record string, remaining *string) (review.Change, statusMeta, error) {
 	var file review.Change
 	file.Preview = review.Text
 	kind, _, _ := strings.Cut(record, " ")
@@ -188,7 +217,7 @@ func parseEntry(record string, remaining *string) (review.Change, []string, erro
 	case untracked:
 		file.Path = strings.TrimPrefix(record, "? ")
 		file.Worktree.Status = untracked
-		return file, nil, nil
+		return file, statusMeta{}, nil
 	case ordinary:
 		count = normalFields
 	case renamed:
@@ -196,11 +225,11 @@ func parseEntry(record string, remaining *string) (review.Change, []string, erro
 	case unmerged:
 		count = conflictFields
 	default:
-		return review.Change{}, nil, fmt.Errorf("unknown status record: %q", record)
+		return review.Change{}, statusMeta{}, fmt.Errorf("unknown status record: %q", record)
 	}
 	fields := strings.SplitN(record, " ", count)
 	if len(fields) != count || len(fields[1]) != 2 {
-		return review.Change{}, nil, fmt.Errorf("invalid status record: %q", record)
+		return review.Change{}, statusMeta{}, fmt.Errorf("invalid status record: %q", record)
 	}
 	file.Path = fields[count-1]
 	file.Index.Status = strings.Trim(fields[1][:1], unchanged)
@@ -208,10 +237,22 @@ func parseEntry(record string, remaining *string) (review.Change, []string, erro
 	if kind == renamed {
 		original, rest, ok := strings.Cut(*remaining, "\x00")
 		if !ok {
-			return review.Change{}, nil, errors.New("incomplete status rename")
+			return review.Change{}, statusMeta{}, errors.New("incomplete status rename")
 		}
 		file.Original = mo.Some(original)
 		*remaining = rest
+	}
+	var entryMeta statusMeta
+	if kind == ordinary || kind == renamed {
+		entryMeta = statusMeta{
+			modes: statusModes{
+				head:     fields[3],
+				index:    fields[4],
+				worktree: fields[5],
+			},
+			headOID:  fields[6],
+			indexOID: fields[7],
+		}
 	}
 	switch {
 	case kind == unmerged:
@@ -219,7 +260,7 @@ func parseEntry(record string, remaining *string) (review.Change, []string, erro
 	case strings.HasPrefix(fields[2], "S") || fields[3] == gitlink || fields[4] == gitlink:
 		file.Preview = review.Submodule
 	}
-	return file, fields[6:8], nil
+	return file, entryMeta, nil
 }
 
 // Check stored objects too: deleting a huge file leaves no worktree file to stat.

@@ -114,40 +114,74 @@ func TestDiffStaleRef(t *testing.T) {
 	require.Equal(t, webapi.WebReviewErrorCodeStale, problem.Code)
 }
 
-// TestDiffContentsMapping preserves optional empty text at the JSON boundary.
-func TestDiffContentsMapping(t *testing.T) {
+// TestDiffSectionsMapping preserves optional empty text distinct from absent sides at the JSON boundary.
+func TestDiffSectionsMapping(t *testing.T) {
 	t.Parallel()
-	// Arrange a mixed comparison with an empty after file.
+	// Arrange a working-tree addition with an empty after file and no before side.
 	r := NewMockReviewUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	const version, header = "patch-version", "Subfleet-Patch-Version"
-	r.EXPECT().DiffContents(gomock.Any(), ReviewTarget{
+	r.EXPECT().Diff(gomock.Any(), ReviewTarget{
 		Kind:       TargetKindTask,
 		TaskID:     "task",
 		SessionID:  mo.Some("member"),
 		ProjectKey: "",
 		WorktreeID: mo.None[string](),
-	}, "/root", " app ", gitops.DiffLayerLocal, gitops.DiffLayerUnstaged, mo.None[string](), mo.None[string](), version).
-		Return(review.DiffContents{
-			Preview:    review.Text,
-			Diagnostic: mo.None[string](),
-			OldName:    mo.None[string](),
-			OldContent: mo.None[string](),
-			NewName:    mo.Some(" app "),
-			NewContent: mo.Some(""),
+	}, "/root", " app ", gitops.DiffLayerUnstaged, mo.None[string](), mo.None[string]()).
+		Return(ReviewDiff{
+			File: review.Change{
+				Path:     " app ",
+				Original: mo.None[string](),
+				Index:    review.Layer{},
+				Worktree: review.Layer{
+					Status: "?",
+					Lines:  mo.None[review.Lines](),
+				},
+				Preview:    review.Text,
+				Diagnostic: "",
+			},
+			Sections: []ReviewDiffSection{
+				{
+					Section: review.ComparisonSection{
+						Layer:        "unstaged",
+						Preview:      review.Text,
+						Kind:         review.SectionText,
+						OldName:      mo.None[string](),
+						NewName:      mo.Some(" app "),
+						OldContent:   mo.None[string](),
+						NewContent:   mo.Some(""),
+						MetadataNote: mo.None[string](),
+						PlainPatch:   mo.None[string](),
+						Diagnostic:   mo.None[string](),
+					},
+					Editable:    true,
+					ContentHash: mo.Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+				},
+			},
+			CommittedLayer: mo.None[review.Layer](),
 		}, nil)
 
-	// Act through the generated route and supply the version in the request header.
+	// Act through the generated GET /diff route.
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodGet,
-		"/api/v1/web/tasks/task/diff/contents?root=/root&path=+app+&layer=local&section=unstaged&session_id=member",
+		"/api/v1/web/tasks/task/diff?root=/root&path=+app+&layer=unstaged&session_id=member",
 		nil,
 	)
-	req.Header.Set(header, version)
 	response := httptest.NewRecorder()
 	svc.ServeHTTP(response, req)
-	// Assert the absent side is omitted and the empty after text is not.
+
+	// Assert the absent before side is omitted while empty after text is preserved as "".
 	require.Equal(t, http.StatusOK, response.Code)
-	require.JSONEq(t, `{"preview":"text","new_name":" app ","new_content":""}`, response.Body.String())
+	require.Empty(t, response.Header().Get("Subfleet-Patch-Version"))
+	require.JSONEq(t, `{
+		"file":{"path":" app ","index":{"status":""},"worktree":{"status":"?"},"preview":"text"},
+		"sections":[{
+			"section":"unstaged",
+			"kind":"text",
+			"editable":true,
+			"new_name":" app ",
+			"new_content":"",
+			"content_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		}]
+	}`, response.Body.String())
 }

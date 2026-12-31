@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
 	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // maxDocumentFileLinks caps the number of grants issued from links inside one Markdown preview.
@@ -20,24 +21,29 @@ const maxDocumentFileLinks = 500
 
 // Service owns the bounded grant set for this daemon.
 type Service struct {
-	reader   HostFileReader
-	resolver BrowserPathResolver
-	blame    FileBlameReader
-	grants   *grantStore       // Bounded LRU cache of active origin-scoped file grants.
-	homeDir  string            // User home directory used to resolve tilde-prefixed file links.
-	hostUser mo.Option[string] // Daemon OS username resolved at startup.
+	reader        HostFileReader
+	hostWriter    HostFileWriter
+	projectWriter ProjectFileWriter
+	resolver      BrowserPathResolver
+	blame         FileBlameReader
+	grants        *grantStore       // Bounded LRU cache of active origin-scoped file grants.
+	homeDir       string            // User home directory used to resolve tilde-prefixed file links.
+	hostUser      mo.Option[string] // Daemon OS username resolved at startup.
 }
 
-// Service serves file previews and owns lifecycle grant revocation.
+// Service serves file previews, conditional atomic writes, and lifecycle grant revocation.
 var (
-	_ lifecycle.Files            = (*Service)(nil)
-	_ web.FileUsecase            = (*Service)(nil)
-	_ webmonitor.FileGrantIssuer = (*Service)(nil)
+	_ lifecycle.Files             = (*Service)(nil)
+	_ web.FileUsecase             = (*Service)(nil)
+	_ webmonitor.FileGrantIssuer  = (*Service)(nil)
+	_ workbench.CheckoutFileSaver = (*Service)(nil)
 )
 
 // New creates an empty grant set.
 func New(
 	reader HostFileReader,
+	hostWriter HostFileWriter,
+	projectWriter ProjectFileWriter,
 	now func() time.Time,
 	homeDir string,
 	hostUser mo.Option[string],
@@ -46,12 +52,14 @@ func New(
 	blame FileBlameReader,
 ) *Service {
 	return &Service{
-		reader:   reader,
-		resolver: resolver,
-		blame:    blame,
-		grants:   newGrantStore(now, invalidations),
-		homeDir:  homeDir,
-		hostUser: hostUser,
+		reader:        reader,
+		hostWriter:    hostWriter,
+		projectWriter: projectWriter,
+		resolver:      resolver,
+		blame:         blame,
+		grants:        newGrantStore(now, invalidations),
+		homeDir:       homeDir,
+		hostUser:      hostUser,
 	}
 }
 
@@ -96,7 +104,9 @@ func (s *Service) RevokeOrigins(taskIDs, sessionIDs []string) {
 func (s *Service) IssueGrant(origin web.FileOrigin, resolvedPath string) string {
 	return s.issueGrant(grantKey{
 		origin:       origin,
+		scope:        grantScopeHost,
 		path:         resolvedPath,
+		root:         "",
 		checkoutID:   "",
 		relativePath: "",
 	})
@@ -116,6 +126,20 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 	if err != nil {
 		return web.FileInspectView{}, err
 	}
+	hash := mo.None[string]()
+	if source.format.isSource() {
+		hash = mo.Some(sha256Hex(source.data))
+	}
+	return s.buildInspectView(token, key, source, hash), nil
+}
+
+// buildInspectView projects admitted grant metadata, bounded source bytes, and hash into a FileInspectView.
+func (s *Service) buildInspectView(
+	token string,
+	key grantKey,
+	source sourceSnapshot,
+	contentHash mo.Option[string],
+) web.FileInspectView {
 	view := web.FileInspectView{
 		HomePath:          mo.EmptyableToOption(s.homeDir),
 		HostUser:          s.hostUser,
@@ -134,7 +158,7 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 	}
 	if source.format.isSource() {
 		view.Text = mo.Some(string(source.data))
-		view.ContentHash = mo.Some(sha256Hex(source.data))
+		view.ContentHash = contentHash
 	}
 	switch view.PreviewKind {
 	case web.PreviewHTML:
@@ -146,7 +170,7 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 	case web.PreviewText, web.PreviewImage, web.PreviewPDF, web.PreviewBinary:
 		// All remaining formats are complete with the metadata already populated.
 	}
-	return view, nil
+	return view
 }
 
 // documentLinks resolves local Markdown file references and issues bounded grants for allowed targets.

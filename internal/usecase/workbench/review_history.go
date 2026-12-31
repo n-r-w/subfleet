@@ -2,6 +2,8 @@ package workbench
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 
 	"github.com/samber/mo"
@@ -172,54 +174,100 @@ func (s *Reviewer) AuthorizeCheckout(
 	}, nil
 }
 
-// Diff checks the selected checkout before reading a local or historical patch.
+// Diff checks the selected checkout before reading layer-exact bounded comparison sections.
 func (s *Reviewer) Diff(
 	ctx context.Context, target web.ReviewTarget, expectedRoot, path string,
 	layer gitops.DiffLayer, base, commit mo.Option[string],
 ) (web.ReviewDiff, error) {
-	diff, _, _, err := s.diffResolved(ctx, target, expectedRoot, path, layer, base, commit)
-	return diff, err
-}
-
-// diffResolved obtains the parent patch and the authorized comparison inputs used to read it.
-func (s *Reviewer) diffResolved(
-	ctx context.Context, target web.ReviewTarget, expectedRoot, path string,
-	layer gitops.DiffLayer, base, commit mo.Option[string],
-) (web.ReviewDiff, reviewRoot, string, error) {
 	selected, err := s.selectedReviewRoot(ctx, target, expectedRoot)
 	if err != nil {
-		return web.ReviewDiff{}, reviewRoot{}, "", err
+		return web.ReviewDiff{}, err
 	}
-	var result web.ReviewDiff
-	var ref string
+	if layer == "" {
+		layer = gitops.DiffLayerLocal
+	}
 	switch layer {
-	case "", gitops.DiffLayerLocal, gitops.DiffLayerStaged, gitops.DiffLayerUnstaged:
-		var patch review.Diff
-		patch, err = s.files.Patch(ctx, selected.path, path)
-		result = web.ReviewDiff{
-			Diff:           patch,
-			Version:        "",
-			Committed:      mo.None[string](),
-			CommittedLayer: mo.None[review.Layer](),
+	case gitops.DiffLayerLocal, gitops.DiffLayerStaged, gitops.DiffLayerUnstaged:
+		diff, diffErr := s.files.Diff(ctx, selected.path, path, review.LayerSelection(layer))
+		if diffErr != nil {
+			return web.ReviewDiff{}, diffErr
 		}
+		return projectReviewDiff(diff, mo.None[review.Layer]()), nil
 	case gitops.DiffLayerCommitted:
-		ref, err = s.reviewBase(ctx, selected, base)
-		if err != nil {
-			return web.ReviewDiff{}, reviewRoot{}, "", err
+		ref, baseErr := s.reviewBase(ctx, selected, base)
+		if baseErr != nil {
+			return web.ReviewDiff{}, baseErr
 		}
-		file, patch, patchErr := s.git.CommittedPatch(ctx, selected.path, ref, path)
-		result, err = historicalDiff(file, patch, stalePinnedBase(base, patchErr))
+		file, section, diffErr := s.git.CommittedDiff(ctx, selected.path, ref, path)
+		return historicalDiff(file, section, stalePinnedBase(base, diffErr))
 	case gitops.DiffLayerCommit:
-		file, patch, patchErr := s.git.CommitFilePatch(ctx, selected.path, commit.OrEmpty(), path)
-		result, err = historicalDiff(file, patch, patchErr)
+		file, section, diffErr := s.git.CommitFileDiff(ctx, selected.path, commit.OrEmpty(), path)
+		return historicalDiff(file, section, diffErr)
 	default:
-		return web.ReviewDiff{}, reviewRoot{}, "", workspace.ErrInvalidRequest
+		return web.ReviewDiff{}, workspace.ErrInvalidRequest
 	}
+}
+
+// SaveDiffFile authorizes the checkout root and delegates conditional atomic replacement to the checkout file saver.
+func (s *Reviewer) SaveDiffFile(ctx context.Context, cmd web.SaveDiffFileCommand) (web.SavedDiffFile, error) {
+	authTarget := gitopsuc.CheckoutAuthTarget{
+		TaskID:       mo.EmptyableToOption(cmd.Target.TaskID),
+		SessionID:    cmd.Target.SessionID,
+		ProjectKey:   mo.EmptyableToOption(cmd.Target.ProjectKey),
+		WorktreeID:   cmd.Target.WorktreeID,
+		ExpectedRoot: cmd.ExpectedRoot,
+	}
+	if cmd.Target.Kind == web.TargetKindProject {
+		authTarget.TaskID = mo.None[string]()
+		authTarget.SessionID = mo.None[string]()
+	} else {
+		authTarget.ProjectKey = mo.None[string]()
+		authTarget.WorktreeID = mo.None[string]()
+	}
+	auth, err := s.AuthorizeCheckout(ctx, authTarget)
 	if err != nil {
-		return web.ReviewDiff{}, reviewRoot{}, "", err
+		return web.SavedDiffFile{}, err
 	}
-	result.Version = patchVersion(result)
-	return result, selected, ref, nil
+	saved, err := s.fileSaver.SaveCheckoutFile(ctx, auth.Root, cmd.Path, []byte(cmd.Content), cmd.ExpectedHash)
+	if err != nil {
+		return web.SavedDiffFile{}, err
+	}
+	return web.SavedDiffFile{
+		ContentHash: saved.ContentHash,
+		Size:        saved.Size,
+	}, nil
+}
+
+// projectDiffSection derives Web editability and the raw-byte save precondition from one neutral section.
+func projectDiffSection(section review.ComparisonSection) web.ReviewDiffSection {
+	if section.Layer == string(gitops.DiffLayerUnstaged) && section.Kind == review.SectionText {
+		if content, ok := section.NewContent.Get(); ok {
+			sum := sha256.Sum256([]byte(content))
+			return web.ReviewDiffSection{
+				Section:     section,
+				Editable:    true,
+				ContentHash: mo.Some(hex.EncodeToString(sum[:])),
+			}
+		}
+	}
+	return web.ReviewDiffSection{
+		Section:     section,
+		Editable:    false,
+		ContentHash: mo.None[string](),
+	}
+}
+
+// projectReviewDiff attaches Web editability policy and save preconditions to neutral domain comparison sections.
+func projectReviewDiff(diff review.Diff, committedLayer mo.Option[review.Layer]) web.ReviewDiff {
+	sections := make([]web.ReviewDiffSection, len(diff.Sections))
+	for i := range diff.Sections {
+		sections[i] = projectDiffSection(diff.Sections[i])
+	}
+	return web.ReviewDiff{
+		File:           diff.File,
+		Sections:       sections,
+		CommittedLayer: committedLayer,
+	}
 }
 
 // stalePinnedBase classifies a missing pinned base as stale without discarding the cause.
@@ -259,8 +307,12 @@ func (s *Reviewer) reviewBase(ctx context.Context, selected reviewRoot, requeste
 	return "", gitops.ErrInvalidRef
 }
 
-// historicalDiff keeps the local layer objects and patches structurally intact for older consumers.
-func historicalDiff(file gitops.CommittedFile, patch string, err error) (web.ReviewDiff, error) {
+// historicalDiff wraps one historical comparison section with its change metadata and line stats.
+func historicalDiff(
+	file gitops.CommittedFile,
+	section review.ComparisonSection,
+	err error,
+) (web.ReviewDiff, error) {
 	if err != nil {
 		return web.ReviewDiff{}, err
 	}
@@ -275,19 +327,13 @@ func historicalDiff(file gitops.CommittedFile, patch string, err error) (web.Rev
 			Preview:    file.Preview,
 			Diagnostic: file.Diagnostic.OrEmpty(),
 		},
-		Index:    "",
-		Worktree: "",
+		Sections: []review.ComparisonSection{section},
 	}
-	return web.ReviewDiff{
-		Diff:      local,
-		Version:   "",
-		Committed: mo.Some(patch),
-		CommittedLayer: mo.Some(review.Layer{
-			Status: file.Status,
-			Lines: mo.TupleToOption(review.Lines{
-				Added:   added,
-				Removed: removed,
-			}, hasAdded && hasRemoved),
-		}),
-	}, nil
+	return projectReviewDiff(local, mo.Some(review.Layer{
+		Status: file.Status,
+		Lines: mo.TupleToOption(review.Lines{
+			Added:   added,
+			Removed: removed,
+		}, hasAdded && hasRemoved),
+	})), nil
 }

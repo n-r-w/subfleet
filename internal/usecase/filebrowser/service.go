@@ -43,13 +43,19 @@ func (s *Service) ResolveProjectFile(
 	ctx context.Context,
 	owner webfile.BrowserOpenOwner,
 	relPath string,
-) (string, error) {
+) (webfile.ResolvedProjectFile, error) {
 	root, err := s.checkoutDirectory(ctx, owner)
 	if err != nil {
-		return "", err
+		return webfile.ResolvedProjectFile{}, err
 	}
 	path, err := s.files.ValidateProjectFile(ctx, root, relPath)
-	return path, admissionError(err)
+	if err != nil {
+		return webfile.ResolvedProjectFile{}, admissionError(err)
+	}
+	return webfile.ResolvedProjectFile{
+		Root: root,
+		Path: path,
+	}, nil
 }
 
 // ResolveHostFile confirms attribution without requiring the owner's checkout on disk.

@@ -16,10 +16,14 @@ import (
 
 // Host access errors retain the underlying OS cause when available.
 var (
-	ErrDenied     = errors.New("protected path")
-	ErrNotFound   = errors.New("missing host file")
-	ErrPermission = errors.New("host permission denied")
-	ErrNonRegular = errors.New("non-regular host file")
+	ErrDenied       = errors.New("protected path")
+	ErrNotFound     = errors.New("missing host file")
+	ErrPermission   = errors.New("host permission denied")
+	ErrNonRegular   = errors.New("non-regular host file")
+	ErrInvalidPath  = errors.New("invalid relative file path")
+	ErrConflict     = errors.New("file changed on disk before save")
+	ErrFileTooLarge = errors.New("target file exceeds the editable size limit")
+	ErrBinaryFile   = errors.New("target file is not editable UTF-8 text")
 )
 
 // Blame adapter failures distinguish eligibility, incompatible rows and failed Git operations.
@@ -148,12 +152,77 @@ type GrantInvalidationPublisher interface {
 	NotifyGrantInvalidated(token string)
 }
 
+// ResolvedProjectFile pairs the verified checkout root with the admitted physical file path.
+type ResolvedProjectFile struct {
+	// Root is the verified canonical checkout directory.
+	Root string
+	// Path is the admitted absolute file path within Root.
+	Path string
+}
+
 // BrowserPathResolver admits requested paths before any browser grant is issued.
 type BrowserPathResolver interface {
 	// ResolveProjectFile verifies a checkout and admits a path within it.
-	ResolveProjectFile(ctx context.Context, owner BrowserOpenOwner, relPath string) (string, error)
+	ResolveProjectFile(ctx context.Context, owner BrowserOpenOwner, relPath string) (ResolvedProjectFile, error)
 	// ResolveHostFile verifies the owner and admits a host path.
 	ResolveHostFile(ctx context.Context, owner BrowserOpenOwner, hostPath string) (string, error)
+}
+
+// WriteOutcome reports the verified hash, byte size, and canonical physical path written by an atomic replacement.
+type WriteOutcome struct {
+	// ContentHash is the lowercase hex SHA-256 of the exact bytes written to disk.
+	ContentHash string
+	// Size is the exact byte length written to disk.
+	Size int64
+	// ResolvedPath is the canonical physical path replaced on disk, when resolved separately from the grant path.
+	ResolvedPath string
+}
+
+// WriteTargetPolicy constrains which existing on-disk targets a conditional write may replace.
+type WriteTargetPolicy struct {
+	// MaxTargetBytes bounds the existing target file size eligible for replacement.
+	MaxTargetBytes int64
+	// AllowTarget optionally rejects an admitted target path (for example, non-text media extensions)
+	// before hashing or replacing it. Nil accepts any valid UTF-8 regular file within MaxTargetBytes.
+	AllowTarget func(resolvedPath string) bool
+}
+
+// ConflictError reports that the file on disk no longer matches the caller's expected SHA-256 hash.
+type ConflictError struct {
+	// CurrentHash is the lowercase hex SHA-256 currently observed on disk.
+	CurrentHash string
+}
+
+// Error returns the conflict diagnostic.
+func (e *ConflictError) Error() string { return ErrConflict.Error() }
+
+// Unwrap exposes ErrConflict for sentinel classification.
+func (e *ConflictError) Unwrap() error { return ErrConflict }
+
+// ProjectFileWriter atomically replaces existing regular files confined to a verified checkout root.
+type ProjectFileWriter interface {
+	// WriteProjectFile rejects symlinks, validates target eligibility and expectedHash,
+	// and atomically replaces relPath under root.
+	WriteProjectFile(
+		ctx context.Context,
+		root, relPath string,
+		content []byte,
+		expectedHash string,
+		policy WriteTargetPolicy,
+	) (WriteOutcome, error)
+}
+
+// HostFileWriter atomically replaces existing admitted regular host files.
+type HostFileWriter interface {
+	// WriteHostFile enforces host path policy across symlink hops, validates target eligibility and expectedHash,
+	// and atomically replaces the target.
+	WriteHostFile(
+		ctx context.Context,
+		targetPath string,
+		content []byte,
+		expectedHash string,
+		policy WriteTargetPolicy,
+	) (WriteOutcome, error)
 }
 
 // HostFileReader checks policy without I/O during projection and again when opening.

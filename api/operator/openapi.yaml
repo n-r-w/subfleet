@@ -669,6 +669,74 @@ paths:
                 $ref: '#/components/schemas/WebFileErrorDetail'
       tags:
         - web
+    put:
+      operationId: SaveWebFile
+      description: Conditionally and atomically save UTF-8 text to an existing authorized file grant.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/WebFileConflictError'
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebFileSaveRequest'
   /api/v1/web/files/{token}/blame:
     get:
       operationId: GetWebFileBlame
@@ -1993,12 +2061,7 @@ paths:
           explode: false
       responses:
         '200':
-          description: Patch with a version for lazy reads of its contents.
-          headers:
-            Subfleet-Patch-Version:
-              required: true
-              schema:
-                type: string
+          description: The request has succeeded.
           content:
             application/json:
               schema:
@@ -2047,59 +2110,13 @@ paths:
                 $ref: '#/components/schemas/WebReviewError'
       tags:
         - web
-  /api/v1/web/projects/{projectKey}/diff/contents:
-    get:
-      operationId: GetProjectDiffContents
+  /api/v1/web/projects/{projectKey}/diff/file:
+    put:
+      operationId: SaveProjectDiffFile
+      description: Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified project checkout.
       parameters:
         - name: projectKey
           in: path
-          required: true
-          schema:
-            type: string
-        - name: root
-          in: query
-          required: true
-          schema:
-            type: string
-          explode: false
-        - name: path
-          in: query
-          required: true
-          schema:
-            type: string
-          explode: false
-        - name: layer
-          in: query
-          required: true
-          schema:
-            $ref: '#/components/schemas/WebGitDiffLayer'
-          explode: false
-        - name: section
-          in: query
-          required: true
-          schema:
-            $ref: '#/components/schemas/WebGitDiffContentSection'
-          explode: false
-        - name: worktree_id
-          in: query
-          required: false
-          schema:
-            type: string
-          explode: false
-        - name: base
-          in: query
-          required: false
-          schema:
-            type: string
-          explode: false
-        - name: commit
-          in: query
-          required: false
-          schema:
-            type: string
-          explode: false
-        - name: Subfleet-Patch-Version
-          in: header
           required: true
           schema:
             type: string
@@ -2109,7 +2126,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebDiffContents'
+                $ref: '#/components/schemas/WebDiffFileSaveResponse'
         '400':
           description: The server could not understand the request due to invalid syntax.
           content:
@@ -2121,31 +2138,47 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebReviewError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebReviewError'
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
         '404':
           description: The server cannot find the requested resource.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebReviewError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebReviewError'
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
         '409':
           description: The request conflicts with the current state of the server.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebReviewError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebFileConflictError'
+                  - $ref: '#/components/schemas/WebReviewError'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
         '422':
           description: Client error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebReviewError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebReviewError'
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
         '500':
           description: Server error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebReviewError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebReviewError'
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
         '503':
           description: Service unavailable.
           content:
@@ -2154,6 +2187,12 @@ paths:
                 $ref: '#/components/schemas/WebReviewError'
       tags:
         - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebDiffFileSaveRequest'
   /api/v1/web/projects/{projectKey}/file-decorations:
     post:
       operationId: GetProjectFileDecorations
@@ -5068,12 +5107,7 @@ paths:
           explode: false
       responses:
         '200':
-          description: Patch with a version for lazy reads of its contents.
-          headers:
-            Subfleet-Patch-Version:
-              required: true
-              schema:
-                type: string
+          description: The request has succeeded.
           content:
             application/json:
               schema:
@@ -5122,59 +5156,13 @@ paths:
                 $ref: '#/components/schemas/WebReviewError'
       tags:
         - web
-  /api/v1/web/tasks/{id}/diff/contents:
-    get:
-      operationId: GetDiffContents
+  /api/v1/web/tasks/{id}/diff/file:
+    put:
+      operationId: SaveTaskDiffFile
+      description: Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified task checkout.
       parameters:
         - name: id
           in: path
-          required: true
-          schema:
-            type: string
-        - name: root
-          in: query
-          required: true
-          schema:
-            type: string
-          explode: false
-        - name: path
-          in: query
-          required: true
-          schema:
-            type: string
-          explode: false
-        - name: layer
-          in: query
-          required: true
-          schema:
-            $ref: '#/components/schemas/WebGitDiffLayer'
-          explode: false
-        - name: section
-          in: query
-          required: true
-          schema:
-            $ref: '#/components/schemas/WebGitDiffContentSection'
-          explode: false
-        - name: session_id
-          in: query
-          required: false
-          schema:
-            type: string
-          explode: false
-        - name: base
-          in: query
-          required: false
-          schema:
-            type: string
-          explode: false
-        - name: commit
-          in: query
-          required: false
-          schema:
-            type: string
-          explode: false
-        - name: Subfleet-Patch-Version
-          in: header
           required: true
           schema:
             type: string
@@ -5184,7 +5172,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebDiffContents'
+                $ref: '#/components/schemas/WebDiffFileSaveResponse'
         '400':
           description: The server could not understand the request due to invalid syntax.
           content:
@@ -5196,31 +5184,47 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebReviewError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebReviewError'
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
         '404':
           description: The server cannot find the requested resource.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebReviewError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebReviewError'
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
         '409':
           description: The request conflicts with the current state of the server.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebReviewError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebFileConflictError'
+                  - $ref: '#/components/schemas/WebReviewError'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
         '422':
           description: Client error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebReviewError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebReviewError'
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
         '500':
           description: Server error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebReviewError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebReviewError'
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
         '503':
           description: Service unavailable.
           content:
@@ -5229,6 +5233,12 @@ paths:
                 $ref: '#/components/schemas/WebReviewError'
       tags:
         - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebDiffFileSaveRequest'
   /api/v1/web/tasks/{id}/file-decorations:
     post:
       operationId: GetTaskFileDecorations
@@ -9953,46 +9963,122 @@ components:
       type: object
       required:
         - file
-        - index
-        - worktree
+        - sections
       properties:
         file:
           $ref: '#/components/schemas/WebChange'
-        index:
-          type: string
-          description: HEAD to index.
-        worktree:
-          type: string
-          description: Index to working copy, or an untracked addition.
-        committed:
-          type: string
+        sections:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebDiffSection'
         committed_layer:
           $ref: '#/components/schemas/WebChangeLayer'
-    WebDiffContents:
+    WebDiffFileSaveRequest:
       type: object
       required:
-        - preview
+        - root
+        - path
+        - content
+        - expected_hash
       properties:
-        preview:
+        root:
           type: string
-          enum:
-            - text
-            - binary
-            - oversized
-            - conflict
-            - submodule
-            - inaccessible
-        diagnostic:
+          description: Expected checkout root from Changes, verified against the live checkout.
+        path:
           type: string
+          description: Checkout-relative slash path of an existing regular file to replace.
+        session_id:
+          type: string
+          description: Optional task session selector when saving inside a delegated checkout.
+        worktree_id:
+          type: string
+          description: Optional registered worktree selector when saving inside a project checkout.
+        content:
+          type: string
+          description: Complete UTF-8 file contents to write atomically.
+        expected_hash:
+          type: string
+          description: Lowercase hex SHA-256 expected on disk before replacing the file.
+      description: Request body for conditional atomic working-tree file save from DiffView.
+    WebDiffFileSaveResponse:
+      type: object
+      required:
+        - content_hash
+        - size
+      properties:
+        content_hash:
+          type: string
+          description: Lowercase hex SHA-256 of the exact bytes written to disk.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Exact byte length written to disk.
+      description: Verification metadata returned after an atomic working-tree diff save.
+    WebDiffSection:
+      type: object
+      required:
+        - section
+        - kind
+        - editable
+      properties:
+        section:
+          $ref: '#/components/schemas/WebDiffSectionLayer'
+        kind:
+          $ref: '#/components/schemas/WebDiffSectionKind'
+        editable:
+          type: boolean
         old_name:
-          type: string
-        old_content:
           type: string
         new_name:
           type: string
+        old_content:
+          type: string
+          description: Bounded UTF-8 before text when kind is text and the before side exists (empty string preserved).
+          x-omitzero: true
+          x-omitempty: false
         new_content:
           type: string
-      description: Bounded before and after text for one section of a patch.
+          description: Bounded UTF-8 after text when kind is text and the after side exists (empty string preserved).
+          x-omitzero: true
+          x-omitempty: false
+        content_hash:
+          type: string
+          description: Lowercase hex SHA-256 of the exact working-tree bytes when editable is true.
+        metadata_note:
+          type: string
+          description: Companion metadata summary (for example, mode or rename change alongside text changes).
+        plain_patch:
+          type: string
+          description: Bounded Git patch fallback when kind is metadata.
+        diagnostic:
+          type: string
+          description: Diagnostic explanation when kind is unavailable.
+      description: One bounded layer-exact comparison section returned directly inside WebDiff.
+    WebDiffSectionKind:
+      type: string
+      enum:
+        - text
+        - metadata
+        - unavailable
+      description: Authoritative rendering representation for one bounded diff section.
+      x-enum-varnames:
+        - WebDiffSectionKindText
+        - WebDiffSectionKindMetadata
+        - WebDiffSectionKindUnavailable
+    WebDiffSectionLayer:
+      type: string
+      enum:
+        - staged
+        - unstaged
+        - committed
+        - commit
+      description: Concrete comparison layer represented by one bounded diff section.
+      x-enum-varnames:
+        - WebDiffSectionLayerStaged
+        - WebDiffSectionLayerUnstaged
+        - WebDiffSectionLayerCommitted
+        - WebDiffSectionLayerCommit
     WebDirectoryEntry:
       type: object
       required:
@@ -10290,6 +10376,23 @@ components:
         - WebFileBrowserErrorPermissionDenied
         - WebFileBrowserErrorNotDirectory
         - WebFileBrowserErrorInternalError
+    WebFileConflictError:
+      type: object
+      required:
+        - code
+        - error
+        - current_hash
+      properties:
+        code:
+          type: string
+          enum:
+            - conflict
+        error:
+          type: string
+        current_hash:
+          type: string
+          description: Lowercase hex SHA-256 currently observed on disk.
+      description: Conflict error returned when the file on disk changed before save.
     WebFileDecoration:
       type: object
       properties:
@@ -10349,7 +10452,9 @@ components:
         - grant_invalid
         - file_not_found
         - permission_denied
+        - protected_path
         - non_regular_file
+        - payload_too_large
         - internal_error
         - unknown_task
         - unknown_project
@@ -10362,7 +10467,9 @@ components:
         - WebFileErrorGrantInvalid
         - WebFileErrorFileNotFound
         - WebFileErrorPermissionDenied
+        - WebFileErrorProtectedPath
         - WebFileErrorNonRegularFile
+        - WebFileErrorPayloadTooLarge
         - WebFileErrorInternalError
         - WebFileErrorUnknownTask
         - WebFileErrorUnknownProject
@@ -10482,6 +10589,19 @@ components:
           minimum: 1
           description: Preview byte cap reported when preview_kind is oversized.
       description: Metadata and optional inline text for a transcript-linked or browser-opened file grant.
+    WebFileSaveRequest:
+      type: object
+      required:
+        - content
+        - expected_hash
+      properties:
+        content:
+          type: string
+          description: Complete UTF-8 file contents to write atomically.
+        expected_hash:
+          type: string
+          description: Lowercase hex SHA-256 expected on disk before replacing the file.
+      description: Request body for conditional atomic file save via an active FileViewer grant.
     WebFleetActivity:
       type: object
       required:
@@ -10722,19 +10842,6 @@ components:
           type: array
           items:
             type: string
-    WebGitDiffContentSection:
-      type: string
-      enum:
-        - staged
-        - unstaged
-        - committed
-        - commit
-      description: A concrete section with its own pair of sides.
-      x-enum-varnames:
-        - WebGitDiffContentSectionStaged
-        - WebGitDiffContentSectionUnstaged
-        - WebGitDiffContentSectionCommitted
-        - WebGitDiffContentSectionCommit
     WebGitDiffLayer:
       type: string
       enum:

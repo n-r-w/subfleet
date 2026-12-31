@@ -216,14 +216,18 @@ func checkGitCommitHistory(t *testing.T, ctx context.Context, client *operator.C
 			Base:      new("comparison"),
 			Commit:    &oid,
 		})
-		// Assert historical patches do not masquerade as either local layer.
+		// Assert historical diffs return one read-only bounded section without masquerading as local layers.
 		require.NoError(t, patchErr)
 		require.NotNil(t, patch.JSON200, string(patch.Body))
-		require.NotNil(t, patch.JSON200.Committed)
-		require.Contains(t, *patch.JSON200.Committed, "+staged")
-		require.NotContains(t, *patch.JSON200.Committed, "unstaged")
-		require.Empty(t, patch.JSON200.Index)
-		require.Empty(t, patch.JSON200.Worktree)
+		require.Len(t, patch.JSON200.Sections, 1)
+		sec := patch.JSON200.Sections[0]
+		require.Equal(t, operator.WebDiffSectionLayer(layer), sec.Section)
+		require.Equal(t, operator.WebDiffSectionKindText, sec.Kind)
+		require.False(t, sec.Editable)
+		require.Nil(t, sec.ContentHash)
+		require.NotNil(t, sec.NewContent)
+		require.Contains(t, *sec.NewContent, "staged")
+		require.NotContains(t, *sec.NewContent, "unstaged")
 		require.Empty(t, patch.JSON200.File.Index.Status)
 		require.Empty(t, patch.JSON200.File.Worktree.Status)
 		require.NotNil(t, patch.JSON200.CommittedLayer)
@@ -320,8 +324,16 @@ func checkReview(
 	diff, err := client.GetDiffWithResponse(ctx, id, params)
 	require.NoError(t, err)
 	require.NotNil(t, diff.JSON200, string(diff.Body))
-	require.Contains(t, diff.JSON200.Index, "+staged")
-	require.Contains(t, diff.JSON200.Worktree, "+edited")
+	require.Len(t, diff.JSON200.Sections, 2)
+	require.Equal(t, operator.WebDiffSectionLayerStaged, diff.JSON200.Sections[0].Section)
+	require.False(t, diff.JSON200.Sections[0].Editable)
+	require.NotNil(t, diff.JSON200.Sections[0].NewContent)
+	require.Contains(t, *diff.JSON200.Sections[0].NewContent, "staged")
+	require.Equal(t, operator.WebDiffSectionLayerUnstaged, diff.JSON200.Sections[1].Section)
+	require.True(t, diff.JSON200.Sections[1].Editable)
+	require.NotNil(t, diff.JSON200.Sections[1].NewContent)
+	require.Contains(t, *diff.JSON200.Sections[1].NewContent, "edited")
+	require.NotNil(t, diff.JSON200.Sections[1].ContentHash)
 	// Act by protecting the synthetic reports directory on reload, without changing the file.
 	data, err := os.ReadFile(config)
 	require.NoError(t, err)

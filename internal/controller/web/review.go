@@ -180,10 +180,7 @@ func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) 
 				mo.PointerToOption(p.Base), mo.PointerToOption(p.Commit))
 		})
 	if err == nil {
-		return webapi.GetDiff200JSONResponse{
-			Body:    mapReviewDiff(diff),
-			Headers: webapi.GetDiff200ResponseHeaders{SubfleetPatchVersion: diff.Version},
-		}, nil
+		return webapi.GetDiff200JSONResponse(mapReviewDiff(diff)), nil
 	}
 	if invalidDiffRequest(err) {
 		return webapi.GetDiff400JSONResponse{Error: err.Error()}, nil
@@ -205,18 +202,38 @@ func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) 
 	}
 }
 
-// mapReviewDiff preserves both working layers and any historical patch.
+// mapReviewDiff projects bounded layer-exact diff sections into the Web API contract.
 func mapReviewDiff(diff ReviewDiff) webapi.WebDiff {
 	var committedLayer *webapi.WebChangeLayer
 	if layer, ok := diff.CommittedLayer.Get(); ok {
 		committedLayer = new(mapLayer(layer))
 	}
+	sections := make([]webapi.WebDiffSection, len(diff.Sections))
+	for i := range diff.Sections {
+		sections[i] = mapReviewDiffSection(diff.Sections[i])
+	}
 	return webapi.WebDiff{
 		File:           mapChange(diff.File),
-		Index:          diff.Index,
-		Worktree:       diff.Worktree,
-		Committed:      diff.Committed.ToPointer(),
+		Sections:       sections,
 		CommittedLayer: committedLayer,
+	}
+}
+
+// mapReviewDiffSection projects one comparison section while preserving empty strings distinct from absent fields.
+func mapReviewDiffSection(sec ReviewDiffSection) webapi.WebDiffSection {
+	s := sec.Section
+	return webapi.WebDiffSection{
+		Section:      webapi.WebDiffSectionLayer(s.Layer),
+		Kind:         webapi.WebDiffSectionKind(s.Kind),
+		Editable:     sec.Editable,
+		OldName:      s.OldName.ToPointer(),
+		NewName:      s.NewName.ToPointer(),
+		OldContent:   s.OldContent.ToPointer(),
+		NewContent:   s.NewContent.ToPointer(),
+		ContentHash:  sec.ContentHash.ToPointer(),
+		MetadataNote: s.MetadataNote.ToPointer(),
+		PlainPatch:   s.PlainPatch.ToPointer(),
+		Diagnostic:   s.Diagnostic.ToPointer(),
 	}
 }
 

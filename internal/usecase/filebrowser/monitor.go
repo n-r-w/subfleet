@@ -39,7 +39,9 @@ func (s *Service) ResolveBrowserWatch(
 		if interest.Scope == web.MonitorScopeHost {
 			path, err = s.ResolveHostFile(ctx, owner, interest.Path)
 		} else {
-			path, err = s.ResolveProjectFile(ctx, owner, interest.Path)
+			var resolved webfile.ResolvedProjectFile
+			resolved, err = s.ResolveProjectFile(ctx, owner, interest.Path)
+			path = resolved.Path
 		}
 	case interest.Scope == web.MonitorScopeHost:
 		if err = s.verifyHostOwner(ctx, owner); err == nil {

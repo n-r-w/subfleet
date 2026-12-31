@@ -21,7 +21,7 @@ func TestOpenBrowserFile(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	reader := NewMockHostFileReader(ctrl)
 	resolver := NewMockBrowserPathResolver(ctrl)
-	svc := New(reader, time.Now, "", mo.None[string](), resolver, nil, nil)
+	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), resolver, nil, nil)
 	ctx := t.Context()
 	owner := BrowserOpenOwner{
 		Kind:       BrowserOwnerTask,
@@ -34,8 +34,10 @@ func TestOpenBrowserFile(t *testing.T) {
 		ProjectKey: "",
 		WorktreeID: mo.None[string](),
 	}
-	resolver.EXPECT().ResolveProjectFile(ctx, owner, "blocked.txt").Return("", ErrDenied)
-	resolver.EXPECT().ResolveProjectFile(ctx, owner, "file.txt").Return("", workspace.ErrWorkingDirectoryProtected)
+	resolver.EXPECT().ResolveProjectFile(ctx, owner, "blocked.txt").Return(ResolvedProjectFile{}, ErrDenied)
+	resolver.EXPECT().
+		ResolveProjectFile(ctx, owner, "file.txt").
+		Return(ResolvedProjectFile{}, workspace.ErrWorkingDirectoryProtected)
 	origin := web.FileOrigin{
 		Kind: web.FileOriginTask,
 		ID:   "task",

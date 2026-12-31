@@ -15,7 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Directories,Inspection,Workspaces,TaskDirectoryVerifier,ReviewOrigins,ReviewFiles,RootCheckoutReader,GitInspector,WorkspaceCheckouts
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Directories,Inspection,Workspaces,TaskDirectoryVerifier,ReviewOrigins,ReviewFiles,RootCheckoutReader,GitInspector,WorkspaceCheckouts,CheckoutFileSaver
 
 // ErrInvalidDirectory identifies a host path that the operator can correct.
 var ErrInvalidDirectory = errors.New("invalid directory")
@@ -105,9 +105,27 @@ type ReviewFiles interface {
 	Worktree(ctx context.Context, cwd string) (string, error)
 	Search(ctx context.Context, cwd, query string, limit int) (MentionResult, error)
 	Status(ctx context.Context, root string) (checkout.Status, error)
-	Patch(ctx context.Context, root, path string) (checkout.Diff, error)
-	// Contents reads the bounded sides of one admitted index or worktree change.
-	Contents(ctx context.Context, root, path string, staged bool) (checkout.DiffContents, error)
+	// Diff reads layer-exact bounded local comparison sections from one admitted status snapshot.
+	Diff(ctx context.Context, root, path string, selection checkout.LayerSelection) (checkout.Diff, error)
+}
+
+// SavedFile reports the verified hash and byte size written by an atomic checkout save.
+type SavedFile struct {
+	// ContentHash is the lowercase hex SHA-256 of the exact bytes written to disk.
+	ContentHash string
+	// Size is the exact byte length written to disk.
+	Size int64
+}
+
+// CheckoutFileSaver performs conditional atomic saves inside a verified checkout root.
+type CheckoutFileSaver interface {
+	// SaveCheckoutFile validates and atomically replaces an existing regular file under root.
+	SaveCheckoutFile(
+		ctx context.Context,
+		root, relPath string,
+		content []byte,
+		expectedHash string,
+	) (SavedFile, error)
 }
 
 // GitInspector reads the Git state and historical changes of a verified checkout.
@@ -124,14 +142,16 @@ type GitInspector interface {
 	RecentCommits(ctx context.Context, root string, limit int) ([]gitops.CommitSummary, error)
 	// CommitDetail returns commit metadata and the paths changed by the commit.
 	CommitDetail(ctx context.Context, root, commit string) (gitops.CommitDetail, error)
-	// CommittedPatch returns metadata and the unified patch for one base-compared file.
-	CommittedPatch(ctx context.Context, root, baseRef, path string) (file gitops.CommittedFile, patch string, err error)
-	// CommitFilePatch returns metadata and the unified patch for one file in a commit.
-	CommitFilePatch(ctx context.Context, root, commit, path string) (file gitops.CommittedFile, patch string, err error)
-	// CommittedContents reads both sides of one admitted base-compared file.
-	CommittedContents(ctx context.Context, root, baseRef, path string) (checkout.DiffContents, error)
-	// CommitFileContents reads both sides of one admitted change in a commit.
-	CommitFileContents(ctx context.Context, root, commit, path string) (checkout.DiffContents, error)
+	// CommittedDiff returns metadata and the bounded comparison section for one base-compared file.
+	CommittedDiff(
+		ctx context.Context,
+		root, baseRef, path string,
+	) (gitops.CommittedFile, checkout.ComparisonSection, error)
+	// CommitFileDiff returns metadata and the bounded comparison section for one file in a commit.
+	CommitFileDiff(
+		ctx context.Context,
+		root, commit, path string,
+	) (gitops.CommittedFile, checkout.ComparisonSection, error)
 }
 
 // ProjectCheckout identifies a verified directory and its optional Git binding.

@@ -298,11 +298,11 @@ func TestHistoryAndProtectedDrafts(t *testing.T) {
 	require.NoError(t, err)
 	detail, err := s.CommitDetail(t.Context(), root, oid)
 	require.NoError(t, err)
-	file, patch, err := s.CommittedPatch(t.Context(), root, "main", "app")
+	file, section, err := s.CommittedDiff(t.Context(), root, "main", "app")
 	require.NoError(t, err)
-	_, commitPatch, err := s.CommitFilePatch(t.Context(), root, oid, "app")
+	_, commitSection, err := s.CommitFileDiff(t.Context(), root, oid, "app")
 	require.NoError(t, err)
-	_, _, err = s.CommitFilePatch(t.Context(), root, oid, "formerly-private.txt")
+	_, _, err = s.CommitFileDiff(t.Context(), root, oid, "formerly-private.txt")
 	require.ErrorIs(t, err, review.ErrProtected)
 	fixtureGit(t, root, "checkout", "-qf", "main")
 	put(t, root, "app", "local edit only\n")
@@ -322,7 +322,8 @@ func TestHistoryAndProtectedDrafts(t *testing.T) {
 	require.Equal(t, "app", file.Path)
 	require.Equal(t, 1, file.Added.OrEmpty())
 	require.Equal(t, review.Text, file.Preview)
-	require.Equal(t, patch, commitPatch)
+	require.Equal(t, section.OldContent, commitSection.OldContent)
+	require.Equal(t, section.NewContent, commitSection.NewContent)
 
 	// Act by drafting in the opposite direction, with no commits to propose.
 	empty, _, emptyErr := s.ReviewDiffForDraft(t.Context(), root, "main", "feature", 4096)
@@ -330,14 +331,14 @@ func TestHistoryAndProtectedDrafts(t *testing.T) {
 	require.ErrorIs(t, emptyErr, gitops.ErrReviewNotReady)
 	require.Empty(t, empty)
 	require.Contains(t, text, "feature commit")
-	require.Contains(t, patch, "+feature only")
+	require.Contains(t, section.NewContent.OrEmpty(), "feature only")
 	require.NotContains(t, text, "local edit only")
 	require.NotContains(t, text, "formerly-private.txt")
 	for path, want := range map[string]review.Preview{"binary": review.Binary, "large": review.Oversized} {
-		entry, patchText, patchErr := s.CommitFilePatch(t.Context(), root, oid, path)
+		entry, opaqueSection, patchErr := s.CommitFileDiff(t.Context(), root, oid, path)
 		require.NoError(t, patchErr)
 		require.Equal(t, want, entry.Preview)
-		require.Empty(t, patchText)
+		require.Equal(t, review.SectionUnavailable, opaqueSection.Kind)
 	}
 }
 
@@ -359,9 +360,9 @@ func TestMergeCommitHistory(t *testing.T) {
 	fixtureGit(t, root, "merge", "--no-ff", "-qm", "merge feature", "feature")
 	oid := fixtureGit(t, root, "rev-parse", "HEAD")
 
-	// Act by reading the merge detail and the patch of its introduced file.
+	// Act by reading the merge detail and the diff section of its introduced file.
 	detail, detailErr := s.CommitDetail(t.Context(), root, oid)
-	file, patch, patchErr := s.CommitFilePatch(t.Context(), root, oid, mergedFile)
+	file, sec, patchErr := s.CommitFileDiff(t.Context(), root, oid, mergedFile)
 
 	// Assert each response shows the addition relative to main, not the feature parent.
 	require.NoError(t, detailErr)
@@ -370,8 +371,9 @@ func TestMergeCommitHistory(t *testing.T) {
 	require.Equal(t, 1, detail.Files[0].Added.OrEmpty())
 	require.NoError(t, patchErr)
 	require.Equal(t, mergedFile, file.Path)
-	require.Contains(t, patch, "--- /dev/null\n+++ b/"+mergedFile)
-	require.Contains(t, patch, "+from feature\n")
+	require.Equal(t, review.SectionText, sec.Kind)
+	require.True(t, sec.OldContent.IsNone())
+	require.Equal(t, mo.Some("from feature\n"), sec.NewContent)
 }
 
 // TestRemoteOperations publishes, fetches and safely pulls or refuses divergent/stale remote updates.

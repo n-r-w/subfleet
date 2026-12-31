@@ -20,14 +20,36 @@ const (
 	tokenBytes       = 16
 )
 
-// grantKey uniquely identifies a file grant within one origin.
+// grantScope distinguishes project-relative browser opens from host and transcript opens.
+type grantScope string
+
+// Opening scopes preserved in grant provenance keys.
+const (
+	grantScopeHost    grantScope = "host"
+	grantScopeProject grantScope = "project"
+)
+
+// grantKey uniquely identifies a file grant within one origin and opening scope.
 type grantKey struct {
-	origin web.FileOrigin // Owner of the file grant.
-	path   string         // Resolved host path authorized by the grant.
-	// checkoutID preserves the selector of a browser grant issued for a linked checkout.
-	checkoutID string
-	// relativePath allows linked browser grants to be verified against current project membership.
-	relativePath string
+	origin       web.FileOrigin // Owner of the file grant.
+	scope        grantScope     // Opening scope governing write admission and deduplication.
+	path         string         // Resolved host path authorized by the grant.
+	root         string         // Admitted checkout root for project-scoped grants.
+	checkoutID   string         // Linked checkout selector for linked-worktree project grants.
+	relativePath string         // Checkout-relative slash path for project-scoped grants.
+}
+
+// browserOwner reconstructs the browser admission identity for a project-scoped grant.
+func (k grantKey) browserOwner() BrowserOpenOwner {
+	kind := BrowserOwnerTask
+	if k.origin.Kind == web.FileOriginProject {
+		kind = BrowserOwnerProject
+	}
+	return BrowserOpenOwner{
+		Kind:       kind,
+		OwnerID:    k.origin.ID,
+		WorktreeID: mo.EmptyableToOption(k.checkoutID),
+	}
 }
 
 // linkedGrantOwner returns the checkout identity without probing the working directory.

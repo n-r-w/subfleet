@@ -148,10 +148,10 @@ func (mr *MockBrowserPathResolverMockRecorder) ResolveHostFile(ctx, owner, hostP
 }
 
 // ResolveProjectFile mocks base method.
-func (m *MockBrowserPathResolver) ResolveProjectFile(ctx context.Context, owner BrowserOpenOwner, relPath string) (string, error) {
+func (m *MockBrowserPathResolver) ResolveProjectFile(ctx context.Context, owner BrowserOpenOwner, relPath string) (ResolvedProjectFile, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ResolveProjectFile", ctx, owner, relPath)
-	ret0, _ := ret[0].(string)
+	ret0, _ := ret[0].(ResolvedProjectFile)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -160,6 +160,84 @@ func (m *MockBrowserPathResolver) ResolveProjectFile(ctx context.Context, owner 
 func (mr *MockBrowserPathResolverMockRecorder) ResolveProjectFile(ctx, owner, relPath any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectFile", reflect.TypeOf((*MockBrowserPathResolver)(nil).ResolveProjectFile), ctx, owner, relPath)
+}
+
+// MockProjectFileWriter is a mock of ProjectFileWriter interface.
+type MockProjectFileWriter struct {
+	ctrl     *gomock.Controller
+	recorder *MockProjectFileWriterMockRecorder
+	isgomock struct{}
+}
+
+// MockProjectFileWriterMockRecorder is the mock recorder for MockProjectFileWriter.
+type MockProjectFileWriterMockRecorder struct {
+	mock *MockProjectFileWriter
+}
+
+// NewMockProjectFileWriter creates a new mock instance.
+func NewMockProjectFileWriter(ctrl *gomock.Controller) *MockProjectFileWriter {
+	mock := &MockProjectFileWriter{ctrl: ctrl}
+	mock.recorder = &MockProjectFileWriterMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockProjectFileWriter) EXPECT() *MockProjectFileWriterMockRecorder {
+	return m.recorder
+}
+
+// WriteProjectFile mocks base method.
+func (m *MockProjectFileWriter) WriteProjectFile(ctx context.Context, root, relPath string, content []byte, expectedHash string, policy WriteTargetPolicy) (WriteOutcome, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WriteProjectFile", ctx, root, relPath, content, expectedHash, policy)
+	ret0, _ := ret[0].(WriteOutcome)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// WriteProjectFile indicates an expected call of WriteProjectFile.
+func (mr *MockProjectFileWriterMockRecorder) WriteProjectFile(ctx, root, relPath, content, expectedHash, policy any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WriteProjectFile", reflect.TypeOf((*MockProjectFileWriter)(nil).WriteProjectFile), ctx, root, relPath, content, expectedHash, policy)
+}
+
+// MockHostFileWriter is a mock of HostFileWriter interface.
+type MockHostFileWriter struct {
+	ctrl     *gomock.Controller
+	recorder *MockHostFileWriterMockRecorder
+	isgomock struct{}
+}
+
+// MockHostFileWriterMockRecorder is the mock recorder for MockHostFileWriter.
+type MockHostFileWriterMockRecorder struct {
+	mock *MockHostFileWriter
+}
+
+// NewMockHostFileWriter creates a new mock instance.
+func NewMockHostFileWriter(ctrl *gomock.Controller) *MockHostFileWriter {
+	mock := &MockHostFileWriter{ctrl: ctrl}
+	mock.recorder = &MockHostFileWriterMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockHostFileWriter) EXPECT() *MockHostFileWriterMockRecorder {
+	return m.recorder
+}
+
+// WriteHostFile mocks base method.
+func (m *MockHostFileWriter) WriteHostFile(ctx context.Context, targetPath string, content []byte, expectedHash string, policy WriteTargetPolicy) (WriteOutcome, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WriteHostFile", ctx, targetPath, content, expectedHash, policy)
+	ret0, _ := ret[0].(WriteOutcome)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// WriteHostFile indicates an expected call of WriteHostFile.
+func (mr *MockHostFileWriterMockRecorder) WriteHostFile(ctx, targetPath, content, expectedHash, policy any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WriteHostFile", reflect.TypeOf((*MockHostFileWriter)(nil).WriteHostFile), ctx, targetPath, content, expectedHash, policy)
 }
 
 // MockHostFileReader is a mock of HostFileReader interface.

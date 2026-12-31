@@ -3,7 +3,8 @@
 package workbench
 
 import (
-	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"testing"
 
@@ -23,7 +24,7 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 	// Arrange a verified registered task and an explicitly selected member in another directory.
 	ctrl := gomock.NewController(t)
 	tasks, origins, files := NewMockTaskDirectoryVerifier(ctrl), NewMockReviewOrigins(ctrl), NewMockReviewFiles(ctrl)
-	reviewer := NewReviewer(origins, files, nil, tasks, nil, nil, mo.None[string]())
+	reviewer := NewReviewer(origins, files, nil, tasks, nil, nil, nil, mo.None[string]())
 	ctx := t.Context()
 	item := MentionEntry{
 		AbsPath: "/checkout/sub/docs",
@@ -89,162 +90,355 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 	require.Empty(t, member.Items)
 }
 
-// TestPatchVersionDistinguishesProjection verifies that framing and field presence affect the version.
-func TestPatchVersionDistinguishesProjection(t *testing.T) {
+// TestProjectDiffSectionEditabilityAndHash verifies the single editability and raw-byte SHA-256 precondition matrix.
+func TestProjectDiffSectionEditabilityAndHash(t *testing.T) {
 	t.Parallel()
-	// Arrange patches with identical concatenated text but different fields.
-	patch := review.Diff{
-		File:     review.Change{},
-		Index:    "ab",
-		Worktree: "c",
+	// Arrange a neutral comparison matrix covering raw BOM/CRLF bytes, empty working text, deletions,
+	// metadata/unavailable sections, and non-unstaged layers.
+	none := mo.None[string]()
+	hashHex := func(raw string) string {
+		sum := sha256.Sum256([]byte(raw))
+		return hex.EncodeToString(sum[:])
 	}
-	first := web.ReviewDiff{
-		Diff:           patch,
-		Version:        "",
-		Committed:      mo.None[string](),
-		CommittedLayer: mo.None[review.Layer](),
-	}
-	second := first
-	second.Index, second.Worktree = "a", "bc"
-	emptyHistorical := first
-	emptyHistorical.Committed = mo.Some("")
-	emptySource := first
-	emptySource.File.Original = mo.Some("")
-	zeroCounts := first
-	zeroCounts.File.Index.Lines = mo.Some(review.Lines{})
-	emptyLayer := first
-	emptyLayer.CommittedLayer = mo.Some(review.Layer{})
+	const rawBOMCRLF = "\xef\xbb\xbfhello\r\nworld\r\n"
 
-	// Act and assert each projected value has its own stable version.
-	version := patchVersion(first)
-	for _, diff := range []*web.ReviewDiff{&second, &emptyHistorical, &emptySource, &zeroCounts, &emptyLayer} {
-		require.NotEqual(t, version, patchVersion(*diff))
+	cases := []struct {
+		name         string
+		section      review.ComparisonSection
+		wantEditable bool
+		wantHash     mo.Option[string]
+	}{
+		{
+			name: "unstaged text with BOM and CRLF",
+			section: review.ComparisonSection{
+				Layer:        "unstaged",
+				Preview:      review.Text,
+				Kind:         review.SectionText,
+				OldName:      mo.Some("a.txt"),
+				NewName:      mo.Some("a.txt"),
+				OldContent:   mo.Some("old\r\n"),
+				NewContent:   mo.Some(rawBOMCRLF),
+				MetadataNote: none,
+				PlainPatch:   none,
+				Diagnostic:   none,
+			},
+			wantEditable: true,
+			wantHash:     mo.Some(hashHex(rawBOMCRLF)),
+		},
+		{
+			name: "unstaged empty working file",
+			section: review.ComparisonSection{
+				Layer:        "unstaged",
+				Preview:      review.Text,
+				Kind:         review.SectionText,
+				OldName:      none,
+				NewName:      mo.Some("empty.txt"),
+				OldContent:   none,
+				NewContent:   mo.Some(""),
+				MetadataNote: none,
+				PlainPatch:   none,
+				Diagnostic:   none,
+			},
+			wantEditable: true,
+			wantHash:     mo.Some(hashHex("")),
+		},
+		{
+			name: "unstaged deletion without working side",
+			section: review.ComparisonSection{
+				Layer:        "unstaged",
+				Preview:      review.Text,
+				Kind:         review.SectionText,
+				OldName:      mo.Some("gone.txt"),
+				NewName:      none,
+				OldContent:   mo.Some("bye\n"),
+				NewContent:   none,
+				MetadataNote: none,
+				PlainPatch:   none,
+				Diagnostic:   none,
+			},
+			wantEditable: false,
+			wantHash:     none,
+		},
+		{
+			name: "unstaged metadata fallback",
+			section: review.ComparisonSection{
+				Layer:        "unstaged",
+				Preview:      review.Text,
+				Kind:         review.SectionMetadata,
+				OldName:      mo.Some("run.sh"),
+				NewName:      mo.Some("run.sh"),
+				OldContent:   none,
+				NewContent:   none,
+				MetadataNote: mo.Some("File mode changed (100644 -> 100755)"),
+				PlainPatch:   mo.Some("old mode 100644\nnew mode 100755\n"),
+				Diagnostic:   none,
+			},
+			wantEditable: false,
+			wantHash:     none,
+		},
+		{
+			name: "unstaged unavailable binary",
+			section: review.ComparisonSection{
+				Layer:        "unstaged",
+				Preview:      review.Binary,
+				Kind:         review.SectionUnavailable,
+				OldName:      none,
+				NewName:      none,
+				OldContent:   none,
+				NewContent:   none,
+				MetadataNote: none,
+				PlainPatch:   none,
+				Diagnostic:   mo.Some("Binary file cannot be displayed as text"),
+			},
+			wantEditable: false,
+			wantHash:     none,
+		},
+		{
+			name: "staged text is read-only",
+			section: review.ComparisonSection{
+				Layer:        "staged",
+				Preview:      review.Text,
+				Kind:         review.SectionText,
+				OldName:      mo.Some("a.go"),
+				NewName:      mo.Some("a.go"),
+				OldContent:   mo.Some("v0\n"),
+				NewContent:   mo.Some("v1\n"),
+				MetadataNote: none,
+				PlainPatch:   none,
+				Diagnostic:   none,
+			},
+			wantEditable: false,
+			wantHash:     none,
+		},
+		{
+			name: "committed text is read-only",
+			section: review.ComparisonSection{
+				Layer:        "committed",
+				Preview:      review.Text,
+				Kind:         review.SectionText,
+				OldName:      mo.Some("a.go"),
+				NewName:      mo.Some("a.go"),
+				OldContent:   mo.Some("v0\n"),
+				NewContent:   mo.Some("v1\n"),
+				MetadataNote: none,
+				PlainPatch:   none,
+				Diagnostic:   none,
+			},
+			wantEditable: false,
+			wantHash:     none,
+		},
+		{
+			name: "commit text is read-only",
+			section: review.ComparisonSection{
+				Layer:        "commit",
+				Preview:      review.Text,
+				Kind:         review.SectionText,
+				OldName:      mo.Some("a.go"),
+				NewName:      mo.Some("a.go"),
+				OldContent:   mo.Some("v0\n"),
+				NewContent:   mo.Some("v1\n"),
+				MetadataNote: none,
+				PlainPatch:   none,
+				Diagnostic:   none,
+			},
+			wantEditable: false,
+			wantHash:     none,
+		},
 	}
-	first.Version = version
-	require.Equal(t, version, patchVersion(first))
-}
 
-// TestDiffContentsRevalidatesPatch protects reads against stale content and revoked access.
-func TestDiffContentsRevalidatesPatch(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{
-		"unchanged", "changed", "protected", "canceled", "missing", "unknown",
-		"wrong_version", "absent_section", "opaque", "invalid_pair",
-	} {
-		t.Run(name, func(t *testing.T) {
+	// Act and assert editability and SHA-256 precondition are derived together from the section facts.
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			// Arrange a task checkout and the patch that the caller saw.
-			ctx := t.Context()
-			ctrl := gomock.NewController(t)
-			origins, files := NewMockReviewOrigins(ctrl), NewMockReviewFiles(ctrl)
-			svc := NewReviewer(origins, files, nil, nil, nil, nil, mo.None[string]())
-			const root, path = "/checkout", " odd\npath "
-			target := web.ReviewTarget{
-				Kind:       web.TargetKindTask,
-				TaskID:     "task",
-				SessionID:  mo.None[string](),
-				ProjectKey: "",
-				WorktreeID: mo.None[string](),
-			}
-			origin := ReviewOrigin{
-				GitCommonDir:    mo.None[string](),
-				SessionID:       mo.None[string](),
-				PhysicalCWD:     root,
-				InitialGitError: mo.None[string](),
-			}
-			patch := review.Diff{
-				File: review.Change{
-					Path:     path,
-					Original: mo.None[string](),
-					Index:    review.Layer{},
-					Worktree: review.Layer{
-						Status: "M",
-						Lines:  mo.None[review.Lines](),
-					},
-					Preview:    review.Text,
-					Diagnostic: "",
-				},
-				Index:    "",
-				Worktree: "old to new",
-			}
-			if name == "opaque" || name == "absent_section" {
-				patch.File.Preview = review.Binary
-			}
-			resolve := func() {
-				origins.EXPECT().ReviewDirectories(ctx, target.TaskID).Return([]ReviewOrigin{origin}, nil)
-				files.EXPECT().Worktree(ctx, root).Return(root, nil)
-			}
-			resolve()
-			files.EXPECT().Patch(ctx, root, path).Return(patch, nil)
-			none := mo.None[string]()
-			diff, err := svc.Diff(ctx, target, root, path, gitops.DiffLayerLocal, none, none)
-			require.NoError(t, err)
-			require.Regexp(t, "^[0-9a-f]{64}$", diff.Version)
-
-			// Arrange any intervening changes or access errors around the optional side read.
-			layer, section, version := gitops.DiffLayerLocal, gitops.DiffLayerUnstaged, diff.Version
-			var wantErr error
-			want := review.DiffContents{
-				Preview:    review.Text,
-				Diagnostic: none,
-				OldName:    mo.Some(path),
-				OldContent: mo.Some("old"),
-				NewName:    mo.Some(path),
-				NewContent: mo.Some("new"),
-			}
-			if name != "invalid_pair" {
-				resolve()
-				files.EXPECT().Patch(ctx, root, path).Return(patch, nil)
-			}
-			switch name {
-			case "invalid_pair":
-				layer, wantErr = gitops.DiffLayerCommit, workspace.ErrInvalidRequest
-			case "wrong_version":
-				version, wantErr = "old version", review.ErrStale
-			case "absent_section":
-				section, wantErr = gitops.DiffLayerStaged, review.ErrStale
-			case "opaque":
-				want = review.DiffContents{
-					Preview:    review.Binary,
-					Diagnostic: none,
-					OldName:    none,
-					OldContent: none,
-					NewName:    none,
-					NewContent: none,
-				}
-			default:
-				files.EXPECT().Contents(ctx, root, path, false).Return(want, nil)
-				var afterErr error
-				switch name {
-				case "changed":
-					patch.Worktree, wantErr = "different patch", review.ErrStale
-				case "protected":
-					afterErr = review.ErrProtected
-				case "canceled":
-					afterErr = context.Canceled
-				case "missing":
-					afterErr = review.ErrMissingDirectory
-				case "unknown":
-					afterErr = workspace.ErrWorktreeNotFound
-				}
-				resolve()
-				files.EXPECT().Patch(ctx, root, path).Return(patch, afterErr)
-				if afterErr != nil {
-					wantErr = afterErr
-				}
-			}
-
-			// Act and assert only current, authorized text is returned.
-			actual, err := svc.DiffContents(ctx, target, root, path, layer, section, none, none, version)
-			if wantErr != nil {
-				require.ErrorIs(t, err, wantErr)
-				require.Equal(t, review.DiffContents{}, actual)
-			} else {
-				require.NoError(t, err)
-				require.Equal(t, want, actual)
-			}
+			got := projectDiffSection(tc.section)
+			require.Equal(t, tc.section, got.Section)
+			require.Equal(t, tc.wantEditable, got.Editable)
+			require.Equal(t, tc.wantHash, got.ContentHash)
 		})
 	}
+}
+
+// TestDiffLayerSelectionAndEditability verifies exact layer routing across realistic
+// combined local and historical diffs.
+func TestDiffLayerSelectionAndEditability(t *testing.T) {
+	t.Parallel()
+	// Arrange a task checkout returning one realistic combined local diff (staged + unstaged) and a commit diff.
+	ctx := t.Context()
+	ctrl := gomock.NewController(t)
+	origins, files, git := NewMockReviewOrigins(ctrl), NewMockReviewFiles(ctrl), NewMockGitInspector(ctrl)
+	svc := NewReviewer(origins, files, nil, nil, git, nil, nil, mo.None[string]())
+	const root, path = "/checkout", "app.go"
+	target := web.ReviewTarget{
+		Kind:       web.TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
+	}
+	origin := ReviewOrigin{
+		GitCommonDir:    mo.None[string](),
+		SessionID:       mo.None[string](),
+		PhysicalCWD:     root,
+		InitialGitError: mo.None[string](),
+	}
+	none := mo.None[string]()
+	sumV2 := sha256.Sum256([]byte("v2\n"))
+	hashV2 := hex.EncodeToString(sumV2[:])
+
+	localDiff := review.Diff{
+		File: review.Change{
+			Path:       path,
+			Original:   none,
+			Index:      review.Layer{},
+			Worktree:   review.Layer{},
+			Preview:    review.Text,
+			Diagnostic: "",
+		},
+		Sections: []review.ComparisonSection{
+			{
+				Layer:        "staged",
+				Preview:      review.Text,
+				Kind:         review.SectionText,
+				OldName:      mo.Some(path),
+				NewName:      mo.Some(path),
+				OldContent:   mo.Some("v0\n"),
+				NewContent:   mo.Some("v1\n"),
+				MetadataNote: none,
+				PlainPatch:   none,
+				Diagnostic:   none,
+			},
+			{
+				Layer:        "unstaged",
+				Preview:      review.Text,
+				Kind:         review.SectionText,
+				OldName:      mo.Some(path),
+				NewName:      mo.Some(path),
+				OldContent:   mo.Some("v1\n"),
+				NewContent:   mo.Some("v2\n"),
+				MetadataNote: none,
+				PlainPatch:   none,
+				Diagnostic:   none,
+			},
+		},
+	}
+
+	origins.EXPECT().ReviewDirectories(ctx, target.TaskID).Return([]ReviewOrigin{origin}, nil).Times(4)
+	files.EXPECT().Worktree(ctx, root).Return(root, nil).Times(4)
+	files.EXPECT().Diff(ctx, root, path, review.LayerLocal).Return(localDiff, nil)
+	files.EXPECT().Diff(ctx, root, path, review.LayerStaged).Return(review.Diff{
+		File:     localDiff.File,
+		Sections: localDiff.Sections[:1],
+	}, nil)
+	files.EXPECT().Diff(ctx, root, path, review.LayerUnstaged).Return(review.Diff{
+		File:     localDiff.File,
+		Sections: localDiff.Sections[1:2],
+	}, nil)
+	git.EXPECT().CommitFileDiff(ctx, root, "HEAD", path).Return(
+		gitops.CommittedFile{
+			Path:       path,
+			OldPath:    none,
+			Status:     "M",
+			Added:      mo.None[int](),
+			Removed:    mo.None[int](),
+			Preview:    review.Text,
+			Diagnostic: none,
+		},
+		review.ComparisonSection{
+			Layer:        "commit",
+			Preview:      review.Text,
+			Kind:         review.SectionText,
+			OldName:      mo.Some(path),
+			NewName:      mo.Some(path),
+			OldContent:   mo.Some("a"),
+			NewContent:   mo.Some("b"),
+			MetadataNote: none,
+			PlainPatch:   none,
+			Diagnostic:   none,
+		},
+		nil,
+	)
+
+	// Act across local, staged, unstaged, and commit layers.
+	gotLocal, err := svc.Diff(ctx, target, root, path, gitops.DiffLayerLocal, none, none)
+	require.NoError(t, err)
+	gotStaged, err := svc.Diff(ctx, target, root, path, gitops.DiffLayerStaged, none, none)
+	require.NoError(t, err)
+	gotUnstaged, err := svc.Diff(ctx, target, root, path, gitops.DiffLayerUnstaged, none, none)
+	require.NoError(t, err)
+	gotCommit, err := svc.Diff(ctx, target, root, path, gitops.DiffLayerCommit, none, mo.Some("HEAD"))
+	require.NoError(t, err)
+
+	// Assert only the unstaged working-tree text section is editable and carries the derived SHA-256 hash.
+	require.Len(t, gotLocal.Sections, 2)
+	require.False(t, gotLocal.Sections[0].Editable)
+	require.True(t, gotLocal.Sections[0].ContentHash.IsNone())
+	require.True(t, gotLocal.Sections[1].Editable)
+	require.Equal(t, mo.Some(hashV2), gotLocal.Sections[1].ContentHash)
+	require.Len(t, gotStaged.Sections, 1)
+	require.False(t, gotStaged.Sections[0].Editable)
+	require.True(t, gotStaged.Sections[0].ContentHash.IsNone())
+	require.Len(t, gotUnstaged.Sections, 1)
+	require.True(t, gotUnstaged.Sections[0].Editable)
+	require.Equal(t, mo.Some(hashV2), gotUnstaged.Sections[0].ContentHash)
+	require.Len(t, gotCommit.Sections, 1)
+	require.False(t, gotCommit.Sections[0].Editable)
+	require.True(t, gotCommit.Sections[0].ContentHash.IsNone())
+}
+
+// TestSaveDiffFileAuthorizesCheckoutAndSaves verifies SaveDiffFile checks checkout authority before delegating writes.
+func TestSaveDiffFileAuthorizesCheckoutAndSaves(t *testing.T) {
+	t.Parallel()
+	// Arrange a project worktree target and a mocked CheckoutFileSaver.
+	ctx := t.Context()
+	ctrl := gomock.NewController(t)
+	files := NewMockReviewFiles(ctrl)
+	bindings := NewMockWorkspaceCheckouts(ctrl)
+	saver := NewMockCheckoutFileSaver(ctrl)
+	svc := NewReviewer(nil, files, nil, nil, nil, bindings, saver, mo.None[string]())
+
+	target := web.ReviewTarget{
+		Kind:       web.TargetKindProject,
+		TaskID:     "",
+		SessionID:  mo.None[string](),
+		ProjectKey: "proj",
+		WorktreeID: mo.Some("wt-1"),
+	}
+	selected := ProjectCheckout{
+		ProjectKey:   "proj",
+		PhysicalCWD:  "/repo-wt1",
+		GitCommonDir: mo.Some("/repo/.git"),
+		BaseRef:      mo.None[string](),
+	}
+	bindings.EXPECT().ResolveProjectCheckout(ctx, "proj", mo.Some("wt-1")).Return(selected, nil).Times(2)
+	files.EXPECT().Worktree(ctx, "/repo-wt1").Return("/repo-wt1", nil).Times(2)
+	saver.EXPECT().SaveCheckoutFile(ctx, "/repo-wt1", "src/app.go", []byte("next\n"), "h0").Return(SavedFile{
+		ContentHash: "h1",
+		Size:        5,
+	}, nil)
+
+	// Act with matching root and then with a stale root.
+	saved, err := svc.SaveDiffFile(ctx, web.SaveDiffFileCommand{
+		Target:       target,
+		ExpectedRoot: "/repo-wt1",
+		Path:         "src/app.go",
+		Content:      "next\n",
+		ExpectedHash: "h0",
+	})
+	_, staleErr := svc.SaveDiffFile(ctx, web.SaveDiffFileCommand{
+		Target:       target,
+		ExpectedRoot: "/wrong-root",
+		Path:         "src/app.go",
+		Content:      "next\n",
+		ExpectedHash: "h0",
+	})
+
+	// Assert authorized write returns hash/size while stale root fails before touching CheckoutFileSaver.
+	require.NoError(t, err)
+	require.Equal(t, web.SavedDiffFile{
+		ContentHash: "h1",
+		Size:        5,
+	}, saved)
+	require.ErrorIs(t, staleErr, review.ErrStale)
 }
 
 // TestChangesKeepsLocalStatusOnHistoryFailure keeps local files and available history visible when comparison fails.
@@ -267,7 +461,7 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 	ctrl := gomock.NewController(t)
 	origins, files := NewMockReviewOrigins(ctrl), NewMockReviewFiles(ctrl)
 	reader, git, bindings := NewMockRootCheckoutReader(ctrl), NewMockGitInspector(ctrl), NewMockWorkspaceCheckouts(ctrl)
-	reviewer := NewReviewer(origins, files, reader, nil, git, bindings, hostUser)
+	reviewer := NewReviewer(origins, files, reader, nil, git, bindings, nil, hostUser)
 	target := web.ReviewTarget{
 		Kind:       web.TargetKindTask,
 		TaskID:     "task",
@@ -372,8 +566,8 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 	files.EXPECT().Worktree(gomock.Any(), origin.PhysicalCWD).Return(info.Root, nil)
 	reader.EXPECT().InspectCheckout(gomock.Any(), info.Root).Return(info, nil)
 	bindings.EXPECT().ResolveCheckoutBinding(gomock.Any(), info).Return(mo.Some("project"), base, nil)
-	git.EXPECT().CommittedPatch(gomock.Any(), info.Root, missing.OrEmpty(), "local.go").
-		Return(gitops.CommittedFile{}, "", gitops.ErrInvalidRef)
+	git.EXPECT().CommittedDiff(gomock.Any(), info.Root, missing.OrEmpty(), "local.go").
+		Return(gitops.CommittedFile{}, review.ComparisonSection{}, gitops.ErrInvalidRef)
 
 	// Act by reopening a committed diff explicitly pinned to the disappeared ref.
 	_, err = reviewer.Diff(t.Context(), target, info.Root, "local.go",
@@ -398,15 +592,36 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 		if tc.requested.IsNone() {
 			git.EXPECT().InspectState(gomock.Any(), info.Root, tc.requested, base).Return(state, nil)
 		}
-		git.EXPECT().CommittedPatch(gomock.Any(), info.Root, tc.ref, "local.go").
-			Return(gitops.CommittedFile{}, tc.ref, nil)
+		git.EXPECT().CommittedDiff(gomock.Any(), info.Root, tc.ref, "local.go").
+			Return(gitops.CommittedFile{
+				Path:       "local.go",
+				OldPath:    mo.None[string](),
+				Status:     "M",
+				Added:      mo.None[int](),
+				Removed:    mo.None[int](),
+				Preview:    review.Text,
+				Diagnostic: mo.None[string](),
+			}, review.ComparisonSection{
+				Layer:        "committed",
+				Preview:      review.Text,
+				Kind:         review.SectionText,
+				OldName:      mo.None[string](),
+				NewName:      mo.Some("local.go"),
+				OldContent:   mo.None[string](),
+				NewContent:   mo.Some(tc.ref),
+				MetadataNote: mo.None[string](),
+				PlainPatch:   mo.None[string](),
+				Diagnostic:   mo.None[string](),
+			}, nil)
 
 		// Act by opening the committed diff with the requested selection.
 		diff, diffErr := reviewer.Diff(t.Context(), target, info.Root, "local.go",
 			gitops.DiffLayerCommitted, tc.requested, mo.None[string]())
 
-		// Assert the patch came from the selected comparison.
+		// Assert the section came from the selected comparison and stays read-only.
 		require.NoError(t, diffErr)
-		require.Equal(t, mo.Some(tc.ref), diff.Committed)
+		require.Len(t, diff.Sections, 1)
+		require.Equal(t, mo.Some(tc.ref), diff.Sections[0].Section.NewContent)
+		require.False(t, diff.Sections[0].Editable)
 	}
 }

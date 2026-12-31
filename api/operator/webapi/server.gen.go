@@ -507,30 +507,45 @@ func (e WebCommittedFilePreview) Valid() bool {
 	}
 }
 
-// Defines values for WebDiffContentsPreview.
+// Defines values for WebDiffSectionKind.
 const (
-	WebDiffContentsPreviewBinary       WebDiffContentsPreview = "binary"
-	WebDiffContentsPreviewConflict     WebDiffContentsPreview = "conflict"
-	WebDiffContentsPreviewInaccessible WebDiffContentsPreview = "inaccessible"
-	WebDiffContentsPreviewOversized    WebDiffContentsPreview = "oversized"
-	WebDiffContentsPreviewSubmodule    WebDiffContentsPreview = "submodule"
-	WebDiffContentsPreviewText         WebDiffContentsPreview = "text"
+	WebDiffSectionKindMetadata    WebDiffSectionKind = "metadata"
+	WebDiffSectionKindText        WebDiffSectionKind = "text"
+	WebDiffSectionKindUnavailable WebDiffSectionKind = "unavailable"
 )
 
-// Valid indicates whether the value is a known member of the WebDiffContentsPreview enum.
-func (e WebDiffContentsPreview) Valid() bool {
+// Valid indicates whether the value is a known member of the WebDiffSectionKind enum.
+func (e WebDiffSectionKind) Valid() bool {
 	switch e {
-	case WebDiffContentsPreviewBinary:
+	case WebDiffSectionKindMetadata:
 		return true
-	case WebDiffContentsPreviewConflict:
+	case WebDiffSectionKindText:
 		return true
-	case WebDiffContentsPreviewInaccessible:
+	case WebDiffSectionKindUnavailable:
 		return true
-	case WebDiffContentsPreviewOversized:
+	default:
+		return false
+	}
+}
+
+// Defines values for WebDiffSectionLayer.
+const (
+	WebDiffSectionLayerCommit    WebDiffSectionLayer = "commit"
+	WebDiffSectionLayerCommitted WebDiffSectionLayer = "committed"
+	WebDiffSectionLayerStaged    WebDiffSectionLayer = "staged"
+	WebDiffSectionLayerUnstaged  WebDiffSectionLayer = "unstaged"
+)
+
+// Valid indicates whether the value is a known member of the WebDiffSectionLayer enum.
+func (e WebDiffSectionLayer) Valid() bool {
+	switch e {
+	case WebDiffSectionLayerCommit:
 		return true
-	case WebDiffContentsPreviewSubmodule:
+	case WebDiffSectionLayerCommitted:
 		return true
-	case WebDiffContentsPreviewText:
+	case WebDiffSectionLayerStaged:
+		return true
+	case WebDiffSectionLayerUnstaged:
 		return true
 	default:
 		return false
@@ -660,6 +675,21 @@ func (e WebFileBrowserErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for WebFileConflictErrorCode.
+const (
+	WebFileConflictErrorCodeConflict WebFileConflictErrorCode = "conflict"
+)
+
+// Valid indicates whether the value is a known member of the WebFileConflictErrorCode enum.
+func (e WebFileConflictErrorCode) Valid() bool {
+	switch e {
+	case WebFileConflictErrorCodeConflict:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFileDecorationStatus.
 const (
 	A     WebFileDecorationStatus = "A"
@@ -713,7 +743,9 @@ const (
 	WebFileErrorMissingDirectory   WebFileErrorCode = "missing_directory"
 	WebFileErrorNoWorkingDirectory WebFileErrorCode = "no_working_directory"
 	WebFileErrorNonRegularFile     WebFileErrorCode = "non_regular_file"
+	WebFileErrorPayloadTooLarge    WebFileErrorCode = "payload_too_large"
 	WebFileErrorPermissionDenied   WebFileErrorCode = "permission_denied"
+	WebFileErrorProtectedPath      WebFileErrorCode = "protected_path"
 	WebFileErrorStaleCheckout      WebFileErrorCode = "stale_checkout"
 	WebFileErrorUnknownProject     WebFileErrorCode = "unknown_project"
 	WebFileErrorUnknownTask        WebFileErrorCode = "unknown_task"
@@ -735,7 +767,11 @@ func (e WebFileErrorCode) Valid() bool {
 		return true
 	case WebFileErrorNonRegularFile:
 		return true
+	case WebFileErrorPayloadTooLarge:
+		return true
 	case WebFileErrorPermissionDenied:
+		return true
+	case WebFileErrorProtectedPath:
 		return true
 	case WebFileErrorStaleCheckout:
 		return true
@@ -819,30 +855,6 @@ func (e WebFolderDecorationStatus) Valid() bool {
 	case WebFolderDecorationStatusConflict:
 		return true
 	case WebFolderDecorationStatusModified:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for WebGitDiffContentSection.
-const (
-	WebGitDiffContentSectionCommit    WebGitDiffContentSection = "commit"
-	WebGitDiffContentSectionCommitted WebGitDiffContentSection = "committed"
-	WebGitDiffContentSectionStaged    WebGitDiffContentSection = "staged"
-	WebGitDiffContentSectionUnstaged  WebGitDiffContentSection = "unstaged"
-)
-
-// Valid indicates whether the value is a known member of the WebGitDiffContentSection enum.
-func (e WebGitDiffContentSection) Valid() bool {
-	switch e {
-	case WebGitDiffContentSectionCommit:
-		return true
-	case WebGitDiffContentSectionCommitted:
-		return true
-	case WebGitDiffContentSectionStaged:
-		return true
-	case WebGitDiffContentSectionUnstaged:
 		return true
 	default:
 		return false
@@ -3075,29 +3087,76 @@ type WebCreateWorktree struct {
 
 // WebDiff defines model for WebDiff.
 type WebDiff struct {
-	Committed      *string         `json:"committed,omitempty"`
-	CommittedLayer *WebChangeLayer `json:"committed_layer,omitempty"`
-	File           WebChange       `json:"file"`
-
-	// Index HEAD to index.
-	Index string `json:"index"`
-
-	// Worktree Index to working copy, or an untracked addition.
-	Worktree string `json:"worktree"`
+	CommittedLayer *WebChangeLayer  `json:"committed_layer,omitempty"`
+	File           WebChange        `json:"file"`
+	Sections       []WebDiffSection `json:"sections"`
 }
 
-// WebDiffContents Bounded before and after text for one section of a patch.
-type WebDiffContents struct {
-	Diagnostic *string                `json:"diagnostic,omitempty"`
-	NewContent *string                `json:"new_content,omitempty"`
-	NewName    *string                `json:"new_name,omitempty"`
-	OldContent *string                `json:"old_content,omitempty"`
-	OldName    *string                `json:"old_name,omitempty"`
-	Preview    WebDiffContentsPreview `json:"preview"`
+// WebDiffFileSaveRequest Request body for conditional atomic working-tree file save from DiffView.
+type WebDiffFileSaveRequest struct {
+	// Content Complete UTF-8 file contents to write atomically.
+	Content string `json:"content"`
+
+	// ExpectedHash Lowercase hex SHA-256 expected on disk before replacing the file.
+	ExpectedHash string `json:"expected_hash"`
+
+	// Path Checkout-relative slash path of an existing regular file to replace.
+	Path string `json:"path"`
+
+	// Root Expected checkout root from Changes, verified against the live checkout.
+	Root string `json:"root"`
+
+	// SessionId Optional task session selector when saving inside a delegated checkout.
+	SessionId *string `json:"session_id,omitempty"`
+
+	// WorktreeId Optional registered worktree selector when saving inside a project checkout.
+	WorktreeId *string `json:"worktree_id,omitempty"`
 }
 
-// WebDiffContentsPreview defines model for WebDiffContents.Preview.
-type WebDiffContentsPreview string
+// WebDiffFileSaveResponse Verification metadata returned after an atomic working-tree diff save.
+type WebDiffFileSaveResponse struct {
+	// ContentHash Lowercase hex SHA-256 of the exact bytes written to disk.
+	ContentHash string `json:"content_hash"`
+
+	// Size Exact byte length written to disk.
+	Size int64 `json:"size"`
+}
+
+// WebDiffSection One bounded layer-exact comparison section returned directly inside WebDiff.
+type WebDiffSection struct {
+	// ContentHash Lowercase hex SHA-256 of the exact working-tree bytes when editable is true.
+	ContentHash *string `json:"content_hash,omitempty"`
+
+	// Diagnostic Diagnostic explanation when kind is unavailable.
+	Diagnostic *string `json:"diagnostic,omitempty"`
+	Editable   bool    `json:"editable"`
+
+	// Kind Authoritative rendering representation for one bounded diff section.
+	Kind WebDiffSectionKind `json:"kind"`
+
+	// MetadataNote Companion metadata summary (for example, mode or rename change alongside text changes).
+	MetadataNote *string `json:"metadata_note,omitempty"`
+
+	// NewContent Bounded UTF-8 after text when kind is text and the after side exists (empty string preserved).
+	NewContent *string `json:"new_content,omitzero"`
+	NewName    *string `json:"new_name,omitempty"`
+
+	// OldContent Bounded UTF-8 before text when kind is text and the before side exists (empty string preserved).
+	OldContent *string `json:"old_content,omitzero"`
+	OldName    *string `json:"old_name,omitempty"`
+
+	// PlainPatch Bounded Git patch fallback when kind is metadata.
+	PlainPatch *string `json:"plain_patch,omitempty"`
+
+	// Section Concrete comparison layer represented by one bounded diff section.
+	Section WebDiffSectionLayer `json:"section"`
+}
+
+// WebDiffSectionKind Authoritative rendering representation for one bounded diff section.
+type WebDiffSectionKind string
+
+// WebDiffSectionLayer Concrete comparison layer represented by one bounded diff section.
+type WebDiffSectionLayer string
 
 // WebDirectoryEntry defines model for WebDirectoryEntry.
 type WebDirectoryEntry struct {
@@ -3235,6 +3294,18 @@ type WebFileBrowserError struct {
 // WebFileBrowserErrorCode Machine-readable failure code for file browser listings and search.
 type WebFileBrowserErrorCode string
 
+// WebFileConflictError Conflict error returned when the file on disk changed before save.
+type WebFileConflictError struct {
+	Code WebFileConflictErrorCode `json:"code"`
+
+	// CurrentHash Lowercase hex SHA-256 currently observed on disk.
+	CurrentHash string `json:"current_hash"`
+	Error       string `json:"error"`
+}
+
+// WebFileConflictErrorCode defines model for WebFileConflictError.Code.
+type WebFileConflictErrorCode string
+
 // WebFileDecoration Git markers for one admitted visible path.
 type WebFileDecoration struct {
 	// FolderStatus Strongest changed descendant in a visible folder.
@@ -3322,6 +3393,15 @@ type WebFileResponse struct {
 	// Text UTF-8 file contents when preview_kind is markdown, html, or text (empty string preserved for 0-byte files).
 	Text  *string `json:"text,omitzero"`
 	Token string  `json:"token"`
+}
+
+// WebFileSaveRequest Request body for conditional atomic file save via an active FileViewer grant.
+type WebFileSaveRequest struct {
+	// Content Complete UTF-8 file contents to write atomically.
+	Content string `json:"content"`
+
+	// ExpectedHash Lowercase hex SHA-256 expected on disk before replacing the file.
+	ExpectedHash string `json:"expected_hash"`
 }
 
 // WebFleetActivity Daemon-wide active agent summary independent of list filters, archive view, and pagination.
@@ -3453,9 +3533,6 @@ type WebGitDeleteUntrackedRequest struct {
 type WebGitDeleteUntrackedResult struct {
 	DeletedPaths []string `json:"deleted_paths"`
 }
-
-// WebGitDiffContentSection A concrete section with its own pair of sides.
-type WebGitDiffContentSection string
 
 // WebGitDiffLayer defines model for WebGitDiffLayer.
 type WebGitDiffLayer string
@@ -5536,6 +5613,11 @@ type GetWebFileAvailabilityParams struct {
 	Token []string `form:"token" json:"token"`
 }
 
+// SaveWebFile409JSONResponseBody defines the 409 response body for SaveWebFile for application/json ContentType.
+type SaveWebFile409JSONResponseBody struct {
+	union json.RawMessage
+}
+
 // ListHostEntriesParams defines parameters for ListHostEntries.
 type ListHostEntriesParams struct {
 	// Path Absolute or home-relative directory path; omit for daemon home.
@@ -5636,16 +5718,29 @@ type GetProjectDiffParams struct {
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
-// GetProjectDiffContentsParams defines parameters for GetProjectDiffContents.
-type GetProjectDiffContentsParams struct {
-	Root                 string                   `form:"root" json:"root"`
-	Path                 string                   `form:"path" json:"path"`
-	Layer                WebGitDiffLayer          `form:"layer" json:"layer"`
-	Section              WebGitDiffContentSection `form:"section" json:"section"`
-	WorktreeId           *string                  `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
-	Base                 *string                  `form:"base,omitempty" json:"base,omitempty"`
-	Commit               *string                  `form:"commit,omitempty" json:"commit,omitempty"`
-	SubfleetPatchVersion string                   `json:"Subfleet-Patch-Version"`
+// SaveProjectDiffFile403JSONResponseBody defines the 403 response body for SaveProjectDiffFile for application/json ContentType.
+type SaveProjectDiffFile403JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// SaveProjectDiffFile404JSONResponseBody defines the 404 response body for SaveProjectDiffFile for application/json ContentType.
+type SaveProjectDiffFile404JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// SaveProjectDiffFile409JSONResponseBody defines the 409 response body for SaveProjectDiffFile for application/json ContentType.
+type SaveProjectDiffFile409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// SaveProjectDiffFile422JSONResponseBody defines the 422 response body for SaveProjectDiffFile for application/json ContentType.
+type SaveProjectDiffFile422JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// SaveProjectDiffFile500JSONResponseBody defines the 500 response body for SaveProjectDiffFile for application/json ContentType.
+type SaveProjectDiffFile500JSONResponseBody struct {
+	union json.RawMessage
 }
 
 // GetProjectFileDecorationsParams defines parameters for GetProjectFileDecorations.
@@ -5808,16 +5903,29 @@ type GetDiffParams struct {
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
-// GetDiffContentsParams defines parameters for GetDiffContents.
-type GetDiffContentsParams struct {
-	Root                 string                   `form:"root" json:"root"`
-	Path                 string                   `form:"path" json:"path"`
-	Layer                WebGitDiffLayer          `form:"layer" json:"layer"`
-	Section              WebGitDiffContentSection `form:"section" json:"section"`
-	SessionId            *string                  `form:"session_id,omitempty" json:"session_id,omitempty"`
-	Base                 *string                  `form:"base,omitempty" json:"base,omitempty"`
-	Commit               *string                  `form:"commit,omitempty" json:"commit,omitempty"`
-	SubfleetPatchVersion string                   `json:"Subfleet-Patch-Version"`
+// SaveTaskDiffFile403JSONResponseBody defines the 403 response body for SaveTaskDiffFile for application/json ContentType.
+type SaveTaskDiffFile403JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// SaveTaskDiffFile404JSONResponseBody defines the 404 response body for SaveTaskDiffFile for application/json ContentType.
+type SaveTaskDiffFile404JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// SaveTaskDiffFile409JSONResponseBody defines the 409 response body for SaveTaskDiffFile for application/json ContentType.
+type SaveTaskDiffFile409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// SaveTaskDiffFile422JSONResponseBody defines the 422 response body for SaveTaskDiffFile for application/json ContentType.
+type SaveTaskDiffFile422JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// SaveTaskDiffFile500JSONResponseBody defines the 500 response body for SaveTaskDiffFile for application/json ContentType.
+type SaveTaskDiffFile500JSONResponseBody struct {
+	union json.RawMessage
 }
 
 // GetTaskFileDecorationsParams defines parameters for GetTaskFileDecorations.
@@ -5940,6 +6048,9 @@ type ResolveWorkspace409JSONResponseBody struct {
 // OpenWebFileJSONRequestBody defines body for OpenWebFile for application/json ContentType.
 type OpenWebFileJSONRequestBody = WebOpenFileRequest
 
+// SaveWebFileJSONRequestBody defines body for SaveWebFile for application/json ContentType.
+type SaveWebFileJSONRequestBody = WebFileSaveRequest
+
 // FetchGitRefsByPathJSONRequestBody defines body for FetchGitRefsByPath for application/json ContentType.
 type FetchGitRefsByPathJSONRequestBody = WebGitFetchByPath
 
@@ -5960,6 +6071,9 @@ type InspectProjectPathJSONRequestBody = WebProjectPath
 
 // ArchiveProjectJSONRequestBody defines body for ArchiveProject for application/json ContentType.
 type ArchiveProjectJSONRequestBody = WebArchiveRequest
+
+// SaveProjectDiffFileJSONRequestBody defines body for SaveProjectDiffFile for application/json ContentType.
+type SaveProjectDiffFileJSONRequestBody = WebDiffFileSaveRequest
 
 // GetProjectFileDecorationsJSONRequestBody defines body for GetProjectFileDecorations for application/json ContentType.
 type GetProjectFileDecorationsJSONRequestBody = WebFileDecorationRequest
@@ -6041,6 +6155,9 @@ type ArchiveTaskJSONRequestBody = WebArchiveRequest
 
 // CompactTaskJSONRequestBody defines body for CompactTask for application/json ContentType.
 type CompactTaskJSONRequestBody = WebCompact
+
+// SaveTaskDiffFileJSONRequestBody defines body for SaveTaskDiffFile for application/json ContentType.
+type SaveTaskDiffFileJSONRequestBody = WebDiffFileSaveRequest
 
 // GetTaskFileDecorationsJSONRequestBody defines body for GetTaskFileDecorations for application/json ContentType.
 type GetTaskFileDecorationsJSONRequestBody = WebFileDecorationRequest
@@ -6138,6 +6255,68 @@ type ResolveWorkspaceJSONRequestBody = WebWorkspace
 // CreateWorktreeJSONRequestBody defines body for CreateWorktree for application/json ContentType.
 type CreateWorktreeJSONRequestBody = WebCreateWorktree
 
+// AsWebFileConflictError returns the union data inside the SaveWebFile409JSONResponseBody as a WebFileConflictError
+func (t SaveWebFile409JSONResponseBody) AsWebFileConflictError() (WebFileConflictError, error) {
+	var body WebFileConflictError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileConflictError overwrites any union data inside the SaveWebFile409JSONResponseBody as the provided WebFileConflictError
+func (t *SaveWebFile409JSONResponseBody) FromWebFileConflictError(v WebFileConflictError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileConflictError performs a merge with any union data inside the SaveWebFile409JSONResponseBody, using the provided WebFileConflictError
+func (t *SaveWebFile409JSONResponseBody) MergeWebFileConflictError(v WebFileConflictError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the SaveWebFile409JSONResponseBody as a WebFileErrorDetail
+func (t SaveWebFile409JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the SaveWebFile409JSONResponseBody as the provided WebFileErrorDetail
+func (t *SaveWebFile409JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the SaveWebFile409JSONResponseBody, using the provided WebFileErrorDetail
+func (t *SaveWebFile409JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SaveWebFile409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SaveWebFile409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsWebActiveWorkConflict returns the union data inside the DeleteProject409JSONResponseBody as a WebActiveWorkConflict
 func (t DeleteProject409JSONResponseBody) AsWebActiveWorkConflict() (WebActiveWorkConflict, error) {
 	var body WebActiveWorkConflict
@@ -6196,6 +6375,316 @@ func (t DeleteProject409JSONResponseBody) MarshalJSON() ([]byte, error) {
 }
 
 func (t *DeleteProject409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebReviewError returns the union data inside the SaveProjectDiffFile403JSONResponseBody as a WebReviewError
+func (t SaveProjectDiffFile403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the SaveProjectDiffFile403JSONResponseBody as the provided WebReviewError
+func (t *SaveProjectDiffFile403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the SaveProjectDiffFile403JSONResponseBody, using the provided WebReviewError
+func (t *SaveProjectDiffFile403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the SaveProjectDiffFile403JSONResponseBody as a WebFileErrorDetail
+func (t SaveProjectDiffFile403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the SaveProjectDiffFile403JSONResponseBody as the provided WebFileErrorDetail
+func (t *SaveProjectDiffFile403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the SaveProjectDiffFile403JSONResponseBody, using the provided WebFileErrorDetail
+func (t *SaveProjectDiffFile403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SaveProjectDiffFile403JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SaveProjectDiffFile403JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebReviewError returns the union data inside the SaveProjectDiffFile404JSONResponseBody as a WebReviewError
+func (t SaveProjectDiffFile404JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the SaveProjectDiffFile404JSONResponseBody as the provided WebReviewError
+func (t *SaveProjectDiffFile404JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the SaveProjectDiffFile404JSONResponseBody, using the provided WebReviewError
+func (t *SaveProjectDiffFile404JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the SaveProjectDiffFile404JSONResponseBody as a WebFileErrorDetail
+func (t SaveProjectDiffFile404JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the SaveProjectDiffFile404JSONResponseBody as the provided WebFileErrorDetail
+func (t *SaveProjectDiffFile404JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the SaveProjectDiffFile404JSONResponseBody, using the provided WebFileErrorDetail
+func (t *SaveProjectDiffFile404JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SaveProjectDiffFile404JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SaveProjectDiffFile404JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebFileConflictError returns the union data inside the SaveProjectDiffFile409JSONResponseBody as a WebFileConflictError
+func (t SaveProjectDiffFile409JSONResponseBody) AsWebFileConflictError() (WebFileConflictError, error) {
+	var body WebFileConflictError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileConflictError overwrites any union data inside the SaveProjectDiffFile409JSONResponseBody as the provided WebFileConflictError
+func (t *SaveProjectDiffFile409JSONResponseBody) FromWebFileConflictError(v WebFileConflictError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileConflictError performs a merge with any union data inside the SaveProjectDiffFile409JSONResponseBody, using the provided WebFileConflictError
+func (t *SaveProjectDiffFile409JSONResponseBody) MergeWebFileConflictError(v WebFileConflictError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebReviewError returns the union data inside the SaveProjectDiffFile409JSONResponseBody as a WebReviewError
+func (t SaveProjectDiffFile409JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the SaveProjectDiffFile409JSONResponseBody as the provided WebReviewError
+func (t *SaveProjectDiffFile409JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the SaveProjectDiffFile409JSONResponseBody, using the provided WebReviewError
+func (t *SaveProjectDiffFile409JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SaveProjectDiffFile409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SaveProjectDiffFile409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebReviewError returns the union data inside the SaveProjectDiffFile422JSONResponseBody as a WebReviewError
+func (t SaveProjectDiffFile422JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the SaveProjectDiffFile422JSONResponseBody as the provided WebReviewError
+func (t *SaveProjectDiffFile422JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the SaveProjectDiffFile422JSONResponseBody, using the provided WebReviewError
+func (t *SaveProjectDiffFile422JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the SaveProjectDiffFile422JSONResponseBody as a WebFileErrorDetail
+func (t SaveProjectDiffFile422JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the SaveProjectDiffFile422JSONResponseBody as the provided WebFileErrorDetail
+func (t *SaveProjectDiffFile422JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the SaveProjectDiffFile422JSONResponseBody, using the provided WebFileErrorDetail
+func (t *SaveProjectDiffFile422JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SaveProjectDiffFile422JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SaveProjectDiffFile422JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebReviewError returns the union data inside the SaveProjectDiffFile500JSONResponseBody as a WebReviewError
+func (t SaveProjectDiffFile500JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the SaveProjectDiffFile500JSONResponseBody as the provided WebReviewError
+func (t *SaveProjectDiffFile500JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the SaveProjectDiffFile500JSONResponseBody, using the provided WebReviewError
+func (t *SaveProjectDiffFile500JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the SaveProjectDiffFile500JSONResponseBody as a WebFileErrorDetail
+func (t SaveProjectDiffFile500JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the SaveProjectDiffFile500JSONResponseBody as the provided WebFileErrorDetail
+func (t *SaveProjectDiffFile500JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the SaveProjectDiffFile500JSONResponseBody, using the provided WebFileErrorDetail
+func (t *SaveProjectDiffFile500JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SaveProjectDiffFile500JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SaveProjectDiffFile500JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -6320,6 +6809,316 @@ func (t CompactTask409JSONResponseBody) MarshalJSON() ([]byte, error) {
 }
 
 func (t *CompactTask409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebReviewError returns the union data inside the SaveTaskDiffFile403JSONResponseBody as a WebReviewError
+func (t SaveTaskDiffFile403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the SaveTaskDiffFile403JSONResponseBody as the provided WebReviewError
+func (t *SaveTaskDiffFile403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the SaveTaskDiffFile403JSONResponseBody, using the provided WebReviewError
+func (t *SaveTaskDiffFile403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the SaveTaskDiffFile403JSONResponseBody as a WebFileErrorDetail
+func (t SaveTaskDiffFile403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the SaveTaskDiffFile403JSONResponseBody as the provided WebFileErrorDetail
+func (t *SaveTaskDiffFile403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the SaveTaskDiffFile403JSONResponseBody, using the provided WebFileErrorDetail
+func (t *SaveTaskDiffFile403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SaveTaskDiffFile403JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SaveTaskDiffFile403JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebReviewError returns the union data inside the SaveTaskDiffFile404JSONResponseBody as a WebReviewError
+func (t SaveTaskDiffFile404JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the SaveTaskDiffFile404JSONResponseBody as the provided WebReviewError
+func (t *SaveTaskDiffFile404JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the SaveTaskDiffFile404JSONResponseBody, using the provided WebReviewError
+func (t *SaveTaskDiffFile404JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the SaveTaskDiffFile404JSONResponseBody as a WebFileErrorDetail
+func (t SaveTaskDiffFile404JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the SaveTaskDiffFile404JSONResponseBody as the provided WebFileErrorDetail
+func (t *SaveTaskDiffFile404JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the SaveTaskDiffFile404JSONResponseBody, using the provided WebFileErrorDetail
+func (t *SaveTaskDiffFile404JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SaveTaskDiffFile404JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SaveTaskDiffFile404JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebFileConflictError returns the union data inside the SaveTaskDiffFile409JSONResponseBody as a WebFileConflictError
+func (t SaveTaskDiffFile409JSONResponseBody) AsWebFileConflictError() (WebFileConflictError, error) {
+	var body WebFileConflictError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileConflictError overwrites any union data inside the SaveTaskDiffFile409JSONResponseBody as the provided WebFileConflictError
+func (t *SaveTaskDiffFile409JSONResponseBody) FromWebFileConflictError(v WebFileConflictError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileConflictError performs a merge with any union data inside the SaveTaskDiffFile409JSONResponseBody, using the provided WebFileConflictError
+func (t *SaveTaskDiffFile409JSONResponseBody) MergeWebFileConflictError(v WebFileConflictError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebReviewError returns the union data inside the SaveTaskDiffFile409JSONResponseBody as a WebReviewError
+func (t SaveTaskDiffFile409JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the SaveTaskDiffFile409JSONResponseBody as the provided WebReviewError
+func (t *SaveTaskDiffFile409JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the SaveTaskDiffFile409JSONResponseBody, using the provided WebReviewError
+func (t *SaveTaskDiffFile409JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SaveTaskDiffFile409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SaveTaskDiffFile409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebReviewError returns the union data inside the SaveTaskDiffFile422JSONResponseBody as a WebReviewError
+func (t SaveTaskDiffFile422JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the SaveTaskDiffFile422JSONResponseBody as the provided WebReviewError
+func (t *SaveTaskDiffFile422JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the SaveTaskDiffFile422JSONResponseBody, using the provided WebReviewError
+func (t *SaveTaskDiffFile422JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the SaveTaskDiffFile422JSONResponseBody as a WebFileErrorDetail
+func (t SaveTaskDiffFile422JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the SaveTaskDiffFile422JSONResponseBody as the provided WebFileErrorDetail
+func (t *SaveTaskDiffFile422JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the SaveTaskDiffFile422JSONResponseBody, using the provided WebFileErrorDetail
+func (t *SaveTaskDiffFile422JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SaveTaskDiffFile422JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SaveTaskDiffFile422JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebReviewError returns the union data inside the SaveTaskDiffFile500JSONResponseBody as a WebReviewError
+func (t SaveTaskDiffFile500JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the SaveTaskDiffFile500JSONResponseBody as the provided WebReviewError
+func (t *SaveTaskDiffFile500JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the SaveTaskDiffFile500JSONResponseBody, using the provided WebReviewError
+func (t *SaveTaskDiffFile500JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the SaveTaskDiffFile500JSONResponseBody as a WebFileErrorDetail
+func (t SaveTaskDiffFile500JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the SaveTaskDiffFile500JSONResponseBody as the provided WebFileErrorDetail
+func (t *SaveTaskDiffFile500JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the SaveTaskDiffFile500JSONResponseBody, using the provided WebFileErrorDetail
+func (t *SaveTaskDiffFile500JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SaveTaskDiffFile500JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SaveTaskDiffFile500JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -6912,6 +7711,9 @@ type ServerInterface interface {
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(w http.ResponseWriter, r *http.Request, token string)
 
+	// (PUT /api/v1/web/files/{token})
+	SaveWebFile(w http.ResponseWriter, r *http.Request, token string)
+
 	// (GET /api/v1/web/files/{token}/blame)
 	GetWebFileBlame(w http.ResponseWriter, r *http.Request, token string)
 
@@ -6984,8 +7786,8 @@ type ServerInterface interface {
 	// (GET /api/v1/web/projects/{projectKey}/diff)
 	GetProjectDiff(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectDiffParams)
 
-	// (GET /api/v1/web/projects/{projectKey}/diff/contents)
-	GetProjectDiffContents(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectDiffContentsParams)
+	// (PUT /api/v1/web/projects/{projectKey}/diff/file)
+	SaveProjectDiffFile(w http.ResponseWriter, r *http.Request, projectKey string)
 
 	// (POST /api/v1/web/projects/{projectKey}/file-decorations)
 	GetProjectFileDecorations(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectFileDecorationsParams)
@@ -7140,8 +7942,8 @@ type ServerInterface interface {
 	// (GET /api/v1/web/tasks/{id}/diff)
 	GetDiff(w http.ResponseWriter, r *http.Request, id string, params GetDiffParams)
 
-	// (GET /api/v1/web/tasks/{id}/diff/contents)
-	GetDiffContents(w http.ResponseWriter, r *http.Request, id string, params GetDiffContentsParams)
+	// (PUT /api/v1/web/tasks/{id}/diff/file)
+	SaveTaskDiffFile(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/web/tasks/{id}/file-decorations)
 	GetTaskFileDecorations(w http.ResponseWriter, r *http.Request, id string, params GetTaskFileDecorationsParams)
@@ -7707,6 +8509,32 @@ func (siw *ServerInterfaceWrapper) GetWebFile(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetWebFile(w, r, token)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveWebFile operation middleware
+func (siw *ServerInterfaceWrapper) SaveWebFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "token" -------------
+	var token string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "token", r.PathValue("token"), &token, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveWebFile(w, r, token)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8735,8 +9563,8 @@ func (siw *ServerInterfaceWrapper) GetProjectDiff(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
-// GetProjectDiffContents operation middleware
-func (siw *ServerInterfaceWrapper) GetProjectDiffContents(w http.ResponseWriter, r *http.Request) {
+// SaveProjectDiffFile operation middleware
+func (siw *ServerInterfaceWrapper) SaveProjectDiffFile(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -8750,127 +9578,8 @@ func (siw *ServerInterfaceWrapper) GetProjectDiffContents(w http.ResponseWriter,
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetProjectDiffContentsParams
-
-	// ------------- Required query parameter "root" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, true, "root", r.URL.Query(), &params.Root, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "root"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "root", Err: err})
-		}
-		return
-	}
-
-	// ------------- Required query parameter "path" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, true, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
-		}
-		return
-	}
-
-	// ------------- Required query parameter "layer" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, true, "layer", r.URL.Query(), &params.Layer, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "layer"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "layer", Err: err})
-		}
-		return
-	}
-
-	// ------------- Required query parameter "section" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, true, "section", r.URL.Query(), &params.Section, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "section"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "section", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "worktree_id" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_id", r.URL.Query(), &params.WorktreeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_id"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_id", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "base" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "base", r.URL.Query(), &params.Base, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "base"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "base", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "commit" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "commit", r.URL.Query(), &params.Commit, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "commit"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commit", Err: err})
-		}
-		return
-	}
-
-	headers := r.Header
-
-	// ------------- Required header parameter "Subfleet-Patch-Version" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Subfleet-Patch-Version")]; found {
-		var SubfleetPatchVersion string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Subfleet-Patch-Version", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "Subfleet-Patch-Version", valueList[0], &SubfleetPatchVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Subfleet-Patch-Version", Err: err})
-			return
-		}
-
-		params.SubfleetPatchVersion = SubfleetPatchVersion
-
-	} else {
-		err := fmt.Errorf("Header parameter Subfleet-Patch-Version is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Subfleet-Patch-Version", Err: err})
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetProjectDiffContents(w, r, projectKey, params)
+		siw.Handler.SaveProjectDiffFile(w, r, projectKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10939,8 +11648,8 @@ func (siw *ServerInterfaceWrapper) GetDiff(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
-// GetDiffContents operation middleware
-func (siw *ServerInterfaceWrapper) GetDiffContents(w http.ResponseWriter, r *http.Request) {
+// SaveTaskDiffFile operation middleware
+func (siw *ServerInterfaceWrapper) SaveTaskDiffFile(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -10954,127 +11663,8 @@ func (siw *ServerInterfaceWrapper) GetDiffContents(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetDiffContentsParams
-
-	// ------------- Required query parameter "root" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, true, "root", r.URL.Query(), &params.Root, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "root"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "root", Err: err})
-		}
-		return
-	}
-
-	// ------------- Required query parameter "path" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, true, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
-		}
-		return
-	}
-
-	// ------------- Required query parameter "layer" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, true, "layer", r.URL.Query(), &params.Layer, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "layer"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "layer", Err: err})
-		}
-		return
-	}
-
-	// ------------- Required query parameter "section" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, true, "section", r.URL.Query(), &params.Section, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "section"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "section", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "session_id" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "base" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "base", r.URL.Query(), &params.Base, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "base"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "base", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "commit" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "commit", r.URL.Query(), &params.Commit, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "commit"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commit", Err: err})
-		}
-		return
-	}
-
-	headers := r.Header
-
-	// ------------- Required header parameter "Subfleet-Patch-Version" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Subfleet-Patch-Version")]; found {
-		var SubfleetPatchVersion string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Subfleet-Patch-Version", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "Subfleet-Patch-Version", valueList[0], &SubfleetPatchVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Subfleet-Patch-Version", Err: err})
-			return
-		}
-
-		params.SubfleetPatchVersion = SubfleetPatchVersion
-
-	} else {
-		err := fmt.Errorf("Header parameter Subfleet-Patch-Version is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Subfleet-Patch-Version", Err: err})
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetDiffContents(w, r, id, params)
+		siw.Handler.SaveTaskDiffFile(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12794,6 +13384,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/file-availability", wrapper.GetWebFileAvailability)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/files/open", wrapper.OpenWebFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.SaveWebFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}/blame", wrapper.GetWebFileBlame)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}/blame/status", wrapper.GetWebFileBlameStatus)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/fs/entries", wrapper.ListHostEntries)
@@ -12818,7 +13409,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/changes", wrapper.GetProjectChanges)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/checkout-status", wrapper.GetCheckoutStatus)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/diff", wrapper.GetProjectDiff)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/diff/contents", wrapper.GetProjectDiffContents)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/diff/file", wrapper.SaveProjectDiffFile)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/file-decorations", wrapper.GetProjectFileDecorations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/files/search", wrapper.SearchProjectFiles)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/files/tree", wrapper.GetProjectFileTree)
@@ -12870,7 +13461,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/checkout-observation", wrapper.GetCheckoutObservation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/compact", wrapper.CompactTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff", wrapper.GetDiff)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff/contents", wrapper.GetDiffContents)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff/file", wrapper.SaveTaskDiffFile)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/file-decorations", wrapper.GetTaskFileDecorations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/files/search", wrapper.SearchTaskFiles)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/files/tree", wrapper.GetTaskFileTree)
@@ -13476,6 +14067,127 @@ func (response GetWebFile422JSONResponse) VisitGetWebFileResponse(w http.Respons
 type GetWebFile500JSONResponse WebFileErrorDetail
 
 func (response GetWebFile500JSONResponse) VisitGetWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveWebFileRequestObject struct {
+	Token string `json:"token"`
+	Body  *SaveWebFileJSONRequestBody
+}
+
+type SaveWebFileResponseObject interface {
+	VisitSaveWebFileResponse(w http.ResponseWriter) error
+}
+
+type SaveWebFile200JSONResponse WebFileResponse
+
+func (response SaveWebFile200JSONResponse) VisitSaveWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveWebFile400JSONResponse ErrorDetail
+
+func (response SaveWebFile400JSONResponse) VisitSaveWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveWebFile403JSONResponse WebFileErrorDetail
+
+func (response SaveWebFile403JSONResponse) VisitSaveWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveWebFile404JSONResponse WebFileErrorDetail
+
+func (response SaveWebFile404JSONResponse) VisitSaveWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveWebFile409JSONResponse = SaveWebFile409JSONResponseBody
+
+func (response SaveWebFile409JSONResponse) VisitSaveWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveWebFile413JSONResponse WebFileErrorDetail
+
+func (response SaveWebFile413JSONResponse) VisitSaveWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveWebFile422JSONResponse WebFileErrorDetail
+
+func (response SaveWebFile422JSONResponse) VisitSaveWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveWebFile500JSONResponse WebFileErrorDetail
+
+func (response SaveWebFile500JSONResponse) VisitSaveWebFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -15242,29 +15954,15 @@ type GetProjectDiffResponseObject interface {
 	VisitGetProjectDiffResponse(w http.ResponseWriter) error
 }
 
-type GetProjectDiff200ResponseHeaders struct {
-	SubfleetPatchVersion string
-}
-
-type GetProjectDiff200JSONResponse struct {
-	Body    WebDiff
-	Headers GetProjectDiff200ResponseHeaders
-}
+type GetProjectDiff200JSONResponse WebDiff
 
 func (response GetProjectDiff200JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	{
-		v, err := runtime.StyleParamWithOptions("simple", false, "Subfleet-Patch-Version", response.Headers.SubfleetPatchVersion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-		if err != nil {
-			return fmt.Errorf("error styling response header Subfleet-Patch-Version: %w", err)
-		}
-		w.Header().Set("Subfleet-Patch-Version", v)
-	}
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
@@ -15368,18 +16066,18 @@ func (response GetProjectDiff503JSONResponse) VisitGetProjectDiffResponse(w http
 	return err
 }
 
-type GetProjectDiffContentsRequestObject struct {
+type SaveProjectDiffFileRequestObject struct {
 	ProjectKey string `json:"projectKey"`
-	Params     GetProjectDiffContentsParams
+	Body       *SaveProjectDiffFileJSONRequestBody
 }
 
-type GetProjectDiffContentsResponseObject interface {
-	VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error
+type SaveProjectDiffFileResponseObject interface {
+	VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error
 }
 
-type GetProjectDiffContents200JSONResponse WebDiffContents
+type SaveProjectDiffFile200JSONResponse WebDiffFileSaveResponse
 
-func (response GetProjectDiffContents200JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveProjectDiffFile200JSONResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -15391,9 +16089,9 @@ func (response GetProjectDiffContents200JSONResponse) VisitGetProjectDiffContent
 	return err
 }
 
-type GetProjectDiffContents400JSONResponse ErrorDetail
+type SaveProjectDiffFile400JSONResponse ErrorDetail
 
-func (response GetProjectDiffContents400JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveProjectDiffFile400JSONResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -15405,9 +16103,9 @@ func (response GetProjectDiffContents400JSONResponse) VisitGetProjectDiffContent
 	return err
 }
 
-type GetProjectDiffContents403JSONResponse WebReviewError
+type SaveProjectDiffFile403JSONResponse = SaveProjectDiffFile403JSONResponseBody
 
-func (response GetProjectDiffContents403JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveProjectDiffFile403JSONResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -15419,9 +16117,9 @@ func (response GetProjectDiffContents403JSONResponse) VisitGetProjectDiffContent
 	return err
 }
 
-type GetProjectDiffContents404JSONResponse WebReviewError
+type SaveProjectDiffFile404JSONResponse = SaveProjectDiffFile404JSONResponseBody
 
-func (response GetProjectDiffContents404JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveProjectDiffFile404JSONResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -15433,9 +16131,9 @@ func (response GetProjectDiffContents404JSONResponse) VisitGetProjectDiffContent
 	return err
 }
 
-type GetProjectDiffContents409JSONResponse WebReviewError
+type SaveProjectDiffFile409JSONResponse = SaveProjectDiffFile409JSONResponseBody
 
-func (response GetProjectDiffContents409JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveProjectDiffFile409JSONResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -15447,9 +16145,23 @@ func (response GetProjectDiffContents409JSONResponse) VisitGetProjectDiffContent
 	return err
 }
 
-type GetProjectDiffContents422JSONResponse WebReviewError
+type SaveProjectDiffFile413JSONResponse WebFileErrorDetail
 
-func (response GetProjectDiffContents422JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveProjectDiffFile413JSONResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveProjectDiffFile422JSONResponse = SaveProjectDiffFile422JSONResponseBody
+
+func (response SaveProjectDiffFile422JSONResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -15461,9 +16173,9 @@ func (response GetProjectDiffContents422JSONResponse) VisitGetProjectDiffContent
 	return err
 }
 
-type GetProjectDiffContents500JSONResponse WebReviewError
+type SaveProjectDiffFile500JSONResponse = SaveProjectDiffFile500JSONResponseBody
 
-func (response GetProjectDiffContents500JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveProjectDiffFile500JSONResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -15475,9 +16187,9 @@ func (response GetProjectDiffContents500JSONResponse) VisitGetProjectDiffContent
 	return err
 }
 
-type GetProjectDiffContents503JSONResponse WebReviewError
+type SaveProjectDiffFile503JSONResponse WebReviewError
 
-func (response GetProjectDiffContents503JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveProjectDiffFile503JSONResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -19866,29 +20578,15 @@ type GetDiffResponseObject interface {
 	VisitGetDiffResponse(w http.ResponseWriter) error
 }
 
-type GetDiff200ResponseHeaders struct {
-	SubfleetPatchVersion string
-}
-
-type GetDiff200JSONResponse struct {
-	Body    WebDiff
-	Headers GetDiff200ResponseHeaders
-}
+type GetDiff200JSONResponse WebDiff
 
 func (response GetDiff200JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	{
-		v, err := runtime.StyleParamWithOptions("simple", false, "Subfleet-Patch-Version", response.Headers.SubfleetPatchVersion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-		if err != nil {
-			return fmt.Errorf("error styling response header Subfleet-Patch-Version: %w", err)
-		}
-		w.Header().Set("Subfleet-Patch-Version", v)
-	}
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
@@ -19992,18 +20690,18 @@ func (response GetDiff503JSONResponse) VisitGetDiffResponse(w http.ResponseWrite
 	return err
 }
 
-type GetDiffContentsRequestObject struct {
-	Id     string `json:"id"`
-	Params GetDiffContentsParams
+type SaveTaskDiffFileRequestObject struct {
+	Id   string `json:"id"`
+	Body *SaveTaskDiffFileJSONRequestBody
 }
 
-type GetDiffContentsResponseObject interface {
-	VisitGetDiffContentsResponse(w http.ResponseWriter) error
+type SaveTaskDiffFileResponseObject interface {
+	VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error
 }
 
-type GetDiffContents200JSONResponse WebDiffContents
+type SaveTaskDiffFile200JSONResponse WebDiffFileSaveResponse
 
-func (response GetDiffContents200JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveTaskDiffFile200JSONResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -20015,9 +20713,9 @@ func (response GetDiffContents200JSONResponse) VisitGetDiffContentsResponse(w ht
 	return err
 }
 
-type GetDiffContents400JSONResponse ErrorDetail
+type SaveTaskDiffFile400JSONResponse ErrorDetail
 
-func (response GetDiffContents400JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveTaskDiffFile400JSONResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -20029,9 +20727,9 @@ func (response GetDiffContents400JSONResponse) VisitGetDiffContentsResponse(w ht
 	return err
 }
 
-type GetDiffContents403JSONResponse WebReviewError
+type SaveTaskDiffFile403JSONResponse = SaveTaskDiffFile403JSONResponseBody
 
-func (response GetDiffContents403JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveTaskDiffFile403JSONResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -20043,9 +20741,9 @@ func (response GetDiffContents403JSONResponse) VisitGetDiffContentsResponse(w ht
 	return err
 }
 
-type GetDiffContents404JSONResponse WebReviewError
+type SaveTaskDiffFile404JSONResponse = SaveTaskDiffFile404JSONResponseBody
 
-func (response GetDiffContents404JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveTaskDiffFile404JSONResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -20057,9 +20755,9 @@ func (response GetDiffContents404JSONResponse) VisitGetDiffContentsResponse(w ht
 	return err
 }
 
-type GetDiffContents409JSONResponse WebReviewError
+type SaveTaskDiffFile409JSONResponse = SaveTaskDiffFile409JSONResponseBody
 
-func (response GetDiffContents409JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveTaskDiffFile409JSONResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -20071,9 +20769,23 @@ func (response GetDiffContents409JSONResponse) VisitGetDiffContentsResponse(w ht
 	return err
 }
 
-type GetDiffContents422JSONResponse WebReviewError
+type SaveTaskDiffFile413JSONResponse WebFileErrorDetail
 
-func (response GetDiffContents422JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveTaskDiffFile413JSONResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveTaskDiffFile422JSONResponse = SaveTaskDiffFile422JSONResponseBody
+
+func (response SaveTaskDiffFile422JSONResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -20085,9 +20797,9 @@ func (response GetDiffContents422JSONResponse) VisitGetDiffContentsResponse(w ht
 	return err
 }
 
-type GetDiffContents500JSONResponse WebReviewError
+type SaveTaskDiffFile500JSONResponse = SaveTaskDiffFile500JSONResponseBody
 
-func (response GetDiffContents500JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveTaskDiffFile500JSONResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -20099,9 +20811,9 @@ func (response GetDiffContents500JSONResponse) VisitGetDiffContentsResponse(w ht
 	return err
 }
 
-type GetDiffContents503JSONResponse WebReviewError
+type SaveTaskDiffFile503JSONResponse WebReviewError
 
-func (response GetDiffContents503JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+func (response SaveTaskDiffFile503JSONResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -24421,6 +25133,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(ctx context.Context, request GetWebFileRequestObject) (GetWebFileResponseObject, error)
 
+	// (PUT /api/v1/web/files/{token})
+	SaveWebFile(ctx context.Context, request SaveWebFileRequestObject) (SaveWebFileResponseObject, error)
+
 	// (GET /api/v1/web/files/{token}/blame)
 	GetWebFileBlame(ctx context.Context, request GetWebFileBlameRequestObject) (GetWebFileBlameResponseObject, error)
 
@@ -24493,8 +25208,8 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/projects/{projectKey}/diff)
 	GetProjectDiff(ctx context.Context, request GetProjectDiffRequestObject) (GetProjectDiffResponseObject, error)
 
-	// (GET /api/v1/web/projects/{projectKey}/diff/contents)
-	GetProjectDiffContents(ctx context.Context, request GetProjectDiffContentsRequestObject) (GetProjectDiffContentsResponseObject, error)
+	// (PUT /api/v1/web/projects/{projectKey}/diff/file)
+	SaveProjectDiffFile(ctx context.Context, request SaveProjectDiffFileRequestObject) (SaveProjectDiffFileResponseObject, error)
 
 	// (POST /api/v1/web/projects/{projectKey}/file-decorations)
 	GetProjectFileDecorations(ctx context.Context, request GetProjectFileDecorationsRequestObject) (GetProjectFileDecorationsResponseObject, error)
@@ -24649,8 +25364,8 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/tasks/{id}/diff)
 	GetDiff(ctx context.Context, request GetDiffRequestObject) (GetDiffResponseObject, error)
 
-	// (GET /api/v1/web/tasks/{id}/diff/contents)
-	GetDiffContents(ctx context.Context, request GetDiffContentsRequestObject) (GetDiffContentsResponseObject, error)
+	// (PUT /api/v1/web/tasks/{id}/diff/file)
+	SaveTaskDiffFile(ctx context.Context, request SaveTaskDiffFileRequestObject) (SaveTaskDiffFileResponseObject, error)
 
 	// (POST /api/v1/web/tasks/{id}/file-decorations)
 	GetTaskFileDecorations(ctx context.Context, request GetTaskFileDecorationsRequestObject) (GetTaskFileDecorationsResponseObject, error)
@@ -25073,6 +25788,39 @@ func (sh *strictHandler) GetWebFile(w http.ResponseWriter, r *http.Request, toke
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetWebFileResponseObject); ok {
 		if err := validResponse.VisitGetWebFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveWebFile operation middleware
+func (sh *strictHandler) SaveWebFile(w http.ResponseWriter, r *http.Request, token string) {
+	var request SaveWebFileRequestObject
+
+	request.Token = token
+
+	var body SaveWebFileJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SaveWebFile(ctx, request.(SaveWebFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveWebFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveWebFileResponseObject); ok {
+		if err := validResponse.VisitSaveWebFileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -25737,26 +26485,32 @@ func (sh *strictHandler) GetProjectDiff(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-// GetProjectDiffContents operation middleware
-func (sh *strictHandler) GetProjectDiffContents(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectDiffContentsParams) {
-	var request GetProjectDiffContentsRequestObject
+// SaveProjectDiffFile operation middleware
+func (sh *strictHandler) SaveProjectDiffFile(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request SaveProjectDiffFileRequestObject
 
 	request.ProjectKey = projectKey
-	request.Params = params
+
+	var body SaveProjectDiffFileJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetProjectDiffContents(ctx, request.(GetProjectDiffContentsRequestObject))
+		return sh.ssi.SaveProjectDiffFile(ctx, request.(SaveProjectDiffFileRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetProjectDiffContents")
+		handler = middleware(handler, "SaveProjectDiffFile")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetProjectDiffContentsResponseObject); ok {
-		if err := validResponse.VisitGetProjectDiffContentsResponse(w); err != nil {
+	} else if validResponse, ok := response.(SaveProjectDiffFileResponseObject); ok {
+		if err := validResponse.VisitSaveProjectDiffFileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -27289,26 +28043,32 @@ func (sh *strictHandler) GetDiff(w http.ResponseWriter, r *http.Request, id stri
 	}
 }
 
-// GetDiffContents operation middleware
-func (sh *strictHandler) GetDiffContents(w http.ResponseWriter, r *http.Request, id string, params GetDiffContentsParams) {
-	var request GetDiffContentsRequestObject
+// SaveTaskDiffFile operation middleware
+func (sh *strictHandler) SaveTaskDiffFile(w http.ResponseWriter, r *http.Request, id string) {
+	var request SaveTaskDiffFileRequestObject
 
 	request.Id = id
-	request.Params = params
+
+	var body SaveTaskDiffFileJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetDiffContents(ctx, request.(GetDiffContentsRequestObject))
+		return sh.ssi.SaveTaskDiffFile(ctx, request.(SaveTaskDiffFileRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetDiffContents")
+		handler = middleware(handler, "SaveTaskDiffFile")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetDiffContentsResponseObject); ok {
-		if err := validResponse.VisitGetDiffContentsResponse(w); err != nil {
+	} else if validResponse, ok := response.(SaveTaskDiffFileResponseObject); ok {
+		if err := validResponse.VisitSaveTaskDiffFileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

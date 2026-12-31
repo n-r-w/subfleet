@@ -12,29 +12,38 @@ import (
 // OpenBrowserFile issues a grant attributed to the declared owner and inspects the selected file.
 func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRequest) (web.FileInspectView, error) {
 	owner := NewBrowserOpenOwner(req.Target)
-	var path string
-	var err error
+	var key grantKey
 	switch req.Scope {
 	case web.OpenFileProject:
-		path, err = s.resolver.ResolveProjectFile(ctx, owner, req.Path)
+		resolved, err := s.resolver.ResolveProjectFile(ctx, owner, req.Path)
+		if err != nil {
+			return web.FileInspectView{}, browserAdmissionError(err)
+		}
+		key = grantKey{
+			origin:       owner.origin(),
+			scope:        grantScopeProject,
+			path:         resolved.Path,
+			root:         resolved.Root,
+			checkoutID:   owner.WorktreeID.OrEmpty(),
+			relativePath: req.Path,
+		}
 	case web.OpenFileHost:
-		path, err = s.resolver.ResolveHostFile(ctx, owner, req.Path)
+		path, err := s.resolver.ResolveHostFile(ctx, owner, req.Path)
+		if err != nil {
+			return web.FileInspectView{}, browserAdmissionError(err)
+		}
+		key = grantKey{
+			origin:       owner.origin(),
+			scope:        grantScopeHost,
+			path:         path,
+			root:         "",
+			checkoutID:   "",
+			relativePath: "",
+		}
 	default:
 		return web.FileInspectView{}, web.ErrBrowserInvalidInput
 	}
-	if err != nil {
-		return web.FileInspectView{}, browserAdmissionError(err)
-	}
-	checkoutID, relativePath := "", ""
-	if req.Scope == web.OpenFileProject && owner.WorktreeID.IsSome() {
-		checkoutID, relativePath = owner.WorktreeID.OrEmpty(), req.Path
-	}
-	token := s.issueGrant(grantKey{
-		origin:       owner.origin(),
-		path:         path,
-		checkoutID:   checkoutID,
-		relativePath: relativePath,
-	})
+	token := s.issueGrant(key)
 	return s.InspectFile(ctx, token)
 }
 

@@ -106,11 +106,44 @@ type Changes struct {
 	InitialGitError mo.Option[string]
 }
 
-// ReviewDiff preserves both local layers and optionally includes a historical file patch.
+// ReviewDiffSection pairs one neutral comparison section with Web editability eligibility and its save precondition.
+type ReviewDiffSection struct {
+	// Section holds the neutral comparison facts produced by the Git/review domain.
+	Section checkout.ComparisonSection
+	// Editable reports whether the working-tree side can be edited and saved via PUT .../diff/file.
+	Editable bool
+	// ContentHash holds the lowercase hex SHA-256 of the raw working-tree NewContent bytes when Editable is true.
+	ContentHash mo.Option[string]
+}
+
+// ReviewDiff holds file metadata, layer-exact bounded sections, and optional historical layer stats.
 type ReviewDiff struct {
-	// Version identifies the exact bounded patch projection returned to the caller.
-	Version        string
-	checkout.Diff                            // Existing local file metadata and patches.
-	Committed      mo.Option[string]         // Historical patch, present even when no text preview is possible.
-	CommittedLayer mo.Option[checkout.Layer] // Historical change status and line counts.
+	// File describes the entry metadata and preview classification.
+	File checkout.Change
+	// Sections holds the bounded comparison sections for the requested layer(s).
+	Sections []ReviewDiffSection
+	// CommittedLayer holds historical status and line counts for committed or single-commit diffs.
+	CommittedLayer mo.Option[checkout.Layer]
+}
+
+// SaveDiffFileCommand carries a conditional atomic working-tree save request from DiffView.
+type SaveDiffFileCommand struct {
+	// Target selects the task/session or project/worktree checkout.
+	Target ReviewTarget
+	// ExpectedRoot is the checkout root observed by Changes, verified against the live checkout.
+	ExpectedRoot string
+	// Path is the checkout-relative slash path of the existing regular working-tree file.
+	Path string
+	// Content holds the exact UTF-8 text to write atomically.
+	Content string
+	// ExpectedHash is the lowercase hex SHA-256 expected on disk before replacing the file.
+	ExpectedHash string
+}
+
+// SavedDiffFile reports the verified hash and size written by a working-tree diff save.
+type SavedDiffFile struct {
+	// ContentHash is the lowercase hex SHA-256 of the exact bytes written to disk.
+	ContentHash string
+	// Size is the exact byte length written to disk.
+	Size int64
 }

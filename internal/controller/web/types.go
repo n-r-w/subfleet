@@ -246,6 +246,35 @@ func (e *FileGrantError) Error() string { return e.Err.Error() }
 // Unwrap returns the underlying filesystem error.
 func (e *FileGrantError) Unwrap() error { return e.Err }
 
+// FileConflictError reports that the file on disk no longer matches the caller's expected SHA-256 hash.
+type FileConflictError struct {
+	// CurrentHash is the lowercase hex SHA-256 currently observed on disk.
+	CurrentHash string
+	// Message describes the conflict for the operator.
+	Message string
+}
+
+// Error returns the conflict diagnostic.
+func (e *FileConflictError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return ErrFileConflict.Error()
+}
+
+// Unwrap exposes ErrFileConflict for sentinel classification.
+func (e *FileConflictError) Unwrap() error { return ErrFileConflict }
+
+// SaveFileCommand carries a conditional atomic save request for an active file grant.
+type SaveFileCommand struct {
+	// Token identifies the active file grant to save through.
+	Token string
+	// Content holds the exact UTF-8 text to write atomically.
+	Content string
+	// ExpectedHash is the lowercase hex SHA-256 expected on disk before replacing the file.
+	ExpectedHash string
+}
+
 // TranscriptToolArgument holds one formatted tool argument key-value pair.
 type TranscriptToolArgument struct {
 	// FileLinks holds file references parsed from the argument value.

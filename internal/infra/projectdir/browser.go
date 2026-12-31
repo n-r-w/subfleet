@@ -12,17 +12,21 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
+	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
-// Browser reads host and project paths with the daemon's path policy.
+// Browser inspects host and project paths and performs rooted project writes under the daemon's path policy.
 type Browser struct {
 	files    *hostfile.Service
 	homePath string // Absolute home path, if known.
 }
 
-var _ filebrowser.BrowserFS = (*Browser)(nil)
+var (
+	_ filebrowser.BrowserFS     = (*Browser)(nil)
+	_ webfile.ProjectFileWriter = (*Browser)(nil)
+)
 
-// NewBrowser constructs a read-only browser over the daemon filesystem.
+// NewBrowser constructs a filesystem browser and rooted project writer over the daemon filesystem.
 func NewBrowser(files *hostfile.Service, homePath string) *Browser {
 	return &Browser{
 		files:    files,

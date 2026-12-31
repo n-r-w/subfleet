@@ -263,7 +263,17 @@ func New(
 	browser := projectdir.NewBrowser(hostFiles, homeDir)
 	fileBrowser := filebrowser.New(checkouts, browser)
 	gitOpsAdapter := gitopsinfra.New(hostFiles, git)
-	webFiles := webfile.New(hostFiles, time.Now, homeDir, hostUser, fileBrowser, observations, gitOpsAdapter)
+	webFiles := webfile.New(
+		hostFiles,
+		hostFiles,
+		browser,
+		time.Now,
+		homeDir,
+		hostUser,
+		fileBrowser,
+		observations,
+		gitOpsAdapter,
+	)
 	reviewFiles := projectdir.NewReview(hostFiles, homeDir)
 	reviewer := workbench.NewReviewer(
 		queries,
@@ -272,6 +282,7 @@ func New(
 		checkouts,
 		gitOpsAdapter,
 		checkouts,
+		webFiles,
 		hostUser,
 	)
 	gitOps := gitopsuc.New(reviewer, gitOpsAdapter, hostreview.New(), writers, settings, agents, observations)

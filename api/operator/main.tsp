@@ -2823,32 +2823,97 @@ model WebChanges {
   selected_commit?: WebGitCommitDetail;
 }
 
+/** Concrete comparison layer represented by one bounded diff section. */
+@extension("x-enum-varnames", #[
+  "WebDiffSectionLayerStaged",
+  "WebDiffSectionLayerUnstaged",
+  "WebDiffSectionLayerCommitted",
+  "WebDiffSectionLayerCommit",
+])
+enum WebDiffSectionLayer {
+  staged,
+  unstaged,
+  committed,
+  commit,
+}
+
+/** Authoritative rendering representation for one bounded diff section. */
+@extension("x-enum-varnames", #[
+  "WebDiffSectionKindText",
+  "WebDiffSectionKindMetadata",
+  "WebDiffSectionKindUnavailable",
+])
+enum WebDiffSectionKind {
+  text,
+  metadata,
+  unavailable,
+}
+
+/** One bounded layer-exact comparison section returned directly inside WebDiff. */
+model WebDiffSection {
+  section: WebDiffSectionLayer;
+  kind: WebDiffSectionKind;
+  editable: boolean;
+  old_name?: string;
+  new_name?: string;
+  /** Bounded UTF-8 before text when kind is text and the before side exists (empty string preserved). */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  old_content?: string;
+  /** Bounded UTF-8 after text when kind is text and the after side exists (empty string preserved). */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  new_content?: string;
+  /** Lowercase hex SHA-256 of the exact working-tree bytes when editable is true. */
+  content_hash?: string;
+  /** Companion metadata summary (for example, mode or rename change alongside text changes). */
+  metadata_note?: string;
+  /** Bounded Git patch fallback when kind is metadata. */
+  plain_patch?: string;
+  /** Diagnostic explanation when kind is unavailable. */
+  diagnostic?: string;
+}
+
 model WebDiff {
   file: WebChange;
-  /** HEAD to index. */
-  index: string;
-  /** Index to working copy, or an untracked addition. */
-  worktree: string;
-  committed?: string;
+  sections: WebDiffSection[];
   committed_layer?: WebChangeLayer;
 }
 
-/** Patch with a version for lazy reads of its contents. */
-model WebDiffResponse {
-  @statusCode status: 200;
-  @header("Subfleet-Patch-Version") patchVersion: string;
-  @body body: WebDiff;
+/** Request body for conditional atomic working-tree file save from DiffView. */
+model WebDiffFileSaveRequest {
+  /** Expected checkout root from Changes, verified against the live checkout. */
+  root: string;
+  /** Checkout-relative slash path of an existing regular file to replace. */
+  path: string;
+  /** Optional task session selector when saving inside a delegated checkout. */
+  session_id?: string;
+  /** Optional registered worktree selector when saving inside a project checkout. */
+  worktree_id?: string;
+  /** Complete UTF-8 file contents to write atomically. */
+  content: string;
+  /** Lowercase hex SHA-256 expected on disk before replacing the file. */
+  expected_hash: string;
 }
 
-/** Bounded before and after text for one section of a patch. */
-model WebDiffContents {
-  preview: WebChange.preview;
-  diagnostic?: string;
-  old_name?: string;
-  old_content?: string;
-  new_name?: string;
-  new_content?: string;
+/** Verification metadata returned after an atomic working-tree diff save. */
+model WebDiffFileSaveResponse {
+  /** Lowercase hex SHA-256 of the exact bytes written to disk. */
+  content_hash: string;
+  /** Exact byte length written to disk. */
+  @minValue(0)
+  size: int64;
 }
+
+alias WebDiffFileSaveFailure =
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebReviewError | WebFileErrorDetail; }
+  | { @statusCode status: 404; @body detail: WebReviewError | WebFileErrorDetail; }
+  | { @statusCode status: 409; @body detail: WebFileConflictError | WebReviewError; }
+  | { @statusCode status: 413; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 422; @body detail: WebReviewError | WebFileErrorDetail; }
+  | { @statusCode status: 500; @body detail: WebReviewError | WebFileErrorDetail; }
+  | { @statusCode status: 503; @body detail: WebReviewError; };
 
 alias WebReviewFailure =
   { @statusCode status: 403; @body detail: WebReviewError; }
@@ -2907,23 +2972,17 @@ op getDiff(
   @query commit?: string,
   /** Apply the background Git read budget. */
   @query automatic?: boolean = false,
-): WebDiffResponse | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+): WebDiff | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
 
-@get
-@route("/api/v1/web/tasks/{id}/diff/contents")
-@operationId("GetDiffContents")
+@put
+@route("/api/v1/web/tasks/{id}/diff/file")
+@operationId("SaveTaskDiffFile")
 @tag("web")
-op getDiffContents(
+@doc("Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified task checkout.")
+op saveTaskDiffFile(
   @path id: string,
-  @query root: string,
-  @query path: string,
-  @query layer: WebGitDiffLayer,
-  @query section: WebGitDiffContentSection,
-  @query session_id?: string,
-  @query base?: string,
-  @query commit?: string,
-  @header("Subfleet-Patch-Version") patchVersion: string,
-): WebDiffContents | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+  @body input: WebDiffFileSaveRequest,
+): WebDiffFileSaveResponse | WebDiffFileSaveFailure;
 
 @get
 @route("/api/v1/web/projects/{projectKey}/diff")
@@ -2940,37 +2999,17 @@ op getProjectDiff(
   @query commit?: string,
   /** Apply the background Git read budget. */
   @query automatic?: boolean = false,
-): WebDiffResponse | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+): WebDiff | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
 
-@get
-@route("/api/v1/web/projects/{projectKey}/diff/contents")
-@operationId("GetProjectDiffContents")
+@put
+@route("/api/v1/web/projects/{projectKey}/diff/file")
+@operationId("SaveProjectDiffFile")
 @tag("web")
-op getProjectDiffContents(
+@doc("Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified project checkout.")
+op saveProjectDiffFile(
   @path projectKey: string,
-  @query root: string,
-  @query path: string,
-  @query layer: WebGitDiffLayer,
-  @query section: WebGitDiffContentSection,
-  @query worktree_id?: string,
-  @query base?: string,
-  @query commit?: string,
-  @header("Subfleet-Patch-Version") patchVersion: string,
-): WebDiffContents | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
-
-/** A concrete section with its own pair of sides. */
-@extension("x-enum-varnames", #[
-  "WebGitDiffContentSectionStaged",
-  "WebGitDiffContentSectionUnstaged",
-  "WebGitDiffContentSectionCommitted",
-  "WebGitDiffContentSectionCommit",
-])
-union WebGitDiffContentSection {
-  staged: "staged",
-  unstaged: "unstaged",
-  committed: "committed",
-  commit: "commit",
-}
+  @body input: WebDiffFileSaveRequest,
+): WebDiffFileSaveResponse | WebDiffFileSaveFailure;
 
 union WebGitDiffLayer {
   local: "local",
@@ -4269,7 +4308,9 @@ enum WebFilePreviewKind {
     "WebFileErrorGrantInvalid",
     "WebFileErrorFileNotFound",
     "WebFileErrorPermissionDenied",
+    "WebFileErrorProtectedPath",
     "WebFileErrorNonRegularFile",
+    "WebFileErrorPayloadTooLarge",
     "WebFileErrorInternalError",
     "WebFileErrorUnknownTask",
     "WebFileErrorUnknownProject",
@@ -4283,7 +4324,9 @@ enum WebFileErrorCode {
   grant_invalid,
   file_not_found,
   permission_denied,
+  protected_path,
   non_regular_file,
+  payload_too_large,
   internal_error,
   unknown_task,
   unknown_project,
@@ -4304,6 +4347,22 @@ enum WebFileOriginKind {
 model WebFileOrigin {
   kind: WebFileOriginKind;
   id: string;
+}
+
+/** Request body for conditional atomic file save via an active FileViewer grant. */
+model WebFileSaveRequest {
+  /** Complete UTF-8 file contents to write atomically. */
+  content: string;
+  /** Lowercase hex SHA-256 expected on disk before replacing the file. */
+  expected_hash: string;
+}
+
+/** Conflict error returned when the file on disk changed before save. */
+model WebFileConflictError {
+  code: "conflict";
+  error: string;
+  /** Lowercase hex SHA-256 currently observed on disk. */
+  current_hash: string;
 }
 
 /** Structured error payload returned by Web Monitor file endpoints. */
@@ -4384,6 +4443,23 @@ op getWebFile(
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 403; @body detail: WebFileErrorDetail; }
   | { @statusCode status: 404; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 422; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 500; @body detail: WebFileErrorDetail; };
+
+@put
+@route("/api/v1/web/files/{token}")
+@operationId("SaveWebFile")
+@tag("web")
+@doc("Conditionally and atomically save UTF-8 text to an existing authorized file grant.")
+op saveWebFile(
+  @path token: string,
+  @body input: WebFileSaveRequest,
+): WebFileResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 404; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 409; @body detail: WebFileConflictError | WebFileErrorDetail; }
+  | { @statusCode status: 413; @body detail: WebFileErrorDetail; }
   | { @statusCode status: 422; @body detail: WebFileErrorDetail; }
   | { @statusCode status: 500; @body detail: WebFileErrorDetail; };
 

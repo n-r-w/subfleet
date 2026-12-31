@@ -6,7 +6,6 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
-	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
 //go:generate go tool mockgen -source=checkout_interfaces.go -destination=checkout_interfaces_mock_test.go -package=web -build_constraint=!integration
@@ -22,7 +21,7 @@ type ReviewUsecase interface {
 		base, commit mo.Option[string],
 		selectedOnly bool,
 	) (Changes, error)
-	// Diff reads one file without treating the expected root as authority.
+	// Diff reads layer-exact bounded sections without treating the expected root as authority.
 	Diff(
 		ctx context.Context,
 		target ReviewTarget,
@@ -30,9 +29,8 @@ type ReviewUsecase interface {
 		layer gitops.DiffLayer,
 		base, commit mo.Option[string],
 	) (ReviewDiff, error)
-	// DiffContents reads one section only while its parent patch version is current.
-	DiffContents(ctx context.Context, target ReviewTarget, root, path string, layer, section gitops.DiffLayer,
-		base, commit mo.Option[string], expectedVersion string) (review.DiffContents, error)
+	// SaveDiffFile verifies the checkout and atomically replaces an existing regular working-tree file.
+	SaveDiffFile(ctx context.Context, cmd SaveDiffFileCommand) (SavedDiffFile, error)
 }
 
 // GitOpsUsecase operates on a selected Workbench checkout.
@@ -109,6 +107,8 @@ type FileUsecase interface {
 	AvailableFiles(ctx context.Context, tokens []string) FileAvailability
 	// InspectFile reads metadata and a bounded preview for a grant.
 	InspectFile(ctx context.Context, token string) (FileInspectView, error)
+	// SaveFile conditionally and atomically saves UTF-8 text through an active grant.
+	SaveFile(ctx context.Context, cmd SaveFileCommand) (FileInspectView, error)
 	// CheckFileBlameStatus checks Git eligibility for a granted source file.
 	CheckFileBlameStatus(ctx context.Context, token string) (FileBlameStatusView, error)
 	// BlameFile attributes the current source rows of a granted file.

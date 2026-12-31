@@ -59,7 +59,7 @@ func (s *Browser) DecorateProjectFiles(
 		result.Error = review.ErrStale.Error()
 		return result, nil
 	}
-	status, _, err := adapter.readStatus(ctx, checkout, mo.None[string]())
+	status, _, _, err := adapter.readStatus(ctx, checkout, mo.None[string](), false)
 	if err != nil {
 		result.Error = err.Error()
 		return result, ctx.Err()
