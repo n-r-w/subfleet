@@ -67,6 +67,11 @@ export function patchSettings(
   );
 }
 
+/** Encodes a boolean setting value with only its matching arm set. */
+export function boolSettingValue(bool_value: boolean): SettingsSchemas['WebSettingValue'] {
+  return { kind: 'bool', bool_value };
+}
+
 /** Encodes a string setting value with only its matching arm set. */
 export function stringSettingValue(string_value: string): SettingsSchemas['WebSettingValue'] {
   return { kind: 'string', string_value };

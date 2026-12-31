@@ -67,6 +67,16 @@ export function formatFullCalendarDateTime(iso?: string, reference = new Date())
   );
 }
 
+/** Suffix appended to compact relative elapsed ages. */
+const RELATIVE_AGO_SUFFIX = ' ago';
+
+/** Formats a past epoch millisecond timestamp as a compact human-readable relative age. */
+export function formatRelativeAgo(occurredAtMs: number, nowMs = Date.now()): string {
+  if (!Number.isFinite(occurredAtMs) || !Number.isFinite(nowMs)) return '';
+  const elapsedMs = Math.max(0, nowMs - occurredAtMs);
+  return `${formatDuration(elapsedMs)}${RELATIVE_AGO_SUFFIX}`;
+}
+
 // Formats elapsed milliseconds to the largest display unit, clamping negative spans.
 export function formatDuration(ms: number) {
   if (!Number.isFinite(ms)) return '';

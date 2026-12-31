@@ -6,18 +6,23 @@ import { ProjectGeneral } from './ProjectGeneral';
 import { ProjectSetupScript } from './ProjectSetupScript';
 import { ProjectTabs } from './ProjectTabs';
 import { ProjectWorktreesPanel } from './ProjectWorktreesPanel';
+import './project-settings-modal.css';
+import '../settings/settings-tabs-overflow.css';
 
 /** Top-level views in project settings. */
-type ProjectSettingsTab = 'general' | 'worktrees' | 'setup' | 'memory' | 'git';
+type ProjectSettingsTab = 'general' | 'worktrees' | 'setup' | 'memory' | 'git' | 'titles';
 
-/** Git settings code is needed only for the corresponding project tab. */
+/** Git and chat title settings code load only when their corresponding project tabs open. */
 const ProjectGitSettingsTab = lazy(() => import('../settings/ProjectGitSettingsTab'));
+const ProjectChatTitleSettingsTab = lazy(() => import('../settings/ProjectChatTitleSettingsTab'));
 
 /** Settings shared by Git projects and plain directories. */
 const GENERAL_TAB = { key: 'general', label: 'General' } as const;
 const MEMORY_TAB = { key: 'memory', label: 'Memory' } as const;
+/** Per-project chat title instructions override tab available on all registered projects. */
+const TITLES_TAB = { key: 'titles', label: 'Chat titles' } as const;
 
-/** Fixed tab order and visible labels. */
+/** Fixed tab order and visible labels for Git repositories. */
 const TABS = [
   GENERAL_TAB,
   { key: 'worktrees', label: 'Worktrees' },
@@ -26,6 +31,11 @@ const TABS = [
   { key: 'git', label: 'Git writing' },
 ] as const;
 
+/** Dialog class enabling horizontal scrolling across project settings tabs on narrow screens. */
+const PROJECT_SETTINGS_DIALOG_CLASS = 'sf-project-settings-dialog';
+/** Chunk error title when the lazy project chat titles tab fails to load. */
+const CHAT_TITLES_LOAD_ERROR = 'Chat titles settings could not be loaded.';
+
 /** A project management surface separate from chat launch. */
 export default function ProjectSettingsModal({
   projectKey,
@@ -33,6 +43,7 @@ export default function ProjectSettingsModal({
   path,
   homePath,
   isGit,
+  registered,
   memoryExcluded,
   onClose,
   onWorkspaceChanged,
@@ -46,6 +57,8 @@ export default function ProjectSettingsModal({
   path?: string;
   /** Whether Git-only settings are available. */
   isGit: boolean;
+  /** Whether the project is registered (enabling project-scoped chat title overrides). */
+  registered: boolean;
   /** Whether memory is excluded according to the opening project row. */
   memoryExcluded: boolean;
   /** Home directory for path abbreviation. */
@@ -59,19 +72,24 @@ export default function ProjectSettingsModal({
 }) {
   const [view, setView] = useState<ProjectSettingsTab | 'import'>('general');
   const tab = view === 'import' ? 'worktrees' : view;
+  // Keep Chat titles mounted after first visit so in-flight saves, drafts, and errors survive tab switches.
+  const [titlesMounted, setTitlesMounted] = useState(false);
+  if (registered && tab === 'titles' && !titlesMounted) {
+    setTitlesMounted(true);
+  }
+  const visibleTabs = [
+    ...(isGit ? TABS : [GENERAL_TAB, MEMORY_TAB]),
+    ...(registered ? [TITLES_TAB] : []),
+  ];
   return (
     <ProjectDialog
       title={name ? `Project settings · ${name}` : 'Project settings'}
       fixed
       width={800}
+      className={PROJECT_SETTINGS_DIALOG_CLASS}
       onClose={onClose}
     >
-      <ProjectTabs
-        label="Project settings"
-        tabs={isGit ? TABS : [GENERAL_TAB, MEMORY_TAB]}
-        active={tab}
-        onSelect={setView}
-      />
+      <ProjectTabs label="Project settings" tabs={visibleTabs} active={tab} onSelect={setView} />
       <ProjectGeneral
         projectKey={projectKey}
         name={name ?? ''}
@@ -114,6 +132,25 @@ export default function ProjectSettingsModal({
             <ProjectGitSettingsTab projectKey={projectKey} onClose={onClose} />
           </Suspense>
         </ChunkErrorBoundary>
+      )}
+      {registered && titlesMounted && (
+        <div
+          role="tabpanel"
+          id="sf-project-titles-panel"
+          aria-labelledby="sf-project-titles-tab"
+          className="sf-project-settings-panel"
+          hidden={tab !== 'titles'}
+        >
+          <ChunkErrorBoundary errorTitle={CHAT_TITLES_LOAD_ERROR}>
+            <Suspense fallback={<ChunkLoading />}>
+              <ProjectChatTitleSettingsTab
+                projectKey={projectKey}
+                projectName={name}
+                onClose={onClose}
+              />
+            </Suspense>
+          </ChunkErrorBoundary>
+        </div>
       )}
       {tab === 'memory' && (
         <ProjectMemoryTab

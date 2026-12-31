@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	chattitleuc "github.com/n-r-w/subfleet/internal/usecase/chattitle"
 	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 )
@@ -25,11 +26,12 @@ type Service struct {
 	namespaces map[settings.Namespace]NamespaceRegistration
 }
 
-// Verify that registered settings serve the Workbench controller, Git drafting, and quota coordination.
+// Verify that registered settings serve the Workbench controller, Git drafting, quota, and chat titles.
 var (
-	_ web.SettingsUsecase     = (*Service)(nil)
-	_ gitopsuc.SettingsReader = (*Service)(nil)
-	_ quotauc.SettingsReader  = (*Service)(nil)
+	_ web.SettingsUsecase        = (*Service)(nil)
+	_ gitopsuc.SettingsReader    = (*Service)(nil)
+	_ quotauc.SettingsReader     = (*Service)(nil)
+	_ chattitleuc.SettingsReader = (*Service)(nil)
 )
 
 // New builds a settings service with startup-registered namespaces.
@@ -205,6 +207,9 @@ func (s *Service) mutate(ctx context.Context, namespace settings.Namespace, proj
 	}
 	if applyErr := s.store.ApplyPatch(ctx, mutation); applyErr != nil {
 		return settings.ResolvedNamespace{}, applyErr
+	}
+	if reg.OnChanged != nil {
+		reg.OnChanged(ctx, scope)
 	}
 	resolved, err := s.resolve(ctx, reg.Spec, kinds, scope, projectKey)
 	// The write committed even if the request can no longer read the updated snapshot.

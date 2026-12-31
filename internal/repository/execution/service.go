@@ -5,6 +5,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/repository/workspace"
+	chattitleuc "github.com/n-r-w/subfleet/internal/usecase/chattitle"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
@@ -25,6 +26,7 @@ var (
 	_ mcp.CallJournal               = (*Service)(nil)
 	_ executionuc.ManagedRepository = (*Service)(nil)
 	_ executionuc.SessionRepository = (*Service)(nil)
+	_ chattitleuc.Repository        = (*Service)(nil)
 )
 
 // New opens the session repository on the daemon pools.

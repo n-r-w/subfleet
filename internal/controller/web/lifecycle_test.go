@@ -23,7 +23,7 @@ func TestDeleteTaskRoute(t *testing.T) {
 	t.Parallel()
 	// Arrange a task deletion confirmed by the operator.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	lifecycle.EXPECT().DeleteTask(gomock.Any(), "orch-1", true).Return([]string{"orch-1"}, nil)
 	req := httptest.NewRequestWithContext(
 		t.Context(),
@@ -48,7 +48,7 @@ func TestDeleteBatchRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange both project scopes and an archive which has already been emptied.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", false, false, false).Return(ProjectDeletion{
 		TaskIDs: []string{"active", "archived"},
 		Deleted: true,
@@ -87,7 +87,7 @@ func TestDeleteProjectWorkspaceConflict(t *testing.T) {
 	t.Parallel()
 	// Arrange distinct checkout-count and ongoing-deletion conflicts.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	lifecycle.EXPECT().DeleteProject(gomock.Any(), "worktrees", false, false, false).
 		Return(ProjectDeletion{}, workspace.ProjectHasManagedWorktreesError{ManagedWorktreesCount: 2})
 	lifecycle.EXPECT().DeleteProject(gomock.Any(), "deleting", false, false, false).
@@ -121,7 +121,7 @@ func TestDeleteTaskActiveConflict(t *testing.T) {
 	t.Parallel()
 	// Arrange a task that became active before the unconfirmed request.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	lifecycle.EXPECT().DeleteTask(gomock.Any(), "orch-1", false).Return(nil, ActiveWorkConflictError{
 		RunningChats:           0,
 		ActiveSubagents:        2,
@@ -146,7 +146,7 @@ func TestArchiveTaskActiveConflict(t *testing.T) {
 	t.Parallel()
 	// Arrange an idle-looking task that started work before the request arrived.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodPost,
@@ -176,7 +176,7 @@ func TestEmptyArchiveGroupScoping(t *testing.T) {
 	t.Parallel()
 	// Arrange a lifecycle mock expecting valid and conflicted scoped and global fingerprinted deletes.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	filter := projectgroup.Filter{
 		GroupIDs:         []string{"grp_a"},
 		IncludeUngrouped: true,

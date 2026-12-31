@@ -165,7 +165,7 @@ func (s *Service) ChangeChat(
 			receipt.Revision = pending.Revision
 		}
 		stamp := time.Now().UnixMilli()
-		state, err := storeChat(ctx, tx, r, c, stamp)
+		state, err := storeChat(ctx, tx, r, c, stamp, receipt)
 		if err != nil {
 			return state, err
 		}
@@ -339,6 +339,7 @@ func storeChat(
 	prev uc.ManagedRecord,
 	c uc.ManagedChange,
 	stamp int64,
+	receipt *chat.Receipt,
 ) (chat.State, error) {
 	r := c.Record
 	v := r.State
@@ -347,16 +348,16 @@ func storeChat(
 		return v, err
 	}
 	if c.Title != "" {
-		const rename = `UPDATE managed_chats SET title=? WHERE orchestrator_id=?`
+		const rename = `UPDATE managed_chats SET title=?, title_source=? WHERE orchestrator_id=?`
 		// A title edit is independent of the current attempt and its live fault.
-		_, err := tx.ExecContext(ctx, rename, c.Title, id)
+		_, err := tx.ExecContext(ctx, rename, c.Title, chat.TitleSourceManual, id)
 		return v, err
 	}
-	if err := persistAttempt(ctx, tx, prev.State, r); err != nil {
+	if err := persistAttempt(ctx, tx, prev.State, r, receipt); err != nil {
 		return v, err
 	}
 	if following, ok := c.Following.Get(); ok {
-		if err := persistAttempt(ctx, tx, v, following); err != nil {
+		if err := persistAttempt(ctx, tx, v, following, receipt); err != nil {
 			return v, err
 		}
 		v = following.State
@@ -434,15 +435,17 @@ func storeChatActivity(
 
 // persistAttempt records the claim revision with a new attempt and sets the initial title only when native delivery
 // first becomes certain. A preceding explicit rename is already authoritative.
-func persistAttempt(ctx context.Context, tx *sql.Tx, prev chat.State, r uc.ManagedRecord) error {
+func persistAttempt(
+	ctx context.Context,
+	tx *sql.Tx,
+	prev chat.State,
+	r uc.ManagedRecord,
+	receipt *chat.Receipt,
+) error {
 	v := r.State
 	id := v.ID
 	if v.Delivery == execution.Acknowledged && prev.Delivery != execution.Acknowledged {
-		if err := recordInstructions(ctx, tx, r, execution.TurnAccepted); err != nil {
-			return err
-		}
-		const initialTitle = `UPDATE managed_chats SET title=? WHERE orchestrator_id=? AND title IS NULL`
-		if _, err := tx.ExecContext(ctx, initialTitle, r.Messages[0].Title(), id); err != nil {
+		if err := persistInitialTitle(ctx, tx, r, receipt); err != nil {
 			return err
 		}
 	}
@@ -490,6 +493,26 @@ func persistAttempt(ctx context.Context, tx *sql.Tx, prev chat.State, r uc.Manag
 		); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// persistInitialTitle records turn acceptance and writes the fallback title once for the first acknowledged attempt.
+func persistInitialTitle(ctx context.Context, tx *sql.Tx, r uc.ManagedRecord, receipt *chat.Receipt) error {
+	if err := recordInstructions(ctx, tx, r, execution.TurnAccepted); err != nil {
+		return err
+	}
+	const initialTitle = `UPDATE managed_chats SET title=?, title_source=? WHERE orchestrator_id=? AND title IS NULL`
+	res, err := tx.ExecContext(ctx, initialTitle, r.Messages[0].Title(), chat.TitleSourceFallback, r.State.ID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected > 0 && receipt != nil && receipt.InitialTitleAttempt == 0 {
+		receipt.InitialTitleAttempt = r.State.Version.AttemptID
 	}
 	return nil
 }

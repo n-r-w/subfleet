@@ -1,0 +1,8 @@
+.sf-project-settings-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sf-project-settings-panel[hidden] {
+  display: none;
+}

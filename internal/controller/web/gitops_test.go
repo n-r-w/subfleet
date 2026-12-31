@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/review"
+	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 )
 
 // TestGitCommitHTTP preserves stale-index codes, exact diagnostics, and partial success over HTTP.
@@ -22,7 +23,7 @@ func TestGitCommitHTTP(t *testing.T) {
 	t.Parallel()
 	// Arrange a commit request and a later push failure after a successful local commit.
 	mock := NewMockGitOpsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil, nil)
 	const path = "/api/v1/web/tasks/task/git/commit"
 	const body = `{"root":"/checkout","session_id":"member","message":"Ready","expected_branch":"main",
         "expected_index_hash":"fingerprint","push":true,"remote":"origin",
@@ -158,6 +159,23 @@ func TestGitCommandFailures(t *testing.T) {
 			}, result.body)
 		})
 	}
+	t.Run("upstream textgen command", func(t *testing.T) {
+		t.Parallel()
+		// Arrange an upstream one-shot text generation failure carrying CLI stderr.
+		err := &domaintextgen.CommandError{
+			Cause:      errors.New("exit status 7"),
+			Diagnostic: "",
+			Stderr:     "provider rejected request",
+		}
+		// Act on the text generation command error.
+		result := gitFailure(err, true)
+		// Assert upstream textgen CommandError maps identically to 502 command_failed.
+		require.Equal(t, http.StatusBadGateway, result.status)
+		require.Equal(t, webapi.WebGitError{
+			Code:  webapi.WebGitErrorCodeCommandFailed,
+			Error: err.Error(),
+		}, result.body)
+	})
 }
 
 // TestGitOperationHTTP passes explicit selections to path and branch mutations and maps their results.
@@ -165,7 +183,7 @@ func TestGitOperationHTTP(t *testing.T) {
 	t.Parallel()
 	// Arrange accepted requests against one checkout.
 	mock := NewMockGitOpsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil, nil)
 	const taskID, root, path = "task", "/checkout", "one.go"
 	const prefix = "/api/v1/web/tasks/" + taskID + "/git/"
 	const target = `{"root":"/checkout"}`
@@ -263,7 +281,7 @@ func TestGitWritingHTTP(t *testing.T) {
 	t.Parallel()
 	// Arrange explicit review selections, an editable commit draft, and an editable review draft.
 	mock := NewMockGitOpsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock, nil, nil, nil, nil, nil)
 	const prefix = "/api/v1/web/tasks/task/git/"
 	const root, task, remote, source, target = "/checkout", "task", "origin", "topic", "main"
 	const pair = `"root":"/checkout","remote":"origin","source_branch":"topic","target_branch":"main"`

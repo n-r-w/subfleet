@@ -105,7 +105,7 @@ func (s *State) handlePendingSteerResponse(ctx context.Context, frame framing.En
 	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
 	stopReason := ""
 	if rpcErr == nil {
-		stopReason = decodeStopReason(raw)
+		stopReason = DecodeStopReason(raw)
 	}
 	if s.priorEnded {
 		return s.finishCancelDrainedSteer(ctx, stopReason, rpcErr)
@@ -182,7 +182,7 @@ func (s *State) handleDelegatedActiveWithSteer(ctx context.Context, frame framin
 	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
 	stopReason := ""
 	if rpcErr == nil {
-		stopReason = decodeStopReason(raw)
+		stopReason = DecodeStopReason(raw)
 	}
 	if s.canceling {
 		return true, s.saveCancelDrainedTurn1(ctx, stopReason, rpcErr)
@@ -263,7 +263,7 @@ func (s *State) finishTurn1AfterSteerCompleted(ctx context.Context, frame framin
 	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
 	stopReason := ""
 	if rpcErr == nil {
-		stopReason = decodeStopReason(raw)
+		stopReason = DecodeStopReason(raw)
 	}
 	if rpcErr != nil || stopReason == StopReasonRefusal {
 		if err := s.flushOutputs(ctx); err != nil {

@@ -129,6 +129,18 @@ type promptResult struct {
 	StopReason string `json:"stopReason"`
 }
 
+// DecodeStopReason extracts stopReason from an ACP session/prompt response object.
+func DecodeStopReason(raw jsontext.Value) string {
+	if len(raw) == 0 || raw.Kind() != jsontext.KindBeginObject {
+		return ""
+	}
+	var res promptResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return ""
+	}
+	return res.StopReason
+}
+
 // State owns active turn, concurrent steering, in-turn retries, and first-prompt instruction tracking.
 type State struct {
 	// Managed selects managed-session submission, evidence, and steering rules.
@@ -192,11 +204,11 @@ type State struct {
 	// activeIsCommand records whether the active prompt is a native command.
 	activeIsCommand bool
 	// activePromptBlocks retains the prompt blocks for potential retry replay.
-	activePromptBlocks []promptBlock
+	activePromptBlocks []PromptBlock
 	// pendingSteerIsCommand records whether the queued steering prompt is a native command.
 	pendingSteerIsCommand bool
 	// pendingSteerBlocks retains the queued steering prompt blocks until promotion.
-	pendingSteerBlocks []promptBlock
+	pendingSteerBlocks []PromptBlock
 	// pendingSteerCompleted reports that a delegated steer returned end_turn before Turn 1 responded.
 	pendingSteerCompleted bool
 	// steerAnswerOffset marks the coalescer answer index predating the queued steer or Turn 1 drain end.
@@ -279,7 +291,7 @@ func (s *State) Submit(
 	}
 	blocks := s.buildPromptBlocks(prompt, command)
 	id := s.NextID()
-	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, promptParams{
+	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, PromptParams{
 		SessionID: sessionID,
 		Prompt:    blocks,
 	}); err != nil {
@@ -329,9 +341,9 @@ func (s *State) submitSteer(
 	if s.retryPending && s.BeforeTurn != nil {
 		s.BeforeTurn()
 	}
-	blocks := []promptBlock{textBlock(prompt)}
+	blocks := []PromptBlock{textBlock(prompt)}
 	id := s.NextID()
-	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, promptParams{
+	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, PromptParams{
 		SessionID: sessionID,
 		Prompt:    blocks,
 	}); err != nil {
@@ -417,7 +429,7 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnR
 	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
 	stopReason := ""
 	if rpcErr == nil {
-		stopReason = decodeStopReason(raw)
+		stopReason = DecodeStopReason(raw)
 		if s.Managed {
 			rpcErr = incompleteTurn(stopReason)
 		}
@@ -467,7 +479,7 @@ func (s *State) publishOutcome(ctx context.Context, outcome TurnOutcome, stopRea
 }
 
 // buildPromptBlocks appends standing instructions on the first non-command prompt when not native.
-func (s *State) buildPromptBlocks(prompt string, command bool) []promptBlock {
+func (s *State) buildPromptBlocks(prompt string, command bool) []PromptBlock {
 	instructions := ""
 	if !command && !s.FirstPromptSent && !s.NativePrompt {
 		instructions = s.Instructions
@@ -483,16 +495,4 @@ func (s *State) emitRejected(ctx context.Context, attemptID int64, cause error) 
 	ev := executionuc.NewBarrierEvent(executionuc.SubmissionRejected, s.Epoch).ForAttempt(attemptID)
 	ev.Cause = cause
 	return s.Emit(ctx, ev)
-}
-
-// decodeStopReason extracts stopReason from a session/prompt response object.
-func decodeStopReason(raw jsontext.Value) string {
-	if len(raw) == 0 || raw.Kind() != jsontext.KindBeginObject {
-		return ""
-	}
-	var res promptResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return ""
-	}
-	return res.StopReason
 }

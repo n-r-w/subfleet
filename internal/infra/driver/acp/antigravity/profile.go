@@ -97,6 +97,7 @@ var (
 	_ acp.PromptBoundCommandsProfile = (*profile)(nil)
 	_ acp.TurnUsageMetaProfile       = (*profile)(nil)
 	_ acp.QuotaProfile               = (*profile)(nil)
+	_ acp.TextGenProfile             = (*profile)(nil)
 )
 
 // ManagedWaitLimit leaves 30 seconds for overhead before the native 180-second MCP deadline.

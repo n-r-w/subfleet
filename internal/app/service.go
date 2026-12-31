@@ -22,10 +22,12 @@ import (
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
+	domainchattitle "github.com/n-r-w/subfleet/internal/domain/chattitle"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/quota"
+	domainsettings "github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/infra/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
@@ -51,6 +53,7 @@ import (
 	workspacerepo "github.com/n-r-w/subfleet/internal/repository/workspace"
 	workstagerepo "github.com/n-r-w/subfleet/internal/repository/workstage"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	chattitleuc "github.com/n-r-w/subfleet/internal/usecase/chattitle"
 	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -69,6 +72,7 @@ import (
 	settingsuc "github.com/n-r-w/subfleet/internal/usecase/settings"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	terminaluc "github.com/n-r-w/subfleet/internal/usecase/terminal"
+	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
@@ -126,6 +130,7 @@ type Service struct {
 	memoryHTTP    *memoryhttp.Service
 	daemon        *daemon.Service
 	quota         *quotauc.Service
+	chatTitles    *chattitleuc.Service
 	taskLifecycle *lifecycleuc.Service
 	workspaces    *workspaceuc.Service
 	terminals     *terminaluc.Service
@@ -171,8 +176,9 @@ func New(
 	memoryDB := memorydb.New(ctx, cfg.StateDir)
 	memoryHTTP := memoryhttp.New()
 	var quotaSvc *quotauc.Service
+	var chatTitles *chattitleuc.Service
 	closeStartup := func() error {
-		return closeStartupResources(quotaSvc, memoryHTTP, webListener, listener, memoryDB, db)
+		return closeStartupResources(quotaSvc, chatTitles, memoryHTTP, webListener, listener, memoryDB, db)
 	}
 	if sweepErr := acpDriver.SweepStaleArtifacts(ctx); sweepErr != nil {
 		return nil, errors.Join(fmt.Errorf("clean stale ACP artifacts: %w", sweepErr), closeStartup())
@@ -197,16 +203,30 @@ func New(
 		Activation: mcpcontroller.FormatActivation,
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
-	writers := []gitopsuc.TextGeneratorRegistration{
+	gitTextGen := textgenuc.New(agents, []textgenuc.Registration{
 		{Driver: driver.PiRPC, Generator: piAdapter},
 		{Driver: driver.CodexAppServer, Generator: codexAdapter},
-	}
-	validateWriting := gitopsuc.ValidateWritingSettings(agents, writers)
-	settings := settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{
-		{Spec: gitops.CommitNamespaceSpec(), Validate: validateWriting},
-		{Spec: gitops.ReviewNamespaceSpec(), Validate: validateWriting},
-		{Spec: quota.SettingsNamespaceSpec(), Validate: quota.ValidateSettings},
 	})
+	titleTextGen := textgenuc.New(agents, []textgenuc.Registration{
+		{Driver: driver.PiRPC, Generator: piAdapter},
+		{Driver: driver.CodexAppServer, Generator: codexAdapter},
+		{Driver: driver.ACP, Generator: acpDriver},
+	})
+	titleDiag := chattitleuc.NewDiagnostics()
+	validateWriting := gitTextGen.ValidateBackend(gitops.FieldBackend)
+	settings := settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{
+		{Spec: gitops.CommitNamespaceSpec(), Validate: validateWriting, OnChanged: nil},
+		{Spec: gitops.ReviewNamespaceSpec(), Validate: validateWriting, OnChanged: nil},
+		{Spec: quota.SettingsNamespaceSpec(), Validate: quota.ValidateSettings, OnChanged: nil},
+		{
+			Spec:     domainchattitle.NamespaceSpec(),
+			Validate: titleTextGen.ValidateBackend(domainchattitle.FieldBackend),
+			OnChanged: func(context.Context, domainsettings.Scope) {
+				titleDiag.Clear()
+			},
+		},
+	})
+	chatTitles = chattitleuc.New(executionStore, settings, titleTextGen, observations, titleDiag)
 	quotaSvc, err = quotauc.New(
 		ctx,
 		cfg,
@@ -236,6 +256,7 @@ func New(
 		},
 	)
 	executor.ConfigureQuotaNotifier(quotaSvc)
+	executor.ConfigureTitleNotifier(chatTitles)
 	operatorService := operator.New(queries, observations, dirs, workflows, runs, map[driver.Kind]operator.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
@@ -287,7 +308,7 @@ func New(
 		webFiles,
 		hostUser,
 	)
-	gitOps := gitopsuc.New(reviewer, gitOpsAdapter, hostreview.New(), writers, settings, agents, observations)
+	gitOps := gitopsuc.New(reviewer, gitOpsAdapter, hostreview.New(), gitTextGen, settings, observations)
 	registrations := registration.New(db)
 	if resetErr := registrations.ResetManaged(ctx); resetErr != nil {
 		return nil, errors.Join(fmt.Errorf("reset managed bindings: %w", resetErr), closeStartup())
@@ -363,6 +384,7 @@ func New(
 		liveWorkspace,
 		quotaSvc,
 		projectgroupuc.New(workspaceStore, observations),
+		chatTitles,
 	)
 	var webHandler http.Handler
 	if webListener != nil {
@@ -394,6 +416,7 @@ func New(
 		memoryHTTP:    memoryHTTP,
 		daemon:        lifecycle,
 		quota:         quotaSvc,
+		chatTitles:    chatTitles,
 		taskLifecycle: taskLifecycle,
 		workspaces:    workspaces,
 		terminals:     terminals,
@@ -404,6 +427,7 @@ func New(
 // closeStartupResources unwinds partially initialized daemon resources when startup fails.
 func closeStartupResources(
 	quotaSvc *quotauc.Service,
+	chatTitles *chattitleuc.Service,
 	memoryHTTP *memoryhttp.Service,
 	webListener, listener *net.TCPListener,
 	memoryDB *memorydb.Service,
@@ -411,6 +435,9 @@ func closeStartupResources(
 ) error {
 	if quotaSvc != nil {
 		quotaSvc.BeginShutdown()
+	}
+	if chatTitles != nil {
+		chatTitles.Close()
 	}
 	memoryHTTP.CloseIdleConnections()
 	var closeErr error
@@ -514,6 +541,7 @@ func (s *Service) Serve(ctx context.Context) error {
 	}
 	s.daemon.CloseReloadAdmission()
 	s.quota.BeginShutdown()
+	s.chatTitles.BeginShutdown()
 	s.workspaces.BeginShutdown()
 	s.terminals.BeginShutdown()
 	s.mcp.BeginShutdown()
@@ -542,6 +570,7 @@ func (s *Service) Serve(ctx context.Context) error {
 	quotaDrainCtx, cancelQuotaDrain := context.WithTimeout(shutdownCtx, shutdownTimeout)
 	defer cancelQuotaDrain()
 	quotaErr := s.quota.Close(quotaDrainCtx)
+	s.chatTitles.Close()
 	memoryErr := s.memory.Close(shutdownCtx)
 	s.memoryHTTP.CloseIdleConnections()
 	finalErr := errors.Join(

@@ -15,16 +15,24 @@ const (
 	instructionsFormat = "<system_instructions>\n%s\n</system_instructions>"
 )
 
-// promptParams is the wire payload for ACP session/prompt.
-type promptParams struct {
+// PromptParams is the wire payload for ACP session/prompt.
+type PromptParams struct {
 	// SessionID targets the active ACP session.
 	SessionID string `json:"sessionId"`
 	// Prompt holds the ordered text and image content blocks.
-	Prompt []promptBlock `json:"prompt"`
+	Prompt []PromptBlock `json:"prompt"`
 }
 
-// promptBlock represents an ACP text or base64 image content block.
-type promptBlock struct {
+// NewTextPromptParams builds a single-block plain-text ACP session/prompt payload.
+func NewTextPromptParams(sessionID, text string) PromptParams {
+	return PromptParams{
+		SessionID: sessionID,
+		Prompt:    []PromptBlock{textBlock(text)},
+	}
+}
+
+// PromptBlock represents an ACP text or base64 image content block.
+type PromptBlock struct {
 	// Type is the ACP content block discriminator ("text" or "image").
 	Type string `json:"type"`
 	// Text carries text content when Type is "text".
@@ -36,8 +44,8 @@ type promptBlock struct {
 }
 
 // textBlock constructs an ACP text content block.
-func textBlock(text string) promptBlock {
-	return promptBlock{
+func textBlock(text string) PromptBlock {
+	return PromptBlock{
 		Type: contentTypeText,
 		Text: text,
 		Data: nil,
@@ -46,9 +54,9 @@ func textBlock(text string) promptBlock {
 }
 
 // appendImageBlocks converts image inputs into ACP image content blocks appended to blocks.
-func appendImageBlocks(blocks []promptBlock, images []chat.ImageInput) []promptBlock {
+func appendImageBlocks(blocks []PromptBlock, images []chat.ImageInput) []PromptBlock {
 	for _, part := range images {
-		blocks = append(blocks, promptBlock{
+		blocks = append(blocks, PromptBlock{
 			Type: contentTypeImage,
 			Text: "",
 			Data: part.Data,
@@ -61,8 +69,8 @@ func appendImageBlocks(blocks []promptBlock, images []chat.ImageInput) []promptB
 // composePromptBlocks places user prompt blocks before system instructions so leading
 // slash invocations start at offset 0, separating consecutive text blocks with blank lines
 // for ACP peers that concatenate text blocks without delimiters.
-func composePromptBlocks(prompts []executionuc.Prompt, instructions string) []promptBlock {
-	blocks := make([]promptBlock, 0, len(prompts)+1)
+func composePromptBlocks(prompts []executionuc.Prompt, instructions string) []PromptBlock {
+	blocks := make([]PromptBlock, 0, len(prompts)+1)
 	hasText := false
 	for _, part := range prompts {
 		if part.Text != "" {
@@ -83,7 +91,7 @@ func composePromptBlocks(prompts []executionuc.Prompt, instructions string) []pr
 		blocks = append(blocks, textBlock(text))
 	}
 	if len(blocks) == 0 {
-		return []promptBlock{textBlock("")}
+		return []PromptBlock{textBlock("")}
 	}
 	return blocks
 }

@@ -195,6 +195,15 @@ type ChatSignals interface {
 	SubscribeHistory(string) (<-chan struct{}, func())
 }
 
+// TitleNotifier triggers background chat title generation after an initial fallback title commits
+// and cancels in-flight generation when the operator manually renames a chat.
+type TitleNotifier interface {
+	// TriggerInitialTitle schedules one asynchronous title generation for attemptID of taskID.
+	TriggerInitialTitle(taskID string, attemptID int64)
+	// CancelTask cancels any in-flight background title generation for taskID.
+	CancelTask(taskID string)
+}
+
 // unavailable supplies current state with a conflict, not a synthetic admission.
 func unavailable(state chat.State) error {
 	return workbench.ConflictError{

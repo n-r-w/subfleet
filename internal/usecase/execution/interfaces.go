@@ -32,7 +32,7 @@ type StopRepository interface {
 
 //go:generate go tool mockgen -destination=handle_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution AgentHandle,AttachableHandle
 
-//go:generate go tool mockgen -destination=publisher_mock_test.go -package=execution -build_constraint=!integration . LivePublisher,WorkflowSupport,QuotaTurnNotifier
+//go:generate go tool mockgen -destination=publisher_mock_test.go -package=execution -build_constraint=!integration . LivePublisher,WorkflowSupport,QuotaTurnNotifier,TitleNotifier
 
 // ManagedSteerer must verify the active attempt immediately before the native
 // write and publish SteeringDelivered with the operation ID only on proof.

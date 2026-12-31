@@ -26,10 +26,10 @@ func (s *State) DispatchRetry(ctx context.Context, sessionID, promptOverride str
 	s.Coalescer.PrepareRetry()
 	blocks := s.activePromptBlocks
 	if promptOverride != "" {
-		blocks = []promptBlock{textBlock(promptOverride)}
+		blocks = []PromptBlock{textBlock(promptOverride)}
 	}
 	id := s.NextID()
-	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, promptParams{
+	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, PromptParams{
 		SessionID: sessionID,
 		Prompt:    blocks,
 	}); err != nil {

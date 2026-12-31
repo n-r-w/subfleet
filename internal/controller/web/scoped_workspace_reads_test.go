@@ -30,7 +30,7 @@ func TestFileDecorationBatches(t *testing.T) {
 			// Arrange both ports without expectations: invalid requests must call neither.
 			ctrl := gomock.NewController(t)
 			browser, demand := NewMockFileBrowserUsecase(ctrl), NewMockMonitorDemandUsecase(ctrl)
-			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, browser, nil, nil, nil, nil, demand, nil, nil)
+			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, browser, nil, nil, nil, nil, demand, nil, nil, nil)
 			oversized, err := json.Marshal(map[string][]string{"paths": make([]string, maxDecorationPaths+1)})
 			require.NoError(t, err)
 

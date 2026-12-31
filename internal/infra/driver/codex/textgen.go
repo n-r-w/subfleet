@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/n-r-w/subfleet/internal/domain/gitops"
+	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
+	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 )
 
 // Codex's one-shot flags select an ephemeral read-only run with no user or project context.
@@ -39,7 +40,7 @@ const (
 )
 
 // GenerateText runs a one-shot draft without opening a coding session.
-func (*Service) GenerateText(ctx context.Context, req gitopsuc.GenerateTextRequest) (string, error) {
+func (*Service) GenerateText(ctx context.Context, req textgenuc.Request) (string, error) {
 	overrides, err := launch.Env(req.Backend)
 	if err != nil {
 		return "", err
@@ -74,18 +75,32 @@ func (*Service) GenerateText(ctx context.Context, req gitopsuc.GenerateTextReque
 	input := req.SystemPrompt + draftPromptSeparator + req.Prompt
 	stdout, stderr, err := proc.RunWithStdinStdout(ctx, draftName, binary, dir, args, env, input, draftStdoutLimit)
 	if err != nil {
-		return "", &gitops.CommandError{
-			Cause:  err,
-			Stderr: stderr,
+		return "", &domaintextgen.CommandError{
+			Cause:      err,
+			Diagnostic: "",
+			Stderr:     stderr,
 		}
 	}
-	//nolint:gosec // The file path is fixed within the private draft directory.
-	output, err := os.ReadFile(outFile)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	output, err := readBoundedOutput(outFile, draftStdoutLimit)
+	if err != nil {
 		return "", fmt.Errorf("read Codex draft output: %w", err)
 	}
 	if text := strings.TrimSpace(string(output)); text != "" {
 		return text, nil
 	}
 	return strings.TrimSpace(stdout), nil
+}
+
+// readBoundedOutput reads up to limit bytes from path, returning nil when the file does not exist.
+func readBoundedOutput(path string, limit int64) ([]byte, error) {
+	//nolint:gosec // The file path is fixed within the private draft directory.
+	file, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	return io.ReadAll(io.LimitReader(file, limit))
 }

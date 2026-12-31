@@ -176,6 +176,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/chat-titles/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetChatTitleStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/directories": {
         parameters: {
             query?: never;
@@ -2893,6 +2909,26 @@ export interface components {
             tool_server?: string;
             target_id?: string;
             error?: string;
+        };
+        /** @description Most recent failed automatic chat title generation attempt. */
+        WebChatTitleFailure: {
+            backend?: string;
+            error: string;
+            /** Format: int64 */
+            occurred_at_ms: number;
+        };
+        /** @description Single-source prompt template framing used to preview chat title instructions. */
+        WebChatTitlePromptTemplate: {
+            before_instructions: string;
+            after_instructions: string;
+            empty_instructions_prompt: string;
+            project_placeholder: string;
+        };
+        /** @description Eligible chat title backends, prompt framing, and most recent generation failure. */
+        WebChatTitleStatusResponse: {
+            backends: components["schemas"]["WebWritingBackend"][];
+            prompt_template: components["schemas"]["WebChatTitlePromptTemplate"];
+            last_failure?: components["schemas"]["WebChatTitleFailure"];
         };
         /** @description Terminal execution facts for an immediate child of the timeline owner. */
         WebChildSettlement: {
@@ -5618,6 +5654,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    GetChatTitleStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebChatTitleStatusResponse"];
                 };
             };
         };

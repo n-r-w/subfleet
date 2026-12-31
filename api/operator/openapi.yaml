@@ -521,6 +521,19 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - web
+  /api/v1/web/chat-titles/status:
+    get:
+      operationId: GetChatTitleStatus
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebChatTitleStatusResponse'
+      tags:
+        - web
   /api/v1/web/directories:
     get:
       operationId: ListDirectories
@@ -9801,6 +9814,52 @@ components:
         error:
           type: string
       description: Stable item coordinates within a managed attempt. A full update replaces prior deltas.
+    WebChatTitleFailure:
+      type: object
+      required:
+        - error
+        - occurred_at_ms
+      properties:
+        backend:
+          type: string
+        error:
+          type: string
+        occurred_at_ms:
+          type: integer
+          format: int64
+      description: Most recent failed automatic chat title generation attempt.
+    WebChatTitlePromptTemplate:
+      type: object
+      required:
+        - before_instructions
+        - after_instructions
+        - empty_instructions_prompt
+        - project_placeholder
+      properties:
+        before_instructions:
+          type: string
+        after_instructions:
+          type: string
+        empty_instructions_prompt:
+          type: string
+        project_placeholder:
+          type: string
+      description: Single-source prompt template framing used to preview chat title instructions.
+    WebChatTitleStatusResponse:
+      type: object
+      required:
+        - backends
+        - prompt_template
+      properties:
+        backends:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebWritingBackend'
+        prompt_template:
+          $ref: '#/components/schemas/WebChatTitlePromptTemplate'
+        last_failure:
+          $ref: '#/components/schemas/WebChatTitleFailure'
+      description: Eligible chat title backends, prompt framing, and most recent generation failure.
     WebChildSettlement:
       type: object
       required:

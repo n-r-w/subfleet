@@ -11,6 +11,7 @@ export function ProjectDialog({
   onClose,
   footer,
   busy,
+  className,
   children,
 }: {
   /** Accessible title and visible heading. */
@@ -25,6 +26,8 @@ export function ProjectDialog({
   footer?: ReactNode;
   /** Keeps a committed operation's result reachable. */
   busy?: boolean;
+  /** Optional extra CSS class added alongside sf-project-dialog. */
+  className?: string;
   /** Main content, optionally including tabs. */
   children: ReactNode;
 }) {
@@ -42,7 +45,7 @@ export function ProjectDialog({
       keyboard={!busy}
       mask={{ closable: !busy }}
       onCancel={onClose}
-      className="sf-project-dialog"
+      className={className ? `sf-project-dialog ${className}` : 'sf-project-dialog'}
       footer={footer ?? null}
       width={width ?? (fixed ? 620 : 460)}
     >

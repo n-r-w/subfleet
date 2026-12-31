@@ -29,7 +29,7 @@ func (s *State) submitManaged(ctx context.Context, sessionID string, input execu
 	}
 	blocks := composePromptBlocks(input.Prompts(), instructions)
 	id := s.NextID()
-	params := promptParams{
+	params := PromptParams{
 		SessionID: sessionID,
 		Prompt:    blocks,
 	}
@@ -60,13 +60,13 @@ func (s *State) SteerManaged(
 	if err := s.Emit(ctx, barrier); err != nil {
 		return executionuc.RefusalError{Cause: err}
 	}
-	blocks := make([]promptBlock, 0, 1+len(images))
+	blocks := make([]PromptBlock, 0, 1+len(images))
 	if action.Text != "" {
 		blocks = append(blocks, textBlock(action.Text))
 	}
 	blocks = appendImageBlocks(blocks, images)
 	id := s.NextID()
-	params := promptParams{
+	params := PromptParams{
 		SessionID: sessionID,
 		Prompt:    blocks,
 	}
@@ -116,7 +116,7 @@ func (s *State) handleManagedResponse(ctx context.Context, frame framing.Envelop
 // failure/poison for drain before late output arrives.
 func (s *State) handleOriginalWithSteer(ctx context.Context, frame framing.Envelope) (bool, error) {
 	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
-	clean := !s.canceling && rpcErr == nil && decodeStopReason(raw) == StopReasonEndTurn
+	clean := !s.canceling && rpcErr == nil && DecodeStopReason(raw) == StopReasonEndTurn
 	// Probe as end_turn when rpcErr == nil so Stop/cancel drain still catches text or log-only session loss
 	// before late drain output arrives, without flushing or splitting the open managed prose block.
 	outcome := s.classifyTurn(TurnInput{
@@ -200,7 +200,7 @@ func (s *State) observeManagedCorrection(ctx context.Context, frame framing.Enve
 			kind = executionuc.SteeringRefused
 		}
 	} else {
-		switch stop := decodeStopReason(raw); stop {
+		switch stop := DecodeStopReason(raw); stop {
 		case StopReasonEndTurn:
 			kind = executionuc.SteeringDelivered
 		case StopReasonRefusal:
@@ -250,10 +250,7 @@ func (s *State) runNativePrompt(
 ) (nonResumable bool, err error) {
 	s.BeforeTurn()
 	s.Coalescer.Reset()
-	params := promptParams{
-		SessionID: sessionID,
-		Prompt:    []promptBlock{textBlock(text)},
-	}
+	params := NewTextPromptParams(sessionID, text)
 	raw, err := call(ctx, framing.MethodSessionPrompt, params)
 	if s.OnPromptResult != nil {
 		if err == nil {
@@ -264,7 +261,7 @@ func (s *State) runNativePrompt(
 	}
 	stop, rpcErr := "", err
 	if err == nil {
-		stop = decodeStopReason(raw)
+		stop = DecodeStopReason(raw)
 		rpcErr = incompleteTurn(stop)
 	} else if _, ok := errors.AsType[framing.RPCError](err); !ok {
 		return false, err

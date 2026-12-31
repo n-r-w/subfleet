@@ -46,7 +46,7 @@ type PatchMutation struct {
 	UpdatedAtMs int64
 }
 
-// NamespaceRegistration pairs a typed schema with optional feature validation.
+// NamespaceRegistration pairs a typed schema with optional feature validation and post-commit callbacks.
 type NamespaceRegistration struct {
 	// Spec describes the namespace's fields.
 	Spec settings.NamespaceSpec
@@ -54,4 +54,6 @@ type NamespaceRegistration struct {
 	Validate func(
 		ctx context.Context, scope settings.Scope, effective, explicit map[string]settings.Value,
 	) []settings.FieldError
+	// OnChanged optionally runs after a patch or reset commits for this namespace.
+	OnChanged func(ctx context.Context, scope settings.Scope)
 }

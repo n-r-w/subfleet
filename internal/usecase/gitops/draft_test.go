@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
+	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 )
 
 const draftBudget = 100 * 1024
@@ -33,14 +34,13 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 	t.Parallel()
 
 	cases := []string{
-		"explicit", "priority", "fallback", "empty-style", "whitespace-style", "ineligible", "missing", "unavailable",
-		"none", "settings-error", "canceled",
+		"explicit", "auto", "empty-style", "whitespace-style", "no-backend", "settings-error", "canceled",
 	}
 	for _, name := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// Arrange the exact reviewed staged input, resolved project settings, and available writing backends.
+			// Arrange the exact reviewed staged input, resolved project settings, and runner behavior.
 			f := setup(t)
 			ctx := t.Context()
 			expectAuthorization(t, f)
@@ -52,46 +52,29 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 				Return(diff, indexHash, true, nil)
 			global := map[string]settings.Value{
 				gitops.FieldInstructions: settings.StringValue(globalStyle),
-				gitops.FieldModel: settings.StringValue(
-					"model",
-				),
-				gitops.FieldThinking: settings.StringValue("low"),
+				gitops.FieldModel:        settings.StringValue("model"),
+				gitops.FieldThinking:     settings.StringValue("low"),
 			}
 			project := map[string]settings.Value{gitops.FieldInstructions: settings.StringValue(projectStyle)}
-			preferred := backend("z-primary", writerKind, true)
-			fallback := backend("a-secondary", secondaryWriterKind, true)
-			other := backend("terminal", "other", true)
-			options, selected := []CatalogBackend{other, fallback, preferred}, preferred
+			wantBackend := ""
 			var wantErr error
+			var runnerErr error
 			switch name {
 			case "explicit":
-				global[gitops.FieldBackend], selected = settings.StringValue(fallback.Name), fallback
-			case "fallback":
-				preferred.Available = false
-				options, selected = []CatalogBackend{
-					other,
-					preferred,
-					backend("z-secondary", secondaryWriterKind, true),
-					fallback,
-				}, fallback
+				wantBackend = "a-secondary"
+				global[gitops.FieldBackend] = settings.StringValue(wantBackend)
 			case "empty-style":
 				project[gitops.FieldInstructions] = settings.StringValue("")
 			case "whitespace-style":
 				project[gitops.FieldInstructions] = settings.StringValue("  \n\t  ")
-			case "ineligible":
-				global[gitops.FieldBackend], wantErr = settings.StringValue(other.Name), gitops.ErrNoWritingBackend
-			case "missing":
-				global[gitops.FieldBackend], wantErr = settings.StringValue("missing"), gitops.ErrNoWritingBackend
-			case "unavailable":
-				preferred.Available = false
-				options = []CatalogBackend{preferred, fallback}
-				global[gitops.FieldBackend], wantErr = settings.StringValue(preferred.Name), gitops.ErrNoWritingBackend
-			case "none":
-				options, wantErr = []CatalogBackend{other}, gitops.ErrNoWritingBackend
+			case "no-backend":
+				wantErr = gitops.ErrNoWritingBackend
+				runnerErr = domaintextgen.ErrNoBackend
 			case "settings-error":
 				wantErr = errors.New("settings are not accessible")
 			case "canceled":
 				wantErr = context.Canceled
+				runnerErr = context.Canceled
 			}
 			key := checkoutBinding().ProjectKey
 			resolved := settings.ResolveNamespace(
@@ -106,19 +89,16 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 				call.Return(settings.ResolvedNamespace{}, wantErr)
 			} else {
 				call.Return(resolved, nil)
-				f.catalog.EXPECT().Backends(ctx).Return(options)
-			}
-			if wantErr == nil || name == "canceled" {
-				f.gen.EXPECT().
-					GenerateText(gomock.Any(), gomock.Any()).
-					DoAndReturn(func(genCtx context.Context, req GenerateTextRequest) (string, error) {
+				f.textGen.EXPECT().
+					Generate(gomock.Any(), gomock.Any()).
+					DoAndReturn(func(genCtx context.Context, req domaintextgen.Prompt) (domaintextgen.Completion, error) {
 						deadline, hasDeadline := genCtx.Deadline()
 						assert.True(t, hasDeadline)
 						assert.WithinDuration(t, time.Now().Add(draftGenerationTimeout), deadline, 5*time.Second)
-						assert.Equal(t, selected.Config, req.Backend)
+						assert.Equal(t, wantBackend, req.Backend)
 						assert.Equal(t, mo.Some("model"), req.Model)
 						assert.Equal(t, mo.Some("low"), req.Thinking)
-						assert.Equal(t, diff, req.Prompt)
+						assert.Equal(t, diff, req.Input)
 						assert.NotEmpty(t, req.SystemPrompt)
 						assert.NotContains(t, req.SystemPrompt, globalStyle)
 						before, after, hasDivider := strings.Cut(req.SystemPrompt, draftFormatDivider)
@@ -131,7 +111,16 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 							assert.NotEmpty(t, after)
 							assert.NotContains(t, after, projectStyle)
 						}
-						return " \n<think>\nplanning\n</think>\n```text\nSubject.\n\nBody.\n```\n ", wantErr
+						if runnerErr != nil {
+							return domaintextgen.Completion{
+								Text:    "",
+								Backend: wantBackend,
+							}, runnerErr
+						}
+						return domaintextgen.Completion{
+							Text:    " \n<think>\nplanning\n</think>\n```text\nSubject.\n\nBody.\n```\n ",
+							Backend: "writer",
+						}, nil
 					})
 			}
 
@@ -230,20 +219,21 @@ func TestDraftReviewSelectedPair(t *testing.T) {
 			}
 			resolved := settings.ResolveNamespace(gitops.ReviewNamespaceSpec(), settings.ScopeProject, key, global, nil)
 			f.settings.EXPECT().Resolve(ctx, gitops.NamespaceReview, key).Return(resolved, nil)
-			writer := backend("task-writer", writerKind, true)
-			f.catalog.EXPECT().Backends(ctx).Return([]CatalogBackend{writer})
-			f.gen.EXPECT().
-				GenerateText(gomock.Any(), gomock.Any()).
-				DoAndReturn(func(genCtx context.Context, req GenerateTextRequest) (string, error) {
+			f.textGen.EXPECT().
+				Generate(gomock.Any(), gomock.Any()).
+				DoAndReturn(func(genCtx context.Context, req domaintextgen.Prompt) (domaintextgen.Completion, error) {
 					_, hasDeadline := genCtx.Deadline()
 					assert.True(t, hasDeadline)
-					assert.Equal(t, committedInput, req.Prompt)
+					assert.Equal(t, committedInput, req.Input)
 					before, after, hasDivider := strings.Cut(req.SystemPrompt, draftFormatDivider)
 					assert.True(t, hasDivider)
 					assert.True(t, strings.HasSuffix(before, reviewStyle))
 					assert.NotEmpty(t, after)
 					assert.NotContains(t, after, reviewStyle)
-					return tc.output, nil
+					return domaintextgen.Completion{
+						Text:    tc.output,
+						Backend: "task-writer",
+					}, nil
 				})
 			cmd := web.GitDraftReviewCommand{
 				Checkout:     taskCheckout(taskID, mo.None[string](), root),

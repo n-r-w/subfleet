@@ -148,6 +148,9 @@ type ClientInterface interface {
 	// GetBoard performs a GET /api/v1/web/board (the `GetBoard` operationId) request.
 	GetBoard(ctx context.Context, params *GetBoardParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetChatTitleStatus performs a GET /api/v1/web/chat-titles/status (the `GetChatTitleStatus` operationId) request.
+	GetChatTitleStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListDirectories performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 	ListDirectories(ctx context.Context, params *ListDirectoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1149,6 +1152,19 @@ func (c *Client) EmptyArchive(ctx context.Context, params *EmptyArchiveParams, r
 // GetBoard performs a GET /api/v1/web/board (the `GetBoard` operationId) request.
 func (c *Client) GetBoard(ctx context.Context, params *GetBoardParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetBoardRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetChatTitleStatus performs a GET /api/v1/web/chat-titles/status (the `GetChatTitleStatus` operationId) request.
+func (c *Client) GetChatTitleStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetChatTitleStatusRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -4790,6 +4806,33 @@ func NewGetBoardRequest(server string, params *GetBoardParams) (*http.Request, e
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetChatTitleStatusRequest constructs an http.Request for the GetChatTitleStatus method
+func NewGetChatTitleStatusRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/chat-titles/status"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -12752,6 +12795,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetBoardWithResponse(ctx context.Context, params *GetBoardParams, reqEditors ...RequestEditorFn) (*GetBoardResponse, error)
 
+	// GetChatTitleStatusWithResponse performs a GET /api/v1/web/chat-titles/status (the `GetChatTitleStatus` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetChatTitleStatusWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetChatTitleStatusResponse, error)
+
 	// ListDirectoriesWithResponse performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -14455,6 +14503,47 @@ func (r GetBoardResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetBoardResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetChatTitleStatusResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebChatTitleStatusResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetChatTitleStatusResponse) GetJSON200() *WebChatTitleStatusResponse {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GetChatTitleStatusResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetChatTitleStatusResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetChatTitleStatusResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetChatTitleStatusResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -24824,6 +24913,17 @@ func (c *ClientWithResponses) GetBoardWithResponse(ctx context.Context, params *
 	return ParseGetBoardResponse(rsp)
 }
 
+// GetChatTitleStatusWithResponse performs a GET /api/v1/web/chat-titles/status (the `GetChatTitleStatus` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetChatTitleStatusWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetChatTitleStatusResponse, error) {
+	rsp, err := c.GetChatTitleStatus(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetChatTitleStatusResponse(rsp)
+}
+
 // ListDirectoriesWithResponse performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -27642,6 +27742,32 @@ func ParseGetBoardResponse(rsp *http.Response) (*GetBoardResponse, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetChatTitleStatusResponse parses an HTTP response from a GetChatTitleStatusWithResponse call
+func ParseGetChatTitleStatusResponse(rsp *http.Response) (*GetChatTitleStatusResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetChatTitleStatusResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebChatTitleStatusResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 

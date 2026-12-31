@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
+	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 )
 
 // Draft input size and execution time budgets for isolated writing runs.
@@ -30,11 +32,6 @@ const (
 		"Return only this output, without commentary or outer code fences."
 	draftParagraph     = "\n\n"
 	draftFormatDivider = "\n\n---\n"
-	markdownFence      = "```"
-	thinkOpen          = "<think>"
-	thinkClose         = "</think>"
-	unicodeThinkOpen   = "◁think▷"
-	unicodeThinkClose  = "◁/think▷"
 )
 
 // draftPromptTemplate frames optional style instructions between fixed task and output format sections.
@@ -127,108 +124,27 @@ func (s *Service) generate(
 		return "", err
 	}
 	prefs := gitops.DecodeWritingSettings(resolved)
-	backend, err := s.selectWritingBackend(ctx, prefs.Backend)
-	if err != nil {
-		return "", err
-	}
-	gen, _, ok := generatorFor(s.generators, backend.Config.Driver)
-	if !ok {
-		return "", gitops.ErrNoWritingBackend
-	}
 	genCtx, cancel := context.WithTimeout(ctx, draftGenerationTimeout)
 	defer cancel()
-	return gen.GenerateText(genCtx, GenerateTextRequest{
-		Backend:      backend.Config,
+	completion, err := s.textGen.Generate(genCtx, domaintextgen.Prompt{
+		Backend:      prefs.Backend,
 		Model:        mo.EmptyableToOption(prefs.Model),
 		Thinking:     mo.EmptyableToOption(prefs.Thinking),
 		SystemPrompt: prompt.build(prefs.Instructions),
-		Prompt:       diff,
+		Input:        diff,
 	})
-}
-
-// selectWritingBackend honors an explicit selection or picks the first available prioritized candidate.
-func (s *Service) selectWritingBackend(ctx context.Context, explicit string) (CatalogBackend, error) {
-	var firstAvailable mo.Option[CatalogBackend]
-	candidates := writingCandidates(ctx, s.catalog, s.generators)
-	for i := range candidates {
-		backend := &candidates[i]
-		if explicit != "" {
-			if backend.Name != explicit {
-				continue
-			}
-			if !backend.Available {
-				return CatalogBackend{}, fmt.Errorf(
-					"writing backend %q is unavailable: %w",
-					explicit,
-					gitops.ErrNoWritingBackend,
-				)
-			}
-			return *backend, nil
+	if err != nil {
+		if errors.Is(err, domaintextgen.ErrNoBackend) {
+			return "", fmt.Errorf("%w: %w", gitops.ErrNoWritingBackend, err)
 		}
-		if !backend.Available {
-			continue
-		}
-		if firstAvailable.IsNone() {
-			firstAvailable = mo.Some(*backend)
-		}
+		return "", err
 	}
-	if explicit != "" {
-		return CatalogBackend{}, fmt.Errorf(
-			"backend %q is not configured for text generation: %w",
-			explicit,
-			gitops.ErrNoWritingBackend,
-		)
-	}
-	if backend, ok := firstAvailable.Get(); ok {
-		return backend, nil
-	}
-	return CatalogBackend{}, gitops.ErrNoWritingBackend
-}
-
-// cleanDraftOutput normalizes line endings and strips leading reasoning blocks and outer Markdown fences.
-func cleanDraftOutput(text string) string {
-	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
-	text = stripLeadingReasoning(text)
-	text = stripOuterFence(text)
-	return stripLeadingReasoning(text)
-}
-
-// stripLeadingReasoning removes a leading model reasoning block while preserving the final reply.
-func stripLeadingReasoning(text string) string {
-	for _, pair := range [2][2]string{
-		{thinkOpen, thinkClose},
-		{unicodeThinkOpen, unicodeThinkClose},
-	} {
-		body, ok := strings.CutPrefix(text, pair[0])
-		if !ok {
-			continue
-		}
-		_, after, closed := strings.Cut(body, pair[1])
-		if closed {
-			return strings.TrimSpace(after)
-		}
-		return text
-	}
-	return text
-}
-
-// stripOuterFence removes a surrounding model-added Markdown fence while retaining embedded Markdown.
-func stripOuterFence(text string) string {
-	text = strings.TrimSpace(text)
-	opening, body, multiline := strings.Cut(text, "\n")
-	if !multiline || !strings.HasPrefix(opening, markdownFence) {
-		return text
-	}
-	closing := strings.LastIndexByte(body, '\n')
-	if closing >= 0 && strings.TrimSpace(body[closing+1:]) == markdownFence {
-		return strings.TrimSpace(body[:closing])
-	}
-	return text
+	return completion.Text, nil
 }
 
 // cleanCommitDraft strips model wrappers and trailing periods from the commit subject line.
 func cleanCommitDraft(text string) string {
-	cleaned := cleanDraftOutput(text)
+	cleaned := domaintextgen.CleanOutput(text)
 	subject, body, hasBody := strings.Cut(cleaned, "\n")
 	if trimmed := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(subject), ".")); trimmed != "" {
 		subject = trimmed
@@ -241,7 +157,7 @@ func cleanCommitDraft(text string) string {
 
 // splitReviewDraft accepts the labeled output format and falls back to the first non-empty line for the title.
 func splitReviewDraft(text string) (title, description string) {
-	line, remainder, _ := strings.Cut(cleanDraftOutput(text), "\n")
+	line, remainder, _ := strings.Cut(domaintextgen.CleanOutput(text), "\n")
 	if before, after, labeled := strings.Cut(line, ":"); labeled && strings.EqualFold(before+":", reviewTitlePrefix) {
 		line = after
 		if strings.TrimSpace(line) == "" {

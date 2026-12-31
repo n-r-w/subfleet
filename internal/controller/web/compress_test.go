@@ -30,6 +30,7 @@ func TestAPIGzipCompression(t *testing.T) {
 	svc := New(
 		monitor, files, NewMockReloadUsecase(ctrl), workbench,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil,
 	)
 
 	largeTokens := make([]string, 80)

@@ -17,6 +17,7 @@ import (
 
 	gitops "github.com/n-r-w/subfleet/internal/domain/gitops"
 	settings "github.com/n-r-w/subfleet/internal/domain/settings"
+	textgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -379,43 +380,57 @@ func (mr *MockHostedReviewerMockRecorder) InspectReview(ctx, req any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectReview", reflect.TypeOf((*MockHostedReviewer)(nil).InspectReview), ctx, req)
 }
 
-// MockTextGenerator is a mock of TextGenerator interface.
-type MockTextGenerator struct {
+// MockTextRunner is a mock of TextRunner interface.
+type MockTextRunner struct {
 	ctrl     *gomock.Controller
-	recorder *MockTextGeneratorMockRecorder
+	recorder *MockTextRunnerMockRecorder
 	isgomock struct{}
 }
 
-// MockTextGeneratorMockRecorder is the mock recorder for MockTextGenerator.
-type MockTextGeneratorMockRecorder struct {
-	mock *MockTextGenerator
+// MockTextRunnerMockRecorder is the mock recorder for MockTextRunner.
+type MockTextRunnerMockRecorder struct {
+	mock *MockTextRunner
 }
 
-// NewMockTextGenerator creates a new mock instance.
-func NewMockTextGenerator(ctrl *gomock.Controller) *MockTextGenerator {
-	mock := &MockTextGenerator{ctrl: ctrl}
-	mock.recorder = &MockTextGeneratorMockRecorder{mock}
+// NewMockTextRunner creates a new mock instance.
+func NewMockTextRunner(ctrl *gomock.Controller) *MockTextRunner {
+	mock := &MockTextRunner{ctrl: ctrl}
+	mock.recorder = &MockTextRunnerMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockTextGenerator) EXPECT() *MockTextGeneratorMockRecorder {
+func (m *MockTextRunner) EXPECT() *MockTextRunnerMockRecorder {
 	return m.recorder
 }
 
-// GenerateText mocks base method.
-func (m *MockTextGenerator) GenerateText(ctx context.Context, req GenerateTextRequest) (string, error) {
+// Backends mocks base method.
+func (m *MockTextRunner) Backends(ctx context.Context) []textgen.Backend {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GenerateText", ctx, req)
-	ret0, _ := ret[0].(string)
+	ret := m.ctrl.Call(m, "Backends", ctx)
+	ret0, _ := ret[0].([]textgen.Backend)
+	return ret0
+}
+
+// Backends indicates an expected call of Backends.
+func (mr *MockTextRunnerMockRecorder) Backends(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Backends", reflect.TypeOf((*MockTextRunner)(nil).Backends), ctx)
+}
+
+// Generate mocks base method.
+func (m *MockTextRunner) Generate(ctx context.Context, prompt textgen.Prompt) (textgen.Completion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Generate", ctx, prompt)
+	ret0, _ := ret[0].(textgen.Completion)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// GenerateText indicates an expected call of GenerateText.
-func (mr *MockTextGeneratorMockRecorder) GenerateText(ctx, req any) *gomock.Call {
+// Generate indicates an expected call of Generate.
+func (mr *MockTextRunnerMockRecorder) Generate(ctx, prompt any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GenerateText", reflect.TypeOf((*MockTextGenerator)(nil).GenerateText), ctx, req)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Generate", reflect.TypeOf((*MockTextRunner)(nil).Generate), ctx, prompt)
 }
 
 // MockSettingsReader is a mock of SettingsReader interface.
@@ -455,44 +470,6 @@ func (m *MockSettingsReader) Resolve(ctx context.Context, ns settings.Namespace,
 func (mr *MockSettingsReaderMockRecorder) Resolve(ctx, ns, projectKey any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Resolve", reflect.TypeOf((*MockSettingsReader)(nil).Resolve), ctx, ns, projectKey)
-}
-
-// MockCatalogReader is a mock of CatalogReader interface.
-type MockCatalogReader struct {
-	ctrl     *gomock.Controller
-	recorder *MockCatalogReaderMockRecorder
-	isgomock struct{}
-}
-
-// MockCatalogReaderMockRecorder is the mock recorder for MockCatalogReader.
-type MockCatalogReaderMockRecorder struct {
-	mock *MockCatalogReader
-}
-
-// NewMockCatalogReader creates a new mock instance.
-func NewMockCatalogReader(ctrl *gomock.Controller) *MockCatalogReader {
-	mock := &MockCatalogReader{ctrl: ctrl}
-	mock.recorder = &MockCatalogReaderMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockCatalogReader) EXPECT() *MockCatalogReaderMockRecorder {
-	return m.recorder
-}
-
-// Backends mocks base method.
-func (m *MockCatalogReader) Backends(ctx context.Context) []CatalogBackend {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Backends", ctx)
-	ret0, _ := ret[0].([]CatalogBackend)
-	return ret0
-}
-
-// Backends indicates an expected call of Backends.
-func (mr *MockCatalogReaderMockRecorder) Backends(ctx any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Backends", reflect.TypeOf((*MockCatalogReader)(nil).Backends), ctx)
 }
 
 // MockLiveNotifier is a mock of LiveNotifier interface.

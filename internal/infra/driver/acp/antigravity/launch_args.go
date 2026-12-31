@@ -35,3 +35,24 @@ func buildLaunchArgs(ctx acp.LaunchContext, selectedAgent, logPath string) ([]st
 	args = append(args, ctx.Snapshot.ExtraArgs...)
 	return args, nil
 }
+
+// buildTextGenLaunchArgs constructs isolated one-shot agy acp CLI arguments without skipping permissions.
+func buildTextGenLaunchArgs(ctx acp.LaunchContext, selectedAgent, logPath string) ([]string, error) {
+	if logPath == "" {
+		return nil, errors.New("antigravity ACP one-shot launch requires a private diagnostic log path")
+	}
+	if selectedAgent == "" {
+		return nil, errors.New("antigravity ACP one-shot launch requires an ephemeral agent name")
+	}
+	args := make([]string, 0, baseArgCapacity+len(ctx.Snapshot.ExtraArgs))
+	args = append(args,
+		acpSubcommand,
+		disableTelemFlag,
+		logFileFlag,
+		logPath,
+		agentSelectionFlag,
+		selectedAgent,
+	)
+	args = append(args, ctx.Snapshot.ExtraArgs...)
+	return args, nil
+}

@@ -27,6 +27,7 @@ function mount(
   options?: {
     onClose?: () => void;
     onManageGroups?: () => void;
+    registered?: boolean;
     projectDetail?: { explicit: boolean; group_ids: string[] };
     groupsCatalog?: {
       groups: Array<{ id: string; name: string; project_count: number; project_names?: string[] }>;
@@ -83,6 +84,7 @@ function mount(
           name="My repo"
           path="/dev/demo"
           isGit={isGit}
+          registered={options?.registered ?? true}
           memoryExcluded={false}
           onClose={onClose}
           onManageGroups={options?.onManageGroups}
@@ -219,56 +221,102 @@ it('edits project groups atomically with display name and links to Settings > Pr
   }
 });
 
-// Observed (non-explicit) directories omit the editable group picker and explain how to enable group assignment.
+// Observed (non-explicit) directories omit the editable group picker and Chat titles tab.
 it('shows an inline note instead of the group picker for unregistered observed directories', async () => {
-  // Arrange an observed project detail where explicit is false.
+  // Arrange an observed project detail where explicit and registered are false.
   const view = mount(() => Response.json({}), 'def', false, {
+    registered: false,
     projectDetail: { explicit: false, group_ids: [] },
   });
   try {
-    // Assert the muted explanation renders and no group picker trigger is mounted.
+    // Assert the muted explanation renders, no group picker mounts, and Chat titles tab is omitted.
     await waitFor(() =>
       expect(
         screen.getByText('Register via Add project to assign it to project groups.'),
       ).toBeVisible(),
     );
     expect(screen.queryByRole('button', { name: 'Project groups' })).toBeNull();
-  } finally {
-    view.close();
-  }
-});
-
-// Plain directory projects support naming and memory settings.
-it('opens General first for a non-Git directory', () => {
-  // Arrange and act by opening settings for a directory.
-  const view = mount(() => Response.json({ enabled: false }), 'def', false);
-  try {
-    // Assert Git-only tabs remain absent.
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'Memory']);
-    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('General');
   } finally {
     view.close();
   }
 });
 
-// Git tab navigation reaches Git writing and its adjacent Memory panel by keyboard.
+// Registered plain directory projects expose General, Memory, and Chat titles without Git-only tabs.
+it('opens General first and exposes Chat titles for a registered non-Git directory', async () => {
+  // Arrange and act by opening settings for a registered non-Git directory.
+  const view = mount(
+    (url) =>
+      url.pathname.endsWith('/chat-titles/status')
+        ? Response.json({
+            backends: [],
+            prompt_template: {
+              before_instructions: 'Before <project name>\n\n',
+              after_instructions: '\n\n---\nAfter',
+              empty_instructions_prompt: 'Before <project name>\n\nAfter',
+              project_placeholder: '<project name>',
+            },
+          })
+        : url.pathname.endsWith('/settings')
+          ? Response.json({ namespaces: [] })
+          : Response.json({ enabled: false }),
+    'def',
+    false,
+    { registered: true },
+  );
+  try {
+    // Assert Git-only tabs remain absent while Chat titles is available and opens its lazy tab.
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'General',
+      'Memory',
+      'Chat titles',
+    ]);
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('General');
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Chat title preferences' })).toBeVisible(),
+    );
+  } finally {
+    view.close();
+  }
+});
+
+// Registered Git project navigation reaches Chat titles, Git writing, and Memory by keyboard.
 it('moves among project settings tabs with the keyboard', async () => {
-  // Arrange settings for a Git repository.
+  // Arrange settings for a registered Git repository.
   const view = mount((url) =>
     url.pathname.includes('/memory/status')
       ? Response.json({ enabled: false })
-      : url.pathname.endsWith('/settings')
-        ? Response.json({ namespaces: [] })
-        : url.pathname.endsWith('/writing-backends')
-          ? Response.json({ backends: [] })
-          : Response.json(worktrees()),
+      : url.pathname.endsWith('/chat-titles/status')
+        ? Response.json({
+            backends: [],
+            prompt_template: {
+              before_instructions: 'Before <project name>\n\n',
+              after_instructions: '\n\n---\nAfter',
+              empty_instructions_prompt: 'Before <project name>\n\nAfter',
+              project_placeholder: '<project name>',
+            },
+          })
+        : url.pathname.endsWith('/settings')
+          ? Response.json({ namespaces: [] })
+          : url.pathname.endsWith('/writing-backends')
+            ? Response.json({ backends: [] })
+            : Response.json(worktrees()),
   );
   try {
     const generalTab = screen.getByRole('tab', { name: 'General', selected: true });
-    // Act by wrapping left to the Git writing tab.
+    // Act by wrapping left to Chat titles.
     fireEvent.keyDown(generalTab, { key: 'ArrowLeft' });
+    const chatTitles = screen.getByRole('tab', { name: 'Chat titles', selected: true });
+    // Assert Chat titles is focused and mounts its deferred panel.
+    expect(chatTitles).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Chat title preferences' })).toBeVisible(),
+    );
+    // Act by moving left to Git writing.
+    fireEvent.keyDown(chatTitles, { key: 'ArrowLeft' });
     const gitWriting = screen.getByRole('tab', { name: 'Git writing', selected: true });
-    // Assert the newly added tab is a focus target and mounts its deferred panel.
+    // Assert Git writing is focused and mounts its deferred panel.
     expect(gitWriting).toHaveFocus();
     expect(await screen.findByRole('region', { name: 'Git writing preferences' })).toBeVisible();
     // Act by moving left again to Memory.
@@ -281,6 +329,109 @@ it('moves among project settings tabs with the keyboard', async () => {
     fireEvent.keyDown(memory, { key: 'Home' });
     expect(generalTab).toHaveFocus();
     expect(generalTab).toHaveAttribute('aria-selected', 'true');
+  } finally {
+    view.close();
+  }
+});
+
+// Switching away from Chat titles during an in-flight project save preserves the failed draft and reuses cached status.
+it('preserves project Chat titles draft and error across tab switches without refetching global status', async () => {
+  // Arrange a deferred project PATCH for chat.title and countable status fetches.
+  let resolvePatch: ((response: Response) => void) | undefined;
+  let statusFetches = 0;
+  const projectNamespace = {
+    namespace: 'chat.title',
+    scope: 'project',
+    project_key: 'p',
+    fields: [
+      {
+        key: 'enabled',
+        kind: 'bool',
+        value: { kind: 'bool', bool_value: true },
+        source: 'global',
+        explicit: false,
+        inherited_value: { kind: 'bool', bool_value: true },
+        default_value: { kind: 'bool', bool_value: false },
+        allow_project_override: false,
+        allow_empty: false,
+      },
+      {
+        key: 'instructions',
+        kind: 'string',
+        value: { kind: 'string', string_value: 'Default guidance' },
+        source: 'default',
+        explicit: false,
+        inherited_value: { kind: 'string', string_value: 'Default guidance' },
+        default_value: { kind: 'string', string_value: 'Default guidance' },
+        allow_project_override: true,
+        allow_empty: true,
+      },
+    ],
+  };
+
+  const view = mount(
+    (url, init) => {
+      if (url.pathname.endsWith('/chat-titles/status')) {
+        statusFetches += 1;
+        return Response.json({
+          backends: [{ name: 'pi', available: true }],
+          prompt_template: {
+            before_instructions: 'Before <project name>\n\n',
+            after_instructions: '\n\n---\nAfter',
+            empty_instructions_prompt: 'Before <project name>\n\nAfter',
+            project_placeholder: '<project name>',
+          },
+        });
+      }
+      if (url.pathname.endsWith('/settings/chat.title') && init?.method === 'PATCH') {
+        return new Promise<Response>((resolve) => {
+          resolvePatch = resolve;
+        });
+      }
+      if (url.pathname.endsWith('/settings')) {
+        return Response.json({ namespaces: [projectNamespace] });
+      }
+      return Response.json({ enabled: false });
+    },
+    'def',
+    false,
+    { registered: true },
+  );
+
+  try {
+    // Act by opening Chat titles, typing a draft, starting Save, and switching to General while pending.
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
+    const textarea = await screen.findByRole('textbox', { name: 'Instructions' });
+    expect(statusFetches).toBe(1);
+    fireEvent.change(textarea, { target: { value: 'Draft override kept on error' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(resolvePatch).toBeDefined());
+
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    const resolve = resolvePatch;
+    await act(async () => {
+      resolve?.(
+        Response.json(
+          {
+            error: 'Invalid settings',
+            code: 'validation_failed',
+            field_errors: [{ field: 'instructions', message: 'Instructions too long' }],
+          },
+          { status: 400 },
+        ),
+      );
+    });
+
+    // Act by returning to Chat titles after the delayed rejection settled.
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
+
+    // Assert the draft, validation alert, and retry button survived while reusing the initial status read.
+    expect(await screen.findByRole('alert')).toHaveTextContent('Instructions too long');
+    expect(screen.getByRole('textbox', { name: 'Instructions' })).toHaveValue(
+      'Draft override kept on error',
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(statusFetches).toBe(1);
   } finally {
     view.close();
   }

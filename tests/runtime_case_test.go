@@ -204,6 +204,30 @@ func prepareQueuePeer(
 	}
 }
 
+// prepareChatTitleFixture installs a managed Pi peer and a deterministic one-shot title generator CLI.
+func prepareChatTitleFixture(
+	binary func() (harness.ClientExecutable, error),
+) func(context.Context, *runtimeCase, struct{}) (any, error) {
+	return func(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
+		client, err := binary()
+		if err != nil {
+			return nil, err
+		}
+		return pi.PrepareChatTitle(h.dir, client.Path)
+	}
+}
+
+// observeChatTitleCLIRequest selects an optional isolated gate name when inspecting the title CLI fixture.
+type observeChatTitleCLIRequest struct {
+	// Gate identifies the per-scenario started marker file to inspect, or empty to check call count only.
+	Gate string `json:"gate"`
+}
+
+// observeChatTitleCLI reads recorded invocation counts and gate markers written by the title CLI fixture.
+func observeChatTitleCLI(_ context.Context, h *runtimeCase, req observeChatTitleCLIRequest) (any, error) {
+	return pi.ObserveChatTitleCLI(h.dir, req.Gate)
+}
+
 // prepareManagedACPBridge supplies the suite's shared CLI bridge to the managed ACP peer.
 func prepareManagedACPBridge(
 	binary func() (harness.ClientExecutable, error),
