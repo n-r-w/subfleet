@@ -154,6 +154,10 @@ func RunManagedPeer(t *testing.T) {
 			require.NoError(t, toml.Unmarshal([]byte(arg), &config))
 		}
 	}
+	if config == nil {
+		runManagedQuotaProbePeer(t)
+		return
+	}
 	entry := config["mcp_servers"].(map[string]any)["subfleet"].(map[string]any)
 	var args []string
 	for _, arg := range entry["args"].([]any) {
@@ -558,4 +562,32 @@ func managedAnswer(t *testing.T, thread, turn, prompt string) {
 		return
 	}
 	codexTerminal(t, thread, turn, "failed", "")
+}
+
+// runManagedQuotaProbePeer answers one-shot quota probes on non-quota managed fixtures as API-key mode
+// so unrelated stream-ordering tests stay free of failing probe noise.
+func runManagedQuotaProbePeer(t *testing.T) {
+	t.Helper()
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		var req struct {
+			ID     int    `json:"id"`
+			Method string `json:"method"`
+		}
+		require.NoError(t, json.Unmarshal(scanner.Bytes(), &req))
+		switch req.Method {
+		case "initialize":
+			codexFrame(t, map[string]any{"id": req.ID, "result": struct{}{}})
+		case "initialized":
+		case framing.AccountRead:
+			codexFrame(t, map[string]any{
+				"id": req.ID,
+				"result": map[string]any{
+					"account": map[string]any{"type": "apiKey"},
+				},
+			})
+			return
+		}
+	}
+	require.NoError(t, scanner.Err())
 }

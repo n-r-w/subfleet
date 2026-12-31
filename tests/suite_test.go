@@ -26,6 +26,7 @@ import (
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/catalog"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/codex"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/pi"
+	quotafixture "github.com/n-r-w/subfleet/tests/internal/fixtures/quota"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 	"github.com/n-r-w/subfleet/tests/internal/mcp"
 	"github.com/n-r-w/subfleet/tests/internal/operator"
@@ -194,6 +195,7 @@ func TestRuntimeCases(t *testing.T) {
 	codexFixture := func(h *runtimeCase) *codex.Fixture { return h.codex }
 	agyFixture := func(h *runtimeCase) *antigravity.Fixture { return h.antigravity }
 	acpFixture := func(h *runtimeCase) *acp.Fixture { return h.acp }
+	quotaFixture := func(h *runtimeCase) *quotafixture.Fixture { return h.quota }
 	binary := func() (harness.ClientExecutable, error) { return clientBinary(t.Context()) }
 	httpOptions := operatorHTTPOptions()
 	registry, err := httpkit.NewRegistry(map[string]itestkit.Handler[*runtimeCase]{
@@ -288,6 +290,10 @@ func TestRuntimeCases(t *testing.T) {
 		"ObserveAntigravityACP":      itestkit.BindComponent(acpFixture, (*acp.Fixture).ObserveAntigravity),
 		"SeedACPStaleLog":            itestkit.BindComponent(acpFixture, (*acp.Fixture).SeedStaleLog),
 		"CheckACPLogsDir":            itestkit.BindComponent(acpFixture, (*acp.Fixture).CheckLogsDir),
+		"PrepareQuotaFixtures":       itestkit.BindComponent(quotaFixture, (*quotafixture.Fixture).Install),
+		"ConfigureQuotaFixture":      itestkit.BindComponent(quotaFixture, (*quotafixture.Fixture).Configure),
+		"ReleaseQuotaGate":           itestkit.BindComponent(quotaFixture, (*quotafixture.Fixture).ReleaseGate),
+		"ObserveQuotaFixture":        itestkit.BindComponent(quotaFixture, (*quotafixture.Fixture).Observe),
 		"StartUnowned":               itestkit.BindComponent(daemon, (*harness.Daemon).StartUnowned),
 		"CheckUnowned":               itestkit.BindComponent(daemon, (*harness.Daemon).CheckUnowned),
 	}, httpOptions...)

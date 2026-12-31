@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/acp"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/antigravity"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/codex"
+	quotafixture "github.com/n-r-w/subfleet/tests/internal/fixtures/quota"
 )
 
 // TestCodexFixturePeer dispatches the private app-server subprocess.
@@ -76,4 +77,13 @@ func TestACPAntigravityFixturePeer(t *testing.T) {
 	}
 	t.Parallel()
 	acp.RunAntigravityPeer(t)
+}
+
+// TestCodexQuotaFixturePeer dispatches the controlled Codex quota probe and passive-push subprocess.
+func TestCodexQuotaFixturePeer(t *testing.T) {
+	if os.Getenv(quotafixture.CodexPeerDispatchEnv) != "1" {
+		t.Skip("subprocess entry point")
+	}
+	t.Parallel()
+	quotafixture.RunCodexPeer(t)
 }

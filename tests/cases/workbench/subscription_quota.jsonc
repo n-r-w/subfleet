@@ -1,0 +1,138 @@
+// End-to-end verification of subscription quota discovery, normalization, persistence, failures, push, and toggles.
+{
+  "name": "Workbench subscription quota lifecycle across discovery, normalization, persistence, failures, push, and toggles",
+  "steps": [
+    // Arrange a mixed backend configuration with consolidated Antigravity backends, Codex ChatGPT and API-key homes, Pi, and an unconfigured sentinel executable on PATH.
+    {"id":"quota-fixtures","kind":"prepare","handler":"PrepareQuotaFixtures","request":{}},
+    {"id":"pi-fixture","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"start","kind":"prepare","handler":"Start","request":{}},
+
+    // Assert startup performs zero CLI probes before a Workbench client attaches.
+    {"id":"startup-idle","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":0,"codex_default_probes":0,"codex_api_probes":0,"codex_work_probes":0,"sentinel_invocations":0}},
+
+    // Act by attaching a Workbench SSE stream so initial quota discovery runs.
+    {"id":"open-stream","kind":"prepare","handler":"OpenSSE","request":{"name":"wb","request":{"method":"GET","path":"/api/v1/web/stream"}}},
+    {"id":"stream-synced","kind":"verify","handler":"ReadSSE","request":{"name":"wb","count":1,"timeout_ms":5000},"expect":[{"event":"stream_synced","data":{"boot_id":{"$not_empty":true}}}]},
+
+    // Assert consolidated discovery, silent omission of API-key Codex and Pi, shortest-to-longest window normalization, and bounded summary payload without detail fields.
+    {"id":"initial-summary","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"display_mode":"remaining","updated_at":{"$rfc3339":true},"refreshing":false,"disabled_subscriptions":[],"subscriptions":[{"id":"antigravity:default","name":"Antigravity","short_name":"AGY","enabled":true,"updated_at":{"$rfc3339":true},"has_error":false,"summary_windows":[{"key":"5h","label":"5h","duration_seconds":18000,"remaining_percent":87,"reset_at":"2026-12-31T08:00:00Z"},{"key":"wk","label":"Weekly","duration_seconds":604800,"remaining_percent":77,"reset_at":"2026-12-31T20:00:00Z"}],"credits":{"$absent":true},"error":{"$absent":true},"groups":{"$absent":true}},{"id":"codex:default","name":"Codex","short_name":"Codex","enabled":true,"plan":"Prolite","updated_at":{"$rfc3339":true},"has_error":false,"summary_windows":[{"key":"wk","label":"Weekly","duration_seconds":604800,"remaining_percent":73,"reset_at":{"$rfc3339":true}}],"credits":{"$absent":true},"error":{"$absent":true},"groups":{"$absent":true}}]}},"timeout_ms":10000}},
+
+    // Act by reading the warm cached detail payload.
+    {"id":"initial-detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/quota","query":{"detail":"true"}},"expect_mode":"partial","expect":{"status":200,"body":{"display_mode":"remaining","refreshing":false,"subscriptions":[{"id":"antigravity:default","name":"Antigravity","short_name":"AGY","groups":[{"name":"Gemini Models","description":"Gemini 3 Pro, Gemini 3 Flash","windows":[{"key":"5h","label":"5h","duration_seconds":18000,"remaining_percent":87,"reset_at":"2026-12-31T08:00:00Z"},{"key":"wk","label":"Weekly","duration_seconds":604800,"remaining_percent":77,"reset_at":"2026-12-31T20:00:00Z"}]},{"name":"Claude and GPT models","description":"Claude Sonnet 4.6, GPT-5.4","windows":[{"key":"5h","label":"5h","duration_seconds":18000,"remaining_percent":100,"reset_at":{"$absent":true}},{"key":"wk","label":"Weekly","duration_seconds":604800,"remaining_percent":100,"reset_at":{"$absent":true}}]}]},{"id":"codex:default","name":"Codex","short_name":"Codex","plan":"Prolite","credits":{"unlimited":false,"balance":"62238.3570750000"},"groups":[{"name":"","windows":[{"key":"wk","label":"Weekly","duration_seconds":604800,"remaining_percent":73,"reset_at":{"$rfc3339":true}}]}]}]}}},
+
+    // Assert warm reads spawned zero extra probes, Codex sent excludeResetCreditDetails without thread/start, and the unconfigured sentinel executable has zero invocations.
+    {"id":"after-warm-read","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":1,"codex_default_probes":1,"codex_api_probes":1,"codex_work_probes":0,"sentinel_invocations":0,"codex_default_exclude_details_observed":true,"codex_default_saw_thread_start":false,"codex_default_methods":["initialize","initialized","account/read","account/rateLimits/read"]}},
+
+    // Act by adding a second Codex ChatGPT backend with a distinct home and reloading configuration live.
+    {"id":"add-codex-work","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  codex_api:\n","to":"  codex_work:\n    type: codex\n    bin: ./codex-quota-stub\n    codex_home: codex-work-home\n  codex_api:\n"}},
+    {"id":"reload-add-work","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200,"body":{"applied":true}}},
+
+    // Assert both distinct Codex homes surface under their configured backend names and live quota updates arrive over SSE.
+    {"id":"after-add-work","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"subscriptions":[{"id":"antigravity:default","name":"Antigravity","short_name":"AGY","enabled":true},{"id":"codex:default","name":"codex","short_name":"codex","enabled":true,"plan":"Prolite"},{"id":{"$matches":"^codex:[0-9a-f]{12}$"},"name":"codex_work","short_name":"codex_work","enabled":true,"plan":"Plus","has_error":false,"summary_windows":[{"key":"5h","label":"5h","duration_seconds":18000,"remaining_percent":90},{"key":"wk","label":"Weekly","duration_seconds":604800,"remaining_percent":80}]}]}},"timeout_ms":10000}},
+
+    // Act by removing the secondary Codex home and reloading configuration live.
+    {"id":"remove-codex-work","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  codex_work:\n    type: codex\n    bin: ./codex-quota-stub\n    codex_home: codex-work-home\n","to":""}},
+    {"id":"reload-remove-work","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200,"body":{"applied":true}}},
+
+    // Assert removing the secondary Codex home restores the standard Codex label.
+    {"id":"after-remove-work","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"subscriptions":[{"id":"antigravity:default","name":"Antigravity","short_name":"AGY"},{"id":"codex:default","name":"Codex","short_name":"Codex","plan":"Prolite"}]}},"timeout_ms":10000}},
+
+    // Act by running a short delegated Codex session that emits a passive account/rateLimits/updated push.
+    {"id":"connect-mcp","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"orch"}},
+    {"id":"mcp-init","kind":"action","handler":"CallMCP","request":{"client":"orch","tool":"init","arguments":{}}},
+    {"id":"start-push-turn","kind":"action","handler":"CallMCP","request":{"client":"orch","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.mcp-init.response.structured.orchestrator_token}}","subagent":"codex_worker","cwd":"{{steps.quota-fixtures.response.cwd}}","description":"Emit passive rate limits update","prompt":"push-quota"}},"expect_mode":"partial","expect":{"is_error":false,"structured":{"session_id":{"$not_empty":true}}}},
+    {"id":"wait-push-turn","kind":"action","handler":"CallMCP","request":{"client":"orch","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.mcp-init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-push-turn.response.structured.session_id}}"]}},"expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"quota pushed"}]}}},
+
+    // Assert passive Codex push updated cached quota and credits live without spawning an extra quota probe.
+    {"id":"after-passive-push","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota","query":{"detail":"true"}},"expect":{"status":200,"body":{"subscriptions":[{"id":"antigravity:default","name":"Antigravity"},{"id":"codex:default","name":"Codex","has_error":false,"summary_windows":[{"key":"wk","label":"Weekly","remaining_percent":55}],"credits":{"unlimited":false,"balance":"61000.00"}}]}},"timeout_ms":10000}},
+    {"id":"push-zero-probes","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"codex_default_probes":1,"sentinel_invocations":0}},
+    {"id":"close-mcp","kind":"prepare","handler":"CloseMCP","request":{"client":"orch"}},
+
+    // Arrange by recording the configuration digest before changing quota display preferences.
+    {"id":"config-before-settings","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"config_sha256":{"$not_empty":true}}},
+
+    // Act by submitting an invalid display mode, then switching display_mode to used via shared settings.
+    {"id":"invalid-display-mode","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/settings/quota","headers":{"Content-Type":"application/json"},"body":{"values":{"display_mode":{"kind":"string","string_value":"invalid_mode"}}}},"expect_mode":"partial","expect":{"status":400,"body":{"code":"validation_failed","field_errors":[{"field":"display_mode","message":{"$not_empty":true}}]}}},
+    {"id":"set-used-mode","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/settings/quota","headers":{"Content-Type":"application/json"},"body":{"values":{"display_mode":{"kind":"string","string_value":"used"}}}},"expect_mode":"partial","expect":{"status":200,"body":{"namespace":"quota","fields":{"$contains_items":[{"key":"display_mode","value":{"kind":"string","string_value":"used"},"source":"global","explicit":true}]}}}},
+
+    // Assert display_mode broadcasts quota_changed, persists in SQLite shared_settings, and leaves subfleet.yaml untouched across a daemon restart.
+    {"id":"used-mode-live","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"display_mode":"used"}},"timeout_ms":10000}},
+    {"id":"used-mode-sqlite","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json, '$.display_mode') FROM shared_settings WHERE scope='global' AND namespace='quota'","format":"column"},"expect":{"values":["used"]}},
+    {"id":"close-stream-1","kind":"prepare","handler":"CloseSSE","request":{"name":"wb"}},
+    {"id":"stop-for-restart","kind":"action","handler":"Stop","request":{}},
+    {"id":"configure-uncached-codex-error","kind":"prepare","handler":"ConfigureQuotaFixture","request":{"agy_mode":"healthy","codex_default_mode":"signed_out"}},
+    {"id":"restart-daemon","kind":"action","handler":"Start","request":{}},
+    {"id":"config-untouched","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"config_sha256":"{{steps.config-before-settings.response.config_sha256}}"}},
+    {"id":"used-mode-restored","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/quota"},"expect_mode":"partial","expect":{"status":200,"body":{"display_mode":"used"}}},
+
+    // Act by attaching a fresh SSE stream after restart while Antigravity is healthy and uncached Codex is signed out.
+    {"id":"open-stream-2","kind":"prepare","handler":"OpenSSE","request":{"name":"wb2","request":{"method":"GET","path":"/api/v1/web/stream"}}},
+    {"id":"stream-synced-2","kind":"verify","handler":"ReadSSE","request":{"name":"wb2","count":1,"timeout_ms":5000},"expect":[{"event":"stream_synced","data":{"boot_id":{"$not_empty":true}}}]},
+
+    // Assert uncached signed-out Codex reports has_error with no updated_at and no fabricated bars while healthy Antigravity succeeds independently.
+    {"id":"initial-codex-error","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb2","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota","query":{"detail":"true"}},"expect":{"status":200,"body":{"display_mode":"used","refreshing":false,"subscriptions":[{"id":"antigravity:default","name":"Antigravity","enabled":true,"updated_at":{"$rfc3339":true},"has_error":false,"summary_windows":[{"key":"5h","remaining_percent":87},{"key":"wk","remaining_percent":77}]},{"id":"codex:default","name":"Codex","enabled":true,"updated_at":{"$absent":true},"has_error":true,"summary_windows":[],"groups":[],"error":{"$contains":"codex account authentication required to read rate limits"}}]}},"timeout_ms":10000}},
+
+    // Act by failing the next Antigravity probe and requesting a manual refresh.
+    {"id":"fail-agy","kind":"prepare","handler":"ConfigureQuotaFixture","request":{"agy_mode":"fail"}},
+    {"id":"refresh-stale-agy","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
+
+    // Assert stale Antigravity retains cached summary windows and updated_at while omitting detail error text in summary reads and exposing full error and groups in detail reads.
+    {"id":"stale-summary","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb2","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"subscriptions":[{"id":"antigravity:default","name":"Antigravity","updated_at":"{{steps.initial-codex-error.response.body.subscriptions.0.updated_at}}","has_error":true,"summary_windows":[{"key":"5h","remaining_percent":87},{"key":"wk","remaining_percent":77}],"error":{"$absent":true},"groups":{"$absent":true}},{"id":"codex:default","name":"Codex","updated_at":{"$absent":true},"has_error":true,"summary_windows":[],"error":{"$absent":true},"groups":{"$absent":true}}]}},"timeout_ms":10000}},
+    {"id":"stale-detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/quota","query":{"detail":"true"}},"expect_mode":"partial","expect":{"status":200,"body":{"subscriptions":[{"id":"antigravity:default","updated_at":"{{steps.initial-codex-error.response.body.subscriptions.0.updated_at}}","has_error":true,"error":{"$contains":"upstream quota endpoint timed out after 15s (request_id=agy-timeout-42)"},"groups":[{"name":"Gemini Models","windows":[{"key":"5h","remaining_percent":87},{"key":"wk","remaining_percent":77}]},{"name":"Claude and GPT models"}]},{"id":"codex:default","updated_at":{"$absent":true},"has_error":true,"summary_windows":[],"groups":[],"error":{"$contains":"codex account authentication required to read rate limits"}}]}}},
+
+    // Arrange gated probes for both enabled subscriptions to verify coalescing of overlapping manual refresh requests and clean recovery.
+    {"id":"gate-both","kind":"prepare","handler":"ConfigureQuotaFixture","request":{"agy_mode":"gate","agy_after_gate":"recovered","codex_default_mode":"gate","codex_default_after_gate":"healthy"}},
+    {"id":"counts-before-coalesce","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":3,"codex_default_probes":3,"agy_entered":0,"codex_default_entered":0}},
+
+    // Act by issuing two overlapping manual refresh calls while both probes are held at their FIFO gates.
+    {"id":"refresh-coalesce-1","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
+    {"id":"await-gates-entered","kind":"await","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_entered":1,"codex_default_entered":1}},
+    {"id":"inflight-refreshing","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/quota"},"expect_mode":"partial","expect":{"status":200,"body":{"refreshing":true}}},
+    {"id":"refresh-coalesce-2","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
+    {"id":"release-both-gates","kind":"action","handler":"ReleaseQuotaGate","request":{"targets":["agy","codex_default"]}},
+
+    // Assert both subscriptions recover cleanly and the overlapping refreshes coalesced into exactly one probe per enabled subscription.
+    {"id":"recovered-state","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb2","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"subscriptions":[{"id":"antigravity:default","name":"Antigravity","has_error":false,"summary_windows":[{"key":"5h","remaining_percent":92},{"key":"wk","remaining_percent":81}]},{"id":"codex:default","name":"Codex","has_error":false,"updated_at":{"$rfc3339":true},"summary_windows":[{"key":"wk","remaining_percent":73}]}]}},"timeout_ms":10000}},
+    {"id":"counts-after-coalesce","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":4,"codex_default_probes":4,"sentinel_invocations":0}},
+
+    // Act by disabling Codex via shared settings and requesting a manual refresh while Antigravity switches back to healthy data.
+    {"id":"disable-codex","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/settings/quota","headers":{"Content-Type":"application/json"},"body":{"values":{"disabled_subscriptions":{"kind":"string_list","string_list_value":["codex:default"]}}}},"expect_mode":"partial","expect":{"status":200,"body":{"namespace":"quota","fields":{"$contains_items":[{"key":"disabled_subscriptions","value":{"kind":"string_list","string_list_value":["codex:default"]},"source":"global","explicit":true}]}}}},
+    {"id":"codex-disabled-view","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb2","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"disabled_subscriptions":["codex:default"],"subscriptions":[{"id":"antigravity:default","name":"Antigravity","enabled":true},{"id":"codex:default","name":"Codex","enabled":false,"summary_windows":[]}]}},"timeout_ms":10000}},
+    {"id":"set-agy-healthy-for-disable-check","kind":"prepare","handler":"ConfigureQuotaFixture","request":{"agy_mode":"healthy"}},
+    {"id":"refresh-with-codex-disabled","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
+    {"id":"agy-refreshed-codex-skipped","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb2","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"subscriptions":[{"id":"antigravity:default","enabled":true,"summary_windows":[{"key":"5h","remaining_percent":87},{"key":"wk","remaining_percent":77}]},{"id":"codex:default","enabled":false,"summary_windows":[]}]}},"timeout_ms":10000}},
+    {"id":"counts-codex-disabled","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":5,"codex_default_probes":4}},
+
+    // Act by disabling Antigravity as well, restarting the daemon, and requesting a manual refresh while both are disabled.
+    {"id":"disable-both","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/settings/quota","headers":{"Content-Type":"application/json"},"body":{"values":{"disabled_subscriptions":{"kind":"string_list","string_list_value":["antigravity:default","codex:default"]}}}},"expect_mode":"partial","expect":{"status":200}},
+    {"id":"both-disabled-view","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb2","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"disabled_subscriptions":["antigravity:default","codex:default"],"subscriptions":[{"id":"antigravity:default","name":"Antigravity","enabled":false,"summary_windows":[]},{"id":"codex:default","name":"Codex","enabled":false,"summary_windows":[]}]}},"timeout_ms":10000}},
+    {"id":"close-stream-2","kind":"prepare","handler":"CloseSSE","request":{"name":"wb2"}},
+    {"id":"stop-all-disabled","kind":"action","handler":"Stop","request":{}},
+    {"id":"set-agy-recovered-before-reenable","kind":"prepare","handler":"ConfigureQuotaFixture","request":{"agy_mode":"recovered"}},
+    {"id":"restart-all-disabled","kind":"action","handler":"Start","request":{}},
+    {"id":"open-stream-3","kind":"prepare","handler":"OpenSSE","request":{"name":"wb3","request":{"method":"GET","path":"/api/v1/web/stream"}}},
+    {"id":"stream-synced-3","kind":"verify","handler":"ReadSSE","request":{"name":"wb3","count":1,"timeout_ms":5000},"expect":[{"event":"stream_synced","data":{"boot_id":{"$not_empty":true}}}]},
+
+    // Assert both disabled subscriptions remain listed for re-enabling after restart while triggering zero probes.
+    {"id":"all-disabled-settled","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb3","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"disabled_subscriptions":["antigravity:default","codex:default"],"subscriptions":[{"id":"antigravity:default","name":"Antigravity","enabled":false,"summary_windows":[]},{"id":"codex:default","name":"Codex","enabled":false,"summary_windows":[]}]}},"timeout_ms":10000}},
+    {"id":"refresh-all-disabled","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
+    {"id":"all-disabled-after-refresh","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/quota"},"expect_mode":"partial","expect":{"status":200,"body":{"refreshing":false,"disabled_subscriptions":["antigravity:default","codex:default"],"subscriptions":[{"id":"antigravity:default","name":"Antigravity","enabled":false,"summary_windows":[]},{"id":"codex:default","name":"Codex","enabled":false,"summary_windows":[]}]}}},
+    {"id":"counts-all-disabled","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":5,"codex_default_probes":4,"sentinel_invocations":0}},
+
+    // Act by re-enabling Antigravity alone via shared settings.
+    {"id":"reenable-agy","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/settings/quota","headers":{"Content-Type":"application/json"},"body":{"values":{"disabled_subscriptions":{"kind":"string_list","string_list_value":["codex:default"]}}}},"expect_mode":"partial","expect":{"status":200}},
+
+    // Assert re-enabling Antigravity automatically resumes probing and returns fresh quota while Codex remains disabled with zero probes.
+    {"id":"agy-reenabled-fresh","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb3","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"disabled_subscriptions":["codex:default"],"subscriptions":[{"id":"antigravity:default","name":"Antigravity","enabled":true,"has_error":false,"summary_windows":[{"key":"5h","remaining_percent":92},{"key":"wk","remaining_percent":81}]},{"id":"codex:default","name":"Codex","enabled":false,"summary_windows":[]}]}},"timeout_ms":10000}},
+    {"id":"counts-after-reenable","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":6,"codex_default_probes":4,"sentinel_invocations":0}},
+
+    // Act by reloading to a non-quota Pi-only configuration and triggering manual refresh.
+    {"id":"switch-pi-only","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\nbackends:\n  pi: {type: pi, bin: ./pi-fixture, session_dir: pi-native}\nagents:\n  worker: {backend: pi, description: Non-quota worker}\norchestrator: {agents: [worker]}\n"}},
+    {"id":"reload-pi-only","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200,"body":{"applied":true}}},
+    {"id":"pi-only-empty","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"wb3","event":"quota_changed","request":{"method":"GET","path":"/api/v1/web/quota"},"expect":{"status":200,"body":{"refreshing":false,"subscriptions":[]}},"timeout_ms":10000}},
+    {"id":"refresh-pi-only","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/quota/refresh"},"expect_mode":"partial","expect":{"status":202,"body":{"$absent":true}}},
+
+    // Assert zero quota probes ran after switching to Pi-only and the unconfigured sentinel was never invoked.
+    {"id":"counts-pi-only","kind":"verify","handler":"ObserveQuotaFixture","request":{},"expect_mode":"partial","expect":{"agy_invocations":6,"codex_default_probes":4,"sentinel_invocations":0}}
+  ]
+}

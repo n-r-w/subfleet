@@ -160,6 +160,9 @@ if [ "${1:-}" = "models" ]; then
   printf '%%s' %s
   exit 0
 fi
+if [ "${1:-}" = "usage" ]; then
+  exit 1
+fi
 # Managed ACP binds its MCP credentials on the session bridge, not in the peer environment.
 scenario=''
 if [ -r scenario ]; then IFS= read -r scenario < scenario || true; fi

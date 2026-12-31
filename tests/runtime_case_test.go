@@ -20,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/catalog"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/codex"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/pi"
+	quotafixture "github.com/n-r-w/subfleet/tests/internal/fixtures/quota"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 	"github.com/n-r-w/subfleet/tests/internal/mcp"
 	"github.com/n-r-w/subfleet/tests/internal/operator"
@@ -48,6 +49,7 @@ type runtimeCase struct {
 	codex       *codex.Fixture
 	antigravity *antigravity.Fixture
 	acp         *acp.Fixture
+	quota       *quotafixture.Fixture
 }
 
 // newRuntimeCase prepares isolated paths and registers fallback cleanup.
@@ -68,6 +70,7 @@ func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
 		codex:       codex.New(t, dir),
 		antigravity: antigravity.New(t, dir),
 		acp:         acp.New(dir),
+		quota:       quotafixture.New(t, dir),
 	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), harness.Timeout)
