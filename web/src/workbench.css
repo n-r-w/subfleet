@@ -463,24 +463,6 @@
   min-height: 0;
   overflow: auto;
 }
-.sf-diff-head strong {
-  display: flex;
-  font-family: var(--sf-font-mono);
-  font-size: 12.5px;
-}
-.sf-diff-directory,
-.sf-diff-filename {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sf-diff-directory {
-  flex: 0 8 auto;
-}
-.sf-diff-filename {
-  flex: 0 0 auto;
-  max-width: 100%;
-}
 .sf-failure {
   border: 1px solid var(--sf-border);
   border-radius: 6px;

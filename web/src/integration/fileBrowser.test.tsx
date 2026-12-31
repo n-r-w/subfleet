@@ -59,7 +59,8 @@ describe('Workbench Files', () => {
     expect(fetcher.mock.calls.some(([url]) => url.includes('path=src'))).toBe(false);
     fireEvent.click(folder);
     fireEvent.click(await row('main.go'));
-    // Assert the file opens in the center stage with no center tabs or bottom reference bar.
+    // Assert the stage identifies the file by its project path and retains the absolute tooltip.
+    expect(await stage().findByTitle(`${base}/src/main.go`)).toHaveTextContent(/^src\/main\.go$/);
     expect(screen.queryByRole('tablist', { name: 'Chat and file preview' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'File reference' })).toBeNull();
     await copyHeaderReference('relative');

@@ -24,3 +24,4 @@
 | ISS.56 | Fixed | Changes tree nests interactive action buttons inside `<summary>` disclosure elements | [problem](web-changes-tree-interactive-summary/problem.md) |
 | ISS.57 | Fixed | Dense tool history and overlapping tool spans inflate chat pages and stall history scrolling (consolidated into `RM63`) | [problem](web-history-span-and-payload-density/problem.md), [solution](../features/web-workbench-chat-performance/solution.md) |
 | ISS.58 | Fixed | Antigravity ACP startup retries lack observability, waste attempts on negative cache, and leak bridge processes | [problem](acp-antigravity-startup-retries/problem.md), [analysis](acp-antigravity-startup-retries/analysis.md) |
+| ISS.59 | Open | Nested Pi background commands appear as separate tools and inflate step counts instead of staying inside `codemode` | [problem](pi-codemode-nested-tools/problem.md) |

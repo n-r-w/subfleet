@@ -103,7 +103,7 @@ describe('standalone viewer', () => {
     const { rerender } = open(Response.json({ ...file, home_path: '/tmp' }));
     const title = await screen.findByRole('heading', { name: 'Title' });
     const copyPath = screen.getByRole('button', { name: 'Copy file path' });
-    expect(screen.getByText(file.name)).toHaveAttribute('title', file.path);
+    expect(screen.getByTitle(file.path)).toHaveTextContent(file.name);
     // Unrelated parent renders must not replace selected preview content.
     window.getSelection()?.selectAllChildren(title);
     rerender(<App />);
@@ -240,7 +240,13 @@ describe('standalone viewer', () => {
     expect(link).toHaveAttribute('href', '/files/next?base=%2Ftmp#L1-L2');
     // Act by following the nested link in the standalone viewer and navigating Back.
     fetcher.mockResolvedValueOnce(
-      Response.json({ ...managed, token: 'next', name: 'next.md', text: 'one\ntwo' }),
+      Response.json({
+        ...managed,
+        token: 'next',
+        path: '/tmp/next.md',
+        name: 'next.md',
+        text: 'one\ntwo',
+      }),
     );
     const viewer = () => document.querySelector('.sf-viewer-body') as HTMLElement;
     viewer().scrollTop = 210;

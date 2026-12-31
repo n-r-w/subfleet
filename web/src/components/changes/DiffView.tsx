@@ -48,6 +48,7 @@ import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { CoverageNotice } from '../files/CoverageNotice';
+import { FilePathTitle } from '../files/FilePathTitle';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
@@ -113,7 +114,6 @@ const diffHeaderChangeNavWidth = 73;
 const diffHeaderSteppersCountedWidth = 96;
 const diffHeaderSteppersBareWidth = 58;
 const diffHeaderChangesToggleWidth = 44;
-const diffHeaderDirMinWidth = 460;
 const diffHeaderSaveFullMinWidth = 540;
 /** Failure and recovery labels for the diff surface. */
 const unavailable = 'Checkout or file changed. Return to Changes and select again.';
@@ -998,7 +998,6 @@ function SelectedDiff({
         reservedHeaderWidth + extraDiscardLabelWidth,
         priorityActions,
       ).size === 0);
-  const hideDirectory = overflowKeys.size > 0 || isBelowWidth(paneWidth, diffHeaderDirMinWidth);
   const overflowItems: NonNullable<MenuProps['items']> = [];
   if (dirty && overflowKeys.has('discard')) {
     overflowItems.push(
@@ -1111,12 +1110,12 @@ function SelectedDiff({
         heading={
           <>
             <FileTypeIcon kind="file" name={filename} size={16} />
-            <strong title={reference?.absPath ?? path}>
-              {!!slash && !hideDirectory && (
-                <span className="sf-diff-directory">{path.slice(0, slash)}</span>
-              )}
-              <span className="sf-diff-filename">{filename}</span>
-            </strong>
+            <FilePathTitle
+              path={path}
+              absPath={reference?.absPath}
+              width={paneWidth}
+              overflowing={overflowKeys.size > 0}
+            />
             {dirty && <DirtyIndicatorDot />}
             {reference && <PathCopyMenu {...reference} />}
           </>

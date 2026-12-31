@@ -2,11 +2,6 @@
   column-gap: 8px;
 }
 
-/* Truncate the filename before its title group runs into the viewer controls. */
-.sf-viewer-header .sf-viewer-name {
-  flex: 0 1 auto;
-}
-
 .sf-viewer-size {
   white-space: nowrap;
   flex-shrink: 0;

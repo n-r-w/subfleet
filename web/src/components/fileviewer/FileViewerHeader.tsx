@@ -14,6 +14,7 @@ import { useRef } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
+import { relativeFilePath } from '../../utils/fileReferences';
 import {
   createDiscardOverflowItem,
   DIRTY_ACTION_WIDTHS,
@@ -23,6 +24,7 @@ import {
 import type { LineRange } from '../codeeditor/textFormat';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
+import { FilePathTitle } from '../files/FilePathTitle';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { useCopyText } from '../ui/useCopyText';
@@ -450,9 +452,12 @@ export function FileViewerHeader({
         heading={
           <>
             {file && <FileTypeIcon kind="file" name={name} size={16} />}
-            <strong title={path ?? name} className="sf-viewer-name">
-              {name}
-            </strong>
+            <FilePathTitle
+              path={path && registeredBase ? relativeFilePath(path, registeredBase) : name}
+              absPath={path}
+              width={headerWidth}
+              overflowing={overflowKeys.size > 0}
+            />
             {dirty && <DirtyIndicatorDot />}
             {path && (
               <PathCopyMenu

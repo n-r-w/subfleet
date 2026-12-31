@@ -2783,7 +2783,6 @@ button.sf-parent-chip:hover {
   font-weight: 500;
 }
 
-.sf-viewer-name,
 .sf-file-type-icon {
   flex: none;
   display: inline-block;
@@ -2879,7 +2878,6 @@ button.sf-parent-chip:hover {
     padding-inline: 4px;
   }
 
-  .sf-viewer-name,
   .sf-viewer-size {
     font-size: 11px;
   }
