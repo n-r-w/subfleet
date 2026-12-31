@@ -8,6 +8,8 @@ import {
 import { Button, Dropdown, Input, type MenuProps, Popconfirm, Popover, Space } from 'antd';
 import { type ReactNode, useState } from 'react';
 import type { GitSchemas } from '../../api/git';
+import { detachedCheckoutLabel } from '../../utils/format';
+import { EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
 import { formatRefLabel } from './changeFiles';
 import type { GitAction } from './gitDecision';
@@ -36,6 +38,7 @@ export function BranchPicker({
   onOpen,
   checkout,
   disabled,
+  worktree,
 }: {
   /** Verified branch list. */ state: GitSchemas['WebGitCheckoutState'];
   /** Whether the selector is open. */ open: boolean;
@@ -45,9 +48,11 @@ export function BranchPicker({
     create: boolean,
   ) => void;
   /** Whether branch switching is currently allowed. */ disabled: boolean;
+  /** Whether the active checkout is a linked or subagent worktree. */ worktree?: boolean;
 }) {
   const [name, setName] = useState('');
   const [filter, setFilter] = useState('');
+  const branchLabel = state.branch ?? detachedCheckoutLabel;
   return (
     <Popover
       trigger="click"
@@ -102,13 +107,15 @@ export function BranchPicker({
     >
       <Button
         size="small"
+        className="sf-branch-picker-btn"
         aria-label="Branches"
         aria-expanded={open}
-        icon={<BranchesOutlined />}
+        icon={worktree ? <EntityIcon kind="worktree" size={14} /> : <BranchesOutlined />}
         disabled={disabled}
-        title={state.branch ?? 'Detached HEAD'}
+        title={branchLabel}
       >
-        {state.branch ?? 'Detached HEAD'} <DownOutlined />
+        <span className="sf-branch-picker-label">{branchLabel}</span>
+        <DownOutlined className="sf-branch-picker-caret" aria-hidden />
       </Button>
     </Popover>
   );

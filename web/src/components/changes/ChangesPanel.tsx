@@ -356,6 +356,7 @@ function CheckoutChanges({
               open={branchOpen}
               onOpen={setBranchOpen}
               disabled={blocked}
+              worktree={target.kind === 'task' && Boolean(props.linkedRoot || target.sessionId)}
               checkout={(branch, create) => {
                 setBranchOpen(false);
                 void execute(create ? 'Create branch' : 'Switch branch', async () => {
