@@ -13,6 +13,7 @@ import type {
   BoardFilters,
   BoardResponse,
   Changes,
+  Chat,
   ConversationFindQuery,
   CreateWorkStageRequest,
   Diff,
@@ -21,6 +22,7 @@ import type {
   HostEntriesResponse,
   Intent,
   LaunchOptions,
+  LaunchOrchestrator,
   MemorySearchQuery,
   MemoryStatusQuery,
   Mentions,
@@ -29,6 +31,7 @@ import type {
   ProjectSearchResponse,
   ProjectTreeResponse,
   Receipt,
+  RefreshOrchestratorRequest,
   ReloadResult,
   ReorderWorkStagesRequest,
   SessionDetailResponse,
@@ -62,6 +65,7 @@ import type {
   WebTerminalCreateRequest,
   WebTerminalListResponse,
   WebTerminalSession,
+  WorkflowOptions,
   WorkStage,
   WorkStageDeleteResult,
   WorkStagesResponse,
@@ -152,6 +156,32 @@ export function webTerminalSocketUrl(terminalId: string, cols?: number, rows?: n
 
 export function launchOptions(signal: AbortSignal) {
   return requestJson<LaunchOptions>('/api/v1/web/launch-options', { signal });
+}
+
+/** Lists permitted workflows and their descriptions without probing orchestrators. */
+export function workflowOptions(signal?: AbortSignal): Promise<WorkflowOptions> {
+  return requestJson<WorkflowOptions>(`${webUrl}/workflow-options`, { signal });
+}
+
+/** Refreshes the cached model catalog for one orchestrator configuration. */
+export function refreshOrchestratorModels(
+  configuration: string,
+  revision: string,
+  signal?: AbortSignal,
+): Promise<LaunchOrchestrator> {
+  const body: RefreshOrchestratorRequest = { revision };
+  return requestJson<LaunchOrchestrator>(
+    `${webUrl}/orchestrators/${encodeURIComponent(configuration)}/models/refresh`,
+    { ...jsonBody(body), signal },
+  );
+}
+
+/** Refreshes available models for one managed chat via live or stateless discovery. */
+export function refreshTaskModels(taskId: string, signal?: AbortSignal): Promise<Chat> {
+  return requestJson<Chat>(`${tasksUrl}/${encodeURIComponent(taskId)}/models/refresh`, {
+    method: 'POST',
+    signal,
+  });
 }
 
 export function messageBody(metadata: unknown, images: readonly Blob[] = []) {

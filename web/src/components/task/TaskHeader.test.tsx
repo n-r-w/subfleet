@@ -329,4 +329,29 @@ describe('TaskHeader responsive overflow', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Find in conversation' })).toBeVisible();
   });
+
+  // Startup failures after admitting an early prompt must surface Retry launch and Launch failed instead of Resume chat.
+  it('labels startup failure recovery as Retry launch even when attempt_id is present', () => {
+    // Arrange a failed chat with launch_failed true and an admitted startup attempt_id.
+    const base = makeSnapshot();
+    const failedLaunch = {
+      ...base,
+      chat: {
+        ...base.chat,
+        status: 'failed',
+        attempt_id: 1,
+        launch_failed: true,
+        can_open: true,
+        can_send: false,
+      },
+    } as unknown as TaskState;
+
+    // Act by mounting the chat header at desktop width.
+    mountTaskHeader({ width: 640, snapshot: failedLaunch });
+
+    // Assert Retry launch and Launch failed appear instead of Resume chat.
+    expect(screen.getByRole('button', { name: 'Retry launch' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Resume chat' })).toBeNull();
+    expect(screen.getByText('Launch failed')).toBeVisible();
+  });
 });

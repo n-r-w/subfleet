@@ -24,6 +24,7 @@ const options = {
   revision: 'r',
   directories: ['/alias'],
   workflows: ['audit'],
+  workflow_options: [{ id: 'audit', description: '' }],
 };
 export const managedTask = {
   ...task,
@@ -46,7 +47,11 @@ export function typeText(field: HTMLElement, text: string) {
   );
 }
 export function peer(
-  handle: (path: string, body: Record<string, string>) => Response | Promise<Response> | undefined,
+  handle: (
+    path: string,
+    body: Record<string, string>,
+    init?: RequestInit,
+  ) => Response | Promise<Response> | undefined,
 ) {
   localStorage.clear();
   sessionStorage.clear();
@@ -54,7 +59,7 @@ export function peer(
     const path = String(input).split('/web/')[1] ?? '';
     if (path.endsWith('/messages')) expect(init?.body).toBeInstanceOf(FormData);
     const body = init?.body instanceof FormData ? init.body.get('metadata') : init?.body;
-    const response = handle(path, JSON.parse(String(body ?? '{}')));
+    const response = handle(path, JSON.parse(String(body ?? '{}')), init);
     if (response) return response;
     if (path.endsWith('/stop-scope'))
       return Response.json({
@@ -66,6 +71,11 @@ export function peer(
         operations: [],
       });
     if (path === 'launch-options') return Response.json(options);
+    if (path === 'workflow-options')
+      return Response.json({
+        revision: options.revision,
+        workflows: options.workflow_options,
+      });
     if (path.startsWith('directories')) return Response.json({ path: '/home', entries: [] });
     if (path === 'tasks/outcomes') return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (path === 'project-groups')

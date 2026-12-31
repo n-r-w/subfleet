@@ -22,6 +22,7 @@ const REFRESH_MATRIX = {
     'worktreeCounts',
     'directories',
     'launch-options',
+    'workflow-options',
     'gitRefs',
     'gitReview',
     'settings',

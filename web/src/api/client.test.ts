@@ -1105,3 +1105,94 @@ describe('fetchWebFile', () => {
     await expect(fetchWebFile('t')).rejects.toMatchObject({ status: 0, message: 'offline' });
   });
 });
+
+describe('Launch controls and workflow options API', () => {
+  // Verifies workflow-options and model refresh endpoints serialize URLs, methods, bodies, and abort signals.
+  it.each([
+    [
+      (signal: AbortSignal) => workspace.workflowOptions(signal),
+      '/workflow-options',
+      'GET',
+      undefined,
+    ],
+    [
+      (signal: AbortSignal) => workspace.refreshOrchestratorModels('org/codex', 'rev-2', signal),
+      '/orchestrators/org%2Fcodex/models/refresh',
+      'POST',
+      { revision: 'rev-2' },
+    ],
+    [
+      (signal: AbortSignal) => workspace.refreshTaskModels('task/42', signal),
+      '/tasks/task%2F42/models/refresh',
+      'POST',
+      undefined,
+    ],
+  ] as const)('sends %s through the operator transport', async (call, path, method, body) => {
+    // Arrange a mock fetch transport and abort signal.
+    const signal = new AbortController().signal;
+    const payload = { ok: true };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(payload));
+    try {
+      // Act by invoking the API client helper.
+      const result = await call(signal);
+
+      // Assert route, HTTP method, body encoding, and forwarded signal.
+      const [url, init] = fetchSpy.mock.calls[0] ?? [];
+      expect(url).toBe(`/api/v1/web${path}`);
+      expect(init?.method ?? 'GET').toBe(method);
+      expect(init?.body === undefined ? undefined : JSON.parse(String(init.body))).toEqual(body);
+      expect(init?.signal).toBe(signal);
+      expect(result).toEqual(payload);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  // Verifies create intent includes model and thinking only when explicitly provided.
+  it('serializes optional model and thinking on chat creation and omits them when unset', async () => {
+    // Arrange a mock fetch transport capturing posted JSON payloads.
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json({ task_id: 't1', disposition: 'admitted' }));
+    try {
+      // Act with an explicit model/thinking override and with a cold-start default creation.
+      await workspace.submit(
+        {
+          kind: 'create',
+          body: {
+            cwd: '/repo',
+            physical_cwd: '/repo',
+            configuration: 'codex',
+            revision: 'r1',
+            model: 'gpt-5.4-mini',
+            thinking: 'medium',
+          },
+        },
+        'op-1',
+        [],
+      );
+      await workspace.submit(
+        {
+          kind: 'create',
+          body: {
+            cwd: '/repo',
+            physical_cwd: '/repo',
+            configuration: 'codex',
+            revision: 'r1',
+          },
+        },
+        'op-2',
+        [],
+      );
+
+      // Assert explicit fields are serialized and absent fields are omitted from the wire body.
+      const first = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
+      const second = JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body));
+      expect(first).toMatchObject({ model: 'gpt-5.4-mini', thinking: 'medium' });
+      expect(second).not.toHaveProperty('model');
+      expect(second).not.toHaveProperty('thinking');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});

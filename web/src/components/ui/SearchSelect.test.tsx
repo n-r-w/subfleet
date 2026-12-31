@@ -191,4 +191,37 @@ describe('SearchSelect keyboard selection', () => {
     expect(tabEvent.defaultPrevented).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  // Verifies searchText lets filtering match supplementary metadata such as workflow descriptions.
+  it('filters options by searchText when provided', async () => {
+    // Arrange options whose descriptions live in searchText rather than the short label.
+    const onChange = vi.fn();
+    const workflowOptions = [
+      {
+        value: 'coding',
+        label: 'coding',
+        searchText: 'coding Implement assigned software changes',
+      },
+      { value: 'git-merge', label: 'git-merge', searchText: 'git-merge Resolve branch merges' },
+    ];
+    render(
+      <SearchSelect
+        aria-label="Workflow"
+        searchPlaceholder="Filter workflows"
+        options={workflowOptions}
+        onChange={onChange}
+      />,
+    );
+
+    // Act by opening the dropdown and filtering by description text.
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Workflow' }));
+    const search = await screen.findByLabelText('Filter workflows');
+    fireEvent.change(search, { target: { value: 'branch merges' } });
+
+    // Assert only the matching description option remains and can be selected.
+    expect(screen.getByRole('option', { name: 'git-merge' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'coding' })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: 'git-merge' }));
+    expect(onChange).toHaveBeenCalledWith('git-merge', workflowOptions[1]);
+  });
 });

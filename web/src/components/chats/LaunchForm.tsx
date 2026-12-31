@@ -27,6 +27,8 @@ export function LaunchForm({
   setChecking,
   configuration,
   workflow,
+  modelSelection,
+  modelBlocked = false,
   busy,
   onAdmitted,
   close,
@@ -51,6 +53,10 @@ export function LaunchForm({
   configuration?: string;
   /** Optional workflow choice. */
   workflow: string;
+  /** Explicit launch model/thinking override chosen from a loaded catalog. */
+  modelSelection?: { model: string; thinking?: string };
+  /** True while the operator must finish choosing a thinking tier before launching. */
+  modelBlocked?: boolean;
   /** Prevents modifying workspace controls during submission. */
   busy: boolean;
   /** Navigates to the admitted chat. */
@@ -79,7 +85,8 @@ export function LaunchForm({
     !!catalog &&
     !!configuration &&
     catalog.configurations.includes(configuration) &&
-    (!workflow || catalog.workflows.includes(workflow));
+    (!workflow || catalog.workflows.includes(workflow)) &&
+    !modelBlocked;
   const canProvision = workspace.mode === 'new_worktree' && !!workspace.ref && !branchConflict;
   const blocked =
     !work.enabled ||
@@ -115,6 +122,9 @@ export function LaunchForm({
           configuration: resolved.configuration,
           revision: resolved.revision,
           workflow: workflow || undefined,
+          ...(modelSelection?.model
+            ? { model: modelSelection.model, thinking: modelSelection.thinking || undefined }
+            : {}),
         },
       });
       if (receipt && !controller.signal.aborted) onAdmitted(receipt.task_id);

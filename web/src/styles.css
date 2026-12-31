@@ -745,7 +745,7 @@ details[open] > summary > .sf-chevron,
   margin-block-start: 4px;
 }
 
-.sf-work [role="alert"]:not(.ant-alert, .sf-continuation-error) {
+.sf-work [role="alert"]:not(.ant-alert, .sf-continuation-error, .sf-settings-missing) {
   padding: 8px;
 }
 .sf-work [role="alert"]:not(.ant-alert),
@@ -1142,17 +1142,27 @@ details[open] > summary > .sf-chevron,
   width: 28px;
   padding: 0;
 }
-.sf-toolbar:has(.sf-settings):not(:has([role="note"])):not(:has(.sf-settings-missing)) {
+.sf-toolbar:has(.sf-settings):not(:has([role="note"])) {
   flex-wrap: nowrap;
 }
+.sf-settings-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 10px 2px;
+  min-width: 0;
+}
 .sf-settings-missing {
-  flex: 1 0 100%;
+  display: block;
+  font-size: 12px;
+  line-height: 1.35;
   min-width: 0;
 }
 .sf-settings {
   flex: 1 1 0;
   max-width: max-content;
   flex-wrap: nowrap;
+  min-height: 28px;
 }
 .sf-context-ring {
   position: relative;

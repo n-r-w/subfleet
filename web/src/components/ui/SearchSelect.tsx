@@ -18,6 +18,8 @@ export interface SearchSelectOption {
   value: string;
   /** Visible and searchable name. */
   label: string;
+  /** Optional alternate searchable text matching additional option details. */
+  searchText?: string;
   /** Heading shown before the first matching row in a group. */
   group?: string;
 }
@@ -64,7 +66,7 @@ export function SearchSelect({
     if (!searchable) return options;
     const term = query.trim().toLowerCase();
     if (!term) return options;
-    return options.filter((opt) => opt.label.toLowerCase().includes(term));
+    return options.filter((opt) => (opt.searchText ?? opt.label).toLowerCase().includes(term));
   }, [options, query, searchable]);
 
   const setOpen = (next: boolean) => {
@@ -147,7 +149,8 @@ export function SearchSelect({
     <Select<string, SearchSelectOption>
       {...rest}
       ref={selectRef}
-      value={value}
+      // Pass null instead of undefined when empty so rc-select stays controlled and clears immediately.
+      value={(value ?? null) as unknown as string}
       open={open}
       options={options}
       suffix={<SelectChevron open={open} />}

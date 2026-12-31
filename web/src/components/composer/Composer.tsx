@@ -23,7 +23,7 @@ import {
 import { DraftEditor, insertTrigger } from './DraftEditor';
 import { OperationStatus } from './ManagedControls';
 import { PendingGroup } from './PendingGroup';
-import { Settings } from './Settings';
+import { buildSettingsAlerts, Settings, SettingsAlerts, useSettingsRefresh } from './Settings';
 
 // Default content before a task has a local draft.
 const empty: Draft = { text: '', images: [] };
@@ -170,7 +170,20 @@ export function Composer({
   const version = `${epoch}:${controls?.capability_revision}`;
   const settingsKey = `${id}:${version}:${controls?.settings_revision}`;
   const [choosing, setChoosing] = useState<{ key: string; model: string }>();
-  if (choosing && choosing.key !== settingsKey) setChoosing(undefined);
+  const choosingValid =
+    !!choosing &&
+    choosing.key === settingsKey &&
+    !!controls?.models.some((m) => m.model === choosing.model && m.thinking.length > 0);
+  if (choosing && !choosingValid) setChoosing(undefined);
+  const canEditSettings = !!controls?.can_edit_settings;
+  const settingsRefresh = useSettingsRefresh({
+    id,
+    live: work.live,
+    status: chat?.status,
+    disabled: disabled || !canEditSettings,
+  });
+  const settingsAlerts =
+    chat && controls ? buildSettingsAlerts(controls, settingsRefresh.error) : [];
   const submit = (
     kind: 'send' | 'queue' | 'steer' | 'command',
     body: Extract<Intent, { kind: 'send' | 'steer' | 'command' }>['body'],
@@ -253,7 +266,7 @@ export function Composer({
     }
     const issue =
       invalidSkill ??
-      (choosing
+      (choosingValid
         ? 'Choose a thinking level or return to the previous model.'
         : images.problem(controls?.images));
     const kind = working ? 'queue' : 'send';
@@ -335,6 +348,7 @@ export function Composer({
             />
           )}
         </div>
+        <SettingsAlerts alerts={settingsAlerts} />
         <div ref={toolbarRef} className="sf-toolbar">
           {limits && (
             <input
@@ -369,13 +383,15 @@ export function Composer({
           </Dropdown>
           {chat && controls && (
             <Settings
-              choosing={choosing?.model}
+              choosing={choosingValid ? choosing.model : undefined}
               setChoosing={(model) => setChoosing(model ? { key: settingsKey, model } : undefined)}
               id={id}
               work={work}
               epoch={chat.epoch}
+              status={chat.status}
               controls={controls}
-              disabled={disabled || (!can_send && !working)}
+              disabled={disabled || !canEditSettings}
+              refresh={settingsRefresh}
             />
           )}
           <div className="sf-submit">
