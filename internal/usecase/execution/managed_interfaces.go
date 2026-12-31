@@ -306,6 +306,12 @@ type ChatSignals interface {
 	SubscribeHistory(string) (<-chan struct{}, func())
 }
 
+// SuggestionInvalidator supersedes drafts on committed turn starts and settlements.
+type SuggestionInvalidator interface {
+	// Invalidate cancels any in-flight generation for the chat.
+	Invalidate(chatID string)
+}
+
 // TitleNotifier triggers background chat title generation after an initial fallback title commits
 // and cancels in-flight generation when the operator manually renames a chat.
 type TitleNotifier interface {

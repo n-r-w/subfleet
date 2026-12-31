@@ -574,6 +574,13 @@ describe('TopBar reload config and status indicators', () => {
       expect(titlesPanel).toHaveAttribute('hidden');
       expect(titlesPanel).not.toBeVisible();
 
+      // Act: open prompt suggestions without losing the title edits.
+      fireEvent.click(screen.getByRole('tab', { name: 'Prompt suggestions' }));
+      // Assert
+      expect(
+        await screen.findByRole('region', { name: 'Prompt suggestion preferences' }),
+      ).toBeVisible();
+
       // Act by returning to Chat titles.
       fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
 

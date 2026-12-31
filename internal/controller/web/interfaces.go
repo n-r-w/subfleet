@@ -642,6 +642,19 @@ type TerminalAttachment interface {
 	Detach()
 }
 
+// PromptSuggestion is the latest poll result for one managed chat.
+type PromptSuggestion struct {
+	Suggestion string // User-editable draft, empty when unavailable.
+	TurnID     string // Durable attempt that supplied the context.
+	Pending    bool   // Whether the composer should poll again.
+}
+
+// PromptSuggestionUsecase starts or polls background generation.
+type PromptSuggestionUsecase interface {
+	// Request coalesces demand for the same chat.
+	Request(ctx context.Context, chatID string) PromptSuggestion
+}
+
 // ChatTitleStatus reports eligible chat title backends, prompt framing, and any recent failure.
 type ChatTitleStatus struct {
 	// Backends lists eligible configured backends and their live availability.

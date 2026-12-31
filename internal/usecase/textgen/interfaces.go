@@ -1,4 +1,4 @@
-// Package textgen orchestrates stateless one-shot text generation across eligible configured drivers.
+// Package textgen orchestrates isolated text generation across eligible configured drivers.
 package textgen
 
 import (
@@ -8,21 +8,27 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/usecase/suggestions"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=textgen -build_constraint=!integration
 
-// Request supplies an isolated one-shot generation prompt and backend preferences to a driver.
+// Request supplies fixed backend preferences and optional one-shot input to a driver.
 type Request struct {
 	Backend      config.Backend    // Configured backend to invoke.
 	Model        mo.Option[string] // Explicit model override.
 	Thinking     mo.Option[string] // Explicit thinking/reasoning effort override.
 	SystemPrompt string            // System instructions governing the response.
-	Prompt       string            // Bounded user input to the generator.
+	Prompt       string            // Bounded one-shot input; empty when opening a shadow.
 }
 
-// Generator executes a single isolated one-shot text generation without opening a persistent session.
+// Shadow owns an isolated conversation until its caller releases the epoch.
+type Shadow = suggestions.Session
+
+// Generator supports isolated one-shot calls and append-only conversations.
 type Generator interface {
+	// OpenShadow binds the backend, model and fixed instructions for one epoch.
+	OpenShadow(ctx context.Context, req Request) (Shadow, error)
 	// GenerateText runs one isolated generation and honors caller cancellation.
 	GenerateText(ctx context.Context, req Request) (string, error)
 }
@@ -33,10 +39,10 @@ type EligibilityChecker interface {
 	CheckTextGen(backend config.Backend) error
 }
 
-// Registration pairs a driver kind with its isolated one-shot text generator in priority order.
+// Registration pairs a driver kind with its isolated text generator in priority order.
 type Registration struct {
 	Driver    driver.Kind // Configured driver kind handled by Generator.
-	Generator Generator   // Isolated one-shot text generator for Driver.
+	Generator Generator   // Isolated text generator for Driver.
 }
 
 // CatalogBackend combines a configured backend with its live availability status.

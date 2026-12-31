@@ -139,18 +139,22 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 		}
 	}
 	r.Disposition = branch.Stopped
+	var settled bool
 	receipt, _, err := m.services.Store.ChangeChat(
 		ctx,
 		n.ID,
 		mo.None[chat.Intent](),
 		mo.None[string](),
 		func(record ManagedRecord) (ManagedChange, error) {
-			return settleManagedStop(record, n, r, forceClose, unsettled)
+			change, err := settleManagedStop(record, n, r, forceClose, unsettled)
+			settled = change.FinishInput != ""
+			return change, err
 		},
 	)
 	if err != nil {
 		r.Retained = true
 	} else {
+		s.invalidateSuggestion(n.ID, settled)
 		s.notifyInitialTitle(n.ID, receipt)
 	}
 	if stopErr := joinDistinct(err, cause); stopErr != nil {

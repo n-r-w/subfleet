@@ -1,4 +1,4 @@
-// Package textgen defines shared domain values and output cleanup for isolated one-shot text generation.
+// Package textgen defines shared domain values and output cleanup for isolated text generation.
 package textgen
 
 import (

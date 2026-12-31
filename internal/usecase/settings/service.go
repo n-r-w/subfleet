@@ -16,6 +16,7 @@ import (
 	chattitleuc "github.com/n-r-w/subfleet/internal/usecase/chattitle"
 	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
+	"github.com/n-r-w/subfleet/internal/usecase/suggestions"
 )
 
 // Service resolves registered namespaces and commits validated preferences.
@@ -32,6 +33,7 @@ var (
 	_ gitopsuc.SettingsReader    = (*Service)(nil)
 	_ quotauc.SettingsReader     = (*Service)(nil)
 	_ chattitleuc.SettingsReader = (*Service)(nil)
+	_ suggestions.SettingsReader = (*Service)(nil)
 )
 
 // New builds a settings service with startup-registered namespaces.
@@ -209,7 +211,7 @@ func (s *Service) mutate(ctx context.Context, namespace settings.Namespace, proj
 		return settings.ResolvedNamespace{}, applyErr
 	}
 	if reg.OnChanged != nil {
-		reg.OnChanged(ctx, scope)
+		reg.OnChanged(ctx, projectKey)
 	}
 	resolved, err := s.resolve(ctx, reg.Spec, kinds, scope, projectKey)
 	// The write committed even if the request can no longer read the updated snapshot.

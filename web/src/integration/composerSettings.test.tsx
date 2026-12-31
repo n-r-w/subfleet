@@ -16,6 +16,106 @@ import {
 } from '../test/workbench';
 
 describe('Managed composer', () => {
+  // Pending generation must not take ownership of an edited draft.
+  it.each(['Tab', 'Escape'])('handles %s only on an empty suggested draft', async (key) => {
+    // Arrange
+    const suggestion = 'Check the logs';
+    let polls = 0;
+    const sent = vi.fn();
+    peer((path, body, init) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: { ...ready, attempt_id: 1, outcome: 'completed' },
+        });
+      if (path.endsWith('/prompt-suggestion') && init?.method === 'POST' && !init.body) {
+        const pending = key === 'Tab' && ++polls === 1;
+        return Response.json({ pending, turnId: '1', suggestion: pending ? '' : suggestion });
+      }
+      if (body.operation_id) sent();
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    const view = EditorView.findFromDOM(field);
+    if (key === 'Tab') {
+      // Act: finish polling while the user is typing.
+      typeText(field, 'My draft');
+      await waitFor(() => expect(polls).toBe(2), { timeout: 2500 });
+      // Assert the draft survives until explicitly cleared.
+      expect(field).not.toHaveTextContent(suggestion);
+      expect(view?.state.doc.toString()).toBe('My draft');
+      typeText(field, '');
+    }
+    // Act: accept or dismiss the visible suggestion.
+    await within(field).findByText(suggestion);
+    expect(within(field).getByText('Tab')).toBeVisible();
+    expect(view?.state.doc.length).toBe(0);
+    fireEvent.keyDown(field, { key });
+    // Assert
+    expect(view?.state.doc.toString()).toBe(key === 'Tab' ? suggestion : '');
+    if (key === 'Escape') expect(field).not.toHaveTextContent(suggestion);
+    expect(within(field).queryByText('Tab')).toBeNull();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  // A new turn supersedes the pending suggestion before another settled result is shown.
+  it('only offers the latest settled turn after work resumes', async () => {
+    // Arrange
+    let finish!: (response: Response) => void;
+    const first = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    let chat = { ...ready, attempt_id: 10, outcome: 'completed' };
+    let requests = 0;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha') return Response.json({ ...managed, chat });
+      if (path.endsWith('/prompt-suggestion')) {
+        if (++requests === 1) return first;
+        return Response.json({ pending: false, turnId: '11', suggestion: 'New prompt' });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    await waitFor(() => expect(requests).toBe(1));
+
+    // Act
+    chat = { ...working, revision: 2, outcome: '' };
+    changed();
+    await screen.findByRole('button', { name: 'Queue ↵' });
+    finish(Response.json({ pending: false, turnId: '10', suggestion: 'Old prompt' }));
+    chat = { ...ready, revision: 3, attempt_id: 11, outcome: 'stopped' };
+    changed();
+
+    // Assert
+    const field = screen.getByLabelText('Instruction');
+    await within(field).findByText('New prompt');
+    expect(requests).toBe(2);
+  });
+
+  // A chat can advance on the daemon before the local task snapshot refreshes.
+  it('does not present a suggestion for an unseen turn', async () => {
+    // Arrange
+    const reply = vi.fn(() => Response.json({ pending: false, turnId: '4', suggestion: 'Unseen' }));
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: { ...ready, attempt_id: 3, outcome: 'completed' },
+        });
+      if (path.endsWith('/prompt-suggestion')) return reply();
+    });
+    // Act
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    await waitFor(() => expect(reply).toHaveBeenCalled());
+    typeText(field, 'Draft');
+    typeText(field, '');
+    // Assert
+    expect(field).not.toHaveTextContent('Unseen');
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

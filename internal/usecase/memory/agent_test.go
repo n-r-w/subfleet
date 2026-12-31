@@ -855,6 +855,7 @@ func testItem(cursor int64, kind execution.EventKind, id, body string) ManagedIt
 		Cursor:    cursor,
 		Kind:      kind,
 		Item:      item,
+		HasImages: false,
 		CreatedAt: time.Unix(cursor, 0),
 		Outcome:   mo.None[execution.Outcome](),
 		Workflow:  mo.None[workflow.Event](),

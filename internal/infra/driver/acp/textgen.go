@@ -63,37 +63,46 @@ func (s *Service) CheckTextGen(backend policy.Backend) error {
 	return nil
 }
 
-// GenerateText runs an isolated one-shot ACP turn without opening a persistent coding session.
+// GenerateText runs a single guarded turn and immediately retires the peer.
 func (s *Service) GenerateText(ctx context.Context, req textgenuc.Request) (string, error) {
-	reg, err := s.lookupProfile(req.Backend.Profile)
+	epoch, err := s.OpenShadow(ctx, req)
 	if err != nil {
 		return "", err
 	}
+	defer epoch.Close()
+	return epoch.Append(ctx, req.Prompt)
+}
+
+// OpenShadow starts one isolated ACP peer and transfers teardown ownership on success.
+func (s *Service) OpenShadow(ctx context.Context, req textgenuc.Request) (shadow textgenuc.Shadow, err error) {
+	reg, err := s.lookupProfile(req.Backend.Profile)
+	if err != nil {
+		return textgenuc.Shadow{}, err
+	}
 	if checker, ok := reg.Profile.(TextGenProfile); ok {
 		if checkErr := checker.ValidateTextGen(req.Backend); checkErr != nil {
-			return "", checkErr
+			return textgenuc.Shadow{}, checkErr
 		}
 	}
 	env := mergeProfileEnv(reg.DefaultEnv, req.Backend.Env)
 	resolvedBin, err := resolveTextGenBinary(req.Backend.Bin, env)
 	if err != nil {
-		return "", err
+		return textgenuc.Shadow{}, err
 	}
 	dir, err := os.MkdirTemp("", textGenTempPrefix)
 	if err != nil {
-		return "", fmt.Errorf("prepare ACP one-shot directory: %w", err)
+		return textgenuc.Shadow{}, fmt.Errorf("prepare ACP one-shot directory: %w", err)
 	}
 	teardownCtx := context.WithoutCancel(ctx)
 	profileName := string(req.Backend.Profile)
+	var sess Session
+	var runner *textGenRunner
+	cleanup := func() {
+		closeTextSession(teardownCtx, runner, sess, profileName, req.Backend.Bin, dir)
+	}
 	defer func() {
-		if rmErr := os.RemoveAll(dir); rmErr != nil {
-			slog.WarnContext(
-				teardownCtx,
-				logTextGenRemoveDirFailed,
-				slog.String("profile", profileName),
-				slog.String("dir", dir),
-				slog.Any("error", rmErr),
-			)
+		if err != nil {
+			cleanup()
 		}
 	}()
 
@@ -110,29 +119,18 @@ func (s *Service) GenerateText(ctx context.Context, req textgenuc.Request) (stri
 		BackendSettings: slices.Clone(req.Backend.Settings),
 		RoleSettings:    nil,
 	}
-	sess, err := prepareTextGenSession(reg.Profile, LaunchContext{
+	sess, err = prepareTextGenSession(reg.Profile, LaunchContext{
 		Snapshot:  snapshot,
 		SessionID: textGenSessionID,
 		CWD:       dir,
 	})
 	if err != nil {
-		return "", err
+		return textgenuc.Shadow{}, err
 	}
-	defer func() {
-		if closeErr := closeSession(sess); closeErr != nil {
-			slog.WarnContext(
-				teardownCtx,
-				logTextGenCloseSessFailed,
-				slog.String("profile", profileName),
-				slog.String("executable", req.Backend.Bin),
-				slog.Any("error", closeErr),
-			)
-		}
-	}()
 
 	args, err := sess.LaunchArgs()
 	if err != nil {
-		return "", err
+		return textgenuc.Shadow{}, err
 	}
 	label := reg.Label
 	if label == "" {
@@ -150,15 +148,49 @@ func (s *Service) GenerateText(ctx context.Context, req textgenuc.Request) (stri
 		proc.WithLaunchMarkerTeardown(),
 	)
 	if process == nil {
-		return "", spawnErr
+		return textgenuc.Shadow{}, spawnErr
 	}
 
-	runner := newTextGenRunner(process, reg.Profile, sess, snapshot, s.timeouts, s.clientVersion)
-	defer runner.close(teardownCtx)
+	runner = newTextGenRunner(process, reg.Profile, sess, snapshot, s.timeouts, s.clientVersion)
+
 	if spawnErr != nil {
-		return "", runner.commandError(spawnErr)
+		return textgenuc.Shadow{}, runner.commandError(spawnErr)
 	}
-	return runner.execute(ctx, dir, req)
+	appendTurn, err := runner.open(ctx, dir, req)
+	if err != nil {
+		return textgenuc.Shadow{}, err
+	}
+	return textgenuc.Shadow{
+		Append: appendTurn,
+		Close:  cleanup,
+	}, nil
+}
+
+// closeTextSession tears down partially or fully opened resources in reverse order.
+func closeTextSession(teardownCtx context.Context, runner *textGenRunner, sess Session, profileName, bin, dir string) {
+	if runner != nil {
+		runner.close(teardownCtx)
+	}
+	if sess != nil {
+		if closeErr := closeSession(sess); closeErr != nil {
+			slog.WarnContext(
+				teardownCtx,
+				logTextGenCloseSessFailed,
+				slog.String("profile", profileName),
+				slog.String("executable", bin),
+				slog.Any("error", closeErr),
+			)
+		}
+	}
+	if rmErr := os.RemoveAll(dir); rmErr != nil {
+		slog.WarnContext(
+			teardownCtx,
+			logTextGenRemoveDirFailed,
+			slog.String("profile", profileName),
+			slog.String("dir", dir),
+			slog.Any("error", rmErr),
+		)
+	}
 }
 
 // resolveTextGenBinary resolves and absolutizes the ACP executable before switching cwd to an empty temp dir.
@@ -182,7 +214,7 @@ func prepareTextGenSession(profile Profile, launchCtx LaunchContext) (Session, e
 	return profile.PrepareSession(launchCtx)
 }
 
-// textGenRunner owns the single-turn stdio JSON-RPC exchange for one isolated ACP subprocess.
+// textGenRunner owns the stdio JSON-RPC exchange for one isolated ACP subprocess.
 type textGenRunner struct {
 	process *proc.Process
 	profile Profile
@@ -287,13 +319,17 @@ func (r *textGenRunner) scan(ctx context.Context) {
 	}
 }
 
-// execute runs initialize, session/new, optional readiness validation, option selection, and one guarded prompt turn.
-func (r *textGenRunner) execute(ctx context.Context, dir string, req textgenuc.Request) (string, error) {
+// open configures the session once and returns a guarded turn sender.
+func (r *textGenRunner) open(
+	ctx context.Context,
+	dir string,
+	req textgenuc.Request,
+) (func(context.Context, string) (string, error), error) {
 	initCtx, cancelInit := context.WithTimeout(ctx, r.timeouts.Handshake)
 	defer cancelInit()
 	caps, err := handshake.Initialize(initCtx, r.call, r.clientVersion, handshake.HeadlessCapabilities())
 	if err != nil {
-		return "", r.commandError(err)
+		return nil, r.commandError(err)
 	}
 
 	sysPrompt, meta, nativePrompt := r.resolveSystemPrompt(caps, req.SystemPrompt)
@@ -305,11 +341,11 @@ func (r *textGenRunner) execute(ctx context.Context, dir string, req textgenuc.R
 	defer cancelOpen()
 	opened, err := handshake.OpenSession(openCtx, r.call, dir, sysPrompt, meta)
 	if err != nil {
-		return "", r.commandError(err)
+		return nil, r.commandError(err)
 	}
 	if hasValidator {
 		if valErr := validator.ValidateOpenedSession(opened); valErr != nil {
-			return "", r.commandErrorWithDiagnostic(valErr, turnFailureDiagnostic(valErr, nil))
+			return nil, r.commandErrorWithDiagnostic(valErr, turnFailureDiagnostic(valErr, nil))
 		}
 	}
 
@@ -326,17 +362,21 @@ func (r *textGenRunner) execute(ctx context.Context, dir string, req textgenuc.R
 		"",
 		r.optionFallbacks(),
 	); err != nil {
-		return "", r.commandError(err)
+		return nil, r.commandError(err)
 	}
 
-	r.session.BeforeTurn()
-	r.coalescer.Reset()
-
-	promptText := req.Prompt
+	// Peers without native instructions receive them only in the seed turn.
+	prefix := ""
 	if !nativePrompt && req.SystemPrompt != "" {
-		promptText = req.SystemPrompt + textGenPromptSeparator + req.Prompt
+		prefix = req.SystemPrompt + textGenPromptSeparator
 	}
-	return r.runPrompt(ctx, opened.SessionID, promptText)
+	return func(turnCtx context.Context, delta string) (string, error) {
+		r.session.BeforeTurn()
+		r.coalescer.Reset()
+		prompt := prefix + delta
+		prefix = ""
+		return r.runPrompt(turnCtx, opened.SessionID, prompt)
+	}, nil
 }
 
 // resolveSystemPrompt chooses profile _meta delivery, standard ACP systemPrompt, or prompt-prepend fallback.

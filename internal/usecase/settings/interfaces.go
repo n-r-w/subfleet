@@ -3,6 +3,8 @@ package settings
 import (
 	"context"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 )
 
@@ -54,6 +56,6 @@ type NamespaceRegistration struct {
 	Validate func(
 		ctx context.Context, scope settings.Scope, effective, explicit map[string]settings.Value,
 	) []settings.FieldError
-	// OnChanged optionally runs after a patch or reset commits for this namespace.
-	OnChanged func(ctx context.Context, scope settings.Scope)
+	// OnChanged receives the affected project after commit, or None for global mutations.
+	OnChanged func(ctx context.Context, projectKey mo.Option[string])
 }

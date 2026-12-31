@@ -7,6 +7,54 @@ import type { SettingsSchemas } from '../../api/settings';
 import { formatFullDateTime, formatRelativeAgo } from '../../utils/time';
 import { ChatTitlesForm } from './ChatTitlesForm';
 
+// Both scopes write suggestion preferences independently of chat titles.
+it.each([undefined, 'alpha'])('saves prompt suggestions for scope %s', async (project) => {
+  // Arrange
+  const namespace = makeNamespace({ project, instructionsExplicit: true });
+  namespace.namespace = 'chat.suggestion';
+  const prompt = namespace.fields.find((field) => field.key === 'instructions');
+  if (!prompt) throw new Error('Missing prompt fixture');
+  prompt.key = 'prompt';
+  const patch = vi.fn();
+  const catalog = vi.fn(() => Response.json({ backends: [] }));
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      patch(input, JSON.parse(String(init.body)));
+      return Response.json(namespace);
+    }
+    if (String(input).endsWith('/chat-titles/status')) return catalog();
+    return Response.json({ namespaces: [namespace] });
+  });
+  renderForm(<ChatTitlesForm suggestions project={project} onClose={vi.fn()} />);
+
+  // Act
+  const field = await screen.findByRole('textbox', { name: 'System prompt' });
+  fireEvent.change(field, { target: { value: '' } });
+  expect(field).toHaveAttribute('placeholder', expect.stringMatching(/required.*reset/i));
+  if (project) {
+    expect(catalog).not.toHaveBeenCalled();
+    expect(screen.queryByRole('switch')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Reset to inherited/ }));
+  } else {
+    expect(catalog).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.change(field, { target: { value: 'Next step' } });
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  // Assert
+  await waitFor(() =>
+    expect(patch).toHaveBeenCalledWith(
+      project
+        ? '/api/v1/web/projects/alpha/settings/chat.suggestion'
+        : '/api/v1/web/settings/chat.suggestion',
+      project
+        ? { values: {}, reset: ['prompt'] }
+        : { values: { enabled: boolVal(true), prompt: stringVal('Next step') }, reset: [] },
+    ),
+  );
+});
+
 /** Shared sample prompt template mirroring the daemon single-source framing contract. */
 const samplePromptTemplate: ChatTitleSchemas['WebChatTitlePromptTemplate'] = {
   before_instructions:

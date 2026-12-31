@@ -28,8 +28,9 @@ func TestDeleteTask(t *testing.T) {
 	files := NewMockFiles(ctrl)
 	workflows := NewMockWorkflows(ctrl)
 	memory := NewMockMemoryPurger(ctrl)
+	drafts := NewMockMemoryPurger(ctrl)
 	terminals := NewMockTerminals(ctrl)
-	svc := New(store, execution, live, files, workflows, memory, terminals)
+	svc := New(store, execution, live, files, workflows, []MemoryPurger{memory, drafts}, terminals)
 	admitted := Admission{
 		IDs:                 []string{"orch-1"},
 		Members:             nil,
@@ -56,6 +57,7 @@ func TestDeleteTask(t *testing.T) {
 		execution.EXPECT().ReleaseTasks(gomock.Any(), admitted.Members).Return(nil),
 		store.EXPECT().FinalizeDelete(gomock.Any(), admitted, false).Return(deleted, nil),
 		memory.EXPECT().PurgeTasks(context.WithoutCancel(t.Context()), deleted.TaskIDs),
+		drafts.EXPECT().PurgeTasks(context.WithoutCancel(t.Context()), deleted.TaskIDs),
 		execution.EXPECT().EvictDeleted(deleted.SessionIDs),
 		files.EXPECT().RevokeOrigins(deleted.TaskIDs, deleted.SessionIDs),
 		workflows.EXPECT().ForgetDeleted(deleted.SessionIDs, deleted.RunIDs),

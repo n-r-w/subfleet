@@ -17,6 +17,7 @@ import (
 	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 	chattitleuc "github.com/n-r-w/subfleet/internal/usecase/chattitle"
 	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
+	"github.com/n-r-w/subfleet/internal/usecase/suggestions"
 )
 
 // Selection and display-diagnostic message templates shared across validation, listing, and dispatch.
@@ -27,17 +28,18 @@ const (
 	displayExecutableNotPermittedPrefix = "Executable not permitted: "
 )
 
-// Service selects eligible backends and executes stateless one-shot text generation calls.
+// Service selects eligible backends for one-shot and conversational text generation.
 type Service struct {
 	catalog CatalogReader
 	// registrations lists supported drivers in descending automatic-selection priority order.
 	registrations []Registration
 }
 
-// Assert that Service satisfies the Git drafting and chat title text runner contracts.
+// Assert that Service satisfies the Git drafting, chat title and suggestion contracts.
 var (
 	_ gitopsuc.TextRunner    = (*Service)(nil)
 	_ chattitleuc.TextRunner = (*Service)(nil)
+	_ suggestions.Runner     = (*Service)(nil)
 )
 
 // candidate pairs one eligible catalog entry with its resolved generator and priority rank.
@@ -47,7 +49,7 @@ type candidate struct {
 	rank      int            // Priority index from registration order.
 }
 
-// New constructs a stateless text generation service for the given driver registrations in priority order.
+// New constructs a text generation service for the given driver registrations in priority order.
 func New(catalog CatalogReader, registrations []Registration) *Service {
 	return &Service{
 		catalog:       catalog,

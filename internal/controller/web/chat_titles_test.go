@@ -27,7 +27,7 @@ func TestGetChatTitleStatusMapsBackendsTemplateAndFailure(t *testing.T) {
 	// Arrange a status response with display diagnostics, raw fallback, template segments, and absent failure.
 	ctrl := gomock.NewController(t)
 	uc := NewMockChatTitleUsecase(ctrl)
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil)
 	tpl := domainchattitle.Template{
 		BeforeInstructions:      "before <project name>\n\n",
 		AfterInstructions:       "\n\n---\nafter",

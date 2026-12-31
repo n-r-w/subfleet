@@ -24,6 +24,7 @@ import { DraftEditor, insertTrigger } from './DraftEditor';
 import { OperationStatus } from './ManagedControls';
 import { PendingGroup } from './PendingGroup';
 import { buildSettingsAlerts, Settings, SettingsAlerts, useSettingsRefresh } from './Settings';
+import { usePromptSuggestion } from './usePromptSuggestion';
 
 // Default content before a task has a local draft.
 const empty: Draft = { text: '', images: [] };
@@ -144,6 +145,7 @@ export function Composer({
   const images = useImages(id, draft.images, (next) => work.draft(id, { ...draft, images: next }));
   const working = !!controls?.can_queue;
   const disabled = !chat || !current || !work.enabled || !!work.pending(id);
+  const suggestion = usePromptSuggestion(id, disabled ? undefined : chat);
   // Restore is a one-time selection, not permission to follow future catalog changes.
   useLayoutEffect(() => {
     if (disabled || (!can_send && !working) || !command?.restoring || !promptBinding(draft)) return;
@@ -333,6 +335,7 @@ export function Composer({
               disabled={editorDisabled}
               text={text}
               commands={commands}
+              suggestion={!text && !draft.images.length ? suggestion : undefined}
               change={(text, picked) =>
                 work.draft(id, {
                   ...editable,

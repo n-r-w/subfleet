@@ -31,6 +31,9 @@ func TestManagedChatTurnSettlementNotifiesQuotaBeforeAdoptingFollowing(t *testin
 
 	svc := New(nil, nil, nil, nil, nil, live, nil)
 	svc.ConfigureQuotaNotifier(notifier)
+	suggestions := NewMockSuggestionInvalidator(ctrl)
+	svc.ConfigureSuggestions(suggestions)
+	suggestions.EXPECT().Invalidate("chat-1")
 	svc.managed.services.Store = store
 	svc.managed.services.Signals = signals
 
@@ -58,6 +61,7 @@ func TestManagedChatTurnSettlementNotifiesQuotaBeforeAdoptingFollowing(t *testin
 	following.State.ID = "chat-1"
 	following.State.Epoch = 3
 	following.Prepared = followingLaunch
+	following.State.Version.AttemptID = 2
 
 	var actor chatActor
 	actor.id = "chat-1"

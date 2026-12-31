@@ -18,7 +18,7 @@ import './settings-modal.css';
 import './settings-tabs-overflow.css';
 
 /** Top-level global Workbench settings tabs. */
-export type SettingsTab = 'general' | 'groups' | 'memory' | 'git' | 'titles';
+export type SettingsTab = 'general' | 'groups' | 'memory' | 'git' | 'titles' | 'suggestions';
 
 /** Fixed tab order matching global Workbench preference groups. */
 const tabs = [
@@ -27,6 +27,7 @@ const tabs = [
   { key: 'memory', label: 'Memory & Search' },
   { key: 'git', label: 'Git writing' },
   { key: 'titles', label: 'Chat titles' },
+  { key: 'suggestions', label: 'Prompt suggestions' },
 ] as const;
 
 /** Tabbed modal for global Workbench preferences and search diagnostics. */
@@ -53,6 +54,8 @@ export default function SettingsModal({
   // Keep form tabs mounted once opened so switching tabs preserves unsaved edits.
   const [gitMounted, setGitMounted] = useState(activeTab === 'git');
   if (activeTab === 'git' && !gitMounted) setGitMounted(true);
+  const [suggestionsMounted, setSuggestionsMounted] = useState(activeTab === 'suggestions');
+  if (activeTab === 'suggestions' && !suggestionsMounted) setSuggestionsMounted(true);
   const [titlesMounted, setTitlesMounted] = useState(activeTab === 'titles');
   if (activeTab === 'titles' && !titlesMounted) setTitlesMounted(true);
   return (
@@ -154,6 +157,17 @@ export default function SettingsModal({
           hidden={activeTab !== 'titles'}
         >
           <ChatTitlesForm active={activeTab === 'titles'} onClose={onClose} />
+        </div>
+      )}
+      {suggestionsMounted && (
+        <div
+          role="tabpanel"
+          id="sf-settings-suggestions-panel"
+          aria-labelledby="sf-settings-suggestions-tab"
+          className="sf-settings-panel"
+          hidden={activeTab !== 'suggestions'}
+        >
+          <ChatTitlesForm suggestions active={activeTab === 'suggestions'} onClose={onClose} />
         </div>
       )}
     </Modal>

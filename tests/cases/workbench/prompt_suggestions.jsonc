@@ -1,0 +1,29 @@
+{
+  "name": "Workbench prompt suggestions use the project prompt and settled managed history",
+  "steps": [
+    // Arrange a managed Pi chat in a registered project and a separate deterministic text generator.
+    {"id":"fixture","kind":"prepare","handler":"PrepareChatTitleFixture","request":{}},
+    {"id":"daemon","kind":"action","handler":"Start","request":{}},
+    {"id":"fleet","kind":"action","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},"expect_mode":"partial","expect":{"status":200}},
+    {"id":"add-alpha","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects","headers":{"Content-Type":"application/json"},"body":{"path":"{{steps.fixture.response.alpha}}"}},"expect_mode":"partial","expect":{"status":201,"body":{"key":{"$not_empty":true}}}},
+    {"id":"alpha-create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"alpha-create","configuration":"coding","cwd":"{{steps.fixture.response.alpha}}","physical_cwd":"{{steps.fixture.response.alpha}}","revision":"{{steps.options.response.body.revision}}"}},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"alpha-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.alpha-create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready"}}},"timeout_ms":20000}},
+    // Act by settling a turn whose second line does not appear in the fallback title.
+    {"id":"alpha-send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","path_params":{"task":"{{steps.alpha-create.response.body.task_id}}"},"body":{"operation_id":"alpha-send","text":"Investigate lock contention\nTrace WAL checkpoints"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"alpha-ack","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.alpha-create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"working","delivery":"acknowledged"}}},"timeout_ms":20000}},
+    {"id":"finish","kind":"publish","handler":"WriteReloadFile","request":{"path":"alpha/finish","content":"go"}},
+    {"id":"settled","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.alpha-create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","attempt_id":1,"outcome":"completed"}}},"timeout_ms":20000}},
+    // Assert the settled turn has no draft until the operator opts in.
+    {"id":"disabled","kind":"await","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/prompt-suggestion","path_params":{"task":"{{steps.alpha-create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"pending":false,"turnId":"","suggestion":""}}},
+    // Act by enabling the generator and overriding the prompt for this project.
+    {"id":"enable","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/settings/chat.suggestion","headers":{"Content-Type":"application/json"},"body":{"values":{"enabled":{"kind":"bool","bool_value":true},"backend":{"kind":"string","string_value":"titler"}}}},"expect_mode":"partial","expect":{"status":200}},
+    {"id":"project","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/projects/{projectKey}/settings/chat.suggestion","path_params":{"projectKey":"{{steps.add-alpha.response.body.key}}"},"headers":{"Content-Type":"application/json"},"body":{"values":{"prompt":{"kind":"string","string_value":"Suggest a database follow-up"}}}},"expect_mode":"partial","expect":{"status":200}},
+    // Assert the first request returns immediately and polling yields the draft for the settled turn.
+    {"id":"start","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/prompt-suggestion","path_params":{"task":"{{steps.alpha-create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"pending":true,"suggestion":""}}},
+    {"id":"result","kind":"await","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/prompt-suggestion","path_params":{"task":"{{steps.alpha-create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"pending":false,"turnId":"1","suggestion":"Check the checkpoint duration."}}},
+    // Assert reopening the same turn reuses the result without another backend call.
+    {"id":"reopen","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/prompt-suggestion","path_params":{"task":"{{steps.alpha-create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"pending":false,"turnId":"1","suggestion":"Check the checkpoint duration."}}},
+    {"id":"one-generation","kind":"verify","handler":"ObserveChatTitleCLI","request":{},"expect":{"calls":1,"started":false}}
+  ]
+}

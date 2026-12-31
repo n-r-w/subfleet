@@ -209,6 +209,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 		}
 		return receipt, err
 	}
+	s.invalidateSuggestion(i.Target, prepared)
 	s.cancelInitialTitle(i)
 	if proof.Retire != nil {
 		s.startChat(ctx, i.Target, receipt.Epoch, proof, initialSettings)

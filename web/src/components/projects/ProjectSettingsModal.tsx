@@ -10,9 +10,10 @@ import './project-settings-modal.css';
 import '../settings/settings-tabs-overflow.css';
 
 /** Top-level views in project settings. */
-type ProjectSettingsTab = 'general' | 'worktrees' | 'setup' | 'memory' | 'git' | 'titles';
+type ProjectSettingsTab =
+  'general' | 'worktrees' | 'setup' | 'memory' | 'git' | 'titles' | 'suggestions';
 
-/** Git and chat title settings code load only when their corresponding project tabs open. */
+/** Defer Git and chat generation settings until their project tabs open. */
 const ProjectGitSettingsTab = lazy(() => import('../settings/ProjectGitSettingsTab'));
 const ProjectChatTitleSettingsTab = lazy(() => import('../settings/ProjectChatTitleSettingsTab'));
 
@@ -21,6 +22,9 @@ const GENERAL_TAB = { key: 'general', label: 'General' } as const;
 const MEMORY_TAB = { key: 'memory', label: 'Memory' } as const;
 /** Per-project chat title instructions override tab available on all registered projects. */
 const TITLES_TAB = { key: 'titles', label: 'Chat titles' } as const;
+/** Prompt overrides are available for registered projects only. */
+const SUGGESTIONS_TAB = { key: 'suggestions', label: 'Prompt suggestions' } as const;
+const SUGGESTIONS_LOAD_ERROR = 'Prompt suggestion settings could not be loaded.';
 
 /** Fixed tab order and visible labels for Git repositories. */
 const TABS = [
@@ -72,14 +76,16 @@ export default function ProjectSettingsModal({
 }) {
   const [view, setView] = useState<ProjectSettingsTab | 'import'>('general');
   const tab = view === 'import' ? 'worktrees' : view;
-  // Keep Chat titles mounted after first visit so in-flight saves, drafts, and errors survive tab switches.
+  // Keep generation forms mounted so in-flight saves, drafts, and errors survive tab switches.
   const [titlesMounted, setTitlesMounted] = useState(false);
   if (registered && tab === 'titles' && !titlesMounted) {
     setTitlesMounted(true);
   }
+  const [suggestionsMounted, setSuggestionsMounted] = useState(false);
+  if (registered && tab === 'suggestions' && !suggestionsMounted) setSuggestionsMounted(true);
   const visibleTabs = [
     ...(isGit ? TABS : [GENERAL_TAB, MEMORY_TAB]),
-    ...(registered ? [TITLES_TAB] : []),
+    ...(registered ? [TITLES_TAB, SUGGESTIONS_TAB] : []),
   ];
   return (
     <ProjectDialog
@@ -144,6 +150,26 @@ export default function ProjectSettingsModal({
           <ChunkErrorBoundary errorTitle={CHAT_TITLES_LOAD_ERROR}>
             <Suspense fallback={<ChunkLoading />}>
               <ProjectChatTitleSettingsTab
+                projectKey={projectKey}
+                projectName={name}
+                onClose={onClose}
+              />
+            </Suspense>
+          </ChunkErrorBoundary>
+        </div>
+      )}
+      {registered && suggestionsMounted && (
+        <div
+          role="tabpanel"
+          id="sf-project-suggestions-panel"
+          aria-labelledby="sf-project-suggestions-tab"
+          className="sf-project-settings-panel"
+          hidden={tab !== 'suggestions'}
+        >
+          <ChunkErrorBoundary errorTitle={SUGGESTIONS_LOAD_ERROR}>
+            <Suspense fallback={<ChunkLoading />}>
+              <ProjectChatTitleSettingsTab
+                suggestions
                 projectKey={projectKey}
                 projectName={name}
                 onClose={onClose}

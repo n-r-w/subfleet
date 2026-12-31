@@ -48,6 +48,8 @@ type HistorySource interface {
 	ResolveEligibleConversations(ctx context.Context, filter HistoryFilter) (EligibleConversations, error)
 	ListSessionsPage(ctx context.Context, query SessionsQuery) (SessionsPage, error)
 	ReadManagedConversation(ctx context.Context, read ConversationRead) (ManagedConversation, error)
+	// ReadSuggestionConversation reads settled prose and root activity after a settlement cursor.
+	ReadSuggestionConversation(ctx context.Context, chatID string, after int64) (SuggestionConversation, error)
 	ReadDelegatedConversation(ctx context.Context, read ConversationRead) (DelegatedConversation, error)
 	ListDirtyCandidates(ctx context.Context, ids []string, fullScan bool) ([]Conversation, error)
 	ResolveRootEligibility(ctx context.Context, rootID string) (mo.Option[RootEligibility], error)
@@ -248,12 +250,23 @@ type ConversationRead struct {
 	SettledOnly bool      // Omit open attempts when building the index or serving agent retrieval.
 }
 
+// SuggestionConversation pairs the current chat state with incremental history in one durable snapshot.
+type SuggestionConversation struct {
+	Title         string                       // Current editable title.
+	ProjectKey    string                       // Canonical project for prompt selection.
+	LatestTurnID  int64                        // Latest attempt, including an open attempt.
+	LatestOutcome mo.Option[execution.Outcome] // Settlement of the latest attempt, if any.
+	Items         []ManagedItem                // Chronological visible items belonging to settled turns.
+	Workflows     []ManagedItem                // Canonical root workflow events in cursor order.
+	Children      []ManagedChildSettlement     // Independent child outcomes in cursor order.
+}
+
 // ManagedConversation carries chronological, text-only records for managed turn assembly.
 type ManagedConversation struct {
 	Conversation     Conversation             // Canonical history identity.
 	Watermark        Watermark                // Latest source position covered by the read.
 	Attempts         []ManagedAttempt         // Affected attempts in chronological order.
-	ChildSettlements []ManagedChildSettlement // Independent direct child rows, for local Find only.
+	ChildSettlements []ManagedChildSettlement // Independent direct child rows for local, non-indexed projections.
 }
 
 // ManagedChildSettlement locates a direct child outcome on its parent's timeline.
@@ -288,6 +301,7 @@ type ManagedItem struct {
 	Cursor    int64                        // Durable activity cursor of the update.
 	Kind      execution.EventKind          // Recorded event kind, including user delivery and settlement.
 	Item      chat.Item                    // Normalized update; image metadata is not loaded.
+	HasImages bool                         // Attachment presence without image contents or identifiers.
 	CreatedAt time.Time                    // Update or message creation time.
 	Outcome   mo.Option[execution.Outcome] // Committed settlement when carried by this row.
 	Workflow  mo.Option[workflow.Event]    // Committed workflow event anchored at this row, when present.

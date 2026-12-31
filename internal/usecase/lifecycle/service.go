@@ -19,7 +19,7 @@ type Service struct {
 	live      Live
 	files     Files
 	workflows Workflows
-	memory    MemoryPurger
+	purgers   []MemoryPurger
 	terminals Terminals
 	// autoArchive owns background inactivity-archiving state and worker coordination.
 	autoArchive autoArchiveState
@@ -37,7 +37,7 @@ func New(
 	live Live,
 	files Files,
 	workflows Workflows,
-	memory MemoryPurger,
+	purgers []MemoryPurger,
 	terminals Terminals,
 ) *Service {
 	return &Service{
@@ -46,7 +46,7 @@ func New(
 		live:        live,
 		files:       files,
 		workflows:   workflows,
-		memory:      memory,
+		purgers:     purgers,
 		terminals:   terminals,
 		autoArchive: newAutoArchiveState(),
 	}

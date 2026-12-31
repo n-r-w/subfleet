@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
+	"github.com/n-r-w/subfleet/internal/usecase/suggestions"
 )
 
 const (
@@ -51,6 +52,43 @@ func catalogBackend(
 		Diagnostic: diag,
 		Failure:    failure,
 	}
+}
+
+// TestSuggestionEpoch verifies backend selection and fixed driver preferences.
+func TestSuggestionEpoch(t *testing.T) {
+	t.Parallel()
+	// Arrange an eligible catalog and isolated generator.
+	ctrl := gomock.NewController(t)
+	catalog := NewMockCatalogReader(ctrl)
+	backend := catalogBackend("primary", primaryDriver, true, mo.None[string](), nil)
+	catalog.EXPECT().Backends(gomock.Any()).Return([]CatalogBackend{backend})
+	gen := NewMockGenerator(ctrl)
+	svc := New(catalog, []Registration{{Driver: primaryDriver, Generator: gen}})
+	closed := 0
+	gen.EXPECT().OpenShadow(gomock.Any(), Request{
+		Backend:      backend.Config,
+		Model:        mo.Some("tiny"),
+		Thinking:     mo.Some("low"),
+		SystemPrompt: "suggest",
+		Prompt:       "",
+	}).Return(Shadow{
+		Append: func(_ context.Context, delta string) (string, error) { return delta, nil },
+		Close:  func() { closed++ },
+	}, nil)
+	req := suggestions.OpenRequest{
+		Backend: "primary",
+		Model:   "tiny",
+		Effort:  "low",
+		System:  "suggest",
+	}
+	// Act through the configured backend.
+	session, err := svc.OpenSuggestion(t.Context(), req)
+	// Assert ownership passes to the caller.
+	require.NoError(t, err)
+	require.NotNil(t, session.Append)
+	require.Zero(t, closed)
+	session.Close()
+	require.Equal(t, 1, closed)
 }
 
 // TestBackendsFiltersEligibilityAndOrdersByRankThenName verifies listing excludes unregistered or ineligible

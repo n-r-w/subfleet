@@ -58,6 +58,21 @@ func (mr *MockGeneratorMockRecorder) GenerateText(ctx, req any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GenerateText", reflect.TypeOf((*MockGenerator)(nil).GenerateText), ctx, req)
 }
 
+// OpenShadow mocks base method.
+func (m *MockGenerator) OpenShadow(ctx context.Context, req Request) (Shadow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OpenShadow", ctx, req)
+	ret0, _ := ret[0].(Shadow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// OpenShadow indicates an expected call of OpenShadow.
+func (mr *MockGeneratorMockRecorder) OpenShadow(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenShadow", reflect.TypeOf((*MockGenerator)(nil).OpenShadow), ctx, req)
+}
+
 // MockEligibilityChecker is a mock of EligibilityChecker interface.
 type MockEligibilityChecker struct {
 	ctrl     *gomock.Controller

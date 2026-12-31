@@ -1,5 +1,5 @@
 #!/bin/sh
-# Deterministic one-shot Pi CLI fixture for chat title generation E2E scenarios.
+# Deterministic Pi CLI for title and next-prompt generation scenarios.
 set -eu
 if [ "$1" = --version ]; then
   printf '1.10.0\n'
@@ -22,6 +22,13 @@ if [ -f "$dir/title-cli-mode" ]; then
 fi
 emit_ok() {
   case "$system" in
+    *'Suggest a database follow-up'*)
+      # Require both the user's second line and the managed peer's reply.
+      case "$prompt" in
+        *'Trace WAL checkpoints'*'done'*) printf 'Check the checkpoint duration.\n' ;;
+        *) exit 4 ;;
+      esac
+      ;;
     *'Project alpha instructions'*)
       printf 'Title: "Alpha project fix"\n'
       ;;

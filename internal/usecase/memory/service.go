@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+	"github.com/n-r-w/subfleet/internal/usecase/suggestions"
 	"github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
@@ -56,6 +57,7 @@ var (
 	_ lifecycle.MemoryPurger      = (*Service)(nil)
 	_ workspace.MemoryProjectSync = (*Service)(nil)
 	_ daemon.MemoryConfigSync     = (*Service)(nil)
+	_ suggestions.HistorySource   = (*Service)(nil)
 )
 
 // New constructs a service without starting background work.

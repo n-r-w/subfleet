@@ -173,7 +173,9 @@ func (a *chatActor) publishCommit(c ManagedChange, receipt chat.Receipt, priorSt
 		// Emit the settled turn's frozen launch identity before adopting any queued follow-up record.
 		a.manager.notifyQuotaTurnSettled(c.Record.Prepared)
 	}
+	previousAttempt := a.record.State.Version.AttemptID
 	a.record = c.Following.OrElse(c.Record)
+	a.manager.invalidateSuggestion(a.id, c.FinishInput != "" || a.record.State.Version.AttemptID > previousAttempt)
 	a.record.State.Version.Revision++
 	steeringChanged := receipt.CommittedSteeringRevision > priorSteering
 	if steeringChanged {

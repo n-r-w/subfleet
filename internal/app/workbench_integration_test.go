@@ -992,6 +992,18 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		}
 		publishModel(t, ctx, open, 2, "vision", -1)
 		finish()
+		// Act through the generated suggestion endpoint after settlement.
+		poll, pollErr := client.RequestPromptSuggestionWithResponse(ctx, id)
+		// Assert the disabled default stops polling without loading a turn.
+		require.NoError(t, pollErr)
+		require.NotNil(t, poll.JSON200)
+		require.True(t, poll.JSON200.Pending)
+		require.Eventually(t, func() bool {
+			response, err := client.RequestPromptSuggestionWithResponse(ctx, id)
+			return err == nil && response.JSON200 != nil && !response.JSON200.Pending &&
+				response.JSON200.TurnId == "" &&
+				response.JSON200.Suggestion == ""
+		}, time.Second, time.Millisecond)
 		known := snapshot().Chat.Controls
 		restart()
 		released := snapshot().Chat

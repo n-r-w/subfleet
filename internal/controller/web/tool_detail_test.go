@@ -25,7 +25,7 @@ func TestTaskActivityDetailResponse(t *testing.T) {
 			preview = "result"
 		}
 		monitor := NewMockMonitorUsecase(gomock.NewController(t))
-		s := New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+		s := New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 		kind := execution.EventKind(execution.ToolResult)
 		monitor.EXPECT().GetTaskActivityDetail(gomock.Any(), "task", int64(3)).Return(TaskActivityDetail{
 			NestedTools:    nil,
@@ -60,7 +60,7 @@ func TestSessionEntryDetailResponse(t *testing.T) {
 	t.Parallel()
 	// Arrange a missing tool, a failed read, and a successful result at valid coordinates.
 	monitor := NewMockMonitorUsecase(gomock.NewController(t))
-	s := New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	s := New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	monitor.EXPECT().
 		GetSessionEntryDetail(gomock.Any(), "session", int64(2), 0).
 		Return(SessionEntryDetail{}, ErrUnknownSession)

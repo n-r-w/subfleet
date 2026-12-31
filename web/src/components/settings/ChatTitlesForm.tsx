@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Input, Select, Spin, Switch } from 'antd';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { type ChatTitleSchemas, fetchChatTitleStatus } from '../../api/chatTitles';
+import { suggestionNamespace } from '../../api/promptSuggestions';
 import {
   boolSettingValue,
   fetchSettings,
@@ -17,13 +18,14 @@ import './chat-title-settings.css';
 
 /** Shared settings namespace for automatic chat title generation. */
 const CHAT_TITLE_NAMESPACE = 'chat.title';
-/** Stable setting field keys inside the chat.title namespace. */
+/** Field keys for title generation and prompt suggestions. */
 const FIELD_KEYS = {
   enabled: 'enabled',
   backend: 'backend',
   model: 'model',
   thinking: 'thinking',
   instructions: 'instructions',
+  prompt: 'prompt',
 } as const;
 /** Common effort levels offered as one-click chips beneath the Thinking field. */
 const THINKING_PRESETS = ['minimal', 'low', 'medium', 'high'] as const;
@@ -62,12 +64,24 @@ const COPY = {
   resetToInherited: 'Reset to inherited',
   clear: 'Clear',
 } as const;
-/** Labels for editable string chat-title preferences. */
+/** Prompt suggestions use a complete system prompt rather than optional title instructions. */
+const suggestionCopy = {
+  label: 'Prompt suggestion preferences',
+  promptPlaceholder: 'System prompt required. Use Reset to restore it.',
+  toggleHeading: 'Automatic prompt suggestions',
+  toggleDescription:
+    'Suggest the next message after each turn. Press Tab to accept or Esc to dismiss. Uses tokens on the selected backend.',
+  globalOffProjectNote:
+    'Prompt suggestions are off in global Settings. Backend, model, and thinking level are inherited.',
+} as const;
+
+/** Labels for editable text-generation preferences. */
 const FIELD_LABELS: Record<string, string> = {
   [FIELD_KEYS.backend]: 'Backend',
   [FIELD_KEYS.model]: 'Model',
   [FIELD_KEYS.thinking]: 'Thinking',
   [FIELD_KEYS.instructions]: 'Instructions',
+  [FIELD_KEYS.prompt]: 'System prompt',
 };
 /** Provenance badge labels derived from resolved shared-settings metadata. */
 const BADGE_LABELS = {
@@ -100,13 +114,16 @@ type BackendSelectOption = {
   diagnostic?: string;
 };
 
-/** Editing UI shared by global and registered-project chat title preferences. */
+/** Global and registered-project preferences for titles and next prompts. */
 export function ChatTitlesForm({
   project,
   projectName,
   active = true,
+  suggestions = false,
   onClose,
 }: {
+  /** Edit prompt suggestions instead of chat titles. */
+  suggestions?: boolean;
   /** Registered project key, or global preferences if omitted. */
   project?: string;
   /** Visible project display name substituted into the prompt preview. */
@@ -120,7 +137,10 @@ export function ChatTitlesForm({
     queryKey: ['settings', project],
     queryFn: ({ signal }) => fetchSettings(project, signal),
   });
+  // Only global backend pickers and title previews consume title status.
+  const needsStatus = !project || !suggestions;
   const status = useQuery({
+    enabled: needsStatus,
     queryKey: ['settings', 'chatTitleStatus'],
     queryFn: ({ signal }) => fetchChatTitleStatus(signal),
   });
@@ -136,17 +156,20 @@ export function ChatTitlesForm({
   }, [project, active, refetchStatus]);
 
   const namespace = settings.data?.namespaces.find(
-    (item) => item.namespace === CHAT_TITLE_NAMESPACE,
+    (item) => item.namespace === (suggestions ? suggestionNamespace : CHAT_TITLE_NAMESPACE),
   );
   const issues = (
     <>
       <ReadIssue query={settings} />
-      <ReadIssue query={status} />
+      {needsStatus && <ReadIssue query={status} />}
     </>
   );
 
   return (
-    <section className="sf-chat-title-settings" aria-label={FORM_ARIA_LABEL}>
+    <section
+      className="sf-chat-title-settings"
+      aria-label={suggestions ? suggestionCopy.label : FORM_ARIA_LABEL}
+    >
       {namespace ? (
         <ChatTitlesNamespaceForm
           issues={issues}
@@ -192,7 +215,8 @@ function fieldBadge(
     };
   }
   if (explicit) return { text: BADGE_LABELS.custom, override: true };
-  if (field.key === FIELD_KEYS.instructions) return { text: BADGE_LABELS.default, override: false };
+  if (field.key === FIELD_KEYS.instructions || field.key === FIELD_KEYS.prompt)
+    return { text: BADGE_LABELS.default, override: false };
   return undefined;
 }
 
@@ -304,7 +328,7 @@ function PromptPreview({
   );
 }
 
-/** Saves sparse boolean and string patches for chat.title and retains edits on validation failure. */
+/** Saves sparse generation preferences and retains edits on validation failure. */
 function ChatTitlesNamespaceForm({
   issues,
   namespace,
@@ -315,7 +339,7 @@ function ChatTitlesNamespaceForm({
 }: {
   /** Query failure diagnostics rendered inside the scrollable form slot. */
   issues: ReactNode;
-  /** Resolved chat.title settings namespace. */
+  /** Resolved title or suggestion settings namespace. */
   namespace: Namespace;
   /** Latest status payload when loaded. */
   statusData?: ChatTitleSchemas['WebChatTitleStatusResponse'];
@@ -326,6 +350,9 @@ function ChatTitlesNamespaceForm({
   /** Dismisses the containing settings dialog. */
   onClose: () => void;
 }) {
+  const suggestions = namespace.namespace === suggestionNamespace;
+  const copy = suggestions ? suggestionCopy : COPY;
+  const promptKey = suggestions ? FIELD_KEYS.prompt : FIELD_KEYS.instructions;
   const [edits, setEdits] = useState<Edits>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
@@ -342,7 +369,7 @@ function ChatTitlesNamespaceForm({
         else if (typeof value === 'boolean') values[field] = boolSettingValue(value);
         else values[field] = stringSettingValue(value);
       }
-      const result = await patchSettings(CHAT_TITLE_NAMESPACE, { values, reset }, project);
+      const result = await patchSettings(namespace.namespace, { values, reset }, project);
       client.setQueryData<SettingsSchemas['WebSettingsListResponse']>(
         ['settings', project],
         (current) =>
@@ -353,6 +380,8 @@ function ChatTitlesNamespaceForm({
           },
       );
       setEdits({});
+      // Abort pending polls and remove even a completed proposal from the previous settings.
+      if (suggestions) void client.resetQueries({ queryKey: [suggestionNamespace] });
       // Invalidating ['settings'] refreshes both resolved settings scopes and ['settings', 'chatTitleStatus'].
       void client.invalidateQueries({ queryKey: ['settings'] });
     } catch (reason) {
@@ -364,7 +393,7 @@ function ChatTitlesNamespaceForm({
 
   const fieldByKey = new Map(namespace.fields.map((item) => [item.key, item]));
   const enabledField = fieldByKey.get(FIELD_KEYS.enabled);
-  const instructionsField = fieldByKey.get(FIELD_KEYS.instructions);
+  const instructionsField = fieldByKey.get(promptKey);
   const execFields = EXEC_FIELD_KEYS.map((key) => fieldByKey.get(key)).filter(
     (item): item is Field => !!item,
   );
@@ -493,11 +522,15 @@ function ChatTitlesNamespaceForm({
               );
             }}
           />
-        ) : field.key === FIELD_KEYS.instructions ? (
+        ) : field.key === promptKey ? (
           <Input.TextArea
             aria-label={label}
             placeholder={
-              explicit && value === '' ? CLEARED_INSTRUCTIONS_PLACEHOLDER : INSTRUCTIONS_PLACEHOLDER
+              suggestions
+                ? suggestionCopy.promptPlaceholder
+                : explicit && value === ''
+                  ? CLEARED_INSTRUCTIONS_PLACEHOLDER
+                  : INSTRUCTIONS_PLACEHOLDER
             }
             value={value}
             disabled={disabled}
@@ -569,13 +602,13 @@ function ChatTitlesNamespaceForm({
           <div className="sf-chat-title-field">
             <div className="sf-chat-title-toggle-row">
               <div className="sf-chat-title-toggle-copy">
-                <div className="sf-chat-title-toggle-heading">{COPY.toggleHeading}</div>
-                <div className="sf-chat-title-toggle-desc">{COPY.toggleDescription}</div>
+                <div className="sf-chat-title-toggle-heading">{copy.toggleHeading}</div>
+                <div className="sf-chat-title-toggle-desc">{copy.toggleDescription}</div>
               </div>
               <Switch
                 size="small"
                 className="sf-chat-title-toggle-switch"
-                aria-label={COPY.toggleHeading}
+                aria-label={copy.toggleHeading}
                 checked={boolFieldValue(enabledField)}
                 disabled={busy}
                 onChange={(checked) =>
@@ -586,20 +619,20 @@ function ChatTitlesNamespaceForm({
             {renderFieldErrors(enabledField.key)}
           </div>
         )}
-        {!project && statusData?.last_failure && (
+        {!suggestions && !project && statusData?.last_failure && (
           <LastFailureBanner failure={statusData.last_failure} />
         )}
         {!project && statusData && statusData.backends.length === 0 && (
           <p className="sf-chat-title-empty">{COPY.noBackendsNotice}</p>
         )}
         {globalDisabledInProject && (
-          <div className="sf-chat-title-note">{COPY.globalOffProjectNote}</div>
+          <div className="sf-chat-title-note">{copy.globalOffProjectNote}</div>
         )}
         {!project && execFields.length > 0 && (
           <div className="sf-chat-title-exec-grid">{execFields.map(renderStringField)}</div>
         )}
         {instructionsField && renderStringField(instructionsField)}
-        {statusData?.prompt_template && (
+        {!suggestions && statusData?.prompt_template && (
           <PromptPreview
             template={statusData.prompt_template}
             instructions={instructionsValue}

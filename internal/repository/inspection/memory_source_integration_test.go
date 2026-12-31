@@ -395,6 +395,22 @@ func TestMemorySourceReads(t *testing.T) {
 	// Arrange recorded managed and native turns with independent journal and settlement points.
 	source, db := memoryFixture(t)
 	ctx := t.Context()
+	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE managed_messages SET images='[{"id":"img"}]' WHERE owner='orch-1'`)
+		return err
+	}))
+	// Act without a memory index or enabled search provider.
+	reader := memory.New(nil, source, nil, nil, nil, config.MemoryConfig{})
+	history, err := reader.SuggestionHistory(ctx, "orch-1", 0)
+	// Assert the open attempt affects eligibility but not settled context.
+	require.NoError(t, err)
+	require.Equal(t, "Edited title", history.Title)
+	require.Equal(t, int64(2), history.LatestTurnID)
+	require.True(t, history.LatestOutcome.IsNone())
+	require.Len(t, history.Turns, 1)
+	for _, fragment := range []string{"[image attached]", "saved correction", "subagent", "completed"} {
+		require.Contains(t, history.Turns[0], fragment)
+	}
 	// Act and assert: the incremental managed source returns complete affected turns and no image metadata.
 	managed, err := source.ReadManagedConversation(
 		ctx,
@@ -581,6 +597,58 @@ func TestMemorySourceReads(t *testing.T) {
 		SettledOnly: false,
 	})
 	require.ErrorIs(t, err, policy.ErrTargetNotFound)
+}
+
+// TestSuggestionHistoryDelta assigns independent workflow and child points to the next settlement.
+func TestSuggestionHistoryDelta(t *testing.T) {
+	t.Parallel()
+	// Arrange a journaled transition after the first settlement and standalone operator events.
+	source, db := memoryFixture(t)
+	ctx := t.Context()
+	reader := memory.New(nil, source, nil, nil, nil, config.MemoryConfig{})
+	first, err := reader.SuggestionHistory(ctx, "orch-1", 0)
+	require.NoError(t, err)
+	memoryExec(t, db, `UPDATE workflow_runs SET status='replaced',revision=3 WHERE id='run';
+ INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,
+ visited_json,stage_id,revision,status,created_at_ms,updated_at_ms,orchestrator_id)
+ VALUES ('new-run','other','','','','{}','[]','[]','start',1,'active',102,102,'orch-1');
+ INSERT INTO workflow_events(run_id,revision,kind,workflow_id,successor_id,successor_workflow_id,created_at_ms)
+ VALUES ('run',3,'replace','flow','new-run','other',101);
+ INSERT INTO workflow_events(run_id,revision,kind,workflow_id,to_stage_id,created_at_ms)
+ VALUES ('new-run',1,'activate','other','start',102);
+ INSERT INTO session_activity(task_id,caller_id,run_id,revision,created_at_ms,workflow_subms_ns)
+ VALUES ('orch-1','orch-1','run',3,101,0),('orch-1','orch-1','new-run',1,102,0);
+ INSERT INTO session_events VALUES ('sf-1',6,2,'turn_finished','{"outcome":"completed"}',103);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','orch-1','sf-1',6);
+ UPDATE managed_attempts SET outcome='stopped' WHERE owner='orch-1' AND id=2;
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,outcome,diagnostic)
+ VALUES (7,'orch-1',2,'turn_finished','finish','stopped','canceled');
+ INSERT INTO session_activity(task_id,caller_id,managed_event,created_at_ms,visibility)
+ VALUES ('orch-1','orch-1',7,104,0)`)
+	// Act from the submitted cursor and from a fresh epoch.
+	delta, err := reader.SuggestionHistory(ctx, "orch-1", first.Cursor)
+	require.NoError(t, err)
+	seed, err := reader.SuggestionHistory(ctx, "orch-1", 0)
+	require.NoError(t, err)
+	// Assert each transition appears once, including the tool event, only in the new snapshot.
+	require.Positive(t, first.Cursor)
+	require.Greater(t, delta.Cursor, first.Cursor)
+	require.Len(t, delta.Turns, 1)
+	require.Len(t, seed.Turns, 2)
+	require.Equal(t, first.Turns[0], seed.Turns[0])
+	require.Equal(t, seed.Turns[1], delta.Turns[0])
+	require.Equal(t, int64(2), delta.LatestTurnID)
+	require.Equal(t, mo.Some(execution.Stopped), delta.LatestOutcome)
+	for _, fragment := range []string{"transition", "replace", "activate", "next", "other", "subagent", "canceled"} {
+		require.Equal(t, 1, strings.Count(delta.Turns[0], fragment), fragment)
+	}
+	require.NotContains(t, delta.Turns[0], "run")
+	// Act and assert: an empty suffix preserves the latest position and state.
+	empty, err := reader.SuggestionHistory(ctx, "orch-1", delta.Cursor)
+	require.NoError(t, err)
+	require.Empty(t, empty.Turns)
+	require.Equal(t, delta.Cursor, empty.Cursor)
+	require.Equal(t, delta.LatestTurnID, empty.LatestTurnID)
 }
 
 // TestMemorySourceHoldsUnsettledChildPoints checks child-only changes during open prompts and between prompts.

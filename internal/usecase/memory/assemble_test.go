@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -17,6 +18,36 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
+
+// TestSuggestionTurn keeps the reply and failure visible after an oversized paste.
+func TestSuggestionTurn(t *testing.T) {
+	t.Parallel()
+	// Arrange snapshots interleaved with private reasoning and verbose tools.
+	user := testItem(
+		1,
+		execution.InputSent,
+		"user",
+		"question sfo_hidden data:image/png;base64,QQ== "+strings.Repeat("界", 5000),
+	)
+	thought := testItem(2, execution.EventKind(execution.Thinking), "reason", "private")
+	tool := testItem(3, execution.EventKind(execution.ToolResult), "tool", "verbose")
+	reply := testItem(4, execution.EventKind(execution.Text), "reply", "answer")
+	end := testItem(5, execution.TurnFinished, "finish", "")
+	end.Outcome, end.Item.Diagnostic = mo.Some(execution.Failed), "timeout sfo_hidden"
+	attempt := testAttempt(1, user, thought, tool, reply, end)
+	attempt.Outcome = end.Outcome
+	// Act on the complete attempt.
+	got := suggestionTurn(&attempt, nil)
+	// Assert bounded, stable, sanitized prose and an independent outcome.
+	require.True(t, utf8.ValidString(got))
+	require.LessOrEqual(t, len(got), 8192)
+	for _, fragment := range []string{"question", "answer", "failed", "timeout"} {
+		require.Contains(t, got, fragment)
+	}
+	for _, fragment := range []string{"sfo_hidden", "QQ==", "private", "verbose"} {
+		require.NotContains(t, got, fragment)
+	}
+}
 
 // TestManagedAssembly mirrors rendered thinking snapshots, steering, and bodyless settlements.
 func TestManagedAssembly(t *testing.T) {

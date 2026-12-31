@@ -249,6 +249,25 @@ func TestGenerateTextIsolatedProtocol(t *testing.T) {
 				Prompt:       "Summarize this task.",
 			}
 
+			if mode == "ok" {
+				// Act by continuing an isolated conversation on the same live peer.
+				epoch, err := svc.OpenShadow(t.Context(), req)
+				require.NoError(t, err)
+				_, err = epoch.Append(t.Context(), req.Prompt)
+				require.NoError(t, err)
+				reply, err := epoch.Append(t.Context(), "delta")
+				epoch.Close()
+				// Assert one handshake, one instruction prefix and independent replies.
+				require.NoError(t, err)
+				require.Equal(t, "Hello title", reply)
+				data, err := os.ReadFile(transcriptFile)
+				require.NoError(t, err)
+				require.Equal(t, 1, strings.Count(string(data), `"method":"session/new"`))
+				require.Equal(t, 1, strings.Count(string(data), req.SystemPrompt))
+				require.Contains(t, string(data), `"text":"delta"`)
+				return
+			}
+
 			// Act by running one-shot ACP text generation.
 			got, err := svc.GenerateText(t.Context(), req)
 

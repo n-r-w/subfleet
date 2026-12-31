@@ -270,6 +270,7 @@ it('opens General first and exposes Chat titles for a registered non-Git directo
       'General',
       'Memory',
       'Chat titles',
+      'Prompt suggestions',
     ]);
     expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('General');
     fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
@@ -305,8 +306,14 @@ it('moves among project settings tabs with the keyboard', async () => {
   );
   try {
     const generalTab = screen.getByRole('tab', { name: 'General', selected: true });
-    // Act by wrapping left to Chat titles.
+    // Act by wrapping left to prompt suggestions.
     fireEvent.keyDown(generalTab, { key: 'ArrowLeft' });
+    const suggestions = screen.getByRole('tab', { name: 'Prompt suggestions', selected: true });
+    // Assert the project preferences mount before moving on to Chat titles.
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Prompt suggestion preferences' })).toBeVisible(),
+    );
+    fireEvent.keyDown(suggestions, { key: 'ArrowLeft' });
     const chatTitles = screen.getByRole('tab', { name: 'Chat titles', selected: true });
     // Assert Chat titles is focused and mounts its deferred panel.
     expect(chatTitles).toHaveFocus();
