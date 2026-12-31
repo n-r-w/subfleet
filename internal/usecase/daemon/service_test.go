@@ -47,7 +47,7 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 		f.catalog.EXPECT().Publish(initial),
 	)
 	d, err := New(t.Context(), initial, load, f.catalog, f.session,
-		map[driver.Kind]ManagedAgentManager{driver.TmuxSession: f.managed}, f.level, func() {}, nil, nil, nil)
+		map[driver.Kind]ManagedAgentManager{driver.TmuxSession: f.managed}, f.level, func() {}, nil, nil, nil, nil)
 	require.NoError(t, err)
 	return d, f
 }
@@ -69,6 +69,7 @@ func startupConfig() config.Config {
 		LogLevel:             "warn",
 		MaxDepth:             3,
 		IdleTTLSeconds:       100,
+		AutoArchiveAfterDays: 30,
 
 		Backends:                  nil,
 		Agents:                    nil,
@@ -95,8 +96,8 @@ func TestRejectedReloadKeepsThreshold(t *testing.T) {
 	loadErr := fmt.Errorf("load candidate: %w", validationFailure)
 	d, f := arrangeReload(t, initial, func() (config.Config, error) { return candidate, loadErr })
 	ctrl := gomock.NewController(t)
-	d.memory, d.workspace, d.quota = NewMockMemoryConfigSync(ctrl), NewMockWorkspaceChangeNotifier(ctrl),
-		NewMockQuotaConfigSync(ctrl)
+	d.memory, d.workspace, d.quota, d.autoArchive = NewMockMemoryConfigSync(ctrl), NewMockWorkspaceChangeNotifier(ctrl),
+		NewMockQuotaConfigSync(ctrl), NewMockAutoArchiveConfigSync(ctrl)
 	f.managed.EXPECT().Materialize(gomock.Any(), candidate).Return(ManagedDefinitions{}, materializationFailure)
 
 	// Act on both candidates, without reinitializing the service.
@@ -342,7 +343,7 @@ func TestZeroManagedManagersReloadsWithoutDefinitionsOrSweep(t *testing.T) {
 		memory.EXPECT().ApplyConfig(candidate.Memory).Return(false),
 	)
 	d, err := New(t.Context(), initial, func() (config.Config, error) { return candidate, nil },
-		catalog, session, nil, level, func() {}, memory, workspace, nil)
+		catalog, session, nil, level, func() {}, memory, workspace, nil, nil)
 	require.NoError(t, err)
 
 	// Act by reloading with no registered managers.
@@ -417,7 +418,7 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 		catalog, session, map[driver.Kind]ManagedAgentManager{
 			driver.TmuxSession: second,
 			driver.PiRPC:       first,
-		}, level, func() {}, nil, nil, nil)
+		}, level, func() {}, nil, nil, nil, nil)
 	require.NoError(t, err)
 
 	// Act by reloading so both managers materialize, publish merged definitions, and sweep in sorted kind order.
@@ -429,27 +430,30 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 	require.ErrorIs(t, warning, secondErr)
 }
 
-// TestReloadAppliesQuotaConfigWithoutMemory verifies reload notifies quota after publish
-// without duplicating startup discovery.
-func TestReloadAppliesQuotaConfigWithoutMemory(t *testing.T) {
+// TestReloadAppliesQuotaAndAutoArchiveConfig checks startup/reload auto-archive sync and reload-only quota sync.
+func TestReloadAppliesQuotaAndAutoArchiveConfig(t *testing.T) {
 	t.Parallel()
-	// Arrange a daemon with quota sync enabled and memory sync disabled.
+	// Arrange a daemon with quota and auto-archive syncs enabled and memory sync disabled.
 	ctrl := gomock.NewController(t)
 	catalog := NewMockCatalogLifecycle(ctrl)
 	session := NewMockSessionLifecycle(ctrl)
 	quotaSync := NewMockQuotaConfigSync(ctrl)
+	autoArchiveSync := NewMockAutoArchiveConfigSync(ctrl)
 	level := new(slog.LevelVar)
 	initial := startupConfig()
 	candidate := initial
 	candidate.Port = 9999
 	candidate.MaxDepth = 9
+	candidate.AutoArchiveAfterDays = 7
 	published := candidate
 	published.Port = initial.Port
-	gomock.InOrder(
-		catalog.EXPECT().Publish(initial),
-		catalog.EXPECT().Publish(published),
-		quotaSync.EXPECT().ApplyConfig(published),
-	)
+	initialPublish := catalog.EXPECT().Publish(initial)
+	initialAutoArchive := autoArchiveSync.EXPECT().
+		ApplyAutoArchiveConfig(initial.AutoArchiveAfterDays).
+		After(initialPublish)
+	reloadPublish := catalog.EXPECT().Publish(published).After(initialAutoArchive)
+	quotaSync.EXPECT().ApplyConfig(published).After(reloadPublish)
+	autoArchiveSync.EXPECT().ApplyAutoArchiveConfig(7).After(reloadPublish)
 	d, err := New(
 		t.Context(),
 		initial,
@@ -462,13 +466,14 @@ func TestReloadAppliesQuotaConfigWithoutMemory(t *testing.T) {
 		nil,
 		nil,
 		quotaSync,
+		autoArchiveSync,
 	)
 	require.NoError(t, err)
 
 	// Act by reloading the candidate configuration.
 	warning, reloadErr := d.Reload(t.Context())
 
-	// Assert startup skipped quota sync and reload delivered the published configuration after catalog publish.
+	// Assert startup applied initial auto-archive days only, and reload delivered both published updates.
 	require.NoError(t, reloadErr)
 	require.NoError(t, warning)
 }

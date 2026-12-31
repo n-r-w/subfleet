@@ -247,7 +247,7 @@ func TestWorkbenchRemovalCASInvalidations(t *testing.T) {
 	// Arrange a worktree and a historical managed chat with no runtime handle to drain.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	daemon, stop := startWebMonitorDaemon(t, ctx, "server: {port: 0, state_dir: state}\n")
+	daemon, stop := startWebMonitorDaemon(t, ctx, "server: {port: 0, state_dir: state, auto_archive_after_days: 0}\n")
 	defer stop()
 	endpoint := "http://" + daemon.Addr()
 	client, err := operator.NewClientWithResponses(endpoint)

@@ -93,7 +93,7 @@ Goal: materialize approved files, configure clients and services, and confirm th
 - Relative paths (`state_dir`, `worktrees_dir`, `workflows_dir`, `instructions_file`, `managed_extensions`, etc.) resolve relative to the YAML file's directory; leading `~/` expands to the home directory; shell variables (`$HOME`, `$API_KEY`) are not expanded.
 - Unknown keys are rejected in every section including the configuration root (define YAML anchors inside recognized sections, never under extra root keys). Quote numeric-looking strings in `env` and quote `'*'` in grants.
 - Offline validation: `subfleet validate [-c <path>]` validates full configuration, workflows, and `instructions_file` without creating `state_dir`, opening databases, or binding ports.
-- Live-reloaded (`POST /api/v1/reload` or Web Workbench **Reload config**): `orchestrator`, `backends`, `agents`, `memory`, `workflows_dir` and its contents, `server.max_depth`, `server.log_level`, `server.worktree_branch_prefix`.
+- Live-reloaded (`POST /api/v1/reload` or Web Workbench **Reload config**): `orchestrator`, `backends`, `agents`, `memory`, `workflows_dir` and its contents, `server.auto_archive_after_days`, `server.max_depth`, `server.log_level`, `server.worktree_branch_prefix`.
 - Restart required: switching config file, `server.port`, `server.web`, `server.state_dir`, `server.worktrees_dir`, `server.log_max_size_mib`, `server.log_max_archives`.
 
 ### `server` (optional)
@@ -106,6 +106,7 @@ Goal: materialize approved files, configure clients and services, and confirm th
 - `worktree_branch_prefix`: default `wt/`.
 - `tmux_socket`: named tmux server for `type: tmux` backends, default `subfleet` (name only, not a path).
 - `idle_ttl_seconds`: positive integer, default `1800`.
+- `auto_archive_after_days`: non-negative integer, default `30` (`0` disables background auto-archiving of idle chats, external sessions, and standalone workflow runs; reloads live).
 - `max_depth`: non-negative integer, default `3` (top-level orchestrator is depth 0; each delegation adds 1; `0` disables delegation).
 - `log_level`: `debug`, `info` (default), `warn`, or `error` (supports offsets such as `debug+2`).
 - `log_max_size_mib`: positive integer, default `10`.

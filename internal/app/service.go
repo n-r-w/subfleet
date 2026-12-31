@@ -125,6 +125,7 @@ type Service struct {
 	memoryHTTP    *memoryhttp.Service
 	daemon        *daemon.Service
 	quota         *quotauc.Service
+	taskLifecycle *lifecycleuc.Service
 	workspaces    *workspaceuc.Service
 	terminals     *terminaluc.Service
 	liveWorkspace *liveworkspace.Service
@@ -292,11 +293,20 @@ func New(
 	statuses := status.New(queries, executionStore, observations, executor.Shutdown(), time.Now)
 	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, executor, workflows, executionStore, observations, memSvc)
 	controller := mcpcontroller.New(mcpUsecase, appVersion)
+	taskLifecycle := lifecycleuc.New(
+		lifecyclerepo.New(db, executionStore),
+		executor,
+		observations,
+		webFiles,
+		workflows,
+		memSvc,
+		terminals,
+	)
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, executor,
 		map[driver.Kind]daemon.ManagedAgentManager{
 			driver.TmuxSession: terminal,
 			driver.ACP:         acpDriver,
-		}, level, controller.RefreshTools, memSvc, observations, quotaSvc)
+		}, level, controller.RefreshTools, memSvc, observations, quotaSvc, taskLifecycle)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), closeStartup())
 	}
@@ -330,15 +340,7 @@ func New(
 		lifecycle,
 		workbench.New(agents, dirs, queries, executor, branches, workspaces),
 		reviewer,
-		lifecycleuc.New(
-			lifecyclerepo.New(db, executionStore),
-			executor,
-			observations,
-			webFiles,
-			workflows,
-			memSvc,
-			terminals,
-		),
+		taskLifecycle,
 		workspaces,
 		workstageuc.New(workstagerepo.New(db), observations),
 		fileBrowser,
@@ -379,6 +381,7 @@ func New(
 		memoryHTTP:    memoryHTTP,
 		daemon:        lifecycle,
 		quota:         quotaSvc,
+		taskLifecycle: taskLifecycle,
 		workspaces:    workspaces,
 		terminals:     terminals,
 		liveWorkspace: liveWorkspace,
@@ -465,13 +468,17 @@ func (s *Service) Serve(ctx context.Context) error {
 		go func() { webServed <- webTransport.server.Serve(s.webListener) }()
 	}
 
-	var primaryServeErr, webServeErr, resumeErr error
+	var (
+		primaryServeErr, webServeErr, resumeErr error
+		backgroundWG                            sync.WaitGroup
+	)
 	// A recovering managed client can immediately contact this daemon for its tool inventory.
 	select {
 	case <-transport.serving:
 		resumeErr = s.executor.ResumeChats(admission)
 		if resumeErr == nil {
 			s.memory.Start(admission)
+			backgroundWG.Go(func() { s.taskLifecycle.RunAutoArchive(admission) })
 		}
 	case primaryServeErr = <-served:
 		served = nil
@@ -513,8 +520,9 @@ func (s *Service) Serve(ctx context.Context) error {
 	sessionErr := errors.Join(<-closingSessions, s.mcp.CloseSessions())
 	s.mcp.Drain()
 	terminalErr := s.terminals.Close(shutdownCtx)
-	// Admitted checkout drains still need the execution service and SQLite after HTTP admission closes.
+	// Admitted checkout and auto-archive drains still need the execution service and SQLite after HTTP closes.
 	workspaceErr := s.workspaces.Close(shutdownCtx)
+	backgroundWG.Wait()
 	liveWorkspaceErr := s.liveWorkspace.Close()
 	s.daemon.BeginShutdown()
 	daemonErr := s.daemon.Close(ctx)

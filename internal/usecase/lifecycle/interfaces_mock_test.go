@@ -109,6 +109,21 @@ func (mr *MockStoreMockRecorder) AdmitArchive(arg0, arg1, arg2 any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitArchive", reflect.TypeOf((*MockStore)(nil).AdmitArchive), arg0, arg1, arg2)
 }
 
+// AdmitAutoArchive mocks base method.
+func (m *MockStore) AdmitAutoArchive(ctx context.Context, id string, cutoffMS int64) (Admission, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdmitAutoArchive", ctx, id, cutoffMS)
+	ret0, _ := ret[0].(Admission)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AdmitAutoArchive indicates an expected call of AdmitAutoArchive.
+func (mr *MockStoreMockRecorder) AdmitAutoArchive(ctx, id, cutoffMS any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitAutoArchive", reflect.TypeOf((*MockStore)(nil).AdmitAutoArchive), ctx, id, cutoffMS)
+}
+
 // AdmitDelete mocks base method.
 func (m *MockStore) AdmitDelete(ctx context.Context, selection Selection, archivedOnly, stop, requireEmpty bool) (Admission, error) {
 	m.ctrl.T.Helper()
@@ -152,6 +167,21 @@ func (m *MockStore) FinalizeDelete(arg0 context.Context, arg1 Admission, arg2 bo
 func (mr *MockStoreMockRecorder) FinalizeDelete(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinalizeDelete", reflect.TypeOf((*MockStore)(nil).FinalizeDelete), arg0, arg1, arg2)
+}
+
+// InactiveRootIDs mocks base method.
+func (m *MockStore) InactiveRootIDs(ctx context.Context, cutoffMS int64) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InactiveRootIDs", ctx, cutoffMS)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InactiveRootIDs indicates an expected call of InactiveRootIDs.
+func (mr *MockStoreMockRecorder) InactiveRootIDs(ctx, cutoffMS any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InactiveRootIDs", reflect.TypeOf((*MockStore)(nil).InactiveRootIDs), ctx, cutoffMS)
 }
 
 // ProjectSummary mocks base method.

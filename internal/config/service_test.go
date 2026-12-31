@@ -146,3 +146,38 @@ func TestLaunchLimitsYAML(t *testing.T) {
 		})
 	}
 }
+
+// TestAutoArchiveAfterDaysYAML checks defaulting, disabling, and validation of server.auto_archive_after_days.
+func TestAutoArchiveAfterDaysYAML(t *testing.T) {
+	t.Parallel()
+	// Arrange omitted, disabled, positive, and invalid YAML values.
+	for _, tc := range []struct {
+		name, yaml, wantError string
+		days                  int
+	}{
+		{"default", "server: {}", "", 30},
+		{"disabled", "server: {auto_archive_after_days: 0}", "", 0},
+		{"positive", "server: {auto_archive_after_days: 14}", "", 14},
+		{"negative", "server: {auto_archive_after_days: -1}", "server.auto_archive_after_days", 0},
+		{"quoted", `server: {auto_archive_after_days: "30"}`, "server.auto_archive_after_days", 0},
+		{"null", "server: {auto_archive_after_days: null}", "server.auto_archive_after_days", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Act through YAML decode and startup validation.
+			doc := defaultDocument()
+			err := fields.Decode(strings.NewReader(tc.yaml), &doc)
+			var cfg policy.Config
+			if err == nil {
+				cfg, err = doc.validate("/isolated-config", decoders{})
+			}
+			// Assert the resolved day threshold or validation error naming the key.
+			if tc.wantError != "" {
+				require.ErrorContains(t, err, tc.wantError)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.days, cfg.AutoArchiveAfterDays)
+		})
+	}
+}

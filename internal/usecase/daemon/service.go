@@ -23,6 +23,7 @@ type Service struct {
 	memory       MemoryConfigSync
 	workspace    WorkspaceChangeNotifier
 	quota        QuotaConfigSync
+	autoArchive  AutoArchiveConfigSync
 	session      SessionLifecycle
 	managed      map[driver.Kind]ManagedAgentManager
 	level        *slog.LevelVar
@@ -70,6 +71,7 @@ func New(
 	memory MemoryConfigSync,
 	workspace WorkspaceChangeNotifier,
 	quota QuotaConfigSync,
+	autoArchive AutoArchiveConfigSync,
 ) (*Service, error) {
 	s := &Service{
 		load:         load,
@@ -77,6 +79,7 @@ func New(
 		memory:       memory,
 		workspace:    workspace,
 		quota:        quota,
+		autoArchive:  autoArchive,
 		session:      session,
 		managed:      managed,
 		level:        level,
@@ -166,7 +169,7 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 }
 
 // apply materializes and publishes the candidate, reporting whether memory settings changed.
-func (s *Service) apply(ctx context.Context, cfg *config.Config, notifyQuota bool) (bool, error) {
+func (s *Service) apply(ctx context.Context, cfg *config.Config, notifyReload bool) (bool, error) {
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
 		return false, fmt.Errorf("decode server.log_level: %w", err)
@@ -194,8 +197,11 @@ func (s *Service) apply(ctx context.Context, cfg *config.Config, notifyQuota boo
 	cfg.ManagedOrchestratorAgents = orchestrators
 	s.level.Set(level)
 	s.catalog.Publish(*cfg)
-	if notifyQuota && s.quota != nil {
+	if notifyReload && s.quota != nil {
 		s.quota.ApplyConfig(*cfg)
+	}
+	if s.autoArchive != nil {
+		s.autoArchive.ApplyAutoArchiveConfig(cfg.AutoArchiveAfterDays)
 	}
 	if s.memory != nil {
 		return s.memory.ApplyConfig(cfg.Memory), nil

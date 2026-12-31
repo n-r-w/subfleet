@@ -2,7 +2,7 @@
   "name": "Work stages catalog edits and deletion persist across daemon restart",
   "steps": [
     // Arrange a freshly migrated database.
-    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\n"}},
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, auto_archive_after_days: 0}\n"}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
     // Act by listing the catalog before any edits. Assert all four defaults have stable metadata and no assignments.
     {"id":"defaults","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/work-stages"},"expect_mode":"partial","expect":{"status":200,"body":{"stages":[{"id":"research","name":"Research","category":"research","sort_order":0,"active_task_count":0,"archived_task_count":0},{"id":"in_progress","name":"In progress","category":"active","sort_order":0,"active_task_count":0,"archived_task_count":0},{"id":"waiting_review","name":"Waiting review","category":"waiting","sort_order":0,"active_task_count":0,"archived_task_count":0},{"id":"on_hold","name":"On hold","category":"on_hold","sort_order":0,"active_task_count":0,"archived_task_count":0}]}}},

@@ -53,6 +53,9 @@
     // Act and assert: reject the invalid role without publishing the candidate.
     {"id":"candidate-9","kind":"prepare","handler":"Prepare","request":{"yaml":"backends: {named: {type: pi}}\nagents: {a: {description: Test, backend: named, agents: [missing]}}"}},
     {"id":"reload-9","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"missing"}}}},
+    // Act and assert: reject a negative auto-archive threshold without publishing the candidate.
+    {"id":"candidate-10","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {auto_archive_after_days: -1}"}},
+    {"id":"reload-10","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"server\\.auto_archive_after_days"}}}},
     // Act by listing agents again on the same connection.
     {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}}
   ],

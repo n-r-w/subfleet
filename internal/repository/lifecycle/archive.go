@@ -209,7 +209,7 @@ func (s *Service) admitRoots(
 
 // FinalizeArchive rechecks the drained roots and commits the archive batch atomically.
 func (s *Service) FinalizeArchive(ctx context.Context, admitted uc.Admission) ([]string, error) {
-	at := mo.Some(time.Now().UnixMilli())
+	at := time.Now().UnixMilli()
 	ids := make([]string, 0, len(admitted.IDs))
 	txErr := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		for _, id := range admitted.IDs {
@@ -222,7 +222,7 @@ func (s *Service) FinalizeArchive(ctx context.Context, admitted uc.Admission) ([
 					return drainErr
 				}
 			}
-			changed, err := taskroot.SetArchived(ctx, tx, id, r.standalone, at)
+			changed, err := taskroot.Archive(ctx, tx, id, r.standalone, at)
 			if err != nil {
 				return err
 			}
@@ -272,6 +272,7 @@ func releaseGuards(ctx context.Context, tx *sql.Tx, ids []string) error {
 
 // Restore clears archive state only for selected roots in the requested project or task.
 func (s *Service) Restore(ctx context.Context, selection uc.Selection) ([]string, error) {
+	at := time.Now().UnixMilli()
 	ids := make([]string, 0)
 	txErr := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		selected, err := roots(ctx, tx, selection, false)
@@ -289,7 +290,7 @@ func (s *Service) Restore(ctx context.Context, selection uc.Selection) ([]string
 			if !r.archived {
 				continue
 			}
-			changed, writeErr := taskroot.SetArchived(ctx, tx, r.id, r.standalone, mo.None[int64]())
+			changed, writeErr := taskroot.Restore(ctx, tx, r.id, r.standalone, at)
 			if writeErr != nil {
 				return writeErr
 			}
