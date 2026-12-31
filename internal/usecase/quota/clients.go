@@ -39,6 +39,7 @@ func (s *Service) detachClient() {
 	for _, entry := range s.entries {
 		discardedTurn := entry.debounceTimer != nil || entry.pendingReason == refreshForced
 		s.stopDebounceLocked(entry)
+		s.stopCooldownLocked(entry)
 		if entry.pendingReason != refreshManual {
 			entry.pendingReason = refreshNone
 		}
@@ -101,6 +102,7 @@ func (s *Service) NotifyTurnSettled(kind driver.Kind, launchSnapshot []byte) {
 	// A newer settlement supersedes work queued by an earlier trailing timer.
 	if entry.pendingReason == refreshForced {
 		entry.pendingReason = refreshNone
+		s.stopCooldownLocked(entry)
 	}
 	s.stopDebounceLocked(entry)
 	generation, activeAtSettlement := entry.debounceGen, entry.activeProbe

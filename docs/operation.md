@@ -525,6 +525,7 @@ In **Files**, browse read-only project or host files without leaving the chat or
 When your configuration includes Antigravity (`agy >= 1.6.6`) or Codex (`codex >= 0.179.0`) subscription backends, Web Workbench displays remaining or used quota, burn pace, and reset countdowns in the left TopBar (collapsing to a compact worst-case gauge on narrow screens) and opens a per-group breakdown popover on click.
 
 - **Automatic discovery and deduplication:** Multiple backends sharing the same CLI home/state environment consolidate into one subscription entry; non-subscription Codex authentication modes (such as API key, Bedrock, or GCP) are silently omitted.
+- **Refresh cadence:** Automatic CLI quota probes run only while at least one Workbench tab is connected, poll every 5 minutes while idle, refresh after completed turns (with a 5-second trailing debounce), and enforce a 60-second minimum cooldown per subscription between separate automatic CLI probes (manual refresh `↻` runs immediately). Active Codex sessions also stream live rate-limit updates without spawning an extra CLI process.
 - **Display mode and visibility:** Switch between **Remaining** (default) and **Used** inside the quota popover header, trigger a manual refresh (`↻`), or disable individual subscriptions in **Settings → General → Subscription quota** (persisted daemon-wide without editing `config.yaml`).
 
 #### Archive or delete work

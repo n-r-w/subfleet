@@ -17,10 +17,11 @@ import (
 
 // Quota work and freshness intervals are independent of request deadlines.
 const (
-	defaultProbeTimeout    = 15 * time.Second
-	defaultTurnDebounce    = 5 * time.Second
-	defaultFreshnessWindow = 60 * time.Second
-	defaultPollInterval    = 5 * time.Minute
+	defaultProbeTimeout      = 15 * time.Second
+	defaultTurnDebounce      = 5 * time.Second
+	defaultFreshnessWindow   = 60 * time.Second
+	defaultAutoProbeCooldown = 60 * time.Second
+	defaultPollInterval      = 5 * time.Minute
 )
 
 // Service coordinates subscription quota for the daemon.
@@ -122,6 +123,7 @@ func (s *Service) BeginShutdown() {
 	s.stopPollingLocked()
 	for _, entry := range s.entries {
 		s.stopDebounceLocked(entry)
+		s.stopCooldownLocked(entry)
 	}
 	go func() {
 		s.workers.Wait()

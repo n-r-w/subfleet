@@ -28,7 +28,8 @@ func TestClientRefreshLifecycle(t *testing.T) {
 		noProbe(t, f)
 		a()
 		a()
-		// Act: settle two turns within the trailing debounce window.
+		// Act: advance past the initial cooldown, then settle two turns within the trailing debounce window.
+		time.Sleep(time.Minute)
 		svc.NotifyTurnSettled(testDriver, []byte("one"))
 		time.Sleep(4 * time.Second)
 		svc.NotifyTurnSettled(testDriver, []byte("one"))
@@ -38,17 +39,19 @@ func TestClientRefreshLifecycle(t *testing.T) {
 		time.Sleep(time.Second)
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
-		time.Sleep(5*time.Minute - 9*time.Second)
+		time.Sleep(5*time.Minute - time.Minute - 9*time.Second)
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
 		// Act: settle a turn, detach the last client, then settle an offline turn before reconnecting.
 		svc.NotifyTurnSettled(testDriver, []byte("one"))
 		b()
 		time.Sleep(6 * time.Second)
-		// Assert the last detach canceled debounce and polling, and the offline turn invalidated freshness on reconnect.
+		// Assert the last detach canceled debounce and polling, and the offline turn triggers one probe after cooldown.
 		noProbe(t, f)
 		svc.NotifyTurnSettled(testDriver, []byte("one"))
 		c := svc.AttachClient()
+		noProbe(t, f)
+		time.Sleep(54 * time.Second)
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
 		c()
@@ -100,9 +103,11 @@ func TestTurnDuringActiveProbe(t *testing.T) {
 		// Act: settle another turn before the active probe can drain.
 		svc.NotifyTurnSettled(testDriver, []byte("one"))
 		active.reply <- successfulProbe()
-		// Assert the override still waits for the trailing timer, even after the active probe finishes.
+		// Assert the override waits for both the trailing debounce and the 60s automatic probe cooldown.
 		noProbe(t, f)
 		time.Sleep(5 * time.Second)
+		noProbe(t, f)
+		time.Sleep(55 * time.Second)
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
 	})
@@ -163,12 +168,16 @@ func TestManualTimeoutAndStaleness(t *testing.T) {
 		require.Equal(t, mo.Some(errProbe.Error()), detail.Error)
 		require.Equal(t, mo.Some(first.result.Snapshot.MustGet().UpdatedAt), detail.UpdatedAt)
 		require.Len(t, detail.Groups, 1)
-		// Act: attach a new client while the subscription holds an error.
+		// Act: attach a new client while the subscription holds an error; retry is deferred by the 60s cooldown.
 		release := svc.AttachClient()
 		defer release()
+		noProbe(t, f)
+		time.Sleep(59 * time.Second)
+		noProbe(t, f)
+		time.Sleep(time.Second)
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
-		// Assert the newly attached client retried despite the young snapshot and cleared the error.
+		// Assert the newly attached client retried after cooldown and cleared the error.
 		require.False(t, viewQuota(t, svc, true).Subscriptions[0].HasError)
 	})
 }
@@ -265,8 +274,10 @@ func TestDetachWithPendingTurnInvalidatesFreshness(t *testing.T) {
 		time.Sleep(6 * time.Second)
 		noProbe(t, f)
 
-		// Assert zero offline probes ran and reconnecting within the freshness window triggers one probe.
+		// Assert zero offline probes ran and reconnecting within the freshness window defers one probe until cooldown ends.
 		c3 := svc.AttachClient()
+		noProbe(t, f)
+		time.Sleep(54 * time.Second)
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
 
@@ -280,8 +291,10 @@ func TestDetachWithPendingTurnInvalidatesFreshness(t *testing.T) {
 		preTurnQueued.reply <- successfulProbe()
 		noProbe(t, f)
 
-		// Assert the drained pre-turn pull did not re-warm the cache and reconnect refreshes once.
+		// Assert the drained pre-turn pull did not re-warm the cache and reconnect refreshes once after cooldown.
 		c4 := svc.AttachClient()
+		noProbe(t, f)
+		time.Sleep(time.Minute)
 		nextProbe(t, f).reply <- successfulProbe()
 		noProbe(t, f)
 
@@ -294,10 +307,89 @@ func TestDetachWithPendingTurnInvalidatesFreshness(t *testing.T) {
 		time.Sleep(6 * time.Second)
 		noProbe(t, f)
 
-		// Assert reconnect within 60s triggers one post-turn probe.
+		// Assert reconnect within 60s triggers one post-turn probe once the cooldown expires.
 		c5 := svc.AttachClient()
 		defer c5()
+		noProbe(t, f)
+		time.Sleep(54 * time.Second)
 		nextProbe(t, f).reply <- successfulProbe()
+		noProbe(t, f)
+	})
+}
+
+// TestAutoProbeCooldown enforces a 60s gap between automatic CLI probes while keeping manual refresh immediate.
+func TestAutoProbeCooldown(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a connected client whose initial discovery probe finishes at t=0.
+		f := newFixture(t)
+		svc := newTestService(t, f, oneBackend())
+		c1 := svc.AttachClient()
+		nextProbe(t, f).reply <- successfulProbe(quotaGroup("primary", quotaWindow("5h", 5*time.Hour, 90)))
+		noProbe(t, f)
+
+		// Act: settle a turn inside the 60s cooldown window and advance past the 5s debounce.
+		svc.NotifyTurnSettled(testDriver, []byte("one"))
+		time.Sleep(59 * time.Second)
+		// Assert no automatic CLI probe starts before 60s have elapsed since the previous probe finished.
+		noProbe(t, f)
+
+		// Act: cross the 60s cooldown boundary and fail the deferred probe.
+		time.Sleep(time.Second)
+		nextProbe(t, f).reply <- probeReply{
+			result: ProbeResult{},
+			err:    errProbe,
+		}
+		noProbe(t, f)
+
+		// Act: reconnect multiple times while the subscription is in error during the new 60s cooldown.
+		c2 := svc.AttachClient()
+		time.Sleep(10 * time.Second)
+		c3 := svc.AttachClient()
+		time.Sleep(49 * time.Second)
+		// Assert repeated stream attaches coalesce and do not hammer the failing CLI before 60s.
+		noProbe(t, f)
+
+		// Act: cross the 60s boundary so the single deferred error retry executes.
+		time.Sleep(time.Second)
+		nextProbe(t, f).reply <- successfulProbe(quotaGroup("primary", quotaWindow("5h", 5*time.Hour, 80)))
+		noProbe(t, f)
+
+		// Act: queue an automatic post-turn refresh during cooldown, then invoke manual refresh immediately.
+		svc.NotifyTurnSettled(testDriver, []byte("one"))
+		time.Sleep(6 * time.Second)
+		noProbe(t, f)
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		// Assert manual refresh bypasses cooldown immediately and satisfies the waiting automatic demand.
+		nextProbe(t, f).reply <- successfulProbe(quotaGroup("primary", quotaWindow("5h", 5*time.Hour, 75)))
+		noProbe(t, f)
+
+		// Act: queue another post-turn refresh during the new cooldown, then deliver a complete sole-group push.
+		svc.NotifyTurnSettled(testDriver, []byte("one"))
+		time.Sleep(6 * time.Second)
+		noProbe(t, f)
+		f.push(observation("one", quotaGroup("primary", quotaWindow("5h", 5*time.Hour, 70))))
+		time.Sleep(54 * time.Second)
+		// Assert the complete push canceled the deferred cooldown probe.
+		noProbe(t, f)
+
+		// Act: run a manual probe, arm a cooldown-deferred post-turn probe, and detach all clients before cooldown ends.
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		nextProbe(t, f).reply <- successfulProbe(quotaGroup("primary", quotaWindow("5h", 5*time.Hour, 65)))
+		svc.NotifyTurnSettled(testDriver, []byte("one"))
+		time.Sleep(6 * time.Second)
+		noProbe(t, f)
+		c1()
+		c2()
+		c3()
+		time.Sleep(60 * time.Second)
+		// Assert detaching the last client canceled the cooldown timer so zero probes run offline.
+		noProbe(t, f)
+
+		// Act: reconnect after the cooldown has elapsed; assert invalidated freshness triggers one immediate probe.
+		c4 := svc.AttachClient()
+		defer c4()
+		nextProbe(t, f).reply <- successfulProbe(quotaGroup("primary", quotaWindow("5h", 5*time.Hour, 60)))
 		noProbe(t, f)
 	})
 }

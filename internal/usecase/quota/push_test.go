@@ -239,8 +239,10 @@ func TestPartialSoleGroupPushDoesNotRecover(t *testing.T) {
 		require.Equal(t, mo.Some(baselineAt), afterPartial.UpdatedAt)
 		require.Equal(t, []domainquota.Window{freshFiveHour, weekly}, afterPartial.Groups[0].Windows)
 
-		// Act: advance past the turn debounce window so the scheduled recovery pull executes.
+		// Act: advance past the turn debounce and 60s automatic probe cooldown so the scheduled recovery pull executes.
 		time.Sleep(5 * time.Second)
+		noProbe(t, f)
+		time.Sleep(54 * time.Second)
 		recovery := nextProbe(t, f)
 		recoveredFiveHour := quotaWindow("5h", 5*time.Hour, 35)
 		recoveredWeekly := quotaWindow("wk", 7*24*time.Hour, 65)

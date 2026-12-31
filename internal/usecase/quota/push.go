@@ -38,6 +38,10 @@ func (s *Service) observePush(obs PushObservation) {
 		entry.lastCompleteAt = entry.lastSuccessAt
 		entry.lastError = mo.None[string]()
 		s.stopDebounceLocked(entry)
+		s.stopCooldownLocked(entry)
+		if entry.pendingReason != refreshManual {
+			entry.pendingReason = refreshNone
+		}
 	}
 	s.notifier.NotifyQuotaChanged()
 }

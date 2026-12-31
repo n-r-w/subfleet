@@ -249,7 +249,8 @@ flowchart TD
   - Live config reload (`ApplyConfig`) reconciles candidates, resets `Unavailable` status on changed/reloaded candidates so auth changes can be picked up on reload, and schedules probes for newly added or changed enabled candidates immediately when clients are connected.
 - **Freshness, periodic polling, and client lifecycle (`FRQ.05`, `FRQ.10`):**
   - Periodic (~5 min) polling ticker is owned strictly by `connectedClients` transitions (`0 -> 1` starts ticker, `1 -> 0` stops ticker).
-  - Freshness eligibility is evaluated independently on **every** main-stream attach, **every** live config reload while `connectedClients > 0`, and **every** re-enable of a disabled subscription: a subscription is considered fresh only when it has a complete snapshot with `LastError.IsNone()` and `now.Sub(LastCompleteAt) < freshnessThreshold` (failed or unclassified candidates are always eligible, subject only to single-in-flight coalescing).
+  - Freshness eligibility is evaluated independently on **every** main-stream attach, **every** live config reload while `connectedClients > 0`, and **every** re-enable of a disabled subscription: a subscription is considered fresh only when it has a complete snapshot with `LastError.IsNone()` and `now.Sub(LastCompleteAt) < freshnessThreshold` (failed or unclassified candidates are always eligible, subject only to single-in-flight coalescing and the per-subscription automatic CLI probe cooldown).
+  - **Automatic CLI probe cooldown:** Every subscription enforces a 60-second minimum interval (`defaultAutoProbeCooldown`) after the completion of its previous non-retired CLI probe before admitting another automatic CLI probe (periodic, post-turn, or freshness/error retry). Automatic demand arriving during the cooldown is coalesced and deferred via a per-subscription timer until the cooldown expires (canceled on last-client detach, disable/removal/replacement, complete push recovery, or immediate manual refresh). Manual `POST /api/v1/web/quota/refresh` bypasses the cooldown immediately.
 - **Probe retirement and isolation (`FRQ.10`, `FRQ.12`, `NRQ.04`):**
   - Each subscription owns at most one active in-flight probe slot (`cancel`, `generation`, `startedAt`).
   - Disabling, removing, or changing a subscription's probe backend cancels its active probe context, stops its debounce timer, and increments its generation so any late completion or cancellation error is discarded (never recorded as a provider fault). Codex's one-shot probe explicitly closes and reaps its stdio subprocess group on context cancellation.
@@ -275,7 +276,7 @@ flowchart TD
 - **Operator preferences (SQLite `RM50` `shared_settings`, namespace `quota`, global scope):**
   - `display_mode`: `"remaining"` (default) or `"used"`.
   - `disabled_subscriptions`: `[]` (default; all discovered subscriptions enabled).
-- **Fixed operational bounds (daemon constants, not operator YAML knobs):** Per-probe timeout, post-turn debounce interval, connection freshness threshold, and periodic polling interval (~5 minutes).
+- **Fixed operational bounds (daemon constants, not operator YAML knobs):** Per-probe timeout, post-turn debounce interval, connection freshness threshold, automatic CLI probe cooldown (60 seconds per subscription), and periodic polling interval (~5 minutes).
 
 ## Non-Functional Considerations
 

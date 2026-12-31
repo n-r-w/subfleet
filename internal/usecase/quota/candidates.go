@@ -42,34 +42,43 @@ type subscriptionEntry struct {
 	lastSuccessAt mo.Option[time.Time]
 	// lastCompleteAt is the reference time for automatic freshness checks.
 	lastCompleteAt mo.Option[time.Time]
+	// lastProbeFinishedAt dates the most recent non-retired CLI probe completion for automatic cooldowns.
+	lastProbeFinishedAt mo.Option[time.Time]
 	// lastError preserves the latest complete probe diagnostic, if any.
 	lastError mo.Option[string]
 	// activeProbe reserves the slot until the worker has exited, even after cancellation.
 	activeProbe *probeSlot
-	// pendingReason records the highest-priority refresh queued while a probe slot drains.
+	// pendingReason records the highest-priority refresh queued while a probe slot drains or cools down.
 	pendingReason refreshReason
 	// debounceTimer delays automatic refreshes until a burst of turns has finished.
 	debounceTimer *time.Timer
 	// debounceGen rejects callbacks that were already runnable when stopped.
 	debounceGen uint64
+	// cooldownTimer defers automatic refreshes until the per-subscription CLI probe cooldown expires.
+	cooldownTimer *time.Timer
+	// cooldownGen rejects cooldown callbacks that were already runnable when stopped.
+	cooldownGen uint64
 }
 
 // newEntry initializes a candidate with no previous measurements.
 func newEntry(descriptor SubscriptionDescriptor, backend config.Backend) *subscriptionEntry {
 	return &subscriptionEntry{
-		descriptor:     descriptor,
-		backends:       nil,
-		probeBackend:   backend,
-		state:          candidateUnclassified,
-		generation:     0,
-		snapshot:       mo.None[domainquota.Snapshot](),
-		lastSuccessAt:  mo.None[time.Time](),
-		lastCompleteAt: mo.None[time.Time](),
-		lastError:      mo.None[string](),
-		activeProbe:    nil,
-		pendingReason:  refreshNone,
-		debounceTimer:  nil,
-		debounceGen:    0,
+		descriptor:          descriptor,
+		backends:            nil,
+		probeBackend:        backend,
+		state:               candidateUnclassified,
+		generation:          0,
+		snapshot:            mo.None[domainquota.Snapshot](),
+		lastSuccessAt:       mo.None[time.Time](),
+		lastCompleteAt:      mo.None[time.Time](),
+		lastProbeFinishedAt: mo.None[time.Time](),
+		lastError:           mo.None[string](),
+		activeProbe:         nil,
+		pendingReason:       refreshNone,
+		debounceTimer:       nil,
+		debounceGen:         0,
+		cooldownTimer:       nil,
+		cooldownGen:         0,
 	}
 }
 
@@ -79,12 +88,26 @@ func (e *subscriptionEntry) fresh(now time.Time) bool {
 	return ok && e.lastError.IsNone() && now.Sub(complete) < defaultFreshnessWindow
 }
 
-// clearCache invalidates classification, measurements, and freshness for a replaced backend.
+// autoCooldownRemaining returns how long an automatic CLI probe must wait after the previous probe finished.
+func (e *subscriptionEntry) autoCooldownRemaining(now time.Time) time.Duration {
+	finished, ok := e.lastProbeFinishedAt.Get()
+	if !ok {
+		return 0
+	}
+	remaining := defaultAutoProbeCooldown - now.Sub(finished)
+	if remaining <= 0 {
+		return 0
+	}
+	return remaining
+}
+
+// clearCache invalidates classification, measurements, freshness, and cooldown state for a replaced backend.
 func (e *subscriptionEntry) clearCache() {
 	e.state = candidateUnclassified
 	e.snapshot = mo.None[domainquota.Snapshot]()
 	e.lastSuccessAt = mo.None[time.Time]()
 	e.lastCompleteAt = mo.None[time.Time]()
+	e.lastProbeFinishedAt = mo.None[time.Time]()
 	e.lastError = mo.None[string]()
 }
 
