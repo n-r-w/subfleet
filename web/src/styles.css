@@ -1706,16 +1706,6 @@ details[open] > summary > .sf-chevron,
 .sf-changes summary {
   font-weight: 600;
 }
-.sf-changes h4 {
-  margin: 12px 0 3px;
-}
-.sf-removed-worktrees {
-  color: var(--sf-text-muted);
-  font-size: 12px;
-}
-.sf-removed-worktrees > div {
-  padding-block: 3px;
-}
 .sf-file-row {
   display: flex;
   flex: 1;

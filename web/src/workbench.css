@@ -1539,13 +1539,6 @@ body .ant-message .ant-message-notice-title {
   background: var(--sf-surface);
   border-radius: 6px;
 }
-.sf-removed-worktrees .sf-checkout-label > code {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.sf-removed-worktrees .sf-checkout-label > strong {
-  max-width: 40%;
-}
 .sf-removed-checkout {
   justify-content: center;
 }
@@ -2023,36 +2016,6 @@ body .ant-message .ant-message-notice-title {
   text-align: left;
 }
 .sf-action-link:is(:hover, :focus-visible) {
-  text-decoration: underline;
-  text-underline-offset: var(--sf-link-underline-offset);
-}
-.sf-changes-checkout {
-  display: block;
-  width: 100%;
-  padding: 4px 5px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.sf-changes .sf-changes-checkout > small {
-  display: block;
-}
-.sf-changes-checkout .sf-checkout-label > small {
-  color: var(--sf-text-muted);
-}
-.sf-changes .sf-checkout-label > code {
-  margin: 0;
-}
-.sf-changes-checkout .sf-link-text {
-  color: var(--sf-link);
-}
-.sf-changes-checkout:is(:hover, :focus-visible) .sf-link-text {
   text-decoration: underline;
   text-underline-offset: var(--sf-link-underline-offset);
 }

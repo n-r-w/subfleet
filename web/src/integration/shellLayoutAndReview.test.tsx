@@ -136,11 +136,28 @@ describe('MonitorShell cached data preservation and timestamps', () => {
               ]
             : [],
         });
-      if (url.pathname.endsWith('/changes') && revoked)
+      if (url.pathname.endsWith('/changes') && revoked) {
+        const selectedOnly = url.searchParams.get('selected_only') === 'true';
         return Response.json(
-          { code: 'protected', error: 'Checkout unavailable', workspaces, root_path: '/main' },
+          selectedOnly
+            ? {
+                code: 'protected',
+                error: 'Checkout unavailable',
+                root_path: root,
+                workspaces: [
+                  {
+                    physical_cwd: root,
+                    root,
+                    session_id: 'sf-cached-1',
+                    shared: false,
+                    problem: { code: 'protected', error: 'Checkout unavailable' },
+                  },
+                ],
+              }
+            : { code: 'protected', error: 'Checkout unavailable', workspaces, root_path: '/main' },
           { status: 403 },
         );
+      }
       if (url.pathname.endsWith('/changes'))
         return Response.json(
           url.searchParams.get('session_id') === 'sf-cached-1'
@@ -185,23 +202,32 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(
       within(screen.getByRole('complementary', { name: 'Inspector' })).getByText('/main'),
     ).toBeVisible();
-    expect(screen.queryByRole('button', { name: /other tree/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Subagent checkouts/ })).toBeNull();
     joined = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    expect(await screen.findByText('Subagent checkouts')).toBeVisible();
-    expect(screen.getAllByRole('button', { name: /other tree/ })).toHaveLength(1);
-    expect(screen.getByText('×2')).toBeVisible();
-    expect(screen.getByText('Permission denied')).toBeVisible();
-    const removed = screen.getByText('/gone');
+    const switcher = await screen.findByRole('button', { name: 'Subagent checkouts (2)' });
+    expect(switcher).toBeVisible();
+    // Act by opening the header checkout switcher popover.
+    fireEvent.click(switcher);
+    const switcherDialog = await screen.findByRole('dialog', { name: 'Switch checkout' });
+    await waitFor(() => expect(switcherDialog).toBeVisible());
+    expect(within(switcherDialog).getByText('Subagent checkouts')).toBeVisible();
+    expect(within(switcherDialog).getAllByRole('button', { name: /other tree/ })).toHaveLength(1);
+    expect(within(switcherDialog).getByText('×2')).toBeVisible();
+    expect(within(switcherDialog).getByText('Permission denied')).toBeVisible();
+    const removed = within(switcherDialog).getByText('/gone');
     expect(removed).not.toBeVisible();
-    const summary = screen.getByText('Removed subagent checkouts');
+    const summary = within(switcherDialog).getByText('Removed subagent checkouts');
     expect(summary.querySelector('svg[aria-hidden="true"][width="12"][height="12"]')).toBeVisible();
     fireEvent.click(summary);
     expect(removed).toBeVisible();
     expect(removed).toHaveTextContent(/^\/gone$/);
     expect(screen.queryByRole('alert')).toBeNull();
-    // Act by entering the deduplicated subagent checkout.
-    fireEvent.click(screen.getByRole('button', { name: /other tree/ }));
+    // Act by entering the deduplicated subagent checkout from the popover.
+    fireEvent.click(within(switcherDialog).getByRole('button', { name: /other tree/ }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Switch checkout' })).toBeNull(),
+    );
     const inspector = screen.getByRole('complementary', { name: 'Inspector' });
     expect(screen.queryByLabelText('Session detail')).toBeNull();
     expect(within(inspector).queryByText(/view only/i)).toBeNull();
@@ -253,7 +279,16 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.getAllByText('Checkout unavailable').length).toBeGreaterThan(0);
     expect(within(inspector).queryByRole('button', { name: /a\.ts/ })).toBeNull();
     expect(binaryDiff.getByLabelText('Next file')).toBeDisabled();
-    expect(within(inspector).getByRole('button', { name: 'Back to main' })).toBeVisible();
+    expect(within(inspector).getByRole('button', { name: 'Back to trunk' })).toBeVisible();
+    const errorSwitcher = within(inspector).getByRole('button', { name: 'Subagent checkouts (2)' });
+    expect(errorSwitcher).toBeVisible();
+    // Act by opening the switcher on the failed selected-only refresh to confirm the prior roster stayed intact.
+    fireEvent.click(errorSwitcher);
+    const errorDialog = await screen.findByRole('dialog', { name: 'Switch checkout' });
+    await waitFor(() => expect(errorDialog).toBeVisible());
+    expect(within(errorDialog).getByRole('button', { name: /trunk/ })).toBeVisible();
+    expect(within(errorDialog).getByRole('button', { name: /\/bad/ })).toBeVisible();
+    expect(within(errorDialog).getByText('×2')).toBeVisible();
   });
 
   // The same effective identity drives row highlighting and click-to-close.

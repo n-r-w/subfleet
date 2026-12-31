@@ -1,7 +1,7 @@
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createElement, Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type ChangesOptions, type DiffOptions, fetchChanges } from '../../api/client';
-import { type Diff, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import { type Changes, type Diff, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { DiffSelection } from '../../state/diffRoute';
 import { retryRead } from '../../state/readFeedback';
 import type { TaskState } from '../../state/taskHistory';
@@ -19,6 +19,17 @@ import { useCheckoutRemoval } from './useCheckoutRemoval';
 
 /** A committed removal must be handled like a denied review read. */
 const removedCheckout = new ApiError(404, 'Checkout is no longer available.');
+
+/** Merges a selected-only observation into the previously loaded workspace roster. */
+function mergeSelectedWorkspaces(
+  previous: Changes['workspaces'] | undefined,
+  fresh: Changes['workspaces'] | undefined,
+) {
+  return (previous ?? []).map((row) => {
+    const selected = fresh?.find((current) => current.session_id === row.session_id);
+    return selected ? { ...selected, session_count: row.session_count, shared: row.shared } : row;
+  });
+}
 
 /** Reads the selected review and coalesces monitor, outcome and focus reconciliation. */
 export function useCheckout(
@@ -61,13 +72,38 @@ export function useCheckout(
       const flagsForRead = flags.current?.key === key ? flags.current : undefined;
       const previous = client.getQueryData<Awaited<ReturnType<typeof fetchChanges>>>(queryKey);
       const selectedOnly = target.kind === 'task' && (!!flagsForRead?.automatic || !!previous);
-      const fresh = await fetchChanges(
-        target,
-        { ...scope, selectedOnly, automatic: flagsForRead?.automatic },
-        signal,
-      ).finally(() => {
-        if (!signal.aborted) completed.current = flagsForRead;
-      });
+      let fresh: Changes;
+      try {
+        fresh = await fetchChanges(
+          target,
+          { ...scope, selectedOnly, automatic: flagsForRead?.automatic },
+          signal,
+        ).finally(() => {
+          if (!signal.aborted) completed.current = flagsForRead;
+        });
+      } catch (reason) {
+        if (selectedOnly && previous && reason instanceof ApiError && reason.review) {
+          // A failed selected-only refresh still carries only the selected origin, not a new roster.
+          throw new ApiError(
+            reason.status,
+            reason.detail,
+            reason.field,
+            reason.scope,
+            {
+              ...reason.review,
+              root_branch: target.sessionId
+                ? (previous.root_branch ?? reason.review.root_branch)
+                : (reason.review.root_branch ?? previous.root_branch),
+              root_path: target.sessionId
+                ? (previous.root_path ?? reason.review.root_path)
+                : (reason.review.root_path ?? previous.root_path),
+              workspaces: mergeSelectedWorkspaces(previous.workspaces, reason.review.workspaces),
+            },
+            reason.activeWork,
+          );
+        }
+        throw reason;
+      }
       signal.throwIfAborted();
       if (!selectedOnly || !previous) return fresh;
       // A selected projection never replaces the independently read navigation roster.
@@ -76,14 +112,7 @@ export function useCheckout(
         host_user: fresh.host_user ?? previous.host_user,
         root_branch: target.sessionId ? previous.root_branch : fresh.root_branch,
         root_path: target.sessionId ? previous.root_path : fresh.root_path,
-        workspaces: (previous.workspaces ?? []).map((row) => {
-          const selected = fresh.workspaces?.find(
-            (current) => current.session_id === row.session_id,
-          );
-          return selected
-            ? { ...selected, session_count: row.session_count, shared: row.shared }
-            : row;
-        }),
+        workspaces: mergeSelectedWorkspaces(previous.workspaces, fresh.workspaces),
       };
     },
     placeholderData: (previous, query) => (query?.queryKey[1] === targetKey ? previous : undefined),

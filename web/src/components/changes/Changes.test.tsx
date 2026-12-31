@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { expect, it, vi } from 'vitest';
-import { fetchChanges, fetchOutcomes } from '../../api/client';
+import { ApiError, fetchChanges, fetchOutcomes } from '../../api/client';
 import type { Changes } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import { useOutcomes } from '../../state/useOutcomes';
@@ -180,3 +180,85 @@ it.each(['ready', 'pending success', 'pending failure', 'pending across tabs'] a
     }
   },
 );
+
+// A failed selected-only refresh preserves the prior chat identity and sibling navigation roster.
+it('preserves chat root identity and sibling workspaces when a selected-only refresh fails', async () => {
+  // Arrange an initial full roster load while viewing subagent s1 alongside healthy sibling s2.
+  const client = new QueryClient();
+  const target = { kind: 'task', taskId: 'live-review', sessionId: 's1' } as const;
+  const initial: Changes = {
+    root: '/wt-a',
+    branch: 'feat/alpha',
+    root_branch: 'master',
+    root_path: '/repo',
+    unborn: false,
+    restricted: false,
+    files: [],
+    workspaces: [
+      { physical_cwd: '/repo', root: '/repo', branch: 'master', shared: false },
+      {
+        session_id: 's1',
+        physical_cwd: '/wt-a',
+        root: '/wt-a',
+        branch: 'feat/alpha',
+        session_count: 3,
+        shared: true,
+      },
+      {
+        session_id: 's2',
+        physical_cwd: '/wt-b',
+        root: '/wt-b',
+        branch: 'feat/beta',
+        session_count: 1,
+        shared: false,
+      },
+    ],
+  };
+  const partialError = new ApiError(422, 'Directory missing', undefined, undefined, {
+    code: 'missing_directory',
+    error: 'Directory missing',
+    root_path: '/wt-a',
+    workspaces: [
+      {
+        session_id: 's1',
+        physical_cwd: '/wt-a',
+        shared: false,
+        problem: { code: 'missing_directory', error: 'Directory missing' },
+      },
+    ],
+  });
+  vi.mocked(fetchChanges)
+    .mockReset()
+    .mockResolvedValueOnce(initial)
+    .mockRejectedValueOnce(partialError);
+
+  const { result } = renderHook(() => useCheckout(target, undefined, true, 0), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+  // Act by triggering a manual refresh after s1 disappears on disk.
+  await act(async () => {
+    await result.current.refresh();
+  });
+
+  // Assert the error keeps chat identity, marks s1 missing with its prior session count, and retains s2.
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(result.current.error).toBeInstanceOf(ApiError);
+  const review = (result.current.error as ApiError).review;
+  expect(review?.root_branch).toBe('master');
+  expect(review?.root_path).toBe('/repo');
+  expect(review?.workspaces).toEqual([
+    initial.workspaces[0],
+    {
+      session_id: 's1',
+      physical_cwd: '/wt-a',
+      session_count: 3,
+      shared: true,
+      problem: { code: 'missing_directory', error: 'Directory missing' },
+    },
+    initial.workspaces[2],
+  ]);
+});
