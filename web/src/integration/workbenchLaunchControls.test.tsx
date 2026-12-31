@@ -386,6 +386,10 @@ describe('New chat launch controls and workflow descriptions', () => {
     // Act by opening the footer Workflow SearchSelect and filtering by description text.
     const dialog = await openNewChat();
     const wfCombo = await dialog.findByRole('combobox', { name: 'Workflow' });
+    // Let the modal take initial focus before the portaled search takes it outside the dialog.
+    await waitFor(() =>
+      expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true),
+    );
     fireEvent.mouseDown(wfCombo);
     const search = await screen.findByLabelText('Filter workflows');
     fireEvent.change(search, { target: { value: 'branch merges' } });

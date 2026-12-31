@@ -206,6 +206,8 @@ afterEach(() => {
 describe('DiffView', () => {
   // Expanded comparisons reveal the changed line instead of leaving the reader at the file header.
   it('centers the first change when opening and re-expanding a comparison', async () => {
+    // Load the lazy editor before measuring initial navigation on a cold module cache.
+    await import('../codeeditor/CodeDiffSurface');
     // Arrange a file with unchanged leading context.
     const scroll = vi.spyOn(EditorView, 'scrollIntoView');
     const firstChange = newContent.replaceAll('\r\n', '\n').indexOf('new middle');

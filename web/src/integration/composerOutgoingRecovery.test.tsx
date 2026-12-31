@@ -87,7 +87,6 @@ it('finds only failed corrections missing across a skipped cut and lands on dema
   await connect();
   await screen.findByText('refused', { selector: '.sf-queue-body' });
   const viewedKey = `subfleet:viewed:${task.id}`;
-  const viewedBefore = localStorage.getItem(viewedKey);
   expect(lookups).toEqual([]);
 
   // Act by replacing the cut past the refusal and the disappeared corrections.
@@ -100,10 +99,14 @@ it('finds only failed corrections missing across a skipped cut and lands on dema
   expect(
     screen.getAllByRole('button', { name: /Show message with a delivery issue/ }),
   ).toHaveLength(1);
+  // Flush the visible reset cut before jumping so the delayed write cannot be mistaken for navigation.
+  fireEvent(window, new Event('pagehide'));
+  expect(localStorage.getItem(viewedKey)).toBe('330');
   fireEvent.click(cue);
   expect(await screen.findByText('Recovered correction', { selector: 'pre' })).toBeVisible();
   expect(jumps).toEqual([expect.stringContaining('around_cursor=22')]);
-  expect(localStorage.getItem(viewedKey)).toBe(viewedBefore);
+  fireEvent(window, new Event('pagehide'));
+  expect(localStorage.getItem(viewedKey)).toBe('330');
 });
 
 // Recovery copies originals atomically into the editor and never resends automatically.
