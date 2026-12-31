@@ -87,8 +87,10 @@ func TestDelegatedACPUsagePreBindLiveAndCoalescerPassThrough(t *testing.T) {
 			Currency: "USD",
 		}),
 	}), firstCost.SessionUsage)
+	// Assert pre-bind buffers are cleared after flushing the bound session.
 	require.Nil(t, p.pendingUsage)
 	require.Nil(t, p.pendingSessionUsage)
+	require.Empty(t, events)
 
 	// Act with bound live usage notifications: foreign session ignored, suppressUsage suppresses only context (not cost).
 	p.dispatchNotification(

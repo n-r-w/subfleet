@@ -169,7 +169,7 @@ func TestManagedSteeringRevision(t *testing.T) {
 	t.Parallel()
 	// Arrange a managed session with unchanged model and command metadata.
 	events := make(chan uc.DriverEvent)
-	transport := NewTransport(nil, nil, 1, events)
+	transport := NewTransport(nil, nil, 1, false, events)
 	transport.Attach(launch.Extension{}, "", true)
 	for revision := int64(1); revision <= 5; revision++ {
 		caps := transport.managed.caps
@@ -211,7 +211,7 @@ func TestManagedProgressNotification(t *testing.T) {
 	t.Parallel()
 	// Arrange a managed stream with no prompt admitted.
 	events := make(chan uc.DriverEvent, 2)
-	transport := NewTransport(nil, make(chan struct{}), 41, events)
+	transport := NewTransport(nil, make(chan struct{}), 41, false, events)
 	transport.Attach(launch.Extension{
 		ID:          "",
 		Nonce:       "nonce",
@@ -251,7 +251,7 @@ func TestManagedProgressNotification(t *testing.T) {
 func TestPrivateWakeUserInput(t *testing.T) {
 	t.Parallel()
 	// Arrange a managed handle without a running process and each supported user input shape.
-	transport := NewTransport(nil, nil, 1, nil)
+	transport := NewTransport(nil, nil, 1, false, nil)
 	transport.Attach(launch.Extension{
 		ID:          "",
 		Nonce:       "nonce",
@@ -434,7 +434,7 @@ func TestManagedReadinessReports(t *testing.T) {
 	t.Parallel()
 	for _, reportedWake := range []string{"private", "foreign", ""} {
 		// Arrange an initial empty snapshot followed by continuation-only access.
-		transport := NewTransport(nil, make(chan struct{}), 41, nil)
+		transport := NewTransport(nil, make(chan struct{}), 41, false, nil)
 		transport.Attach(launch.Extension{
 			ID:          "",
 			Nonce:       "nonce",
@@ -474,7 +474,7 @@ func TestManagedPiStartupDiagnostics(t *testing.T) {
 			// Arrange startup notices before the worker starts waiting on the reader.
 			ctx := t.Context()
 			done := make(chan struct{})
-			transport := NewTransport(nil, done, 1, nil)
+			transport := NewTransport(nil, done, 1, false, nil)
 			ext := launch.Extension{
 				ID:          "",
 				Nonce:       "launch",
@@ -567,7 +567,7 @@ func TestManagedPiLateWarning(t *testing.T) {
 	previous := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	transport := NewTransport(nil, make(chan struct{}), 1, nil)
+	transport := NewTransport(nil, make(chan struct{}), 1, false, nil)
 	transport.Attach(launch.Extension{}, "test-proof", false)
 	require.NoError(t, transport.managed.startup.finish(nil))
 	stream := NewStream(SettlementCallbacks{})

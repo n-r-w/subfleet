@@ -497,7 +497,7 @@ done
 		if proc == nil {
 			return nil, startErr
 		}
-		return newHandle(ctx, proc, altReq.Epoch, altEvents, ops), startErr
+		return newHandle(ctx, proc, altReq.Epoch, altReq.BackendID != "", altEvents, ops), startErr
 	}
 	altTable, err := compat.NewCompatibility("", nil, []compat.Route[operations]{
 		{Since: "3.0.0", HandlerID: "v3-custom-id", Verified: []string{"3.0.0"}, Operations: altOps},

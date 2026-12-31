@@ -35,7 +35,7 @@ func TestPiLargeImageFrame(t *testing.T) {
 		Input:      w,
 		Output:     nil,
 		LaunchedAt: time.Time{},
-	}, nil, 1, nil)
+	}, nil, 1, false, nil)
 	require.NoError(t, r.SetReadDeadline(time.Now().Add(5*time.Second)))
 	call, err := newRPCCall(framing.CommandPrompt, "inspect", "", "")
 	require.NoError(t, err)
@@ -86,7 +86,7 @@ func TestSteerImageOmission(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	events := make(chan uc.DriverEvent, 3)
-	transport := NewTransport(nil, nil, 17, events)
+	transport := NewTransport(nil, nil, 17, false, events)
 	transport.Attach(launch.Extension{
 		ID:          "",
 		Nonce:       "nonce",

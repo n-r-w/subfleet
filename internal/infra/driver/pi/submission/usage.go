@@ -15,15 +15,70 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
-// piCostCurrency is the currency unit reported by Pi session and message cost fields.
-const piCostCurrency = "USD"
+// Pi telemetry unit, billable role, and billable entry type names.
+const (
+	piCostCurrency         = "USD"
+	roleToolResult         = "toolResult"
+	entryTypeUsage         = "usage"
+	entryTypeBranchSummary = "branch_summary"
+	entryTypeCompaction    = "compaction"
+)
+
+// piUsage models Pi's structured token and cost object shared across messages, compactions, and session entries.
+type piUsage struct {
+	Input      mo.Option[int64] `json:"input"`       // Non-cached input tokens reported by Pi.
+	Output     mo.Option[int64] `json:"output"`      // Output tokens reported by Pi.
+	CacheRead  mo.Option[int64] `json:"cacheRead"`   // Prompt-cache read tokens reported by Pi.
+	CacheWrite mo.Option[int64] `json:"cacheWrite"`  // Prompt-cache write tokens reported by Pi.
+	Total      mo.Option[int64] `json:"totalTokens"` // Provider-reported total token count.
+	Cost       struct {
+		Total mo.Option[float64] `json:"total"` // Total USD spend for the event.
+	} `json:"cost"` // Nested cost breakdown when reported by Pi.
+}
+
+// completeComponentSum sums all four token parts only when every part is present and non-negative.
+func completeComponentSum(input, output, cacheRead, cacheWrite mo.Option[int64]) (int64, bool) {
+	var sum int64
+	for _, part := range []mo.Option[int64]{input, output, cacheRead, cacheWrite} {
+		n, ok := part.Get()
+		if !ok || n < 0 {
+			return 0, false
+		}
+		sum += n
+	}
+	return sum, true
+}
+
+// contextUsage derives a context window footprint from an assistant piUsage snapshot.
+func (u piUsage) contextUsage(window int64) mo.Option[execution.ContextUsage] {
+	// Pi uses zero as a missing total and skips all-zero assistant reports.
+	total := u.Total.OrEmpty()
+	if total == 0 {
+		sum, ok := completeComponentSum(u.Input, u.Output, u.CacheRead, u.CacheWrite)
+		if !ok {
+			return mo.None[execution.ContextUsage]()
+		}
+		total = sum
+	}
+	usage := execution.ContextUsage{
+		UsedTokens:  mo.Some(total),
+		LimitTokens: window,
+	}
+	return mo.TupleToOption(usage, total > 0 && usage.Valid())
+}
+
+// sessionUsage normalizes a piUsage payload into a positive cumulative delta.
+func (u piUsage) sessionUsage() mo.Option[execution.SessionUsage] {
+	delta, ok := normalizePiSessionUsage(u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Total, u.Cost.Total)
+	return mo.TupleToOption(delta, ok && hasPositiveUsage(delta))
+}
 
 // refreshUsage runs only on the command worker: the reader must remain free to acknowledge the RPC.
 func (t *Transport) refreshUsage(ctx context.Context) {
 	const stats = "get_session_stats"
 	var data struct {
 		AssistantMessages int64 `json:"assistantMessages"`
-		Tokens            *struct {
+		Tokens            struct {
 			Input      mo.Option[int64] `json:"input"`
 			Output     mo.Option[int64] `json:"output"`
 			CacheRead  mo.Option[int64] `json:"cacheRead"`
@@ -50,67 +105,45 @@ func (t *Transport) refreshUsage(ctx context.Context) {
 	if reported {
 		_ = uc.NewContextUsageEvent(t.epoch, snapshot).Publish(ctx, t.events)
 	}
-	if data.Tokens != nil || data.Cost.IsSome() {
-		var input, output, cacheRead, cacheWrite, total mo.Option[int64]
-		if data.Tokens != nil {
-			input = data.Tokens.Input
-			output = data.Tokens.Output
-			cacheRead = data.Tokens.CacheRead
-			cacheWrite = data.Tokens.CacheWrite
-			total = data.Tokens.Total
-		}
-		if cumulative, ok := normalizePiSessionUsage(
-			input, output, cacheRead, cacheWrite, total, data.Cost,
-		); ok {
-			t.replaceTotals(cumulative)
-			if cumulative.Valid() && (data.AssistantMessages > 0 || hasPositiveUsage(cumulative)) {
-				_ = uc.NewSessionUsageEvent(t.epoch, cumulative).Publish(ctx, t.events)
-			}
+	if cumulative, ok := normalizePiSessionUsage(
+		data.Tokens.Input,
+		data.Tokens.Output,
+		data.Tokens.CacheRead,
+		data.Tokens.CacheWrite,
+		data.Tokens.Total,
+		data.Cost,
+	); ok && cumulative.Valid() {
+		// Record any reported baseline (including all-zero fresh sessions), but publish only after activity.
+		t.replaceTotals(cumulative)
+		if data.AssistantMessages > 0 || hasPositiveUsage(cumulative) {
+			_ = uc.NewSessionUsageEvent(t.epoch, cumulative).Publish(ctx, t.events)
 		}
 	}
+}
+
+// hasUsageBaseline reports whether the transport holds an established starting point for cumulative deltas.
+func (t *Transport) hasUsageBaseline() bool {
+	t.totalsMu.Lock()
+	known := t.baselineKnown
+	t.totalsMu.Unlock()
+	return known
 }
 
 // replaceTotals authoritatively replaces the cached cumulative session usage from Pi stats.
 func (t *Transport) replaceTotals(usage execution.SessionUsage) {
 	t.totalsMu.Lock()
 	t.totals = usage
+	t.baselineKnown = true
 	t.totalsMu.Unlock()
 }
 
-// addMessageUsage applies a live assistant message_end usage delta onto the cumulative totals.
-func (t *Transport) addMessageUsage(raw jsontext.Value) mo.Option[execution.SessionUsage] {
-	var message struct {
-		Role  string `json:"role"`
-		Usage *struct {
-			Input      mo.Option[int64] `json:"input"`
-			Output     mo.Option[int64] `json:"output"`
-			CacheRead  mo.Option[int64] `json:"cacheRead"`
-			CacheWrite mo.Option[int64] `json:"cacheWrite"`
-			Total      mo.Option[int64] `json:"totalTokens"`
-			Cost       *struct {
-				Total mo.Option[float64] `json:"total"`
-			} `json:"cost"`
-		} `json:"usage"`
-	}
-	if json.Unmarshal(raw, &message) != nil || message.Role != framing.RoleAssistant || message.Usage == nil {
-		return mo.None[execution.SessionUsage]()
-	}
-	cost := mo.None[float64]()
-	if message.Usage.Cost != nil {
-		cost = message.Usage.Cost.Total
-	}
-	delta, ok := normalizePiSessionUsage(
-		message.Usage.Input,
-		message.Usage.Output,
-		message.Usage.CacheRead,
-		message.Usage.CacheWrite,
-		message.Usage.Total,
-		cost,
-	)
-	if !ok || !hasPositiveUsage(delta) {
-		return mo.None[execution.SessionUsage]()
-	}
+// applyUsageDelta accumulates a positive usage delta onto known totals, withholding ungrounded resumed deltas.
+func (t *Transport) applyUsageDelta(delta execution.SessionUsage) mo.Option[execution.SessionUsage] {
 	t.totalsMu.Lock()
+	if !t.baselineKnown {
+		t.totalsMu.Unlock()
+		return mo.None[execution.SessionUsage]()
+	}
 	t.totals.TotalTokens = addOptionalTokens(t.totals.TotalTokens, delta.TotalTokens)
 	t.totals.InputTokens = addOptionalTokens(t.totals.InputTokens, delta.InputTokens)
 	t.totals.OutputTokens = addOptionalTokens(t.totals.OutputTokens, delta.OutputTokens)
@@ -119,6 +152,59 @@ func (t *Transport) addMessageUsage(raw jsontext.Value) mo.Option[execution.Sess
 	snapshot := t.totals
 	t.totalsMu.Unlock()
 	return mo.TupleToOption(snapshot, snapshot.Valid())
+}
+
+// decodeMessageUsage decodes a message_end payload once for both assistant context footprint and cumulative usage.
+func decodeMessageUsage(
+	raw jsontext.Value, window int64,
+) (contextUsage mo.Option[execution.ContextUsage], sessionDelta mo.Option[execution.SessionUsage]) {
+	var message struct {
+		Role       string  `json:"role"`
+		StopReason string  `json:"stopReason"`
+		Usage      piUsage `json:"usage"`
+	}
+	if json.Unmarshal(raw, &message) != nil {
+		return mo.None[execution.ContextUsage](), mo.None[execution.SessionUsage]()
+	}
+	switch message.Role {
+	case framing.RoleAssistant:
+		if !framing.FailedAssistant(message.StopReason) {
+			contextUsage = message.Usage.contextUsage(window)
+		}
+		return contextUsage, message.Usage.sessionUsage()
+	case roleToolResult:
+		return mo.None[execution.ContextUsage](), message.Usage.sessionUsage()
+	default:
+		return mo.None[execution.ContextUsage](), mo.None[execution.SessionUsage]()
+	}
+}
+
+// decodeCompactionUsage extracts a positive cumulative usage delta from a committed compaction_end result object.
+func decodeCompactionUsage(raw jsontext.Value) mo.Option[execution.SessionUsage] {
+	var result struct {
+		Usage piUsage `json:"usage"`
+	}
+	if json.Unmarshal(raw, &result) != nil {
+		return mo.None[execution.SessionUsage]()
+	}
+	return result.Usage.sessionUsage()
+}
+
+// decodeEntryUsage extracts a positive cumulative usage delta from billable Pi entry_appended records.
+func decodeEntryUsage(raw jsontext.Value) mo.Option[execution.SessionUsage] {
+	var entry struct {
+		Type  string  `json:"type"`
+		Usage piUsage `json:"usage"`
+	}
+	if json.Unmarshal(raw, &entry) != nil {
+		return mo.None[execution.SessionUsage]()
+	}
+	switch entry.Type {
+	case entryTypeUsage, entryTypeBranchSummary, entryTypeCompaction:
+		return entry.Usage.sessionUsage()
+	default:
+		return mo.None[execution.SessionUsage]()
+	}
 }
 
 // normalizePiSessionUsage converts Pi's non-cached input semantics and USD cost into domain SessionUsage.
@@ -144,20 +230,13 @@ func normalizePiSessionUsage(
 			})
 		}
 	}
-	// Pi reports input as non-cached input tokens only; normalize InputTokens to include cacheRead and cacheWrite.
+	// Pi reports input as non-cached input tokens only; normalize InputTokens only when input is present so
+	// cacheRead-only payloads do not invent a denominator and fabricated 100% cache hit rate.
 	inputTokens := mo.None[int64]()
-	if input.IsSome() || cacheRead.IsSome() || cacheWrite.IsSome() {
-		inputTokens = mo.Some(input.OrEmpty() + cacheRead.OrEmpty() + cacheWrite.OrEmpty())
+	if inVal, ok := input.Get(); ok {
+		inputTokens = mo.Some(inVal + cacheRead.OrEmpty() + cacheWrite.OrEmpty())
 	}
-	componentSum := input.OrEmpty() + output.OrEmpty() + cacheRead.OrEmpty() + cacheWrite.OrEmpty()
-	totalTokens := mo.None[int64]()
-	if tv, ok := total.Get(); ok {
-		if tv == 0 && componentSum > 0 {
-			totalTokens = mo.Some(componentSum)
-		} else {
-			totalTokens = mo.Some(tv)
-		}
-	}
+	totalTokens := normalizeTotalTokens(input, output, cacheRead, cacheWrite, total)
 	return execution.SessionUsage{
 		TotalTokens:       totalTokens,
 		InputTokens:       inputTokens,
@@ -165,6 +244,20 @@ func normalizePiSessionUsage(
 		CachedInputTokens: cacheRead,
 		Cost:              sessionCost,
 	}, true
+}
+
+// normalizeTotalTokens preserves an explicit total and falls back from zero only when all four parts are present.
+func normalizeTotalTokens(input, output, cacheRead, cacheWrite, total mo.Option[int64]) mo.Option[int64] {
+	tv, ok := total.Get()
+	if !ok {
+		return mo.None[int64]()
+	}
+	if tv == 0 {
+		if sum, complete := completeComponentSum(input, output, cacheRead, cacheWrite); complete && sum > 0 {
+			return mo.Some(sum)
+		}
+	}
+	return mo.Some(tv)
 }
 
 // hasPositiveUsage reports whether any normalized token count or cost is positive.
@@ -214,40 +307,4 @@ func sessionUsage(tokens jsontext.Value, window int64) (mo.Option[execution.Cont
 		return mo.None[execution.ContextUsage](), false
 	}
 	return mo.Some(u), true
-}
-
-// assistantUsage reads the final request footprint without issuing another RPC.
-func assistantUsage(raw jsontext.Value, window int64) mo.Option[execution.ContextUsage] {
-	var message struct {
-		Reason string `json:"stopReason"`
-		Role   string `json:"role"`
-		Usage  struct {
-			Total  mo.Option[int64] `json:"totalTokens"`
-			Input  mo.Option[int64] `json:"input"`
-			Output mo.Option[int64] `json:"output"`
-			Read   mo.Option[int64] `json:"cacheRead"`
-			Write  mo.Option[int64] `json:"cacheWrite"`
-		} `json:"usage"`
-	}
-	if json.Unmarshal(raw, &message) != nil || message.Role != framing.RoleAssistant ||
-		framing.FailedAssistant(message.Reason) {
-		return mo.None[execution.ContextUsage]()
-	}
-	u := message.Usage
-	// Pi uses zero as a missing total and skips all-zero assistant reports.
-	total := u.Total.OrEmpty()
-	if total == 0 {
-		for _, part := range []mo.Option[int64]{u.Input, u.Output, u.Read, u.Write} {
-			n, ok := part.Get()
-			if !ok || n < 0 {
-				return mo.None[execution.ContextUsage]()
-			}
-			total += n
-		}
-	}
-	usage := execution.ContextUsage{
-		UsedTokens:  mo.Some(total),
-		LimitTokens: window,
-	}
-	return mo.TupleToOption(usage, total > 0 && usage.Valid())
 }

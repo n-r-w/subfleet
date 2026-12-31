@@ -438,7 +438,10 @@ describe('SessionsPane', () => {
       await waitFor(() => expect(screen.getByText('188,200/200,000 (94%)')).toBeVisible());
       expect(select).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByText('188,200/200,000 (94%)'));
+      const warnDetail = screen.getByText('188,200/200,000 (94%)');
+      const warnPopover = warnDetail.closest('.ant-popover') as HTMLElement;
+      fireEvent.click(within(warnPopover).getByText('Context window'));
+      fireEvent.click(warnDetail);
       expect(select).not.toHaveBeenCalled();
 
       // Act by clicking the timestamp text elsewhere on the card.
@@ -519,7 +522,7 @@ describe('SessionsPane', () => {
 
       // Assert the combined card renders only the ring inline while exposing both sections in its popover.
       const bothMeter = within(bothCard).getByRole('meter', { name: 'Context window' });
-      expect(within(bothCard).queryByLabelText(/Session usage:/)).toBeNull();
+      expect(within(bothCard).queryByText(/Session usage:/)).toBeNull();
       fireEvent.click(bothMeter);
       await waitFor(() => expect(screen.getByText('156,400/200,000 (78%)')).toBeVisible());
       expect(screen.getByText('Session usage')).toBeVisible();
@@ -527,20 +530,25 @@ describe('SessionsPane', () => {
       expect(screen.getByText('$0.42')).toBeVisible();
       expect(select).not.toHaveBeenCalled();
 
-      // Assert usage-only cards render compact cumulative labels right-aligned and isolate clicks.
-      const usageSummary = within(usageOnlyCard).getByLabelText('Session usage: 92K tok, $0.14');
+      // Assert usage-only cards render cumulative labels with unit clarity right-aligned and isolate clicks.
+      const usageSummary = within(usageOnlyCard)
+        .getByText('Session usage: 92K tok, $0.14')
+        .closest('[data-surface]') as HTMLElement;
       expect(usageSummary.closest('.sf-session-card-time')).not.toBeNull();
-      expect(usageSummary).toHaveTextContent('92K, $0.14');
+      expect(usageSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent(
+        '92K tok, $0.14',
+      );
       fireEvent.click(usageSummary);
       await waitFor(() => expect(screen.getByText('92,400')).toBeVisible());
       fireEvent.click(screen.getByText('92,400'));
       expect(select).not.toHaveBeenCalled();
 
-      expect(within(costOnlyCard).getByLabelText('Session usage: 12.5 credits')).toHaveTextContent(
-        '12.5 credits',
-      );
+      const costSummary = within(costOnlyCard)
+        .getByText('Session usage: 12.5 credits')
+        .closest('[data-surface]') as HTMLElement;
+      expect(costSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('12.5 credits');
       expect(within(noneCard).queryByRole('meter', { name: 'Context window' })).toBeNull();
-      expect(within(noneCard).queryByLabelText(/Session usage:/)).toBeNull();
+      expect(within(noneCard).queryByText(/Session usage:/)).toBeNull();
     } finally {
       vi.restoreAllMocks();
     }

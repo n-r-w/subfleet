@@ -140,21 +140,44 @@ func (t *Transport) BindUsage(ctx context.Context, threadID string, epoch uint64
 	return nil
 }
 
+// tokenUsageBreakdown mirrors Codex's TokenUsageBreakdown wire fields for both last and cumulative snapshots.
+type tokenUsageBreakdown struct {
+	TotalTokens           mo.Option[int64] `json:"totalTokens"`           // Total tokens reported for the breakdown.
+	InputTokens           mo.Option[int64] `json:"inputTokens"`           // Input tokens, including cached input.
+	CachedInputTokens     mo.Option[int64] `json:"cachedInputTokens"`     // Cached input tokens counted within input.
+	OutputTokens          mo.Option[int64] `json:"outputTokens"`          // Generated output tokens.
+	ReasoningOutputTokens mo.Option[int64] `json:"reasoningOutputTokens"` // Reasoning tokens within output.
+}
+
+// hasZeroComponents reports whether every non-total component counter is zero or omitted.
+func (b tokenUsageBreakdown) hasZeroComponents() bool {
+	return b.InputTokens.OrEmpty() == 0 &&
+		b.CachedInputTokens.OrEmpty() == 0 &&
+		b.OutputTokens.OrEmpty() == 0 &&
+		b.ReasoningOutputTokens.OrEmpty() == 0
+}
+
+// isCodexOverflowSentinel reports whether a tokenUsage payload matches Codex's set_total_tokens_full
+// context-overflow marker rather than a real usage measurement.
+func isCodexOverflowSentinel(window mo.Option[int64], last, total tokenUsageBreakdown) bool {
+	limit, hasWindow := window.Get()
+	if !hasWindow || limit <= 0 {
+		return false
+	}
+	totalTokens, hasTotal := total.TotalTokens.Get()
+	lastTokens, hasLast := last.TotalTokens.Get()
+	return hasTotal && totalTokens == limit && total.hasZeroComponents() &&
+		hasLast && lastTokens == 0 && last.hasZeroComponents()
+}
+
 // observeUsage decodes context window and cumulative thread totals independently for the bound thread.
 func (t *Transport) observeUsage(ctx context.Context, raw jsontext.Value) error {
 	var params struct {
 		Thread string `json:"threadId"`
 		Usage  struct {
-			Last struct {
-				Total mo.Option[int64] `json:"totalTokens"`
-			} `json:"last"`
-			Total struct {
-				TotalTokens       mo.Option[int64] `json:"totalTokens"`
-				InputTokens       mo.Option[int64] `json:"inputTokens"`
-				OutputTokens      mo.Option[int64] `json:"outputTokens"`
-				CachedInputTokens mo.Option[int64] `json:"cachedInputTokens"`
-			} `json:"total"`
-			Window mo.Option[int64] `json:"modelContextWindow"`
+			Last   tokenUsageBreakdown `json:"last"`
+			Total  tokenUsageBreakdown `json:"total"`
+			Window mo.Option[int64]    `json:"modelContextWindow"`
 		} `json:"tokenUsage"`
 	}
 	if err := json.Unmarshal(raw, &params); err != nil {
@@ -164,9 +187,14 @@ func (t *Transport) observeUsage(ctx context.Context, raw jsontext.Value) error 
 	if params.Thread == "" || (t.usageThread != "" && params.Thread != t.usageThread) {
 		return nil
 	}
-	if params.Usage.Last.Total.IsSome() {
+	// Codex signals context exhaustion by resetting last to zero and setting total.totalTokens to the window
+	// with zero component counters; drop it before buffering or emitting to preserve real history.
+	if isCodexOverflowSentinel(params.Usage.Window, params.Usage.Last, params.Usage.Total) {
+		return nil
+	}
+	if params.Usage.Last.TotalTokens.IsSome() {
 		contextUsage := execution.ContextUsage{
-			UsedTokens:  params.Usage.Last.Total,
+			UsedTokens:  params.Usage.Last.TotalTokens,
 			LimitTokens: params.Usage.Window.OrEmpty(),
 		}
 		if err := t.recordContextUsage(ctx, params.Thread, contextUsage); err != nil {

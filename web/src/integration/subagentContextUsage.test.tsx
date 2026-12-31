@@ -100,10 +100,10 @@ describe('Subagent context window usage integration', () => {
     const headerMeter = await sessionRegion.findByRole('meter', { name: 'Context window' });
     const cardMeter = await inspector.findByRole('meter', { name: 'Context window' });
     expect(headerMeter).toHaveAttribute('aria-valuenow', '78');
-    expect(headerMeter).toHaveAttribute('data-tone', 'warning');
+    expect(headerMeter).toHaveAttribute('aria-valuetext', '156,400/200,000 (78%)');
     expect(headerMeter).toHaveTextContent('78%');
     expect(cardMeter).toHaveAttribute('aria-valuenow', '78');
-    expect(cardMeter).toHaveAttribute('data-tone', 'warning');
+    expect(cardMeter).toHaveAttribute('aria-valuetext', '156,400/200,000 (78%)');
     expect(cardMeter).toHaveTextContent('78%');
     expect(detailFetchCount).toBe(1);
 
@@ -218,8 +218,8 @@ describe('Subagent context window usage integration', () => {
     await inspector.findByRole('list');
     await taskStream();
     expect(detailFetchCount).toBe(1);
-    expect(sessionRegion.queryByLabelText(/Session usage:/)).toBeNull();
-    expect(inspector.queryByLabelText(/Session usage:/)).toBeNull();
+    expect(sessionRegion.queryByText(/Session usage:/)).toBeNull();
+    expect(inspector.queryByText(/Session usage:/)).toBeNull();
 
     const emitTaskChanged = () =>
       act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
@@ -233,11 +233,15 @@ describe('Subagent context window usage integration', () => {
     };
     emitTaskChanged();
 
-    // Assert header and usage-only card both update without refetching session detail.
-    const headerUsage = await sessionRegion.findByLabelText('Session usage: 184K tok, $0.42');
-    const cardUsage = await inspector.findByLabelText('Session usage: 184K tok, $0.42');
-    expect(headerUsage).toHaveTextContent('184K tok, $0.42');
-    expect(cardUsage).toHaveTextContent('184K, $0.42');
+    // Assert header and usage-only card both show cumulative usage with unit clarity without refetching detail.
+    const headerSr = await sessionRegion.findByText('Session usage: 184K tok, $0.42');
+    const cardSr = await inspector.findByText('Session usage: 184K tok, $0.42');
+    const headerTrigger = headerSr.closest('[data-surface]') as HTMLElement;
+    const cardTrigger = cardSr.closest('[data-surface]') as HTMLElement;
+    expect(headerTrigger.querySelector('[aria-hidden="true"]')).toHaveTextContent(
+      '184K tok, $0.42',
+    );
+    expect(cardTrigger.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K tok, $0.42');
     expect(detailFetchCount).toBe(1);
 
     // Act by clearing cumulative usage via metadata-only task_changed.
@@ -245,8 +249,8 @@ describe('Subagent context window usage integration', () => {
     emitTaskChanged();
 
     await waitFor(() => {
-      expect(sessionRegion.queryByLabelText(/Session usage:/)).toBeNull();
-      expect(inspector.queryByLabelText(/Session usage:/)).toBeNull();
+      expect(sessionRegion.queryByText(/Session usage:/)).toBeNull();
+      expect(inspector.queryByText(/Session usage:/)).toBeNull();
     });
     expect(detailFetchCount).toBe(1);
   });

@@ -298,13 +298,6 @@ func matchesTask(card *web.Task, search string) bool {
 // applyChatFault overlays a live chat fault when its version matches the persisted task chat state.
 func applyChatFault(row *TaskRow, faults map[string]chat.State) {
 	if f, ok := faults[row.ID]; ok && f.Version == row.Chat.OrEmpty().Version {
-		persisted := row.Chat.OrEmpty()
-		if f.ContextUsage.IsNone() {
-			f.ContextUsage = persisted.ContextUsage
-		}
-		if f.SessionUsage.IsNone() {
-			f.SessionUsage = persisted.SessionUsage
-		}
 		row.Chat = mo.Some(f)
 	}
 }

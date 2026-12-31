@@ -37,13 +37,28 @@ export function SessionUsageSummary({ usage, surface, compact }: SessionUsageSum
   const display = formatSessionUsage(usage);
   if (!display) return null;
 
+  // Drop the redundant " tok" unit on compact toolbars and let narrow headers hide it via CSS container queries.
+  const { tokenText, tokenUnit, costSuffix, ariaLabel, rows } = display;
+  const unit =
+    tokenUnit && costSuffix ? (
+      compact ? null : surface === 'header' ? (
+        <span className="sf-metrics-unit">{tokenUnit}</span>
+      ) : (
+        tokenUnit
+      )
+    ) : (
+      tokenUnit
+    );
+
   return (
     <MetricPopover
       surface={surface}
-      label={display.ariaLabel}
-      content={<SessionUsageBreakdown rows={display.rows} />}
+      label={ariaLabel}
+      content={<SessionUsageBreakdown rows={rows} />}
     >
-      {compact ? display.compactLabel : display.label}
+      {tokenText}
+      {unit}
+      {costSuffix}
     </MetricPopover>
   );
 }

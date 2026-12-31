@@ -15,7 +15,7 @@ import { WorkflowBadge } from '../ui/WorkflowBadge';
 
 // Entity noun for the accessible stopped icon label and selectors ignored by card clicks.
 const subagentIconLabel = 'Subagent';
-const ignoredCardClickSelector = `button, a, [data-metrics-trigger], .${metricPopoverRootClass}`;
+const ignoredCardClickSelector = `button, a, [data-surface="card"], .${metricPopoverRootClass}`;
 
 interface SubtreeStats {
   descendantCount: number;

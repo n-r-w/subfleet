@@ -34,7 +34,7 @@ func launchHandle(
 	if process == nil {
 		return nil, err
 	}
-	return newHandle(ctx, process, req.Epoch, events, ops), err
+	return newHandle(ctx, process, req.Epoch, req.BackendID != "", events, ops), err
 }
 
 // newHandle wires a launched Pi process into its transport and starts its protocol reader.
@@ -42,6 +42,7 @@ func newHandle(
 	ctx context.Context,
 	process *proc.Process,
 	epoch uint64,
+	resumed bool,
 	events chan<- executionuc.DriverEvent,
 	ops operations,
 ) *handle {
@@ -49,7 +50,7 @@ func newHandle(
 	h := &handle{
 		process:    process,
 		readerDone: readerDone,
-		transport:  submission.NewTransport(process, readerDone, epoch, events),
+		transport:  submission.NewTransport(process, readerDone, epoch, resumed, events),
 		ops:        ops,
 	}
 	go h.readProtocol(ctx)

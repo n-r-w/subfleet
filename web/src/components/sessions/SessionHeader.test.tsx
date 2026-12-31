@@ -126,6 +126,9 @@ describe('SessionHeader compact layout', () => {
     expect(facts).toHaveTextContent(
       /antigravity · gemini-4-neon-xhigh · high · ~\/subfleet-go · Dec 17, \d{2}:\d{2}, 10m/,
     );
+    // Keep the location separator inside .sf-detail-location so collapsing location leaves no orphaned dot.
+    expect(facts?.querySelector('.sf-detail-location')?.textContent).toMatch(/·\s*$/);
+    expect(facts?.querySelector('.sf-detail-timing')?.textContent).not.toMatch(/^\s*·/);
     expect(screen.queryByText(/^(Backend|Model|Dir|Created|Duration|Parent)$/)).toBeNull();
     expect(screen.getByRole('button', { name: 'coder' })).toHaveAttribute(
       'title',
@@ -305,11 +308,14 @@ describe('SessionHeader compact layout', () => {
         ),
       );
 
-      // Assert non-focusable cumulative summary sits after context usage inside .sf-detail-timing.
+      // Assert non-focusable cumulative summary sits after context usage without roleless aria-label.
       const timing = document.querySelector('.sf-detail-timing') as HTMLElement;
-      const summary = screen.getByLabelText('Session usage: 184K tok, $0.42');
+      const summary = screen
+        .getByText('Session usage: 184K tok, $0.42')
+        .closest('[data-surface]') as HTMLElement;
       expect(timing).toContainElement(summary);
-      expect(summary).toHaveTextContent('184K tok, $0.42');
+      expect(summary.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K tok, $0.42');
+      expect(summary).not.toHaveAttribute('aria-label');
       expect(summary).not.toHaveAttribute('tabindex');
       expect(summary.closest('button')).toBeNull();
       expect(timing.querySelectorAll('.sf-metrics-sep')).toHaveLength(2);
@@ -334,11 +340,14 @@ describe('SessionHeader compact layout', () => {
       );
       expect(screen.queryByRole('meter', { name: 'Context window' })).toBeNull();
       expect(timing.querySelectorAll('.sf-metrics-sep')).toHaveLength(1);
-      expect(screen.getByLabelText('Session usage: $0.14')).toHaveTextContent('$0.14');
+      const costSummary = screen
+        .getByText('Session usage: $0.14')
+        .closest('[data-surface]') as HTMLElement;
+      expect(costSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('$0.14');
 
       // Act by clearing cumulative usage as well.
       rerender(wrap(makeDetail({ context_usage: undefined, usage: undefined })));
-      expect(screen.queryByLabelText(/Session usage:/)).toBeNull();
+      expect(screen.queryByText(/Session usage:/)).toBeNull();
       expect(timing.querySelectorAll('.sf-metrics-sep')).toHaveLength(0);
     } finally {
       vi.restoreAllMocks();

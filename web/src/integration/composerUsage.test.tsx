@@ -383,9 +383,12 @@ it('renders and live-updates main chat cumulative usage with and without context
   await connect();
 
   // Assert cumulative usage renders immediately before the context ring and opens a breakdown popover.
-  const summary = await screen.findByLabelText('Session usage: 184K tok, $0.42');
+  const summary = (await screen.findByText('Session usage: 184K tok, $0.42')).closest(
+    '[data-surface]',
+  ) as HTMLElement;
   const ring = screen.getByRole('meter', { name: 'Context window' });
-  expect(summary).toHaveTextContent('184K tok, $0.42');
+  expect(summary.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K tok, $0.42');
+  expect(summary).not.toHaveAttribute('aria-label');
   expect(summary.compareDocumentPosition(ring) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(summary).not.toHaveAttribute('tabindex');
   expect(summary.closest('button')).toBeNull();
@@ -403,19 +406,25 @@ it('renders and live-updates main chat cumulative usage with and without context
   changed();
   await waitFor(() => {
     expect(screen.queryByRole('meter', { name: 'Context window' })).toBeNull();
-    expect(screen.getByLabelText('Session usage: $0.14')).toHaveTextContent('$0.14');
+    const costSummary = screen
+      .getByText('Session usage: $0.14')
+      .closest('[data-surface]') as HTMLElement;
+    expect(costSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('$0.14');
   });
 
   // Act: switch to tokens-only usage, then omit usage completely.
   sessionUsage = { total_tokens: 52000, input_tokens: 40000, output_tokens: 12000 };
   changed();
-  await waitFor(() =>
-    expect(screen.getByLabelText('Session usage: 52K tok')).toHaveTextContent('52K tok'),
-  );
+  await waitFor(() => {
+    const tokenSummary = screen
+      .getByText('Session usage: 52K tok')
+      .closest('[data-surface]') as HTMLElement;
+    expect(tokenSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('52K tok');
+  });
 
   sessionUsage = undefined;
   changed();
-  await waitFor(() => expect(screen.queryByLabelText(/Session usage:/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/Session usage:/)).toBeNull());
 });
 
 // Archived and removed-worktree read-only bars retain session metrics when present.
@@ -463,9 +472,10 @@ it.each(['archived', 'removed'] as const)(
     });
     const metrics = bar.querySelector('.sf-archived-metrics') as HTMLElement;
     expect(metrics).not.toBeNull();
-    expect(within(metrics).getByLabelText('Session usage: 184K tok, $0.42')).toHaveTextContent(
-      '184K tok, $0.42',
-    );
+    const barSummary = within(metrics)
+      .getByText('Session usage: 184K tok, $0.42')
+      .closest('[data-surface]') as HTMLElement;
+    expect(barSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K tok, $0.42');
     expect(within(metrics).getByRole('meter', { name: 'Context window' })).toHaveTextContent('61%');
   },
 );

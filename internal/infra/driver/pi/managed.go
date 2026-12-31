@@ -47,7 +47,7 @@ func (s *Service) OpenManaged(ctx context.Context, prepared uc.PreparedLaunch, o
 	}
 	readerCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	transport := submission.NewTransport(p, done, open.Request.Epoch, events)
+	transport := submission.NewTransport(p, done, open.Request.Epoch, open.Request.BackendID != "", events)
 	transport.Attach(extension, open.Proof, ops.managedSteering)
 	h := &managedHandle{
 		handle: &handle{

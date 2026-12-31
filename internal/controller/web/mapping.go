@@ -114,7 +114,7 @@ func mapSessionUsage(usage mo.Option[execution.SessionUsage]) *webapi.WebSession
 		return nil
 	}
 	var cost *webapi.WebSessionCost
-	if c, ok := u.Cost.Get(); ok && c.Valid() {
+	if c, ok := u.Cost.Get(); ok {
 		cost = &webapi.WebSessionCost{
 			Amount:   c.Amount,
 			Currency: c.Currency,

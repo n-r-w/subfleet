@@ -14,7 +14,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
-	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // managedOutputStream selects the turn whose phases are driven by public SSE assertions.
@@ -76,7 +75,9 @@ func managedOutputPhases(t *testing.T, gate *os.File, thread, turn string) {
 // awaitOutputPhase bounds the fixture lifetime if the scenario stops at a failed assertion.
 func awaitOutputPhase(t *testing.T, gate *os.File, want byte) {
 	t.Helper()
-	require.NoError(t, gate.SetReadDeadline(time.Now().Add(harness.Timeout)))
+	// Bound orphan fixture lifetime across multi-step child launch and queue edits under -race load.
+	const outputPhaseWatchdog = 2 * time.Minute
+	require.NoError(t, gate.SetReadDeadline(time.Now().Add(outputPhaseWatchdog)))
 	var signal [1]byte
 	_, err := io.ReadFull(gate, signal[:])
 	require.NoError(t, err)

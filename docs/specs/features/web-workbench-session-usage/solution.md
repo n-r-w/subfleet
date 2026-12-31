@@ -4,7 +4,7 @@ See [proposal.md](proposal.md) and the companion [RM43 design notes](../web-work
 
 ## Overview
 
-RM47 extends the shared session-metrics pipeline established for context window usage (`RM25` and `RM43`) to capture, persist, expose, and render cumulative session token counts, prompt-cache hits, and session cost with currency across both managed main chats and delegated subagents using only real telemetry reported by structured CLI drivers (ACP, Codex, and Pi), without synthetic estimates and without modifying `tmux`.
+RM47 extends the shared session-metrics pipeline established for context window usage (`RM25` and `RM43`) to capture, persist, expose, and render cumulative session token counts, prompt-cache hits, and session cost with currency across both managed main chats and delegated subagents using backend-reported structured telemetry from CLI drivers (ACP, Codex, and Pi), without adding Subfleet-side synthetic token or cost estimates (a CLI backend itself may report estimated values where its native protocol does so) and without modifying `tmux`.
 
 ## Domain Model (`internal/domain/execution/metrics.go`)
 
@@ -14,10 +14,10 @@ RM47 extends the shared session-metrics pipeline established for context window 
 
 ## Driver Metric Normalization
 
-Each driver decodes only its real structured protocol telemetry in both managed and delegated modes:
+Each driver decodes backend-reported structured protocol telemetry in both managed and delegated modes without adding Subfleet-side synthetic estimates (noting that a CLI backend itself may emit estimated values where its native protocol does so):
 
-- **Codex (`internal/infra/driver/codex/`):** Decodes `thread/tokenUsage/updated` `tokenUsage.total` (`totalTokens`, `inputTokens`, `outputTokens`, `cachedInputTokens`) independently of `last` and nullable `modelContextWindow`, replacing prior cumulative snapshots without summing across replayed notifications. Buffers pre-bind snapshots per thread until `BindUsage`, passes `SessionUsageUpdated` through during managed compaction while keeping `ContextUsageUpdated` isolated, and omits cost (no synthetic pricing or experimental billing estimates).
-- **Pi (`internal/infra/driver/pi/submission/`):** Normalizes Pi's non-cached `input` field so `InputTokens = input + cacheRead + cacheWrite`, `CachedInputTokens = cacheRead`, `OutputTokens = output`, and `TotalTokens = total` (falling back to component sum when total is 0 with positive parts). Reports `Cost` in `"USD"` only when `cost > 0` so unpriced/local models omit cost rather than fabricating `$0.00`. Maintains a mutex-guarded accumulator on `Transport` replaced authoritatively by `get_session_stats` (suppressing all-zero fresh sessions before any model activity) and updated live on assistant `message_end` frames across managed and delegated streams.
+- **Codex (`internal/infra/driver/codex/`):** Decodes `thread/tokenUsage/updated` `tokenUsage.total` (`totalTokens`, `inputTokens`, `outputTokens`, `cachedInputTokens`) independently of `last` and nullable `modelContextWindow`, replacing prior cumulative snapshots without summing across replayed notifications and ignoring Codex's `set_total_tokens_full` context-overflow marker. Buffers pre-bind snapshots per thread until `BindUsage`, dispatches notification frames during broken-pipe drains, passes `SessionUsageUpdated` through during managed compaction while keeping `ContextUsageUpdated` isolated, and omits cost (no synthetic pricing or experimental billing estimates).
+- **Pi (`internal/infra/driver/pi/submission/`):** Decodes message usage in a single pass and normalizes Pi's non-cached `input` field so `InputTokens = input + cacheRead + cacheWrite` (only when `input` is present), `CachedInputTokens = cacheRead`, `OutputTokens = output`, and `TotalTokens = total` (falling back to the complete four-part component sum when total is 0 with positive parts). Reports `Cost` in `"USD"` only when `cost > 0` so unpriced/local models omit cost rather than fabricating `$0.00`. Maintains a mutex-guarded accumulator with resume-baseline tracking on `Transport`: replaced authoritatively by `get_session_stats` (suppressing all-zero fresh sessions before any model activity, and withholding ungrounded resumed deltas until stats succeed so persisted totals survive) and updated live on billable stream events (`message_end` for `assistant` and `toolResult`, committed `compaction_end` `result.usage`, and `entry_appended` for `usage`, `branch_summary`, and `compaction`) across managed and delegated streams.
 - **ACP (`internal/infra/driver/acp/`):** Decodes optional stable v1 `usage_update.cost` (`{ amount, currency }`) independently of `used`/`size`, preserving explicit `amount: 0` and arbitrary currency/unit labels (`USD`, `credits`, etc.). Buffers pre-bind snapshots until session binding and keeps cumulative cost unsuppressed during managed compaction. Does not parse deprecated `PromptResponse.usage` or fabricate cumulative token counts.
 - **`tmux`:** Untouched; omits both context usage and cumulative session usage.
 
@@ -30,7 +30,7 @@ Each driver decodes only its real structured protocol telemetry in both managed 
 
 ## Web Workbench UI (`web/src/components/metrics/`)
 
-All new styles live in the feature-local stylesheet `web/src/components/metrics/session-metrics.css`, sharing `MetricPopover` and cached `Intl.NumberFormat('en-US', ...)` formatters (`metricsFormat.ts`):
+All new styles live in the feature-local stylesheet `web/src/components/metrics/session-metrics.css`, sharing `MetricPopover` and `Intl.NumberFormat('en-US', ...)` formatters (`metricsFormat.ts`):
 
 - **Formatting:** Compact token counts (`420`, `1.2K`, `184K`, `1.2M`), exact thousand-separated breakdown counts, cached input share (`Math.round((cached / input) * 100)%` shown only when `input_tokens > 0`), and currency formatting with adaptive precision (2 decimals for `0` and `>= 0.01`, up to 4 below `0.01`, up to 6 below `0.0001`, plus custom-unit fallback). Missing fields are omitted independently.
 - **Main chat:** `SessionUsageSummary` renders inline beside `ContextUsageRing` inside `Composer` (and even when `context_usage` is absent), with compact mode on narrow toolbars (`< 420px`) and read-only `ArchivedBarMetrics` right-aligned in `ArchivedBar` and `RemovedWorktreeBar`.

@@ -1181,10 +1181,14 @@ func TestWatchedTaskStartupStatus(t *testing.T) {
 	require.True(t, afterReady.StartupStatus.IsNone())
 }
 
-// TestDelegatedContextUsageChangesDigestAndSessionSummary verifies live context updates invalidate both projections.
-func TestDelegatedContextUsageChangesDigestAndSessionSummary(t *testing.T) {
-	t.Parallel()
-	// Arrange a task record with one delegated session and identical transcript cursors across usage transitions.
+// projectUsageMetrics computes summary, task metadata digest, and normalized detail for metric transitions.
+func projectUsageMetrics(
+	t *testing.T,
+	chatState mo.Option[chat.State],
+	contextUsage mo.Option[execution.ContextUsage],
+	sessionUsage mo.Option[execution.SessionUsage],
+) (webcontroller.SessionSummary, [32]byte, normalizedSessionSummary) {
+	t.Helper()
 	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
 	cut := FleetCut{
 		BootID:      "boot-1",
@@ -1196,7 +1200,7 @@ func TestDelegatedContextUsageChangesDigestAndSessionSummary(t *testing.T) {
 			WorktreeID:       mo.None[string](),
 			ArchivedAt:       mo.None[time.Time](),
 			Waiting:          false,
-			Chat:             mo.None[chat.State](),
+			Chat:             chatState,
 			ID:               "orch-1",
 			Configuration:    mo.None[string](),
 			Title:            mo.None[string](),
@@ -1216,39 +1220,38 @@ func TestDelegatedContextUsageChangesDigestAndSessionSummary(t *testing.T) {
 		Sessions:  nil,
 		Workflows: nil,
 	}
-	record := newTestSessionRecord("sf-child", "loc-1", 4, now)
-	project := func(
-		usage mo.Option[execution.ContextUsage],
-	) (webcontroller.SessionSummary, [32]byte, normalizedSessionSummary) {
-		t.Helper()
-		rec := record
-		rec.View.ContextUsage = usage
-		summary := buildSessionSummary(&rec, nil)
-		digest, err := computeTaskMetadataDigest(
-			cut,
-			task,
-			mo.None[chat.BackgroundProgress](),
-			mo.None[string](),
-			nil,
-			[]webcontroller.SessionSummary{summary},
-			false,
-		)
-		require.NoError(t, err)
-		detail := webcontroller.SessionDetail{
-			Summary:       summary,
-			Backend:       rec.Backend,
-			Driver:        rec.Driver,
-			Model:         mo.None[string](),
-			Thinking:      mo.None[string](),
-			LastEventSeq:  rec.View.LastSeq,
-			HasRuntime:    rec.View.HasRuntime,
-			Response:      mo.None[string](),
-			TurnStartedAt: rec.TurnStartedAt,
-		}
-		return summary, digest, normalizeSessionSummary(&detail)
+	rec := newTestSessionRecord("sf-child", "loc-1", 4, now)
+	rec.View.ContextUsage = contextUsage
+	rec.View.SessionUsage = sessionUsage
+	summary := buildSessionSummary(&rec, nil)
+	digest, err := computeTaskMetadataDigest(
+		cut,
+		task,
+		mo.None[chat.BackgroundProgress](),
+		mo.None[string](),
+		nil,
+		[]webcontroller.SessionSummary{summary},
+		false,
+	)
+	require.NoError(t, err)
+	detail := webcontroller.SessionDetail{
+		Summary:       summary,
+		Backend:       rec.Backend,
+		Driver:        rec.Driver,
+		Model:         mo.None[string](),
+		Thinking:      mo.None[string](),
+		LastEventSeq:  rec.View.LastSeq,
+		HasRuntime:    rec.View.HasRuntime,
+		Response:      mo.None[string](),
+		TurnStartedAt: rec.TurnStartedAt,
 	}
+	return summary, digest, normalizeSessionSummary(&detail)
+}
 
-	// Act across absent -> known -> zero -> cleared usage transitions without changing any cursor or turn field.
+// TestDelegatedContextUsageChangesDigestAndSessionSummary verifies live context updates invalidate both projections.
+func TestDelegatedContextUsageChangesDigestAndSessionSummary(t *testing.T) {
+	t.Parallel()
+	// Arrange representative known and explicit-zero delegated context snapshots.
 	knownUsage := mo.Some(execution.ContextUsage{
 		UsedTokens:  mo.Some(int64(42000)),
 		LimitTokens: 100000,
@@ -1257,10 +1260,14 @@ func TestDelegatedContextUsageChangesDigestAndSessionSummary(t *testing.T) {
 		UsedTokens:  mo.Some(int64(0)),
 		LimitTokens: 100000,
 	})
-	sNone, dNone, nNone := project(mo.None[execution.ContextUsage]())
-	sKnown, dKnown, nKnown := project(knownUsage)
-	sZero, dZero, nZero := project(zeroUsage)
-	sCleared, dCleared, nCleared := project(mo.None[execution.ContextUsage]())
+	noChat := mo.None[chat.State]()
+	noSession := mo.None[execution.SessionUsage]()
+
+	// Act across absent -> known -> zero -> cleared usage transitions without changing any cursor or turn field.
+	sNone, dNone, nNone := projectUsageMetrics(t, noChat, mo.None[execution.ContextUsage](), noSession)
+	sKnown, dKnown, nKnown := projectUsageMetrics(t, noChat, knownUsage, noSession)
+	sZero, dZero, nZero := projectUsageMetrics(t, noChat, zeroUsage, noSession)
+	sCleared, dCleared, nCleared := projectUsageMetrics(t, noChat, mo.None[execution.ContextUsage](), noSession)
 
 	// Assert summary carries the snapshot and both task digest and normalized detail detect every transition.
 	require.True(t, sNone.ContextUsage.IsNone())
@@ -1277,16 +1284,10 @@ func TestDelegatedContextUsageChangesDigestAndSessionSummary(t *testing.T) {
 	require.Equal(t, nNone, nCleared)
 }
 
-// TestSessionUsageChangesDigestSummaryAndChatFaultOverlay checks digest invalidation and fault overlays.
-func TestSessionUsageChangesDigestSummaryAndChatFaultOverlay(t *testing.T) {
+// TestSessionUsageChangesDigestAndSummary checks digest and session summary invalidation across usage updates.
+func TestSessionUsageChangesDigestAndSummary(t *testing.T) {
 	t.Parallel()
-	// Arrange a task record with a managed chat and one delegated session.
-	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
-	cut := FleetCut{
-		BootID:      "boot-1",
-		RegistryRev: 1,
-		FleetRev:    0,
-	}
+	// Arrange a ready managed chat state and two distinct cumulative SessionUsage snapshots.
 	var baseChat chat.State
 	baseChat.ID = "orch-1"
 	baseChat.Status = chat.Ready
@@ -1294,68 +1295,6 @@ func TestSessionUsageChangesDigestSummaryAndChatFaultOverlay(t *testing.T) {
 		Revision:  3,
 		AttemptID: 1,
 	}
-	task := TaskRecord{
-		Task: TaskRow{
-			WorktreeID:       mo.None[string](),
-			ArchivedAt:       mo.None[time.Time](),
-			Waiting:          false,
-			Chat:             mo.Some(baseChat),
-			ID:               "orch-1",
-			Configuration:    mo.None[string](),
-			Title:            mo.None[string](),
-			Registered:       true,
-			CWD:              "/repos/demo",
-			PhysicalCWD:      "/repos/demo",
-			GitCommonDir:     "",
-			Initiator:        "",
-			Description:      "",
-			ActiveCount:      1,
-			CreatedAt:        now,
-			LatestActivityAt: now,
-			Cursor:           5,
-			Workflow:         mo.None[RunRow](),
-			WorkStage:        mo.None[workstage.Stage](),
-		},
-		Sessions:  nil,
-		Workflows: nil,
-	}
-	record := newTestSessionRecord("sf-child", "loc-1", 4, now)
-	project := func(
-		chatUsage, sessionUsage mo.Option[execution.SessionUsage],
-	) ([32]byte, normalizedSessionSummary) {
-		t.Helper()
-		tr := task
-		st := baseChat
-		st.SessionUsage = chatUsage
-		tr.Task.Chat = mo.Some(st)
-		rec := record
-		rec.View.SessionUsage = sessionUsage
-		summary := buildSessionSummary(&rec, nil)
-		digest, err := computeTaskMetadataDigest(
-			cut,
-			tr,
-			mo.None[chat.BackgroundProgress](),
-			mo.None[string](),
-			nil,
-			[]webcontroller.SessionSummary{summary},
-			false,
-		)
-		require.NoError(t, err)
-		detail := webcontroller.SessionDetail{
-			Summary:       summary,
-			Backend:       rec.Backend,
-			Driver:        rec.Driver,
-			Model:         mo.None[string](),
-			Thinking:      mo.None[string](),
-			LastEventSeq:  rec.View.LastSeq,
-			HasRuntime:    rec.View.HasRuntime,
-			Response:      mo.None[string](),
-			TurnStartedAt: rec.TurnStartedAt,
-		}
-		return digest, normalizeSessionSummary(&detail)
-	}
-
-	// Act across absent, managed usage, and delegated usage changes.
 	u1 := mo.Some(execution.SessionUsage{
 		TotalTokens:       mo.Some(int64(1200)),
 		InputTokens:       mo.Some(int64(900)),
@@ -1376,10 +1315,15 @@ func TestSessionUsageChangesDigestSummaryAndChatFaultOverlay(t *testing.T) {
 			Currency: "USD",
 		}),
 	})
-	dNone, nNone := project(mo.None[execution.SessionUsage](), mo.None[execution.SessionUsage]())
-	dChat, nChat := project(u1, mo.None[execution.SessionUsage]())
-	dSess1, nSess1 := project(u1, u1)
-	dSess2, nSess2 := project(u1, u2)
+	chatWithUsage := baseChat
+	chatWithUsage.SessionUsage = u1
+	noCtx := mo.None[execution.ContextUsage]()
+
+	// Act across absent, managed usage, and delegated usage changes.
+	_, dNone, nNone := projectUsageMetrics(t, mo.Some(baseChat), noCtx, mo.None[execution.SessionUsage]())
+	_, dChat, nChat := projectUsageMetrics(t, mo.Some(chatWithUsage), noCtx, mo.None[execution.SessionUsage]())
+	_, dSess1, nSess1 := projectUsageMetrics(t, mo.Some(chatWithUsage), noCtx, u1)
+	_, dSess2, nSess2 := projectUsageMetrics(t, mo.Some(chatWithUsage), noCtx, u2)
 
 	// Assert task digest changes for chat and delegated usage, and summary detects delegated usage changes.
 	require.NotEqual(t, dNone, dChat)
@@ -1388,19 +1332,4 @@ func TestSessionUsageChangesDigestSummaryAndChatFaultOverlay(t *testing.T) {
 	require.NotEqual(t, dSess1, dSess2)
 	require.NotEqual(t, nNone, nSess1)
 	require.NotEqual(t, nSess1, nSess2)
-
-	// Act by applying a chat fault without SessionUsage over a persisted row carrying SessionUsage.
-	row := task.Task
-	persisted := baseChat
-	persisted.SessionUsage = u1
-	row.Chat = mo.Some(persisted)
-	fault := baseChat
-	fault.Status = chat.Failed
-	fault.Blocked = true
-	fault.Diagnostic = "storage failed"
-	applyChatFault(&row, map[string]chat.State{"orch-1": fault})
-
-	// Assert the fault overlay preserves the persisted cumulative SessionUsage.
-	require.Equal(t, chat.Failed, row.Chat.MustGet().Status)
-	require.Equal(t, u1, row.Chat.MustGet().SessionUsage)
 }

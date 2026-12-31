@@ -277,6 +277,21 @@ if [ -n "$action" ]; then
                       compact)
                         printf '%s\n' '{"type":"compaction_end","aborted":false,"result":{"summary":"compacted"}}'
                         printf '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"%s"}]}}\n' "$answer" ;;
+                      stream-metrics)
+                        while IFS= read -r step < gate; do
+                          case "$step" in
+                            usage)
+                              printf '%s\n' '{"type":"entry_appended","entry":{"type":"usage","usage":{"input":1000,"output":200,"cacheRead":300,"cacheWrite":0,"totalTokens":1500,"cost":{"total":0.015}}}}' ;;
+                            metrics)
+                              printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"input":20000,"output":12000,"cacheRead":8000,"cacheWrite":2000,"totalTokens":42000,"cost":{"total":0.125}},"content":[]}}' ;;
+                            clear)
+                              printf '%s\n' '{"type":"compaction_end","aborted":false,"result":{"summary":"compacted"}}' ;;
+                            finish)
+                              printf '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"%s"}]}}\n' "$answer"
+                              break ;;
+                            *) exit 19 ;;
+                          esac
+                        done ;;
                       *)
                         printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$answer" ;;
                     esac

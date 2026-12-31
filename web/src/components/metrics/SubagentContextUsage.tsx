@@ -17,10 +17,8 @@ export interface SubagentContextUsageProps {
 export function SubagentContextUsage({ usage, sessionUsage, surface }: SubagentContextUsageProps) {
   const display = formatContextUsage(usage);
   if (!display) {
-    // Cards without context telemetry fall back to a compact cumulative summary when available.
-    return surface === 'card' ? (
-      <SessionUsageSummary usage={sessionUsage} surface="card" compact />
-    ) : null;
+    // Cards without context telemetry fall back to a cumulative summary when available.
+    return surface === 'card' ? <SessionUsageSummary usage={sessionUsage} surface="card" /> : null;
   }
   const cumulative = formatSessionUsage(sessionUsage);
 
@@ -67,8 +65,8 @@ export function ArchivedBarMetrics({
   /** Managed chat snapshot, if available. */
   chat?: Chat;
 }) {
-  const hasUsage = Boolean(formatSessionUsage(chat?.usage));
-  const hasContext = Boolean(formatContextUsage(chat?.context_usage));
+  const hasUsage = Boolean(chat?.usage);
+  const hasContext = chat?.context_usage?.used_tokens !== undefined;
   if (!hasUsage && !hasContext) return null;
 
   return (

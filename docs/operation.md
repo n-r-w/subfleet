@@ -536,11 +536,11 @@ When your configuration includes Antigravity (`agy >= 1.6.6`) or Codex (`codex >
 
 #### Session context, token usage, and cost
 
-For structured CLI backends (ACP, Codex, and Pi), Web Workbench displays live and persisted session metrics without synthetic estimates:
+For structured CLI backends (ACP, Codex, and Pi), Web Workbench displays live and persisted backend-reported session metrics without adding Subfleet-side synthetic token or cost estimates (a CLI backend itself may report estimated values where its native protocol does so, such as post-compaction context projection):
 
 - **Context window usage:** Managed main chats show the context window ring in the composer (with manual compaction when supported). Delegated subagents show a compact read-only mini-ring and percentage in the Subagent Detail header and on the bottom timing row of each card in the **Activity** panel; hovering or tapping opens a read-only `Context window` popover (`<used>/<limit> (<pct>%)` and progress bar).
 - **Cumulative token usage, cache hits, and cost:** Whenever a backend reports cumulative metrics, Web Workbench displays a compact summary alongside the context indicator in the main chat composer (and read-only archived or removed-worktree bars), in the Subagent Detail header, and inside **Activity** card popovers (or on the card row when context window usage is unavailable). Hovering or tapping opens a `Session usage` breakdown of the metrics supplied by that backend: total, input, output, cached input tokens (with their share of input tokens), and session cost with currency.
-- **Backend coverage and omission:** Metrics appear strictly when reported by the backend (for example, Codex reports cumulative tokens and cached input without cost; Pi reports cumulative tokens, cached input, and USD cost when priced; ACP reports session cost when emitted). Unreported metrics and `tmux` sessions are omitted cleanly rather than shown as zero, and last known metrics persist across reloads and daemon restarts.
+- **Backend coverage and omission:** Metrics appear only when reported by the backend's structured protocol (for example, Codex reports cumulative tokens and cached input without cost; Pi reports cumulative tokens, cached input, and USD cost when priced; ACP reports session cost when emitted). Subfleet never synthesizes token counts or prices from text or local tables; unreported metrics and `tmux` sessions are omitted cleanly rather than shown as zero, and last known metrics persist across reloads and daemon restarts.
 
 #### Archive or delete work
 

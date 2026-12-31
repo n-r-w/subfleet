@@ -37,7 +37,7 @@ func TestCompactRPC(t *testing.T) {
 				Input:      w,
 				Output:     nil,
 				LaunchedAt: time.Time{},
-			}, nil, 1, events)
+			}, nil, 1, false, events)
 			transport.Attach(launch.Extension{
 				ID:          "native",
 				Nonce:       "",

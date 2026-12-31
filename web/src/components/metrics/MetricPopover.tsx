@@ -1,13 +1,5 @@
 import { Popover } from 'antd';
-import {
-  type MouseEvent,
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { type ContextUsageDisplay, contextWindowTitle, sessionUsageTitle } from './metricsFormat';
 import './session-metrics.css';
 
@@ -29,11 +21,6 @@ export const metricsSeparator = (
 /** Surface variants supported by read-only session metric indicators. */
 export type MetricSurface = 'composer' | 'header' | 'card' | 'bar';
 
-// Stops clicks on metric triggers and portaled popovers from activating parent cards.
-function stopClickPropagation(event: MouseEvent) {
-  event.stopPropagation();
-}
-
 /** Shared hook returning AntD popover props, trigger handlers, and pin state for hover/touch overlays. */
 export function usePinnedPopover(
   triggerRef: RefObject<HTMLElement | null>,
@@ -43,23 +30,13 @@ export function usePinnedPopover(
   setNestedOpen?: (open: boolean) => void,
 ) {
   const [open, setOpen] = useState(false);
-  const [hoverCapable, setHoverCapable] = useState(true);
   const keepOpen = useRef(false);
+  const hoverCapable = window.matchMedia?.(hoverQuery)?.matches !== false;
 
   // Non-touch pointer re-entry restores standard hover-leave dismissal.
-  const onPointerEnter = useCallback(({ pointerType }: Pick<PointerEvent, 'pointerType'>) => {
+  const clearHoverPin = ({ pointerType }: Pick<PointerEvent, 'pointerType'>) => {
     if (pointerType !== 'touch') keepOpen.current = false;
-  }, []);
-
-  useEffect(() => {
-    const media = window.matchMedia?.(hoverQuery);
-    if (!media) return;
-    const updateHover = ({ matches }: MediaQueryList | MediaQueryListEvent) =>
-      setHoverCapable(matches);
-    updateHover(media);
-    media.addEventListener('change', updateHover);
-    return () => media.removeEventListener('change', updateHover);
-  }, []);
+  };
 
   useEffect(() => {
     if (!open && !nestedOpen) return;
@@ -78,13 +55,16 @@ export function usePinnedPopover(
       setNestedOpen?.(false);
       setOpen(false);
     }
+    const onPopupEnter = ({ pointerType }: PointerEvent) => {
+      if (pointerType !== 'touch') keepOpen.current = false;
+    };
     document.addEventListener('pointerdown', dismissOutside, true);
-    popup?.addEventListener('pointerenter', onPointerEnter);
+    popup?.addEventListener('pointerenter', onPopupEnter);
     return () => {
       document.removeEventListener('pointerdown', dismissOutside, true);
-      popup?.removeEventListener('pointerenter', onPointerEnter);
+      popup?.removeEventListener('pointerenter', onPopupEnter);
     };
-  }, [open, nestedOpen, nestedRef, setNestedOpen, popoverRef, onPointerEnter, triggerRef]);
+  }, [open, nestedOpen, nestedRef, setNestedOpen, popoverRef, triggerRef]);
 
   return [
     {
@@ -101,7 +81,7 @@ export function usePinnedPopover(
       onPointerDown: ({ pointerType }: Pick<PointerEvent, 'pointerType'>) => {
         if (pointerType === 'touch' && !open && !nestedOpen) keepOpen.current = true;
       },
-      onPointerEnter,
+      onPointerEnter: clearHoverPin,
     },
     setOpen,
     keepOpen,
@@ -129,50 +109,53 @@ export function MetricPopover({ surface, content, label, meter, children }: Metr
   const [popoverProps, triggerHandlers] = usePinnedPopover(triggerRef, popoverRef);
   const title = meter ? contextWindowTitle : sessionUsageTitle;
 
-  return (
-    <>
-      {surface === 'header' && metricsSeparator}
-      <Popover
-        fresh
-        {...popoverProps}
-        placement={surface === 'header' ? 'bottomRight' : 'topRight'}
-        classNames={{ root: metricPopoverRootClass }}
-        title={
-          /* biome-ignore lint/a11y/useKeyWithClickEvents: Stops portaled click bubbling into enclosing clickable cards. */
-          /* biome-ignore lint/a11y/noStaticElementInteractions: Read-only popover heading isolates pointer clicks from parent cards. */
-          <div ref={popoverRef} onClick={stopClickPropagation}>
-            {title}
-          </div>
-        }
-        content={
-          /* biome-ignore lint/a11y/useKeyWithClickEvents: Stops portaled click bubbling into enclosing clickable cards. */
-          /* biome-ignore lint/a11y/noStaticElementInteractions: Read-only popover body isolates pointer clicks from parent cards. */
-          <div className="sf-metrics-body" onClick={stopClickPropagation}>
-            {content}
-          </div>
-        }
+  const popover = (
+    <Popover
+      fresh
+      {...popoverProps}
+      placement={surface === 'header' ? 'bottomRight' : 'topRight'}
+      classNames={{ root: metricPopoverRootClass }}
+      title={title}
+      content={
+        <div ref={popoverRef} className="sf-metrics-body">
+          {content}
+        </div>
+      }
+    >
+      <span
+        ref={triggerRef}
+        className={meter ? 'sf-subagent-ctx' : 'sf-session-usage'}
+        data-surface={surface}
+        {...triggerHandlers}
+        {...(meter && {
+          role: 'meter' as const,
+          'aria-label': title,
+          'aria-valuemin': 0,
+          'aria-valuemax': 100,
+          'aria-valuenow': meter.clampedPct,
+          'aria-valuetext': meter.detail,
+          'data-tone': meter.tone,
+        })}
       >
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: Non-focusable read-only indicator stops pointer clicks from activating parent cards. */}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: Non-focusable read-only indicator uses click isolation only for clickable cards. */}
-        {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Read-only indicator exposes an accessible summary without button semantics. */}
-        <span
-          ref={triggerRef}
-          className={meter ? 'sf-subagent-ctx' : 'sf-session-usage'}
-          role={meter ? 'meter' : undefined}
-          aria-label={meter ? title : label}
-          aria-valuemin={meter ? 0 : undefined}
-          aria-valuemax={meter ? 100 : undefined}
-          aria-valuenow={meter?.clampedPct}
-          aria-valuetext={meter?.detail}
-          data-tone={meter?.tone}
-          data-surface={surface}
-          data-metrics-trigger="true"
-          onClick={stopClickPropagation}
-          {...triggerHandlers}
-        >
-          {children}
-        </span>
-      </Popover>
+        {meter ? (
+          children
+        ) : (
+          <>
+            <span className="sf-sr-only">{label}</span>
+            <span aria-hidden="true">{children}</span>
+          </>
+        )}
+      </span>
+    </Popover>
+  );
+
+  // Group the header cumulative separator with its summary so both yield together on narrow panes.
+  if (surface !== 'header') return popover;
+  const headerItem = (
+    <>
+      {metricsSeparator}
+      {popover}
     </>
   );
+  return meter ? headerItem : <span className="sf-header-usage">{headerItem}</span>;
 }

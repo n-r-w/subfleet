@@ -96,7 +96,7 @@ func (a *actor) recordUsage(ctx context.Context, ev DriverEvent) error {
 	return a.recordContextUsage(ctx, ev)
 }
 
-// recordContextUsage persists valid delegated usage snapshots without failing turns on storage errors.
+// recordContextUsage normalizes a delegated context window reading before persisting metrics.
 func (a *actor) recordContextUsage(ctx context.Context, ev DriverEvent) error {
 	next := mo.None[execution.ContextUsage]()
 	if u, ok := ev.ContextUsage.Get(); ok {
@@ -108,29 +108,33 @@ func (a *actor) recordContextUsage(ctx context.Context, ev DriverEvent) error {
 			next = mo.Some(u)
 		}
 	}
-	if a.view.ContextUsage == next {
-		return nil
-	}
-	if err := a.manager.repo.UpdateSessionMetrics(ctx, a.view.ID, next, a.view.SessionUsage); err != nil {
-		slog.WarnContext(ctx, "failed to persist session context usage", "session_id", a.view.ID, "error", err)
-		return nil
-	}
-	a.view.ContextUsage = next
-	a.manager.live.ExecutionCommitted(a.view.ID)
-	return nil
+	return a.commitMetrics(ctx, next, a.view.SessionUsage)
 }
 
-// recordSessionUsage persists valid cumulative delegated usage snapshots without failing turns on storage errors.
+// recordSessionUsage validates a delegated cumulative usage snapshot before persisting metrics.
 func (a *actor) recordSessionUsage(ctx context.Context, ev DriverEvent) error {
 	usage, known := ev.SessionUsage.Get()
-	if !known || !usage.Valid() || a.view.SessionUsage == ev.SessionUsage {
+	if !known || !usage.Valid() {
 		return nil
 	}
-	if err := a.manager.repo.UpdateSessionMetrics(ctx, a.view.ID, a.view.ContextUsage, ev.SessionUsage); err != nil {
-		slog.WarnContext(ctx, "failed to persist session usage", "session_id", a.view.ID, "error", err)
+	return a.commitMetrics(ctx, a.view.ContextUsage, ev.SessionUsage)
+}
+
+// commitMetrics persists changed delegated context and session metrics without failing turns on storage errors.
+func (a *actor) commitMetrics(
+	ctx context.Context,
+	nextContext mo.Option[execution.ContextUsage],
+	nextUsage mo.Option[execution.SessionUsage],
+) error {
+	if a.view.ContextUsage == nextContext && a.view.SessionUsage == nextUsage {
 		return nil
 	}
-	a.view.SessionUsage = ev.SessionUsage
+	if err := a.manager.repo.UpdateSessionMetrics(ctx, a.view.ID, nextContext, nextUsage); err != nil {
+		slog.WarnContext(ctx, "failed to persist session metrics", "session_id", a.view.ID, "error", err)
+		return nil
+	}
+	a.view.ContextUsage = nextContext
+	a.view.SessionUsage = nextUsage
 	a.manager.live.ExecutionCommitted(a.view.ID)
 	return nil
 }

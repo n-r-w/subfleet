@@ -100,7 +100,7 @@ func (t *Transport) writeFrame(
 			return err
 		}
 		if frame.Method != "" && len(frame.ID) == 0 {
-			if observeErr := observe(frame); observeErr != nil {
+			if observeErr := t.Dispatch(ctx, frame, observe); observeErr != nil {
 				return errors.Join(cause, observeErr)
 			}
 		}

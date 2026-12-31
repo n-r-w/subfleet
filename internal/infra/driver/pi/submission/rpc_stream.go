@@ -117,10 +117,24 @@ func (s *Stream) consume(ctx context.Context, t *Transport, line []byte, record 
 func (s *Stream) observeNotification(ctx context.Context, t *Transport, record framing.Envelope, steer *rpcCall,
 	observeRecord func(context.Context, *Stream, framing.Envelope) error,
 ) error {
-	// Compaction may occur outside a turn. Only a committed rewrite invalidates the last footprint.
+	// Compaction may occur outside a turn. Only a committed rewrite invalidates the last footprint,
+	// and any attached summarization usage applies once to cumulative session totals.
 	if record.Type == framing.EventCompactionEnd && record.Aborted != nil &&
 		!*record.Aborted && record.Result.Kind() == jsontext.KindBeginObject {
-		return s.emit(ctx, t, executionuc.NewContextUsageEvent(t.epoch, mo.None[execution.ContextUsage]()))
+		if err := s.emit(
+			ctx,
+			t,
+			executionuc.NewContextUsageEvent(t.epoch, mo.None[execution.ContextUsage]()),
+		); err != nil {
+			return err
+		}
+		return s.emitSessionUsageDelta(ctx, t, decodeCompactionUsage(record.Result))
+	}
+	// Billable session entries (usage, branch_summary, compaction) may commit during or outside a turn.
+	if record.Type == framing.EventEntryAppended {
+		if err := s.emitSessionUsageDelta(ctx, t, decodeEntryUsage(record.Entry)); err != nil {
+			return err
+		}
 	}
 	if !s.active {
 		return nil
@@ -183,17 +197,30 @@ func (s *Stream) ObserveRecord(ctx context.Context, t *Transport, record framing
 	return nil
 }
 
-// emitMessageUsage publishes derived context and cumulative session usage from an assistant message_end record.
+// emitMessageUsage publishes derived context and cumulative session usage from a message_end record.
 func (s *Stream) emitMessageUsage(ctx context.Context, t *Transport, raw jsontext.Value) error {
-	if usage := assistantUsage(raw, t.window.Load()); usage.IsSome() {
-		if err := s.emit(ctx, t, executionuc.NewContextUsageEvent(t.epoch, usage)); err != nil {
+	contextUsage, sessionDelta := decodeMessageUsage(raw, t.window.Load())
+	if contextUsage.IsSome() {
+		if err := s.emit(ctx, t, executionuc.NewContextUsageEvent(t.epoch, contextUsage)); err != nil {
 			return err
 		}
 	}
-	if cumulative, ok := t.addMessageUsage(raw).Get(); ok {
-		return s.emit(ctx, t, executionuc.NewSessionUsageEvent(t.epoch, cumulative))
+	return s.emitSessionUsageDelta(ctx, t, sessionDelta)
+}
+
+// emitSessionUsageDelta applies an optional positive delta to transport totals and emits SessionUsageUpdated.
+func (s *Stream) emitSessionUsageDelta(
+	ctx context.Context, t *Transport, delta mo.Option[execution.SessionUsage],
+) error {
+	d, ok := delta.Get()
+	if !ok {
+		return nil
 	}
-	return nil
+	cumulative, valid := t.applyUsageDelta(d).Get()
+	if !valid {
+		return nil
+	}
+	return s.emit(ctx, t, executionuc.NewSessionUsageEvent(t.epoch, cumulative))
 }
 
 // queuePhase tracks the only unambiguous single-item queue sequence supported by the adapter.

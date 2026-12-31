@@ -1,13 +1,52 @@
 /* Feature-local styles for session context window and cumulative usage indicators. */
 
-/* Center timing text, separators, and inline metric indicators cleanly on one row. */
+/* Enable container-driven compacting and narrow truncation priority inside SessionHeader. */
+.sf-detail-content {
+  container-type: inline-size;
+}
+
+.sf-detail-meta-strip > .sf-detail-facts {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sf-detail-facts > .sf-detail-location,
+.sf-detail-location > .sf-detail-directory {
+  flex: 1 1 0;
+  max-width: max-content;
+}
+
+.sf-detail-location > .sf-detail-runtime {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+/* Keep timing and context pinned while letting cumulative usage yield before parent chip or overflow. */
 .sf-detail-timing {
   align-items: center;
+  min-width: 0;
+}
+
+.sf-header-usage {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .sf-metrics-sep {
   flex: none;
   white-space: pre;
+}
+
+/* Visually hidden accessible summary text for non-focusable read-only usage indicators. */
+.sf-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* Subagent card timing row: timestamp on the left, optional metric indicator on the right. */
@@ -32,9 +71,14 @@
   max-width: min(45%, 20ch);
 }
 
+/* Align wrapped removed-worktree footers flush-left when metrics are present. */
+.sf-removed-checkout:has(.sf-archived-metrics) {
+  justify-content: flex-start;
+}
+
 /* Shared inline layout for archived bar metric groups and read-only metric triggers. */
 .sf-archived-metrics,
-[data-metrics-trigger] {
+:is(.sf-subagent-ctx, .sf-session-usage) {
   display: inline-flex;
   align-items: center;
   flex: none;
@@ -45,22 +89,38 @@
   margin-left: auto;
 }
 
-[data-metrics-trigger] {
+:is(.sf-subagent-ctx, .sf-session-usage) {
   font-variant-numeric: tabular-nums;
   line-height: 1;
   cursor: default;
+  color: var(--sf-text-muted);
 }
 
-[data-surface="header"] {
-  color: var(--sf-text-secondary);
+.sf-session-usage[data-surface="header"] {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.sf-session-usage > :last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container (max-width: 440px) {
+  .sf-detail-facts > .sf-detail-location,
+  .sf-metrics-unit {
+    display: none;
+  }
 }
 
 .sf-metrics-sep,
-[data-surface="composer"],
-[data-surface="bar"],
-[data-surface="card"],
 .sf-metrics-body dt {
   color: var(--sf-text-muted);
+}
+
+.sf-subagent-ctx[data-surface="header"] {
+  color: var(--sf-text-secondary);
 }
 
 [data-surface="composer"],
@@ -78,15 +138,11 @@
 
 .sf-subagent-ctx[data-tone="warning"] {
   color: var(--sf-hl-warning);
+  font-weight: 600;
 }
 
 .sf-subagent-ctx[data-tone="danger"] {
   color: var(--sf-err-border);
-}
-
-.sf-subagent-ctx[data-tone="warning"],
-.sf-subagent-ctx[data-tone="danger"],
-.sf-metrics-body strong {
   font-weight: 600;
 }
 
@@ -101,25 +157,26 @@
 .sf-metrics-body {
   min-width: 168px;
   font-size: 12px;
-  line-height: 1.35;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .sf-metrics-body section {
-  margin-top: 8px;
-  padding-top: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
   border-top: 1px solid var(--sf-border);
 }
 
 .sf-metrics-body strong {
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
+  font-weight: 600;
 }
 
 .sf-metrics-body dl {
   display: grid;
-  gap: 4px;
+  gap: 2px;
   margin: 0;
 }
 
