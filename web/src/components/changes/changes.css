@@ -105,8 +105,21 @@
   color: var(--sf-text-muted);
   font-size: 12px;
 }
-.sf-git-tracking span {
-  margin-inline-start: 5px;
+.sf-git-tracking {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+.sf-git-tracking-ref {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-git-tracking-status {
+  flex: none;
   white-space: nowrap;
 }
 .sf-git-notice,

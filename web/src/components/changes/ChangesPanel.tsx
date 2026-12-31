@@ -375,8 +375,10 @@ function CheckoutChanges({
             <div className="sf-git-tracking">
               {state.upstream ? (
                 <>
-                  {state.upstream}{' '}
-                  <span>
+                  <span className="sf-git-tracking-ref" title={state.upstream}>
+                    {state.upstream}
+                  </span>
+                  <span className="sf-git-tracking-status">
                     {state.upstream_gone
                       ? state.upstream_remote && state.upstream_remote !== '.'
                         ? 'deleted on remote'
