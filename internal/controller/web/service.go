@@ -54,6 +54,7 @@ type Service struct {
 	lifecycle     LifecycleUsecase
 	projects      ProjectUsecase
 	projectGroups ProjectGroupUsecase
+	suggestions   PromptSuggestionUsecase
 	chatTitles    ChatTitleUsecase
 	workStages    WorkStageUsecase
 	reviewer      ReviewUsecase
@@ -94,6 +95,7 @@ func New(
 	quota QuotaUsecase,
 	projectGroups ProjectGroupUsecase,
 	chatTitles ChatTitleUsecase,
+	suggestions PromptSuggestionUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
@@ -119,6 +121,7 @@ func New(
 		quota,
 		projectGroups,
 		chatTitles,
+		suggestions,
 	)
 }
 
@@ -142,6 +145,7 @@ func newWithAssets(
 	quota QuotaUsecase,
 	projectGroups ProjectGroupUsecase,
 	chatTitles ChatTitleUsecase,
+	suggestions PromptSuggestionUsecase,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
 	if err != nil {
@@ -163,6 +167,7 @@ func newWithAssets(
 		lifecycle:         lifecycle,
 		projects:          projects,
 		projectGroups:     projectGroups,
+		suggestions:       suggestions,
 		chatTitles:        chatTitles,
 		workStages:        workStages,
 		reviewer:          reviewer,

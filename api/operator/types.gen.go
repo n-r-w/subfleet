@@ -4428,6 +4428,18 @@ type WebPromptBinding struct {
 // WebPromptBindingKind defines model for WebPromptBinding.Kind.
 type WebPromptBindingKind string
 
+// WebPromptSuggestionResponse Next user prompt for the latest settled managed turn.
+type WebPromptSuggestionResponse struct {
+	// Pending Whether generation is still in progress.
+	Pending bool `json:"pending"`
+
+	// Suggestion Editable text, empty when unavailable.
+	Suggestion string `json:"suggestion"`
+
+	// TurnId Settled turn identifier, empty when no turn applies.
+	TurnId string `json:"turnId"`
+}
+
 // WebQueuedMessage defines model for WebQueuedMessage.
 type WebQueuedMessage struct {
 	// Binding Selection of a prompt-bound entry in one session snapshot.
@@ -4602,7 +4614,7 @@ type WebResolvedSettingField struct {
 	Value WebSettingValue `json:"value"`
 }
 
-// WebResolvedSettingsNamespace defines model for WebResolvedSettingsNamespace.
+// WebResolvedSettingsNamespace Shared preferences. In chat.suggestion, enabled, backend, model and thinking are global; only prompt allows a project override.
 type WebResolvedSettingsNamespace struct {
 	Fields     []WebResolvedSettingField         `json:"fields"`
 	Namespace  string                            `json:"namespace"`

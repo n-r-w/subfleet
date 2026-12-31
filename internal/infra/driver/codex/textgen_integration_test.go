@@ -20,6 +20,41 @@ import (
 	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 )
 
+// TestShadowConversation exercises isolated storage and delta-only continuation.
+func TestShadowConversation(t *testing.T) {
+	t.Parallel()
+	// Arrange a native peer recording each request in its private working directory.
+	dir := t.TempDir()
+	req := draftTestRequest(dir)
+	req.Backend.Env["CAPTURE"] = filepath.Join(dir, "cwd")
+	writeDraftCLI(t, dir, `printf '%s' "$PWD" > "$CAPTURE"
+ input=$(/bin/cat)
+ case "$*" in *"--sandbox read-only --ignore-user-config --ignore-rules --no-subagents"*"--json"*) ;; *) exit 5;; esac
+ case "$*" in
+ *"resume thread-abc -"*) [ "$input" = delta ] || exit 6;;
+ *) [ "$input" = 'system rules
+
+seed' ] || exit 7;;
+ esac
+ while [ "$1" != "-o" ]; do shift; done
+ printf '%s' "$input" > "$2"
+ printf '%s\n' '{"type":"thread.started","thread_id":"thread-abc"}'`)
+	// Act on two successive turns of one epoch.
+	epoch, err := New("test").OpenShadow(t.Context(), req)
+	require.NoError(t, err)
+	first, err := epoch.Append(t.Context(), "seed")
+	require.NoError(t, err)
+	second, err := epoch.Append(t.Context(), "delta")
+	epoch.Close()
+	// Assert the new reply contains only the delta and the private directory is gone.
+	require.NoError(t, err)
+	require.Contains(t, first, "seed")
+	require.Equal(t, "delta", second)
+	cwd, err := os.ReadFile(req.Backend.Env["CAPTURE"])
+	require.NoError(t, err)
+	require.NoDirExists(t, string(cwd))
+}
+
 // TestGenerateText verifies the isolated codex invocation and its I/O contract.
 func TestGenerateText(t *testing.T) {
 	t.Parallel()

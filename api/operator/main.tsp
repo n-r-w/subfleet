@@ -2576,6 +2576,7 @@ model WebResolvedSettingField {
   allow_empty: boolean;
 }
 
+/** Shared preferences. In chat.suggestion, enabled, backend, model and thinking are global; only prompt allows a project override. */
 model WebResolvedSettingsNamespace {
   `namespace`: string;
   scope: "global" | "project";
@@ -3025,6 +3026,23 @@ alias WebReviewFailure =
   | { @statusCode status: 422; @body detail: WebReviewError; }
   | { @statusCode status: 500; @body detail: WebReviewError; }
   | { @statusCode status: 503; @body detail: WebReviewError; };
+
+/** Next user prompt for the latest settled managed turn. */
+model WebPromptSuggestionResponse {
+  /** Editable text, empty when unavailable. */
+  suggestion: string;
+  /** Whether generation is still in progress. */
+  pending: boolean;
+  /** Settled turn identifier, empty when no turn applies. */
+  turnId: string;
+}
+
+/** Request or poll a suggestion without waiting for generation. */
+@post
+@route("/api/v1/web/tasks/{id}/prompt-suggestion")
+@operationId("requestPromptSuggestion")
+@tag("web")
+op requestPromptSuggestion(@path id: string): WebPromptSuggestionResponse;
 
 @get
 @route("/api/v1/web/tasks/{id}/mentions")

@@ -810,6 +810,11 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	OpenTask(ctx context.Context, id string, body OpenTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RequestPromptSuggestion performs a POST /api/v1/web/tasks/{id}/prompt-suggestion (the `RequestPromptSuggestion` operationId) request.
+	//
+	// Request or poll a suggestion without waiting for generation.
+	RequestPromptSuggestion(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// QueueMessageWithBody performs a POST /api/v1/web/tasks/{id}/queue (the `QueueMessage` operationId) request,
 	// with any type of body and a specified content type.
 	QueueMessageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3498,6 +3503,21 @@ func (c *Client) OpenTaskWithBody(ctx context.Context, id string, contentType st
 // Takes a body of the `application/json` content type.
 func (c *Client) OpenTask(ctx context.Context, id string, body OpenTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewOpenTaskRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RequestPromptSuggestion performs a POST /api/v1/web/tasks/{id}/prompt-suggestion (the `RequestPromptSuggestion` operationId) request.
+//
+// Request or poll a suggestion without waiting for generation.
+func (c *Client) RequestPromptSuggestion(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRequestPromptSuggestionRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -11201,6 +11221,40 @@ func NewOpenTaskRequestWithBody(server string, id string, contentType string, bo
 	return req, nil
 }
 
+// NewRequestPromptSuggestionRequest constructs an http.Request for the RequestPromptSuggestion method
+func NewRequestPromptSuggestionRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/prompt-suggestion"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewQueueMessageRequestWithBody constructs an http.Request for the QueueMessage method, with any body, and a specified content type
 func NewQueueMessageRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
@@ -13856,6 +13910,13 @@ type ClientWithResponsesInterface interface {
 	// OpenTaskWithResponse performs a POST /api/v1/web/tasks/{id}/open (the `OpenTask` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	OpenTaskWithResponse(ctx context.Context, id string, body OpenTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*OpenTaskResponse, error)
+
+	// RequestPromptSuggestionWithResponse performs a POST /api/v1/web/tasks/{id}/prompt-suggestion (the `RequestPromptSuggestion` operationId) request.
+	//
+	// Request or poll a suggestion without waiting for generation.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RequestPromptSuggestionWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*RequestPromptSuggestionResponse, error)
 
 	// QueueMessageWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/queue (the `QueueMessage` operationId) request,
 	// with any type of body and a specified content type.
@@ -23057,6 +23118,47 @@ func (r OpenTaskResponse) ContentType() string {
 	return ""
 }
 
+type RequestPromptSuggestionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebPromptSuggestionResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RequestPromptSuggestionResponse) GetJSON200() *WebPromptSuggestionResponse {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r RequestPromptSuggestionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RequestPromptSuggestionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RequestPromptSuggestionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RequestPromptSuggestionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type QueueMessageResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -27195,6 +27297,19 @@ func (c *ClientWithResponses) OpenTaskWithResponse(ctx context.Context, id strin
 		return nil, err
 	}
 	return ParseOpenTaskResponse(rsp)
+}
+
+// RequestPromptSuggestionWithResponse performs a POST /api/v1/web/tasks/{id}/prompt-suggestion (the `RequestPromptSuggestion` operationId) request.
+//
+// Request or poll a suggestion without waiting for generation.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RequestPromptSuggestionWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*RequestPromptSuggestionResponse, error) {
+	rsp, err := c.RequestPromptSuggestion(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRequestPromptSuggestionResponse(rsp)
 }
 
 // QueueMessageWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/queue (the `QueueMessage` operationId) request,
@@ -34872,6 +34987,32 @@ func ParseOpenTaskResponse(rsp *http.Response) (*OpenTaskResponse, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRequestPromptSuggestionResponse parses an HTTP response from a RequestPromptSuggestionWithResponse call
+func ParseRequestPromptSuggestionResponse(rsp *http.Response) (*RequestPromptSuggestionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RequestPromptSuggestionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebPromptSuggestionResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 

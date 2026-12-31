@@ -285,6 +285,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 
 	// Act for missing, failing, and present sessions.
@@ -568,6 +569,7 @@ func TestTasksProjectSort(t *testing.T) {
 			nil,
 			nil, nil, nil, nil, nil, nil,
 			nil,
+			nil,
 		)
 		if tc.code == http.StatusOK {
 			monitor.EXPECT().ListTasks(t.Context(), gomock.Cond(func(query TasksQuery) bool {
@@ -631,6 +633,7 @@ func TestTasksActivityWire(t *testing.T) {
 		nil,
 		nil,
 		nil, nil, nil, nil, nil, nil,
+		nil,
 		nil,
 	)
 	monitor.EXPECT().ListTasks(t.Context(), gomock.Any()).Return(TasksPage{
@@ -728,7 +731,7 @@ func TestTasksGroupAndSearchModeRoute(t *testing.T) {
 	// Arrange a monitor mock expecting decoded group tokens and search mode.
 	ctrl := gomock.NewController(t)
 	monitor := NewMockMonitorUsecase(ctrl)
-	svc := New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	monitor.EXPECT().ListTasks(t.Context(), TasksQuery{
 		Archived:    true,
 		ProjectSort: ProjectSortLatestChat,
@@ -857,6 +860,7 @@ func TestTimelineParametersRejectInvalidBounds(t *testing.T) {
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 
 	for _, path := range []string{"/api/v1/sessions/sf-1", "/api/v1/web/tasks/orch-1"} {
@@ -893,6 +897,7 @@ func TestPostReloadStatusesAndCrossOriginProtection(t *testing.T) {
 		monitor,
 		NewMockFileUsecase(ctrl),
 		reloader,
+		nil,
 		nil,
 		nil,
 		nil,
@@ -984,6 +989,7 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 		nil,
 		nil,
 		nil, nil, nil, assets, nil, nil, nil, nil,
+		nil,
 		nil,
 	)
 
@@ -1101,6 +1107,7 @@ func TestNewWithAssetsPanicsWhenIndexMissing(t *testing.T) {
 			nil,
 			nil,
 			nil, nil, nil, assets, nil, nil, nil, nil,
+			nil,
 			nil,
 		)
 	})

@@ -251,6 +251,7 @@ func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 
 	// Act & Assert 406 on unsupported or q=0 Accept headers.
@@ -488,6 +489,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		monitor,
 		NewMockFileUsecase(ctrl),
 		reloader,
+		nil,
 		nil,
 		nil,
 		nil,

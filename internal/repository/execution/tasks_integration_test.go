@@ -441,7 +441,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	reader := inspection.New(db.Reader)
 	monitor := newCheckoutMonitor(reader, source, nil, nil, "")
 	server := httptest.NewServer(
-		web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil),
+		web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil),
 	)
 	defer server.Close()
 	client, err := operator.NewClientWithResponses(server.URL)

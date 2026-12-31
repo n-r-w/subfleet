@@ -264,20 +264,20 @@ func TestSettingsOnChangedHook(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store, live := NewMockStore(ctrl), NewMockLiveNotifier(ctrl)
 	flagSpec, textSpec := settingSpecs()
-	var events []settings.Scope
+	var events []mo.Option[string]
 	service := New(store, live, []NamespaceRegistration{
 		{
 			Spec:     flagSpec,
 			Validate: nil,
-			OnChanged: func(_ context.Context, _ settings.Scope) {
+			OnChanged: func(_ context.Context, _ mo.Option[string]) {
 				t.Fatal("unrelated namespace hook must not fire")
 			},
 		},
 		{
 			Spec:     textSpec,
 			Validate: nil,
-			OnChanged: func(_ context.Context, scope settings.Scope) {
-				events = append(events, scope)
+			OnChanged: func(_ context.Context, key mo.Option[string]) {
+				events = append(events, key)
 			},
 		},
 	})
@@ -322,7 +322,7 @@ func TestSettingsOnChangedHook(t *testing.T) {
 	require.ErrorIs(t, err, readErr)
 
 	// Assert OnChanged fired for both committed mutations on "draft" with the mutated scope.
-	require.Equal(t, []settings.Scope{settings.ScopeGlobal, settings.ScopeProject}, events)
+	require.Equal(t, []mo.Option[string]{mo.None[string](), mo.Some("proj-1")}, events)
 }
 
 // settingSpecs describes two unrelated test namespaces with no feature dependencies.

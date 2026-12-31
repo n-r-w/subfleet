@@ -1,11 +1,14 @@
 import { ChatTitlesForm } from './ChatTitlesForm';
 
-/** Project chat title instruction override tab inside ProjectSettingsModal. */
+/** Project overrides for chat title instructions or the suggestion system prompt. */
 export default function ProjectChatTitleSettingsTab({
+  suggestions,
   projectKey,
   projectName,
   onClose,
 }: {
+  /** Edit the system prompt instead of title instructions. */
+  suggestions?: boolean;
   /** Registered project key. */
   projectKey: string;
   /** Visible project display name substituted into the prompt preview. */
@@ -13,5 +16,12 @@ export default function ProjectChatTitleSettingsTab({
   /** Dismisses the project settings dialog. */
   onClose: () => void;
 }) {
-  return <ChatTitlesForm project={projectKey} projectName={projectName} onClose={onClose} />;
+  return (
+    <ChatTitlesForm
+      suggestions={suggestions}
+      project={projectKey}
+      projectName={projectName}
+      onClose={onClose}
+    />
+  );
 }

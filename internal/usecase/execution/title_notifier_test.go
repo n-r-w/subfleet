@@ -40,6 +40,9 @@ func TestPublishCommitTriggersInitialTitle(t *testing.T) {
 	actor.record = current
 	actor.openBlocks = map[string]struct{}{}
 
+	suggestions := NewMockSuggestionInvalidator(ctrl)
+	svc.ConfigureSuggestions(suggestions)
+	suggestions.EXPECT().Invalidate("chat-1")
 	var winningReceipt chat.Receipt
 	winningReceipt.InitialTitleAttempt = 2
 
@@ -65,7 +68,9 @@ func TestPublishCommitTriggersInitialTitle(t *testing.T) {
 
 	// Act by applying one commit with InitialTitleAttempt=2 and one with InitialTitleAttempt=0.
 	firstErr := actor.apply(t.Context(), func(r ManagedRecord) (ManagedChange, error) {
-		return change(r), nil
+		c := change(r)
+		c.FinishInput = chat.Done
+		return c, nil
 	})
 	secondErr := actor.apply(t.Context(), func(r ManagedRecord) (ManagedChange, error) {
 		return change(r), nil
@@ -92,10 +97,22 @@ func TestActorlessStopTriggersInitialTitle(t *testing.T) {
 	var winningReceipt chat.Receipt
 	winningReceipt.InitialTitleAttempt = 1
 
+	suggestions := NewMockSuggestionInvalidator(ctrl)
+	svc.ConfigureSuggestions(suggestions)
+	suggestions.EXPECT().Invalidate("chat-stop")
 	notifier.EXPECT().TriggerInitialTitle("chat-stop", int64(1)).Times(1)
 	store.EXPECT().
 		ChangeChat(t.Context(), "chat-stop", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
-		Return(winningReceipt, false, nil)
+		DoAndReturn(func(
+			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+		) (chat.Receipt, bool, error) {
+			var record ManagedRecord
+			record.State.Status = chat.Working
+			record.State.Version.AttemptID = 1
+			record.State.Epoch = 1
+			_, err := decide(record)
+			return winningReceipt, false, err
+		})
 
 	// Act by running stopManaged for an actorless chat node.
 	var res branch.Result

@@ -12,7 +12,14 @@ import {
   startCompletion,
 } from '@codemirror/autocomplete';
 import { history, historyKeymap, insertNewline } from '@codemirror/commands';
-import { EditorState, Prec, StateEffect, StateField, Transaction } from '@codemirror/state';
+import {
+  Compartment,
+  EditorState,
+  Prec,
+  StateEffect,
+  StateField,
+  Transaction,
+} from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -35,6 +42,33 @@ import {
   renderMentionDrill,
   renderMentionIcon,
 } from './mentionRows';
+import './prompt-suggestion.css';
+
+// Reconfigure ghost text without replacing the editor, focus, selection or history.
+const draftPlaceholder = new Compartment();
+const defaultPlaceholder = 'Write a message…';
+const pendingPlaceholder = 'Add text or remove this message';
+
+/** Non-interactive shortcut cue and equivalent editor accessibility metadata. */
+const acceptKey = 'Tab';
+const suggestionShortcuts = 'Tab Escape';
+
+/** Keep the shortcut outside the editable document and expose the proposal to screen readers. */
+function editorPlaceholder(fallback: string, suggestion?: string) {
+  if (!suggestion) return placeholder(fallback);
+  const ghost = document.createElement('span');
+  ghost.className = 'sf-prompt-suggestion';
+  const cue = document.createElement('kbd');
+  cue.textContent = acceptKey;
+  ghost.append(suggestion, cue);
+  return [
+    placeholder(ghost),
+    EditorView.contentAttributes.of({
+      'aria-placeholder': suggestion,
+      'aria-keyshortcuts': suggestionShortcuts,
+    }),
+  ];
+}
 
 // Header and footer guidance for bounded mention results.
 const moreMentionsHint = 'More matches · keep typing';
@@ -110,6 +144,13 @@ function renderCommandBody(meta: CommandMeta): HTMLElement {
 interface Props {
   disabled?: boolean;
   placeholderText?: string;
+  /** Editable proposal offered in an empty main editor only. */
+  suggestion?: {
+    /** Ghost text inserted by Tab. */
+    text: string;
+    /** Suppresses this turn's suggestion. */
+    dismiss: () => void;
+  };
   task?: string;
   text: string;
   change: (text: string, pickedCommand?: boolean) => void;
@@ -264,13 +305,20 @@ export function DraftEditor(props: Props) {
   const node = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const callbacksRef = useRef(props);
-  const appliedRef = useRef({ commands: props.commands, task: props.task });
+  const appliedRef = useRef({
+    commands: props.commands,
+    task: props.task,
+    suggestion: props.suggestion?.text,
+  });
   // CodeMirror callbacks read the latest committed props, independent of editor reconfiguration.
   useLayoutEffect(() => {
     callbacksRef.current = props;
   });
   const disabled = !!props.disabled;
-  const placeholderText = props.placeholderText;
+  const placeholderText = props.cancel
+    ? pendingPlaceholder
+    : (props.placeholderText ?? defaultPlaceholder);
+  const suggestion = props.suggestion?.text;
   const completionMode = props.completionMode ?? 'all';
   const { label } = props;
   useLayoutEffect(() => {
@@ -392,8 +440,8 @@ export function DraftEditor(props: Props) {
             decorations: buildCommandDecorations(state.doc.toString(), initialCommands),
           };
         }),
-        placeholder(
-          cancel ? 'Add text or remove this message' : (placeholderText ?? 'Write a message…'),
+        draftPlaceholder.of(
+          editorPlaceholder(placeholderText, callbacksRef.current.suggestion?.text),
         ),
         history(),
         keymap.of(historyKeymap),
@@ -469,9 +517,10 @@ export function DraftEditor(props: Props) {
                 const option = selectedCompletion(view.state);
                 return !!option && drillMention(view, option);
               }
-              if (event.key === 'Tab') {
+              if (event.key === acceptKey) {
                 return (
-                  completionStatus(view.state) === 'active' &&
+                  (completionStatus(view.state) === 'active' ||
+                    !!callbacksRef.current.suggestion) &&
                   (event.isComposing || event.keyCode === 229 || view.composing || event.repeat)
                 );
               }
@@ -499,10 +548,16 @@ export function DraftEditor(props: Props) {
               },
             },
             {
-              key: 'Tab',
+              key: acceptKey,
               run(view) {
-                if (completionStatus(view.state) !== 'active') return false;
-                return acceptCompletion(view);
+                if (completionStatus(view.state) === 'active') return acceptCompletion(view);
+                const suggestion = callbacksRef.current.suggestion;
+                if (!suggestion || view.state.doc.length) return false;
+                view.dispatch(view.state.replaceSelection(suggestion.text), {
+                  userEvent: 'input.complete',
+                });
+                suggestion.dismiss();
+                return true;
               },
             },
             { key: 'Shift-Enter', run: insertNewline },
@@ -514,6 +569,11 @@ export function DraftEditor(props: Props) {
                   return true;
                 }
                 if (handlingCompletion(view) && closeCompletion(view)) return true;
+                const suggestion = callbacksRef.current.suggestion;
+                if (suggestion && !view.state.doc.length) {
+                  suggestion.dismiss();
+                  return true;
+                }
                 callbacksRef.current.cancel?.();
                 return !!callbacksRef.current.cancel;
               },
@@ -551,7 +611,12 @@ export function DraftEditor(props: Props) {
     const cm = view.current;
     if (!cm) return;
     const old = appliedRef.current;
-    appliedRef.current = { commands: props.commands, task: props.task };
+    appliedRef.current = { commands: props.commands, task: props.task, suggestion };
+    if (old.suggestion !== suggestion) {
+      cm.dispatch({
+        effects: draftPlaceholder.reconfigure(editorPlaceholder(placeholderText, suggestion)),
+      });
+    }
     const docChanged = cm.state.doc.toString() !== props.text;
     const commandsChanged = old.commands !== props.commands;
     if (docChanged || commandsChanged) {
@@ -565,6 +630,6 @@ export function DraftEditor(props: Props) {
     }
     if ((old.task !== props.task || commandsChanged) && completionStatus(cm.state))
       closeCompletion(cm);
-  }, [props.text, props.commands, props.task]);
+  }, [props.text, props.commands, props.task, suggestion, placeholderText]);
   return <div ref={node} className="sf-draft" />;
 }

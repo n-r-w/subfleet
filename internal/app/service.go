@@ -18,6 +18,8 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/config/env"
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
@@ -26,8 +28,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
+	"github.com/n-r-w/subfleet/internal/domain/promptsuggestion"
 	"github.com/n-r-w/subfleet/internal/domain/quota"
-	domainsettings "github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/infra/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
@@ -71,6 +73,7 @@ import (
 	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 	settingsuc "github.com/n-r-w/subfleet/internal/usecase/settings"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
+	"github.com/n-r-w/subfleet/internal/usecase/suggestions"
 	terminaluc "github.com/n-r-w/subfleet/internal/usecase/terminal"
 	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
@@ -130,6 +133,7 @@ type Service struct {
 	memoryHTTP    *memoryhttp.Service
 	daemon        *daemon.Service
 	quota         *quotauc.Service
+	suggestions   *suggestions.Service
 	chatTitles    *chattitleuc.Service
 	taskLifecycle *lifecycleuc.Service
 	workspaces    *workspaceuc.Service
@@ -212,6 +216,7 @@ func New(
 		{Driver: driver.CodexAppServer, Generator: codexAdapter},
 		{Driver: driver.ACP, Generator: acpDriver},
 	})
+	var promptSuggestions *suggestions.Service
 	titleDiag := chattitleuc.NewDiagnostics()
 	validateWriting := gitTextGen.ValidateBackend(gitops.FieldBackend)
 	settings := settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{
@@ -219,13 +224,19 @@ func New(
 		{Spec: gitops.ReviewNamespaceSpec(), Validate: validateWriting, OnChanged: nil},
 		{Spec: quota.SettingsNamespaceSpec(), Validate: quota.ValidateSettings, OnChanged: nil},
 		{
+			Spec:      promptsuggestion.NamespaceSpec(),
+			Validate:  titleTextGen.ValidateBackend(promptsuggestion.FieldBackend),
+			OnChanged: func(_ context.Context, key mo.Option[string]) { promptSuggestions.Reset(key) },
+		},
+		{
 			Spec:     domainchattitle.NamespaceSpec(),
 			Validate: titleTextGen.ValidateBackend(domainchattitle.FieldBackend),
-			OnChanged: func(context.Context, domainsettings.Scope) {
+			OnChanged: func(context.Context, mo.Option[string]) {
 				titleDiag.Clear()
 			},
 		},
 	})
+	promptSuggestions = suggestions.New(memSvc, settings, titleTextGen)
 	chatTitles = chattitleuc.New(executionStore, settings, titleTextGen, observations, titleDiag)
 	quotaSvc, err = quotauc.New(
 		ctx,
@@ -257,6 +268,7 @@ func New(
 	)
 	executor.ConfigureQuotaNotifier(quotaSvc)
 	executor.ConfigureTitleNotifier(chatTitles)
+	executor.ConfigureSuggestions(promptSuggestions)
 	operatorService := operator.New(queries, observations, dirs, workflows, runs, map[driver.Kind]operator.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
@@ -332,7 +344,7 @@ func New(
 		observations,
 		webFiles,
 		workflows,
-		memSvc,
+		[]lifecycleuc.MemoryPurger{promptSuggestions, memSvc},
 		terminals,
 	)
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, executor,
@@ -385,6 +397,7 @@ func New(
 		quotaSvc,
 		projectgroupuc.New(workspaceStore, observations),
 		chatTitles,
+		promptSuggestions,
 	)
 	var webHandler http.Handler
 	if webListener != nil {
@@ -416,6 +429,7 @@ func New(
 		memoryHTTP:    memoryHTTP,
 		daemon:        lifecycle,
 		quota:         quotaSvc,
+		suggestions:   promptSuggestions,
 		chatTitles:    chatTitles,
 		taskLifecycle: taskLifecycle,
 		workspaces:    workspaces,
@@ -542,6 +556,7 @@ func (s *Service) Serve(ctx context.Context) error {
 	s.daemon.CloseReloadAdmission()
 	s.quota.BeginShutdown()
 	s.chatTitles.BeginShutdown()
+	s.suggestions.BeginShutdown()
 	s.workspaces.BeginShutdown()
 	s.terminals.BeginShutdown()
 	s.mcp.BeginShutdown()
@@ -571,6 +586,7 @@ func (s *Service) Serve(ctx context.Context) error {
 	defer cancelQuotaDrain()
 	quotaErr := s.quota.Close(quotaDrainCtx)
 	s.chatTitles.Close()
+	s.suggestions.Close()
 	memoryErr := s.memory.Close(shutdownCtx)
 	s.memoryHTTP.CloseIdleConnections()
 	finalErr := errors.Join(

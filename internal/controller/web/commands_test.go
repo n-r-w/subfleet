@@ -25,7 +25,7 @@ func TestRemovedCheckoutCommands(t *testing.T) {
 	t.Parallel()
 	// Arrange an idle chat and a command rejected by the use-case checkout gate.
 	wb := NewMockWorkbenchUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, wb, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, wb, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	ready := chat.State{
 		ContextUsage:        mo.None[execution.ContextUsage](),
 		SessionUsage:        mo.None[execution.SessionUsage](),
@@ -369,7 +369,7 @@ func TestLaunchControlsAndWorkflowOptionsRoutes(t *testing.T) {
 	// Arrange a controller with mocked WorkbenchUsecase.
 	ctrl := gomock.NewController(t)
 	wb := NewMockWorkbenchUsecase(ctrl)
-	svc := New(nil, nil, nil, wb, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, wb, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	updatedAt := time.Date(2026, 12, 31, 18, 0, 0, 0, time.UTC)
 
 	wb.EXPECT().WorkflowOptions(gomock.Any()).Return(WorkflowOptions{

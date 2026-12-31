@@ -175,9 +175,13 @@ func (s *readSnapshot) readManagedAttempts(
 	return attempts, nil
 }
 
-// managedMemoryItems selects the timeline's text semantics without touching image metadata or blobs.
-const managedMemoryItems = `SELECT a.cursor,m.kind,a.created_at_ms,m.outcome,m.attempt_id,m.item_id,
- ` + managedInputText + `,coalesce(msg.id,0),` + managedInputDelivery + `,
+// managedMemoryItems selects the timeline's text semantics with only attachment presence, never blobs.
+const managedMemoryItems = managedMemoryRows + ` AND m.attempt_id IN (SELECT value FROM json_each(?)) ORDER BY a.cursor`
+
+// managedMemoryRows supplies the same input membership and delivery evidence for all text projections.
+const managedMemoryRows = `SELECT a.cursor,m.kind,a.created_at_ms,m.outcome,m.attempt_id,m.item_id,
+ ` + managedInputText + `,coalesce(msg.id,0),
+ coalesce(json_array_length(coalesce(msg.images,op.images)),0)>0,` + managedInputDelivery + `,
  coalesce(m.delta,0),coalesce(m.tool,started.tool,''),coalesce(m.diagnostic,''),coalesce(m.tool_id,''),
  coalesce(m.tool_subject,CASE WHEN m.tool_args IS NULL THEN started.tool_subject END,''),
  coalesce(m.tool_args,started.tool_args),coalesce(m.tool_failed,0),coalesce(m.tool_background,0),
@@ -186,7 +190,7 @@ const managedMemoryItems = `SELECT a.cursor,m.kind,a.created_at_ms,m.outcome,m.a
  JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id ` + nativeStartJoin + `
  ` + managedInputMembers + `
  ` + managedSteerOperation + `
- WHERE m.owner=? AND a.visibility=0 AND m.attempt_id IN (SELECT value FROM json_each(?)) ORDER BY a.cursor`
+ WHERE m.owner=? AND a.visibility=0`
 
 // scanManagedMemoryItem decodes a text fact while retaining the original tool argument number types.
 func scanManagedMemoryItem(row *sql.Rows) (memory.ManagedItem, error) {
@@ -203,6 +207,7 @@ func scanManagedMemoryItem(row *sql.Rows) (memory.ManagedItem, error) {
 		&item.ID,
 		&item.Text,
 		&item.MessageID,
+		&r.HasImages,
 		&item.Delivery,
 		&item.Delta,
 		&item.Tool,

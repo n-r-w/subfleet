@@ -80,8 +80,8 @@ func (s *Service) delete(
 		return Deleted{}, webLifecycleError(err)
 	}
 	if len(deleted.TaskIDs) != 0 {
-		if s.memory != nil {
-			s.memory.PurgeTasks(context.WithoutCancel(ctx), deleted.TaskIDs)
+		for _, purger := range s.purgers {
+			purger.PurgeTasks(context.WithoutCancel(ctx), deleted.TaskIDs)
 		}
 		s.execution.EvictDeleted(deleted.SessionIDs)
 		s.files.RevokeOrigins(deleted.TaskIDs, deleted.SessionIDs)

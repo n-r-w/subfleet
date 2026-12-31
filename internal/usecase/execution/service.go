@@ -25,6 +25,7 @@ type Service struct {
 	dirs              ProjectDirResolver
 	checkouts         CheckoutInspector
 	quotaNotifier     QuotaTurnNotifier
+	suggestions       SuggestionInvalidator
 	titleNotifier     TitleNotifier
 	catalog           CatalogPolicy
 	drivers           map[driver.Kind]Driver
@@ -61,6 +62,18 @@ func (s *Service) ConfigureCheckoutInspector(checkouts CheckoutInspector) {
 // ConfigureQuotaNotifier supplies the quota coordinator notified after durable turn settlement.
 func (s *Service) ConfigureQuotaNotifier(notifier QuotaTurnNotifier) {
 	s.quotaNotifier = notifier
+}
+
+// ConfigureSuggestions attaches the draft invalidator before processing chat commands.
+func (s *Service) ConfigureSuggestions(suggestions SuggestionInvalidator) {
+	s.suggestions = suggestions
+}
+
+// invalidateSuggestion clears stale polls when a turn starts or settles.
+func (s *Service) invalidateSuggestion(id string, turnChanged bool) {
+	if turnChanged && s.suggestions != nil {
+		s.suggestions.Invalidate(id)
+	}
 }
 
 // ConfigureTitleNotifier supplies the background chat title service notified on initial fallback and rename commits.
@@ -107,6 +120,7 @@ func New(
 		dirs:              dirs,
 		checkouts:         nil,
 		quotaNotifier:     nil,
+		suggestions:       nil,
 		titleNotifier:     nil,
 		catalog:           catalog,
 		drivers:           drivers,

@@ -4,7 +4,7 @@
 
 When the composer input of a managed chat is empty, show an automatically generated next-prompt suggestion in dimmed ghost text based on the chat's durable history in `subfleet.db`. Generation runs asynchronously in the background using a separately configured Subfleet CLI backend, model, and prompt so it never blocks typing, sending, or ongoing agent work.
 
-## Planned Scope
+## Scope
 
 ### Composer interaction
 
@@ -44,13 +44,10 @@ Use [RM50 shared settings in SQLite](../shared-settings/proposal.md) for persist
 - **Global settings:** enable/disable toggle (off by default until configured), selected backend, model (plus optional thinking/effort level), and suggestion system prompt.
 - **Project overrides:** allow overriding the suggestion prompt per registered project while inheriting the global backend, model, and toggle by default.
 
-## Open Questions
+## Implementation decisions
 
-Full requirements (`problem.md`, `terms.md`, `prd.md`, `solution.md`) have not yet been authored. Key questions to resolve during formal specification:
-
-- **QST.01 (MEDIUM):** Should the latest generated suggestion per chat live only in daemon memory or be persisted in SQLite across daemon restarts (and cleaned up on chat deletion)?
-- **QST.02 (MEDIUM):** What concrete high-water / low-water budget thresholds should govern epoch rollover, and should rollover seed a generated summary of dropped turns or only the chat title plus recent turns?
-- **QST.03 (LOW):** What should the built-in default suggestion prompt specify regarding length, single- vs multi-line output, and matching the conversation's language?
-- **QST.04 (LOW):** Beyond `Tab`, what keyboard or touch affordances (for example, `ArrowRight` on an empty editor or a subtle tap target on touch devices) should accept a ghost suggestion?
-- **QST.05 (LOW):** How should generation failures (misconfigured model, quota exhaustion, backend crash) surface in diagnostics without cluttering the composer, and what cooldown should prevent repeated failing calls?
-- **QST.06 (LOW):** Can shadow-session or auxiliary text-generation execution share an internal runner abstraction with [RM46](../web-workbench-git-operations/proposal.md) drafting without coupling their lifecycles?
+- Keep the latest suggestion in daemon memory, not in the chat transcript. Evict idle shadow state after 15 minutes. A later request can rebuild the context from durable history.
+- Count filtered UTF-8 input bytes. Above 64 KiB, start a new epoch with the title and the newest whole turns that fit within 32 KiB. No summary call is required.
+- The default prompt asks for a single short next message in the conversation language. Tab accepts without sending; Esc dismisses.
+- Log generation errors and suppress repeated requests for the failed result for one minute. Do not display errors in the composer.
+- Reuse the text generation backend selection and isolated driver launches used for titles, with independent session ownership for suggestions. Generic ACP isolation applies to client-mediated permissions and tools; the peer controls its own built-in capabilities.

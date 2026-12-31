@@ -1711,6 +1711,44 @@ func (mr *MockTerminalAttachmentMockRecorder) Write(arg0, arg1 any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Write", reflect.TypeOf((*MockTerminalAttachment)(nil).Write), arg0, arg1)
 }
 
+// MockPromptSuggestionUsecase is a mock of PromptSuggestionUsecase interface.
+type MockPromptSuggestionUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockPromptSuggestionUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockPromptSuggestionUsecaseMockRecorder is the mock recorder for MockPromptSuggestionUsecase.
+type MockPromptSuggestionUsecaseMockRecorder struct {
+	mock *MockPromptSuggestionUsecase
+}
+
+// NewMockPromptSuggestionUsecase creates a new mock instance.
+func NewMockPromptSuggestionUsecase(ctrl *gomock.Controller) *MockPromptSuggestionUsecase {
+	mock := &MockPromptSuggestionUsecase{ctrl: ctrl}
+	mock.recorder = &MockPromptSuggestionUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockPromptSuggestionUsecase) EXPECT() *MockPromptSuggestionUsecaseMockRecorder {
+	return m.recorder
+}
+
+// Request mocks base method.
+func (m *MockPromptSuggestionUsecase) Request(ctx context.Context, chatID string) PromptSuggestion {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Request", ctx, chatID)
+	ret0, _ := ret[0].(PromptSuggestion)
+	return ret0
+}
+
+// Request indicates an expected call of Request.
+func (mr *MockPromptSuggestionUsecaseMockRecorder) Request(ctx, chatID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Request", reflect.TypeOf((*MockPromptSuggestionUsecase)(nil).Request), ctx, chatID)
+}
+
 // MockChatTitleUsecase is a mock of ChatTitleUsecase interface.
 type MockChatTitleUsecase struct {
 	ctrl     *gomock.Controller

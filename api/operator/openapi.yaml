@@ -6904,6 +6904,25 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebIntent'
+  /api/v1/web/tasks/{id}/prompt-suggestion:
+    post:
+      operationId: requestPromptSuggestion
+      description: Request or poll a suggestion without waiting for generation.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebPromptSuggestionResponse'
+      tags:
+        - web
   /api/v1/web/tasks/{id}/queue:
     post:
       operationId: QueueMessage
@@ -12756,6 +12775,23 @@ components:
           type: integer
           format: int64
       description: Selection of a prompt-bound entry in one session snapshot.
+    WebPromptSuggestionResponse:
+      type: object
+      required:
+        - suggestion
+        - pending
+        - turnId
+      properties:
+        suggestion:
+          type: string
+          description: Editable text, empty when unavailable.
+        pending:
+          type: boolean
+          description: Whether generation is still in progress.
+        turnId:
+          type: string
+          description: Settled turn identifier, empty when no turn applies.
+      description: Next user prompt for the latest settled managed turn.
     WebQueuedMessage:
       type: object
       required:
@@ -13062,6 +13098,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WebResolvedSettingField'
+      description: Shared preferences. In chat.suggestion, enabled, backend, model and thinking are global; only prompt allows a project override.
     WebResumeQueue:
       type: object
       required:

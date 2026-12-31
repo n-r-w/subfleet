@@ -1780,6 +1780,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/tasks/{id}/prompt-suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Request or poll a suggestion without waiting for generation. */
+        post: operations["requestPromptSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/tasks/{id}/queue": {
         parameters: {
             query?: never;
@@ -4108,6 +4125,15 @@ export interface components {
             /** Format: int64 */
             capability_revision: number;
         };
+        /** @description Next user prompt for the latest settled managed turn. */
+        WebPromptSuggestionResponse: {
+            /** @description Editable text, empty when unavailable. */
+            suggestion: string;
+            /** @description Whether generation is still in progress. */
+            pending: boolean;
+            /** @description Settled turn identifier, empty when no turn applies. */
+            turnId: string;
+        };
         WebQueuedMessage: {
             binding?: components["schemas"]["WebPromptBinding"];
             text: string;
@@ -4248,6 +4274,7 @@ export interface components {
             allow_project_override: boolean;
             allow_empty: boolean;
         };
+        /** @description Shared preferences. In chat.suggestion, enabled, backend, model and thinking are global; only prompt allows a project override. */
         WebResolvedSettingsNamespace: {
             namespace: string;
             /** @enum {string} */
@@ -13458,6 +13485,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    requestPromptSuggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPromptSuggestionResponse"];
                 };
             };
         };

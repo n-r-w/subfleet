@@ -38,7 +38,7 @@ const (
 	argExcludeTools = "--exclude-tools"        // argExcludeTools selects the excluded tools.
 	argExport       = "--export"               // argExport writes a one-shot HTML transcript.
 	ArgSubagent     = "--subagent"             // ArgSubagent selects a named native agent.
-	argAppendPrompt = "--append-system-prompt" // argAppendPrompt adds role instructions.
+	ArgAppendPrompt = "--append-system-prompt" // ArgAppendPrompt selects an explicit instruction addendum.
 	argSystemPrompt = "--system-prompt"        // argSystemPrompt replaces native system instructions.
 	listSeparator   = ","                      // listSeparator delimits CLI tool names.
 )
@@ -95,7 +95,7 @@ func BuildArgs(snapshot Snapshot, id string, cold bool) []string {
 	args = appendArg(args, argTools, strings.Join(snapshot.Tools, listSeparator))
 	args = appendArg(args, argExcludeTools, strings.Join(snapshot.ExcludeTools, listSeparator))
 	args = appendArg(args, ArgSubagent, snapshot.UseAgent)
-	promptFlag := argAppendPrompt
+	promptFlag := ArgAppendPrompt
 	if snapshot.ReplaceSystemPrompt {
 		promptFlag = argSystemPrompt
 	}
@@ -173,7 +173,7 @@ func ConsumesLiteral(arg string) bool {
 		theme             = "--theme"
 	)
 	switch arg {
-	case ArgProvider, ArgModel, argAPIKey, argSystemPrompt, argAppendPrompt, name, shortName,
+	case ArgProvider, ArgModel, argAPIKey, argSystemPrompt, ArgAppendPrompt, name, shortName,
 		sessionPath, ArgSessionID, ArgFork, argSessionDir, models, argTools, shortTools,
 		argExcludeTools, shortExcludeTools, ArgThinking, argExport, argExtension, shortExtension,
 		skill, promptTemplate, theme:

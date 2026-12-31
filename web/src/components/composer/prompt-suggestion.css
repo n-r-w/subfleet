@@ -1,0 +1,14 @@
+/* Keep the suggestion readable against both composer surfaces. */
+.sf-prompt-suggestion {
+  color: color-mix(in srgb, var(--sf-text-muted) 94%, var(--sf-surface));
+  font-style: italic;
+}
+
+.sf-prompt-suggestion kbd {
+  margin-inline-start: 0.6em;
+  padding: 0 0.35em;
+  border: 1px solid var(--sf-border);
+  border-radius: 4px;
+  color: var(--sf-text-muted);
+  font: normal 0.9em var(--sf-font-mono, monospace);
+}

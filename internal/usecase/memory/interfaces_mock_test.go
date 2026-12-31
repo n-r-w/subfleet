@@ -373,6 +373,21 @@ func (mr *MockHistorySourceMockRecorder) ReadManagedConversation(ctx, read any) 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadManagedConversation", reflect.TypeOf((*MockHistorySource)(nil).ReadManagedConversation), ctx, read)
 }
 
+// ReadSuggestionConversation mocks base method.
+func (m *MockHistorySource) ReadSuggestionConversation(ctx context.Context, chatID string, after int64) (SuggestionConversation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadSuggestionConversation", ctx, chatID, after)
+	ret0, _ := ret[0].(SuggestionConversation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadSuggestionConversation indicates an expected call of ReadSuggestionConversation.
+func (mr *MockHistorySourceMockRecorder) ReadSuggestionConversation(ctx, chatID, after any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadSuggestionConversation", reflect.TypeOf((*MockHistorySource)(nil).ReadSuggestionConversation), ctx, chatID, after)
+}
+
 // ResolveConversationIdentity mocks base method.
 func (m *MockHistorySource) ResolveConversationIdentity(ctx context.Context, conversationKey string) (mo.Option[Conversation], error) {
 	m.ctrl.T.Helper()

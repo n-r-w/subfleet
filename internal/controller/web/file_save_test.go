@@ -23,7 +23,7 @@ func TestSaveWebFileRoutesAndErrors(t *testing.T) {
 	// Arrange a controller with a mocked FileUsecase.
 	ctrl := gomock.NewController(t)
 	files := NewMockFileUsecase(ctrl)
-	svc := New(nil, files, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, files, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	// Act with a valid save request and assert 200 returns refreshed file metadata and text.
 	files.EXPECT().SaveFile(gomock.Any(), SaveFileCommand{
@@ -124,7 +124,7 @@ func TestSaveDiffFileRoutesAndErrors(t *testing.T) {
 	// Arrange a controller with a mocked ReviewUsecase.
 	ctrl := gomock.NewController(t)
 	reviewer := NewMockReviewUsecase(ctrl)
-	svc := New(nil, nil, nil, nil, reviewer, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, reviewer, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	// Act on task diff save and assert 200 returns content_hash and size.
 	reviewer.EXPECT().SaveDiffFile(gomock.Any(), SaveDiffFileCommand{
@@ -312,7 +312,7 @@ func TestSaveBodyStrictValidation(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	files := NewMockFileUsecase(ctrl)
 	reviewer := NewMockReviewUsecase(ctrl)
-	svc := New(nil, files, nil, nil, reviewer, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, files, nil, nil, reviewer, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	// Act and assert representative malformed payloads and wrong-type selectors return 400 on each route.
 	malformed := []struct {

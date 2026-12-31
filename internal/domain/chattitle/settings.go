@@ -1,17 +1,20 @@
 // Package chattitle defines settings, prompt preparation, output normalization, and failure types for chat titles.
 package chattitle
 
-import "github.com/n-r-w/subfleet/internal/domain/settings"
+import (
+	"github.com/n-r-w/subfleet/internal/domain/settings"
+	"github.com/n-r-w/subfleet/internal/domain/textgen"
+)
 
 // Namespace registers shared settings for automatic chat title generation.
 const Namespace = settings.Namespace("chat.title")
 
 // Field keys identify individual chat title preferences.
 const (
-	FieldEnabled      = "enabled"
-	FieldBackend      = "backend"
-	FieldModel        = "model"
-	FieldThinking     = "thinking"
+	FieldEnabled      = textgen.FieldEnabled
+	FieldBackend      = textgen.FieldBackend
+	FieldModel        = textgen.FieldModel
+	FieldThinking     = textgen.FieldThinking
 	FieldInstructions = "instructions"
 )
 
@@ -19,60 +22,21 @@ const (
 const DefaultInstructions = "Write a concise, scannable title (3 to 7 words) capturing the user's main intent " +
 	"in the same language as the prompt. Focus on the concrete task or problem rather than generic greetings."
 
-// Maximum lengths for chat title string preferences.
-const (
-	maxBackendLength      = 128
-	maxModelLength        = 256
-	maxThinkingLength     = 64
-	maxInstructionsLength = 16384
-)
+// Maximum length of the project-overridable title instructions.
+const maxInstructionsLength = 16384
 
 // NamespaceSpec returns the shared settings schema for automatic chat title generation.
 func NamespaceSpec() settings.NamespaceSpec {
 	return settings.NamespaceSpec{
 		Namespace: Namespace,
-		Fields: []settings.FieldSpec{
-			{
-				Key:                  FieldEnabled,
-				Kind:                 settings.KindBool,
-				Default:              settings.BoolValue(false),
-				AllowProjectOverride: false,
-				AllowEmpty:           false,
-				MaxLength:            0,
-			},
-			{
-				Key:                  FieldBackend,
-				Kind:                 settings.KindString,
-				Default:              settings.StringValue(""),
-				AllowProjectOverride: false,
-				AllowEmpty:           true,
-				MaxLength:            maxBackendLength,
-			},
-			{
-				Key:                  FieldModel,
-				Kind:                 settings.KindString,
-				Default:              settings.StringValue(""),
-				AllowProjectOverride: false,
-				AllowEmpty:           true,
-				MaxLength:            maxModelLength,
-			},
-			{
-				Key:                  FieldThinking,
-				Kind:                 settings.KindString,
-				Default:              settings.StringValue(""),
-				AllowProjectOverride: false,
-				AllowEmpty:           true,
-				MaxLength:            maxThinkingLength,
-			},
-			{
-				Key:                  FieldInstructions,
-				Kind:                 settings.KindString,
-				Default:              settings.StringValue(DefaultInstructions),
-				AllowProjectOverride: true,
-				AllowEmpty:           true,
-				MaxLength:            maxInstructionsLength,
-			},
-		},
+		Fields: append(textgen.GlobalFields(), settings.FieldSpec{
+			Key:                  FieldInstructions,
+			Kind:                 settings.KindString,
+			Default:              settings.StringValue(DefaultInstructions),
+			AllowProjectOverride: true,
+			AllowEmpty:           true,
+			MaxLength:            maxInstructionsLength,
+		}),
 	}
 }
 

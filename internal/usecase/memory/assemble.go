@@ -233,6 +233,7 @@ func combineManagedText(item, prev *ManagedItem) {
 	switch {
 	case item.Kind == execution.TurnAccepted:
 		item.Item.Text = prev.Item.Text
+		item.HasImages = prev.HasImages
 	case item.Item.Delta:
 		item.Item.Text = prev.Item.Text + item.Item.Text
 	}

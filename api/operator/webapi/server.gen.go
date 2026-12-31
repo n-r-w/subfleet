@@ -4437,6 +4437,18 @@ type WebPromptBinding struct {
 // WebPromptBindingKind defines model for WebPromptBinding.Kind.
 type WebPromptBindingKind string
 
+// WebPromptSuggestionResponse Next user prompt for the latest settled managed turn.
+type WebPromptSuggestionResponse struct {
+	// Pending Whether generation is still in progress.
+	Pending bool `json:"pending"`
+
+	// Suggestion Editable text, empty when unavailable.
+	Suggestion string `json:"suggestion"`
+
+	// TurnId Settled turn identifier, empty when no turn applies.
+	TurnId string `json:"turnId"`
+}
+
 // WebQueuedMessage defines model for WebQueuedMessage.
 type WebQueuedMessage struct {
 	// Binding Selection of a prompt-bound entry in one session snapshot.
@@ -4611,7 +4623,7 @@ type WebResolvedSettingField struct {
 	Value WebSettingValue `json:"value"`
 }
 
-// WebResolvedSettingsNamespace defines model for WebResolvedSettingsNamespace.
+// WebResolvedSettingsNamespace Shared preferences. In chat.suggestion, enabled, backend, model and thinking are global; only prompt allows a project override.
 type WebResolvedSettingsNamespace struct {
 	Fields     []WebResolvedSettingField         `json:"fields"`
 	Namespace  string                            `json:"namespace"`
@@ -8249,6 +8261,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/web/tasks/{id}/open)
 	OpenTask(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/prompt-suggestion)
+	RequestPromptSuggestion(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/web/tasks/{id}/queue)
 	QueueMessage(w http.ResponseWriter, r *http.Request, id string)
@@ -12839,6 +12854,32 @@ func (siw *ServerInterfaceWrapper) OpenTask(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// RequestPromptSuggestion operation middleware
+func (siw *ServerInterfaceWrapper) RequestPromptSuggestion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestPromptSuggestion(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // QueueMessage operation middleware
 func (siw *ServerInterfaceWrapper) QueueMessage(w http.ResponseWriter, r *http.Request) {
 
@@ -13942,6 +13983,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/messages", wrapper.SendMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/models/refresh", wrapper.RefreshTaskModels)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/open", wrapper.OpenTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/prompt-suggestion", wrapper.RequestPromptSuggestion)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue", wrapper.QueueMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/cancel-edit", wrapper.CancelEdit)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/pause", wrapper.PauseQueue)
@@ -24127,6 +24169,28 @@ func (response OpenTask500JSONResponse) VisitOpenTaskResponse(w http.ResponseWri
 	return err
 }
 
+type RequestPromptSuggestionRequestObject struct {
+	Id string `json:"id"`
+}
+
+type RequestPromptSuggestionResponseObject interface {
+	VisitRequestPromptSuggestionResponse(w http.ResponseWriter) error
+}
+
+type RequestPromptSuggestion200JSONResponse WebPromptSuggestionResponse
+
+func (response RequestPromptSuggestion200JSONResponse) VisitRequestPromptSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type QueueMessageRequestObject struct {
 	Id   string `json:"id"`
 	Body *multipart.Reader
@@ -26392,6 +26456,9 @@ type StrictServerInterface interface {
 
 	// (POST /api/v1/web/tasks/{id}/open)
 	OpenTask(ctx context.Context, request OpenTaskRequestObject) (OpenTaskResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/prompt-suggestion)
+	RequestPromptSuggestion(ctx context.Context, request RequestPromptSuggestionRequestObject) (RequestPromptSuggestionResponseObject, error)
 
 	// (POST /api/v1/web/tasks/{id}/queue)
 	QueueMessage(ctx context.Context, request QueueMessageRequestObject) (QueueMessageResponseObject, error)
@@ -29868,6 +29935,32 @@ func (sh *strictHandler) OpenTask(w http.ResponseWriter, r *http.Request, id str
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(OpenTaskResponseObject); ok {
 		if err := validResponse.VisitOpenTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RequestPromptSuggestion operation middleware
+func (sh *strictHandler) RequestPromptSuggestion(w http.ResponseWriter, r *http.Request, id string) {
+	var request RequestPromptSuggestionRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RequestPromptSuggestion(ctx, request.(RequestPromptSuggestionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestPromptSuggestion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestPromptSuggestionResponseObject); ok {
+		if err := validResponse.VisitRequestPromptSuggestionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
