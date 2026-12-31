@@ -52,16 +52,16 @@ func (*Service) GenerateText(ctx context.Context, req textgenuc.Request) (string
 		return "", err
 	}
 	defer draft.Close()
-	return draft.Append(ctx, req.Prompt)
+	return draft.Generate(ctx, req.Prompt)
 }
 
-// OpenShadow reserves an isolated working directory for a resumable conversation.
+// OpenShadow reserves an isolated working directory for a stable prompt cache identity.
 func (*Service) OpenShadow(_ context.Context, req textgenuc.Request) (textgenuc.Shadow, error) {
 	return openTextSession(req, true)
 }
 
-// openTextSession freezes launch options and keeps native history only for shadow epochs.
-func openTextSession(req textgenuc.Request, persistent bool) (textgenuc.Shadow, error) {
+// openTextSession keeps launch options stable without resuming prior replies.
+func openTextSession(req textgenuc.Request, cacheable bool) (textgenuc.Shadow, error) {
 	binary, err := proc.LookPath(req.Backend.Bin, req.Backend.Env)
 	if err != nil {
 		return textgenuc.Shadow{}, err
@@ -92,20 +92,34 @@ func openTextSession(req textgenuc.Request, persistent bool) (textgenuc.Shadow, 
 	}
 
 	env := proc.LaunchEnvironment(nil, req.Backend.Env, nil)
-	if persistent {
+	if cacheable {
 		id, idErr := uuid.NewRandom()
 		if idErr != nil {
 			cleanup()
 			return textgenuc.Shadow{}, idErr
 		}
 		// An explicit empty source suppresses Pi's independent APPEND_SYSTEM.md discovery.
-		args = append(args, launch.ArgAppendPrompt, "", shadowSessionDir, dir, launch.ArgSessionID, id.String())
+		args = append(args, launch.ArgAppendPrompt, "", launch.ArgSessionID, id.String())
 	} else {
 		args = slices.Insert(args, 1, draftNoSession)
 	}
-	appendTurn := func(ctx context.Context, delta string) (string, error) {
+	generate := func(ctx context.Context, input string) (string, error) {
+		turnArgs := args
+		if cacheable {
+			// Keep Pi's cache key but isolate session discovery from every previous reply.
+			store, storeErr := os.MkdirTemp(dir, "turn-")
+			if storeErr != nil {
+				return "", fmt.Errorf("prepare Pi draft storage: %w", storeErr)
+			}
+			defer func() {
+				if rmErr := os.RemoveAll(store); rmErr != nil {
+					slog.Warn("remove Pi draft storage", "error", rmErr)
+				}
+			}()
+			turnArgs = append(slices.Clone(args), shadowSessionDir, store)
+		}
 		stdout, stderr, runErr := proc.RunWithStdinStdout(
-			ctx, draftName, binary, dir, args, env, delta, draftStdoutLimit+1,
+			ctx, draftName, binary, dir, turnArgs, env, input, draftStdoutLimit+1,
 		)
 		var answer string
 		if runErr == nil {
@@ -122,8 +136,8 @@ func openTextSession(req textgenuc.Request, persistent bool) (textgenuc.Shadow, 
 	}
 
 	return textgenuc.Shadow{
-		Append: appendTurn,
-		Close:  cleanup,
+		Generate: generate,
+		Close:    cleanup,
 	}, nil
 }
 

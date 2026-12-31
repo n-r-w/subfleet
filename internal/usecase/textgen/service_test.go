@@ -72,8 +72,8 @@ func TestSuggestionEpoch(t *testing.T) {
 		SystemPrompt: "suggest",
 		Prompt:       "",
 	}).Return(Shadow{
-		Append: func(_ context.Context, delta string) (string, error) { return delta, nil },
-		Close:  func() { closed++ },
+		Generate: func(_ context.Context, input string) (string, error) { return input, nil },
+		Close:    func() { closed++ },
 	}, nil)
 	req := suggestions.OpenRequest{
 		Backend: "primary",
@@ -85,7 +85,7 @@ func TestSuggestionEpoch(t *testing.T) {
 	session, err := svc.OpenSuggestion(t.Context(), req)
 	// Assert ownership passes to the caller.
 	require.NoError(t, err)
-	require.NotNil(t, session.Append)
+	require.NotNil(t, session.Generate)
 	require.Zero(t, closed)
 	session.Close()
 	require.Equal(t, 1, closed)

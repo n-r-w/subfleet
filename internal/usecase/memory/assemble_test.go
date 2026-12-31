@@ -19,6 +19,22 @@ import (
 	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
 
+// TestSpeakerBoundary checks a truncation marker that falls between two assistant messages.
+func TestSpeakerBoundary(t *testing.T) {
+	t.Parallel()
+	// Arrange a first message filling exactly the opening budget including its role label.
+	var first, last historyBlock
+	first.kind, last.kind = memory.BlockAssistant, memory.BlockAssistant
+	first.text = strings.Repeat("a", (8192-len("[…]"))/3-len("assistant: ")-1)
+	last.text = strings.Repeat("b", 9000) + "?"
+	// Act
+	got := suggestionProse([]historyBlock{first, first, last})
+	// Assert the marker and repeated role label fit without sacrificing the final question.
+	require.LessOrEqual(t, len(got), 8192)
+	require.Contains(t, got, "[…]")
+	require.True(t, strings.HasSuffix(got, "?"))
+}
+
 // TestSuggestionTurn keeps the reply and failure visible after an oversized paste.
 func TestSuggestionTurn(t *testing.T) {
 	t.Parallel()
@@ -27,21 +43,25 @@ func TestSuggestionTurn(t *testing.T) {
 		1,
 		execution.InputSent,
 		"user",
-		"question sfo_hidden data:image/png;base64,QQ== "+strings.Repeat("界", 5000),
+		"question sfo_hidden data:image/png;base64,QQ== "+strings.Repeat("界", 5000)+" user end",
 	)
 	thought := testItem(2, execution.EventKind(execution.Thinking), "reason", "private")
 	tool := testItem(3, execution.EventKind(execution.ToolResult), "tool", "verbose")
-	reply := testItem(4, execution.EventKind(execution.Text), "reply", "answer")
-	end := testItem(5, execution.TurnFinished, "finish", "")
+	reply := testItem(4, execution.EventKind(execution.Text), "reply", "answer"+strings.Repeat("文", 5000))
+	last := testItem(5, execution.EventKind(execution.Text), "last", "final question")
+	end := testItem(6, execution.TurnFinished, "finish", "")
 	end.Outcome, end.Item.Diagnostic = mo.Some(execution.Failed), "timeout sfo_hidden"
-	attempt := testAttempt(1, user, thought, tool, reply, end)
+	attempt := testAttempt(1, user, thought, tool, reply, last, end)
 	attempt.Outcome = end.Outcome
 	// Act on the complete attempt.
 	got := suggestionTurn(&attempt, nil)
 	// Assert bounded, stable, sanitized prose and an independent outcome.
 	require.True(t, utf8.ValidString(got))
-	require.LessOrEqual(t, len(got), 8192)
-	for _, fragment := range []string{"question", "answer", "failed", "timeout"} {
+	require.LessOrEqual(t, len(got), 12<<10+64)
+	require.InDelta(t, 4096, strings.Count(got, "界")*3, 128)
+	require.InDelta(t, 8192, strings.Count(got, "文")*3, 128)
+	require.Equal(t, 2, strings.Count(got, "[…]"))
+	for _, fragment := range []string{"question", "user end", "answer", "final question", "failed", "timeout"} {
 		require.Contains(t, got, fragment)
 	}
 	for _, fragment := range []string{"sfo_hidden", "QQ==", "private", "verbose"} {

@@ -30,12 +30,12 @@ Read durable managed chat history from `subfleet.db`, reusing the sanitized bloc
 ### Backend execution and prompt caching
 
 - Reuse existing non-terminal Subfleet CLI backends (`pi`, `codex`, `acp`; excluding `tmux`) so operators can pick a fast, inexpensive model already covered by their CLI subscriptions without configuring separate API keys.
-- Run a dedicated lightweight background shadow session per managed chat, evicted after idle TTL and resumable when needed, isolated from Subfleet MCP tools and main-chat orchestration.
+- Keep a filtered main-chat prefix per managed chat. Generate each suggestion independently, without resuming generator history. Only sent messages enter the prefix, including any edits made before sending.
 - Apply backend-supported isolation: disable tools, disable MCP, replace the native coding system prompt, and isolate session storage where supported (`pi` supports `--no-mcp`, `tools: []`, `replace_system_prompt: true`, and a separate `session_dir`; `acp` Antigravity supports an empty tool list). On backends that retain their native preamble or tool definitions (`codex`, generic `acp`), run in read-only / no-MCP mode with explicit prompt instructions to reply only with the suggested prompt.
 - Preserve provider prompt caching while bounding context growth via an **append-only prefix with high-water / low-water epoch rollover**:
   - Keep the configured system prompt fixed without volatile timestamps or changing metadata.
-  - Format each newly settled turn once into a deterministic snapshot and send only the new delta to the shadow session so the existing prefix stays unchanged and hits provider prompt caches.
-  - Avoid per-turn sliding-window trimming (which invalidates prefix caches on every turn). When accumulated shadow-session history crosses a high-water budget threshold, retire the shadow session and open a fresh one seeded with the chat title (and optionally a short digest of dropped turns) plus the most recent filtered turns up to a lower low-water threshold, restoring cache hits for subsequent turns.
+  - Append newly settled turns to the local prefix and send the complete window on each request. Preserve the prefix byte for byte for provider caching; actual cache hits depend on the backend. Pi keeps a stable session ID with fresh session storage, Codex runs ephemeral requests, and ACP opens a fresh session per request.
+  - Avoid per-turn sliding-window trimming (which invalidates prefix caches on every turn). When the window exceeds 64 KiB, rebuild it from the chat title and the newest whole turns fitting in 32 KiB.
 
 ### Settings and RM50 dependency
 
@@ -47,7 +47,7 @@ Use [RM50 shared settings in SQLite](../shared-settings/proposal.md) for persist
 ## Implementation decisions
 
 - Keep the latest suggestion in daemon memory, not in the chat transcript. Evict idle shadow state after 15 minutes. A later request can rebuild the context from durable history.
-- Count filtered UTF-8 input bytes. Above 64 KiB, start a new epoch with the title and the newest whole turns that fit within 32 KiB. No summary call is required.
+- Count filtered UTF-8 input bytes. Per turn, allow 4 KiB for user messages and 8 KiB for assistant replies. For oversized content, keep roughly one third from the beginning and two thirds from the end, separated by `[…]`, without splitting UTF-8 characters.
 - The default prompt asks for a single short next message in the conversation language. Tab accepts without sending; Esc dismisses.
 - Log generation errors and suppress repeated requests for the failed result for one minute. Do not display errors in the composer.
 - Reuse the text generation backend selection and isolated driver launches used for titles, with independent session ownership for suggestions. Generic ACP isolation applies to client-mediated permissions and tools; the peer controls its own built-in capabilities.

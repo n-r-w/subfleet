@@ -39,6 +39,60 @@ describe('CodeDiffSurface', () => {
       });
     },
   );
+  // Repeated signature fragments in inserted or deleted statements are not inline matches.
+  it.each([
+    ['split', false],
+    ['unified', false],
+    ['split', true],
+    ['unified', true],
+  ] as const)('pairs only corresponding lines in %s (reverse: %s)', async (layout, reverse) => {
+    // Arrange
+    const before = '\tappendTurn := func(ctx context.Context, delta string) (string, error) {';
+    const after = '\tgenerate := func(ctx context.Context, input string) (string, error) {';
+    const block = [
+      after,
+      '\t\tturnArgs := args',
+      '\t\tif cacheable {',
+      "\t\t\t// Keep Pi's cache key but isolate session discovery from every previous reply.",
+      '\t\t\tstore, storeErr := os.MkdirTemp(dir, "turn-")',
+      '\t\t\tif storeErr != nil {',
+      '\t\t\t\treturn "", fmt.Errorf("prepare Pi draft storage: %w", storeErr)',
+      '\t\t\t}',
+      '\t\t\tdefer func() {',
+      '\t\t\t\tif rmErr := os.RemoveAll(store); rmErr != nil {',
+      '\t\t\t\t\tslog.Warn("remove Pi draft storage", "error", rmErr)',
+      '\t\t\t\t}',
+      '\t\t\t}()',
+      '\t\t\tturnArgs = append(slices.Clone(args), shadowSessionDir, store)',
+      '\t\t}',
+    ];
+    const context = ['return answer', '}', 'next function'];
+
+    // Act
+    const { container } = render(
+      <CodeDiffSurface
+        oldDoc={Text.of([...(reverse ? block : [before]), ...context])}
+        newDoc={Text.of([...(reverse ? [before] : block), ...context])}
+        layout={layout}
+        editable={false}
+        lineWrap
+        expandUnchanged
+      />,
+    );
+
+    // Assert
+    await vi.waitFor(() => {
+      const rows = Array.from(container.querySelectorAll('.sf-partial-change'));
+      expect(rows.map((row) => row.textContent).sort()).toEqual([before, after].sort());
+      for (const row of rows) {
+        const words = Array.from(
+          row.querySelectorAll('.cm-changedText, .cm-deletedText'),
+          (span) => span.textContent,
+        ).join('');
+        expect(words).toBe(row.textContent === before ? 'appendTurndelta' : 'generateinput');
+      }
+    });
+  });
   // Split keeps baseline A strictly read-only while working-tree B is editable and saves on Ctrl+S.
   it('enforces read-only baseline in Split and preserves undo/redo across Split <-> Unified', () => {
     // Arrange an editable Split diff with an imperative handle.

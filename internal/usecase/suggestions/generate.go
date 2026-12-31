@@ -19,7 +19,7 @@ func (s *Service) generate(ctx context.Context, id string, current *entry, prior
 	result, err := s.suggest(ctx, id, current, &prior)
 	ttl := idleTTL
 	if err != nil {
-		// Failed appends may have changed native history; never reuse an uncertain prefix.
+		// Release the failed backend before retrying with a fresh history window.
 		prior.retire()
 		ttl = failureCooldown
 		if !errors.Is(ctx.Err(), context.Canceled) {
@@ -83,7 +83,7 @@ func (s *Service) suggest(ctx context.Context, id string, current *entry, prefix
 			return result, err
 		}
 	}
-	reply, err := prefix.session.Append(ctx, input)
+	reply, err := prefix.session.Generate(ctx, input)
 	if err != nil {
 		return result, err
 	}
@@ -92,7 +92,7 @@ func (s *Service) suggest(ctx context.Context, id string, current *entry, prefix
 		return result, errors.New("empty prompt suggestion")
 	}
 	prefix.cursor = h.Cursor
-	prefix.size += len(input)
+	prefix.input = input
 	return result, nil
 }
 
@@ -103,8 +103,8 @@ func (s *Service) input(ctx context.Context, id string, prefix *epoch) (History,
 		return h, "", err
 	}
 	if prefix.session.Close != nil {
-		if delta, fits := prefix.delta(h.Turns); fits {
-			return h, delta, nil
+		if input, fits := prefix.extend(h.Turns); fits {
+			return h, input, nil
 		}
 		prefix.retire()
 		h, err = s.history.SuggestionHistory(ctx, id, 0)

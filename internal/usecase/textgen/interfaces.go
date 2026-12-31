@@ -22,10 +22,10 @@ type Request struct {
 	Prompt       string            // Bounded one-shot input; empty when opening a shadow.
 }
 
-// Shadow owns an isolated conversation until its caller releases the epoch.
+// Shadow binds backend settings for independent generations with a shared prompt prefix.
 type Shadow = suggestions.Session
 
-// Generator supports isolated one-shot calls and append-only conversations.
+// Generator supports isolated one-shot calls and cacheable suggestion requests.
 type Generator interface {
 	// OpenShadow binds the backend, model and fixed instructions for one epoch.
 	OpenShadow(ctx context.Context, req Request) (Shadow, error)

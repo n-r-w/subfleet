@@ -8,7 +8,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/suggestions"
 )
 
-// OpenSuggestion selects a backend once and transfers its conversation to the requesting epoch.
+// OpenSuggestion selects a backend once and transfers its generation settings to the requesting epoch.
 func (s *Service) OpenSuggestion(ctx context.Context, req suggestions.OpenRequest) (suggestions.Session, error) {
 	selected, err := s.selectCandidate(ctx, req.Backend)
 	if err != nil {

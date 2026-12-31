@@ -20,7 +20,7 @@ import (
 	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 )
 
-// TestShadowConversation exercises isolated storage and delta-only continuation.
+// TestShadowConversation checks independent requests with stable cache inputs.
 func TestShadowConversation(t *testing.T) {
 	t.Parallel()
 	// Arrange a native peer recording each request in its private working directory.
@@ -30,7 +30,7 @@ func TestShadowConversation(t *testing.T) {
 	writeDraftCLI(t, dir, `printf '%s' "$PWD" > "$CAPTURE"
  input=$(/bin/cat)
  case "$*" in
- *"--no-tools --no-mcp"*"--system-prompt system rules"*"--session-dir $PWD --session-id "*) ;;
+ *"--no-tools --no-mcp"*"--system-prompt system rules"*"--session-dir $PWD/"*) ;;
  *) exit 5;; esac
  # Require an explicit empty source, distinct from a missing argument.
  check_append() {
@@ -41,11 +41,15 @@ func TestShadowConversation(t *testing.T) {
    return 1
  }
  check_append "$@" || exit 8
+ while [ "$1" != "--session-id" ]; do shift; done
+ [ ! -e "$4/prior" ] || exit 9
+ : > "$4/prior"
  if [ -f args ]; then
- [ "$input" = delta ] && [ "$*" = "$(/bin/cat args)" ] || exit 6
+ [ "$input" = delta ] && [ "$2" = "$(/bin/cat args)" ] || exit 6
  else
  [ "$input" = seed ] || exit 7
- printf '%s' "$*" > args
+ [ "$3" = --session-dir ] && [ -n "$2" ] || exit 10
+ printf '%s' "$2" > args
  fi
  printf '%s\n' '{"type":"message_end","message":{"role":"user","content":"request"}}'
  printf '{"type":"message_end","message":{"role":"assistant","content":[`+
@@ -54,11 +58,11 @@ func TestShadowConversation(t *testing.T) {
 	// Act on two successive turns of one epoch.
 	epoch, err := New().OpenShadow(t.Context(), req)
 	require.NoError(t, err)
-	first, err := epoch.Append(t.Context(), "seed")
+	first, err := epoch.Generate(t.Context(), "seed")
 	require.NoError(t, err)
-	second, err := epoch.Append(t.Context(), "delta")
+	second, err := epoch.Generate(t.Context(), "delta")
 	epoch.Close()
-	// Assert the new reply contains only the delta and the private directory is gone.
+	// Assert the reply uses the current request and the private directory is gone.
 	require.NoError(t, err)
 	require.Contains(t, first, "seed")
 	require.Equal(t, "delta", second)

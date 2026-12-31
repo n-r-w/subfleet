@@ -2,7 +2,6 @@ import { CloseOutlined } from '@ant-design/icons';
 import { history, historyField } from '@codemirror/commands';
 import {
   type Chunk,
-  type DiffConfig,
   getChunks,
   getOriginalDoc,
   MergeView,
@@ -63,8 +62,7 @@ import { loadLanguageSupport } from './languages';
 import { type EditorTarget, editorTarget } from './lineSelection';
 import './codeEditor.css';
 
-/** Bounded client-side diff limits preventing UI stalls on large heavily-rewritten files. */
-const DIFF_CONFIG: DiffConfig = { scanLimit: 1000, timeout: 1000 };
+import { DIFF_CONFIG } from './lineDiff';
 
 /** Default unchanged-region folding thresholds matching Git diff context. */
 const COLLAPSE_UNCHANGED = { margin: 3, minSize: 4 } as const;

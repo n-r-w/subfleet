@@ -35,10 +35,10 @@ type OpenRequest struct {
 	System  string // Stable instructions for this conversation.
 }
 
-// Session owns one isolated conversation until its epoch ends.
+// Session owns fixed backend settings and cache identity until its epoch ends.
 type Session struct {
-	Append func(context.Context, string) (string, error) // Submit only new history.
-	Close  func()                                        // Release subprocess and private session storage.
+	Generate func(context.Context, string) (string, error) // Generate from a complete prompt without prior replies.
+	Close    func()                                        // Release subprocess and private session storage.
 }
 
 // Runner selects and opens a backend for a fresh epoch.

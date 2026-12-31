@@ -22,7 +22,7 @@ const (
 // entry belongs to a single chat until replaced under the service lock.
 type entry struct {
 	project string                          // Project whose override governs this session.
-	prefix  epoch                           // Resumable history while no worker owns the session.
+	prefix  epoch                           // Filtered main chat prefix held between requests.
 	result  mo.Option[web.PromptSuggestion] // No result after a turn boundary until the next request.
 	cancel  context.CancelFunc              // Cancels the pending worker, nil once complete.
 	expiry  *time.Timer                     // Evicts idle state, nil during generation.
@@ -97,7 +97,7 @@ func (s *Service) Request(ctx context.Context, id string) web.PromptSuggestion {
 	return pending
 }
 
-// Invalidate supersedes a draft but keeps a completed session for the next delta.
+// Invalidate supersedes a draft but retains the main chat prefix for the next request.
 func (s *Service) Invalidate(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

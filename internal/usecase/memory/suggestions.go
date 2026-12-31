@@ -15,15 +15,17 @@ import (
 
 // Snapshot budgets reserve space for each category even after a large paste.
 const (
-	suggestionProseBytes    = 3072
-	suggestionMarkersBytes  = 512
-	suggestionWorkflowBytes = 160
-	suggestionOutcomeBytes  = 1024
-	suggestionTitleBytes    = 512
-	suggestionImage         = "[image attached]"
-	suggestionWorkflow      = "workflow: "
-	suggestionChild         = "subagent: "
-	suggestionLabel         = ": "
+	suggestionUserBytes      = 4 << 10
+	suggestionAssistantBytes = 8 << 10
+	suggestionGap            = "[…]"
+	suggestionMarkersBytes   = 512
+	suggestionWorkflowBytes  = 160
+	suggestionOutcomeBytes   = 1024
+	suggestionTitleBytes     = 512
+	suggestionImage          = "[image attached]"
+	suggestionWorkflow       = "workflow: "
+	suggestionChild          = "subagent: "
+	suggestionLabel          = ": "
 )
 
 // SuggestionHistory reads one managed chat directly, independently of search indexing.
@@ -76,11 +78,8 @@ func (s *Service) SuggestionHistory(ctx context.Context, chatID string, after in
 
 // suggestionTurn shares managed row folding and category extraction but omits tool payloads entirely.
 func suggestionTurn(attempt *ManagedAttempt, children []ManagedChildSettlement) string {
-	var prose, transitions, settlements strings.Builder
-	remaining := map[memory.BlockKind]int{
-		memory.BlockUser:      suggestionProseBytes,
-		memory.BlockAssistant: suggestionProseBytes,
-	}
+	var transitions, settlements strings.Builder
+	var prose []historyBlock
 	var diagnostic string
 	rows := foldManaged(attempt.Items)
 	for i := range rows {
@@ -106,17 +105,14 @@ func suggestionTurn(attempt *ManagedAttempt, children []ManagedChildSettlement) 
 				}
 				continue
 			}
-			budget := remaining[block.kind]
-			if budget <= len(block.kind)+len(suggestionLabel)+1 {
+			if block.kind != memory.BlockUser && block.kind != memory.BlockAssistant {
 				continue
 			}
-			text := suggestionText(block.text)
+			block.text = suggestionText(block.text)
 			if item.HasImages {
-				text = joinText(suggestionImage, text)
+				block.text = joinText(suggestionImage, block.text)
 			}
-			line := suggestionClip(string(block.kind)+suggestionLabel+text, budget-1) + "\n"
-			prose.WriteString(line)
-			remaining[block.kind] -= len(line)
+			prose = append(prose, block)
 		}
 	}
 	for i := range children {
@@ -128,11 +124,66 @@ func suggestionTurn(attempt *ManagedAttempt, children []ManagedChildSettlement) 
 	}
 	// Count the separators against the respective section budgets.
 	return joinText(
-		strings.TrimSpace(prose.String()),
+		suggestionProse(prose),
 		suggestionClip(strings.TrimSpace(transitions.String()), suggestionMarkersBytes-1),
 		suggestionClip(strings.TrimSpace(settlements.String()), suggestionMarkersBytes-1),
 		suggestionClip(outcome, suggestionOutcomeBytes-1),
 	)
+}
+
+// suggestionProse budgets each speaker across the turn without reordering interleaved messages.
+func suggestionProse(blocks []historyBlock) string {
+	clipSpeaker(blocks, memory.BlockUser, suggestionUserBytes)
+	clipSpeaker(blocks, memory.BlockAssistant, suggestionAssistantBytes)
+	var out strings.Builder
+	for _, block := range blocks {
+		if block.text != "" {
+			out.WriteString(string(block.kind) + suggestionLabel + block.text + "\n")
+		}
+	}
+	return strings.TrimSpace(out.String())
+}
+
+// clipSpeaker retains one third of the opening and two thirds of the ending, including role labels.
+func clipSpeaker(blocks []historyBlock, kind memory.BlockKind, limit int) {
+	overhead := len(kind) + len(suggestionLabel) + 1
+	size := 0
+	for _, b := range blocks {
+		if b.kind == kind {
+			size += overhead + len(b.text)
+		}
+	}
+	if size <= limit {
+		return
+	}
+
+	// The gap can occupy its own labeled block when the opening ends at a message boundary.
+	available := limit - len(suggestionGap) - overhead
+	const openingDivisor = 3
+	head := available / openingDivisor
+	tail := available - head
+	offset := 0
+	marked := false
+	for i := range blocks {
+		b := &blocks[i]
+		if b.kind != kind {
+			continue
+		}
+		start := offset
+		offset += overhead + len(b.text)
+		if offset <= head || start >= size-tail {
+			continue
+		}
+		var kept string
+		if !marked {
+			kept = suggestionClip(b.text, max(0, head-start-overhead)) + suggestionGap
+			marked = true
+		}
+		if n := offset - (size - tail) - overhead; n > 0 {
+			kept += strings.ToValidUTF8(b.text[len(b.text)-n:], "")
+		}
+		b.text = kept
+	}
 }
 
 // suggestionText removes embedded media and workflow coordinates before truncation.

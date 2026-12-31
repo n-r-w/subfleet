@@ -250,21 +250,21 @@ func TestGenerateTextIsolatedProtocol(t *testing.T) {
 			}
 
 			if mode == "ok" {
-				// Act by continuing an isolated conversation on the same live peer.
+				// Act by generating twice with the same backend settings.
 				epoch, err := svc.OpenShadow(t.Context(), req)
 				require.NoError(t, err)
-				_, err = epoch.Append(t.Context(), req.Prompt)
+				_, err = epoch.Generate(t.Context(), req.Prompt)
 				require.NoError(t, err)
-				reply, err := epoch.Append(t.Context(), "delta")
+				reply, err := epoch.Generate(t.Context(), "delta")
 				epoch.Close()
-				// Assert one handshake, one instruction prefix and independent replies.
+				// Assert each independent session receives the fixed instructions.
 				require.NoError(t, err)
 				require.Equal(t, "Hello title", reply)
 				data, err := os.ReadFile(transcriptFile)
 				require.NoError(t, err)
-				require.Equal(t, 1, strings.Count(string(data), `"method":"session/new"`))
-				require.Equal(t, 1, strings.Count(string(data), req.SystemPrompt))
-				require.Contains(t, string(data), `"text":"delta"`)
+				require.Equal(t, 2, strings.Count(string(data), `"method":"session/new"`))
+				require.Equal(t, 2, strings.Count(string(data), req.SystemPrompt))
+				require.Contains(t, string(data), `"text":"Return one short title.\n\ndelta"`)
 				return
 			}
 

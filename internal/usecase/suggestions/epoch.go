@@ -10,11 +10,11 @@ const (
 	separator   = "\n\n"
 )
 
-// epoch owns one backend session and its successfully submitted history prefix.
+// epoch retains only the main chat prefix and fixed backend settings.
 type epoch struct {
 	session Session // Operations bound when the epoch opens.
 	cursor  int64   // Durable settlement position of the last successful append.
-	size    int     // Cumulative filtered input bytes.
+	input   string  // Full filtered prompt, excluding all generator replies.
 }
 
 // retire closes the owned session before abandoning its cursor or reseeding.
@@ -25,16 +25,18 @@ func (e *epoch) retire() {
 	}
 }
 
-// delta joins only newly settled snapshots, stopping as soon as rollover is required.
-func (e epoch) delta(turns []string) (string, bool) {
+// extend keeps the existing bytes unchanged for provider prefix caching.
+func (e epoch) extend(turns []string) (string, bool) {
+	if len(turns) == 0 {
+		return "", true
+	}
 	var input strings.Builder
+	input.WriteString(e.input)
 	for _, turn := range turns {
-		if input.Len() > 0 {
-			input.WriteString(separator)
-		}
-		if e.size+input.Len()+len(turn) > highWater {
+		if input.Len()+len(separator)+len(turn) > highWater {
 			return "", false
 		}
+		input.WriteString(separator)
 		input.WriteString(turn)
 	}
 	return input.String(), true

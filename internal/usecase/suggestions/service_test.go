@@ -67,10 +67,10 @@ func TestSuggestionSession(t *testing.T) {
 		second.Cursor = 29
 		second.LatestTurnID = 2
 		second.Turns = []string{"next"}
-		var deltas []string
+		var inputs []string
 		session := Session{
-			Append: func(_ context.Context, delta string) (string, error) {
-				deltas = append(deltas, delta)
+			Generate: func(_ context.Context, input string) (string, error) {
+				inputs = append(inputs, input)
 				return " retry ", nil
 			},
 			Close: func() { released++ },
@@ -106,7 +106,7 @@ func TestSuggestionSession(t *testing.T) {
 		require.True(t, svc.Request(t.Context(), "chat").Pending)
 		synctest.Wait()
 		require.Equal(t, "2", svc.Request(t.Context(), "chat").TurnID)
-		require.Equal(t, []string{"Chat: Topic\n\nfailed", "next"}, deltas)
+		require.Equal(t, []string{"Chat: Topic\n\nfailed", "Chat: Topic\n\nfailed\n\nnext"}, inputs)
 		time.Sleep(idleTTL)
 		synctest.Wait()
 		require.Equal(t, 1, released)
@@ -133,7 +133,7 @@ func TestRollover(t *testing.T) {
 		var inputs []string
 		closed := 0
 		session := Session{
-			Append: func(_ context.Context, input string) (string, error) {
+			Generate: func(_ context.Context, input string) (string, error) {
 				inputs = append(inputs, input)
 				return "draft", nil
 			},
@@ -172,8 +172,8 @@ func TestSuggestionCancellation(t *testing.T) {
 		history.EXPECT().SuggestionHistory(gomock.Any(), "chat", int64(0)).Return(settled(), nil).Times(5)
 		released := 0
 		runner.EXPECT().OpenSuggestion(gomock.Any(), gomock.Any()).Return(Session{
-			Append: func(ctx context.Context, _ string) (string, error) { <-ctx.Done(); return "obsolete", nil },
-			Close:  func() { released++ },
+			Generate: func(ctx context.Context, _ string) (string, error) { <-ctx.Done(); return "obsolete", nil },
+			Close:    func() { released++ },
 		}, nil).Times(5)
 		// Act and assert lifecycle boundaries cancel a pending call.
 		for i, cancel := range []func(){
@@ -261,8 +261,8 @@ func TestSuggestionCooldown(t *testing.T) {
 		history.EXPECT().SuggestionHistory(gomock.Any(), "chat", int64(0)).Return(settled(), nil).Times(2)
 		closed := 0
 		runner.EXPECT().OpenSuggestion(gomock.Any(), gomock.Any()).Return(Session{
-			Append: func(context.Context, string) (string, error) { return "", errors.New("quota") },
-			Close:  func() { closed++ },
+			Generate: func(context.Context, string) (string, error) { return "", errors.New("quota") },
+			Close:    func() { closed++ },
 		}, nil).Times(2)
 		// Act and assert failure terminates polling until a later request.
 		require.True(t, svc.Request(t.Context(), "chat").Pending)

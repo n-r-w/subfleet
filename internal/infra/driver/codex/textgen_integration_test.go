@@ -20,7 +20,7 @@ import (
 	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 )
 
-// TestShadowConversation exercises isolated storage and delta-only continuation.
+// TestShadowConversation checks independent requests with stable cache inputs.
 func TestShadowConversation(t *testing.T) {
 	t.Parallel()
 	// Arrange a native peer recording each request in its private working directory.
@@ -29,27 +29,22 @@ func TestShadowConversation(t *testing.T) {
 	req.Backend.Env["CAPTURE"] = filepath.Join(dir, "cwd")
 	writeDraftCLI(t, dir, `printf '%s' "$PWD" > "$CAPTURE"
  input=$(/bin/cat)
- case "$*" in *"--sandbox read-only --ignore-user-config --ignore-rules --no-subagents"*"--json"*) ;; *) exit 5;; esac
- case "$*" in
- *"resume thread-abc -"*) [ "$input" = delta ] || exit 6;;
- *) [ "$input" = 'system rules
-
-seed' ] || exit 7;;
- esac
+ case "$*" in *"exec --ephemeral --sandbox read-only"*) ;; *) exit 5;; esac
+ case "$*" in *"resume"*) exit 6;; esac
  while [ "$1" != "-o" ]; do shift; done
  printf '%s' "$input" > "$2"
  printf '%s\n' '{"type":"thread.started","thread_id":"thread-abc"}'`)
 	// Act on two successive turns of one epoch.
 	epoch, err := New("test").OpenShadow(t.Context(), req)
 	require.NoError(t, err)
-	first, err := epoch.Append(t.Context(), "seed")
+	first, err := epoch.Generate(t.Context(), "seed")
 	require.NoError(t, err)
-	second, err := epoch.Append(t.Context(), "delta")
+	second, err := epoch.Generate(t.Context(), "delta")
 	epoch.Close()
-	// Assert the new reply contains only the delta and the private directory is gone.
+	// Assert the reply uses the current request and the private directory is gone.
 	require.NoError(t, err)
 	require.Contains(t, first, "seed")
-	require.Equal(t, "delta", second)
+	require.Equal(t, "system rules\n\ndelta", second)
 	cwd, err := os.ReadFile(req.Backend.Env["CAPTURE"])
 	require.NoError(t, err)
 	require.NoDirExists(t, string(cwd))
