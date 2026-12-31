@@ -4651,6 +4651,11 @@ export interface components {
              * @description Latest failure requiring operator attention; omitted if none.
              */
             failure_cursor?: number;
+            /**
+             * Format: int64
+             * @description Latest terminal alert for tab and sound notifications: stopped managed root completion or failure (excluding manual stop), or external root workflow exit or delegated failure; omitted if none.
+             */
+            alert_cursor?: number;
         };
         WebTaskOutcomesResponse: {
             /** @description Opaque continuity cut to pass when opening a live stream. */

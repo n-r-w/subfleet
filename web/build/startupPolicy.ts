@@ -26,6 +26,7 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-html-preview-actions',
     '.sf-hosted-review',
     '.sf-git-settings',
+    '.sf-notification-settings',
     '.sf-settings-dialog',
     '.sf-terminal-pane',
     '.sf-project-workspace',
@@ -37,7 +38,7 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     {
       label: 'Git changes, reviews and writing preferences',
       pattern:
-        /(^|\/)src\/components\/(changes\/(ChangesPanel|HostedReviewView|DiffView|DiffViewerPage)|settings\/(SettingsModal|ProjectGitSettingsTab))\.tsx(\?|$)/,
+        /(^|\/)src\/components\/(changes\/(ChangesPanel|HostedReviewView|DiffView|DiffViewerPage)|settings\/(SettingsModal|ProjectGitSettingsTab|NotificationSettingsSection))\.tsx(\?|$)/,
     },
     {
       label: 'xterm.js and addons',

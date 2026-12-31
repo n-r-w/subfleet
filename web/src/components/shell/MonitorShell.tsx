@@ -46,6 +46,7 @@ import {
   useFileBrowser,
 } from '../../state/useFileBrowser';
 import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
+import { useNotificationPreferences, useTabNotifications } from '../../state/useNotifications';
 import { useOutcomes } from '../../state/useOutcomes';
 import { usePanels } from '../../state/usePanels';
 import { useProjectGroupsScope } from '../../state/useProjectGroups';
@@ -467,8 +468,10 @@ function WorkbenchShell({
   // Child review can expose its own Find while the root remains covered for attention and viewed writes.
   const timelineCovered =
     activeTranscriptCovered || viewingSession || memory.searchOpen || memory.settings[0] !== null;
+  const notifications = useNotificationPreferences();
   const {
     unseen,
+    alertsSnapshot,
     filterUnseen,
     outcomeQuery,
     outcomeCursor,
@@ -476,7 +479,7 @@ function WorkbenchShell({
     awaitingOutcomesCut,
     noteCoveredAttention,
     retireCoveredAttention,
-  } = useOutcomes(snapshot, { timelineCovered });
+  } = useOutcomes(snapshot, { timelineCovered, keepActiveWhenHidden: notifications.enabled });
   const [initialCutsSettled, setInitialCutsSettled] = useState(false);
   const awaitingCuts = chatList.awaitingFleetCut || awaitingOutcomesCut;
   useEffect(() => {
@@ -516,7 +519,15 @@ function WorkbenchShell({
       monitor,
       onMonitorRemoved,
       onGrantInvalid,
+      keepOutcomesActive: notifications.enabled,
     });
+  useTabNotifications({
+    enabled: notifications.enabled,
+    intervalSeconds: notifications.intervalSeconds,
+    alertsSnapshot,
+    connectionState,
+    daemonRestartCount: fileAvailability.epoch,
+  });
   const { markActivityStale } = chatList;
   useLayoutEffect(() => {
     if (connectionState === 'disconnected') markActivityStale();
@@ -1314,6 +1325,7 @@ function WorkbenchShell({
         onReconnect={reconnectNow}
         navigation={topBarNavigation}
         sending={work.sending}
+        notifications={notifications}
         boardOpen={boardOpen}
         boardButtonRef={boardButtonRef}
         onToggleBoard={handleToggleBoard}

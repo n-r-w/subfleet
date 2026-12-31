@@ -132,6 +132,7 @@ func (s *Service) GetTaskOutcomes(
 				Cursor:          mark.Cursor,
 				AttentionCursor: mark.AttentionCursor,
 				FailureCursor:   mark.FailureCursor.ToPointer(),
+				AlertCursor:     mark.AlertCursor.ToPointer(),
 			}
 		}),
 	}, nil

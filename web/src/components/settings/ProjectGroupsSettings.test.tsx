@@ -130,6 +130,12 @@ describe('ProjectGroupsSettings', () => {
             activeTab="groups"
             onSelectTab={onSelectTab}
             sending={['queue', vi.fn()]}
+            notifications={{
+              enabled: false,
+              intervalSeconds: 30,
+              setEnabled: vi.fn(),
+              setIntervalSeconds: vi.fn(),
+            }}
             onClose={vi.fn()}
           />
         </ConfigProvider>

@@ -1,6 +1,7 @@
 import { SettingOutlined } from '@ant-design/icons';
 import { Button, Modal } from 'antd';
 import { useState } from 'react';
+import type { NotificationPreferences } from '../../state/useNotifications';
 import type { QuotaController } from '../../state/useQuota';
 import type { Workbench } from '../../state/useWorkbench';
 import MemorySettingsSection from '../memory/MemorySettingsSection';
@@ -8,6 +9,7 @@ import { ProjectTabs } from '../projects/ProjectTabs';
 import SendingPreferences from '../shell/SendingPreferences';
 import { ViewHeader } from '../ui/ViewHeader';
 import { GitWritingForm } from './GitWritingForm';
+import NotificationSettingsSection from './NotificationSettingsSection';
 import ProjectGroupsSettings from './ProjectGroupsSettings';
 import QuotaSettingsSection from './QuotaSettingsSection';
 import './git-settings.css';
@@ -29,6 +31,7 @@ export default function SettingsModal({
   activeTab,
   onSelectTab,
   sending,
+  notifications,
   quota,
   onClose,
   afterClose,
@@ -36,6 +39,8 @@ export default function SettingsModal({
   /** Active settings tab. */ activeTab: SettingsTab;
   /** Switches to another settings tab. */ onSelectTab: (tab: SettingsTab) => void;
   /** Current message-sending preference and setter. */ sending: Workbench['sending'];
+  /** Browser-local tab and sound notification preferences. */
+  notifications: NotificationPreferences;
   /** Shared subscription quota controller when mounted from the live shell. */
   quota?: QuotaController;
   /** Dismisses the modal. */ onClose: () => void;
@@ -80,6 +85,7 @@ export default function SettingsModal({
         >
           <div className="sf-settings-slot">
             <SendingPreferences sending={sending} />
+            <NotificationSettingsSection notifications={notifications} />
             {quota && <QuotaSettingsSection quota={quota} />}
           </div>
           <div className="sf-project-footer">

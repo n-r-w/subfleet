@@ -1,0 +1,89 @@
+/* Feature-local styles for Notifications controls inside Settings > General. */
+.sf-notification-settings {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--sf-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--sf-text);
+}
+
+.sf-notification-settings-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sf-text);
+}
+
+.sf-notification-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sf-notification-settings-group-disabled {
+  opacity: 0.55;
+}
+
+.sf-notification-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.sf-notification-settings-label {
+  color: var(--sf-text);
+  cursor: pointer;
+}
+
+.sf-notification-settings-group-disabled .sf-notification-settings-label {
+  cursor: default;
+}
+
+.sf-notification-settings-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--sf-border);
+  border-radius: 5px;
+  background: var(--sf-bg);
+}
+
+.sf-notification-settings-field:focus-within {
+  border-color: var(--sf-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sf-accent) 22%, transparent);
+}
+
+.sf-notification-settings-input {
+  width: 52px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--sf-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  outline: none;
+}
+
+.sf-notification-settings-input:disabled {
+  cursor: not-allowed;
+}
+
+.sf-notification-settings-unit {
+  font-size: 12px;
+  color: var(--sf-text-muted);
+  user-select: none;
+}
+
+.sf-notification-settings-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--sf-text-muted);
+  line-height: 1.45;
+}

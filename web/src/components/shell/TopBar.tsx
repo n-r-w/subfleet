@@ -11,6 +11,7 @@ import { lazy, memo, type RefObject, Suspense, useEffect, useRef, useState } fro
 import { ApiError } from '../../api/client';
 import type { FleetActivity, ReloadResult } from '../../api/types';
 import type { ThemeMode } from '../../state/theme';
+import type { NotificationPreferences } from '../../state/useNotifications';
 import type { usePanels } from '../../state/usePanels';
 import type { ProjectGroupsScope } from '../../state/useProjectGroups';
 import type { QuotaController } from '../../state/useQuota';
@@ -157,10 +158,11 @@ const inspectorSurfaces = {
 // Hosts the tabbed Settings modal and restores focus to whichever TopBar trigger opened it.
 function SettingsHost({
   sending,
+  notifications,
   quota,
   settings: [activeTab, setActiveTab],
   triggerRef,
-}: Pick<TopBarProps, 'sending' | 'quota' | 'settings'> & {
+}: Pick<TopBarProps, 'sending' | 'notifications' | 'quota' | 'settings'> & {
   /** Active TopBar trigger (Settings button or overflow menu trigger) receiving focus on close. */
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
@@ -197,6 +199,7 @@ function SettingsHost({
           activeTab={activeTab}
           onSelectTab={setActiveTab}
           sending={sending}
+          notifications={notifications}
           quota={quota}
           onClose={dismiss}
           afterClose={restoreFocus}
@@ -247,6 +250,8 @@ export interface TopBarProps {
   onToggleBoard: () => void;
   /** Current submit operation, if any. */
   sending: Workbench['sending'];
+  /** Browser-local tab and sound notification preferences. */
+  notifications: NotificationPreferences;
   /** Opens global search when available; absence hides the control. */
   onSearch?: (invoker: HTMLElement) => void;
   /** Controls the active Settings tab externally when search requests diagnostics. */
@@ -274,6 +279,7 @@ export const TopBar = memo(function TopBar({
   boardButtonRef,
   onToggleBoard,
   sending,
+  notifications,
   settings,
   onSearch,
   themeMode,
@@ -472,6 +478,7 @@ export const TopBar = memo(function TopBar({
       </header>
       <SettingsHost
         sending={sending}
+        notifications={notifications}
         quota={quota}
         settings={settings}
         triggerRef={settingsTriggerRef}

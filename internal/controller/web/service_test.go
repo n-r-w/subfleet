@@ -766,6 +766,7 @@ func TestTasksGroupAndSearchModeRoute(t *testing.T) {
 				Cursor:          5,
 				AttentionCursor: 5,
 				FailureCursor:   mo.None[int64](),
+				AlertCursor:     mo.Some[int64](5),
 			},
 			{
 				ID:              "task-2",
@@ -774,6 +775,7 @@ func TestTasksGroupAndSearchModeRoute(t *testing.T) {
 				Cursor:          6,
 				AttentionCursor: 0,
 				FailureCursor:   mo.None[int64](),
+				AlertCursor:     mo.None[int64](),
 			},
 		},
 	}, nil)
@@ -821,8 +823,10 @@ func TestTasksGroupAndSearchModeRoute(t *testing.T) {
 	require.Len(t, outcomesWire.Outcomes, 2)
 	require.Equal(t, "proj-1", outcomesWire.Outcomes[0].ProjectKey)
 	require.Equal(t, &[]string{"grp_a"}, outcomesWire.Outcomes[0].GroupIds)
+	require.Equal(t, new(int64(5)), outcomesWire.Outcomes[0].AlertCursor)
 	require.Equal(t, "proj-2", outcomesWire.Outcomes[1].ProjectKey)
 	require.Nil(t, outcomesWire.Outcomes[1].GroupIds)
+	require.Nil(t, outcomesWire.Outcomes[1].AlertCursor)
 }
 
 // TestTimelineParametersRejectInvalidBounds verifies both HTTP detail routes share strict cursor validation.

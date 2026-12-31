@@ -42,8 +42,9 @@ const (
 const outcomeWhitespace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005" +
 	"\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 
-// taskOutcomeQuery includes unsettled managed roots and probes backwards for newer text attention.
-const taskOutcomeQuery = `WITH ` + taskroot.NavigationCTE + `,
+// taskOutcomeQuery builds the SQL projection for freshness, quiet attention, and managed root work facts.
+func taskOutcomeQuery() string {
+	return `WITH ` + taskroot.NavigationCTE + `,
  delegated AS (
  SELECT a.task_id,a.cursor,` + settlementOutcome + ` AS outcome
  FROM session_events x JOIN session_activity a ON a.session_id=x.session_id AND a.seq=x.seq
@@ -71,23 +72,34 @@ const taskOutcomeQuery = `WITH ` + taskroot.NavigationCTE + `,
  ), settlements AS (
  SELECT task_id,managed,coalesce(max(cursor),0) AS freshness,
    coalesce(max(cursor) FILTER (WHERE attention),0) AS attention,
-   max(cursor) FILTER (WHERE attention AND outcome='` + string(execution.Failed) + `') AS failure
+   max(cursor) FILTER (WHERE attention AND outcome='` + string(execution.Failed) + `') AS failure,
+   coalesce(max(cursor) FILTER (WHERE attention AND outcome='` + string(execution.Stopped) + `'),0) AS stopped,
+   coalesce(max(cursor) FILTER (WHERE attention AND outcome IN (
+     '` + string(execution.Completed) + `','` + string(execution.Failed) + `'
+   )),0) AS terminal
  FROM eligible GROUP BY task_id,managed
  ), marks AS MATERIALIZED (
- SELECT task_id,freshness,failure,coalesce(CASE WHEN managed THEN (
-   SELECT a.cursor FROM session_activity a JOIN managed_events m ON m.id=a.managed_event
-   WHERE a.task_id=settlements.task_id AND a.cursor>settlements.attention AND m.owner=settlements.task_id
-   AND m.kind='` + string(execution.Text) + `' AND trim(m.body,?)<>''
-   ORDER BY a.cursor DESC LIMIT 1
- ) END, attention) AS attention
+ SELECT settlements.task_id,settlements.managed,settlements.freshness,settlements.failure,
+   settlements.stopped,settlements.terminal,
+   coalesce(CASE WHEN settlements.managed THEN (
+     SELECT a.cursor FROM session_activity a JOIN managed_events m ON m.id=a.managed_event
+     WHERE a.task_id=settlements.task_id AND a.cursor>settlements.attention AND m.owner=settlements.task_id
+     AND m.kind='` + string(execution.Text) + `' AND trim(m.body,?)<>''
+     ORDER BY a.cursor DESC LIMIT 1
+   ) END, settlements.attention) AS attention
  FROM settlements
- ) SELECT m.task_id,m.freshness,m.attention,m.failure,
+ ) SELECT m.task_id,m.freshness,m.attention,m.failure,m.managed,m.terminal,m.stopped,
+          coalesce(conv.status,''),
+          ` + admittedOperationIDSubquery("m.task_id", chat.Compact) + `,
+          ` + admittedOperationIDSubquery("m.task_id", chat.Native) + `,
           coalesce(n.origin_git_common_dir,''),coalesce(n.origin_physical_cwd,'')
  FROM marks m
+ LEFT JOIN managed_conversations conv ON conv.owner=m.task_id
  LEFT JOIN navigation_roots n ON n.id=m.task_id
  WHERE m.freshness>0 OR m.attention>0 ORDER BY max(m.freshness,m.attention) DESC`
+}
 
-// ListOutcomeRows projects checkout freshness and operator attention on the same committed activity sequence.
+// ListOutcomeRows projects checkout freshness, quiet attention, and terminal alerts on the same activity sequence.
 func (s *Service) ListOutcomeRows(ctx context.Context) ([]webmonitor.OutcomeRow, error) {
 	var marks []webmonitor.OutcomeRow
 	err := s.withReadSnapshot(ctx, func(read *readSnapshot) (readErr error) {
@@ -95,23 +107,40 @@ func (s *Service) ListOutcomeRows(ctx context.Context) ([]webmonitor.OutcomeRow,
 		if err != nil {
 			return err
 		}
-		rows, err := read.tx.QueryContext(ctx, taskOutcomeQuery, outcomeWhitespace)
+		rows, err := read.tx.QueryContext(ctx, taskOutcomeQuery(), outcomeWhitespace)
 		if err != nil {
 			return fmt.Errorf("query task outcomes: %w", err)
 		}
 		defer func() { readErr = errors.Join(readErr, rows.Close()) }()
 		for rows.Next() {
 			var mark webmonitor.OutcomeRow
+			var managed bool
+			var terminal, stopped int64
+			var chatState chat.State
+			var nativeID mo.Option[string]
 			var gitCommonDir, physicalCWD string
 			if scanErr := rows.Scan(
 				&mark.ID,
 				&mark.Cursor,
 				&mark.AttentionCursor,
 				&mark.FailureCursor,
+				&managed,
+				&terminal,
+				&stopped,
+				&chatState.Status,
+				&chatState.Compaction,
+				&nativeID,
 				&gitCommonDir,
 				&physicalCWD,
 			); scanErr != nil {
 				return fmt.Errorf("scan task outcome: %w", scanErr)
+			}
+			// Reuse chat.State.HasWork as the single owner deciding whether managed root work is still active.
+			attachActiveNative(&chatState, nativeID)
+			if !managed {
+				mark.AlertCursor = mo.TupleToOption(mark.AttentionCursor, mark.AttentionCursor > 0)
+			} else if !chatState.HasWork() && terminal > stopped {
+				mark.AlertCursor = mo.Some(terminal)
 			}
 			mark.ProjectKey = projectid.Key(gitCommonDir, physicalCWD)
 			mark.GroupIDs = slices.Clone(memberships[mark.ProjectKey])

@@ -13881,6 +13881,10 @@ components:
           type: integer
           format: int64
           description: Latest failure requiring operator attention; omitted if none.
+        alert_cursor:
+          type: integer
+          format: int64
+          description: 'Latest terminal alert for tab and sound notifications: stopped managed root completion or failure (excluding manual stop), or external root workflow exit or delegated failure; omitted if none.'
       description: Checkout freshness and unread attention on the task activity sequence.
     WebTaskOutcomesResponse:
       type: object

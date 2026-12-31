@@ -169,6 +169,8 @@ type OutcomeRow struct {
 	Cursor          int64            // Latest subtree settlement or workflow exit; zero if none.
 	AttentionCursor int64            // Latest event requiring operator attention; zero if none.
 	FailureCursor   mo.Option[int64] // Latest failure requiring operator attention, if any.
+	// Latest terminal alert: stopped managed completion/failure, or external workflow exit/delegated failure.
+	AlertCursor mo.Option[int64]
 }
 
 // SessionPosition associates a transcript event with its task cursor and any committed settlement.

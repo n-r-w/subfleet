@@ -8,6 +8,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
@@ -63,6 +64,7 @@ func TestManagedTaskOutcomeMarks(t *testing.T) {
 		Cursor:          106,
 		AttentionCursor: 104,
 		FailureCursor:   mo.None[int64](),
+		AlertCursor:     mo.None[int64](),
 	}
 	require.Equal(t, []webmonitor.OutcomeRow{childMarks}, marks)
 
@@ -97,15 +99,37 @@ func TestManagedTaskOutcomeMarks(t *testing.T) {
 	childMarks.Cursor = 107
 	require.Equal(t, []webmonitor.OutcomeRow{childMarks}, marks)
 
-	// Arrange an explicit startup failure followed by a stopped turn from a later launch.
-	_, err = writer.ExecContext(ctx, `INSERT INTO managed_events(id,owner,kind,item_id,outcome) VALUES
- (6,'orch-1','observation_lost','open','failed'),(7,'orch-1','turn_finished','stop','stopped');
- INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(108,'orch-1',8,6),(109,'orch-1',9,7);`)
+	// Arrange a failed startup once the chat stops working, followed by a stopped turn from a later launch.
+	_, err = writer.ExecContext(ctx, `UPDATE managed_conversations SET status='failed' WHERE owner='orch-1';
+ INSERT INTO managed_events(id,owner,kind,item_id,outcome) VALUES
+ (6,'orch-1','observation_lost','open','failed');
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(108,'orch-1',8,6);`)
 	require.NoError(t, err)
 
-	// Act once both root outcomes have been recorded.
+	// Act after the startup failure settles and stops the chat.
 	marks, err = reader.ListOutcomeRows(ctx)
-	// Assert the stop raises attention but does not replace the earlier root failure mark.
+	// Assert failed startup raises both failure and terminal alert cursors.
+	require.NoError(t, err)
+	require.Equal(t, []webmonitor.OutcomeRow{{
+		ID:              "orch-1",
+		ProjectKey:      projectKey,
+		GroupIDs:        []string{"grp_a", "grp_b"},
+		Cursor:          108,
+		AttentionCursor: 108,
+		FailureCursor:   mo.Some[int64](108),
+		AlertCursor:     mo.Some[int64](108),
+	}}, marks)
+
+	// Arrange a later manual stop that releases the chat.
+	_, err = writer.ExecContext(ctx, `UPDATE managed_conversations SET status='released' WHERE owner='orch-1';
+ INSERT INTO managed_events(id,owner,kind,item_id,outcome) VALUES
+ (7,'orch-1','turn_finished','stop','stopped');
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(109,'orch-1',9,7);`)
+	require.NoError(t, err)
+
+	// Act once the manual stop has been recorded.
+	marks, err = reader.ListOutcomeRows(ctx)
+	// Assert the stop raises quiet attention, keeps the earlier failure mark, and suppresses terminal alerts.
 	require.NoError(t, err)
 	require.Equal(t, []webmonitor.OutcomeRow{{
 		ID:              "orch-1",
@@ -114,5 +138,133 @@ func TestManagedTaskOutcomeMarks(t *testing.T) {
 		Cursor:          109,
 		AttentionCursor: 109,
 		FailureCursor:   mo.Some[int64](108),
+		AlertCursor:     mo.None[int64](),
 	}}, marks)
+}
+
+// TestTaskOutcomeAlertCursorLifecycle checks terminal alert suppression while working and triggers across root kinds.
+func TestTaskOutcomeAlertCursorLifecycle(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	// Arrange a managed chat that finishes turn 1 while queued turn 2 keeps it working,
+	// an external session with a delegated failure, and a standalone workflow that exits.
+	db, writer := openStores(t)
+	s := store.New(db, nil)
+	child := reserveSession(t, s)
+	reader := inspection.New(db.Reader)
+	_, err := writer.ExecContext(
+		ctx,
+		`INSERT INTO orchestrators(id,initialized_at_ms,physical_cwd) VALUES('managed-1',1,'/managed');
+ INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('managed-1','Review');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('managed-1','{}',1,2,'working');
+ INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES
+ ('managed-1',1,'acknowledged','completed'),
+ ('managed-1',2,'preparing',NULL);
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,outcome) VALUES
+ (1,'managed-1',1,'turn_finished','response','completed');
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(201,'managed-1',1,1);
+ INSERT INTO session_events VALUES (?1,2,1,'turn_finished','{"outcome":"failed"}',2);
+ INSERT INTO session_activity(cursor,task_id,caller_id,session_id,seq) VALUES (202,'orch-1','orch-1',?1,2);
+ INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,
+  route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms)
+ VALUES ('standalone-1','review','cli','/standalone','/standalone','{}','[]','{}','done',2,'exited',1,3);
+ INSERT INTO workflow_events(run_id,revision,kind,workflow_id,created_at_ms) VALUES('standalone-1',2,'exit','review',3);
+ INSERT INTO session_activity(cursor,task_id,caller_id,run_id,revision,created_at_ms,workflow_subms_ns)
+ VALUES(203,'standalone-1',NULL,'standalone-1',2,3,0);`,
+		child.ID,
+	)
+	require.NoError(t, err)
+
+	// Act while managed-1 still runs its queued follow-up turn.
+	marks, err := reader.ListOutcomeRows(ctx)
+	// Assert queued continuation suppresses managed alerts while external failure and standalone exit alert.
+	require.NoError(t, err)
+	managedRow := requireOutcomeRow(t, marks, "managed-1")
+	require.Equal(t, int64(201), managedRow.AttentionCursor)
+	require.Equal(t, mo.None[int64](), managedRow.AlertCursor)
+	orchRow := requireOutcomeRow(t, marks, "orch-1")
+	require.Equal(t, mo.Some[int64](202), orchRow.AlertCursor)
+	require.Equal(t, mo.Some[int64](202), orchRow.FailureCursor)
+	standaloneRow := requireOutcomeRow(t, marks, "standalone-1")
+	require.Equal(t, mo.Some[int64](203), standaloneRow.AlertCursor)
+	require.Equal(t, mo.None[int64](), standaloneRow.FailureCursor)
+
+	// Arrange an admitted compaction keeping managed-1 busy after turn 2 completes.
+	_, err = writer.ExecContext(ctx, `UPDATE managed_conversations SET status=?1 WHERE owner='managed-1';
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,outcome) VALUES
+ (2,'managed-1',2,'turn_finished','response','completed');
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(204,'managed-1',4,2);
+ INSERT INTO managed_operations(id,kind,target,digest,owner,epoch,disposition)
+ VALUES('op-compact',?2,'managed-1','d','managed-1',1,?3);`,
+		chat.Ready, chat.Compact, chat.Admitted,
+	)
+	require.NoError(t, err)
+
+	// Act while compaction is still active.
+	marks, err = reader.ListOutcomeRows(ctx)
+	// Assert active compaction still holds back the terminal alert.
+	require.NoError(t, err)
+	managedRow = requireOutcomeRow(t, marks, "managed-1")
+	require.Equal(t, mo.None[int64](), managedRow.AlertCursor)
+
+	// Arrange compaction completion alongside an admitted native command keeping managed-1 busy.
+	_, err = writer.ExecContext(ctx, `UPDATE managed_operations SET disposition=?1 WHERE id='op-compact';
+ INSERT INTO managed_operations(id,kind,target,digest,owner,epoch,disposition)
+ VALUES('op-native',?2,'managed-1','d','managed-1',1,?3);`,
+		chat.Done, chat.Native, chat.Admitted,
+	)
+	require.NoError(t, err)
+
+	// Act while the native command is still admitted.
+	marks, err = reader.ListOutcomeRows(ctx)
+	// Assert active native command also holds back the terminal alert through chat.State.HasWork.
+	require.NoError(t, err)
+	managedRow = requireOutcomeRow(t, marks, "managed-1")
+	require.Equal(t, mo.None[int64](), managedRow.AlertCursor)
+
+	// Arrange native command completion so the managed chat has fully stopped working.
+	_, err = writer.ExecContext(
+		ctx,
+		`UPDATE managed_operations SET disposition=?1 WHERE id='op-native';`,
+		chat.Done,
+	)
+	require.NoError(t, err)
+
+	// Act once all work on managed-1 has stopped.
+	marks, err = reader.ListOutcomeRows(ctx)
+	// Assert the latest completion raises the terminal alert cursor without a failure mark.
+	require.NoError(t, err)
+	managedRow = requireOutcomeRow(t, marks, "managed-1")
+	require.Equal(t, int64(204), managedRow.AttentionCursor)
+	require.Equal(t, mo.None[int64](), managedRow.FailureCursor)
+	require.Equal(t, mo.Some[int64](204), managedRow.AlertCursor)
+
+	// Arrange a later turn failure on managed-1 that retains a ready handle.
+	_, err = writer.ExecContext(ctx, `INSERT INTO managed_attempts(owner,id,delivery,outcome)
+ VALUES('managed-1',3,'acknowledged','failed');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,outcome)
+ VALUES(3,'managed-1',3,'turn_finished','response','failed');
+ INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(205,'managed-1',5,3);`)
+	require.NoError(t, err)
+
+	// Act after the root failure settles.
+	marks, err = reader.ListOutcomeRows(ctx)
+	// Assert the root failure raises both alert and failure cursors.
+	require.NoError(t, err)
+	managedRow = requireOutcomeRow(t, marks, "managed-1")
+	require.Equal(t, mo.Some[int64](205), managedRow.AlertCursor)
+	require.Equal(t, mo.Some[int64](205), managedRow.FailureCursor)
+}
+
+// requireOutcomeRow locates an expected outcome row by task ID or fails the test immediately.
+func requireOutcomeRow(t *testing.T, marks []webmonitor.OutcomeRow, id string) webmonitor.OutcomeRow {
+	t.Helper()
+	for _, mark := range marks {
+		if mark.ID == id {
+			return mark
+		}
+	}
+	t.Fatalf("missing outcome row for task %q", id)
+	return webmonitor.OutcomeRow{}
 }
