@@ -373,6 +373,14 @@ it('revalidates loaded Steering pages only when their revision changes', async (
     can_withdraw: true,
   });
   const requests: string[] = [];
+  let deferSteering = true;
+  let resolveSteering: ((response: Response) => void) | undefined;
+  const steeringBody = () => ({
+    items: [correction(9, `Continuation ${returned}`)],
+    steering_revision: returned,
+    steering_total: 2,
+    has_more: false,
+  });
   peer((path) => {
     if (path === 'tasks/orch-alpha')
       return Response.json({
@@ -390,25 +398,33 @@ it('revalidates loaded Steering pages only when their revision changes', async (
       });
     if (path.includes('/steering?')) {
       requests.push(path);
-      return Response.json({
-        items: [correction(9, `Continuation ${returned}`)],
-        steering_revision: returned,
-        steering_total: 2,
-        has_more: false,
-      });
+      if (deferSteering) {
+        deferSteering = false;
+        return new Promise<Response>((resolve) => {
+          resolveSteering = resolve;
+        });
+      }
+      return Response.json(steeringBody());
     }
   });
   browse('/tasks/orch-alpha');
   await connect();
   const steering = within(await screen.findByRole('region', { name: 'Steering' }));
-  // Act on the first attempt to load more from an overtaken server response.
-  fireEvent.click(steering.getByRole('button', { name: 'More corrections' }));
-  // Assert the mismatched page is rejected with a retryable error.
-  expect(await screen.findByRole('alert')).toHaveTextContent(/Steering changed/);
+  // Act on the first attempt with a duplicate click while the continuation is in flight.
+  const moreButton = steering.getByRole('button', { name: 'More corrections (1)' });
+  fireEvent.click(moreButton);
+  fireEvent.click(moreButton);
+  // Assert the button locks immediately with busy state and does not duplicate the fetch.
+  await waitFor(() => expect(moreButton).toBeDisabled());
+  expect(moreButton).toHaveAttribute('aria-busy', 'true');
+  expect(requests).toHaveLength(1);
+  resolveSteering?.(Response.json(steeringBody()));
+  // Assert the mismatched page is rejected with an inline retryable error inside Steering.
+  expect(await steering.findByRole('alert')).toHaveTextContent(/Steering changed/);
   expect(steering.queryByText('Continuation 1')).toBeNull();
   // Act again with a page from the current revision.
   returned = 2;
-  fireEvent.click(steering.getByRole('button', { name: 'More corrections' }));
+  fireEvent.click(steering.getByRole('button', { name: 'Retry (1)' }));
   // Assert the continuation appears and retries from the same raw boundary.
   expect(await steering.findByText('Continuation 2')).toBeVisible();
   expect(requests).toEqual(Array(2).fill(expect.stringContaining('after_cursor=8&limit=50')));
@@ -424,9 +440,14 @@ it('revalidates loaded Steering pages only when their revision changes', async (
   // Assert prose does not evict or refetch the continuation.
   expect(steering.getByText('Continuation 2')).toBeVisible();
   expect(requests).toHaveLength(2);
-  // Act on a new pinned revision; the already requested continuation renews automatically.
+  // Act on a new pinned revision while deferring renewal; automatic restoration locks without spinning.
   revision = returned = 3;
+  deferSteering = true;
   changed();
+  const renewalButton = await steering.findByRole('button', { name: 'More corrections (1)' });
+  await waitFor(() => expect(renewalButton).toBeDisabled());
+  expect(renewalButton).not.toHaveAttribute('aria-busy', 'true');
+  resolveSteering?.(Response.json(steeringBody()));
   // Assert the renewed page replaces the prior continuation.
   expect(await steering.findByText('Continuation 3')).toBeVisible();
   expect(steering.queryByText('Continuation 2')).toBeNull();

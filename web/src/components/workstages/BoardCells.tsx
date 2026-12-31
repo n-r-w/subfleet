@@ -1,8 +1,9 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Button } from 'antd';
 import { type ReactNode, useState } from 'react';
 import { fetchTasks } from '../../api/client';
 import type { BoardCell, TaskCard, WorkStageCategory } from '../../api/types';
+import { useManualContinuation } from '../../state/readFeedback';
+import { LoadMoreButton } from '../ui/LoadMoreButton';
 import { ReadIssue } from '../ui/ReadIssue';
 import { WorkStageIcon } from './WorkStageIcon';
 import type { workStageCategories } from './workStageMeta';
@@ -16,12 +17,12 @@ export type Column = (typeof workStageCategories)[number] | typeof unstagedColum
 /** Paging uses raw server rows rather than the number of unique rendered cards. */
 const COLUMN_PAGE_SIZE = 50;
 const STAGE_SORT = 'stage';
-const RETRY = 'Retry';
-const LOADING = 'Loading…';
+const LOAD_MORE = 'Load more';
+const COLUMN_CONTINUATION = 'column';
 
 /** Labels a continuation with the number of cards still available. */
 export function formatMoreCards(count: number) {
-  return `+${count} more`;
+  return count > 0 ? `+${count} more` : LOAD_MORE;
 }
 
 /** Category markers align with card columns in either board mode. */
@@ -53,6 +54,7 @@ export function FocusedCards({
   groups,
   groupsKey,
   ready,
+  overviewUpdatedAt,
   renderCard,
 }: {
   /** Initial bounded cell, including the authoritative total. */
@@ -71,6 +73,8 @@ export function FocusedCards({
   groupsKey: string;
   /** Catalog membership has been successfully loaded. */
   ready: boolean;
+  /** Timestamp of the latest board overview response for recency comparison. */
+  overviewUpdatedAt: number;
   /** Renders each unique task using the board's common card actions. */
   renderCard: (task: TaskCard) => ReactNode;
 }) {
@@ -105,30 +109,56 @@ export function FocusedCards({
       }
     }
   }
-  const remaining = Math.max(0, cell.total - cards.size);
+  const hasMoreTail = cell.has_more && (!started || !pages.data || pages.hasNextPage);
+  // FocusedCards is keyed by its parent on scope changes, so a constant local scope suffices.
+  const continuation = useManualContinuation(COLUMN_CONTINUATION, Boolean(hasMoreTail));
+  // Prefer the fresher total between the overview cell and settled column continuation pages.
+  const latestMatching = pages.data?.pages.at(-1)?.matching;
+  const total =
+    started && available && latestMatching !== undefined && pages.dataUpdatedAt > overviewUpdatedAt
+      ? latestMatching
+      : cell.total;
+  const remaining = Math.max(0, total - cards.size);
+  // Gate cached tail errors by `started` so a remounted column never offers Retry for hidden pages.
+  const tailRefetchError = started && pages.isRefetchError;
+  const continuationError = started
+    ? (continuation.failed?.error ?? (!pages.data && !pages.isRefetchError ? pages.error : null))
+    : null;
+  // Show a spinner only for user-initiated column paging, not unrelated background refreshes.
+  const loadingMore =
+    started &&
+    ((pages.isFetchingNextPage && continuation.active === COLUMN_CONTINUATION) ||
+      (!pages.data && pages.isFetching));
 
   return (
     <>
       {Array.from(cards.values(), renderCard)}
-      {pages.isRefetchError && <ReadIssue query={pages} />}
-      {pages.error && !pages.isRefetchError && (
-        <div role="alert" className="sf-board-page-error">
-          {pages.error.message}
+      {tailRefetchError && <ReadIssue query={pages} />}
+      {hasMoreTail && !tailRefetchError && (
+        <div className="sf-board-column-continuation">
+          <LoadMoreButton
+            type="text"
+            block
+            error={continuationError}
+            remaining={remaining}
+            loading={loadingMore}
+            disabled={!available || pages.isFetching}
+            onLoad={() => {
+              if (!available || pages.isFetching) return;
+              if (!started) setStarted(true);
+              else if (pages.data && pages.hasNextPage)
+                void continuation.run(COLUMN_CONTINUATION, () =>
+                  pages.fetchNextPage({ cancelRefetch: false }),
+                );
+              else
+                void continuation.run(COLUMN_CONTINUATION, () =>
+                  pages.refetch({ cancelRefetch: false }),
+                );
+            }}
+          >
+            {formatMoreCards(remaining)}
+          </LoadMoreButton>
         </div>
-      )}
-      {cell.has_more && !pages.isRefetchError && (!started || !pages.data || pages.hasNextPage) && (
-        <Button
-          type="text"
-          size="small"
-          disabled={!available || pages.isFetching}
-          onClick={() => {
-            if (!started) setStarted(true);
-            else if (pages.data && pages.hasNextPage) void pages.fetchNextPage();
-            else void pages.refetch();
-          }}
-        >
-          {started && pages.isFetching ? LOADING : pages.error ? RETRY : formatMoreCards(remaining)}
-        </Button>
       )}
     </>
   );

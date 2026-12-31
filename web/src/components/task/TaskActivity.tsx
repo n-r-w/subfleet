@@ -283,7 +283,9 @@ export function Timeline({
         current={writable}
         corrections={rows}
         moreCorrections={steering.more}
+        moreCorrectionsCount={steering.remaining}
         loadingCorrections={steering.loading}
+        busyCorrections={steering.busy}
         correctionError={steering.error}
         revealCorrection={cue.requested}
         focusRestored={focus}

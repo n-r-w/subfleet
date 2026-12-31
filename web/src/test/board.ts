@@ -65,10 +65,11 @@ export function board(
 }
 
 /** Projects raw task rows in the shape returned by the continuation endpoint. */
-export function taskRows(items: TaskCard[], hasMore = false) {
+export function taskRows(items: TaskCard[], hasMore: boolean, matching: number) {
   return {
     ...page,
     tasks: items.map((item) => ({ group_key: item.project.key, task: item })),
     has_more: hasMore,
+    matching,
   };
 }

@@ -211,10 +211,28 @@
   flex: none;
 }
 
-.sf-board-empty,
-.sf-board-page-error {
+.sf-board-empty {
   padding: 12px;
   color: var(--sf-text-muted);
+}
+
+.sf-board-continuation {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 4px 12px 12px;
+}
+
+.sf-board-column-continuation {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.sf-board-column-continuation > .sf-continuation-error {
+  text-align: center;
 }
 
 .sf-board-empty-actions {
@@ -224,7 +242,6 @@
   gap: 6px;
 }
 
-.sf-board-page-error,
 .sf-stage-edit-error {
   color: var(--sf-hl-keyword);
 }

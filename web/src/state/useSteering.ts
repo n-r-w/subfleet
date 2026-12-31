@@ -2,7 +2,11 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { fetchSteering } from '../api/client';
 import { projectSteeringRows } from './outgoingProjection';
+import { useManualContinuation } from './readFeedback';
 import type { TaskState } from './taskHistory';
+
+/** Manual continuation source identifier for Steering paging. */
+const STEERING_SOURCE = 'steering';
 
 /** Projects continuation pages, keeping requested depth without displaying pages from another cut. */
 export function useSteering(state: TaskState | undefined, live: boolean) {
@@ -30,26 +34,41 @@ export function useSteering(state: TaskState | undefined, live: boolean) {
   });
   const loaded = pages.data?.pages.length ?? 0;
   const { fetchNextPage, hasNextPage, isFetching, isError } = pages;
+  const hasMore = Boolean(loaded ? hasNextPage : controls?.has_more_steering);
+  const scopeKey = `${id ?? ''}:${revision ?? ''}:${live ? 1 : 0}`;
+  const manual = useManualContinuation<typeof STEERING_SOURCE>(scopeKey, hasMore);
+
   useEffect(() => {
     if (loaded && loaded < depth && hasNextPage && !isFetching && !isError && live)
-      void fetchNextPage();
+      void fetchNextPage({ cancelRefetch: false });
   }, [depth, fetchNextPage, hasNextPage, isError, isFetching, live, loaded]);
+
   const items = state
     ? projectSteeringRows(state, pages.data?.pages.flatMap((page) => page.items) ?? [])
     : [];
-  const hasMore = loaded ? hasNextPage : controls?.has_more_steering;
+  // Count raw server rows against the server total so posted items do not undercount loaded pages.
+  const loadedCount =
+    (controls?.steering?.length ?? 0) +
+    (pages.data?.pages.reduce((sum, page) => sum + page.items.length, 0) ?? 0);
+  const total = pages.data?.pages.at(-1)?.steering_total ?? controls?.steering_total ?? 0;
+  const remaining = Math.max(0, total - loadedCount);
+
   return {
     items,
-    error: pages.error,
-    loading: isFetching,
+    error: manual.failed?.error ?? null,
+    loading: isFetching && manual.active === STEERING_SOURCE,
+    busy: isFetching,
+    remaining,
     more:
-      live && hasMore
+      live && hasMore && boundary !== undefined
         ? () => {
             if (isFetching) return;
-            if (pages.isError) {
-              if (loaded) void pages.fetchNextPage();
-              else void pages.refetch();
-            } else setRequest({ task: id, depth: loaded + 1 });
+            if (!isError) setRequest({ task: id, depth: loaded + 1 });
+            void manual.run(STEERING_SOURCE, () =>
+              loaded
+                ? pages.fetchNextPage({ cancelRefetch: false })
+                : pages.refetch({ cancelRefetch: false }),
+            );
           }
         : undefined,
   };

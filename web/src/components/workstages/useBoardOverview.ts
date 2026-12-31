@@ -57,12 +57,10 @@ export function useBoardOverview(projectSort: ProjectSort, projectGroups: Projec
   const cellLimit = project ? FOCUS_CELL_LIMIT : OVERVIEW_CELL_LIMIT;
   const groupsKey = projectGroups.scopeKey;
   const selectedGroups = projectGroups.selected;
+  const queryScope = { q, project, projectSort, includeUnstaged, cellLimit, groupsKey };
+  const scopeKey = JSON.stringify(queryScope);
   const overview = useInfiniteQuery({
-    queryKey: [
-      'board',
-      'overview',
-      { q, project, projectSort, includeUnstaged, cellLimit, groupsKey },
-    ] as const,
+    queryKey: ['board', 'overview', queryScope] as const,
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) =>
       fetchBoard(
@@ -136,6 +134,7 @@ export function useBoardOverview(projectSort: ProjectSort, projectGroups: Projec
 
   return {
     overview,
+    scopeKey,
     first,
     projects,
     lanes,

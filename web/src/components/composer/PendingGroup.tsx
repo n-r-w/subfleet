@@ -17,6 +17,7 @@ import { steeringEditKey } from '../../state/workbenchJournal';
 import { usePendingEdit } from '../../state/workbenchJournalStore';
 import { AcceptanceTime, OutgoingException } from '../transcript/OutgoingException';
 import { IntentButton } from '../ui/IntentButton';
+import { formatContinuationLabel, LoadMoreButton } from '../ui/LoadMoreButton';
 import { IconButton } from '../ui/ViewHeader';
 import { imagePickerAccept, useImages } from './Attachments';
 import { commandIntent, hasCompactPrefix, promptBinding, skillIssue } from './commands';
@@ -67,8 +68,14 @@ interface Props {
   steering?: readonly SteeringItem[];
   /** Loads another bounded page of corrections. */
   more?: () => void;
-  /** Continuation control remains in place while the read is pending. */
+  /** Remaining unloaded corrections reported by the server, when known. */
+  moreCount?: number;
+  /** User-triggered continuation read is in flight. */
   loadingMore?: boolean;
+  /** Any continuation read (including automatic revision renewal) is in flight. */
+  busyMore?: boolean;
+  /** Last continuation error shown inline above the retry control. */
+  moreError?: Error | null;
   /** Correction to reveal at the operator's request. */
   reveal?: { operation: string };
 }
@@ -87,7 +94,10 @@ export function PendingGroup({
   chat,
   steering,
   more,
+  moreCount,
   loadingMore,
+  busyMore,
+  moreError,
   reveal,
 }: Props) {
   const { paused, can_resume, queue_revision, overflow } = controls;
@@ -168,7 +178,7 @@ export function PendingGroup({
       editCardRef.current?.scrollIntoView?.(options);
     }
   }, [attachments, collapsed, inRecovery, issue, itemId]);
-  if (!queue.length && !edit && !more) return null;
+  if (!queue.length && !edit && !more && !moreError) return null;
 
   const blocked = disabled || !!issue || !edit || (!edit.text.trim() && !edit.images.length);
   function submit() {
@@ -452,10 +462,27 @@ export function PendingGroup({
             );
           })}
         {!collapsed && inRecovery && editCard}
-        {!collapsed && more && (
-          <button type="button" className="sf-outgoing-link" disabled={loadingMore} onClick={more}>
-            {moreCorrectionsLabel}
-          </button>
+        {!collapsed && (more || moreError) && (
+          <div className="sf-outgoing-continuation">
+            {more ? (
+              <LoadMoreButton
+                type="text"
+                error={moreError}
+                remaining={moreCount}
+                loading={Boolean(loadingMore)}
+                disabled={Boolean(busyMore)}
+                onLoad={more}
+              >
+                {formatContinuationLabel(moreCorrectionsLabel, moreCount)}
+              </LoadMoreButton>
+            ) : (
+              moreError && (
+                <div className="sf-continuation-error" role="alert">
+                  {moreError.message}
+                </div>
+              )
+            )}
+          </div>
         )}
       </div>
     </section>

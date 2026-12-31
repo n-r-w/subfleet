@@ -96,7 +96,9 @@ export function Composer({
   focusRecovery,
   corrections,
   moreCorrections,
+  moreCorrectionsCount,
   loadingCorrections,
+  busyCorrections,
   correctionError,
   revealCorrection,
 }: {
@@ -114,8 +116,12 @@ export function Composer({
   corrections?: readonly SteeringItem[];
   /** Requests the next continuation without touching history. */
   moreCorrections?: () => void;
-  /** Whether the requested continuation is being read. */
+  /** Remaining unloaded corrections reported by the server, when known. */
+  moreCorrectionsCount?: number;
+  /** Whether a user-triggered continuation read is in flight. */
   loadingCorrections?: boolean;
+  /** Whether any continuation read (manual or automatic renewal) is in flight. */
+  busyCorrections?: boolean;
   /** An independently retryable continuation failure. */
   correctionError?: Error | null;
   /** Explicit request to reveal a correction. */
@@ -285,14 +291,12 @@ export function Composer({
             disabled={disabled}
             steering={corrections ?? controls.steering ?? []}
             more={moreCorrections}
+            moreCount={moreCorrectionsCount}
             loadingMore={loadingCorrections}
+            busyMore={busyCorrections}
+            moreError={correctionError}
             reveal={revealCorrection}
           />
-          {correctionError && (
-            <div className="sf-queue-warning" role="alert">
-              {correctionError.message}
-            </div>
-          )}
         </div>
       )}
       <div className="sf-composer-box">

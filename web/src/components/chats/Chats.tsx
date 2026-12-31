@@ -1,9 +1,18 @@
 import { ArrowRightOutlined, DatabaseOutlined, PlusOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Spin } from 'antd';
-import { type ComponentProps, memo, type ReactNode, useCallback, useMemo, useRef } from 'react';
+import {
+  type ComponentProps,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
 import { useDirtyGuard } from '../../state/DirtyGuardContext';
+import { useManualContinuation } from '../../state/readFeedback';
 import { useChatCheckout } from '../../state/useChatCheckout';
 import type { useOutcomes } from '../../state/useOutcomes';
 import { formatNoProjectsInScope, type ProjectGroupsScope } from '../../state/useProjectGroups';
@@ -20,6 +29,7 @@ import { REFERENCE_COPIED } from '../memory/referenceLabels';
 import { ActionRow } from '../ui/ActionRow';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
+import { formatContinuationLabel, LoadMoreButton } from '../ui/LoadMoreButton';
 import { ReadIssue } from '../ui/ReadIssue';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton } from '../ui/ViewHeader';
@@ -42,10 +52,12 @@ const NO_MEMORY = 'No memory';
 const EXPAND_PROJECT = 'Expand';
 const COLLAPSE_PROJECT = 'Collapse';
 
+/** Continuation trigger identifier for the sidebar bottom Load more button. */
+const BOTTOM_CONTINUATION = 'bottom';
+
 /** Project-local parked disclosure and continuation labels. */
 const PARKED_LABEL = 'Waiting & on hold';
 const LOAD_MORE = 'Load more';
-const RETRY = 'Retry';
 const CURRENT_CHAT = 'Current chat';
 const ACTIVE_WORK = 'Active work';
 
@@ -413,6 +425,7 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
     first,
     sections,
     totals,
+    remainingTasks,
     listScope,
     onPointerDown,
     search,
@@ -454,24 +467,38 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
       />
     );
   }
-  const showError =
-    list.error &&
-    (!list.isFetchNextPageError ||
-      !sections.some(({ parked }) => parked?.open && parked.remaining > 0));
+  const continuation = useManualContinuation(listScope, Boolean(list.hasNextPage));
+  const rawSource = continuation.active ?? continuation.failed?.source ?? null;
+  let openParkedRemaining = 0;
+  let rawSourceVisible = rawSource === BOTTOM_CONTINUATION;
+  for (const { key, parked } of sections) {
+    if (parked?.open && parked.remaining > 0) {
+      openParkedRemaining += parked.remaining;
+      if (rawSource === key) rawSourceVisible = true;
+    }
+  }
+  // Avoid repeating a bottom Load more button when an open parked section owns all remaining rows.
+  const showBottomLoadMore =
+    list.hasNextPage && (openParkedRemaining === 0 || remainingTasks > openParkedRemaining);
+  // Route progress and errors to the initiating trigger, falling back to bottom if its group closes.
+  const routedSource = rawSource ? (rawSourceVisible ? rawSource : BOTTOM_CONTINUATION) : null;
+  const activeSource = continuation.active ? routedSource : null;
+  const failedSource = continuation.failed ? routedSource : null;
+  const bottomError = failedSource === BOTTOM_CONTINUATION ? continuation.failed?.error : null;
+  const continuationRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (bottomError) continuationRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [bottomError]);
+  function loadNextPage(source: string) {
+    if (!list.isFetching)
+      void continuation.run(source, () => list.fetchNextPage({ cancelRefetch: false }));
+  }
   return (
     <>
       {manualDialog}
       <ChatListControls chatList={chatList} onOpenAddProject={onOpenAddProject} />
       {outcomeQuery && <ReadIssue query={outcomeQuery} />}
-      {showError && !list.isFetchNextPageError && <ReadIssue query={list} />}
-      {showError && list.isFetchNextPageError && (
-        <div role="alert">
-          {list.error?.message}{' '}
-          <Button size="small" onClick={() => list.fetchNextPage()}>
-            {RETRY}
-          </Button>
-        </div>
-      )}
+      {list.error && !list.isFetchNextPageError && <ReadIssue query={list} />}
       <div className="sf-scroll" key={listScope} onPointerDown={onPointerDown}>
         {list.isLoading && <Spin />}
         {first && !sections.length && isScopedEmptyActive && (
@@ -687,18 +714,16 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
                         {visible.slice(primaryCount).map(renderCard)}
                         {parked.remaining > 0 && list.hasNextPage && (
                           <div className="sf-parked-continuation">
-                            {list.isFetchNextPageError && (
-                              <small role="alert">{list.error?.message}</small>
-                            )}
-                            <Button
+                            <LoadMoreButton
                               type="text"
-                              size="small"
-                              loading={list.isFetchingNextPage}
-                              disabled={list.isFetching && !list.isFetchingNextPage}
-                              onClick={() => void list.fetchNextPage()}
+                              error={failedSource === key ? continuation.failed?.error : null}
+                              remaining={parked.remaining}
+                              loading={list.isFetchingNextPage && activeSource === key}
+                              disabled={list.isFetching}
+                              onLoad={() => loadNextPage(key)}
                             >
-                              {list.isFetchNextPageError ? RETRY : LOAD_MORE} ({parked.remaining})
-                            </Button>
+                              {formatContinuationLabel(LOAD_MORE, parked.remaining)}
+                            </LoadMoreButton>
                           </div>
                         )}
                       </div>
@@ -709,15 +734,19 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
             );
           },
         )}
-        {list.hasNextPage && (
-          <Button
-            size="small"
-            block
-            disabled={list.isFetching}
-            onClick={() => list.fetchNextPage()}
-          >
-            Load more
-          </Button>
+        {showBottomLoadMore && (
+          <div ref={continuationRef} className="sf-list-continuation">
+            <LoadMoreButton
+              block
+              error={bottomError}
+              remaining={remainingTasks}
+              loading={list.isFetchingNextPage && activeSource === BOTTOM_CONTINUATION}
+              disabled={list.isFetching}
+              onLoad={() => loadNextPage(BOTTOM_CONTINUATION)}
+            >
+              {formatContinuationLabel(LOAD_MORE, remainingTasks)}
+            </LoadMoreButton>
+          </div>
         )}
         {!archived && search.trim() && filters.q === search.trim() && !!first?.archive_matches && (
           <Button

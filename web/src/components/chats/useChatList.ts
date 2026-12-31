@@ -202,7 +202,7 @@ export function useChatList(
   const archiveScopeFingerprint = first?.archive_scope_fingerprint;
   const activeFilterCount = selectedStages.length;
 
-  const { cards, totals, projectedSections } = useMemo(() => {
+  const { cards, totals, projectedSections, remainingTasks } = useMemo(() => {
     const cards = new Map(
       pages?.flatMap((page) => page.tasks.map((card) => [card.task.id, card] as const)),
     );
@@ -241,8 +241,11 @@ export function useChatList(
       const primary = parkedCards.length
         ? items.filter((task) => !isParkedStage(task.work_stage?.category))
         : items;
+      // Cap expanded projects in active chats; Archive shows all loaded items immediately.
       const extra =
-        !filters.q && !selectedStages.length ? Math.max(0, primary.length - projectLimit) : 0;
+        !archived && !filters.q && !selectedStages.length
+          ? Math.max(0, primary.length - projectLimit)
+          : 0;
       const more = full.includes(key);
       let visiblePrimary = primary;
       if (closed) visiblePrimary = [];
@@ -287,7 +290,9 @@ export function useChatList(
         },
       ];
     });
-    return { cards, totals, projectedSections };
+    const latestMatching = pages?.at(-1)?.matching ?? first?.matching ?? 0;
+    const remainingTasks = Math.max(0, latestMatching - cards.size);
+    return { cards, totals, projectedSections, remainingTasks };
   }, [
     pages,
     first,
@@ -442,6 +447,7 @@ export function useChatList(
     onPointerDown,
     listScope: JSON.stringify(request),
     totals,
+    remainingTasks,
     projectSort,
     taskSort,
     catalog,

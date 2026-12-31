@@ -2,6 +2,7 @@ import { SearchOutlined, SlidersOutlined } from '@ant-design/icons';
 import { Alert, Button, Input, Modal, Spin } from 'antd';
 import { type DragEvent, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { BoardCell, BoardLane, ProjectSort, TaskCard, WorkStage } from '../../api/types';
+import { useManualContinuation } from '../../state/readFeedback';
 import {
   formatNoProjectsInScope,
   type ProjectGroupsScope,
@@ -12,6 +13,7 @@ import { BoardHeader } from '../shell/BoardHeader';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { Chevron } from '../ui/Disclosure';
 import { EntityIcon } from '../ui/EntityIcon';
+import { formatContinuationLabel, LoadMoreButton } from '../ui/LoadMoreButton';
 import { ReadIssue } from '../ui/ReadIssue';
 import { SearchSelect } from '../ui/SearchSelect';
 import { IconButton } from '../ui/ViewHeader';
@@ -40,6 +42,7 @@ const SEARCH_BOARD = 'Search board';
 const PROJECT_SCOPE = 'Project scope';
 const SEARCH_PROJECTS = 'Search projects';
 const LOAD_PROJECTS = 'Load more projects';
+const OVERVIEW_CONTINUATION = 'projects';
 const FOCUS_PROJECT = 'Focus project →';
 const NO_MATCHES = 'No matching chats';
 const HIDDEN_UNSTAGED = 'Only unstaged chats match. Show Unstaged to see them.';
@@ -170,6 +173,7 @@ export default function WorkspaceBoardOverlay({
 }: BoardProps) {
   const {
     overview,
+    scopeKey,
     first,
     lanes,
     project,
@@ -192,6 +196,10 @@ export default function WorkspaceBoardOverlay({
   const manageButton = useRef<HTMLButtonElement>(null);
   const catalog = useWorkStages(true);
   const mutation = useSetTaskWorkStage();
+  const continuation = useManualContinuation(scopeKey, Boolean(overview.hasNextPage));
+  const remainingLanes = first
+    ? Math.max(0, (overview.data?.pages.at(-1)?.total_lanes ?? first.total_lanes) - lanes.size)
+    : 0;
   const columns = showUnstaged ? [unstagedColumn, ...workStageCategories] : workStageCategories;
   const byCategory = new Map(
     workStageCategories.map(({ id }) => [
@@ -291,6 +299,7 @@ export default function WorkspaceBoardOverlay({
                 groups={projectGroups.selected}
                 groupsKey={projectGroups.scopeKey}
                 ready={catalog.isSuccess}
+                overviewUpdatedAt={overview.dataUpdatedAt}
                 renderCard={cards}
               />
             </div>
@@ -299,7 +308,12 @@ export default function WorkspaceBoardOverlay({
           <>
             {data.tasks.map(cards)}
             {data.has_more && lane && (
-              <Button type="text" size="small" onClick={() => setFocus(lane.project)}>
+              <Button
+                type="text"
+                size="small"
+                className="sf-inline-action"
+                onClick={() => setFocus(lane.project)}
+              >
                 {formatMoreCards(data.total - data.tasks.length)}
               </Button>
             )}
@@ -456,21 +470,26 @@ export default function WorkspaceBoardOverlay({
                 ))}
               </div>
               {Array.from(lanes.values(), renderLane)}
-              {overview.isFetchNextPageError && (
-                <div role="alert" className="sf-board-page-error">
-                  {overview.error?.message}
-                </div>
-              )}
               {overview.hasNextPage && (
-                <Button
-                  type="text"
-                  size="small"
-                  disabled={overview.isFetching}
-                  loading={overview.isFetchingNextPage}
-                  onClick={() => void overview.fetchNextPage()}
-                >
-                  {LOAD_PROJECTS}
-                </Button>
+                <div className="sf-board-continuation">
+                  <LoadMoreButton
+                    type="text"
+                    error={continuation.failed?.error}
+                    remaining={remainingLanes}
+                    loading={
+                      overview.isFetchingNextPage && continuation.active === OVERVIEW_CONTINUATION
+                    }
+                    disabled={overview.isFetching}
+                    onLoad={() => {
+                      if (!overview.isFetching)
+                        void continuation.run(OVERVIEW_CONTINUATION, () =>
+                          overview.fetchNextPage({ cancelRefetch: false }),
+                        );
+                    }}
+                  >
+                    {formatContinuationLabel(LOAD_PROJECTS, remainingLanes)}
+                  </LoadMoreButton>
+                </div>
               )}
             </>
           ) : null}

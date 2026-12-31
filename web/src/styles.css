@@ -650,10 +650,24 @@ details[open] > summary > .sf-chevron,
   border-radius: 50%;
 }
 .sf-parked-continuation {
-  padding-inline-start: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 2px 8px 4px;
 }
-.sf-parked-continuation > small {
-  display: block;
+.sf-list-continuation {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 0 6px 8px;
+}
+.sf-continuation-error {
+  padding: 0;
+  color: var(--sf-hl-keyword);
+  font-size: 12px;
+  line-height: 1.4;
 }
 .sf-card-branch {
   overflow: hidden;
@@ -731,7 +745,7 @@ details[open] > summary > .sf-chevron,
   margin-block-start: 4px;
 }
 
-.sf-work [role="alert"]:not(.ant-alert) {
+.sf-work [role="alert"]:not(.ant-alert, .sf-continuation-error) {
   padding: 8px;
 }
 .sf-work [role="alert"]:not(.ant-alert),
@@ -981,6 +995,13 @@ details[open] > summary > .sf-chevron,
 .sf-outgoing-exception button:focus-visible {
   outline: 2px solid var(--sf-accent);
 }
+.sf-outgoing-continuation {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 2px 10px 4px;
+}
 .sf-outgoing-cue {
   display: flex;
   align-items: center;
@@ -1077,6 +1098,41 @@ details[open] > summary > .sf-chevron,
 }
 .sf-stable-loading > :only-child {
   transform: translateX(calc(-0.5em - 4px));
+}
+.sf-stable-loading.ant-btn.ant-btn-block {
+  display: grid;
+  justify-content: center;
+  grid-template-columns: 1em auto 1em;
+  column-gap: 6px;
+}
+.sf-stable-loading.ant-btn.ant-btn-block > :only-child {
+  transform: none;
+}
+/* Keep non-block text continuation labels flush left with a reserved trailing spinner slot. */
+.sf-load-more.sf-stable-loading.ant-btn.ant-btn-text:not(.ant-btn-block) {
+  grid-template-columns: auto 1em;
+  column-gap: 6px;
+  padding-inline: 0;
+}
+.sf-load-more.sf-stable-loading.ant-btn.ant-btn-text:not(.ant-btn-block) > .ant-btn-icon {
+  grid-area: 1 / 2;
+}
+.sf-load-more.sf-stable-loading.ant-btn.ant-btn-text:not(.ant-btn-block) > :last-child {
+  grid-area: 1 / 1;
+}
+.sf-load-more.sf-stable-loading.ant-btn.ant-btn-text:not(.ant-btn-block) > :only-child {
+  transform: none;
+}
+/* Preserve readable label contrast and vivid ring contrast during active continuation loads. */
+.sf-load-more.sf-load-more-loading.ant-btn.ant-btn-sm:disabled {
+  opacity: 1;
+  color: var(--sf-text-muted);
+}
+.sf-load-more.sf-load-more-loading.ant-btn-default.ant-btn-sm:disabled {
+  color: var(--sf-text);
+}
+.sf-load-more-spinner {
+  color: var(--sf-hl-value);
 }
 .sf-submit .ant-btn-primary {
   min-width: 80px;

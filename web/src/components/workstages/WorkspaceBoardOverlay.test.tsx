@@ -196,8 +196,8 @@ describe('Workspace board', () => {
         tasks(Object.fromEntries(url.searchParams), tokens);
         return Response.json(
           url.searchParams.get('offset') === '1'
-            ? taskRows([initial, loaded], true)
-            : taskRows([last]),
+            ? taskRows([initial, loaded], true, 4)
+            : taskRows([last], false, 4),
         );
       }
       return Response.json({ ...page, outcomes: [] });
@@ -403,5 +403,134 @@ describe('Workspace board', () => {
 
     // Assert the matching stage is sent to the assignment API.
     await waitFor(() => expect(mutations).toHaveBeenCalledWith(qa.id));
+  });
+
+  // Board project and focused column continuations lock with spinners, track fresh counts, and avoid stale remount retries.
+  it('locks board project and column continuations with spinners and inline retry', async () => {
+    // Arrange a paginated board overview and a capped Waiting column with controllable responses.
+    const initial: TaskCard = { ...boardTask, work_stage: waiting };
+    const tailOne = { ...initial, id: 'tail-1', title: 'Tail card 1' };
+    const extraLane = lane({
+      ...initial,
+      id: 'extra-task',
+      project: otherProject,
+      title: 'Extra lane card',
+    });
+    const firstLane = lane(initial, { waiting: cell([initial], 4) });
+    let laneNextCalls = 0;
+    let laneNextSignal: AbortSignal | undefined;
+    let resolveLaneNext: ((response: Response) => void) | undefined;
+    let colCalls = 0;
+    let colSignal: AbortSignal | undefined;
+    let resolveCol: ((response: Response) => void) | undefined;
+    let deferColRefresh = false;
+    let resolveColRefresh: ((response: Response) => void) | undefined;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      if (url.pathname.endsWith('/board')) {
+        if (url.searchParams.get('q')) return Response.json(board([]));
+        if (url.searchParams.get('lane_offset') === '1') {
+          laneNextCalls += 1;
+          laneNextSignal = init?.signal ?? undefined;
+          return new Promise<Response>((resolve) => {
+            resolveLaneNext = resolve;
+          });
+        }
+        return Response.json(
+          board([firstLane], {
+            counts: { ...board().counts, waiting: 4 },
+            total_lanes: 3,
+            has_more_lanes: true,
+          }),
+        );
+      }
+      if (url.searchParams.getAll('stage').length > 0) {
+        if (deferColRefresh) {
+          return new Promise<Response>((resolve) => {
+            resolveColRefresh = resolve;
+          });
+        }
+        colCalls += 1;
+        colSignal = init?.signal ?? undefined;
+        return new Promise<Response>((resolve) => {
+          resolveCol = resolve;
+        });
+      }
+      return Response.json({ ...page, outcomes: [] });
+    });
+
+    // Act by clicking Load more projects twice while the continuation is in flight.
+    const scope = await openBoard();
+    const loadProjects = await scope.findByRole('button', { name: 'Load more projects (2)' });
+    fireEvent.click(loadProjects);
+    fireEvent.click(loadProjects);
+
+    // Assert project continuation locks with busy feedback and does not duplicate or abort the request.
+    await waitFor(() => expect(loadProjects).toBeDisabled());
+    expect(loadProjects).toHaveAttribute('aria-busy', 'true');
+    expect(laneNextCalls).toBe(1);
+    expect(laneNextSignal?.aborted).toBe(false);
+
+    // Act by failing and retrying the project continuation.
+    resolveLaneNext?.(Response.json({ error: 'Lane page failed' }, { status: 500 }));
+    const retryProjects = await scope.findByRole('button', { name: 'Retry (2)' });
+    expect(retryProjects.closest('.sf-board-continuation')).toContainElement(
+      scope.getByRole('alert'),
+    );
+    fireEvent.click(retryProjects);
+    await waitFor(() => expect(laneNextCalls).toBe(2));
+    resolveLaneNext?.(Response.json(board([extraLane], { total_lanes: 2, has_more_lanes: false })));
+    expect(await scope.findByRole('link', { name: 'Extra lane card' })).toBeVisible();
+
+    // Act by focusing the project and clicking the column continuation twice while in flight.
+    fireEvent.click(scope.getByRole('button', { name: '+3 more' }));
+    const colMore = await scope.findByRole('button', { name: '+3 more' });
+    fireEvent.click(colMore);
+    fireEvent.click(colMore);
+
+    // Assert column continuation keeps its label, locks with busy state, and ignores repeat clicks.
+    await waitFor(() => expect(colMore).toBeDisabled());
+    expect(colMore).toHaveTextContent('+3 more');
+    expect(colMore).toHaveAttribute('aria-busy', 'true');
+    expect(colCalls).toBe(1);
+    expect(colSignal?.aborted).toBe(false);
+
+    // Act by failing, retrying, and settling one continuation page whose newer matching total grew to 5.
+    resolveCol?.(Response.json({ error: 'Column page failed' }, { status: 500 }));
+    const retryCol = await scope.findByRole('button', { name: 'Retry (3)' });
+    expect(retryCol.closest('.sf-board-column-continuation')).toContainElement(
+      scope.getByRole('alert'),
+    );
+    fireEvent.click(retryCol);
+    await waitFor(() => expect(colCalls).toBe(2));
+    resolveCol?.(Response.json(taskRows([tailOne], true, 5)));
+    expect(await scope.findByRole('link', { name: tailOne.title })).toBeVisible();
+    const nextColMore = await scope.findByRole('button', { name: '+3 more' });
+
+    // Act by triggering an unrelated background refresh on the column.
+    deferColRefresh = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    await waitFor(() => expect(nextColMore).toBeDisabled());
+
+    // Assert background refresh disables the column button without showing busy spinner state.
+    expect(nextColMore).not.toHaveAttribute('aria-busy', 'true');
+    deferColRefresh = false;
+    resolveColRefresh?.(Response.json(taskRows([tailOne], true, 5)));
+    await waitFor(() => expect(nextColMore).toBeEnabled());
+
+    // Act by failing page 2, leaving via search, and returning to remount FocusedCards.
+    fireEvent.click(nextColMore);
+    await waitFor(() => expect(colCalls).toBe(3));
+    resolveCol?.(Response.json({ error: 'Second tail failed' }, { status: 500 }));
+    await scope.findByRole('button', { name: 'Retry (3)' });
+    const searchInput = scope.getByRole('textbox', { name: 'Search board' });
+    fireEvent.change(searchInput, { target: { value: 'absent' } });
+    await waitFor(() => expect(scope.queryByRole('link', { name: tailOne.title })).toBeNull());
+    fireEvent.change(searchInput, { target: { value: '' } });
+
+    // Assert remounting clears hidden cached error/Retry presentation and restores normal +3 more.
+    expect(await scope.findByRole('button', { name: '+3 more' })).toBeEnabled();
+    expect(scope.queryByRole('alert')).toBeNull();
   });
 });

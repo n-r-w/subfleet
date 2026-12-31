@@ -446,7 +446,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
     // Act by loading the next page, which includes Beta's first card.
     fireEvent.click(screen.getByText('Show more (24)'));
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more (4)' }));
 
     // Assert the collapsed header signals both unread chats before either card loads.
     const toggle = await screen.findByRole('button', { name: /^Beta 3/ });
@@ -469,7 +469,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Act by clearing the search and loading the failed card, but not the updated one.
     fireEvent.change(search, { target: { value: '' } });
     const restored = await screen.findByRole('button', { name: /^Beta 3/ });
-    const loadMore = screen.getByRole('button', { name: 'Load more' });
+    const loadMore = screen.getByRole('button', { name: 'Load more (2)' });
     await waitFor(() => expect(loadMore).toBeEnabled());
     fireEvent.click(loadMore);
     await waitFor(() => expect(loadMore).toBeEnabled());
@@ -564,7 +564,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse();
 
     // Act by loading the next page.
-    fireEvent.click(await screen.findByText('Load more'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more (1)' }));
     // Assert the second page is visible and cannot replace page one's continuity proof.
     const nextTask = await screen.findByRole('button', { name: /^(?!Actions for).*Review patch/ });
     expect(nextTask).toBeVisible();
@@ -864,5 +864,210 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(filterBtn).not.toHaveAttribute('data-filtered');
     expect(filterBtn).toHaveAttribute('aria-label', 'Filters');
     expect(document.querySelector('.sf-filter-badge')).toBeNull();
+  });
+
+  // Archive reveals all loaded items without a 6-card cap, locks with a spinner in flight, and preserves inline retry across SSE refreshes.
+  it('loads Archive continuations without a 6-card cap, locks with a spinner in flight, and retries inline', async () => {
+    // Arrange 32 archived chats in one project, a controllable background refresh, and a deferred second page.
+    localStorage.clear();
+    const archivedCards = Array.from({ length: 32 }, (_, index) => ({
+      group_key: task.project.key,
+      task: {
+        ...task,
+        id: `arch-${index}`,
+        title: `Archived ${index}`,
+        archived: true,
+        archived_at: '2026-04-02T10:00:00Z',
+      },
+    }));
+    const firstPage = archivedCards.slice(0, 30);
+    const secondPage = archivedCards.slice(30);
+    const archivePageBody = (tasks: typeof firstPage, hasMore: boolean) => ({
+      ...page,
+      tasks,
+      groups: [{ key: task.project.key, count: 32, waiting_count: 0, on_hold_count: 0 }],
+      total: 32,
+      matching: 32,
+      archived_count: 32,
+      archive_scope_fingerprint: 'fp:32',
+      has_more: hasMore,
+    });
+    let deferRefresh = false;
+    let resolveRefresh: ((response: Response) => void) | undefined;
+    let pageZeroCalls = 0;
+    let nextPageCalls = 0;
+    let nextPageSignal: AbortSignal | undefined;
+    let resolveNextPage: ((response: Response) => void) | undefined;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (url.pathname.endsWith('/project-groups'))
+        return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
+      if (url.searchParams.get('archived') !== 'true') {
+        return Response.json({
+          ...page,
+          archived_count: 32,
+          archive_scope_fingerprint: 'fp:32',
+        });
+      }
+      const offset = Number(url.searchParams.get('offset'));
+      if (offset === 0) {
+        pageZeroCalls += 1;
+        if (deferRefresh) {
+          return new Promise<Response>((resolve) => {
+            resolveRefresh = resolve;
+          });
+        }
+        return Response.json(archivePageBody(firstPage, true));
+      }
+      nextPageCalls += 1;
+      nextPageSignal = init?.signal ?? undefined;
+      return new Promise<Response>((resolve) => {
+        resolveNextPage = resolve;
+      });
+    });
+
+    // Act by opening Archive.
+    browse();
+    fireEvent.click(await screen.findByRole('button', { name: /^Archive/ }));
+
+    // Assert all 30 loaded archived chats appear without a Show more cap and Load more shows the remaining count.
+    expect(await screen.findByText('Archived 29')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Show more/ })).not.toBeInTheDocument();
+    const loadMore = screen.getByRole('button', { name: 'Load more (2)' });
+    expect(loadMore).toBeEnabled();
+
+    // Act by triggering an unrelated background refresh while Archive is open.
+    deferRefresh = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    await waitFor(() => expect(loadMore).toBeDisabled());
+
+    // Assert background refresh disables Load more without showing an active loading spinner.
+    expect(loadMore).not.toHaveAttribute('aria-busy', 'true');
+
+    // Act by settling the background refresh, clicking Load more twice, and emitting fleet_changed while in flight.
+    deferRefresh = false;
+    resolveRefresh?.(Response.json(archivePageBody(firstPage, true)));
+    await waitFor(() => expect(loadMore).toBeEnabled());
+    fireEvent.click(loadMore);
+    fireEvent.click(loadMore);
+
+    // Assert Load more locks immediately with a spinner and ignores repeat clicks without aborting.
+    await waitFor(() => expect(loadMore).toBeDisabled());
+    expect(loadMore).toHaveAttribute('aria-busy', 'true');
+    expect(nextPageCalls).toBe(1);
+    expect(nextPageSignal?.aborted).toBe(false);
+
+    // Act by emitting a fleet refresh while page 2 is in flight, then failing page 2.
+    const callsBeforeRefresh = pageZeroCalls;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    resolveNextPage?.(Response.json({ error: 'Archive page failed' }, { status: 500 }));
+
+    // Assert the queued background refresh completes without erasing the inline error or Retry button.
+    await waitFor(() => expect(pageZeroCalls).toBeGreaterThan(callsBeforeRefresh));
+    const retry = await screen.findByRole('button', { name: 'Retry (2)' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    const continuation = retry.closest('.sf-list-continuation');
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Archive page failed');
+    expect(continuation).toContainElement(alert);
+
+    // Act by retrying page 2 and resolving the remaining archived chats.
+    fireEvent.click(retry);
+    await waitFor(() => expect(nextPageCalls).toBe(2));
+    resolveNextPage?.(Response.json(archivePageBody(secondPage, false)));
+
+    // Assert the newly loaded archived chats appear immediately and the continuation control disappears.
+    expect(await screen.findByText('Archived 31')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Load more|Retry/ })).not.toBeInTheDocument();
+  });
+
+  // When both parked and bottom Load more controls exist, progress and errors stay on the clicked control.
+  it('routes continuation progress and retry feedback to the initiating sidebar control', async () => {
+    // Arrange a project with 30 primary items, 2 unloaded parked items, and 3 additional items in a later project.
+    localStorage.clear();
+    const alphaKey = task.project.key;
+    const primary = Array.from({ length: 30 }, (_, index) => ({
+      group_key: alphaKey,
+      task: { ...task, id: `p-${index}`, title: `Primary ${index}` },
+    }));
+    let resolveNextPage: ((response: Response) => void) | undefined;
+    let nextCalls = 0;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (url.pathname.endsWith('/project-groups'))
+        return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
+      const offset = Number(url.searchParams.get('offset'));
+      if (offset === 0) {
+        return Response.json({
+          ...page,
+          tasks: primary,
+          groups: [
+            { key: alphaKey, count: 32, waiting_count: 1, on_hold_count: 1 },
+            { key: 'beta', count: 3, waiting_count: 0, on_hold_count: 0 },
+          ],
+          total: 35,
+          matching: 35,
+          has_more: true,
+        });
+      }
+      nextCalls += 1;
+      return new Promise<Response>((resolve) => {
+        resolveNextPage = resolve;
+      });
+    });
+
+    // Act by expanding Waiting & on hold so both parked and bottom continuation buttons are visible.
+    browse();
+    const parkedToggle = await screen.findByRole('button', { name: /Waiting & on hold/ });
+    fireEvent.click(parkedToggle);
+    const parkedMore = screen.getByRole('button', { name: 'Load more (2)' });
+    const bottomMore = screen.getByRole('button', { name: 'Load more (5)' });
+
+    // Act by triggering the bottom continuation and failing it.
+    fireEvent.click(bottomMore);
+    await waitFor(() => expect(bottomMore).toBeDisabled());
+
+    // Assert only the clicked bottom button shows busy progress while parked locks without a spinner.
+    expect(bottomMore).toHaveAttribute('aria-busy', 'true');
+    expect(parkedMore).toBeDisabled();
+    expect(parkedMore).not.toHaveAttribute('aria-busy', 'true');
+    resolveNextPage?.(Response.json({ error: 'Bottom page failed' }, { status: 500 }));
+
+    // Assert error and Retry stay on the clicked bottom button while parked keeps Load more (2).
+    const bottomRetry = await screen.findByRole('button', { name: 'Retry (5)' });
+    expect(bottomRetry.closest('.sf-list-continuation')).toContainElement(
+      screen.getByRole('alert'),
+    );
+    expect(screen.getByRole('button', { name: 'Load more (2)' })).toBeEnabled();
+
+    // Act by triggering the parked continuation, failing it, and collapsing Waiting & on hold.
+    fireEvent.click(screen.getByRole('button', { name: 'Load more (2)' }));
+    await waitFor(() => expect(nextCalls).toBe(2));
+    expect(screen.getByRole('button', { name: 'Load more (2)' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Load more (5)' })).not.toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    resolveNextPage?.(Response.json({ error: 'Parked page failed' }, { status: 500 }));
+    const parkedRetry = await screen.findByRole('button', { name: 'Retry (2)' });
+    expect(parkedRetry.closest('.sf-parked-continuation')).toContainElement(
+      screen.getByRole('alert'),
+    );
+    fireEvent.click(parkedToggle);
+
+    // Assert collapsing the initiating parked section falls back to Retry on the bottom control.
+    const fallbackRetry = await screen.findByRole('button', { name: 'Retry (5)' });
+    expect(fallbackRetry.closest('.sf-list-continuation')).toContainElement(
+      screen.getByRole('alert'),
+    );
   });
 });
