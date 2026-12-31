@@ -46,6 +46,8 @@ func TestInitializeHandshakeOnly(t *testing.T) {
 		OnLoss:        nil,
 		OnUsage:       nil,
 		OnRateLimits:  nil,
+		usageThread:   "",
+		usageEpoch:    0,
 		pendingUsage:  nil,
 		nextID:        0,
 		controls:      sessionControls{},

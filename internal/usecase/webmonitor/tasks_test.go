@@ -454,7 +454,7 @@ func navigationRow(
 ) TaskRow {
 	managed := status != "external"
 	state := chat.State{
-		ContextUsage:        mo.None[chat.ContextUsage](),
+		ContextUsage:        mo.None[execution.ContextUsage](),
 		Stopping:            false,
 		ID:                  id,
 		Epoch:               0,

@@ -60,7 +60,7 @@ func (s *Service) ReserveChat(
 		}
 		binding, bindErr := registration.BindManaged(ctx, tx, id, verifier)
 		return chat.State{
-			ContextUsage: mo.None[chat.ContextUsage](),
+			ContextUsage: mo.None[execution.ContextUsage](),
 			ID:           id,
 			Stopping:     false,
 			Epoch:        binding.Epoch,

@@ -1,0 +1,93 @@
+/* Feature-local styles for subagent context window indicators and popovers. */
+
+/* Center timing text, separator, and inline context indicator cleanly on one row. */
+.sf-detail-timing {
+  align-items: center;
+}
+
+.sf-metrics-sep {
+  flex: none;
+  color: var(--sf-text-muted);
+  line-height: 1;
+}
+
+/* Subagent card timing row: timestamp on the left, optional context indicator on the right. */
+.sf-session-card-time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  overflow: visible;
+}
+
+.sf-session-card-time-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Compact read-only mini-ring and percentage shared by header and card surfaces. */
+.sf-subagent-ctx {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: default;
+}
+
+.sf-subagent-ctx[data-surface="header"] {
+  color: var(--sf-text-secondary);
+  font-weight: 400;
+}
+
+.sf-subagent-ctx[data-surface="card"] {
+  color: var(--sf-text-muted);
+  font-weight: 500;
+}
+
+.sf-subagent-ctx[data-tone="warning"] {
+  color: var(--sf-hl-warning);
+  font-weight: 600;
+}
+
+.sf-subagent-ctx[data-tone="danger"] {
+  color: var(--sf-err-border);
+  font-weight: 600;
+}
+
+.sf-subagent-ctx-ring {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: block;
+}
+
+.sf-subagent-ctx-pct {
+  line-height: 1;
+}
+
+/* Read-only popover body displaying exact counts and tone-colored progress bar. */
+.sf-subagent-ctx-popover-body {
+  min-width: 168px;
+}
+
+.sf-subagent-ctx-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sf-subagent-ctx-track {
+  margin-top: 6px;
+  background: var(--sf-border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.sf-subagent-ctx-fill {
+  height: 5px;
+  border-radius: 3px;
+}

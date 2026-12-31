@@ -264,11 +264,8 @@ func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 		ReadScanErr:   func() error { return h.scanErr },
 		AnswerRequest: ops.answerRequest,
 		OnLoss:        func(err error) { s.loss = err },
-		OnUsage:       nil,
+		OnUsage:       s.emit,
 		OnRateLimits:  rateLimitsPushHandler(plan.Env, ops.quotaPush),
-	}
-	if plan.Bridge.IsSome() {
-		s.transport.OnUsage = s.emit
 	}
 	s.submission = submission.State{
 		Transport: &s.transport,

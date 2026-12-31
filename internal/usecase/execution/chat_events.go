@@ -231,7 +231,7 @@ func (e DriverEvent) drainable() bool {
 
 // updateUsage skips duplicate writes and never revives a retired handle.
 // An explicit invalidation clears UsedTokens while preserving any known window limit.
-func updateUsage(r ManagedRecord, snapshot mo.Option[chat.ContextUsage]) (ManagedChange, error) {
+func updateUsage(r ManagedRecord, snapshot mo.Option[execution.ContextUsage]) (ManagedChange, error) {
 	if r.State.Status != chat.Starting && r.State.Status != chat.Ready && r.State.Status != chat.Working {
 		return ManagedChange{}, ErrStaleHandle
 	}

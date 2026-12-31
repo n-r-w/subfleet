@@ -71,6 +71,14 @@ read_prompt() {
       id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
       printf '{"type":"response","command":"get_commands","id":"%s","success":true,"data":{"commands":[{"name":"fixture","source":"extension"},{"name":"template","source":"template"},{"name":"skill:review","source":"skill"}]}}\n' "$id"
       read_prompt || return 1 ;;
+    *'"type":"get_session_stats"'*)
+      id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
+      if [ "$action" = control-context ]; then
+        printf '{"type":"response","command":"get_session_stats","id":"%s","success":true,"data":{"contextUsage":{"tokens":null,"contextWindow":100000}}}\n' "$id"
+      else
+        printf '{"type":"response","command":"get_session_stats","id":"%s","success":true,"data":{}}\n' "$id"
+      fi
+      read_prompt || return 1 ;;
     *'"type":"prompt"'*) printf '%s\n' "$command" >> submitted ;;
   esac
 }
@@ -121,7 +129,11 @@ if [ -n "$action" ]; then
                   transcript="$session_dir/fresh.jsonl"
                   printf '{"type":"session","version":3,"id":"%s","cwd":"%s","timestamp":"2099-01-01T00:00:00.000Z"}\n' "$native_id" "$PWD" > "$transcript" ;;
               esac
-              printf '{"type":"response","command":"get_state","id":"%s","success":true,"data":{"sessionId":"%s","sessionFile":"%s","messageCount":2}}\n' "$id" "$native_id" "$transcript"
+              if [ "$action" = control-context ]; then
+                printf '{"type":"response","command":"get_state","id":"%s","success":true,"data":{"sessionId":"%s","sessionFile":"%s","messageCount":2,"model":{"provider":"fixture","id":"fixture-model","contextWindow":100000}}}\n' "$id" "$native_id" "$transcript"
+              else
+                printf '{"type":"response","command":"get_state","id":"%s","success":true,"data":{"sessionId":"%s","sessionFile":"%s","messageCount":2}}\n' "$id" "$native_id" "$transcript"
+              fi
             fi ;;
           *'"type":"abort"'*)
             printf '%s\n' "$command" >> aborted
@@ -254,7 +266,19 @@ if [ -n "$action" ]; then
                         '{"type":"message_end","message":{"role":"toolResult","toolCallId":"replay-first","isError":false}}'
                     fi
                   fi
-                  printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$answer"
+                  if [ "$action" = control-context ]; then
+                    case "$message" in
+                      report)
+                        printf '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"totalTokens":42000},"content":[{"type":"text","text":"%s"}]}}\n' "$answer" ;;
+                      compact)
+                        printf '%s\n' '{"type":"compaction_end","aborted":false,"result":{"summary":"compacted"}}'
+                        printf '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"%s"}]}}\n' "$answer" ;;
+                      *)
+                        printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$answer" ;;
+                    esac
+                  else
+                    printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$answer"
+                  fi
                   printf '%s\n' '{"type":"agent_settled","aborted":false}'
                   busy=false ;;
               esac

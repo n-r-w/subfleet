@@ -9,6 +9,10 @@ import (
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestModelTelemetry keeps optional capacity independent of model discovery.
@@ -55,4 +59,65 @@ func TestAssistantUsage(t *testing.T) {
 	require.True(t, assistantUsage(jsontext.Value(aborted), 100).IsNone())
 	require.True(t, assistantUsage(jsontext.Value(failed), 100).IsNone())
 	require.Equal(t, mo.Some(int64(10)), assistantUsage(jsontext.Value(zeroTotal), 100).MustGet().UsedTokens)
+}
+
+// TestDelegatedStreamMessageEndAndCompactionUsage verifies delegated message_end usage emission and compaction clear.
+func TestDelegatedStreamMessageEndAndCompactionUsage(t *testing.T) {
+	t.Parallel()
+	// Arrange a delegated stream and transport with a cached model window.
+	events := make(chan uc.DriverEvent, 8)
+	transport := NewTransport(nil, nil, 5, events)
+	transport.window.Store(32000)
+	stream := NewStream(SettlementCallbacks{
+		Reset:       func() {},
+		AdvanceTurn: func() {},
+		Observe: func(framing.Envelope, bool) ([]execution.Progress, int64) {
+			return []execution.Progress{{
+				Kind:       execution.Text,
+				Text:       "answer",
+				Tool:       "",
+				ToolServer: "",
+				ToolOutput: "",
+				ToolID:     "",
+				Subject:    "",
+				Args:       nil,
+				Background: false,
+				Failed:     false,
+			}}, 0
+		},
+		Settle: nil,
+	})
+	stream.active = true
+	msgRecord := steerRecord(
+		t,
+		`{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"totalTokens":14500}}}`,
+	)
+
+	// Act by observing a delegated assistant message_end record.
+	require.NoError(t, stream.ObserveRecord(t.Context(), transport, msgRecord))
+
+	// Assert both the progress output and the derived context usage snapshot are emitted in order.
+	require.Len(t, events, 2)
+	outEv := <-events
+	require.Equal(t, uc.Output, outEv.Kind)
+	usageEv := <-events
+	require.Equal(t, uc.ContextUsageUpdated, usageEv.Kind)
+	require.Equal(t, mo.Some(execution.ContextUsage{
+		UsedTokens:  mo.Some(int64(14500)),
+		LimitTokens: 32000,
+	}), usageEv.ContextUsage)
+
+	// Act on an aborted compaction_end, then a committed compaction_end outside any turn.
+	stream.active = false
+	abortedCompaction := steerRecord(t, `{"type":"compaction_end","aborted":true,"result":{"summary":"ok"}}`)
+	committedCompaction := steerRecord(t, `{"type":"compaction_end","aborted":false,"result":{"summary":"ok"}}`)
+	require.NoError(t, stream.observeNotification(t.Context(), transport, abortedCompaction, nil, nil))
+	require.Empty(t, events)
+	require.NoError(t, stream.observeNotification(t.Context(), transport, committedCompaction, nil, nil))
+
+	// Assert only committed non-aborted compaction emits an explicit usage clear for delegated sessions.
+	require.Len(t, events, 1)
+	clearEv := <-events
+	require.Equal(t, uc.ContextUsageUpdated, clearEv.Kind)
+	require.True(t, clearEv.ContextUsage.IsNone())
 }

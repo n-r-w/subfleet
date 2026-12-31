@@ -12651,6 +12651,10 @@ components:
           $ref: '#/components/schemas/Failure'
         failure:
           $ref: '#/components/schemas/Failure'
+        context_usage:
+          allOf:
+            - $ref: '#/components/schemas/WebContextUsage'
+          description: Latest known context window footprint when reported by the backend.
         created_at:
           type: string
           format: date-time
@@ -12798,6 +12802,10 @@ components:
           $ref: '#/components/schemas/Failure'
         failure:
           $ref: '#/components/schemas/Failure'
+        context_usage:
+          allOf:
+            - $ref: '#/components/schemas/WebContextUsage'
+          description: Latest known context window footprint when reported by the backend.
         created_at:
           type: string
           format: date-time

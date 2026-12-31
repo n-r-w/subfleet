@@ -51,7 +51,15 @@ func ConfirmResume(ctx context.Context, t *Transport, req executionuc.LaunchRequ
 	if decodeErr := json.Unmarshal(call.body, &reply); decodeErr != nil {
 		return fmt.Errorf("decode reopened Pi conversation: %w", decodeErr)
 	}
-	return reply.Data.validate(req.BackendID, req.PhysicalCWD, t.process.LaunchedAt)
+	if validateErr := reply.Data.validate(req.BackendID, req.PhysicalCWD, t.process.LaunchedAt); validateErr != nil {
+		return validateErr
+	}
+	var window int64
+	if json.Unmarshal(reply.Data.Model.Window, &window) == nil && window > 0 {
+		t.window.Store(window)
+	}
+	t.refreshUsage(ctx)
+	return nil
 }
 
 // validate checks native evidence of loaded, persistent context for this conversation and project.

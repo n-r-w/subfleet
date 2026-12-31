@@ -43,6 +43,7 @@ const (
 	insertResult = `INSERT INTO turn_results(
  session_id,prompt_number,outcome,response,failure_json,completed_at_ms,duration_ms,stopped_by)
  VALUES(?,?,?,?,?,?,?,?)`
+	updateSessionContextUsage = `UPDATE sessions SET context_used_tokens=?,context_limit_tokens=? WHERE id=?`
 )
 
 // launchRecord is the common immutable portion of a saved launch.
@@ -286,6 +287,32 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update execution
 		return 0, attemptErr
 	}
 	return seq, consumeTurnDelivery(ctx, tx, update, ms)
+}
+
+// UpdateSessionContextUsage persists the latest delegated context usage without advancing turn state or history.
+func (s *Service) UpdateSessionContextUsage(
+	ctx context.Context,
+	sessionID string,
+	usage mo.Option[execution.ContextUsage],
+) error {
+	snapshot, known := usage.Get()
+	var used mo.Option[int64]
+	if known {
+		used = snapshot.UsedTokens
+	}
+	return s.db.Transact(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(
+			ctx,
+			updateSessionContextUsage,
+			used,
+			mo.TupleToOption(snapshot.LimitTokens, known),
+			sessionID,
+		)
+		if err != nil {
+			return fmt.Errorf("update session %s context usage: %w", sessionID, err)
+		}
+		return nil
+	})
 }
 
 // consumeTurnDelivery records delivery in the settlement transaction, using the same prompt owner as reads.

@@ -274,10 +274,7 @@ func (p *protocol) applyManagedSession(ctx context.Context, result handshake.Ses
 	launch, cancel := context.WithTimeout(ctx, p.timeouts.Session)
 	defer cancel()
 	p.sessionID = result.SessionID
-	if usage, ok := p.pendingUsage[p.sessionID]; ok {
-		_ = p.emit(launch, executionuc.NewContextUsageEvent(p.handle.request.Epoch, mo.Some(usage)))
-	}
-	p.pendingUsage = nil
+	p.flushPendingUsage(launch)
 	p.options = result.ConfigOptions
 	choice := chat.Selection{
 		Model:    p.snapshot.Model,
@@ -445,7 +442,7 @@ func (p *protocol) compact(ctx context.Context) error {
 		p.loss = p.withStderr(err)
 	}
 	if err == nil && p.suppressUsage {
-		_ = p.emit(ctx, executionuc.NewContextUsageEvent(p.handle.request.Epoch, mo.None[chat.ContextUsage]()))
+		_ = p.emit(ctx, executionuc.NewContextUsageEvent(p.handle.request.Epoch, mo.None[execution.ContextUsage]()))
 	}
 	return err
 }

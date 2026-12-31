@@ -56,7 +56,9 @@ type rpcCall struct {
 type Transport struct {
 	process    *proc.Process
 	readerDone <-chan struct{}         // Closed when the protocol reader goroutine exits.
+	rpc        sync.Mutex              // Serializes command ownership across managed and delegated RPC calls.
 	pending    atomic.Pointer[rpcCall] // Currently outstanding RPC command, if any.
+	window     atomic.Int64            // Active model capacity shared between RPC queries and the event reader.
 	epoch      uint64                  // Handle epoch attached to emitted driver events.
 	events     chan<- executionuc.DriverEvent
 	managed    *managedSession // Managed session state when opened via OpenManaged.
@@ -80,7 +82,9 @@ func NewTransport(
 	return &Transport{
 		process:    process,
 		readerDone: readerDone,
+		rpc:        sync.Mutex{},
 		pending:    atomic.Pointer[rpcCall]{},
+		window:     atomic.Int64{},
 		epoch:      epoch,
 		events:     events,
 		managed:    nil,
@@ -142,6 +146,9 @@ func SubmitPrompt(ctx context.Context, t *Transport, input executionuc.Input, fo
 	intent := executionuc.NewBarrierEvent(barrier, t.epoch).ForAttempt(call.attemptID)
 	if barrierErr := intent.Publish(ctx, t.events); barrierErr != nil {
 		return barrierErr
+	}
+	if !followUp && t.window.Load() == 0 {
+		t.refreshUsage(ctx)
 	}
 	return t.request(ctx, call)
 }
@@ -257,10 +264,8 @@ func newRPCCall(kind, message, steering, source string) (*rpcCall, error) {
 
 // request publishes the correlation before writing and waits for its bounded reply.
 func (t *Transport) request(ctx context.Context, call *rpcCall) error {
-	if t.managed != nil {
-		t.managed.rpc.Lock()
-		defer t.managed.rpc.Unlock()
-	}
+	t.rpc.Lock()
+	defer t.rpc.Unlock()
 	if call.steer != nil {
 		return t.requestSteer(ctx, call)
 	}

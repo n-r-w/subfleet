@@ -8,7 +8,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -119,9 +118,9 @@ func (s *Stream) observeNotification(ctx context.Context, t *Transport, record f
 	observeRecord func(context.Context, *Stream, framing.Envelope) error,
 ) error {
 	// Compaction may occur outside a turn. Only a committed rewrite invalidates the last footprint.
-	if t.managed != nil && record.Type == framing.EventCompactionEnd && record.Aborted != nil &&
+	if record.Type == framing.EventCompactionEnd && record.Aborted != nil &&
 		!*record.Aborted && record.Result.Kind() == jsontext.KindBeginObject {
-		return s.emit(ctx, t, executionuc.NewContextUsageEvent(t.epoch, mo.None[chat.ContextUsage]()))
+		return s.emit(ctx, t, executionuc.NewContextUsageEvent(t.epoch, mo.None[execution.ContextUsage]()))
 	}
 	if !s.active {
 		return nil
@@ -173,6 +172,11 @@ func (s *Stream) ObserveRecord(ctx context.Context, t *Transport, record framing
 			event.PriorTurns = priorTurns
 			if err := s.emit(ctx, t, event); err != nil {
 				return err
+			}
+		}
+		if record.Type == framing.EventMessageEnd {
+			if usage := assistantUsage(record.Message, t.window.Load()); usage.IsSome() {
+				return s.emit(ctx, t, executionuc.NewContextUsageEvent(t.epoch, usage))
 			}
 		}
 	case framing.EventSettled:

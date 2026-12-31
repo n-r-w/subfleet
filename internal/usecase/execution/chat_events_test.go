@@ -275,11 +275,11 @@ func TestUsageObservations(t *testing.T) {
 	var r ManagedRecord
 	r.State.ID, r.State.Status = "chat", chat.Ready
 	// Act and assert invalidation before any usage leaves the chat without a snapshot.
-	initialClear, err := handleEvent(r, NewContextUsageEvent(1, mo.None[chat.ContextUsage]()))
+	initialClear, err := handleEvent(r, NewContextUsageEvent(1, mo.None[execution.ContextUsage]()))
 	require.NoError(t, err)
 	require.Empty(t, initialClear.Record.State.ID)
 
-	usage := mo.Some(chat.ContextUsage{
+	usage := mo.Some(execution.ContextUsage{
 		UsedTokens:  mo.Some(int64(0)),
 		LimitTokens: 100,
 	})
@@ -294,10 +294,10 @@ func TestUsageObservations(t *testing.T) {
 	require.Equal(t, usage, c.Record.State.ContextUsage)
 	require.Empty(t, c.Event)
 	// Act and assert duplicate and invalid snapshots cause no write.
-	for _, snapshot := range []mo.Option[chat.ContextUsage]{usage, mo.Some(chat.ContextUsage{
+	for _, snapshot := range []mo.Option[execution.ContextUsage]{usage, mo.Some(execution.ContextUsage{
 		UsedTokens:  mo.Some(int64(-1)),
 		LimitTokens: 1,
-	}), mo.Some(chat.ContextUsage{
+	}), mo.Some(execution.ContextUsage{
 		UsedTokens:  mo.None[int64](),
 		LimitTokens: 0,
 	})} {
@@ -306,16 +306,16 @@ func TestUsageObservations(t *testing.T) {
 		require.Empty(t, duplicate.Record.State.ID)
 	}
 	// Act on an explicit invalidation after compaction.
-	cleared, err := handleEvent(c.Record, NewContextUsageEvent(1, mo.None[chat.ContextUsage]()))
+	cleared, err := handleEvent(c.Record, NewContextUsageEvent(1, mo.None[execution.ContextUsage]()))
 	// Assert the token count clears while the known window limit remains persisted.
 	require.NoError(t, err)
-	expectedCleared := mo.Some(chat.ContextUsage{
+	expectedCleared := mo.Some(execution.ContextUsage{
 		UsedTokens:  mo.None[int64](),
 		LimitTokens: 100,
 	})
 	require.Equal(t, expectedCleared, cleared.Record.State.ContextUsage)
 	// Act and assert repeating invalidation causes no redundant write.
-	duplicateClear, err := handleEvent(cleared.Record, NewContextUsageEvent(1, mo.None[chat.ContextUsage]()))
+	duplicateClear, err := handleEvent(cleared.Record, NewContextUsageEvent(1, mo.None[execution.ContextUsage]()))
 	require.NoError(t, err)
 	require.Empty(t, duplicateClear.Record.State.ID)
 }

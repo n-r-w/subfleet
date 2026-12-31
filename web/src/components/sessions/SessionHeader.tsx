@@ -5,6 +5,8 @@ import type { TaskSnapshot, WebSessionDetail } from '../../api/types';
 import { isActiveStatus } from '../../state/sessionTree';
 import { abbreviateHomePath } from '../../utils/format';
 import { COPY_REFERENCE, REFERENCE_COPIED } from '../memory/referenceLabels';
+import { formatContextUsage } from '../metrics/metricsFormat';
+import { SubagentContextUsage } from '../metrics/SubagentContextUsage';
 import { CopyButton } from '../ui/CopyButton';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { EntityIcon, sessionCallState } from '../ui/EntityIcon';
@@ -121,6 +123,7 @@ function SessionInfo({
       ? `Workflow ${activeWorkflow.workflow_id} · stage ${activeWorkflow.stage_id}: ${activeWorkflow.stage_summary}`
       : `Workflow ${activeWorkflow.workflow_id} · stage ${activeWorkflow.stage_id}`
     : undefined;
+  const hasContextUsage = formatContextUsage(session.context_usage) !== undefined;
 
   return (
     <div className="sf-detail-content">
@@ -168,6 +171,14 @@ function SessionInfo({
               latestActivityAt={session.latest_activity_at}
               active={active}
             />
+            {hasContextUsage && (
+              <>
+                <span className="sf-metrics-sep" aria-hidden="true">
+                  {' · '}
+                </span>
+                <SubagentContextUsage usage={session.context_usage} surface="header" />
+              </>
+            )}
           </span>
         </span>
       </div>

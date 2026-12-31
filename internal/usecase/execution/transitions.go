@@ -3,6 +3,9 @@ package execution
 import (
 	"context"
 	"errors"
+	"log/slog"
+
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -46,15 +49,17 @@ func (a *actor) acceptStopObservation(ev DriverEvent) bool {
 
 // isStopObservation accepts final observations, including delivery of an acknowledged queue entry.
 func (a *actor) isStopObservation(ev DriverEvent) bool {
-	return ev.Kind == Output || ev.Kind == CheckpointSaved || ev.Kind == TurnSettled || ev.Kind == ProcessExit ||
-		ev.Kind == ObservationLost || a.queuedDisposition(ev)
+	return ev.Kind == Output || ev.Kind == CheckpointSaved || ev.Kind == ContextUsageUpdated ||
+		ev.Kind == TurnSettled || ev.Kind == ProcessExit || ev.Kind == ObservationLost || a.queuedDisposition(ev)
 }
 
 // applyCurrent maps protocol events to domain transitions in stream order.
 func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 	switch ev.Kind {
-	case ContextUsageUpdated, BackgroundProgressChanged, StartupStatusChanged:
+	case BackgroundProgressChanged, StartupStatusChanged:
 		return nil
+	case ContextUsageUpdated:
+		return a.recordContextUsage(ctx, ev)
 	case CapabilitiesChanged, SteeringUncertain, SteeringRefused, TargetClosed, BlockClosed:
 		return ErrStaleHandle
 	case CheckpointSaved:
@@ -66,10 +71,7 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 	case ProcessExit, ObservationLost:
 		return a.recordLoss(ctx, ev)
 	case StopInterruptIntent:
-		if !a.acceptStopObservation(ev) {
-			return ErrStaleHandle
-		}
-		return a.recordInterruptIntent(ctx)
+		return a.recordStopInterruptIntent(ctx, ev)
 	case DispatchEffect:
 		if !a.submitting(ev) || a.view.Attempt != execution.Dispatching {
 			return ErrStaleHandle
@@ -83,6 +85,38 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 		return a.applyDisposition(ctx, ev)
 	}
 	return ErrStaleHandle
+}
+
+// recordContextUsage persists valid delegated usage snapshots without failing turns on storage errors.
+func (a *actor) recordContextUsage(ctx context.Context, ev DriverEvent) error {
+	next := mo.None[execution.ContextUsage]()
+	if u, ok := ev.ContextUsage.Get(); ok {
+		if !u.Valid() {
+			return nil
+		}
+		// Delegated indicators omit telemetry whenever used tokens are unknown (including post-compaction clears).
+		if u.UsedTokens.IsSome() {
+			next = mo.Some(u)
+		}
+	}
+	if a.view.ContextUsage == next {
+		return nil
+	}
+	if err := a.manager.repo.UpdateSessionContextUsage(ctx, a.view.ID, next); err != nil {
+		slog.WarnContext(ctx, "failed to persist session context usage", "session_id", a.view.ID, "error", err)
+		return nil
+	}
+	a.view.ContextUsage = next
+	a.manager.live.ExecutionCommitted(a.view.ID)
+	return nil
+}
+
+// recordStopInterruptIntent records an interrupt intent only for an accepted retiring stop observation.
+func (a *actor) recordStopInterruptIntent(ctx context.Context, ev DriverEvent) error {
+	if !a.acceptStopObservation(ev) {
+		return ErrStaleHandle
+	}
+	return a.recordInterruptIntent(ctx)
 }
 
 // recordInterruptIntent authorizes interruption only while the current accepted turn is unfinished.

@@ -1,0 +1,51 @@
+// Verify delegated Antigravity ACP context usage appears on task and session views, persists across restart, creates no synthetic transcript entry, and stays absent on unreported sessions.
+{
+  "name": "ACP delegated subagent context usage persists across restart",
+  "steps": [
+    // Arrange an Antigravity ACP daemon with one reporting workspace and one non-reporting workspace.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"wd-ctx","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"context-usage"}},
+    {"id":"wd-plain","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"lifecycle"}},
+
+    // Act by completing one turn on the reporting subagent and one on the unreported subagent.
+    {"id":"start-ctx","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-ctx.response.cwd}}","description":"ctx worker","prompt":"measure"}}},
+    {"id":"wait-ctx","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-ctx.response.structured.session_id}}"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: measure"}]}}},
+    {"id":"start-plain","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-plain.response.cwd}}","description":"plain worker","prompt":"hello"}}},
+    {"id":"wait-plain","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-plain.response.structured.session_id}}"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"agy: hello"}]}}},
+
+    // Assert session detail exposes context_usage without synthetic transcript entries and omits it when unreported.
+    {"id":"detail-ctx","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000}}}}},
+    {"id":"detail-plain","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-2","context_usage":{"$absent":true}}}}},
+    {"id":"events-ctx","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT kind FROM session_events WHERE session_id='sf-1' ORDER BY seq","format":"column"},
+      "expect":{"values":["session_created","backend_session_bound","input_sent","turn_accepted","output","turn_finished"]}},
+
+    // Assert task view exposes context_usage on the reporting card and omits it on the unreported card.
+    {"id":"task-before","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.detail-ctx.response.body.session.root_orchestrator_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000}},{"id":"sf-2","context_usage":{"$absent":true}}]}}}},
+
+    // Act by restarting the daemon and reading both projections again.
+    {"id":"stop-1","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+    {"id":"detail-after-restart","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000}}}}},
+    {"id":"task-after-restart","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.detail-ctx.response.body.session.root_orchestrator_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000}},{"id":"sf-2","context_usage":{"$absent":true}}]}}}},
+
+    // Act by continuing the reporting session with a zero-token snapshot after restart.
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    {"id":"send-zero","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"zero"}}},
+    {"id":"wait-zero","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: zero"}]}}},
+    {"id":"detail-zero","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":0,"limit_tokens":50000}}}}},
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}}
+  ]
+}

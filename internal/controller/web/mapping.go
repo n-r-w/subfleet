@@ -44,6 +44,7 @@ func mapWebSessionSummary(s *SessionSummary, memoryEnabled bool) webapi.WebSessi
 		HasWriteFault:      s.HasWriteFault,
 		WriteFault:         mapFailure(s.WriteFault),
 		Failure:            mapFailure(s.Failure),
+		ContextUsage:       mapContextUsage(s.ContextUsage),
 		CreatedAt:          s.CreatedAt,
 		UpdatedAt:          s.UpdatedAt,
 		LastTurnAt:         s.LastTurnAt.ToPointer(),
@@ -75,6 +76,7 @@ func mapWebSessionDetail(d *SessionDetail, memoryEnabled bool) webapi.WebSession
 		HasWriteFault:      s.HasWriteFault,
 		WriteFault:         mapFailure(s.WriteFault),
 		Failure:            mapFailure(s.Failure),
+		ContextUsage:       mapContextUsage(s.ContextUsage),
 		CreatedAt:          s.CreatedAt,
 		UpdatedAt:          s.UpdatedAt,
 		LastTurnAt:         s.LastTurnAt.ToPointer(),
@@ -88,6 +90,18 @@ func mapWebSessionDetail(d *SessionDetail, memoryEnabled bool) webapi.WebSession
 		HasRuntime:         d.HasRuntime,
 		Response:           d.Response.ToPointer(),
 		TurnStartedAt:      d.TurnStartedAt.ToPointer(),
+	}
+}
+
+// mapContextUsage converts an optional domain context window snapshot into its Web API pointer.
+func mapContextUsage(usage mo.Option[execution.ContextUsage]) *webapi.WebContextUsage {
+	u, known := usage.Get()
+	if !known {
+		return nil
+	}
+	return &webapi.WebContextUsage{
+		UsedTokens:  u.UsedTokens.ToPointer(),
+		LimitTokens: u.LimitTokens,
 	}
 }
 

@@ -27,7 +27,7 @@ func TestForgetTasksDeliversEachBatch(t *testing.T) {
 	session, closeSession := svc.SubscribeHistory("sf-1")
 	defer closeSession()
 	svc.PublishChatFault(chat.State{
-		ContextUsage:        mo.None[chat.ContextUsage](),
+		ContextUsage:        mo.None[execution.ContextUsage](),
 		Stopping:            false,
 		ClosedToCorrections: false,
 		ID:                  "orch-1",

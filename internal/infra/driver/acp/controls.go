@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -136,11 +137,6 @@ func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
 		return true
 	}
 	switch params.Update.Kind {
-	case updates.KindUsageUpdate:
-		if !p.suppressUsage {
-			p.observeUsage(ctx, params.Session, raw)
-		}
-		return false
 	case updates.KindCommands:
 		p.coalescer.Handle(raw, false)
 	case configUpdate:
@@ -157,18 +153,22 @@ func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
 	return true
 }
 
-// observeUsage binds snapshots received during session/load to the returned session only.
-func (p *protocol) observeUsage(ctx context.Context, id string, raw jsontext.Value) {
+// observeUsage records usage_update notifications for managed and delegated sessions, buffering pre-bind reports by ID.
+func (p *protocol) observeUsage(ctx context.Context, raw jsontext.Value) {
 	var params struct {
-		Update struct {
+		Session string `json:"sessionId"`
+		Update  struct {
+			Kind string           `json:"sessionUpdate"`
 			Used mo.Option[int64] `json:"used"`
 			Size int64            `json:"size"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(raw, &params) != nil || params.Update.Used.IsNone() {
+	if json.Unmarshal(raw, &params) != nil || params.Update.Kind != updates.KindUsageUpdate ||
+		params.Session == "" || (p.sessionID != "" && params.Session != p.sessionID) ||
+		params.Update.Used.IsNone() {
 		return
 	}
-	usage := chat.ContextUsage{
+	usage := execution.ContextUsage{
 		UsedTokens:  params.Update.Used,
 		LimitTokens: params.Update.Size,
 	}
@@ -177,12 +177,20 @@ func (p *protocol) observeUsage(ctx context.Context, id string, raw jsontext.Val
 	}
 	if p.sessionID == "" {
 		if p.pendingUsage == nil {
-			p.pendingUsage = make(map[string]chat.ContextUsage)
+			p.pendingUsage = make(map[string]execution.ContextUsage)
 		}
-		p.pendingUsage[id] = usage
+		p.pendingUsage[params.Session] = usage
 		return
 	}
 	_ = p.emit(ctx, executionuc.NewContextUsageEvent(p.handle.request.Epoch, mo.Some(usage)))
+}
+
+// flushPendingUsage emits any pre-bind context usage recorded for the bound session and clears the buffer.
+func (p *protocol) flushPendingUsage(ctx context.Context) {
+	if usage, ok := p.pendingUsage[p.sessionID]; ok {
+		_ = p.emit(ctx, executionuc.NewContextUsageEvent(p.handle.request.Epoch, mo.Some(usage)))
+	}
+	p.pendingUsage = nil
 }
 
 // selectSettings applies requested model and thinking settings and republishes capabilities.

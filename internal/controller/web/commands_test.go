@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -26,7 +27,7 @@ func TestRemovedCheckoutCommands(t *testing.T) {
 	wb := NewMockWorkbenchUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, wb, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	ready := chat.State{
-		ContextUsage:        mo.None[chat.ContextUsage](),
+		ContextUsage:        mo.None[execution.ContextUsage](),
 		Stopping:            false,
 		ID:                  "history",
 		Epoch:               1,
@@ -148,11 +149,11 @@ func TestMapChatContextUsageSerialization(t *testing.T) {
 	t.Parallel()
 	// Arrange three chat states: absent usage, known zero usage, and cleared post-compaction usage.
 	var absent, zero, cleared chat.State
-	zero.ContextUsage = mo.Some(chat.ContextUsage{
+	zero.ContextUsage = mo.Some(execution.ContextUsage{
 		UsedTokens:  mo.Some(int64(0)),
 		LimitTokens: 100000,
 	})
-	cleared.ContextUsage = mo.Some(chat.ContextUsage{
+	cleared.ContextUsage = mo.Some(execution.ContextUsage{
 		UsedTokens:  mo.None[int64](),
 		LimitTokens: 100000,
 	})
@@ -170,6 +171,62 @@ func TestMapChatContextUsageSerialization(t *testing.T) {
 	require.Contains(t, string(zeroJSON), `"context_usage":{"limit_tokens":100000,"used_tokens":0}`)
 	require.Contains(t, string(clearedJSON), `"context_usage":{"limit_tokens":100000}`)
 	require.NotContains(t, string(clearedJSON), `"used_tokens"`)
+}
+
+// TestMapSessionContextUsageSerialization distinguishes absent, zero, and positive usage on delegated views.
+func TestMapSessionContextUsageSerialization(t *testing.T) {
+	t.Parallel()
+	// Arrange delegated session summaries and details for absent, zero, and positive usage snapshots.
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	absent := makeSessionSummary("sf-absent", now)
+	zero := makeSessionSummary("sf-zero", now)
+	zero.ContextUsage = mo.Some(execution.ContextUsage{
+		UsedTokens:  mo.Some(int64(0)),
+		LimitTokens: 100000,
+	})
+	known := makeSessionSummary("sf-known", now)
+	known.ContextUsage = mo.Some(execution.ContextUsage{
+		UsedTokens:  mo.Some(int64(42000)),
+		LimitTokens: 100000,
+	})
+	detailOf := func(s SessionSummary) *SessionDetail {
+		return &SessionDetail{
+			Summary:       s,
+			Backend:       "pi",
+			Driver:        "pi_rpc",
+			Model:         mo.None[string](),
+			Thinking:      mo.None[string](),
+			LastEventSeq:  1,
+			HasRuntime:    false,
+			Response:      mo.None[string](),
+			TurnStartedAt: mo.None[time.Time](),
+		}
+	}
+
+	// Act by mapping and marshaling summary and detail projections.
+	absentSummaryJSON, err := json.Marshal(mapWebSessionSummary(&absent, false))
+	require.NoError(t, err)
+	zeroSummaryJSON, err := json.Marshal(mapWebSessionSummary(&zero, false))
+	require.NoError(t, err)
+	knownSummaryJSON, err := json.Marshal(mapWebSessionSummary(&known, false))
+	require.NoError(t, err)
+	absentDetailJSON, err := json.Marshal(mapWebSessionDetail(detailOf(absent), false))
+	require.NoError(t, err)
+	zeroDetailJSON, err := json.Marshal(mapWebSessionDetail(detailOf(zero), false))
+	require.NoError(t, err)
+	knownDetailJSON, err := json.Marshal(mapWebSessionDetail(detailOf(known), false))
+	require.NoError(t, err)
+
+	// Assert absent omits context_usage, zero keeps used_tokens:0, and positive usage serializes both fields.
+	for _, raw := range []string{string(absentSummaryJSON), string(absentDetailJSON)} {
+		require.NotContains(t, raw, `"context_usage"`)
+	}
+	for _, raw := range []string{string(zeroSummaryJSON), string(zeroDetailJSON)} {
+		require.Contains(t, raw, `"context_usage":{"limit_tokens":100000,"used_tokens":0}`)
+	}
+	for _, raw := range []string{string(knownSummaryJSON), string(knownDetailJSON)} {
+		require.Contains(t, raw, `"context_usage":{"limit_tokens":100000,"used_tokens":42000}`)
+	}
 }
 
 // TestMapTaskChatStartupStatus verifies ephemeral startup_status maps only when present on TaskSnapshot.

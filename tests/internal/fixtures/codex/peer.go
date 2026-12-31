@@ -141,6 +141,23 @@ func RunPeer(t *testing.T) {
 					answer += " after " + string(previous)
 				}
 				require.NoError(t, os.WriteFile(nativeState, []byte(prompt), 0o600))
+				if string(scenario) == "context-usage" {
+					used := 12345
+					if prompt == "zero" {
+						used = 0
+					}
+					codexFrame(t, map[string]any{
+						"method": "thread/tokenUsage/updated",
+						"params": map[string]any{
+							"threadId": thread,
+							"tokenUsage": map[string]any{
+								"last":               map[string]any{"totalTokens": used},
+								"total":              map[string]any{"totalTokens": 99999},
+								"modelContextWindow": 128000,
+							},
+						},
+					})
+				}
 				codexText(t, thread, id, "early "+prompt)
 				codexTerminal(t, thread, id, "completed", answer)
 				reply(map[string]any{"turn": map[string]any{"id": id}})

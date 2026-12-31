@@ -4477,12 +4477,15 @@ type WebSessionActivity struct {
 
 // WebSessionDetail Full metadata for a selected session, including live storage fault overlay.
 type WebSessionDetail struct {
-	Agent       string    `json:"agent"`
-	Backend     string    `json:"backend"`
-	CreatedAt   time.Time `json:"created_at"`
-	Cwd         string    `json:"cwd"`
-	Description string    `json:"description"`
-	Driver      string    `json:"driver"`
+	Agent   string `json:"agent"`
+	Backend string `json:"backend"`
+
+	// ContextUsage Latest known context window footprint when reported by the backend.
+	ContextUsage *WebContextUsage `json:"context_usage,omitempty"`
+	CreatedAt    time.Time        `json:"created_at"`
+	Cwd          string           `json:"cwd"`
+	Description  string           `json:"description"`
+	Driver       string           `json:"driver"`
 
 	// Failure The original failure and its delivery classification.
 	Failure          *Failure   `json:"failure,omitempty"`
@@ -4547,10 +4550,13 @@ type WebSessionStatus string
 
 // WebSessionSummary Session summary row displayed in the selected project's session list.
 type WebSessionSummary struct {
-	Agent       string    `json:"agent"`
-	CreatedAt   time.Time `json:"created_at"`
-	Cwd         string    `json:"cwd"`
-	Description string    `json:"description"`
+	Agent string `json:"agent"`
+
+	// ContextUsage Latest known context window footprint when reported by the backend.
+	ContextUsage *WebContextUsage `json:"context_usage,omitempty"`
+	CreatedAt    time.Time        `json:"created_at"`
+	Cwd          string           `json:"cwd"`
+	Description  string           `json:"description"`
 
 	// Failure The original failure and its delivery classification.
 	Failure          *Failure   `json:"failure,omitempty"`

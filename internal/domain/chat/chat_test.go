@@ -369,7 +369,7 @@ func TestSendReadiness(t *testing.T) {
 	} {
 		// Arrange a held message and a matching model selection, even on a stale handle.
 		s := State{
-			ContextUsage: mo.None[ContextUsage](),
+			ContextUsage: mo.None[execution.ContextUsage](),
 
 			Status:              tc.status,
 			Blocked:             tc.blocked,
@@ -540,40 +540,6 @@ func TestMessageTitle(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
-}
-
-// TestContextUsageValidationAndClear checks valid known, zero, cleared, and invalid context snapshots.
-func TestContextUsageValidationAndClear(t *testing.T) {
-	t.Parallel()
-	// Arrange valid known, zero, and post-compaction cleared snapshots alongside invalid shapes.
-	known := ContextUsage{
-		UsedTokens:  mo.Some(int64(72000)),
-		LimitTokens: 100000,
-	}
-	zero := ContextUsage{
-		UsedTokens:  mo.Some(int64(0)),
-		LimitTokens: 100000,
-	}
-	cleared := known.Cleared()
-
-	// Assert valid snapshots preserve capacity while cleared drops only used tokens.
-	require.True(t, known.Valid())
-	require.True(t, zero.Valid())
-	require.True(t, cleared.Valid())
-	require.True(t, cleared.UsedTokens.IsNone())
-	require.EqualValues(t, 100000, cleared.LimitTokens)
-	require.False(t, (ContextUsage{
-		UsedTokens:  mo.Some(int64(-1)),
-		LimitTokens: 100000,
-	}).Valid())
-	require.False(t, (ContextUsage{
-		UsedTokens:  mo.None[int64](),
-		LimitTokens: 0,
-	}).Valid())
-	require.False(t, (ContextUsage{
-		UsedTokens:  mo.Some(int64(0)),
-		LimitTokens: 0,
-	}).Valid())
 }
 
 // TestBindPromptIgnoresGuardRotation verifies explicit and queued prompt bindings survive

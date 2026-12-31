@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../../api/types';
 import { formatFullDateTime } from '../../utils/time';
@@ -353,5 +354,101 @@ describe('SessionsPane', () => {
       'pending',
     );
     expect(within(waitingCard).queryByText('Waiting')).toBeNull();
+  });
+
+  // Subagent cards display context usage on the timing row and keep indicator/popover clicks isolated from card selection.
+  it('renders right-aligned context usage on cards and isolates popover interactions from selection', async () => {
+    // Arrange a hover-capable viewport and sessions covering active, zero, cleared, and missing telemetry.
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const result = matchMedia(query);
+      if (query === '(hover: hover)') {
+        Object.defineProperty(result, 'matches', { value: true });
+      }
+      return result;
+    });
+    const select = vi.fn();
+    try {
+      render(
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <SessionsPane
+            sessions={[
+              makeSession({
+                id: 'sf-warn',
+                description: 'High context subagent',
+                context_usage: { used_tokens: 188200, limit_tokens: 200000 },
+              }),
+              makeSession({
+                id: 'sf-zero',
+                description: 'Fresh subagent',
+                context_usage: { used_tokens: 0, limit_tokens: 200000 },
+              }),
+              makeSession({
+                id: 'sf-cleared',
+                description: 'Cleared subagent',
+                context_usage: { limit_tokens: 200000 },
+              }),
+              makeSession({
+                id: 'sf-tmux',
+                description: 'Terminal subagent',
+              }),
+            ]}
+            onSelectSession={select}
+          />
+        </ConfigProvider>,
+      );
+
+      // Assert valid readings render inside the card timing row and unavailable readings are omitted.
+      const warnCard = screen
+        .getByText('High context subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const zeroCard = screen
+        .getByText('Fresh subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const clearedCard = screen
+        .getByText('Cleared subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const tmuxCard = screen
+        .getByText('Terminal subagent')
+        .closest('.sf-session-card') as HTMLElement;
+
+      const warnMeter = within(warnCard).getByRole('meter', { name: 'Context window' });
+      expect(warnMeter.closest('.sf-session-card-time')).not.toBeNull();
+      expect(warnMeter).toHaveAttribute('aria-valuenow', '94');
+      expect(warnMeter).toHaveAttribute('data-tone', 'danger');
+      expect(warnMeter).toHaveTextContent('94%');
+
+      const zeroMeter = within(zeroCard).getByRole('meter', { name: 'Context window' });
+      expect(zeroMeter).toHaveAttribute('aria-valuenow', '0');
+      expect(zeroMeter).toHaveAttribute('data-tone', 'normal');
+      expect(zeroMeter).toHaveTextContent('0%');
+
+      expect(within(clearedCard).queryByRole('meter', { name: 'Context window' })).toBeNull();
+      expect(within(tmuxCard).queryByRole('meter', { name: 'Context window' })).toBeNull();
+
+      // Act by hovering the indicator to open and then close its read-only popover without selecting.
+      fireEvent.mouseEnter(zeroMeter);
+      await waitFor(() => expect(screen.getByText('0/200,000 (0%)')).toBeVisible());
+      fireEvent.mouseLeave(zeroMeter);
+      await waitFor(() => expect(screen.getByText('0/200,000 (0%)')).not.toBeVisible());
+      expect(select).not.toHaveBeenCalled();
+
+      // Act by tapping the card indicator and then clicking inside its portaled popover.
+      fireEvent.click(warnMeter);
+      await waitFor(() => expect(screen.getByText('188,200/200,000 (94%)')).toBeVisible());
+      expect(select).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByText('188,200/200,000 (94%)'));
+      expect(select).not.toHaveBeenCalled();
+
+      // Act by clicking the timestamp text elsewhere on the card.
+      const timeText = warnCard.querySelector('.sf-session-card-time-text') as HTMLElement;
+      fireEvent.click(timeText);
+
+      // Assert normal card navigation remains intact outside the metric indicator.
+      expect(select).toHaveBeenCalledExactlyOnceWith('sf-warn');
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

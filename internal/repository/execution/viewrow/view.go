@@ -22,7 +22,8 @@ const (
 	Columns = `s.id,s.local_session_id,s.agent,s.description,s.status,s.execution_revision,
  s.attempt_id,coalesce(a.phase,''),s.last_event_seq,s.runtime_json IS NOT NULL,
  s.outcome,r.response,coalesce(r.failure_json,s.last_failure_json),r.stopped_by,a.stopped_by,
- pa.attempt_id,pa.delivered_at_ms IS NOT NULL,a.delivered_at_ms IS NOT NULL`
+ pa.attempt_id,pa.delivered_at_ms IS NOT NULL,a.delivered_at_ms IS NOT NULL,
+ s.context_used_tokens,s.context_limit_tokens`
 	// CurrentAttempt joins the most recent admission without loading result data.
 	CurrentAttempt = ` FROM sessions s
  LEFT JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id `
@@ -65,19 +66,25 @@ type Scanner interface {
 func Scan(rows Scanner, extra ...any) (delegation.View, error) {
 	var view delegation.View
 	var outcome, response, failure sql.NullString
-	const viewColumnCount = 18
+	var contextUsed, contextLimit mo.Option[int64]
+	const viewColumnCount = 20
 	columns := make([]any, 0, viewColumnCount+len(extra))
 	columns = append(columns,
 		&view.ID, &view.LocalID, &view.Agent, &view.Description, &view.Status,
 		&view.Version.Revision, &view.Version.AttemptID, &view.Attempt, &view.LastSeq, &view.HasRuntime,
 		&outcome, &response, &failure, &view.StoppedBy, &view.CandidateStop, &view.ResultAttempt,
-		&view.Delivered, &view.CandidateDelivered,
+		&view.Delivered, &view.CandidateDelivered, &contextUsed, &contextLimit,
 	)
 	if err := rows.Scan(append(columns, extra...)...); err != nil {
 		return delegation.View{}, err
 	}
 	view.Outcome = mo.TupleToOption(execution.Outcome(outcome.String), outcome.Valid)
 	view.Response = mo.TupleToOption(response.String, response.Valid)
+	u := execution.ContextUsage{
+		UsedTokens:  contextUsed,
+		LimitTokens: contextLimit.OrEmpty(),
+	}
+	view.ContextUsage = mo.TupleToOption(u, contextLimit.IsSome() && u.Valid())
 	if failure.Valid {
 		var record Failure
 		if err := json.Unmarshal([]byte(failure.String), &record); err != nil {

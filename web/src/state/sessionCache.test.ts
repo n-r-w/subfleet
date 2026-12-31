@@ -69,3 +69,51 @@ it('converges without NaN when cursor or transcript_cursor is omitted', () => {
   expect(first.session.transcript_cursor).toBe(0);
   expect(second).toBe(first);
 });
+
+// Metadata-only task refreshes propagate and clear context_usage without refetching detail.
+it('updates and clears context_usage at equal transcript_cursor while ignoring stale reads', () => {
+  // Arrange a cached session detail with detail-only backend metadata and no context_usage.
+  const baseSession = {
+    id: 's',
+    transcript_cursor: 6,
+    status: 'running',
+    backend: 'codex',
+    model: 'gpt-5',
+  } as WebSessionDetail;
+  const current = createSessionDetailCache({
+    session: baseSession,
+    cursor: 9,
+    history: [],
+    has_after: false,
+    has_before: false,
+    count_before: 0,
+    count_within: 0,
+    count_after: 0,
+    history_indices: [],
+    last_event_seq: 6,
+    project_key: 'p',
+    subagent_roles: {},
+  });
+
+  // Act: apply a fresher context_usage reading, reject an older read, then explicitly clear it.
+  const withUsage = overlaySession(
+    current,
+    { ...baseSession, context_usage: { used_tokens: 156400, limit_tokens: 200000 } },
+    9,
+    2,
+  );
+  const stale = overlaySession(
+    withUsage,
+    { ...baseSession, context_usage: { used_tokens: 84200, limit_tokens: 200000 } },
+    9,
+    1,
+  );
+  const cleared = overlaySession(withUsage, { ...baseSession, context_usage: undefined }, 9, 3);
+
+  // Assert updates and explicit clears take effect while detail-only fields survive.
+  expect(withUsage.session.context_usage).toEqual({ used_tokens: 156400, limit_tokens: 200000 });
+  expect(withUsage.session).toMatchObject({ backend: 'codex', model: 'gpt-5' });
+  expect(stale).toBe(withUsage);
+  expect(cleared.session.context_usage).toBeUndefined();
+  expect(cleared.session).toMatchObject({ backend: 'codex', model: 'gpt-5' });
+});

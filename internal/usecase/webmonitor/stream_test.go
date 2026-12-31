@@ -697,7 +697,7 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
 
 	chatState := chat.State{
-		ContextUsage: mo.None[chat.ContextUsage](),
+		ContextUsage: mo.None[execution.ContextUsage](),
 		Stopping:     false,
 		ID:           "orch-1",
 		Epoch:        1,
@@ -1178,4 +1178,100 @@ func TestWatchedTaskStartupStatus(t *testing.T) {
 
 	// Assert GetTask suppresses startup_status once the chat leaves Starting.
 	require.True(t, afterReady.StartupStatus.IsNone())
+}
+
+// TestDelegatedContextUsageChangesDigestAndSessionSummary verifies live context updates invalidate both projections.
+func TestDelegatedContextUsageChangesDigestAndSessionSummary(t *testing.T) {
+	t.Parallel()
+	// Arrange a task record with one delegated session and identical transcript cursors across usage transitions.
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	cut := FleetCut{
+		BootID:      "boot-1",
+		RegistryRev: 1,
+		FleetRev:    0,
+	}
+	task := TaskRecord{
+		Task: TaskRow{
+			WorktreeID:       mo.None[string](),
+			ArchivedAt:       mo.None[time.Time](),
+			Waiting:          false,
+			Chat:             mo.None[chat.State](),
+			ID:               "orch-1",
+			Configuration:    mo.None[string](),
+			Title:            mo.None[string](),
+			Registered:       true,
+			CWD:              "/repos/demo",
+			PhysicalCWD:      "/repos/demo",
+			GitCommonDir:     "",
+			Initiator:        "",
+			Description:      "",
+			ActiveCount:      1,
+			CreatedAt:        now,
+			LatestActivityAt: now,
+			Cursor:           5,
+			Workflow:         mo.None[RunRow](),
+			WorkStage:        mo.None[workstage.Stage](),
+		},
+		Sessions:  nil,
+		Workflows: nil,
+	}
+	record := newTestSessionRecord("sf-child", "loc-1", 4, now)
+	project := func(
+		usage mo.Option[execution.ContextUsage],
+	) (webcontroller.SessionSummary, [32]byte, normalizedSessionSummary) {
+		t.Helper()
+		rec := record
+		rec.View.ContextUsage = usage
+		summary := buildSessionSummary(&rec, nil)
+		digest, err := computeTaskMetadataDigest(
+			cut,
+			task,
+			mo.None[chat.BackgroundProgress](),
+			mo.None[string](),
+			nil,
+			[]webcontroller.SessionSummary{summary},
+			false,
+		)
+		require.NoError(t, err)
+		detail := webcontroller.SessionDetail{
+			Summary:       summary,
+			Backend:       rec.Backend,
+			Driver:        rec.Driver,
+			Model:         mo.None[string](),
+			Thinking:      mo.None[string](),
+			LastEventSeq:  rec.View.LastSeq,
+			HasRuntime:    rec.View.HasRuntime,
+			Response:      mo.None[string](),
+			TurnStartedAt: rec.TurnStartedAt,
+		}
+		return summary, digest, normalizeSessionSummary(&detail)
+	}
+
+	// Act across absent -> known -> zero -> cleared usage transitions without changing any cursor or turn field.
+	knownUsage := mo.Some(execution.ContextUsage{
+		UsedTokens:  mo.Some(int64(42000)),
+		LimitTokens: 100000,
+	})
+	zeroUsage := mo.Some(execution.ContextUsage{
+		UsedTokens:  mo.Some(int64(0)),
+		LimitTokens: 100000,
+	})
+	sNone, dNone, nNone := project(mo.None[execution.ContextUsage]())
+	sKnown, dKnown, nKnown := project(knownUsage)
+	sZero, dZero, nZero := project(zeroUsage)
+	sCleared, dCleared, nCleared := project(mo.None[execution.ContextUsage]())
+
+	// Assert summary carries the snapshot and both task digest and normalized detail detect every transition.
+	require.True(t, sNone.ContextUsage.IsNone())
+	require.Equal(t, knownUsage, sKnown.ContextUsage)
+	require.Equal(t, zeroUsage, sZero.ContextUsage)
+	require.True(t, sCleared.ContextUsage.IsNone())
+	require.NotEqual(t, dNone, dKnown)
+	require.NotEqual(t, dKnown, dZero)
+	require.NotEqual(t, dZero, dCleared)
+	require.Equal(t, dNone, dCleared)
+	require.NotEqual(t, nNone, nKnown)
+	require.NotEqual(t, nKnown, nZero)
+	require.NotEqual(t, nZero, nCleared)
+	require.Equal(t, nNone, nCleared)
 }

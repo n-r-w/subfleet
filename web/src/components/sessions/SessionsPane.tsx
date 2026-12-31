@@ -5,14 +5,17 @@ import type { TaskSnapshot, WebSessionSummary } from '../../api/types';
 import { isActiveStatus, type SessionSort, sessionRows } from '../../state/sessionTree';
 import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
 import { abbreviateHomePath } from '../../utils/format';
+import { SubagentContextUsage } from '../metrics/SubagentContextUsage';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, EntityIcon, sessionCallState } from '../ui/EntityIcon';
 import { SearchSelect } from '../ui/SearchSelect';
 import { EntityTiming } from '../ui/Timing';
 import { WorkflowBadge } from '../ui/WorkflowBadge';
 
-// Entity noun for the accessible stopped icon label.
+// Entity noun for the accessible stopped icon label and selectors ignored by card clicks.
 const subagentIconLabel = 'Subagent';
+const ignoredCardClickSelector =
+  'button, a, [data-metrics-trigger], [data-metrics-popover], .sf-subagent-ctx-popover';
 
 interface SubtreeStats {
   descendantCount: number;
@@ -206,7 +209,10 @@ export function SessionsPane({
               <div
                 className="sf-session-card"
                 onClick={(event) => {
-                  if (event.target instanceof Element && !event.target.closest('button, a'))
+                  if (
+                    event.target instanceof Element &&
+                    !event.target.closest(ignoredCardClickSelector)
+                  )
                     onSelectSession(session.id);
                 }}
                 data-active={running}
@@ -288,13 +294,16 @@ export function SessionsPane({
                     {path ? abbreviateHomePath(path, homePath) : 'Unknown directory'}
                   </span>
                 )}
-                <span className="sf-card-time">
-                  <EntityTiming
-                    createdAt={session.created_at}
-                    latestActivityAt={session.latest_activity_at}
-                    active={running}
-                    live={visible}
-                  />
+                <span className="sf-card-time sf-session-card-time">
+                  <span className="sf-session-card-time-text">
+                    <EntityTiming
+                      createdAt={session.created_at}
+                      latestActivityAt={session.latest_activity_at}
+                      active={running}
+                      live={visible}
+                    />
+                  </span>
+                  <SubagentContextUsage usage={session.context_usage} surface="card" />
                 </span>
               </div>
             </li>

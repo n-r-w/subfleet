@@ -334,6 +334,8 @@ export type WebFilePreviewKind = components['schemas']['WebFilePreviewKind'];
 export type WebFileErrorDetail = components['schemas']['WebFileErrorDetail'];
 /** Machine-readable category of an open or inspection failure. */
 export type WebFileErrorCode = components['schemas']['WebFileErrorCode'];
+/** Latest reported context window footprint for a chat or subagent session. */
+export type WebContextUsage = components['schemas']['WebContextUsage'];
 export type WebSessionDetail = components['schemas']['WebSessionDetail'];
 export type WebSessionOutcome = components['schemas']['WebSessionOutcome'];
 export type WebSessionStatus = components['schemas']['WebSessionStatus'];

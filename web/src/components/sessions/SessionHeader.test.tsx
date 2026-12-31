@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { App } from 'antd';
+import { App, ConfigProvider } from 'antd';
 import { describe, expect, it, vi } from 'vitest';
 import type { WebSessionDetail } from '../../api/types';
 import { formatFullDateTime } from '../../utils/time';
@@ -202,5 +202,74 @@ describe('SessionHeader compact layout', () => {
     // A resumed session without a workflow also has no stage badge.
     rerender(<SessionHeader session={makeDetail({ status: 'running' })} />);
     expect(document.querySelector('.sf-detail-workflow-tag')).toBeNull();
+  });
+
+  // Context usage renders inline after timing with a read-only popover and omits unavailable states.
+  it('shows read-only context usage inline with popover details and omits unavailable telemetry', async () => {
+    // Arrange a hover-capable viewport and a session detail with warning-tier context usage.
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const result = matchMedia(query);
+      if (query === '(hover: hover)') {
+        Object.defineProperty(result, 'matches', { value: true });
+      }
+      return result;
+    });
+    const wrap = (session: WebSessionDetail) => (
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <SessionHeader session={session} />
+      </ConfigProvider>
+    );
+    try {
+      const { rerender } = render(
+        wrap(
+          makeDetail({
+            context_usage: { used_tokens: 156400, limit_tokens: 200000 },
+          }),
+        ),
+      );
+
+      // Assert the non-focusable meter sits inside the timing slot with rounded percent and tone.
+      const timing = document.querySelector('.sf-detail-timing') as HTMLElement;
+      const meter = screen.getByRole('meter', { name: 'Context window' });
+      expect(timing).toContainElement(meter);
+      expect(meter).toHaveAttribute('aria-valuenow', '78');
+      expect(meter).toHaveAttribute('aria-valuetext', '156,400/200,000 (78%)');
+      expect(meter).toHaveAttribute('data-tone', 'warning');
+      expect(meter).not.toHaveAttribute('tabindex');
+      expect(meter.closest('button')).toBeNull();
+      expect(meter).toHaveTextContent('78%');
+      expect(timing.querySelector('.sf-metrics-sep')).toHaveTextContent('·');
+
+      // Act by hovering the indicator to open the read-only popover.
+      fireEvent.mouseEnter(meter);
+      await waitFor(() => expect(screen.getByText('156,400/200,000 (78%)')).toBeVisible());
+      expect(screen.getByText('Context window')).toBeVisible();
+      expect(screen.queryByRole('button', { name: /compact/i })).toBeNull();
+
+      // Act by updating to an overshoot reading exceeding 100%.
+      rerender(
+        wrap(
+          makeDetail({
+            context_usage: { used_tokens: 204120, limit_tokens: 200000 },
+          }),
+        ),
+      );
+      expect(meter).toHaveAttribute('aria-valuenow', '100');
+      expect(meter).toHaveAttribute('aria-valuetext', '204,120/200,000 (102%)');
+      expect(meter).toHaveAttribute('data-tone', 'danger');
+      expect(meter).toHaveTextContent('100%');
+      await waitFor(() => expect(screen.getByText('204,120/200,000 (102%)')).toBeVisible());
+
+      // Act by clearing to limit-only and then removing telemetry completely.
+      rerender(wrap(makeDetail({ context_usage: { limit_tokens: 200000 } })));
+      expect(screen.queryByRole('meter', { name: 'Context window' })).toBeNull();
+      expect(timing.querySelector('.sf-metrics-sep')).toBeNull();
+
+      rerender(wrap(makeDetail({ context_usage: undefined })));
+      expect(screen.queryByRole('meter', { name: 'Context window' })).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

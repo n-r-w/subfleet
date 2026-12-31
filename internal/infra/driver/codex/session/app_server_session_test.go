@@ -38,6 +38,8 @@ func TestDispatchRateLimitsNotification(t *testing.T) {
 		OnRateLimits: func(_ context.Context, raw jsontext.Value) {
 			got = raw
 		},
+		usageThread:  "",
+		usageEpoch:   0,
 		pendingUsage: nil,
 		nextID:       0,
 		controls:     sessionControls{},

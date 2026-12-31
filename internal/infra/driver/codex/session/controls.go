@@ -14,6 +14,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -109,13 +110,22 @@ func (t *Transport) discover(
 		events: events,
 		caps:   caps,
 	}
-	if usage, ok := t.pendingUsage[id]; ok {
-		if emitErr := t.OnUsage(ctx, uc.NewContextUsageEvent(epoch, mo.Some(usage))); emitErr != nil {
-			return emitErr
-		}
+	if bindErr := t.BindUsage(ctx, id, epoch); bindErr != nil {
+		return bindErr
 	}
-	t.pendingUsage = nil
 	return t.controls.publish(ctx)
+}
+
+// BindUsage associates context usage observation with a native thread and flushes any buffered snapshot.
+func (t *Transport) BindUsage(ctx context.Context, threadID string, epoch uint64) error {
+	t.usageThread = threadID
+	t.usageEpoch = epoch
+	usage, ok := t.pendingUsage[threadID]
+	t.pendingUsage = nil
+	if ok && t.OnUsage != nil {
+		return t.OnUsage(ctx, uc.NewContextUsageEvent(epoch, mo.Some(usage)))
+	}
+	return nil
 }
 
 // observeUsage ignores cumulative totals and unrelated threads on the shared stream.
@@ -136,24 +146,24 @@ func (t *Transport) observeUsage(ctx context.Context, raw jsontext.Value) error 
 	if params.Thread == "" || params.Usage.Last.Total.IsNone() {
 		return nil
 	}
-	usage := chat.ContextUsage{
+	usage := execution.ContextUsage{
 		UsedTokens:  params.Usage.Last.Total,
 		LimitTokens: params.Usage.Window,
 	}
 	if !usage.Valid() {
 		return nil
 	}
-	if t.controls.thread == "" {
+	if t.usageThread == "" {
 		if t.pendingUsage == nil {
-			t.pendingUsage = make(map[string]chat.ContextUsage)
+			t.pendingUsage = make(map[string]execution.ContextUsage)
 		}
 		t.pendingUsage[params.Thread] = usage
 		return nil
 	}
-	if params.Thread != t.controls.thread {
+	if params.Thread != t.usageThread {
 		return nil
 	}
-	return t.OnUsage(ctx, uc.NewContextUsageEvent(t.controls.epoch, mo.Some(usage)))
+	return t.OnUsage(ctx, uc.NewContextUsageEvent(t.usageEpoch, mo.Some(usage)))
 }
 
 // Catalog failures can echo credentials in the gateway message or JSON error data.

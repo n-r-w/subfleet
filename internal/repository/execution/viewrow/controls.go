@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // Controls reads pending work on the same snapshot as the conversation.
@@ -23,7 +24,7 @@ func Controls(ctx context.Context, tx *sql.Tx, state *chat.State) (err error) {
 		Scan(&raw, &used, &limit, &state.Stopping, &state.ClosedToCorrections); readErr != nil {
 		return readErr
 	}
-	u := chat.ContextUsage{
+	u := execution.ContextUsage{
 		UsedTokens:  used,
 		LimitTokens: limit.OrEmpty(),
 	}

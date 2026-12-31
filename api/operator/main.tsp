@@ -3545,6 +3545,8 @@ model WebSessionSummary {
   has_write_fault: boolean;
   write_fault?: Failure;
   failure?: Failure;
+  /** Latest known context window footprint when reported by the backend. */
+  context_usage?: WebContextUsage;
   created_at: utcDateTime;
   updated_at: utcDateTime;
   last_turn_at?: utcDateTime;

@@ -69,7 +69,7 @@ type DriverEvent struct {
 	BackgroundProgress chat.BackgroundProgress
 	// StartupStatus supplies the ephemeral live status text for StartupStatusChanged.
 	StartupStatus string
-	ContextUsage  mo.Option[chat.ContextUsage] // None clears a previously known snapshot.
+	ContextUsage  mo.Option[execution.ContextUsage] // None clears a previously known snapshot.
 	// InterruptedAnswerID is set only for a provider-confirmed unfinished answer at settlement.
 	InterruptedAnswerID mo.Option[string]
 	Capabilities        chat.Capabilities // Updated session capabilities for CapabilitiesChanged events.
@@ -104,7 +104,7 @@ func newObservation(kind DriverEventKind, epoch uint64) DriverEvent {
 	return DriverEvent{
 		BackgroundProgress:  chat.BackgroundProgress{},
 		StartupStatus:       "",
-		ContextUsage:        mo.None[chat.ContextUsage](),
+		ContextUsage:        mo.None[execution.ContextUsage](),
 		InterruptedAnswerID: mo.None[string](),
 		ItemID:              "",
 		Delta:               false,
@@ -146,7 +146,7 @@ func NewStartupStatusEvent(epoch uint64, status string) DriverEvent {
 }
 
 // NewContextUsageEvent publishes telemetry without a durability barrier.
-func NewContextUsageEvent(epoch uint64, usage mo.Option[chat.ContextUsage]) DriverEvent {
+func NewContextUsageEvent(epoch uint64, usage mo.Option[execution.ContextUsage]) DriverEvent {
 	event := newObservation(ContextUsageUpdated, epoch)
 	event.ContextUsage = usage
 	return event

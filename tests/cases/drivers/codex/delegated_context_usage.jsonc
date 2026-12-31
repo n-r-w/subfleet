@@ -1,0 +1,49 @@
+// Verify delegated Codex context usage uses last.totalTokens, exposes zero, persists across restart, creates no synthetic transcript entry, and stays absent on unreported sessions.
+{
+  "name": "Codex delegated subagent context usage persists across restart",
+  "steps": [
+    // Arrange a Codex daemon with one reporting workspace and one unreported workspace.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"wd-ctx","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":"context-usage"}},
+    {"id":"wd-plain","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
+
+    // Act by completing turns on both delegated Codex subagents.
+    {"id":"start-ctx","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-ctx.response.cwd}}","description":"ctx codex","prompt":"measure"}}},
+    {"id":"wait-ctx","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-ctx.response.structured.session_id}}"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"measure"}]}}},
+    {"id":"start-plain","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-plain.response.cwd}}","description":"plain codex","prompt":"plain"}}},
+    {"id":"wait-plain","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-plain.response.structured.session_id}}"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"plain"}]}}},
+
+    // Assert session detail and task views report last.totalTokens (not cumulative total) without synthetic transcript rows.
+    {"id":"detail-ctx","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":12345,"limit_tokens":128000}}}}},
+    {"id":"detail-plain","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-2","context_usage":{"$absent":true}}}}},
+    {"id":"events-ctx","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT kind FROM session_events WHERE session_id='sf-1' ORDER BY seq","format":"column"},
+      "expect":{"values":["session_created","backend_session_bound","input_sent","turn_accepted","output","turn_finished"]}},
+    {"id":"task-before","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.detail-ctx.response.body.session.root_orchestrator_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","context_usage":{"used_tokens":12345,"limit_tokens":128000}},{"id":"sf-2","context_usage":{"$absent":true}}]}}}},
+
+    // Act by restarting the daemon and verifying persisted usage survives on both endpoints.
+    {"id":"stop-1","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+    {"id":"detail-after-restart","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":12345,"limit_tokens":128000}}}}},
+    {"id":"task-after-restart","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.detail-ctx.response.body.session.root_orchestrator_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","context_usage":{"used_tokens":12345,"limit_tokens":128000}},{"id":"sf-2","context_usage":{"$absent":true}}]}}}},
+
+    // Act by continuing the session with a zero-token report and verifying zero survives JSON serialization.
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    {"id":"send-zero","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"zero"}}},
+    {"id":"wait-zero","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"zero"}]}}},
+    {"id":"detail-zero","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":0,"limit_tokens":128000}}}}},
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}}
+  ]
+}

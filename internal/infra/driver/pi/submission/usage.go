@@ -9,7 +9,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -30,6 +30,9 @@ func (t *Transport) refreshUsage(ctx context.Context) {
 		slog.DebugContext(ctx, "Pi session statistics unavailable", "error", err)
 		return
 	}
+	if data.Usage.Window > 0 {
+		t.window.Store(data.Usage.Window)
+	}
 	snapshot, reported := sessionUsage(data.Usage.Tokens, data.Usage.Window)
 	if reported {
 		_ = uc.NewContextUsageEvent(t.epoch, snapshot).Publish(ctx, t.events)
@@ -37,26 +40,26 @@ func (t *Transport) refreshUsage(ctx context.Context) {
 }
 
 // sessionUsage distinguishes post-compaction null from a missing report.
-func sessionUsage(tokens jsontext.Value, window int64) (mo.Option[chat.ContextUsage], bool) {
+func sessionUsage(tokens jsontext.Value, window int64) (mo.Option[execution.ContextUsage], bool) {
 	if tokens.Kind() == jsontext.KindNull {
-		return mo.None[chat.ContextUsage](), true
+		return mo.None[execution.ContextUsage](), true
 	}
 	var used int64
 	if json.Unmarshal(tokens, &used) != nil {
-		return mo.None[chat.ContextUsage](), false
+		return mo.None[execution.ContextUsage](), false
 	}
-	u := chat.ContextUsage{
+	u := execution.ContextUsage{
 		UsedTokens:  mo.Some(used),
 		LimitTokens: window,
 	}
 	if !u.Valid() {
-		return mo.None[chat.ContextUsage](), false
+		return mo.None[execution.ContextUsage](), false
 	}
 	return mo.Some(u), true
 }
 
 // assistantUsage reads the final request footprint without issuing another RPC.
-func assistantUsage(raw jsontext.Value, window int64) mo.Option[chat.ContextUsage] {
+func assistantUsage(raw jsontext.Value, window int64) mo.Option[execution.ContextUsage] {
 	var message struct {
 		Reason string `json:"stopReason"`
 		Role   string `json:"role"`
@@ -70,7 +73,7 @@ func assistantUsage(raw jsontext.Value, window int64) mo.Option[chat.ContextUsag
 	}
 	if json.Unmarshal(raw, &message) != nil || message.Role != framing.RoleAssistant ||
 		framing.FailedAssistant(message.Reason) {
-		return mo.None[chat.ContextUsage]()
+		return mo.None[execution.ContextUsage]()
 	}
 	u := message.Usage
 	// Pi uses zero as a missing total and skips all-zero assistant reports.
@@ -79,12 +82,12 @@ func assistantUsage(raw jsontext.Value, window int64) mo.Option[chat.ContextUsag
 		for _, part := range []mo.Option[int64]{u.Input, u.Output, u.Read, u.Write} {
 			n, ok := part.Get()
 			if !ok || n < 0 {
-				return mo.None[chat.ContextUsage]()
+				return mo.None[execution.ContextUsage]()
 			}
 			total += n
 		}
 	}
-	usage := chat.ContextUsage{
+	usage := execution.ContextUsage{
 		UsedTokens:  mo.Some(total),
 		LimitTokens: window,
 	}

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
@@ -41,7 +40,7 @@ type protocol struct {
 	caps handshake.AgentCapabilities
 	// sessionID is the active native ACP session identifier once opened or resumed.
 	sessionID    string
-	pendingUsage map[string]chat.ContextUsage // Latest report per candidate before session binding.
+	pendingUsage map[string]execution.ContextUsage // Latest report per candidate before session binding.
 	// commandActive suppresses ordinary event emission while a native slash command runs.
 	commandActive bool
 	// suppressUsage drops known-stale usage snapshots during compaction.
@@ -292,6 +291,7 @@ func (p *protocol) confirmResume(cmdCtx context.Context, savedID string) error {
 		return err
 	}
 	p.sessionID = res.SessionID
+	p.flushPendingUsage(cmdCtx)
 	p.sub.FirstPromptSent = true
 	p.sub.SupportsSteering = p.profile.SupportsSteering(p.caps)
 	return nil
@@ -353,6 +353,7 @@ func (p *protocol) openNewSession(cmdCtx context.Context) error {
 		return emitErr
 	}
 	p.sessionID = res.SessionID
+	p.flushPendingUsage(cmdCtx)
 	p.sub.NativePrompt = nativePrompt
 	p.sub.SupportsSteering = p.profile.SupportsSteering(p.caps)
 	return nil
@@ -545,6 +546,9 @@ func (p *protocol) dispatchRequest(ctx, effectsCtx context.Context, frame framin
 func (p *protocol) dispatchNotification(ctx context.Context, frame framing.Envelope) {
 	if frame.Method != framing.MethodSessionUpdate {
 		return
+	}
+	if !p.suppressUsage {
+		p.observeUsage(ctx, frame.Params)
 	}
 	if p.sub.Managed && p.controlUpdate(ctx, frame.Params) {
 		return

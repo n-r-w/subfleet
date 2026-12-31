@@ -4105,6 +4105,8 @@ export interface components {
             has_write_fault: boolean;
             write_fault?: components["schemas"]["Failure"];
             failure?: components["schemas"]["Failure"];
+            /** @description Latest known context window footprint when reported by the backend. */
+            context_usage?: components["schemas"]["WebContextUsage"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -4175,6 +4177,8 @@ export interface components {
             has_write_fault: boolean;
             write_fault?: components["schemas"]["Failure"];
             failure?: components["schemas"]["Failure"];
+            /** @description Latest known context window footprint when reported by the backend. */
+            context_usage?: components["schemas"]["WebContextUsage"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
