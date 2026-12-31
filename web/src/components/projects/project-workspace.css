@@ -109,6 +109,10 @@
   gap: 6px;
   min-width: 0;
 }
+.sf-project-checkout-name small {
+  flex: none;
+  white-space: nowrap;
+}
 .sf-project-checkout-name strong,
 .sf-project-checkout-main code {
   overflow: hidden;

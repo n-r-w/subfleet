@@ -16,13 +16,28 @@ import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
-import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
+import {
+  COMPACT_EDITOR_WIDTH,
+  EDITOR_WIDE_MIN_WIDTH,
+  HEADER_ACTION_GAP,
+  ICON_ACTION_WIDTH,
+  isBelowWidth,
+  type PriorityAction,
+  selectOverflowActions,
+  useElementWidth,
+  WIDE_EDITOR_WIDTH,
+} from '../ui/useElementWidth';
 import { ActionOverflowMenu, IconButton, ViewHeader } from '../ui/ViewHeader';
 import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
 import './project-workspace.css';
 
-/** Width threshold below which ProjectWorkspace compacts New chat and moves secondary actions into More actions. */
-const PROJECT_HEADER_OVERFLOW_WIDTH = 520;
+/** Fixed layout metrics used to stage Tier 2 compaction before Tier 3 overflow. */
+const PROJECT_HEADER_BASE_RESERVED = 180;
+const PROJECT_SWITCHER_WIDE_WIDTH = 176;
+const PROJECT_SWITCHER_COMPACT_WIDTH = 126;
+const PROJECT_NEW_CHAT_WIDE_WIDTH = 98;
+const PROJECT_NEW_CHAT_COMPACT_WIDTH = 32;
+const PROJECT_LIFECYCLE_DIVIDER_WIDTH = 13;
 
 /** Project View labels shared across its overview and preview modes. */
 const labels = {
@@ -37,8 +52,10 @@ const labels = {
   folder: 'Folder',
   clean: 'Clean',
   main: 'Main',
+  mainTitle: 'Main checkout',
   external: 'External',
-  linked: 'Linked',
+  externalTitle: 'External worktree',
+  linkedTitle: 'Linked worktree',
   files: 'Files',
   terminal: 'Terminal',
   chat: 'chat',
@@ -70,9 +87,18 @@ interface ProjectWorkspaceProps {
   onOpenInspector?: (tab: ProjectInspectorTab) => void;
 }
 
-/** Human-readable registry role; main has no worktree ID. */
-function checkoutRole(tree: Worktree) {
-  return !tree.id ? labels.main : tree.ownership === 'external' ? labels.external : labels.linked;
+/** Visible role badge for non-default checkouts; ordinary managed worktrees rely on the worktree icon. */
+function checkoutRole(tree: Worktree): string | undefined {
+  return !tree.id ? labels.main : tree.ownership === 'external' ? labels.external : undefined;
+}
+
+/** Full hover and accessible role description for a checkout entry. */
+function checkoutRoleTitle(tree: Worktree): string {
+  return !tree.id
+    ? labels.mainTitle
+    : tree.ownership === 'external'
+      ? labels.externalTitle
+      : labels.linkedTitle;
 }
 
 /** A single selectable row combines branch identity, directory, and live status. */
@@ -92,6 +118,8 @@ function CheckoutRow({
   onSelect: () => void;
 }) {
   const branch = checkoutBranchLabel(tree.branch);
+  const role = checkoutRole(tree);
+  const roleTitle = checkoutRoleTitle(tree);
   const status = tree.missing_on_disk
     ? labels.missing
     : tree.status && (uncommittedChanges(tree.status) || labels.clean);
@@ -103,11 +131,11 @@ function CheckoutRow({
         aria-current={selected || undefined}
         onClick={onSelect}
       >
-        <EntityIcon kind={tree.id ? 'worktree' : 'project'} />
+        <EntityIcon kind={tree.id ? 'worktree' : 'project'} title={role ? undefined : roleTitle} />
         <span className="sf-project-checkout-main">
           <span className="sf-project-checkout-name">
             <strong title={branch}>{branch}</strong>
-            <small>{checkoutRole(tree)}</small>
+            {role && <small title={roleTitle}>{role}</small>}
           </span>
           <code title={tree.path}>
             <bdi dir="ltr">{abbreviateHomePath(tree.path, homePath)}</bdi>
@@ -170,9 +198,35 @@ export default function ProjectWorkspace({
       </div>
     );
   }
-  const compact = isBelowWidth(headerWidth, PROJECT_HEADER_OVERFLOW_WIDTH);
   const checkouts = main ? [main, ...worktrees] : worktrees;
   const activePreview = !!preview;
+  const hasSwitcher = activePreview && project.is_git && checkouts.length > 1;
+  const editorWidth =
+    headerWidth >= EDITOR_WIDE_MIN_WIDTH || headerWidth === 0
+      ? WIDE_EDITOR_WIDTH
+      : COMPACT_EDITOR_WIDTH;
+  // Compact New chat and the checkout switcher (Tier 2) before overflowing secondary actions (Tier 3).
+  const fullExpandedWidth =
+    PROJECT_HEADER_BASE_RESERVED +
+    (hasSwitcher ? PROJECT_SWITCHER_WIDE_WIDTH : 0) +
+    PROJECT_NEW_CHAT_WIDE_WIDTH +
+    (editorMenu.item ? editorWidth + HEADER_ACTION_GAP : 0) +
+    ICON_ACTION_WIDTH +
+    PROJECT_LIFECYCLE_DIVIDER_WIDTH;
+  const compactLaunch = isBelowWidth(headerWidth, fullExpandedWidth);
+  const priorityActions: PriorityAction[] = [];
+  if (editorMenu.item) priorityActions.push({ key: 'editor', width: editorWidth });
+  priorityActions.push({ key: 'settings', width: ICON_ACTION_WIDTH });
+  const reservedHeaderWidth =
+    PROJECT_HEADER_BASE_RESERVED +
+    (hasSwitcher
+      ? compactLaunch
+        ? PROJECT_SWITCHER_COMPACT_WIDTH
+        : PROJECT_SWITCHER_WIDE_WIDTH
+      : 0) +
+    (compactLaunch ? PROJECT_NEW_CHAT_COMPACT_WIDTH : PROJECT_NEW_CHAT_WIDE_WIDTH) +
+    PROJECT_LIFECYCLE_DIVIDER_WIDTH;
+  const overflowKeys = selectOverflowActions(headerWidth, reservedHeaderWidth, priorityActions);
   const errors = new Set([summary.error?.message, counts.error?.message, status.error?.message]);
   errors.delete(undefined);
   const refresh = () => {
@@ -181,17 +235,19 @@ export default function ProjectWorkspace({
     if (project.is_git) void status.refetch();
   };
   const overflowItems: NonNullable<MenuProps['items']> = [];
-  if (editorMenu.item) overflowItems.push(editorMenu.item);
-  overflowItems.push({
-    key: 'settings',
-    icon: <SettingOutlined aria-hidden />,
-    label: labels.settings,
-    onClick: () => onSettings(project),
-  });
-  const checkoutSwitcher = activePreview && project.is_git && checkouts.length > 1 && (
+  if (overflowKeys.has('editor') && editorMenu.item) overflowItems.push(editorMenu.item);
+  if (overflowKeys.has('settings')) {
+    overflowItems.push({
+      key: 'settings',
+      icon: <SettingOutlined aria-hidden />,
+      label: labels.settings,
+      onClick: () => onSettings(project),
+    });
+  }
+  const checkoutSwitcher = hasSwitcher && (
     <Select
       className={
-        compact
+        compactLaunch
           ? 'sf-project-checkout-switcher sf-project-checkout-switcher-compact'
           : 'sf-project-checkout-switcher'
       }
@@ -202,11 +258,15 @@ export default function ProjectWorkspace({
       optionLabelProp="branch"
       popupMatchSelectWidth={230}
       value={review.checkout ?? ''}
-      options={checkouts.map((tree) => ({
-        value: tree.id ?? '',
-        label: `${checkoutBranchLabel(tree.branch)} · ${checkoutRole(tree)}`,
-        branch: checkoutBranchLabel(tree.branch),
-      }))}
+      options={checkouts.map((tree) => {
+        const branch = checkoutBranchLabel(tree.branch);
+        const role = checkoutRole(tree);
+        return {
+          value: tree.id ?? '',
+          label: role ? `${branch} · ${role}` : branch,
+          branch,
+        };
+      })}
       onChange={(id) => onSelectCheckout(id || undefined)}
     />
   );
@@ -219,26 +279,24 @@ export default function ProjectWorkspace({
         heading={<h1 title={project.name}>{project.name}</h1>}
         icon={<EntityIcon kind="project" />}
         tools={
-          compact ? (
-            <>
-              {checkoutSwitcher}
-              <IconButton
-                icon={<PlusOutlined aria-hidden />}
-                label={labels.newChat}
-                disabled={!launch || !onLaunch}
-                onClick={() => launch && onLaunch?.(launch)}
-              />
-              <ActionOverflowMenu closeRef={closeOverflow} items={overflowItems} />
-            </>
-          ) : (
-            <>
-              {checkoutSwitcher}
+          <>
+            {checkoutSwitcher}
+            {!overflowKeys.has('editor') && (
               <OpenInEditorButton
                 absPath={path}
                 isDir
                 disabled={Boolean(selected?.missing_on_disk)}
                 disabledTitle={labels.editorUnavailable}
               />
+            )}
+            {compactLaunch ? (
+              <IconButton
+                icon={<PlusOutlined aria-hidden />}
+                label={labels.newChat}
+                disabled={!launch || !onLaunch}
+                onClick={() => launch && onLaunch?.(launch)}
+              />
+            ) : (
               <Button
                 size="small"
                 type="text"
@@ -248,11 +306,14 @@ export default function ProjectWorkspace({
               >
                 {labels.newChat}
               </Button>
-            </>
-          )
+            )}
+            {overflowItems.length > 0 && (
+              <ActionOverflowMenu closeRef={closeOverflow} items={overflowItems} />
+            )}
+          </>
         }
         lifecycle={
-          compact ? undefined : (
+          overflowKeys.has('settings') ? undefined : (
             <IconButton
               label={labels.settings}
               icon={<SettingOutlined />}

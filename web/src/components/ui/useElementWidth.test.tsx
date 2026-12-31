@@ -1,6 +1,12 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isBelowWidth, useElementWidth } from './useElementWidth';
+import {
+  COMPACT_EDITOR_WIDTH,
+  ICON_ACTION_WIDTH,
+  isBelowWidth,
+  selectOverflowActions,
+  useElementWidth,
+} from './useElementWidth';
 
 /** Harness displaying measured element width and compact threshold state, with optional delayed mount. */
 function MeasuredBox({
@@ -119,5 +125,59 @@ describe('useElementWidth', () => {
     // Assert the newly mounted element is measured and marked compact.
     expect(screen.getByTestId('box')).toHaveTextContent('360');
     expect(screen.getByTestId('box')).toHaveAttribute('data-compact', 'true');
+  });
+});
+
+describe('selectOverflowActions', () => {
+  // Gradual Priority+ partitioning keeps high-priority actions inline and moves only lower-priority items into More actions.
+  it('folds actions gradually from lowest to highest priority without unnecessary overflow triggers', () => {
+    // Arrange a realistic header action list ordered from highest to lowest priority.
+    const actions = [
+      { key: 'editor', width: COMPACT_EDITOR_WIDTH },
+      { key: 'copy', width: ICON_ACTION_WIDTH },
+      { key: 'blame', width: ICON_ACTION_WIDTH },
+      { key: 'expand', width: ICON_ACTION_WIDTH },
+      { key: 'download', width: ICON_ACTION_WIDTH },
+      { key: 'open-tab', width: ICON_ACTION_WIDTH },
+    ];
+    const reserved = 360;
+
+    // Act & Assert unmeasured bars default to keeping all actions inline.
+    expect([...selectOverflowActions(0, reserved, actions)]).toEqual([]);
+
+    // Act & Assert when every action fits (total 208px <= 220px), no overflow trigger is needed.
+    expect([...selectOverflowActions(580, reserved, actions)]).toEqual([]);
+
+    // Act & Assert at an intermediate width (available 180px), higher-priority actions remain inline while only trailing ones overflow.
+    expect([...selectOverflowActions(540, reserved, actions)]).toEqual(['download', 'open-tab']);
+
+    // Act & Assert narrowing further folds one more tier without collapsing everything at once.
+    expect([...selectOverflowActions(490, reserved, actions)]).toEqual([
+      'blame',
+      'expand',
+      'download',
+      'open-tab',
+    ]);
+
+    // Act & Assert on an ultra-narrow bar (available 40px), every collapsible action moves into the overflow menu.
+    expect([...selectOverflowActions(400, reserved, actions)]).toEqual([
+      'editor',
+      'copy',
+      'blame',
+      'expand',
+      'download',
+      'open-tab',
+    ]);
+  });
+
+  // A lone icon action is never replaced by an equal-width overflow trigger, while a wider single control can still fold.
+  it('avoids replacing a lone icon with an equal-width overflow trigger while folding wider solo controls', () => {
+    // Arrange a single icon action and a single wider editor split action under tight space.
+    const soloIcon = [{ key: 'settings', width: ICON_ACTION_WIDTH }];
+    const soloEditor = [{ key: 'editor', width: COMPACT_EDITOR_WIDTH }];
+
+    // Act & Assert the lone 26px icon stays inline while the 48px editor folds to free space.
+    expect([...selectOverflowActions(320, 300, soloIcon)]).toEqual([]);
+    expect([...selectOverflowActions(320, 290, soloEditor)]).toEqual(['editor']);
   });
 });

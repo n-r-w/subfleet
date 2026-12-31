@@ -12,7 +12,6 @@ import {
 import type { Chat } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import type { Workbench } from '../../state/useWorkbench';
-import { isEditorPath } from '../../utils/externalEditor';
 import {
   abbreviateHomePath,
   detachedCheckoutLabel,
@@ -32,7 +31,15 @@ import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
-import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
+import {
+  COMPACT_EDITOR_WIDTH,
+  EDITOR_WIDE_MIN_WIDTH,
+  ICON_ACTION_WIDTH,
+  type PriorityAction,
+  selectOverflowActions,
+  useElementWidth,
+  WIDE_EDITOR_WIDTH,
+} from '../ui/useElementWidth';
 import { ActionOverflowMenu, IconButton, ViewHeader } from '../ui/ViewHeader';
 import { WorkflowLabel } from '../ui/WorkflowBadge';
 import { WorkStageBadge } from '../workstages/WorkStageBadge';
@@ -44,8 +51,14 @@ const WorkflowPicker = lazy(() =>
 /** Recovery title shown when the deferred WorkflowPicker chunk fails to load. */
 const workflowPickerLoadError = 'Workflow picker could not be loaded.';
 
-/** Width threshold below which TaskHeader collapses secondary actions into the overflow menu. */
-const TASK_HEADER_OVERFLOW_WIDTH = 520;
+/** Fixed layout metrics used to budget inline chat header actions around the title slot. */
+const TASK_HEADER_BASE_WIDTH = 28;
+const TASK_HEADER_ICON_WIDTH = 22;
+const TASK_HEADER_TITLE_MIN_WIDTH = 160;
+const TASK_HEADER_RECOVER_WIDTH = 104;
+const TASK_HEADER_PINNED_ICON_WIDTH = 32;
+const TASK_HEADER_RESTORE_WIDTH = 86;
+const TASK_HEADER_LIFECYCLE_DIVIDER_WIDTH = 13;
 
 // Labels for terminal metadata and chat icon states.
 const archivedLabel = 'Archived';
@@ -154,7 +167,6 @@ export function TaskHeader({
   const [deleting, setDeleting] = useState(false);
   const closeOverflow = useRef<(() => void) | null>(null);
   const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
-  const compact = isBelowWidth(headerWidth, TASK_HEADER_OVERFLOW_WIDTH);
   if (workflowOwner !== task.id) {
     setWorkflowOwner(task.id);
     setWorkflowOpen(false);
@@ -209,11 +221,47 @@ export function TaskHeader({
     disabledReason: removedWorktreeTitle,
     onAction: () => closeOverflow.current?.(),
   });
+  const restoreButton = confirmed && task.archived && (
+    <Button
+      size="small"
+      type="primary"
+      icon={<RollbackOutlined />}
+      aria-label={task.kind === 'managed' ? restoreChatLabel : restoreSessionLabel}
+      onClick={() => void lifecycle.restore(observedTask)}
+    >
+      {restoreLabel}
+    </Button>
+  );
+  // Partition secondary chat tools and lifecycle actions by priority against the live header width.
+  const editorWidth =
+    headerWidth >= EDITOR_WIDE_MIN_WIDTH || headerWidth === 0
+      ? WIDE_EDITOR_WIDTH
+      : COMPACT_EDITOR_WIDTH;
+  const priorityActions: PriorityAction[] = [];
+  if (editorMenu.item) priorityActions.push({ key: 'editor', width: editorWidth });
+  if (confirmed && preset) priorityActions.push({ key: 'launch', width: ICON_ACTION_WIDTH });
+  if (workflowAvailable) priorityActions.push({ key: 'workflow', width: ICON_ACTION_WIDTH });
+  if (confirmed && !task.archived) {
+    priorityActions.push({ key: 'archive', width: ICON_ACTION_WIDTH });
+  }
+  if (confirmed) priorityActions.push({ key: 'delete', width: ICON_ACTION_WIDTH });
+  const reservedHeaderWidth =
+    TASK_HEADER_BASE_WIDTH +
+    TASK_HEADER_ICON_WIDTH +
+    TASK_HEADER_TITLE_MIN_WIDTH +
+    (canRecover ? TASK_HEADER_RECOVER_WIDTH : 0) +
+    (stopAction ? TASK_HEADER_PINNED_ICON_WIDTH : 0) +
+    (findControl ? TASK_HEADER_PINNED_ICON_WIDTH : 0) +
+    (restoreButton ? TASK_HEADER_RESTORE_WIDTH : 0) +
+    (confirmed ? TASK_HEADER_LIFECYCLE_DIVIDER_WIDTH : 0);
+  const overflowKeys = selectOverflowActions(headerWidth, reservedHeaderWidth, priorityActions);
+  const hasOverflow = overflowKeys.size > 0;
+  const deleteInOverflow = overflowKeys.has('delete');
   const needsDeleteModal = itemHasActiveWork(observedTask) || canOfferWorktreeRemoval(observedTask);
-  if (deleting && (!compact || needsDeleteModal)) setDeleting(false);
-  const confirmDeleteOpen = compact && deleting && !needsDeleteModal;
+  if (deleting && (!deleteInOverflow || needsDeleteModal)) setDeleting(false);
+  const confirmDeleteOpen = deleteInOverflow && deleting && !needsDeleteModal;
   const overflowItems: NonNullable<MenuProps['items']> = [];
-  if (confirmed && chat && !task.archived) {
+  if (hasOverflow && confirmed && chat && !task.archived) {
     overflowItems.push({
       key: 'rename',
       icon: <EditOutlined aria-hidden />,
@@ -222,8 +270,8 @@ export function TaskHeader({
       onClick: () => setRenameRequested(true),
     });
   }
-  if (editorMenu.item) overflowItems.push(editorMenu.item);
-  if (confirmed && preset) {
+  if (overflowKeys.has('editor') && editorMenu.item) overflowItems.push(editorMenu.item);
+  if (overflowKeys.has('launch') && confirmed && preset) {
     overflowItems.push({
       key: 'launch',
       icon: <PlusOutlined aria-hidden />,
@@ -233,7 +281,7 @@ export function TaskHeader({
       onClick: () => work.setLaunchPreset(preset),
     });
   }
-  if (workflowAvailable) {
+  if (overflowKeys.has('workflow') && workflowAvailable) {
     overflowItems.push({
       key: 'workflow',
       icon: <EntityIcon kind="workflow" size={14} />,
@@ -242,7 +290,7 @@ export function TaskHeader({
       onClick: () => setWorkflowOpen(true),
     });
   }
-  if (confirmed && !task.archived) {
+  if (overflowKeys.has('archive') && confirmed && !task.archived) {
     overflowItems.push({
       key: 'archive',
       icon: archiveIcon,
@@ -250,7 +298,7 @@ export function TaskHeader({
       onClick: () => void lifecycle.item('archiveTask', observedTask),
     });
   }
-  if (confirmed) {
+  if (deleteInOverflow && confirmed) {
     if (overflowItems.length > 0) overflowItems.push({ type: 'divider' });
     overflowItems.push({
       key: 'delete',
@@ -263,8 +311,26 @@ export function TaskHeader({
       },
     });
   }
-  const compactTools =
-    canRecover || stopAction ? (
+  const deleteButton = (
+    <IconButton
+      tone="quiet-danger"
+      icon={<DeleteOutlined />}
+      label={deletePermanently}
+      onClick={needsDeleteModal ? () => void lifecycle.item('deleteTask', observedTask) : undefined}
+    />
+  );
+  const showInlineEditor = Boolean(editorMenu.item) && !overflowKeys.has('editor');
+  const showInlineLaunch = confirmed && Boolean(preset) && !overflowKeys.has('launch');
+  const showInlineWorkflow = confirmed && Boolean(workflowButton) && !overflowKeys.has('workflow');
+  const showInlineArchive = confirmed && !task.archived && !overflowKeys.has('archive');
+  const showInlineDelete = confirmed && !deleteInOverflow;
+  const contextTools =
+    canRecover ||
+    stopAction ||
+    showInlineEditor ||
+    findControl ||
+    showInlineLaunch ||
+    showInlineWorkflow ? (
       <>
         {canRecover && (
           <Button
@@ -278,72 +344,16 @@ export function TaskHeader({
           </Button>
         )}
         {stopAction}
-      </>
-    ) : undefined;
-  const restoreButton = confirmed && task.archived && (
-    <Button
-      size="small"
-      type="primary"
-      icon={<RollbackOutlined />}
-      aria-label={task.kind === 'managed' ? restoreChatLabel : restoreSessionLabel}
-      onClick={() => void lifecycle.restore(observedTask)}
-    >
-      {restoreLabel}
-    </Button>
-  );
-  const deleteButton = (
-    <IconButton
-      tone="quiet-danger"
-      icon={<DeleteOutlined />}
-      label={deletePermanently}
-      onClick={needsDeleteModal ? () => void lifecycle.item('deleteTask', observedTask) : undefined}
-    />
-  );
-  const compactLifecycle =
-    findControl || restoreButton || overflowItems.length > 0 ? (
-      <>
+        {showInlineEditor && (
+          <OpenInEditorButton
+            absPath={workspace}
+            isDir
+            disabled={Boolean(checkout?.removed)}
+            disabledTitle={removedWorktreeTitle}
+          />
+        )}
         {findControl}
-        {restoreButton}
-        <ActionOverflowMenu
-          closeRef={closeOverflow}
-          suppressOpen={confirmDeleteOpen}
-          items={overflowItems}
-          wrapTrigger={
-            confirmed && !needsDeleteModal
-              ? (trigger) => (
-                  <ConfirmItemDelete
-                    task={observedTask}
-                    lifecycle={lifecycle}
-                    placement="bottomRight"
-                    open={confirmDeleteOpen}
-                    onOpenChange={(next) => {
-                      if (!next) setDeleting(false);
-                    }}
-                  >
-                    {trigger}
-                  </ConfirmItemDelete>
-                )
-              : undefined
-          }
-        />
-      </>
-    ) : undefined;
-  const wideContextTools =
-    canRecover ||
-    stopAction ||
-    isEditorPath(workspace) ||
-    findControl ||
-    (confirmed && (preset || workflowButton)) ? (
-      <>
-        {compactTools}
-        <OpenInEditorButton
-          absPath={workspace}
-          isDir
-          disabled={Boolean(checkout?.removed)}
-          disabledTitle={removedWorktreeTitle}
-        />
-        {findControl}
-        {confirmed && preset && (
+        {showInlineLaunch && preset && (
           <IconButton
             icon={<PlusOutlined />}
             label={checkoutLaunchLabel(preset)}
@@ -352,7 +362,52 @@ export function TaskHeader({
             onClick={() => work.setLaunchPreset(preset)}
           />
         )}
-        {confirmed && workflowButton}
+        {showInlineWorkflow && workflowButton}
+      </>
+    ) : undefined;
+  const lifecycleTools =
+    restoreButton || showInlineArchive || showInlineDelete || overflowItems.length > 0 ? (
+      <>
+        {restoreButton}
+        {showInlineArchive && (
+          <IconButton
+            icon={archiveIcon}
+            label={archiveLabel}
+            onClick={() => void lifecycle.item('archiveTask', observedTask)}
+          />
+        )}
+        {showInlineDelete &&
+          (needsDeleteModal ? (
+            deleteButton
+          ) : (
+            <ConfirmItemDelete task={observedTask} lifecycle={lifecycle} placement="bottomRight">
+              {deleteButton}
+            </ConfirmItemDelete>
+          ))}
+        {overflowItems.length > 0 && (
+          <ActionOverflowMenu
+            closeRef={closeOverflow}
+            suppressOpen={confirmDeleteOpen}
+            items={overflowItems}
+            wrapTrigger={
+              deleteInOverflow && confirmed && !needsDeleteModal
+                ? (trigger) => (
+                    <ConfirmItemDelete
+                      task={observedTask}
+                      lifecycle={lifecycle}
+                      placement="bottomRight"
+                      open={confirmDeleteOpen}
+                      onOpenChange={(next) => {
+                        if (!next) setDeleting(false);
+                      }}
+                    >
+                      {trigger}
+                    </ConfirmItemDelete>
+                  )
+                : undefined
+            }
+          />
+        )}
       </>
     ) : undefined;
   return (
@@ -381,40 +436,14 @@ export function TaskHeader({
               requestRename={renameRequested ? clearLocalRename : lifecycle.rename}
               work={work}
               current={current}
-              hideTrigger={compact}
+              hideTrigger={hasOverflow}
             />
           ) : (
             <strong title={name}>{untitled ? 'New chat' : name}</strong>
           )
         }
-        tools={compact ? compactTools : wideContextTools}
-        lifecycle={
-          compact ? (
-            compactLifecycle
-          ) : confirmed ? (
-            <>
-              {restoreButton}
-              {!task.archived && (
-                <IconButton
-                  icon={archiveIcon}
-                  label={archiveLabel}
-                  onClick={() => void lifecycle.item('archiveTask', observedTask)}
-                />
-              )}
-              {needsDeleteModal ? (
-                deleteButton
-              ) : (
-                <ConfirmItemDelete
-                  task={observedTask}
-                  lifecycle={lifecycle}
-                  placement="bottomRight"
-                >
-                  {deleteButton}
-                </ConfirmItemDelete>
-              )}
-            </>
-          ) : undefined
-        }
+        tools={contextTools}
+        lifecycle={lifecycleTools}
         metadata={
           <>
             <div className="sf-task-meta" title={workspace}>

@@ -274,7 +274,9 @@ describe('Project Workspace in the Workbench', () => {
     const inspector = screen.getByRole('button', { name: 'Changes, Files, and Terminal' });
     // Act by manually closing the Inspector and selecting a linked checkout.
     fireEvent.click(inspector);
-    fireEvent.click(await center().findByRole('button', { name: /topic.*Linked/i }));
+    const linkedRow = await center().findByRole('button', { name: /Linked worktree.*topic/i });
+    expect(within(linkedRow).queryByText('Linked')).toBeNull();
+    fireEvent.click(linkedRow);
     // Assert the checkout URL updates without reopening, even on a fresh mount.
     await waitFor(() => expect(location.search).toContain(`checkout=${linked.id}`));
     expect(inspector).toHaveAttribute('aria-expanded', 'false');
@@ -432,7 +434,7 @@ describe('Project Workspace in the Workbench', () => {
     // Act on the row in the restored Changes tab, not the previously mounted tab.
     fireEvent.click(await inspector().findByRole('button', { name: /guide\.md/ }));
     await center().findByRole('combobox', { name: 'Checkout' });
-    await chooseOption('Checkout', 'topic · Linked');
+    await chooseOption('Checkout', 'topic');
     // Assert a fresh target and no stale preview, then exercise the other scoped tabs.
     expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
     expect(location.search).toContain(`checkout=${linked.id}`);
@@ -536,7 +538,7 @@ describe('Project Workspace in the Workbench', () => {
     fireEvent.click(diff.getByRole('button', { name: 'Back' }));
     // Assert no preview remains and the original checkout is still selected.
     expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
-    expect(center().getByRole('button', { name: /topic.*Linked/i })).toHaveAttribute(
+    expect(center().getByRole('button', { name: /Linked worktree.*topic/i })).toHaveAttribute(
       'aria-current',
       'true',
     );
@@ -812,7 +814,7 @@ describe('Project Workspace in the Workbench', () => {
     });
     browse(`${route}?checkout=${linked.id}`, { browser: true });
     await connect();
-    await center().findByRole('button', { name: /topic.*Linked/i });
+    await center().findByRole('button', { name: /Linked worktree.*topic/i });
     // Act by refreshing checkouts during a temporary request failure.
     inventory = 'unavailable';
     fireEvent.click(center().getByRole('button', { name: 'Refresh checkouts' }));
@@ -835,25 +837,52 @@ describe('Project Workspace in the Workbench', () => {
     await waitFor(() => expect(location.pathname).toBe('/'));
   });
 
-  // Narrow project headers compact New chat to an icon and move Editor and Project settings into More actions.
-  it('compacts New chat and collapses secondary project controls into More actions below 520px', async () => {
-    // Arrange a project workspace whose header renders at 360px.
-    stubElementWidth('sf-project-workspace-header', 360, 44);
+  // Narrow project headers compact New chat first and only overflow Editor and Project settings when space runs out.
+  it('compacts New chat before overflowing secondary project controls into More actions', async () => {
+    // Arrange a project workspace header with controllable resize width starting at 350px.
+    const observers = new Map<Element, ResizeObserverCallback>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          observers.set(target, this.callback);
+        }
+        unobserve(target: Element) {
+          observers.delete(target);
+        }
+        disconnect() {
+          observers.clear();
+        }
+      },
+    );
+    stubElementWidth('sf-project-workspace-header', 350, 44);
     daemon(repo);
     browse(route, { browser: true });
     await connect();
     await center().findByRole('heading', { name: repo.name });
 
-    // Assert New chat keeps its accessible name as an icon button while Project settings moves into More actions.
+    // Assert Tier 2 compacts New chat to an icon while Project settings still fits inline without More actions.
     const newChat = center().getByRole('button', { name: 'New chat' });
     expect(newChat).toHaveClass('sf-icon-btn');
-    expect(center().queryByRole('button', { name: 'Project settings' })).toBeNull();
+    expect(center().getByRole('button', { name: 'Project settings' })).toBeVisible();
+    expect(center().queryByRole('button', { name: 'More actions' })).toBeNull();
 
-    // Act by opening More actions and launching Project settings.
+    // Act by narrowing the header further to 290px so secondary controls fold into More actions.
+    const header = document.querySelector('.sf-project-workspace-header');
+    expect(header).not.toBeNull();
+    act(() => {
+      if (!header) return;
+      observers.get(header)?.(
+        [{ borderBoxSize: [{ inlineSize: 290, blockSize: 44 }] } as unknown as ResizeObserverEntry],
+        {} as ResizeObserver,
+      );
+    });
+
+    // Assert Project settings moved into More actions and still opens the settings dialog.
+    expect(center().queryByRole('button', { name: 'Project settings' })).toBeNull();
     fireEvent.click(center().getByRole('button', { name: 'More actions' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Project settings' }));
-
-    // Assert the Project settings dialog opens from the overflow menu.
     await waitFor(() => expect(screen.getByRole('tab', { name: 'General' })).toBeVisible());
   });
 });

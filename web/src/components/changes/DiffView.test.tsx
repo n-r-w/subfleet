@@ -688,9 +688,9 @@ it('keeps expanded diff error details open while refreshing a failed patch', asy
   expect(details.open).toBe(true);
 });
 
-// Narrow diff panes keep file steppers inline while moving secondary display and utility actions into More actions.
-it('collapses secondary diff tools into More actions below 560px', async () => {
-  // Arrange a narrow diff pane with an opened comparison.
+// Narrow diff panes keep file steppers inline and fold secondary display and utility actions gradually by priority.
+it('folds secondary diff tools gradually into More actions as pane width narrows', async () => {
+  // Arrange a diff pane with controllable ResizeObserver updates.
   let resize: ResizeObserverCallback | undefined;
   vi.stubGlobal(
     'ResizeObserver',
@@ -708,9 +708,27 @@ it('collapses secondary diff tools into More actions below 560px', async () => {
   const header = screen.getByRole('banner');
   expect(within(header).getByText('web/src/')).toBeVisible();
 
-  // Act by narrowing the diff pane below the compact header threshold.
+  // Act by narrowing to 510px where all standalone diff actions still fit inline.
   act(() =>
-    resize?.([{ contentRect: { width: 400 } } as ResizeObserverEntry], {} as ResizeObserver),
+    resize?.([{ contentRect: { width: 510 } } as ResizeObserverEntry], {} as ResizeObserver),
+  );
+  // Assert tools stay inline with no overflow trigger while space remains.
+  expect(screen.getByRole('button', { name: 'Word wrap' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Refresh diff' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+
+  // Act by narrowing to 470px so only lower-priority actions overflow while Word wrap stays inline.
+  act(() =>
+    resize?.([{ contentRect: { width: 470 } } as ResizeObserverEntry], {} as ResizeObserver),
+  );
+  // Assert Word wrap stays inline while Refresh diff moves into More actions.
+  expect(screen.getByRole('button', { name: 'Word wrap' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Refresh diff' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'More actions' })).toBeVisible();
+
+  // Act by narrowing further to 390px where Word wrap also moves into More actions.
+  act(() =>
+    resize?.([{ contentRect: { width: 390 } } as ResizeObserverEntry], {} as ResizeObserver),
   );
 
   // Assert file steppers and filename stay inline while the directory prefix and secondary actions collapse.

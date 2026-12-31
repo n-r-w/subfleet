@@ -11,7 +11,10 @@ import {
   toggle,
 } from './FileViewer.testHelpers';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 /** Source is delivered immediately and a settled availability probe cannot duplicate early activation. */
 it.each(['available', 'transient failure'])(
@@ -301,8 +304,8 @@ it('stops automatic reconciliation after two unchanged inspections', async () =>
 
 /** Narrow headers move secondary file tools into More actions while preserving disabled blame reasons. */
 it('collapses secondary file tools into More actions on narrow widths and preserves disabled blame reason', async () => {
-  // Arrange a narrow 380px viewer where Git blame is unavailable for an untracked file.
-  stubElementWidth('sf-viewer-header', 380, 36);
+  // Arrange an ultra-narrow 290px viewer where Git blame is unavailable for an untracked file.
+  stubElementWidth('sf-viewer-header', 290, 36);
   fileRequests(
     () => Response.json({ status: 'untracked' }),
     () => Response.json(attribution),
@@ -326,4 +329,59 @@ it('collapses secondary file tools into More actions on narrow widths and preser
   });
   expect(blameItem).toHaveTextContent('File is not tracked by Git');
   expect(screen.getByRole('menuitem', { name: 'Download' })).toBeVisible();
+});
+
+/** Plain text files without Preview | Raw stay inline at moderate pane widths. */
+it('keeps plain text tools inline at 480px without an overflow trigger', async () => {
+  // Arrange a plain text viewer at 480px where all actions fit without Preview | Raw.
+  stubElementWidth('sf-viewer-header', 480, 36);
+  fileRequests(
+    () => Response.json({ status: 'available' }),
+    () => Response.json(attribution),
+  );
+  openViewer();
+  expect(await screen.findByText('const x = 1;')).toBeVisible();
+
+  // Assert plain text keeps every action inline without an overflow trigger.
+  expect(screen.getByRole('button', { name: 'Git blame' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Copy file contents' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Download' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+});
+
+/** Markdown files with Preview | Raw fold lower-priority utilities before Copy and Git blame. */
+it('folds only lower-priority markdown actions into More actions at intermediate widths', async () => {
+  // Arrange a markdown viewer at 470px where Preview | Raw consumes extra header width.
+  stubElementWidth('sf-viewer-header', 470, 36);
+  fileRequests(
+    () => Response.json({ status: 'available' }),
+    () => Response.json(attribution),
+    () =>
+      Response.json({
+        ...file,
+        name: 'AGENTS.md',
+        path: '/repo/AGENTS.md',
+        preview_kind: 'markdown',
+        text: '# Rules',
+      }),
+  );
+  openViewer();
+  expect(await screen.findByRole('heading', { name: 'Rules' })).toBeVisible();
+
+  // Assert Preview | Raw, Copy, and Git blame stay inline while Download and Open in new tab overflow.
+  expect(screen.getByRole('button', { name: 'Copy file contents' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Git blame' })).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Open in new tab' })).toBeNull();
+
+  // Act by opening the overflow menu.
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+
+  // Assert only overflowed actions appear in the menu without duplicating inline tools.
+  const downloadItem = await screen.findByRole('menuitem', { name: 'Download' });
+  await waitFor(() => {
+    expect(downloadItem).toBeVisible();
+    expect(screen.getByRole('menuitem', { name: 'Open in new tab' })).toBeVisible();
+  });
+  expect(screen.queryByRole('menuitem', { name: 'Copy file contents' })).toBeNull();
 });

@@ -19,7 +19,14 @@ import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { useCopyText } from '../ui/useCopyText';
-import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
+import {
+  COMPACT_EDITOR_WIDTH,
+  ICON_ACTION_WIDTH,
+  isBelowWidth,
+  type PriorityAction,
+  selectOverflowActions,
+  useElementWidth,
+} from '../ui/useElementWidth';
 import {
   ActionOverflowMenu,
   focusWidthLabels,
@@ -47,8 +54,18 @@ const rawLabel = 'Raw';
 const jumpLabel = 'Jump to line';
 const clearLineLabel = 'Clear line selection';
 const fileTitle = 'File viewer';
-/** Width thresholds for collapsing file tools and hiding the inline line chip. */
-const FILE_HEADER_OVERFLOW_WIDTH = 560;
+/** Fixed layout metrics used to budget inline file tools and Tier 2 header badges. */
+const FILE_HEADER_BASE_WIDTH = 24;
+const FILE_HEADER_BACK_WIDTH = 32;
+const FILE_HEADER_ICON_WIDTH = 22;
+const FILE_HEADER_TITLE_MIN_WIDTH = 120;
+const FILE_HEADER_PATH_COPY_WIDTH = 42;
+const FILE_HEADER_LINE_CHIP_WIDTH = 64;
+const FILE_HEADER_SIZE_BADGE_WIDTH = 52;
+const FILE_HEADER_MODE_TOGGLE_WIDTH = 116;
+const FILE_HEADER_CLOSE_WIDTH = 44;
+/** Thresholds matching CSS hiding of the size badge (<= 480px) and inline line chip (< 420px). */
+const FILE_HEADER_SIZE_BADGE_MIN_WIDTH = 481;
 const FILE_HEADER_LINE_CHIP_MIN_WIDTH = 420;
 
 /** Blame toggle labels and delayed loading affordance. */
@@ -191,7 +208,6 @@ export function FileViewerHeader({
   const { message } = AntApp.useApp();
   const closeOverflow = useRef<(() => void) | null>(null);
   const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
-  const compact = isBelowWidth(headerWidth, FILE_HEADER_OVERFLOW_WIDTH);
   const hideLineChip = isBelowWidth(headerWidth, FILE_HEADER_LINE_CHIP_MIN_WIDTH);
   const blameSpinner = useDelayedValue(blameLoading ? true : undefined, {
     delayInitial: true,
@@ -208,6 +224,7 @@ export function FileViewerHeader({
   const html = file?.preview_kind === 'html';
   const pdf = file?.preview_kind === 'pdf';
   const switchable = file?.preview_kind === 'markdown' || html;
+  const hasModeToggle = Boolean(switchable || frameMounted);
   const copyable = file?.preview_kind === 'text' || switchable;
   const showOpenInNewTab = presentation !== 'standalone' || html || pdf;
   const label = lineStart
@@ -228,10 +245,47 @@ export function FileViewerHeader({
     line: editorLine,
     onAction: () => closeOverflow.current?.(),
   });
+  // Partition file tools by priority, dropping the size badge (Tier 2) before overflowing actions.
+  const priorityActions: PriorityAction[] = [];
+  if (file) {
+    if (editorMenu.item) priorityActions.push({ key: 'editor', width: COMPACT_EDITOR_WIDTH });
+    if (copyable) priorityActions.push({ key: 'copy', width: ICON_ACTION_WIDTH });
+    if (blameButton !== 'hidden') priorityActions.push({ key: 'blame', width: ICON_ACTION_WIDTH });
+    if (frameMounted) priorityActions.push({ key: 'refresh', width: ICON_ACTION_WIDTH });
+    if (canToggleFocus && onToggleFocus) {
+      priorityActions.push({ key: 'focus', width: ICON_ACTION_WIDTH });
+    }
+    if (!stale) priorityActions.push({ key: 'download', width: ICON_ACTION_WIDTH });
+    if (!stale && showOpenInNewTab) {
+      priorityActions.push({ key: 'open-tab', width: ICON_ACTION_WIDTH });
+    }
+  }
+  const reservedWithoutSize =
+    FILE_HEADER_BASE_WIDTH +
+    (onBack ? FILE_HEADER_BACK_WIDTH : 0) +
+    (file ? FILE_HEADER_ICON_WIDTH : 0) +
+    FILE_HEADER_TITLE_MIN_WIDTH +
+    (path ? FILE_HEADER_PATH_COPY_WIDTH : 0) +
+    (label && copyable && !hideLineChip ? FILE_HEADER_LINE_CHIP_WIDTH : 0) +
+    (hasModeToggle ? FILE_HEADER_MODE_TOGGLE_WIDTH : 0) +
+    (onClose ? FILE_HEADER_CLOSE_WIDTH : 0);
+  const hideSizeBadge =
+    Boolean(file) &&
+    (isBelowWidth(headerWidth, FILE_HEADER_SIZE_BADGE_MIN_WIDTH) ||
+      selectOverflowActions(
+        headerWidth,
+        reservedWithoutSize + FILE_HEADER_SIZE_BADGE_WIDTH,
+        priorityActions,
+      ).size > 0);
+  const overflowKeys = selectOverflowActions(
+    headerWidth,
+    reservedWithoutSize + (hideSizeBadge ? 0 : FILE_HEADER_SIZE_BADGE_WIDTH),
+    priorityActions,
+  );
   const overflowItems: NonNullable<MenuProps['items']> = [];
   if (file) {
-    if (editorMenu.item) overflowItems.push(editorMenu.item);
-    if (blameButton !== 'hidden') {
+    if (overflowKeys.has('editor') && editorMenu.item) overflowItems.push(editorMenu.item);
+    if (overflowKeys.has('blame') && blameButton !== 'hidden') {
       overflowItems.push(
         blameButton.kind === 'disabled'
           ? {
@@ -257,7 +311,7 @@ export function FileViewerHeader({
         onClick: onClearSelection,
       });
     }
-    if (frameMounted) {
+    if (overflowKeys.has('refresh') && frameMounted) {
       overflowItems.push({
         key: 'refresh',
         icon: <ReloadOutlined aria-hidden />,
@@ -265,7 +319,7 @@ export function FileViewerHeader({
         onClick: onRefresh,
       });
     }
-    if (copyable) {
+    if (overflowKeys.has('copy') && copyable) {
       overflowItems.push({
         key: 'copy',
         icon: <CopyOutlined aria-hidden />,
@@ -274,7 +328,7 @@ export function FileViewerHeader({
         onClick: () => void handleCopyContents(file.text ?? ''),
       });
     }
-    if (canToggleFocus && onToggleFocus) {
+    if (overflowKeys.has('focus') && canToggleFocus && onToggleFocus) {
       overflowItems.push({
         key: 'focus',
         icon: focusExpanded ? <CompressOutlined aria-hidden /> : <ExpandOutlined aria-hidden />,
@@ -282,7 +336,7 @@ export function FileViewerHeader({
         onClick: onToggleFocus,
       });
     }
-    if (!stale) {
+    if (overflowKeys.has('download') && !stale) {
       overflowItems.push({
         key: 'download',
         icon: <DownloadOutlined aria-hidden />,
@@ -290,7 +344,7 @@ export function FileViewerHeader({
         onClick: () => void runFileDownload(file.token, onDownloadFailure),
       });
     }
-    if (!stale && showOpenInNewTab) {
+    if (overflowKeys.has('open-tab') && !stale && showOpenInNewTab) {
       const openTabText = html && presentation === 'standalone' ? openRenderedLabel : openLabel;
       overflowItems.push({
         key: 'open-tab',
@@ -303,19 +357,18 @@ export function FileViewerHeader({
       });
     }
   }
-  const modeToggle =
-    switchable || frameMounted ? (
-      <Segmented<PreviewMode>
-        className="sf-viewer-mode"
-        size="small"
-        value={mode}
-        onChange={onModeChange}
-        options={[
-          { label: previewLabel, value: 'preview' },
-          { label: rawLabel, value: 'raw' },
-        ]}
-      />
-    ) : null;
+  const modeToggle = hasModeToggle ? (
+    <Segmented<PreviewMode>
+      className="sf-viewer-mode"
+      size="small"
+      value={mode}
+      onChange={onModeChange}
+      options={[
+        { label: previewLabel, value: 'preview' },
+        { label: rawLabel, value: 'raw' },
+      ]}
+    />
+  ) : null;
   return (
     <>
       {manualDialog}
@@ -362,7 +415,7 @@ export function FileViewerHeader({
                 )}
               </span>
             )}
-            {file && !compact && (
+            {file && !hideSizeBadge && (
               <span className="sf-viewer-size" title={`${file.size} bytes`}>
                 {formatSize(file.size)}
               </span>
@@ -370,18 +423,13 @@ export function FileViewerHeader({
           </>
         }
         tools={
-          file &&
-          (compact ? (
+          file && (
             <>
-              {modeToggle}
-              <ActionOverflowMenu closeRef={closeOverflow} items={overflowItems} />
-            </>
-          ) : (
-            <>
-              {!stale && (
+              {!stale && !overflowKeys.has('editor') && (
                 <OpenInEditorButton absPath={file.path} isDir={false} line={editorLine} compact />
               )}
               {blameButton !== 'hidden' &&
+                !overflowKeys.has('blame') &&
                 (blameButton.kind === 'disabled' ? (
                   <Tooltip title={blameButton.reason} trigger={['hover', 'focus']}>
                     <IconButton
@@ -403,10 +451,10 @@ export function FileViewerHeader({
                   />
                 ))}
               {modeToggle}
-              {frameMounted && (
+              {frameMounted && !overflowKeys.has('refresh') && (
                 <IconButton icon={<ReloadOutlined />} label={refreshLabel} onClick={onRefresh} />
               )}
-              {copyable ? (
+              {copyable && !overflowKeys.has('copy') ? (
                 <IconButton
                   icon={<CopyOutlined />}
                   label={copyContentsLabel}
@@ -414,15 +462,17 @@ export function FileViewerHeader({
                   onClick={() => handleCopyContents(file.text ?? '')}
                 />
               ) : null}
-              {canToggleFocus && onToggleFocus && (
+              {canToggleFocus && onToggleFocus && !overflowKeys.has('focus') && (
                 <IconButton
                   icon={focusExpanded ? <CompressOutlined /> : <ExpandOutlined />}
                   label={focusExpanded ? focusWidthLabels.restore : focusWidthLabels.expand}
                   onClick={onToggleFocus}
                 />
               )}
-              {!stale && <Download compact token={file.token} onFailure={onDownloadFailure} />}
-              {!stale && showOpenInNewTab ? (
+              {!stale && !overflowKeys.has('download') && (
+                <Download compact token={file.token} onFailure={onDownloadFailure} />
+              )}
+              {!stale && showOpenInNewTab && !overflowKeys.has('open-tab') ? (
                 <IconButton
                   icon={<ExportOutlined />}
                   label={html && presentation === 'standalone' ? openRenderedLabel : openLabel}
@@ -431,8 +481,11 @@ export function FileViewerHeader({
                   href={newTabHref}
                 />
               ) : null}
+              {overflowItems.length > 0 && (
+                <ActionOverflowMenu closeRef={closeOverflow} items={overflowItems} />
+              )}
             </>
-          ))
+          )
         }
       />
       {editorMenu.modal}

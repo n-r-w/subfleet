@@ -229,14 +229,19 @@ describe('TaskHeader responsive overflow', () => {
 
   // Compact headers preserve external editor connection override settings inside the editor submenu.
   it('allows changing the external editor connection override from a compact header', async () => {
-    // Arrange a narrow header with external editor preferences and captured launch URLs.
+    // Arrange a narrow active header where Open in VS Code overflows into More actions.
     const urls: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
       this: HTMLAnchorElement,
     ) {
       urls.push(this.getAttribute('href') ?? '');
     });
-    mountTaskHeader({ width: 340, snapshot: makeSnapshot({ active: false }) });
+    mountTaskHeader({
+      width: 340,
+      snapshot: makeSnapshot({ active: true }),
+      stop: <IconButton label="Stop" icon="■" onClick={vi.fn()} />,
+      findControl: <IconButton label="Find in conversation" icon="?" onClick={vi.fn()} />,
+    });
 
     // Act by opening More actions, expanding Open in VS Code, and opening Connection settings.
     const more = screen.getByRole('button', { name: 'More actions' });
@@ -265,8 +270,8 @@ describe('TaskHeader responsive overflow', () => {
 
   // Removed checkouts keep Open in Editor visible as a disabled item with its explanation inside More actions.
   it('shows unavailable editor reason in the overflow menu when the worktree was removed', async () => {
-    // Arrange a narrow chat header whose linked worktree was removed from disk.
-    mountTaskHeader({ width: 360, snapshot: makeSnapshot({ removedWorktree: true }) });
+    // Arrange an ultra-narrow chat header whose linked worktree was removed from disk.
+    mountTaskHeader({ width: 290, snapshot: makeSnapshot({ removedWorktree: true }) });
 
     // Act by opening the overflow menu.
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
@@ -275,5 +280,53 @@ describe('TaskHeader responsive overflow', () => {
     const editorItem = await screen.findByRole('menuitem', { name: /Open in VS Code/i });
     expect(editorItem).toHaveAttribute('aria-disabled', 'true');
     await waitFor(() => expect(editorItem).toHaveTextContent('Worktree was removed'));
+  });
+
+  // Gradual Priority+ overflow keeps higher-priority chat actions inline until space runs out.
+  it('folds chat lifecycle actions before workflow and editor as the header narrows', async () => {
+    // Arrange an active chat header with controllable ResizeObserver notifications.
+    let resize: ((width: number) => void) | undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe() {
+          resize = (width) =>
+            this.callback(
+              [
+                {
+                  borderBoxSize: [{ inlineSize: width, blockSize: 40 }],
+                } as unknown as ResizeObserverEntry,
+              ],
+              this,
+            );
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    mountTaskHeader({
+      width: 480,
+      snapshot: makeSnapshot({ active: true }),
+      stop: <IconButton label="Stop" icon="■" onClick={vi.fn()} />,
+      findControl: <IconButton label="Find in conversation" icon="?" onClick={vi.fn()} />,
+    });
+
+    // Assert all actions stay inline at 480px without an overflow trigger.
+    expect(screen.getByRole('button', { name: 'Choose workflow' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+
+    // Act by narrowing to 440px where Archive and Delete overflow while Choose workflow stays inline.
+    act(() => resize?.(440));
+    expect(screen.getByRole('button', { name: 'Choose workflow' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'More actions' })).toBeVisible();
+
+    // Act by narrowing to 340px where Choose workflow also folds into More actions.
+    act(() => resize?.(340));
+    expect(screen.queryByRole('button', { name: 'Choose workflow' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Find in conversation' })).toBeVisible();
   });
 });
