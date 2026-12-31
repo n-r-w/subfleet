@@ -5,12 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+)
+
+// Validation messages for archive deletion query parameters.
+const (
+	archiveFingerprintRequired = "scope_fingerprint is required when group filter is set"
+	archiveFingerprintBlank    = "scope_fingerprint must not be blank"
 )
 
 // ArchiveTask archives a task after optional confirmation to stop active work.
@@ -182,12 +189,26 @@ func (s *Service) DeleteProject(
 	}
 }
 
-// EmptyArchive permanently deletes roots still in the Archive.
+// EmptyArchive permanently deletes roots still in the Archive, optionally scoped to project groups.
 func (s *Service) EmptyArchive(
 	ctx context.Context,
-	_ webapi.EmptyArchiveRequestObject,
+	req webapi.EmptyArchiveRequestObject,
 ) (webapi.EmptyArchiveResponseObject, error) {
-	ids, err := s.lifecycle.EmptyArchive(ctx)
+	groups, groupErr := decodeGroupFilter(lo.FromPtr(req.Params.Group))
+	if groupErr != nil {
+		detail, _ := commandError(groupErr)
+		return webapi.EmptyArchive400JSONResponse(detail), nil
+	}
+	fingerprint := mo.EmptyableToOption(strings.TrimSpace(lo.FromPtr(req.Params.ScopeFingerprint)))
+	if groups.Active() && fingerprint.IsNone() {
+		detail, _ := commandError(errors.New(archiveFingerprintRequired))
+		return webapi.EmptyArchive400JSONResponse(detail), nil
+	}
+	if !groups.Active() && req.Params.ScopeFingerprint != nil && fingerprint.IsNone() {
+		detail, _ := commandError(errors.New(archiveFingerprintBlank))
+		return webapi.EmptyArchive400JSONResponse(detail), nil
+	}
+	ids, err := s.lifecycle.EmptyArchive(ctx, groups, fingerprint)
 	if err == nil {
 		return webapi.EmptyArchive200JSONResponse(deleteResult(ids)), nil
 	}
@@ -222,6 +243,9 @@ func lifecycleProblem(err error) (webapi.WebCommandError, webapi.WebActiveWorkCo
 	detail, status := commandError(err)
 	if errors.Is(err, ErrUnknownTask) || errors.Is(err, ErrUnknownProject) {
 		status = http.StatusNotFound
+	}
+	if errors.Is(err, ErrArchiveScopeChanged) {
+		status = http.StatusConflict
 	}
 	var conflict webapi.WebActiveWorkConflict
 	conflict.Error = err.Error()

@@ -49,6 +49,8 @@ export function FocusedCards({
   column,
   q,
   tokens,
+  groups,
+  groupsKey,
   ready,
   renderCard,
 }: {
@@ -62,6 +64,10 @@ export function FocusedCards({
   q: string;
   /** Canonical stage filter, sorted by ID; never sent empty. */
   tokens: string[];
+  /** Active global project-group tokens propagated to continuation reads. */
+  groups: readonly string[];
+  /** Canonical serialized group scope key for query partitioning. */
+  groupsKey: string;
   /** Catalog membership has been successfully loaded. */
   ready: boolean;
   /** Renders each unique task using the board's common card actions. */
@@ -71,13 +77,14 @@ export function FocusedCards({
   const initialOffset = cell.tasks.length;
   const available = ready && tokens.length > 0 && cell.has_more;
   const pages = useInfiniteQuery({
-    queryKey: ['board', 'column', project, column, q, tokens, initialOffset],
+    queryKey: ['board', 'column', project, column, q, tokens, initialOffset, groupsKey],
     enabled: available && started,
     initialPageParam: initialOffset,
     queryFn: ({ pageParam, signal }) =>
       fetchTasks(
         {
           project,
+          group: groups.length > 0 ? [...groups] : undefined,
           q,
           task_sort: STAGE_SORT,
           offset: pageParam,

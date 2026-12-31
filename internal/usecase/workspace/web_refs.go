@@ -11,7 +11,7 @@ import (
 
 // ProjectRefs lists refs for a known project in the Workbench contract.
 func (s *Service) ProjectRefs(ctx context.Context, key string) (web.ProjectRefs, error) {
-	p, _, err := s.resolveProject(ctx, key)
+	p, err := s.resolveProject(ctx, key)
 	if err != nil {
 		return web.ProjectRefs{}, err
 	}
@@ -34,7 +34,7 @@ func (s *Service) PathRefs(ctx context.Context, path string) (web.ProjectRefs, e
 
 // FetchProjectRefs refreshes the selected remote for a known project.
 func (s *Service) FetchProjectRefs(ctx context.Context, key string, remote mo.Option[string]) (web.ProjectRefs, error) {
-	p, _, err := s.resolveProject(ctx, key)
+	p, err := s.resolveProject(ctx, key)
 	if err != nil {
 		return web.ProjectRefs{}, err
 	}

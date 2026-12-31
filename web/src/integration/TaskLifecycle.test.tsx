@@ -165,10 +165,11 @@ it('shows the Archive footer only when nonempty and preserves the Archive match 
   await screen.findByRole('button', { name: 'Archive 1' });
 
   // Act through active search and the Archive match hint.
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search chats' }), {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Projects & chats' }), {
     target: { value: 'neighbor' },
   });
-  fireEvent.click(await screen.findByRole('button', { name: /1 match in Archive/ }));
+  const archiveMatch = await screen.findByRole('button', { name: /1 chat in Archive/ });
+  fireEvent.click(archiveMatch);
   const search = screen.getByRole('textbox', { name: 'Search archive' });
   // Assert matching state and then clear a no-match search.
   expect(search).toHaveValue('neighbor');
@@ -502,8 +503,8 @@ it('anchors idle delete at the row and redirects after confirmation', async () =
   expect(popover).toHaveTextContent(/repository files.*not.*affected/i);
   expect(items.has(alpha.id)).toBe(true);
   // Act outside the confirmation and assert that it dismisses without deleting.
-  fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Search chats' }));
-  fireEvent.mouseDown(screen.getByRole('textbox', { name: 'Search chats' }));
+  fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Projects & chats' }));
+  fireEvent.mouseDown(screen.getByRole('textbox', { name: 'Projects & chats' }));
   await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   expect(items.has(alpha.id)).toBe(true);
   // Act through the same anchor and confirm.
@@ -593,7 +594,7 @@ it('keeps the inspected chat when restoring a project from Archive', async () =>
       'page',
     ),
   );
-  expect(screen.getByRole('textbox', { name: 'Search chats' })).toBeVisible();
+  expect(screen.getByRole('textbox', { name: 'Projects & chats' })).toBeVisible();
   await waitFor(() => expect(document.activeElement).toHaveClass('cm-content'));
 });
 
@@ -896,4 +897,42 @@ it('tracks open state on project group menu and exposes rename trigger tooltip',
   // Assert dismissal clears expanded state and the data-open pinning marker.
   await waitFor(() => expect(projectTrigger).toHaveAttribute('aria-expanded', 'false'));
   expect(projectTrigger).not.toHaveAttribute('data-open');
+});
+
+// Global Empty archive rejects stale snapshots when another chat enters Archive before confirmation completes.
+it('protects newly archived chats during global Empty archive confirmation via snapshot fingerprint', async () => {
+  // Arrange one active chat and one archived chat in unscoped (All groups) mode.
+  const { items, calls } = fleet([alpha, { ...beta, archived: true }]);
+  browse();
+  fireEvent.click(await screen.findByRole('button', { name: 'Archive 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Empty archive 1' }));
+  const firstDialog = await screen.findByRole('dialog');
+
+  // Act by archiving alpha in the background (simulating auto-archive or another tab) before confirming.
+  const newlyArchived = items.get(alpha.id);
+  if (newlyArchived) newlyArchived.archived = true;
+  fireEvent.click(within(firstDialog).getByRole('button', { name: 'Empty archive' }));
+
+  // Assert the stale global confirmation returns 409, dismisses, refreshes to 2 archived items, and deletes nothing.
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(items.has(alpha.id)).toBe(true);
+  expect(items.has(beta.id)).toBe(true);
+  expect(calls.some(([path]) => path === `archive?scope_fingerprint=${beta.id}`)).toBe(true);
+  const refreshedEmpty = await screen.findByRole('button', { name: 'Empty archive 2' });
+
+  // Act by re-confirming with the refreshed two-item snapshot.
+  fireEvent.click(refreshedEmpty);
+  const secondDialog = await screen.findByRole('dialog');
+  fireEvent.click(within(secondDialog).getByRole('button', { name: 'Empty archive' }));
+
+  // Assert both archived items are now deleted under the refreshed fingerprint.
+  await screen.findByText('Archive is empty');
+  expect(items.size).toBe(0);
+  expect(
+    calls.some(
+      ([path]) =>
+        path ===
+        `archive?scope_fingerprint=${encodeURIComponent([alpha.id, beta.id].sort().join(','))}`,
+    ),
+  ).toBe(true);
 });

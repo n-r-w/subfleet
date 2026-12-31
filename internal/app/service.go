@@ -64,6 +64,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	projectgroupuc "github.com/n-r-w/subfleet/internal/usecase/projectgroup"
 	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 	settingsuc "github.com/n-r-w/subfleet/internal/usecase/settings"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
@@ -350,6 +351,7 @@ func New(
 		terminals,
 		liveWorkspace,
 		quotaSvc,
+		projectgroupuc.New(workspaceStore, observations),
 	)
 	var webHandler http.Handler
 	if webListener != nil {

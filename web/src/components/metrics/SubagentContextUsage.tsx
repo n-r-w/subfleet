@@ -2,6 +2,7 @@ import type { Chat, WebContextUsage, WebSessionUsage } from '../../api/types';
 import { MetricPopover, type MetricSurface, metricsSeparator } from './MetricPopover';
 import { formatContextUsage, formatSessionUsage, sessionUsageTitle } from './metricsFormat';
 import { SessionUsageBreakdown, SessionUsageSummary } from './SessionUsageSummary';
+import './subagent-metrics.css';
 
 /** Props for the compact read-only context window indicator. */
 export interface SubagentContextUsageProps {

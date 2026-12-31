@@ -505,6 +505,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/project-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetProjectGroups"];
+        put?: never;
+        post: operations["CreateProjectGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/project-groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["DeleteProjectGroup"];
+        options?: never;
+        head?: never;
+        patch: operations["UpdateProjectGroup"];
+        trace?: never;
+    };
     "/api/v1/web/projects": {
         parameters: {
             query?: never;
@@ -698,6 +730,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/general": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateProjectGeneral"];
         trace?: never;
     };
     "/api/v1/web/projects/{projectKey}/git-fetch": {
@@ -933,22 +981,6 @@ export interface paths {
         };
         get?: never;
         put: operations["UpdateProjectMemory"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/web/projects/{projectKey}/name": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: operations["UpdateProjectName"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2712,6 +2744,7 @@ export interface components {
         };
         WebAddProject: {
             display_name?: string;
+            group_ids?: string[];
         } & components["schemas"]["WebProjectPath"];
         WebArchiveRequest: {
             stop_active?: boolean;
@@ -2974,6 +3007,11 @@ export interface components {
             folder_name: string;
             initialize_git?: boolean;
             repository_url?: string;
+            group_ids?: string[];
+        };
+        /** @description Request payload creating a project group. */
+        WebCreateProjectGroup: {
+            name: string;
         };
         WebCreateTask: {
             operation_id: string;
@@ -3530,7 +3568,7 @@ export interface components {
             hits: components["schemas"]["WebMemorySearchHit"][];
         };
         /** @enum {string} */
-        WebMemorySearchScope: "current" | "project" | "all";
+        WebMemorySearchScope: "current" | "project" | "groups" | "all";
         /** @description With summary=true, only enabled is returned. */
         WebMemoryStatusResponse: {
             enabled: boolean;
@@ -3744,6 +3782,7 @@ export interface components {
         };
         WebProjectDetail: {
             setup_script?: string;
+            group_ids: string[];
         } & components["schemas"]["WebProject"];
         WebProjectGitCheckoutRequest: {
             branch: string;
@@ -3805,6 +3844,24 @@ export interface components {
             source_branch: string;
             target_branch: string;
         } & components["schemas"]["WebProjectGitCheckoutTarget"];
+        /** @description Project group catalog entry and its assigned projects. */
+        WebProjectGroup: {
+            id: string;
+            name: string;
+            project_count: number;
+            project_names?: string[];
+        };
+        /** @description Project group deletion result reporting cleared membership links. */
+        WebProjectGroupDeleteResult: {
+            deleted_id: string;
+            cleared_count: number;
+        };
+        /** @description Durable project groups catalog and workspace ungrouped totals. */
+        WebProjectGroupsResponse: {
+            groups: components["schemas"]["WebProjectGroup"][];
+            ungrouped_count: number;
+            total_project_count: number;
+        };
         WebProjectInspection: {
             registered: boolean;
         } & components["schemas"]["WebProject"];
@@ -3815,10 +3872,6 @@ export interface components {
         };
         WebProjectMemoryUpdate: {
             excluded: boolean;
-        };
-        WebProjectName: {
-            /** @description Blank restores the folder name. */
-            display_name: string;
         };
         WebProjectPath: {
             path: string;
@@ -4527,6 +4580,8 @@ export interface components {
         /** @description Checkout freshness and unread attention on the task activity sequence. */
         WebTaskOutcome: {
             id: string;
+            project_key: string;
+            group_ids?: string[];
             /**
              * Format: int64
              * @description Latest subtree settlement or workflow exit; zero if none.
@@ -4601,6 +4656,11 @@ export interface components {
             has_after: boolean;
         };
         /**
+         * @description Active sidebar text search mode.
+         * @enum {string}
+         */
+        WebTaskSearchMode: "all" | "projects" | "chats";
+        /**
          * @description Within-project task order.
          * @enum {string}
          */
@@ -4650,6 +4710,8 @@ export interface components {
             archived_count: number;
             /** Format: int32 */
             archive_matches?: number;
+            /** @description Deterministic digest over archived task IDs in the active scope (all or active group filter) before search and pagination. */
+            archive_scope_fingerprint?: string;
             home_path?: string;
             /** @description OS username of the daemon, when known. */
             host_user?: string;
@@ -4708,6 +4770,15 @@ export interface components {
         WebTitle: {
             title: string;
         } & components["schemas"]["WebIntent"];
+        /** @description Atomic update for a project's display name, group memberships, or both. */
+        WebUpdateProjectGeneral: {
+            display_name?: string;
+            group_ids?: string[];
+        };
+        /** @description Request payload renaming a project group. */
+        WebUpdateProjectGroup: {
+            name: string;
+        };
         /** @description Changes to a stage; at least one field is required. */
         WebUpdateWorkStage: {
             name?: string;
@@ -5391,7 +5462,12 @@ export interface operations {
     };
     EmptyArchive: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Scope archive deletion to projects matching any listed group ID or ungrouped. */
+                group?: string[];
+                /** @description Snapshot fingerprint verified before deletion (required with group filter, optional for global Archive). */
+                scope_fingerprint?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5405,6 +5481,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebTaskDeleteResult"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
                 };
             };
             /** @description The request conflicts with the current state of the server. */
@@ -5432,6 +5517,8 @@ export interface operations {
             query?: {
                 q?: string;
                 project?: string;
+                /** @description Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+                group?: string[];
                 project_sort?: components["schemas"]["WebProjectSort"];
                 /** @description Include the unstaged cell and unstaged-only lanes. Defaults to true. */
                 include_unstaged?: boolean;
@@ -6491,6 +6578,8 @@ export interface operations {
                 task_id?: string;
                 session_id?: string;
                 project_key?: string;
+                /** @description Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+                group?: string[];
                 include_archived?: boolean;
                 include_subagents?: boolean;
                 block_kind?: components["schemas"]["WebMemoryBlockFilter"][];
@@ -6670,6 +6759,188 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    GetProjectGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectGroupsResponse"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    CreateProjectGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebCreateProjectGroup"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded and a new resource has been created as a result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectGroup"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    DeleteProjectGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectGroupDeleteResult"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    UpdateProjectGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebUpdateProjectGroup"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectGroup"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };
@@ -7639,6 +7910,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+        };
+    };
+    UpdateProjectGeneral: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebUpdateProjectGeneral"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectDetail"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
                 };
             };
         };
@@ -9101,77 +9443,6 @@ export interface operations {
             };
         };
     };
-    UpdateProjectName: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectKey: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WebProjectName"];
-            };
-        };
-        responses: {
-            /** @description The request has succeeded. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebProjectDetail"];
-                };
-            };
-            /** @description The server could not understand the request due to invalid syntax. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebWorkspaceError"];
-                };
-            };
-            /** @description The server cannot find the requested resource. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebWorkspaceError"];
-                };
-            };
-            /** @description The request conflicts with the current state of the server. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebWorkspaceError"];
-                };
-            };
-            /** @description Client error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebWorkspaceError"];
-                };
-            };
-            /** @description Server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebWorkspaceError"];
-                };
-            };
-        };
-    };
     RestoreProject: {
         parameters: {
             query?: never;
@@ -10200,10 +10471,11 @@ export interface operations {
                 /** @description Order of project groups. Defaults to latest_chat. */
                 project_sort?: components["schemas"]["WebProjectSort"];
                 project?: string;
-                checkout?: string;
+                /** @description Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+                group?: string[];
                 q?: string;
-                hide_external?: boolean;
-                active_workflow?: boolean;
+                /** @description Select which project and chat fields active text search inspects. Defaults to all. */
+                search_mode?: components["schemas"]["WebTaskSearchMode"];
                 /** @description Within-project order in the active view. Defaults to created. */
                 task_sort?: components["schemas"]["WebTaskSort"];
                 /** @description Put parked work last when sorting active tasks by creation. Defaults to false. */

@@ -56,7 +56,7 @@ func (s *Service) ListAllWorktrees(ctx context.Context) ([]WorktreeView, error) 
 
 // ListProjectWorktrees reads live checkout facts and optionally computes bounded Git previews.
 func (s *Service) ListProjectWorktrees(ctx context.Context, key string, includeStatus bool) (ProjectWorktrees, error) {
-	p, _, err := s.resolveProject(ctx, key)
+	p, err := s.resolveProject(ctx, key)
 	if err != nil {
 		return ProjectWorktrees{}, err
 	}

@@ -99,7 +99,7 @@
       "expect_mode":"partial","expect":{"status":200,"body":{"main_checkout":{"status":{"modified_count":1}},"worktrees":[{"id":"{{steps.ready.response.body.worktree.id}}","status":{"ignored_present":true,"modified_count":0}}]}}},
     {"id":"restore-main-ignore","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.repo.response.cwd}}","name":".gitignore","content":"*\n!.gitignore\n"}},
 
-    // Act with two managed chats sharing the worktree and a separate main chat; assert branch search and checkout filters.
+    // Act with two managed chats sharing the worktree and a separate main chat; assert branch search finds the linked chats.
     {"id":"open-chat-ready","kind":"prepare","handler":"OpenSSE","request":{"name":"chat-ready","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
     {"id":"launch-options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
     {"id":"chat-a","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"chat-a","configuration":"coding","cwd":"{{steps.ready.response.body.worktree.path}}","physical_cwd":"{{steps.ready.response.body.worktree.path}}","revision":"{{steps.launch-options.response.body.revision}}","worktree_id":"{{steps.ready.response.body.worktree.id}}"},"headers":{"Content-Type":"application/json"}},
@@ -111,9 +111,8 @@
     {"id":"first-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"chat-ready","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.chat-a.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready"}}},"timeout_ms":20000}},
     {"id":"second-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"chat-ready","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.chat-b.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","can_send":true}}},"timeout_ms":20000}},
     {"id":"main-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"chat-ready","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.main-chat.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","can_send":true}}},"timeout_ms":20000}},
-    {"id":"branch-search","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"q":["renamed"],"checkout":["{{steps.ready.response.body.worktree.id}}"]}},
+    {"id":"branch-search","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"q":["renamed"]}},
       "expect_mode":"partial","expect":{"status":200,"body":{"matching":2,"tasks":[{"task":{"worktree":{"id":"{{steps.ready.response.body.worktree.id}}","branch":"wt/renamed","chat_count":2}}},{"task":{"worktree":{"id":"{{steps.ready.response.body.worktree.id}}","branch":"wt/renamed","chat_count":2}}}]}}},
-    {"id":"main-checkout","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"checkout":["main"]}},"expect_mode":"partial","expect":{"status":200,"body":{"matching":1,"tasks":[{"task":{"id":"{{steps.main-chat.response.body.task_id}}"}}]}}},
     {"id":"bound-chats","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(count(*) AS TEXT) FROM orchestrators WHERE worktree_id IS NOT NULL","format":"column"},"expect":{"values":["2"]}},
     // Arrange a policy reload that protects only the synthetic common metadata, not the registered checkout.
     {"id":"deny-metadata","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: tmux, profile: antigravity, data_dir: '{{steps.repo.response.cwd}}/.git'}\n"}},

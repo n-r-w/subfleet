@@ -11,6 +11,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
@@ -55,9 +56,11 @@ func TestDeleteStandaloneLinks(t *testing.T) {
 				project = projectid.Key("", "/main")
 			}
 			admitted, err := repo.AdmitDelete(ctx, uc.Selection{
-				Task:         tc.task,
-				Project:      project,
-				RestoringIDs: mo.None[[]string](),
+				Task:             tc.task,
+				Project:          project,
+				RestoringIDs:     mo.None[[]string](),
+				Groups:           projectgroup.Filter{},
+				ScopeFingerprint: mo.None[string](),
 			}, tc.archivedOnly, false, false)
 			require.NoError(t, err)
 			result, err := repo.FinalizeDelete(ctx, admitted, tc.archivedOnly)

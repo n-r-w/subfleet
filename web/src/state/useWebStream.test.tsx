@@ -534,13 +534,13 @@ describe('useWebStream hook', () => {
       'board',
       'workStages',
       'projectSummary',
+      'projectGroups',
     ];
     const workspace = [
       'projects',
       'project',
       'worktrees',
       'worktreeCounts',
-      'allWorktrees',
       'directories',
       'launch-options',
       'gitRefs',
@@ -553,6 +553,8 @@ describe('useWebStream hook', () => {
       'memory',
       'board',
       'workStages',
+      'projectGroups',
+      'outcomes',
     ];
     const families = () =>
       new Set(invalidate.mock.calls.flatMap(([filter]) => filter?.queryKey ?? []));
@@ -1256,5 +1258,67 @@ describe('useWebStream hook', () => {
     // Act by unmounting and asserting the quota_changed listener is unregistered from the EventSource.
     unmount();
     expect(replacement.listenerCount('quota_changed')).toBe(0);
+  });
+
+  // Initial stream_synced reconciles projectGroups and outcomes once without repeating on task switch.
+  it('reconciles projectGroups and outcomes once on initial stream_synced', async () => {
+    vi.useRealTimers();
+    // Arrange active projectGroups and outcomes queries whose initial reads precede stream_synced.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    const fetchGroups = vi.fn(async () => ({
+      groups: [],
+      ungrouped_count: 0,
+      total_project_count: 0,
+    }));
+    const fetchOutcomes = vi.fn(async () => ({ outcomes_cut: 'boot:1', outcomes: [] }));
+
+    const { rerender } = renderHook(
+      ({ taskId }: { taskId?: string }) => {
+        const stream = useWebStream({ taskId, fleetCut: 'boot:1:1', outcomesCut: 'boot:1' });
+        useQuery({ queryKey: ['projectGroups'], queryFn: fetchGroups });
+        useQuery({ queryKey: ['outcomes'], queryFn: fetchOutcomes });
+        return stream;
+      },
+      {
+        initialProps: { taskId: undefined as string | undefined },
+        wrapper: ({ children }) => (
+          <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+        ),
+      },
+    );
+    await waitFor(() => {
+      expect(fetchGroups).toHaveBeenCalledTimes(1);
+      expect(fetchOutcomes).toHaveBeenCalledTimes(1);
+    });
+
+    // Act by opening the initial stream and delivering its first stream_synced frame.
+    const firstStream = FakeEventSource.instances[0];
+    if (!firstStream) throw new Error('Expected initial stream');
+    await act(async () => {
+      firstStream.emitOpen();
+      firstStream.emitEvent('stream_synced', { boot_id: 'boot' });
+    });
+
+    // Assert both projectGroups and outcomes reconcile once after initial stream_synced.
+    await waitFor(() => {
+      expect(fetchGroups).toHaveBeenCalledTimes(2);
+      expect(fetchOutcomes).toHaveBeenCalledTimes(2);
+    });
+
+    // Act by switching tasks (replacing stream without disconnect) and delivering stream_synced.
+    rerender({ taskId: 'orch-2' });
+    const replacement = FakeEventSource.instances[1];
+    if (!replacement) throw new Error('Expected replacement stream');
+    await act(async () => {
+      replacement.emitOpen();
+      replacement.emitEvent('stream_synced', { boot_id: 'boot', task_synced: true });
+    });
+    await act(async () => {});
+
+    // Assert task-switch replacement does not re-trigger initial reconciliation.
+    expect(fetchGroups).toHaveBeenCalledTimes(2);
+    expect(fetchOutcomes).toHaveBeenCalledTimes(2);
   });
 });

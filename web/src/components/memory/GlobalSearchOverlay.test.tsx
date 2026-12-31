@@ -591,3 +591,125 @@ it('preserves current project label, honors live exclusion updates, and retries 
     fetch.mockRestore();
   }
 });
+
+// Active global project groups default global search to Groups scope, support local All override, and fall back safely when pruned.
+it('defaults global search to active Groups scope, preserves Project menu default, and falls back when groups clear', async () => {
+  // Arrange a stub search transport that records scope and group query parameters.
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/memory/search')) {
+      const scope = url.searchParams.get('scope');
+      const groups = url.searchParams.getAll('group');
+      if (scope === 'groups' && groups.includes('grp_work')) {
+        return Response.json({
+          mode: 'full_text',
+          hits: [
+            {
+              id: 'hit-work',
+              task_id: 'orch-work',
+              project_key: 'proj-work',
+              project_name: 'Work API',
+              title: 'Auth rollout',
+              block_kind: 'assistant_answer',
+              created_at: '2026-04-12T08:00:00Z',
+              archived: false,
+              cursor: 5,
+              snippet: 'Rollout plan for auth tokens',
+              match_ranges: [{ start: 16, end: 20 }],
+              memory_ref: 'mref_work1',
+            },
+          ],
+          excluded_projects_omitted: false,
+        });
+      }
+      return Response.json({ mode: 'full_text', hits: [], excluded_projects_omitted: false });
+    }
+    return Response.json([]);
+  });
+  try {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const renderOverlay = (
+      activeGroups: string[],
+      groupScopeLabel: string,
+      fullGroupScopeLabel: string,
+      initialProject?: { key: string; name: string },
+    ) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <App>
+              <GlobalSearchOverlay
+                taskId="orch-1"
+                currentProject={{ key: 'proj-work', name: 'Work API' }}
+                initialProject={initialProject}
+                activeGroups={activeGroups}
+                groupScopeLabel={groupScopeLabel}
+                fullGroupScopeLabel={fullGroupScopeLabel}
+                onClose={vi.fn()}
+                onDiagnostics={vi.fn()}
+                onSelect={vi.fn()}
+              />
+            </App>
+          </ConfigProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    // Act: mount global search with an active TopBar group scope and execute a query.
+    const { rerender, unmount } = render(renderOverlay(['grp_work'], 'Work', 'Work'));
+    const groupsChip = screen.getByRole('button', { name: 'Groups: Work' });
+    expect(groupsChip).toHaveAttribute('aria-pressed', 'true');
+    const searchInput = screen.getByRole('textbox', { name: 'Search query' });
+    fireEvent.change(searchInput, { target: { value: 'auth' } });
+    fireEvent.keyDown(searchInput, { key: 'Enter' });
+
+    // Assert the request targets scope=groups with the active group token and renders the project badge.
+    expect(await screen.findByText('Auth rollout')).toBeInTheDocument();
+    expect(screen.getByText('Work API')).toBeInTheDocument();
+    expect(
+      fetch.mock.calls.some(([input]) => {
+        const url = new URL(String(input), location.origin);
+        return (
+          url.pathname.endsWith('/memory/search') &&
+          url.searchParams.get('scope') === 'groups' &&
+          url.searchParams.getAll('group').join(',') === 'grp_work'
+        );
+      }),
+    ).toBe(true);
+
+    // Act: prune activeGroups to empty while still on Groups scope.
+    rerender(renderOverlay([], 'All groups', 'All groups'));
+
+    // Assert the Groups chip disappears and effectiveScope falls back to All projects without sending scope=groups.
+    expect(screen.queryByRole('button', { name: /^Groups:/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'All projects' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await waitFor(() =>
+      expect(
+        fetch.mock.calls.some(([input]) => {
+          const url = new URL(String(input), location.origin);
+          return (
+            url.pathname.endsWith('/memory/search') &&
+            url.searchParams.get('scope') === 'all' &&
+            url.searchParams.getAll('group').length === 0
+          );
+        }),
+      ).toBe(true),
+    );
+    unmount();
+
+    // Act: open from a specific project menu while global groups are active.
+    render(renderOverlay(['grp_work'], 'Work', 'Work', { key: 'proj-work', name: 'Work API' }));
+
+    // Assert Project scope remains the default when an explicit initialProject is supplied.
+    expect(screen.getByRole('button', { name: 'Project' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Groups: Work' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  } finally {
+    fetch.mockRestore();
+  }
+});

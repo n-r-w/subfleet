@@ -9,10 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -21,7 +23,7 @@ func TestDeleteTaskRoute(t *testing.T) {
 	t.Parallel()
 	// Arrange a task deletion confirmed by the operator.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	lifecycle.EXPECT().DeleteTask(gomock.Any(), "orch-1", true).Return([]string{"orch-1"}, nil)
 	req := httptest.NewRequestWithContext(
 		t.Context(),
@@ -46,7 +48,7 @@ func TestDeleteBatchRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange both project scopes and an archive which has already been emptied.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", false, false, false).Return(ProjectDeletion{
 		TaskIDs: []string{"active", "archived"},
 		Deleted: true,
@@ -55,7 +57,7 @@ func TestDeleteBatchRoutes(t *testing.T) {
 		TaskIDs: []string{"archived"},
 		Deleted: false,
 	}, nil)
-	lifecycle.EXPECT().EmptyArchive(gomock.Any()).Return(nil, nil)
+	lifecycle.EXPECT().EmptyArchive(gomock.Any(), projectgroup.Filter{}, mo.None[string]()).Return(nil, nil)
 
 	for _, tc := range []struct {
 		path    string
@@ -85,7 +87,7 @@ func TestDeleteProjectWorkspaceConflict(t *testing.T) {
 	t.Parallel()
 	// Arrange distinct checkout-count and ongoing-deletion conflicts.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	lifecycle.EXPECT().DeleteProject(gomock.Any(), "worktrees", false, false, false).
 		Return(ProjectDeletion{}, workspace.ProjectHasManagedWorktreesError{ManagedWorktreesCount: 2})
 	lifecycle.EXPECT().DeleteProject(gomock.Any(), "deleting", false, false, false).
@@ -119,7 +121,7 @@ func TestDeleteTaskActiveConflict(t *testing.T) {
 	t.Parallel()
 	// Arrange a task that became active before the unconfirmed request.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	lifecycle.EXPECT().DeleteTask(gomock.Any(), "orch-1", false).Return(nil, ActiveWorkConflictError{
 		RunningChats:           0,
 		ActiveSubagents:        2,
@@ -144,7 +146,7 @@ func TestArchiveTaskActiveConflict(t *testing.T) {
 	t.Parallel()
 	// Arrange an idle-looking task that started work before the request arrived.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodPost,
@@ -167,4 +169,74 @@ func TestArchiveTaskActiveConflict(t *testing.T) {
 	require.Equal(t, 1, conflict.RunningChats)
 	require.Equal(t, 2, conflict.ActiveSubagents)
 	require.Equal(t, 1, conflict.ExternalActiveSessions)
+}
+
+// TestEmptyArchiveGroupScoping validates group/fingerprint pairing and maps scope drift to HTTP 409.
+func TestEmptyArchiveGroupScoping(t *testing.T) {
+	t.Parallel()
+	// Arrange a lifecycle mock expecting valid and conflicted scoped and global fingerprinted deletes.
+	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	filter := projectgroup.Filter{
+		GroupIDs:         []string{"grp_a"},
+		IncludeUngrouped: true,
+	}
+	lifecycle.EXPECT().EmptyArchive(gomock.Any(), filter, mo.Some("fp-ok")).Return([]string{"task-1"}, nil)
+	lifecycle.EXPECT().EmptyArchive(gomock.Any(), filter, mo.Some("fp-stale")).Return(nil, ErrArchiveScopeChanged)
+	lifecycle.EXPECT().
+		EmptyArchive(gomock.Any(), projectgroup.Filter{}, mo.Some("fp-global-ok")).
+		Return([]string{"task-2"}, nil)
+	lifecycle.EXPECT().
+		EmptyArchive(gomock.Any(), projectgroup.Filter{}, mo.Some("fp-global-stale")).
+		Return(nil, ErrArchiveScopeChanged)
+
+	// Act through invalid query combinations, valid deletions, and stale fingerprint conflicts.
+	for _, invalid := range []string{
+		"/api/v1/web/archive?group=%20",
+		"/api/v1/web/archive?group=grp_a",
+		"/api/v1/web/archive?group=grp_a&scope_fingerprint=%20",
+		"/api/v1/web/archive?scope_fingerprint=%20",
+		"/api/v1/web/archive?scope_fingerprint=",
+	} {
+		rec := workspaceHTTP(t, svc, http.MethodDelete, invalid, "")
+		require.Equal(t, http.StatusBadRequest, rec.Code, invalid)
+	}
+	okRec := workspaceHTTP(
+		t,
+		svc,
+		http.MethodDelete,
+		"/api/v1/web/archive?group=ungrouped&group=grp_a&scope_fingerprint=fp-ok",
+		"",
+	)
+	conflictRec := workspaceHTTP(
+		t,
+		svc,
+		http.MethodDelete,
+		"/api/v1/web/archive?group=ungrouped&group=grp_a&scope_fingerprint=fp-stale",
+		"",
+	)
+	globalOKRec := workspaceHTTP(t, svc, http.MethodDelete, "/api/v1/web/archive?scope_fingerprint=fp-global-ok", "")
+	globalConflictRec := workspaceHTTP(
+		t,
+		svc,
+		http.MethodDelete,
+		"/api/v1/web/archive?scope_fingerprint=fp-global-stale",
+		"",
+	)
+
+	// Assert valid deletions return committed IDs and scope drift returns 409 conflict in both modes.
+	require.Equal(t, http.StatusOK, okRec.Code)
+	var deleted webapi.WebTaskDeleteResult
+	require.NoError(t, json.Unmarshal(okRec.Body.Bytes(), &deleted))
+	require.Equal(t, []string{"task-1"}, deleted.DeletedIds)
+	require.Equal(t, http.StatusConflict, conflictRec.Code)
+	var conflict webapi.WebCommandError
+	require.NoError(t, json.Unmarshal(conflictRec.Body.Bytes(), &conflict))
+	require.NotEmpty(t, conflict.Error)
+
+	require.Equal(t, http.StatusOK, globalOKRec.Code)
+	var globalDeleted webapi.WebTaskDeleteResult
+	require.NoError(t, json.Unmarshal(globalOKRec.Body.Bytes(), &globalDeleted))
+	require.Equal(t, []string{"task-2"}, globalDeleted.DeletedIds)
+	require.Equal(t, http.StatusConflict, globalConflictRec.Code)
 }

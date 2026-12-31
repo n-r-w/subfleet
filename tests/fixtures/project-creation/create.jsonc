@@ -51,13 +51,13 @@
       // Assert the canonical root is preserved.
       "expect_mode":"partial","expect":{"status":201,"body":{"name":"Source repo","root_path":"{{steps.source.response.cwd}}"}}},
     // Act by renaming the project without changing its identity.
-    {"id":"rename","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/projects/{project}/name","path_params":{"project":"{{steps.add.response.body.key}}"},"body":{"display_name":" Мой проект "},"headers":{"Content-Type":"application/json"}},
+    {"id":"rename","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/projects/{project}/general","path_params":{"project":"{{steps.add.response.body.key}}"},"body":{"display_name":" Мой проект "},"headers":{"Content-Type":"application/json"}},
       // Assert the same project now has a custom label.
       "expect_mode":"partial","expect":{"status":200,"body":{"name":"Мой проект","key":"{{steps.add.response.body.key}}"}}},
     // Assert a fresh registry read sees the label.
     {"id":"read","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}","path_params":{"project":"{{steps.add.response.body.key}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"name":"Мой проект","root_path":"{{steps.source.response.cwd}}"}}},
     // Act by clearing the override and assert the folder name returns.
-    {"id":"reset","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/projects/{project}/name","path_params":{"project":"{{steps.add.response.body.key}}"},"body":{"display_name":" "},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":200,"body":{"name":"source"}}},
+    {"id":"reset","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/projects/{project}/general","path_params":{"project":"{{steps.add.response.body.key}}"},"body":{"display_name":" "},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":200,"body":{"name":"source"}}},
 
     // Act on the resulting checkout, not the original repository.
     {"id":"log","kind":"action","handler":"WorktreeGit","request":{"cwd":"{{steps.done-copy.response.body.project.root_path}}","args":["log","-1","--format=%s"],"allow_failure":false}}

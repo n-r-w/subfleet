@@ -23,17 +23,17 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
-// TestSessionContextUsageMigrationPreservesRows checks upgrading from schema version 35 through latest and rollback.
+// TestSessionContextUsageMigrationPreservesRows checks upgrading from schema version 36 through latest and rollback.
 func TestSessionContextUsageMigrationPreservesRows(t *testing.T) {
 	t.Parallel()
-	// Arrange a database at schema version 35 with an orchestrator carrying restored_at_ms and an existing session row.
+	// Arrange a database at schema version 36 with an orchestrator carrying restored_at_ms and an existing session row.
 	dir := t.TempDir()
 	writer := openMigrationDB(t, dir)
 	provider, err := goose.NewProvider(
 		goose.DialectSQLite3, writer, os.DirFS("../sqlite/migrations"), goose.WithDisableGlobalRegistry(true),
 	)
 	require.NoError(t, err)
-	_, err = provider.UpTo(t.Context(), 35)
+	_, err = provider.UpTo(t.Context(), 36)
 	require.NoError(t, err)
 	seedOrchestrator(t, writer, "orch-legacy", mo.None[string]())
 	_, err = writer.ExecContext(
@@ -91,8 +91,8 @@ func TestSessionContextUsageMigrationPreservesRows(t *testing.T) {
 	require.True(t, currency.IsNone())
 	require.NoError(t, db.Close())
 
-	// Act by rolling back session metrics migrations to schema version 35.
-	_, err = provider.DownTo(t.Context(), 35)
+	// Act by rolling back session metrics migrations to schema version 36.
+	_, err = provider.DownTo(t.Context(), 36)
 	require.NoError(t, err)
 
 	// Assert the legacy session and archive restore timestamp remain readable after dropping the columns.
@@ -113,17 +113,17 @@ func TestSessionContextUsageMigrationPreservesRows(t *testing.T) {
 	require.Equal(t, mo.Some(int64(2500)), restoredAt)
 }
 
-// TestSessionUsageMigrationPreservesManagedAndDelegatedRows checks upgrading from schema version 36 to latest.
+// TestSessionUsageMigrationPreservesManagedAndDelegatedRows checks upgrading from schema version 37 to latest.
 func TestSessionUsageMigrationPreservesManagedAndDelegatedRows(t *testing.T) {
 	t.Parallel()
-	// Arrange a database at schema version 36 with both a managed conversation row and a delegated session row.
+	// Arrange a database at schema version 37 with both a managed conversation row and a delegated session row.
 	dir := t.TempDir()
 	writer := openMigrationDB(t, dir)
 	provider, err := goose.NewProvider(
 		goose.DialectSQLite3, writer, os.DirFS("../sqlite/migrations"), goose.WithDisableGlobalRegistry(true),
 	)
 	require.NoError(t, err)
-	_, err = provider.UpTo(t.Context(), 36)
+	_, err = provider.UpTo(t.Context(), 37)
 	require.NoError(t, err)
 	seedOrchestrator(t, writer, "orch-legacy-usage", mo.None[string]())
 	_, err = writer.ExecContext(
@@ -149,7 +149,7 @@ func TestSessionUsageMigrationPreservesManagedAndDelegatedRows(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	// Act by reopening through startup migrations to apply migration 037.
+	// Act by reopening through startup migrations to apply migration 038.
 	db, err := dbstate.New(t.Context(), dir)
 	require.NoError(t, err)
 
@@ -181,8 +181,8 @@ func TestSessionUsageMigrationPreservesManagedAndDelegatedRows(t *testing.T) {
 	)
 	require.NoError(t, db.Close())
 
-	// Act by rolling back migration 037 to schema version 36.
-	_, err = provider.DownTo(t.Context(), 36)
+	// Act by rolling back migration 038 to schema version 37.
+	_, err = provider.DownTo(t.Context(), 37)
 	require.NoError(t, err)
 
 	// Assert both legacy rows remain readable after dropping the columns.

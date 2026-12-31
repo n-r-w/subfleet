@@ -128,6 +128,7 @@ export function useWebStream({
   }>();
 
   const wasDisconnectedRef = useRef<boolean>(false);
+  const initialGroupsReconciledRef = useRef<boolean>(false);
   const rejected = useRef<{ taskId: string; resumeVersion?: number }>(undefined);
   const previousResume = useRef<{ taskId?: string; version?: number }>(undefined);
   const fleetRefreshRef = useRef<FleetRefreshCoalescer | null>(null);
@@ -332,6 +333,7 @@ export function useWebStream({
           childRequested = false;
           // HTTP onopen only restores fleet/child demand; the opening protocol decides task recovery.
           quotaReconciled = true;
+          initialGroupsReconciledRef.current = true;
           fleetRefreshRef.current?.request('reconnect', 'task');
           void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
           if (!onReconnect || !taskId || !reconnecting) recoverSelectedChild();
@@ -422,6 +424,12 @@ export function useWebStream({
         if (!quotaReconciled) {
           quotaReconciled = true;
           fleetRefreshRef.current?.request('quota');
+        }
+        // Converge project groups and outcome memberships once after the initial live stream opens.
+        if (!initialGroupsReconciledRef.current) {
+          initialGroupsReconciledRef.current = true;
+          fleetRefreshRef.current?.reconcileUnproven('projectGroups');
+          fleetRefreshRef.current?.reconcileUnproven('outcomes');
         }
         const previousBoot = lastBootIdRef.current;
         const taskBoot = openingBootIds[0];

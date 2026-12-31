@@ -31,7 +31,7 @@ func TestWebTerminalLANAdmission(t *testing.T) {
 	)
 	// Arrange the real Web router behind LAN admission, with no permitted attachment yet.
 	uc := NewMockTerminalUsecase(gomock.NewController(t))
-	router := webcontroller.New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil)
+	router := webcontroller.New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil)
 	server := httptest.NewServer(httpcontroller.ProtectWebHandler(config.WebModeLAN, "", router))
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

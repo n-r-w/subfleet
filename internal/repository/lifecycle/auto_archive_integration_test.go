@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
+	"github.com/n-r-w/subfleet/internal/pkg/archivescope"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
@@ -280,25 +282,31 @@ INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_j
 
 	// Act by restoring one chat, one standalone run, one selected project sibling, and reviving the external session.
 	restoredChat, err := env.store.Restore(ctx, uc.Selection{
-		Task:         "chat-1",
-		Project:      "",
-		RestoringIDs: mo.None[[]string](),
+		Task:             "chat-1",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"chat-1"}, restoredChat)
 
 	restoredProject, err := env.store.Restore(ctx, uc.Selection{
-		Task:         "",
-		Project:      projectKey,
-		RestoringIDs: mo.Some([]string{"chat-proj-selected"}),
+		Task:             "",
+		Project:          projectKey,
+		RestoringIDs:     mo.Some([]string{"chat-proj-selected"}),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"chat-proj-selected"}, restoredProject)
 
 	restoredRun, err := env.store.Restore(ctx, uc.Selection{
-		Task:         "run-1",
-		Project:      "",
-		RestoringIDs: mo.None[[]string](),
+		Task:             "run-1",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"run-1"}, restoredRun)
@@ -415,4 +423,102 @@ INSERT INTO managed_messages(owner,id,revision,body,pending,images,binding,accep
 		})
 		require.NoError(t, err, "root %s must not keep a guard", id)
 	}
+}
+
+// TestAutoArchiveInvalidatesScopedEmptyArchiveFingerprint verifies that a background auto-archive
+// inside an active project group changes that group's archived set and rejects a stale EmptyArchive confirmation.
+func TestAutoArchiveInvalidatesScopedEmptyArchiveFingerprint(t *testing.T) {
+	t.Parallel()
+	// Arrange a grouped project with one already-archived chat and one stale active chat eligible for auto-archive.
+	ctx := t.Context()
+	env := newAutoArchiveTestEnv(t)
+	nowMS := time.Now().UnixMilli()
+	oldMS := nowMS - 45*24*time.Hour.Milliseconds()
+	cutoffMS := nowMS - 30*24*time.Hour.Milliseconds()
+	projectKey := projectid.Key("", "/grouped-auto")
+	env.execSeed(t, `
+INSERT INTO projects(key,name,root_path,explicit,created_at_ms,updated_at_ms)
+ VALUES (?1,'grouped-auto','/grouped-auto',1,1,1);
+INSERT INTO project_groups(id,name,created_at_ms,updated_at_ms) VALUES ('grp_work','Work',1,1);
+INSERT INTO project_group_memberships(project_key,group_id,created_at_ms) VALUES (?1,'grp_work',1);
+INSERT INTO orchestrators(id,token_hash,initialized_at_ms,cwd,physical_cwd,git_common_dir,
+ archived_at_ms,managed_epoch) VALUES
+ ('chat-archived','tok-1',?2,'/grouped-auto','/grouped-auto','',?2,1),
+ ('chat-stale','tok-2',?2,'/grouped-auto','/grouped-auto','',NULL,1);
+INSERT INTO managed_chats(orchestrator_id,configuration,title) VALUES
+ ('chat-archived','Review','Already archived'),
+ ('chat-stale','Review','Stale active chat');
+INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES
+ ('chat-archived','{}',1,1,'released'),
+ ('chat-stale','{}',1,1,'released');
+INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES
+ ('chat-archived',1,'acknowledged','completed'),
+ ('chat-stale',1,'acknowledged','completed');
+`, projectKey, oldMS)
+
+	workFilter := projectgroup.Filter{
+		GroupIDs:         []string{"grp_work"},
+		IncludeUngrouped: false,
+	}
+	staleFingerprint := archivescope.Fingerprint([]string{"chat-archived"})
+
+	// Act by auto-archiving chat-stale, then attempting scoped EmptyArchive with the pre-auto-archive fingerprint.
+	admittedAuto, err := env.store.AdmitAutoArchive(ctx, "chat-stale", cutoffMS)
+	require.NoError(t, err)
+	require.Equal(t, []string{"chat-stale"}, admittedAuto.IDs)
+	archivedIDs, err := env.store.FinalizeArchive(ctx, admittedAuto)
+	require.NoError(t, err)
+	require.Equal(t, []string{"chat-stale"}, archivedIDs)
+
+	_, err = env.store.AdmitDelete(ctx, uc.Selection{
+		Task:             "",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           workFilter,
+		ScopeFingerprint: mo.Some(staleFingerprint),
+	}, true, false, false)
+
+	// Assert the stale confirmation is rejected before guard acquisition.
+	require.ErrorIs(t, err, uc.ErrArchiveScopeChanged)
+
+	// Act by retrying scoped EmptyArchive with the refreshed post-auto-archive fingerprint.
+	refreshedFingerprint := archivescope.Fingerprint([]string{"chat-archived", "chat-stale"})
+	admittedDelete, err := env.store.AdmitDelete(ctx, uc.Selection{
+		Task:             "",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           workFilter,
+		ScopeFingerprint: mo.Some(refreshedFingerprint),
+	}, true, false, false)
+
+	// Assert both archived roots are admitted cleanly and release guards.
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"chat-archived", "chat-stale"}, admittedDelete.IDs)
+	require.NoError(t, env.store.Abort(ctx, admittedDelete))
+
+	// Act by verifying global (All groups) EmptyArchive also rejects a stale snapshot after auto-archive.
+	_, err = env.store.AdmitDelete(ctx, uc.Selection{
+		Task:             "",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.Some(staleFingerprint),
+	}, true, false, false)
+
+	// Assert global stale fingerprint is rejected before guard acquisition.
+	require.ErrorIs(t, err, uc.ErrArchiveScopeChanged)
+
+	// Act by retrying global EmptyArchive with the refreshed snapshot fingerprint.
+	admittedGlobal, err := env.store.AdmitDelete(ctx, uc.Selection{
+		Task:             "",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.Some(refreshedFingerprint),
+	}, true, false, false)
+
+	// Assert global refreshed confirmation admits both archived roots cleanly.
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"chat-archived", "chat-stale"}, admittedGlobal.IDs)
+	require.NoError(t, env.store.Abort(ctx, admittedGlobal))
 }

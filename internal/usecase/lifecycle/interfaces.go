@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 )
 
 // MemoryPurger clears derived history for deleted task roots after the durable commit.
@@ -26,6 +27,10 @@ type Selection struct {
 	Project string
 	// RestoringIDs limits batch restore to the IDs admitted by an earlier archive.
 	RestoringIDs mo.Option[[]string]
+	// Groups restricts archived deletion to projects matching the requested group scope.
+	Groups projectgroup.Filter
+	// ScopeFingerprint verifies the confirmed archived root set at admission.
+	ScopeFingerprint mo.Option[string]
 }
 
 // Admission identifies the guarded archive targets and their stop generations.
@@ -38,6 +43,8 @@ type Admission struct {
 	ProjectKey mo.Option[string]
 	// DeleteProjectRecord admits removal of the registry and its retained worktrees.
 	DeleteProjectRecord bool
+	// Groups records an active group filter for finalization membership intersection.
+	Groups projectgroup.Filter
 }
 
 // Deleted contains the exact IDs removed by a committed deletion.
@@ -105,10 +112,11 @@ type ProjectSummary struct {
 	ExternalWorktreesCount int
 }
 
-// Missing lifecycle targets are distinct from an existing scope with no eligible roots.
+// Missing lifecycle targets and admission drift are distinct from empty scopes.
 var (
-	ErrUnknownTask    = errors.New("unknown task")
-	ErrUnknownProject = errors.New("unknown project")
+	ErrUnknownTask         = errors.New("unknown task")
+	ErrUnknownProject      = errors.New("unknown project")
+	ErrArchiveScopeChanged = errors.New("archive scope changed; refresh and confirm again")
 )
 
 // Store owns the short writer phases and authoritative project summaries.

@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	policy "github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
@@ -121,6 +122,7 @@ func TestMemorySourceEligibility(t *testing.T) {
 		Scope:            policy.ScopeAll,
 		RootID:           "",
 		ProjectKey:       "",
+		GroupFilter:      projectgroup.Filter{},
 		ConversationKey:  mo.None[string](),
 		IncludeArchived:  false,
 		IncludeDelegated: true,
@@ -262,6 +264,7 @@ func TestMemorySourceCheckoutProvenance(t *testing.T) {
 		Scope:            policy.ScopeWorkspace,
 		ProjectKey:       key,
 		RootID:           "orch-1",
+		GroupFilter:      projectgroup.Filter{},
 		ConversationKey:  mo.None[string](),
 		IncludeArchived:  true,
 		IncludeDelegated: false,
@@ -307,6 +310,7 @@ func TestMemorySourceBoundsAndPolicyError(t *testing.T) {
 		Scope:            policy.ScopeCurrent,
 		RootID:           "orch-1",
 		ProjectKey:       "",
+		GroupFilter:      projectgroup.Filter{},
 		ConversationKey:  mo.None[string](),
 		IncludeArchived:  true,
 		IncludeDelegated: false,
@@ -681,6 +685,80 @@ func TestMemorySourceHoldsUnsettledChildPoints(t *testing.T) {
 		SessionID: "sf-4",
 		Seq:       3,
 	})
+}
+
+// TestMemorySourceGroupFilter scopes eligible roots and children by project groups before memory exclusion checks.
+func TestMemorySourceGroupFilter(t *testing.T) {
+	t.Parallel()
+	// Arrange Main project in grp_work, excluded Private project in grp_private, and an ungrouped project.
+	source, db := memoryFixture(t)
+	ctx := t.Context()
+	mainKey := projectid.Key("/main/.git", "/main")
+	privateKey := projectid.Key("", "/private")
+	memoryExec(t, db, `INSERT INTO project_groups(id,name,created_at_ms,updated_at_ms)
+ VALUES('grp_work','Work',1,1),('grp_private','Private',1,1);
+ INSERT INTO project_group_memberships(project_key,group_id,created_at_ms)
+ VALUES('`+mainKey+`','grp_work',1),('`+privateKey+`','grp_private',1);
+ INSERT INTO orchestrators(id,token_hash,initialized_at_ms,cwd,physical_cwd,git_common_dir)
+ VALUES('ungrp-chat','tok-u',300,'/ungrp','/ungrp','');
+ INSERT INTO managed_chats(orchestrator_id,configuration,title) VALUES('ungrp-chat','Review','Ungrouped chat');`)
+
+	// Act by resolving conversations for grp_work only (excluding grp_private and ungrouped).
+	workEligible, err := source.ResolveEligibleConversations(ctx, memory.HistoryFilter{
+		Scope:      policy.ScopeAll,
+		RootID:     "",
+		ProjectKey: "",
+		GroupFilter: projectgroup.Filter{
+			GroupIDs:         []string{"grp_work"},
+			IncludeUngrouped: false,
+		},
+		ConversationKey:  mo.None[string](),
+		IncludeArchived:  false,
+		IncludeDelegated: true,
+	})
+	// Assert only Main project's root and children are eligible and out-of-scope Private exclusion is not reported.
+	require.NoError(t, err)
+	require.False(t, workEligible.ExcludedProjectsOmitted)
+	require.Contains(t, workEligible.Roots, "orch-1")
+	require.NotContains(t, workEligible.Roots, "ungrp-chat")
+	require.Len(t, workEligible.Conversations, 4)
+
+	// Act by resolving conversations for grp_private (which is memory-excluded).
+	privateEligible, err := source.ResolveEligibleConversations(ctx, memory.HistoryFilter{
+		Scope:      policy.ScopeAll,
+		RootID:     "",
+		ProjectKey: "",
+		GroupFilter: projectgroup.Filter{
+			GroupIDs:         []string{"grp_private"},
+			IncludeUngrouped: false,
+		},
+		ConversationKey:  mo.None[string](),
+		IncludeArchived:  true,
+		IncludeDelegated: true,
+	})
+	// Assert in-scope excluded project sets ExcludedProjectsOmitted without leaking conversations.
+	require.NoError(t, err)
+	require.True(t, privateEligible.ExcludedProjectsOmitted)
+	require.Empty(t, privateEligible.Conversations)
+
+	// Act by resolving Ungrouped conversations.
+	ungrpEligible, err := source.ResolveEligibleConversations(ctx, memory.HistoryFilter{
+		Scope:      policy.ScopeAll,
+		RootID:     "",
+		ProjectKey: "",
+		GroupFilter: projectgroup.Filter{
+			GroupIDs:         nil,
+			IncludeUngrouped: true,
+		},
+		ConversationKey:  mo.None[string](),
+		IncludeArchived:  true,
+		IncludeDelegated: true,
+	})
+	// Assert only the ungrouped chat is returned.
+	require.NoError(t, err)
+	require.False(t, ungrpEligible.ExcludedProjectsOmitted)
+	require.Contains(t, ungrpEligible.Roots, "ungrp-chat")
+	require.Len(t, ungrpEligible.Conversations, 1)
 }
 
 // memoryExec commits fixture changes so subsequent reads must observe a new durable snapshot.

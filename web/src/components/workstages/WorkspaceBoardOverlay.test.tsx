@@ -56,13 +56,16 @@ describe('Workspace board', () => {
       const q = url.searchParams;
       if (url.pathname.endsWith('/board')) {
         queries(Object.fromEntries(q));
-        if (q.get('q')) return Response.json(board([], { projects: [] }));
+        if (q.get('q'))
+          return Response.json(board([], { projects: q.get('project') ? [alternate] : [] }));
         if (q.get('project')) return Response.json(board([second], { projects }));
         if (q.get('lane_offset') === '1') return Response.json(board([second], { projects }));
         return Response.json(
           board([first], { projects, counts: first.counts, has_more_lanes: true }),
         );
       }
+      if (url.pathname.endsWith('/project-groups'))
+        return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
       if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
       return Response.json({ ...page, outcomes: [] });
     });

@@ -183,8 +183,22 @@ export function useOutcomes(snapshot?: TaskState, { timelineCovered = false } = 
     acknowledgeVisible();
   }, [acknowledgeVisible, archived, id]);
 
+  const filterUnseen = useCallback(
+    (matches: (groupIds?: readonly string[]) => boolean) => {
+      const scoped = new Map<string, Badge>();
+      for (const [taskId, badge] of unseen) {
+        if (matches(outcomes.get(taskId)?.group_ids)) {
+          scoped.set(taskId, badge);
+        }
+      }
+      return scoped;
+    },
+    [outcomes, unseen],
+  );
+
   return {
     unseen,
+    filterUnseen,
     error: query.error,
     // A reply-only row and a missing row both mean no settlement for Changes.
     outcomeCursor: (id && outcomes.get(id)?.cursor) || undefined,

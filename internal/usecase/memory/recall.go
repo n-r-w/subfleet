@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
@@ -148,6 +149,7 @@ func (s *Service) recallEligible(
 		Scope:            scope,
 		RootID:           caller.RootID,
 		ProjectKey:       caller.RootProjectKey,
+		GroupFilter:      projectgroup.Filter{},
 		ConversationKey:  mo.None[string](),
 		IncludeArchived:  true,
 		IncludeDelegated: true,

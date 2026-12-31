@@ -161,7 +161,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await screen.findByRole('button', { name: /alpha-repo 8/ });
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle());
-    fireEvent.change(screen.getByLabelText('Search chats'), { target: { value: 'chat' } });
+    fireEvent.change(screen.getByLabelText('Projects & chats'), {
+      target: { value: 'chat' },
+    });
     await waitFor(() => expect(chatCards()).toHaveLength(8));
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
     await screen.findByRole('status', { name: 'Connected' });
@@ -458,7 +460,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     ).toContainElement(screen.getByText('End of Alpha'));
 
     // Act by searching for the one Beta chat without unread activity.
-    const search = screen.getByRole('textbox', { name: 'Search chats' });
+    const search = screen.getByRole('textbox', { name: 'Projects & chats' });
     fireEvent.change(search, { target: { value: beta.title } });
 
     // Assert the filtered header has no cues from the unfiltered query.
@@ -531,12 +533,22 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         return Response.json({
           outcomes_cut: 'boot:1',
           outcomes: failure
-            ? [{ id: 'b', cursor: 11, attention_cursor: 11, failure_cursor: 10 }]
+            ? [
+                {
+                  id: 'b',
+                  project_key: other.project.key,
+                  cursor: 11,
+                  attention_cursor: 11,
+                  failure_cursor: 10,
+                },
+              ]
             : [],
         });
-      if (url.pathname.endsWith('/worktrees')) return Response.json([]);
+      if (url.pathname.endsWith('/project-groups'))
+        return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
       if (url.pathname.endsWith('/b')) return Response.json({ ...detail, task: other });
-      if (url.searchParams.get('hide_external'))
+      if (url.searchParams.getAll('stage').includes('none'))
         return Response.json({ ...page, matching: 0, tasks: [], groups: [] });
       const more = !url.searchParams.get('offset');
       return Response.json({
@@ -565,9 +577,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       expect(params.get('fleet_cut')).toBe(page.fleet_cut);
     });
 
-    // Act by hiding external chats.
+    // Act by filtering to No stage via the floating filter popover.
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    fireEvent.click(screen.getByLabelText('Hide external'));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'No stage' }));
     // Assert neither chat matches the filter.
     expect(await screen.findByText('No matching chats')).toBeVisible();
 
@@ -576,9 +588,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     failure = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
     fireEvent.click(await screen.findByRole('button', { name: /Chats.*1.*failure/i }));
-    // Assert the alert clears without changing the filter.
+    // Assert the alert clears without changing the active stage filter.
     expect(screen.queryByRole('button', { name: /failed outside filter/i })).toBeNull();
-    expect(screen.getByLabelText('Hide external')).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Remove No stage stage filter' })).toBeVisible();
   });
 
   // A scoped observation updates the same linked label in the header and sidebar.
@@ -648,9 +660,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(lists).toBe(before);
   });
 
-  // The linked checkout is distinct from title and metadata, and the filter reaches the server.
-  it('shows a removed linked branch and filters chats by a searchable checkout', async () => {
-    // Arrange a linked chat and the live checkout choice endpoint.
+  // The linked checkout is distinct from title and metadata and highlights branch search matches.
+  it('shows a removed linked branch and highlights branch matches in Chats search mode', async () => {
+    // Arrange a linked chat whose worktree was removed on disk.
     const linked = {
       ...task,
       worktree: {
@@ -666,16 +678,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = new URL(String(input), location.origin);
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
-      if (url.pathname.endsWith('/worktrees'))
-        return Response.json([
-          {
-            id: 'w',
-            project_key: task.project.key,
-            branch: 'feat/ui',
-            path: '/trees/ui',
-            ownership: 'managed',
-          },
-        ]);
+      if (url.pathname.endsWith('/project-groups'))
+        return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
       return Response.json({ ...page, tasks: [{ group_key: task.project.key, task: linked }] });
     });
     globalThis.fetch = fetch;
@@ -687,19 +691,25 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(name.closest('del')).not.toBeNull();
     expect(name.closest('[title]')?.querySelector('[data-entity="worktree"]')).toBeVisible();
 
-    // Act by searching and applying the checkout choice.
-    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Checkout' }));
-    fireEvent.change(await screen.findByPlaceholderText('Filter checkouts'), {
+    // Act by switching search mode to Chats and searching by branch substring.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search mode' }), {
+      target: { value: 'chats' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search chats' }), {
       target: { value: 'feat/ui' },
     });
-    const choice = await screen.findByText('feat/ui · alpha-repo');
-    await waitFor(() => expect(choice.querySelector('[data-entity="worktree"]')).toBeVisible());
-    fireEvent.click(choice);
 
-    // Assert filtering was requested for the chosen checkout rather than applied to one page.
+    // Assert server request carries search_mode=chats and the branch match is highlighted inline.
     await waitFor(() =>
-      expect(fetch.mock.calls.some(([input]) => String(input).includes('checkout=w'))).toBe(true),
+      expect(
+        fetch.mock.calls.some(
+          ([input]) =>
+            String(input).includes('search_mode=chats') && String(input).includes('q=feat%2Fui'),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(document.querySelector('mark.sf-match-mark')?.textContent).toBe('feat/ui'),
     );
   });
 
@@ -754,13 +764,28 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = new URL(String(input), location.origin);
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (url.pathname.endsWith('/project-groups'))
+        return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
+      if (url.pathname.endsWith('/work-stages'))
+        return Response.json({
+          stages: [
+            {
+              id: 'stg-active',
+              name: 'In progress',
+              category: 'active',
+              position: 0,
+              task_count: 1,
+            },
+            { id: 'stg-wait', name: 'PR review', category: 'waiting', position: 0, task_count: 0 },
+          ],
+        });
       return Response.json(page);
     });
     browse();
     await screen.findByText(task.title);
 
     // Assert the search row only offers Add project, and the project header has both entry points.
-    const search = screen.getByRole('textbox', { name: 'Search chats' });
+    const search = screen.getByRole('textbox', { name: 'Projects & chats' });
     const addProject = screen.getByRole('button', { name: 'Add project' });
     const sortProjects = screen.getByRole('combobox', { name: 'Sort projects' });
     expect(within(search.closest('.sf-row') as HTMLElement).getAllByRole('button')).toEqual([
@@ -807,7 +832,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       expect(localStorage.getItem('subfleet:task-sort')).toBe(task);
     }
 
-    // Act: expand the filter drawer without active filters.
+    // Act: open the floating Stages and folding popover without active filters.
     fireEvent.click(filterBtn);
 
     // Assert: button reflects expanded state while remaining unfiltered.
@@ -815,9 +840,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(filterBtn).toHaveAttribute('title', 'Hide filters');
     expect(filterBtn).not.toHaveAttribute('data-filtered');
 
-    // Act: enable two filters and collapse the drawer.
-    fireEvent.click(screen.getByLabelText('Hide external'));
-    fireEvent.click(screen.getByLabelText('Active workflow only'));
+    // Act: select two work stages and close the popover.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'In progress' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'PR review' }));
 
     // Assert: button shows filtered state, accessible active count, and numeric badge both while open and after closing.
     expect(filterBtn).toHaveAttribute('data-filtered', 'true');
@@ -831,11 +856,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(filterBtn).toHaveAttribute('title', 'Show filters (2 active)');
     expect(document.querySelector('.sf-filter-badge')?.textContent).toBe('2');
 
-    // Act: reopen and clear filters.
+    // Act: reopen and clear stages from the popover footer.
     fireEvent.click(filterBtn);
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear stages' }));
 
-    // Assert: filtered cues and badge clear while drawer stays open.
+    // Assert: filtered cues and badge clear while popover stays open.
     expect(filterBtn).toHaveAttribute('aria-expanded', 'true');
     expect(filterBtn).not.toHaveAttribute('data-filtered');
     expect(filterBtn).toHaveAttribute('aria-label', 'Filters');

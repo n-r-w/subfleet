@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
@@ -203,6 +204,7 @@ func TestSessionsAndScan(t *testing.T) {
 		Scope:            memory.ScopeCurrent,
 		RootID:           root.RootID,
 		ProjectKey:       root.ProjectKey,
+		GroupFilter:      projectgroup.Filter{},
 		ConversationKey:  mo.None[string](),
 		IncludeArchived:  true,
 		IncludeDelegated: false,

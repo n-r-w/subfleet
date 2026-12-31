@@ -16,6 +16,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 )
 
 // testMemberNode constructs a branch node for auto-archive lifecycle tests.
@@ -169,6 +170,7 @@ func TestAutoArchiveReloadSupersedesInFlightSweep(t *testing.T) {
 			Members:             []branch.Node{testMemberNode("orch-1")},
 			ProjectKey:          mo.None[string](),
 			DeleteProjectRecord: false,
+			Groups:              projectgroup.Filter{},
 		}
 		gomock.InOrder(
 			store.EXPECT().InactiveRootIDs(gomock.Any(), initialCutoff).Return([]string{"orch-1", "orch-2"}, nil),
@@ -217,12 +219,14 @@ func TestAutoArchivePartialFailureContinuesAndNotifiesCommitted(t *testing.T) {
 			Members:             []branch.Node{testMemberNode("orch-bad")},
 			ProjectKey:          mo.None[string](),
 			DeleteProjectRecord: false,
+			Groups:              projectgroup.Filter{},
 		}
 		admittedOK := Admission{
 			IDs:                 []string{"orch-ok"},
 			Members:             nil,
 			ProjectKey:          mo.None[string](),
 			DeleteProjectRecord: false,
+			Groups:              projectgroup.Filter{},
 		}
 		gomock.InOrder(
 			store.EXPECT().
@@ -268,6 +272,7 @@ func TestAutoArchiveShutdownDrainsInFlightCandidate(t *testing.T) {
 			Members:             []branch.Node{testMemberNode("orch-1")},
 			ProjectKey:          mo.None[string](),
 			DeleteProjectRecord: false,
+			Groups:              projectgroup.Filter{},
 		}
 		gomock.InOrder(
 			store.EXPECT().InactiveRootIDs(gomock.Any(), cutoff).Return([]string{"orch-1", "orch-2"}, nil),

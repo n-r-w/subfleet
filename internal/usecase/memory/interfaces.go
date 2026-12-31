@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
@@ -179,12 +180,13 @@ type LexicalMatch struct {
 
 // HistoryFilter constrains durable conversation resolution.
 type HistoryFilter struct {
-	Scope            memory.Scope      // Effective scope for the caller.
-	RootID           string            // Current managed task for ScopeCurrent.
-	ProjectKey       string            // Root project for ScopeWorkspace.
-	ConversationKey  mo.Option[string] // Optional exact conversation within the authorized scope.
-	IncludeArchived  bool              // Include archived roots in addition to active roots.
-	IncludeDelegated bool              // Include delegated conversations under matching roots.
+	Scope            memory.Scope        // Effective scope for the caller.
+	RootID           string              // Current managed task for ScopeCurrent.
+	ProjectKey       string              // Root project for ScopeWorkspace.
+	GroupFilter      projectgroup.Filter // Optional human-only project group restriction.
+	ConversationKey  mo.Option[string]   // Optional exact conversation within the authorized scope.
+	IncludeArchived  bool                // Include archived roots in addition to active roots.
+	IncludeDelegated bool                // Include delegated conversations under matching roots.
 }
 
 // RootEligibility is authoritative root metadata, resolved from the durable history store.

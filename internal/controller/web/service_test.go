@@ -20,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
@@ -266,7 +267,24 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 		SubagentRoles: nil,
 	}, nil)
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(
+		monitor,
+		NewMockFileUsecase(ctrl),
+		reloader,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
 
 	// Act for missing, failing, and present sessions.
 	rec404 := httptest.NewRecorder()
@@ -547,7 +565,7 @@ func TestTasksProjectSort(t *testing.T) {
 			nil,
 			nil,
 			nil,
-			nil, nil, nil, nil, nil,
+			nil, nil, nil, nil, nil, nil,
 		)
 		if tc.code == http.StatusOK {
 			monitor.EXPECT().ListTasks(t.Context(), gomock.Cond(func(query TasksQuery) bool {
@@ -557,18 +575,19 @@ func TestTasksProjectSort(t *testing.T) {
 					slices.Equal(query.StageFilter.StageIDs, tc.stageFilter.StageIDs)
 				return sortMatches && filterMatches
 			})).Return(TasksPage{
-				FleetCut:       "",
-				ArchivedCount:  0,
-				ArchiveMatches: mo.None[int32](),
-				HomePath:       mo.None[string](),
-				HostUser:       tc.hostUser,
-				Activity:       FleetActivity{},
-				Tasks:          nil,
-				Groups:         nil,
-				Projects:       nil,
-				Total:          0,
-				Matching:       0,
-				HasMore:        false,
+				FleetCut:                "",
+				ArchivedCount:           0,
+				ArchiveMatches:          mo.None[int32](),
+				ArchiveScopeFingerprint: mo.None[string](),
+				HomePath:                mo.None[string](),
+				HostUser:                tc.hostUser,
+				Activity:                FleetActivity{},
+				Tasks:                   nil,
+				Groups:                  nil,
+				Projects:                nil,
+				Total:                   0,
+				Matching:                0,
+				HasMore:                 false,
 			}, nil)
 		}
 
@@ -609,14 +628,15 @@ func TestTasksActivityWire(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil,
 	)
 	monitor.EXPECT().ListTasks(t.Context(), gomock.Any()).Return(TasksPage{
-		FleetCut:       "boot:1:1",
-		ArchivedCount:  0,
-		ArchiveMatches: mo.None[int32](),
-		HomePath:       mo.None[string](),
-		HostUser:       mo.None[string](),
+		FleetCut:                "boot:1:1",
+		ArchivedCount:           0,
+		ArchiveMatches:          mo.None[int32](),
+		ArchiveScopeFingerprint: mo.None[string](),
+		HomePath:                mo.None[string](),
+		HostUser:                mo.None[string](),
 		Activity: FleetActivity{
 			RunningChats:    1,
 			ActiveSubagents: 3,
@@ -698,6 +718,113 @@ func TestTasksActivityWire(t *testing.T) {
 	require.Equal(t, 1, wire.Activity.Items[1].ActiveSubagents)
 }
 
+// TestTasksGroupAndSearchModeRoute verifies group decoding, search_mode validation,
+// archive fingerprint serialization, and outcomes group metadata.
+func TestTasksGroupAndSearchModeRoute(t *testing.T) {
+	t.Parallel()
+	// Arrange a monitor mock expecting decoded group tokens and search mode.
+	ctrl := gomock.NewController(t)
+	monitor := NewMockMonitorUsecase(ctrl)
+	svc := New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	monitor.EXPECT().ListTasks(t.Context(), TasksQuery{
+		Archived:    true,
+		ProjectSort: ProjectSortLatestChat,
+		TaskSort:    TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: StageFilter{},
+		Project:     mo.None[string](),
+		GroupFilter: projectgroup.Filter{
+			GroupIDs:         []string{"grp_a", "grp_b"},
+			IncludeUngrouped: true,
+		},
+		Search:     mo.Some("auth"),
+		SearchMode: TaskSearchProjects,
+		Limit:      defaultSessionsLimit,
+		Offset:     0,
+	}).Return(TasksPage{
+		FleetCut:                "boot:1:1",
+		ArchivedCount:           2,
+		ArchiveMatches:          mo.None[int32](),
+		ArchiveScopeFingerprint: mo.Some("fp-123"),
+		HomePath:                mo.None[string](),
+		HostUser:                mo.None[string](),
+		Activity:                FleetActivity{},
+		Tasks:                   nil,
+		Groups:                  nil,
+		Projects:                nil,
+		Total:                   2,
+		Matching:                0,
+		HasMore:                 false,
+	}, nil)
+	monitor.EXPECT().ListTaskOutcomes(t.Context()).Return(TaskOutcomes{
+		OutcomesCut: "boot:2",
+		Outcomes: []TaskOutcome{
+			{
+				ID:              "task-1",
+				ProjectKey:      "proj-1",
+				GroupIDs:        []string{"grp_a"},
+				Cursor:          5,
+				AttentionCursor: 5,
+				FailureCursor:   mo.None[int64](),
+			},
+			{
+				ID:              "task-2",
+				ProjectKey:      "proj-2",
+				GroupIDs:        nil,
+				Cursor:          6,
+				AttentionCursor: 0,
+				FailureCursor:   mo.None[int64](),
+			},
+		},
+	}, nil)
+
+	// Act through valid tasks, invalid tasks, and outcomes routes.
+	okRec := httptest.NewRecorder()
+	svc.ServeHTTP(okRec, httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		"/api/v1/web/tasks?archived=true&group=grp_b&group=ungrouped&group=grp_a&group=grp_b&q=auth&search_mode=projects",
+		http.NoBody,
+	))
+	blankGroupRec := httptest.NewRecorder()
+	svc.ServeHTTP(blankGroupRec, httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		"/api/v1/web/tasks?group=%20%20",
+		http.NoBody,
+	))
+	badModeRec := httptest.NewRecorder()
+	svc.ServeHTTP(badModeRec, httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		"/api/v1/web/tasks?search_mode=invalid",
+		http.NoBody,
+	))
+	outcomesRec := httptest.NewRecorder()
+	svc.ServeHTTP(outcomesRec, httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		"/api/v1/web/tasks/outcomes",
+		http.NoBody,
+	))
+
+	// Assert decoded parameters, boundary rejections, archive fingerprint, and outcome group metadata.
+	require.Equal(t, http.StatusOK, okRec.Code)
+	var tasksWire webapi.WebTasksResponse
+	require.NoError(t, json.Unmarshal(okRec.Body.Bytes(), &tasksWire))
+	require.Equal(t, new("fp-123"), tasksWire.ArchiveScopeFingerprint)
+	require.Equal(t, http.StatusBadRequest, blankGroupRec.Code)
+	require.Equal(t, http.StatusBadRequest, badModeRec.Code)
+	require.Equal(t, http.StatusOK, outcomesRec.Code)
+	var outcomesWire webapi.WebTaskOutcomesResponse
+	require.NoError(t, json.Unmarshal(outcomesRec.Body.Bytes(), &outcomesWire))
+	require.Len(t, outcomesWire.Outcomes, 2)
+	require.Equal(t, "proj-1", outcomesWire.Outcomes[0].ProjectKey)
+	require.Equal(t, &[]string{"grp_a"}, outcomesWire.Outcomes[0].GroupIds)
+	require.Equal(t, "proj-2", outcomesWire.Outcomes[1].ProjectKey)
+	require.Nil(t, outcomesWire.Outcomes[1].GroupIds)
+}
+
 // TestTimelineParametersRejectInvalidBounds verifies both HTTP detail routes share strict cursor validation.
 func TestTimelineParametersRejectInvalidBounds(t *testing.T) {
 	t.Parallel()
@@ -709,6 +836,7 @@ func TestTimelineParametersRejectInvalidBounds(t *testing.T) {
 			ctrl,
 		),
 		NewMockReloadUsecase(ctrl),
+		nil,
 		nil,
 		nil,
 		nil,
@@ -753,7 +881,24 @@ func TestPostReloadStatusesAndCrossOriginProtection(t *testing.T) {
 		reloader.EXPECT().Reload(gomock.Any()).Return(nil, nil),
 	)
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(
+		monitor,
+		NewMockFileUsecase(ctrl),
+		reloader,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
 	protected := http.NewCrossOriginProtection().Handler(svc)
 
 	// Act & Assert 200 with warning, 400 on error, 503 on ErrReloadClosed.
@@ -829,7 +974,7 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		nil, nil, nil, assets, nil, nil, nil,
+		nil, nil, nil, assets, nil, nil, nil, nil,
 	)
 
 	// Assert API wrong methods return 405 with Allow header.
@@ -945,7 +1090,7 @@ func TestNewWithAssetsPanicsWhenIndexMissing(t *testing.T) {
 			nil,
 			nil,
 			nil,
-			nil, nil, nil, assets, nil, nil, nil,
+			nil, nil, nil, assets, nil, nil, nil, nil,
 		)
 	})
 }

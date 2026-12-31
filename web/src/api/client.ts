@@ -18,6 +18,7 @@ import type {
   DiffContentSection,
   DiffContents,
   DiffResult,
+  EmptyArchiveFilters,
   FileBrowserErrorCode,
   HostEntriesResponse,
   Intent,
@@ -68,6 +69,12 @@ import type {
 import { isMessageIntent } from './types';
 import { workspaceCheckoutParams, workspaceConflict, workspaceUrl } from './workspace';
 
+export {
+  createProjectGroup,
+  deleteProjectGroup,
+  getProjectGroups,
+  updateProjectGroup,
+} from './projectGroups';
 export { ApiError } from './transport';
 export {
   addProject,
@@ -91,12 +98,11 @@ export {
   importExternalWorktree,
   inspectGitRefsByPath,
   inspectProjectPath,
-  listAllWorktrees,
   listDirectories,
   removeManagedWorktree,
   resolveWorkspace,
   restoreProject,
-  updateProjectName,
+  updateProjectGeneral,
   updateProjectSetupScript,
   WorkspaceApiError,
 } from './workspace';
@@ -568,13 +574,15 @@ export function fetchReceipt(operationId: string, signal: AbortSignal) {
 
 /** Reads a page of project-grouped chats using the requested project sort and filters. */
 export function fetchTasks(filters: TaskFilters, signal: AbortSignal) {
-  const search = new URLSearchParams();
+  const params: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(filters)) {
-    if (key === 'stage') {
-      for (const stage of filters.stage ?? []) search.append('stage', stage);
-    } else if (value || (key === 'archived' && value === false)) search.set(key, String(value));
+    if (Array.isArray(value)) {
+      if (value.length > 0) params[key] = value;
+    } else if (value || (key === 'archived' && value === false)) {
+      params[key] = value;
+    }
   }
-  return requestJson<TaskPage>(`${tasksUrl}?${search}`, { signal });
+  return requestJson<TaskPage>(`${tasksUrl}${queryString(params)}`, { signal });
 }
 
 /** Reads the ordered work-stage catalog and its usage counts. */
@@ -615,13 +623,9 @@ export function setTaskWorkStage(id: string, stageId?: string) {
   );
 }
 
-/** Reads one bounded board slice without losing an explicit unstaged toggle. */
+/** Reads one bounded board slice without losing an explicit unstaged toggle or repeated group filters. */
 export function fetchBoard(filters: BoardFilters, signal: AbortSignal) {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) {
-    if (value !== undefined) query.set(key, String(value));
-  }
-  return requestJson<BoardResponse>(`${webUrl}/board${query.size ? `?${query}` : ''}`, { signal });
+  return requestJson<BoardResponse>(`${webUrl}/board${queryString(filters)}`, { signal });
 }
 
 // Archive a task, interrupting active work only after explicit confirmation.
@@ -648,9 +652,10 @@ export function deleteTask(id: string, stopActive = false) {
   );
 }
 
-// Permanently delete all archived items without changing active items.
-export function emptyArchive() {
-  return requestJson<TaskDeleteResult>('/api/v1/web/archive', { method: 'DELETE' });
+// Permanently delete archived items without changing active items, optionally scoped to project groups.
+export function emptyArchive(params?: EmptyArchiveFilters) {
+  const query = params ? queryString(params) : '';
+  return requestJson<TaskDeleteResult>(`${webUrl}/archive${query}`, { method: 'DELETE' });
 }
 
 // TimelinePage selects a cursor boundary or absolute history rank and a visible-item target.

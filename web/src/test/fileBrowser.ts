@@ -166,6 +166,8 @@ export function openWorkbench({
       return Response.json({ available: ['nested-grant'], expired: [] });
     if (url.pathname.endsWith('/outcomes'))
       return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+    if (url.pathname.endsWith('/project-groups'))
+      return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
     if (url.pathname.endsWith('/tasks/orch-alpha')) {
       const snapshot = writable ? managed : detail;
       return Response.json({

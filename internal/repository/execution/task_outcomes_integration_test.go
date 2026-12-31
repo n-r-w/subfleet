@@ -8,6 +8,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
@@ -54,13 +55,28 @@ func TestManagedTaskOutcomeMarks(t *testing.T) {
 	marks, err = reader.ListOutcomeRows(ctx)
 	// Assert only the nonblank reply raises attention, whereas the child advances freshness without an alert.
 	require.NoError(t, err)
+	projectKey := projectid.Key("", "/physical")
 	childMarks := webmonitor.OutcomeRow{
 		ID:              "orch-1",
+		ProjectKey:      projectKey,
+		GroupIDs:        nil,
 		Cursor:          106,
 		AttentionCursor: 104,
 		FailureCursor:   mo.None[int64](),
 	}
 	require.Equal(t, []webmonitor.OutcomeRow{childMarks}, marks)
+
+	// Arrange project group memberships for the task's canonical project.
+	_, err = writer.ExecContext(
+		ctx,
+		`INSERT INTO projects(key,name,root_path,explicit,created_at_ms,updated_at_ms)
+ VALUES(?1,'Physical','/physical',1,1,1);
+ INSERT INTO project_groups(id,name,created_at_ms,updated_at_ms) VALUES('grp_b','Beta',1,1),('grp_a','Alpha',1,1);
+ INSERT INTO project_group_memberships(project_key,group_id,created_at_ms) VALUES(?1,'grp_b',1),(?1,'grp_a',1);`,
+		projectKey,
+	)
+	require.NoError(t, err)
+	childMarks.GroupIDs = []string{"grp_a", "grp_b"}
 
 	// Arrange the managed root's explicit workflow exit.
 	_, err = writer.ExecContext(
@@ -93,6 +109,8 @@ func TestManagedTaskOutcomeMarks(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []webmonitor.OutcomeRow{{
 		ID:              "orch-1",
+		ProjectKey:      projectKey,
+		GroupIDs:        []string{"grp_a", "grp_b"},
 		Cursor:          109,
 		AttentionCursor: 109,
 		FailureCursor:   mo.Some[int64](108),

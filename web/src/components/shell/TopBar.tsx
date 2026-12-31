@@ -12,9 +12,14 @@ import { ApiError } from '../../api/client';
 import type { FleetActivity, ReloadResult } from '../../api/types';
 import type { ThemeMode } from '../../state/theme';
 import type { usePanels } from '../../state/usePanels';
+import type { ProjectGroupsScope } from '../../state/useProjectGroups';
 import type { QuotaController } from '../../state/useQuota';
 import type { StreamConnectionState } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
+import {
+  ProjectGroupSwitcher,
+  type ProjectGroupSwitcherMode,
+} from '../projectgroups/ProjectGroupSwitcher';
 import type { SettingsTab } from '../settings/SettingsModal';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { SearchIcon } from '../ui/SearchIcons';
@@ -34,11 +39,15 @@ const searchLabel = 'Search';
 const searchTitle = 'Search history (Ctrl+K)';
 const settingsLoadError = 'Settings could not be loaded.';
 const quotaLoadError = 'Subscription quota could not be loaded.';
-/** Width threshold below which TopBar collapses daemon utilities into the overflow menu. */
+/** Width threshold below which TopBar collapses daemon utilities into the overflow menu and compacts the group switcher to an icon. */
 const TOPBAR_UTILITY_OVERFLOW_WIDTH = 480;
+/** Minimum bar width for displaying the separate project-group reset button beside the trigger. */
+const TOPBAR_GROUP_RESET_MIN_WIDTH = 540;
+/** Minimum bar width for stepping TopBarQuota from icon mode up to its compact pill tier. */
+const TOPBAR_QUOTA_PILL_MIN_WIDTH = 680;
 /** Minimum bar width for full desktop quota micro-bars plus per-subscription allowance. */
-const TOPBAR_QUOTA_FULL_MIN_WIDTH = 920;
-const TOPBAR_QUOTA_BASE_WIDTH = 480;
+const TOPBAR_QUOTA_FULL_MIN_WIDTH = 1080;
+const TOPBAR_QUOTA_BASE_WIDTH = 640;
 const TOPBAR_QUOTA_PER_SUBSCRIPTION_WIDTH = 185;
 
 /** Settings modal stays out of the startup bundle until opened. */
@@ -210,6 +219,8 @@ export interface TopBarProps {
   activity?: FleetActivity;
   /** Shared subscription quota controller when mounted from the live shell. */
   quota?: QuotaController;
+  /** Shared browser-local project groups scope for the TopBar switcher. */
+  projectGroups?: ProjectGroupsScope;
   /** Currently selected task ID for highlighting in the global activity popover. */
   selectedTaskId?: string;
   /** Navigates to an active task chosen from the global activity popover. */
@@ -260,6 +271,7 @@ export const TopBar = memo(function TopBar({
   connectionState,
   activity,
   quota,
+  projectGroups,
   selectedTaskId,
   onSelectActivityTask,
   navigation,
@@ -282,10 +294,17 @@ export const TopBar = memo(function TopBar({
   const [activeSettingsTab, setActiveSettingsTab] = settings;
   const settingsOpen = activeSettingsTab !== null;
   const subscriptionCount = quota?.live ? quota.visibleSubscriptions.length : 0;
+  // Single bar-width owner coordinates utility overflow, group switcher tiers, and quota tiers.
+  const groupSwitcherMode: ProjectGroupSwitcherMode =
+    barWidth > 0 && barWidth < TOPBAR_UTILITY_OVERFLOW_WIDTH
+      ? 'icon'
+      : barWidth > 0 && barWidth < TOPBAR_GROUP_RESET_MIN_WIDTH
+        ? 'no-reset'
+        : 'full';
   const quotaCompactMode =
     barWidth === 0
       ? undefined
-      : barWidth < TOPBAR_UTILITY_OVERFLOW_WIDTH
+      : barWidth < TOPBAR_QUOTA_PILL_MIN_WIDTH
         ? ('icon' as const)
         : barWidth <
             Math.max(
@@ -370,7 +389,7 @@ export const TopBar = memo(function TopBar({
 
   return (
     <div className="sf-topbar-wrap">
-      <header ref={barRef} className="sf-topbar">
+      <header ref={barRef} className="sf-topbar" data-compact-left={compactUtilities || undefined}>
         <div className="sf-topbar-left">
           <span className="sf-brand">
             <img src="/favicon.svg" alt="Subfleet" width="21" height="21" />
@@ -383,6 +402,16 @@ export const TopBar = memo(function TopBar({
             onReconnect={onReconnect}
             onSelectTask={onSelectActivityTask}
           />
+          {projectGroups && (
+            <>
+              {!compactUtilities && <span className="sf-view-header-divider" aria-hidden="true" />}
+              <ProjectGroupSwitcher
+                scope={projectGroups}
+                mode={groupSwitcherMode}
+                onManageGroups={() => setActiveSettingsTab('groups')}
+              />
+            </>
+          )}
           {quota?.live && quota.visibleSubscriptions.length > 0 && (
             <ChunkErrorBoundary errorTitle={quotaLoadError}>
               <Suspense fallback={null}>

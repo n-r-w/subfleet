@@ -50,7 +50,7 @@ func TestProvisionRollbackObservesFailedHook(t *testing.T) {
 	ctx := t.Context()
 	s, repo, signals := newWorkspace(t)
 	root := fixtureRepository(t)
-	project, err := s.AddProject(ctx, root, "")
+	project, err := s.AddProject(ctx, root, "", nil)
 	require.NoError(t, err)
 	p := project.Project
 	hook := filepath.Join(root, ".git", "hooks", "post-checkout")
@@ -75,7 +75,7 @@ func TestRemoveReportsCASFailureAfterCommit(t *testing.T) {
 	ctx := t.Context()
 	s, repo, signals := newWorkspace(t)
 	root := fixtureRepository(t)
-	project, err := s.AddProject(ctx, root, "")
+	project, err := s.AddProject(ctx, root, "", nil)
 	require.NoError(t, err)
 	p := project.Project
 	finished := waitProvision(t, signals, s, p.Key, "refused")
@@ -121,7 +121,7 @@ func TestCancelProvisionAndShutdown(t *testing.T) {
 	ctx := t.Context()
 	s, repo, _ := newWorkspace(t)
 	root := fixtureRepository(t)
-	project, err := s.AddProject(ctx, root, "")
+	project, err := s.AddProject(ctx, root, "", nil)
 	require.NoError(t, err)
 	p := project.Project
 	_, err = s.UpdateSetupScript(ctx, p.Key, "sleep 3600")
@@ -149,7 +149,7 @@ func TestRemovalReconcilesExternallyDeletedWorktree(t *testing.T) {
 	ctx := t.Context()
 	s, repo, signals := newWorkspace(t)
 	root := fixtureRepository(t)
-	project, err := s.AddProject(ctx, root, "")
+	project, err := s.AddProject(ctx, root, "", nil)
 	require.NoError(t, err)
 	p := project.Project
 	finished := waitProvision(t, signals, s, p.Key, "external-removal")
@@ -202,7 +202,7 @@ func TestRollbackPreservesBranchAdvancedBySetup(t *testing.T) {
 	root := fixtureRepository(t)
 	runGit(t, root, "config", "user.name", "Fixture")
 	runGit(t, root, "config", "user.email", "fixture@example.invalid")
-	project, err := s.AddProject(ctx, root, "")
+	project, err := s.AddProject(ctx, root, "", nil)
 	require.NoError(t, err)
 	p := project.Project
 	base := runGit(t, root, "rev-parse", "HEAD")

@@ -29,7 +29,7 @@ func newWorktreeID() string {
 
 // DiscoverExternalWorktrees lists operator-owned checkouts eligible for explicit import.
 func (s *Service) DiscoverExternalWorktrees(ctx context.Context, key string) ([]workspace.LinkedWorktreeEntry, error) {
-	p, _, err := s.resolveProject(ctx, key)
+	p, err := s.resolveProject(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func (s *Service) inspectImportCandidate(
 
 // ImportExternalWorktree rechecks eligibility immediately before registering an operator-owned checkout.
 func (s *Service) ImportExternalWorktree(ctx context.Context, key, path string) (WorktreeView, error) {
-	p, _, err := s.resolveProject(ctx, key)
+	p, err := s.resolveProject(ctx, key)
 	if err != nil {
 		return WorktreeView{}, err
 	}

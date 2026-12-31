@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,6 +27,18 @@ type operationRequest struct {
 	worktree ProvisionRequest
 	// project is populated only by the project endpoint.
 	project web.CreateProjectRequest
+}
+
+// equal compares idempotent operation submissions by value, including normalized project group IDs.
+func (a operationRequest) equal(b operationRequest) bool {
+	return a.worktree == b.worktree &&
+		a.project.DisplayName == b.project.DisplayName &&
+		a.project.OperationID == b.project.OperationID &&
+		a.project.ParentPath == b.project.ParentPath &&
+		a.project.FolderName == b.project.FolderName &&
+		a.project.InitializeGit == b.project.InitializeGit &&
+		a.project.RepositoryURL == b.project.RepositoryURL &&
+		slices.Equal(a.project.GroupIDs, b.project.GroupIDs)
 }
 
 // provision tracks one admission and background operation under the Service's mutex.

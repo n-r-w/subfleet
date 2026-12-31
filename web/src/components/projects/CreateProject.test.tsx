@@ -14,6 +14,9 @@ function picker() {
   let published = false;
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const path = new URL(String(input), location.origin).pathname;
+    if (path.endsWith('/project-groups')) {
+      return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
+    }
     if (path.endsWith('/directories'))
       return Response.json({
         path: '/dev',

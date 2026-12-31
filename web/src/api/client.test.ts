@@ -71,6 +71,7 @@ describe('Work-stage and board API', () => {
       {
         q: 'a & b',
         project: 'p/x',
+        group: ['grp_a', 'ungrouped'],
         project_sort: 'name',
         include_unstaged: false,
         cell_limit: 100,
@@ -82,7 +83,7 @@ describe('Work-stage and board API', () => {
     // Assert default omission and explicit parameter values.
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       '/api/v1/web/board',
-      '/api/v1/web/board?q=a+%26+b&project=p%2Fx&project_sort=name&include_unstaged=false&cell_limit=100&lane_limit=25&lane_offset=0',
+      '/api/v1/web/board?q=a+%26+b&project=p%2Fx&group=grp_a&group=ungrouped&project_sort=name&include_unstaged=false&cell_limit=100&lane_limit=25&lane_offset=0',
     ]);
     expect(fetch.mock.calls[1]?.[1]?.signal).toBe(signal);
     fetch.mockRestore();
@@ -479,7 +480,50 @@ describe('Workspace API', () => {
       { path: '/tmp/a' },
     ],
     ['addProject', () => workspace.addProject('/tmp/a'), '/projects', 'POST', { path: '/tmp/a' }],
+    [
+      'addProject with groups',
+      () => workspace.addProject('/tmp/a', 'Alpha', ['grp_1', 'grp_2']),
+      '/projects',
+      'POST',
+      { path: '/tmp/a', display_name: 'Alpha', group_ids: ['grp_1', 'grp_2'] },
+    ],
     ['getProject', () => workspace.getProject('a/b', signal), '/projects/a%2Fb', 'GET', undefined],
+    [
+      'updateProjectGeneral',
+      () =>
+        workspace.updateProjectGeneral('a/b', { display_name: 'Renamed', group_ids: ['grp_1'] }),
+      '/projects/a%2Fb/general',
+      'PATCH',
+      { display_name: 'Renamed', group_ids: ['grp_1'] },
+    ],
+    [
+      'getProjectGroups',
+      () => workspace.getProjectGroups(signal),
+      '/project-groups',
+      'GET',
+      undefined,
+    ],
+    [
+      'createProjectGroup',
+      () => workspace.createProjectGroup('Work'),
+      '/project-groups',
+      'POST',
+      { name: 'Work' },
+    ],
+    [
+      'updateProjectGroup',
+      () => workspace.updateProjectGroup('grp/1', 'Work-Core'),
+      '/project-groups/grp%2F1',
+      'PATCH',
+      { name: 'Work-Core' },
+    ],
+    [
+      'deleteProjectGroup',
+      () => workspace.deleteProjectGroup('grp/1'),
+      '/project-groups/grp%2F1',
+      'DELETE',
+      undefined,
+    ],
     [
       'updateProjectSetupScript',
       () => workspace.updateProjectSetupScript('a/b', 'echo setup'),
@@ -515,7 +559,6 @@ describe('Workspace API', () => {
       'POST',
       { path: '/tmp/a' },
     ],
-    ['listAllWorktrees', () => workspace.listAllWorktrees(signal), '/worktrees', 'GET', undefined],
     [
       'getProjectWorktrees',
       () => workspace.getProjectWorktrees('a/b', false, signal),
@@ -697,13 +740,13 @@ describe('API URL builders', () => {
       // Act by requesting a page with the chosen project sort.
       await fetchTasks(
         {
+          archived: false,
           project_sort: sort,
           q: 'a & b',
-          hide_external: false,
-          active_workflow: true,
+          search_mode: 'projects',
           project: '',
+          group: ['grp_1', 'ungrouped'],
           offset: 20,
-          checkout: 'main',
           stage: ['a/b', 'none'],
           task_sort: 'created',
           parked_last: true,
@@ -712,25 +755,50 @@ describe('API URL builders', () => {
       );
       // Assert the selected sort and applied filters reach the endpoint.
       expect(fetch).toHaveBeenCalledWith(
-        `/api/v1/web/tasks?project_sort=${sort}&q=a+%26+b&active_workflow=true&offset=20&checkout=main&stage=a%2Fb&stage=none&task_sort=created&parked_last=true`,
+        `/api/v1/web/tasks?archived=false&project_sort=${sort}&q=a+%26+b&search_mode=projects&group=grp_1&group=ungrouped&offset=20&stage=a%2Fb&stage=none&task_sort=created&parked_last=true`,
         expect.objectContaining({ signal }),
       );
       fetch.mockRestore();
     },
   );
 
-  // Empty stage selection and disabled parked ordering do not appear in the request.
-  it('omits empty stage filters and false parked-last options', async () => {
+  // Empty stage or group selection and disabled parked ordering do not appear in the request.
+  it('omits empty stage or group filters and false parked-last options', async () => {
     // Arrange a task page response.
     const signal = new AbortController().signal;
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
     // Act and assert the resulting query parameters.
-    await fetchTasks({ stage: [], task_sort: 'stage', parked_last: false }, signal);
+    await fetchTasks({ stage: [], group: [], task_sort: 'stage', parked_last: false }, signal);
     expect(fetch).toHaveBeenLastCalledWith(
       '/api/v1/web/tasks?task_sort=stage',
       expect.objectContaining({ signal }),
     );
     fetch.mockRestore();
+  });
+
+  // Archive emptying sends unscoped DELETE by default and repeated group tokens plus scope fingerprint when scoped.
+  it('serializes unscoped and group-scoped emptyArchive requests', async () => {
+    // Arrange a mock transport for DELETE /archive.
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+    try {
+      // Act with global, fingerprinted global, and group-scoped calls.
+      await workspace.emptyArchive();
+      await workspace.emptyArchive({
+        scope_fingerprint: 'fp-global',
+      });
+      await workspace.emptyArchive({
+        group: ['grp_1', 'ungrouped'],
+        scope_fingerprint: 'fp-123',
+      });
+      // Assert the query string matches the archive contract.
+      expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+        ['/api/v1/web/archive', 'DELETE'],
+        ['/api/v1/web/archive?scope_fingerprint=fp-global', 'DELETE'],
+        ['/api/v1/web/archive?group=grp_1&group=ungrouped&scope_fingerprint=fp-123', 'DELETE'],
+      ]);
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   // Verifies stream URL omits session and after_seq when no session is attached.

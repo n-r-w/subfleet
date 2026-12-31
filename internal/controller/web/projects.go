@@ -93,6 +93,7 @@ func (s *Service) CreateProject(
 		DisplayName:   lo.FromPtr(body.DisplayName),
 		InitializeGit: lo.FromPtr(body.InitializeGit),
 		RepositoryURL: mo.PointerToOption(body.RepositoryUrl),
+		GroupIDs:      lo.FromPtr(body.GroupIds),
 	})
 	if err == nil {
 		return webapi.CreateProject202JSONResponse(mapProvision(value)), nil
@@ -115,7 +116,12 @@ func (s *Service) AddProject(
 	ctx context.Context,
 	req webapi.AddProjectRequestObject,
 ) (webapi.AddProjectResponseObject, error) {
-	value, err := s.projects.AddProject(ctx, req.Body.Path, lo.FromPtr(req.Body.DisplayName))
+	value, err := s.projects.AddProject(
+		ctx,
+		req.Body.Path,
+		lo.FromPtr(req.Body.DisplayName),
+		lo.FromPtr(req.Body.GroupIds),
+	)
 	if err == nil {
 		return webapi.AddProject201JSONResponse(mapProject(value)), nil
 	}
@@ -155,35 +161,37 @@ func (s *Service) GetProject(
 	}
 }
 
-// UpdateProjectName saves or clears the project display name.
-func (s *Service) UpdateProjectName(
+// UpdateProjectGeneral atomically saves a project's display name, group memberships, or both.
+func (s *Service) UpdateProjectGeneral(
 	ctx context.Context,
-	req webapi.UpdateProjectNameRequestObject,
-) (webapi.UpdateProjectNameResponseObject, error) {
-	name, ok := req.Body.DisplayName.Get()
-	if !ok {
-		detail, _ := workspaceProblem(errors.Join(workspace.ErrInvalidRequest, errors.New("display_name is required")))
-		return webapi.UpdateProjectName400JSONResponse(detail), nil
+	req webapi.UpdateProjectGeneralRequestObject,
+) (webapi.UpdateProjectGeneralResponseObject, error) {
+	update := UpdateProjectGeneralRequest{
+		DisplayName: mo.PointerToOption(req.Body.DisplayName),
+		GroupIDs:    mo.PointerToOption(req.Body.GroupIds),
 	}
-	value, err := s.projects.UpdateProjectName(ctx, req.ProjectKey, name)
+	if update.DisplayName.IsNone() && update.GroupIDs.IsNone() {
+		detail, _ := workspaceProblem(
+			errors.Join(workspace.ErrInvalidRequest, errors.New("display_name or group_ids is required")),
+		)
+		return webapi.UpdateProjectGeneral400JSONResponse(detail), nil
+	}
+	value, err := s.projects.UpdateProjectGeneral(ctx, req.ProjectKey, update)
 	if err == nil {
-		return webapi.UpdateProjectName200JSONResponse(mapProjectDetail(value)), nil
+		return webapi.UpdateProjectGeneral200JSONResponse(mapProjectDetail(value)), nil
 	}
-	return projectNameFailure(err), nil
-}
-
-// projectNameFailure maps registry and checkout failures to the rename endpoint.
-func projectNameFailure(err error) webapi.UpdateProjectNameResponseObject {
 	detail, status := workspaceProblem(err)
 	switch status {
+	case http.StatusBadRequest:
+		return webapi.UpdateProjectGeneral400JSONResponse(detail), nil
 	case http.StatusNotFound:
-		return webapi.UpdateProjectName404JSONResponse(detail)
+		return webapi.UpdateProjectGeneral404JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.UpdateProjectName409JSONResponse(detail)
+		return webapi.UpdateProjectGeneral409JSONResponse(detail), nil
 	case http.StatusUnprocessableEntity:
-		return webapi.UpdateProjectName422JSONResponse(detail)
+		return webapi.UpdateProjectGeneral422JSONResponse(detail), nil
 	default:
-		return webapi.UpdateProjectName500JSONResponse(detail)
+		return webapi.UpdateProjectGeneral500JSONResponse(detail), nil
 	}
 }
 

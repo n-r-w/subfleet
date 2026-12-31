@@ -250,8 +250,9 @@ describe('Managed workbench', () => {
         /^old$/,
       );
       expect(screen.queryByLabelText('Instruction')).toBeNull();
-      if (kind === 'archived') expect(screen.getByText('Archived chat · read-only')).toBeVisible();
-      else expect(screen.getByRole('button', { name: 'New chat on old' })).toBeVisible();
+      if (kind === 'archived')
+        expect(await screen.findByText('Archived chat · read-only')).toBeVisible();
+      else expect(await screen.findByRole('button', { name: 'New chat on old' })).toBeVisible();
     },
   );
 

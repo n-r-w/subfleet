@@ -141,6 +141,7 @@ func TestWorkbenchWorktreeShutdown(t *testing.T) {
 	added, err := client.AddProjectWithResponse(ctx, operator.WebAddProject{
 		Path:        root,
 		DisplayName: nil,
+		GroupIds:    nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, added.JSON201)
@@ -152,6 +153,7 @@ func TestWorkbenchWorktreeShutdown(t *testing.T) {
 	setupProject, err := client.AddProjectWithResponse(ctx, operator.WebAddProject{
 		Path:        setupRoot,
 		DisplayName: nil,
+		GroupIds:    nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, setupProject.JSON201)
@@ -256,6 +258,7 @@ func TestWorkbenchRemovalCASInvalidations(t *testing.T) {
 	project, err := client.AddProjectWithResponse(ctx, operator.WebAddProject{
 		Path:        root,
 		DisplayName: nil,
+		GroupIds:    nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, project.JSON201)

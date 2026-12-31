@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -16,9 +17,12 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
+	"github.com/n-r-w/subfleet/internal/pkg/archivescope"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
 
 // TestTaskOrdering orders navigation by creation and returns split membership only on the opening page.
@@ -138,24 +142,24 @@ func TestTaskOrdering(t *testing.T) {
 				Projects:  empty,
 				Worktrees: nil,
 			},
+			GroupMemberships: nil,
 		}, nil)
 		probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations)
 		source.EXPECT().InspectLiveFaults().Return(nil)
 		source.EXPECT().ChatFaults().Return(nil)
 		// Act on full pages, a split group's opening or continuation, and an exact group boundary.
 		page, err := svc.ListTasks(t.Context(), web.TasksQuery{
-			Archived:       false,
-			ProjectSort:    tc.projectSort,
-			TaskSort:       web.TaskSortCreated,
-			ParkedLast:     false,
-			StageFilter:    web.StageFilter{},
-			Checkout:       mo.None[string](),
-			Project:        mo.None[string](),
-			Search:         mo.None[string](),
-			HideExternal:   false,
-			ActiveWorkflow: false,
-			Limit:          tc.limit,
-			Offset:         tc.offset,
+			Archived:    false,
+			ProjectSort: tc.projectSort,
+			TaskSort:    web.TaskSortCreated,
+			ParkedLast:  false,
+			StageFilter: web.StageFilter{},
+			Project:     mo.None[string](),
+			GroupFilter: projectgroup.Filter{},
+			Search:      mo.None[string](),
+			SearchMode:  web.TaskSearchAll,
+			Limit:       tc.limit,
+			Offset:      tc.offset,
 		})
 		// Assert page order, unchanged recorded outcomes, and exactly the opening group's ordered tail.
 		require.NoError(t, err)
@@ -230,25 +234,25 @@ func TestTaskStageOrdering(t *testing.T) {
 		Worktrees: nil,
 	}
 	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{
-		Tasks:    rows,
-		Registry: registry,
+		Tasks:            rows,
+		Registry:         registry,
+		GroupMemberships: nil,
 	}, nil).Times(4)
 	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).Times(4)
 	source.EXPECT().InspectLiveFaults().Return(nil).Times(4)
 	source.EXPECT().ChatFaults().Return(nil).Times(4)
 	query := web.TasksQuery{
-		Archived:       false,
-		ProjectSort:    web.ProjectSortLatestChat,
-		TaskSort:       web.TaskSortStage,
-		ParkedLast:     false,
-		StageFilter:    web.StageFilter{},
-		Project:        mo.None[string](),
-		Checkout:       mo.None[string](),
-		Search:         mo.None[string](),
-		HideExternal:   false,
-		ActiveWorkflow: false,
-		Limit:          5,
-		Offset:         0,
+		Archived:    false,
+		ProjectSort: web.ProjectSortLatestChat,
+		TaskSort:    web.TaskSortStage,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{},
+		Project:     mo.None[string](),
+		GroupFilter: projectgroup.Filter{},
+		Search:      mo.None[string](),
+		SearchMode:  web.TaskSearchAll,
+		Limit:       5,
+		Offset:      0,
 	}
 
 	// Act and assert stage order, exact pre-page parked totals, and project recency independence.
@@ -322,12 +326,13 @@ func TestArchiveSearchHint(t *testing.T) {
 		source.EXPECT().FleetCut().Return(cut),
 		source.EXPECT().InspectLiveFaults().Return(nil),
 		repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{
-			Tasks:    slices.Clone(rows),
-			Registry: CheckoutRegistry{},
+			Tasks:            slices.Clone(rows),
+			Registry:         CheckoutRegistry{},
+			GroupMemberships: nil,
 		}, nil),
 	)
 	source.EXPECT().ChatFaults().Return(nil)
-	// Act through active search with external cards hidden and a term only found in Archive.
+	// Act through active search with a non-matching stage filter and a term only found in Archive.
 	page, err := svc.ListTasks(t.Context(), web.TasksQuery{
 		Archived:    false,
 		ProjectSort: web.ProjectSortLatestChat,
@@ -337,13 +342,12 @@ func TestArchiveSearchHint(t *testing.T) {
 			StageIDs:        []string{"unknown"},
 			IncludeUnstaged: false,
 		},
-		Project:        mo.None[string](),
-		Search:         mo.Some("ARCHIVE"),
-		Checkout:       mo.None[string](),
-		HideExternal:   true,
-		ActiveWorkflow: false,
-		Limit:          1,
-		Offset:         0,
+		Project:     mo.None[string](),
+		GroupFilter: projectgroup.Filter{},
+		Search:      mo.Some("ARCHIVE"),
+		SearchMode:  web.TaskSearchChats,
+		Limit:       1,
+		Offset:      0,
 	})
 	// Assert the hint and global count do not depend on active matches or page size.
 	require.NoError(t, err)
@@ -446,6 +450,273 @@ func TestTaskCompactionStatus(t *testing.T) {
 		require.Equal(t, workingStatus, card.Status)
 		require.Equal(t, mo.Some(outcome), card.Outcome)
 	}
+}
+
+// TestTaskGroupFilteringAndSearchModes verifies group OR/ungrouped scoping, search modes, ranking,
+// plain archive hints, board continuation predicates, archive fingerprints, and unfiltered activity.
+func TestTaskGroupFilteringAndSearchModes(t *testing.T) {
+	t.Parallel()
+	// Arrange projects across groups, multi-group membership, an empty registered project, and an ungrouped task.
+	ctrl := gomock.NewController(t)
+	repo, source, probes := NewMockSessionQueryRepository(
+		ctrl,
+	), NewMockSessionSource(
+		ctrl,
+	), NewMockCheckoutInspector(
+		ctrl,
+	)
+	source.EXPECT().FleetCut().Return(FleetCut{
+		BootID:      continuityBoot,
+		FleetRev:    1,
+		RegistryRev: 1,
+	}).AnyTimes()
+	source.EXPECT().InspectLiveFaults().Return(nil).AnyTimes()
+	source.EXPECT().ChatFaults().Return(nil).AnyTimes()
+	source.EXPECT().BackgroundProgress(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(mo.None[chat.BackgroundProgress]()).AnyTimes()
+	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).AnyTimes()
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
+
+	authKey := projectid.Key("", "/auth-service")
+	payKey := projectid.Key("", "/payments")
+	opsKey := projectid.Key("", "/ops-tools")
+	ungrpKey := projectid.Key("", "/scratch")
+
+	payAuthChat := stagedNavigationRow("pay-auth", "/payments", 10, workstage.CategoryActive, 0)
+	payAuthChat.Title = mo.Some("Fix auth bug")
+	opsOtherChat := stagedNavigationRow("ops-other", "/ops-tools", 9, workstage.CategoryActive, 0)
+	opsOtherChat.Title = mo.Some("Rotate keys")
+	opsAuthTitle := stagedNavigationRow("ops-auth", "/ops-tools", 8, workstage.CategoryWaiting, 0)
+	opsAuthTitle.Title = mo.Some("Check ops")
+	ungrpRunning := navigationRow("ungrp-run", "/scratch", chat.Working, 7, 7, mo.None[execution.Outcome]())
+	payArchived := stagedNavigationRow("pay-arch", "/payments", 6, workstage.CategoryActive, 0)
+	payArchived.Title = mo.Some("Old auth ticket")
+	payArchived.ArchivedAt = mo.Some(time.UnixMilli(20))
+	ungrpArchived := stagedNavigationRow("ungrp-arch", "/scratch", 5, workstage.CategoryActive, 0)
+	ungrpArchived.Title = mo.Some("Personal auth note")
+	ungrpArchived.ArchivedAt = mo.Some(time.UnixMilli(21))
+
+	rows := []TaskRow{payAuthChat, opsOtherChat, opsAuthTitle, ungrpRunning, payArchived, ungrpArchived}
+	registry := CheckoutRegistry{
+		Projects: []workspace.Project{
+			{
+				MemoryExcluded: false, Key: authKey, Name: "auth-service", RootPath: "/auth-service",
+				GitCommonDir: mo.None[string](), Explicit: true, DisplayName: mo.None[string](),
+				SetupScript: mo.None[string](), CreatedAtMs: 0, UpdatedAtMs: 0,
+			},
+			{
+				MemoryExcluded: false, Key: payKey, Name: "payments", RootPath: "/payments",
+				GitCommonDir: mo.None[string](), Explicit: true, DisplayName: mo.None[string](),
+				SetupScript: mo.None[string](), CreatedAtMs: 0, UpdatedAtMs: 0,
+			},
+			{
+				MemoryExcluded: false, Key: opsKey, Name: "ops-tools", RootPath: "/ops-tools",
+				GitCommonDir: mo.None[string](), Explicit: true, DisplayName: mo.None[string](),
+				SetupScript: mo.None[string](), CreatedAtMs: 0, UpdatedAtMs: 0,
+			},
+		},
+		Worktrees: nil,
+	}
+	memberships := map[string][]string{
+		authKey: {"grp_work"},
+		payKey:  {"grp_work", "grp_infra"},
+		opsKey:  {"grp_infra"},
+	}
+	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ []FaultOverride) (TaskNavigation, error) {
+			return TaskNavigation{
+				Tasks:            slices.Clone(rows),
+				Registry:         registry,
+				GroupMemberships: memberships,
+			}, nil
+		},
+	).AnyTimes()
+
+	workFilter := projectgroup.Filter{
+		GroupIDs:         []string{"grp_work"},
+		IncludeUngrouped: false,
+	}
+	orFilter := projectgroup.Filter{
+		GroupIDs:         []string{"grp_work", "grp_infra"},
+		IncludeUngrouped: false,
+	}
+	ungrpFilter := projectgroup.Filter{
+		GroupIDs:         nil,
+		IncludeUngrouped: true,
+	}
+
+	// Act in All mode scoped to Work with search "auth".
+	allWork, err := svc.ListTasks(t.Context(), web.TasksQuery{
+		Archived:    false,
+		ProjectSort: web.ProjectSortLatestChat,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{},
+		Project:     mo.None[string](),
+		GroupFilter: workFilter,
+		Search:      mo.Some("auth"),
+		SearchMode:  web.TaskSearchAll,
+		Limit:       20,
+		Offset:      0,
+	})
+	// Assert direct project match auth-service ranks ahead of chat-only payments, archive hint and fingerprint are scoped,
+	// and daemon-wide activity still reports the out-of-scope running chat.
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[]string{authKey, payKey},
+		lo.Map(allWork.Groups, func(g web.TaskGroup, _ int) string { return g.Key }),
+	)
+	require.Equal(t, []string{"pay-auth"}, taskIDs(allWork.Tasks))
+	require.EqualValues(t, 1, allWork.ArchivedCount)
+	require.Equal(t, mo.Some(int32(1)), allWork.ArchiveMatches)
+	require.Equal(
+		t,
+		mo.Some(archivescope.Fingerprint([]string{"pay-arch"})),
+		allWork.ArchiveScopeFingerprint,
+	)
+	require.Equal(t, 1, allWork.Activity.RunningChats)
+	require.Equal(t, []string{"ungrp-run"}, []string{allWork.Activity.Items[0].ID})
+
+	// Act in Projects mode searching "ops" with a stage filter matching zero ops-tools cards.
+	projectsOnly, err := svc.ListTasks(t.Context(), web.TasksQuery{
+		Archived:    false,
+		ProjectSort: web.ProjectSortName,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{
+			StageIDs:        []string{"nonexistent"},
+			IncludeUnstaged: false,
+		},
+		Project:     mo.None[string](),
+		GroupFilter: orFilter,
+		Search:      mo.Some("ops"),
+		SearchMode:  web.TaskSearchProjects,
+		Limit:       20,
+		Offset:      0,
+	})
+	// Assert Projects mode keeps matched visible registered projects even with zero stage matches
+	// and excludes non-matching projects.
+	require.NoError(t, err)
+	require.Empty(t, projectsOnly.Tasks)
+	require.Equal(
+		t,
+		[]string{opsKey},
+		lo.Map(projectsOnly.Groups, func(g web.TaskGroup, _ int) string { return g.Key }),
+	)
+
+	// Act in Chats mode searching "auth" across Work+Infra.
+	chatsOnly, err := svc.ListTasks(t.Context(), web.TasksQuery{
+		Archived:    false,
+		ProjectSort: web.ProjectSortName,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{},
+		Project:     mo.None[string](),
+		GroupFilter: orFilter,
+		Search:      mo.Some("auth"),
+		SearchMode:  web.TaskSearchChats,
+		Limit:       20,
+		Offset:      0,
+	})
+	// Assert Chats mode excludes zero-chat auth-service and project-name-only matches,
+	// returning only chat metadata matches.
+	require.NoError(t, err)
+	require.Equal(t, []string{"pay-auth"}, taskIDs(chatsOnly.Tasks))
+	require.Equal(t, []string{payKey}, lo.Map(chatsOnly.Groups, func(g web.TaskGroup, _ int) string { return g.Key }))
+
+	// Act in Chats mode searching "payments" (a project name, not chat metadata) while Archive has matching project name.
+	chatsProjectNoise, err := svc.ListTasks(t.Context(), web.TasksQuery{
+		Archived:    false,
+		ProjectSort: web.ProjectSortName,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{},
+		Project:     mo.None[string](),
+		GroupFilter: workFilter,
+		Search:      mo.Some("payments"),
+		SearchMode:  web.TaskSearchChats,
+		Limit:       20,
+		Offset:      0,
+	})
+	// Assert active Chats search excludes project-name matches while ArchiveMatches uses the plain Archive predicate.
+	require.NoError(t, err)
+	require.Empty(t, chatsProjectNoise.Tasks)
+	require.Equal(t, mo.Some(int32(1)), chatsProjectNoise.ArchiveMatches)
+
+	// Act with board focused continuation (Project set) searching "ops-tools" (project name) on ops-tools.
+	boardCont, err := svc.ListTasks(t.Context(), web.TasksQuery{
+		Archived:    false,
+		ProjectSort: web.ProjectSortName,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{},
+		Project:     mo.Some(opsKey),
+		GroupFilter: orFilter,
+		Search:      mo.Some("Check ops"),
+		SearchMode:  web.TaskSearchAll,
+		Limit:       20,
+		Offset:      0,
+	})
+	// Assert focused continuation applies exact per-card matchesTask predicate rather than project-level fallback.
+	require.NoError(t, err)
+	require.Equal(t, []string{"ops-auth"}, taskIDs(boardCont.Tasks))
+
+	// Act with Ungrouped filter.
+	ungroupedPage, err := svc.ListTasks(t.Context(), web.TasksQuery{
+		Archived:    false,
+		ProjectSort: web.ProjectSortName,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{},
+		Project:     mo.None[string](),
+		GroupFilter: ungrpFilter,
+		Search:      mo.None[string](),
+		SearchMode:  web.TaskSearchAll,
+		Limit:       20,
+		Offset:      0,
+	})
+	// Assert only ungrouped projects and archived counts appear.
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[]string{ungrpKey},
+		lo.Map(ungroupedPage.Projects, func(p web.TaskProject, _ int) string { return p.Key }),
+	)
+	require.Equal(t, []string{"ungrp-run"}, taskIDs(ungroupedPage.Tasks))
+	require.EqualValues(t, 1, ungroupedPage.ArchivedCount)
+	require.Equal(
+		t,
+		mo.Some(archivescope.Fingerprint([]string{"ungrp-arch"})),
+		ungroupedPage.ArchiveScopeFingerprint,
+	)
+
+	// Act without a group filter to verify global ArchiveScopeFingerprint spans every archived root.
+	unscopedPage, err := svc.ListTasks(t.Context(), web.TasksQuery{
+		Archived:    false,
+		ProjectSort: web.ProjectSortName,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{
+			StageIDs:        nil,
+			IncludeUnstaged: false,
+		},
+		Project:     mo.None[string](),
+		GroupFilter: projectgroup.Filter{},
+		Search:      mo.None[string](),
+		SearchMode:  web.TaskSearchAll,
+		Limit:       20,
+		Offset:      0,
+	})
+
+	// Assert global list emits the deterministic fingerprint across all archived roots regardless of group.
+	require.NoError(t, err)
+	require.EqualValues(t, 2, unscopedPage.ArchivedCount)
+	require.Equal(
+		t,
+		mo.Some(archivescope.Fingerprint([]string{"pay-arch", "ungrp-arch"})),
+		unscopedPage.ArchiveScopeFingerprint,
+	)
 }
 
 // navigationRow supplies a task record with independently controlled timestamps and chat outcome.

@@ -9,6 +9,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
@@ -30,6 +31,16 @@ type TaskSort string
 const (
 	TaskSortCreated TaskSort = "created"
 	TaskSortStage   TaskSort = "stage"
+)
+
+// TaskSearchMode selects which project and chat fields active text search inspects.
+type TaskSearchMode string
+
+// Sidebar text search modes.
+const (
+	TaskSearchAll      TaskSearchMode = "all"
+	TaskSearchProjects TaskSearchMode = "projects"
+	TaskSearchChats    TaskSearchMode = "chats"
 )
 
 // StageFilter selects tasks matching any of the listed IDs or an absent stage.
@@ -57,14 +68,12 @@ type TasksQuery struct {
 	StageFilter StageFilter
 	// Project optionally filters tasks by canonical project key.
 	Project mo.Option[string]
-	// Checkout limits results to the main checkout or a registered worktree ID.
-	Checkout mo.Option[string]
+	// GroupFilter restricts tasks and projects by assigned project groups and ungrouped status.
+	GroupFilter projectgroup.Filter
 	// Search optionally filters tasks by a text query.
 	Search mo.Option[string]
-	// HideExternal excludes external tasks when true.
-	HideExternal bool
-	// ActiveWorkflow limits results to tasks with an active workflow run.
-	ActiveWorkflow bool
+	// SearchMode selects which project and chat fields active text search inspects.
+	SearchMode TaskSearchMode
 	// Limit bounds the number of task cards returned per page.
 	Limit int
 	// Offset is the zero-based pagination offset.
@@ -259,6 +268,8 @@ type TasksPage struct {
 	ArchivedCount int32
 	// ArchiveMatches counts archived task matches for an active-list search.
 	ArchiveMatches mo.Option[int32]
+	// ArchiveScopeFingerprint hashes archived task IDs in the active group scope before search and pagination.
+	ArchiveScopeFingerprint mo.Option[string]
 	// HomePath is the daemon host's home directory for path shortening.
 	HomePath mo.Option[string]
 	// HostUser is the daemon's OS username when known.
@@ -291,6 +302,10 @@ type TaskOutcomes struct {
 type TaskOutcome struct {
 	// ID is the task root identifier.
 	ID string
+	// ProjectKey is the canonical project key owning the task root.
+	ProjectKey string
+	// GroupIDs lists sorted project group IDs assigned to the task's project.
+	GroupIDs []string
 	// Cursor is the latest subtree settlement or workflow exit; zero if none.
 	Cursor int64
 	// AttentionCursor is the latest event requiring operator attention; zero if none.

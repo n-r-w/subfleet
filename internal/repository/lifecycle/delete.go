@@ -9,6 +9,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
 	uc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
@@ -38,7 +39,7 @@ func (s *Service) FinalizeDelete(ctx context.Context, admitted uc.Admission, arc
 		if err := revalidateProjectDeletion(ctx, tx, admitted); err != nil {
 			return err
 		}
-		ids, validateErr := s.deletableRoots(ctx, tx, admitted.IDs, archivedOnly)
+		ids, validateErr := s.deletableRoots(ctx, tx, admitted, archivedOnly)
 		if validateErr != nil {
 			return validateErr
 		}
@@ -113,15 +114,28 @@ func deletionDirectories(
 	return candidates, rows.Err()
 }
 
-// deletableRoots filters the admission by current archive status and verifies remaining roots are drained.
+// deletableRoots filters the admission by current archive status, group membership, and drain state.
 func (s *Service) deletableRoots(
 	ctx context.Context,
 	tx *sql.Tx,
-	admitted []string,
+	admitted uc.Admission,
 	archivedOnly bool,
 ) ([]string, error) {
-	ids := make([]string, 0, len(admitted))
-	for _, id := range admitted {
+	var memberships map[string][]string
+	var projectKeys map[string]string
+	if admitted.Groups.Active() {
+		var err error
+		memberships, err = workspacetx.LoadProjectGroupMembershipsTx(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		projectKeys, err = rootProjectKeys(ctx, tx, admitted.IDs)
+		if err != nil {
+			return nil, err
+		}
+	}
+	ids := make([]string, 0, len(admitted.IDs))
+	for _, id := range admitted.IDs {
 		r, err := lookupRoot(ctx, tx, id)
 		if err != nil {
 			return nil, err
@@ -129,12 +143,47 @@ func (s *Service) deletableRoots(
 		if archivedOnly && !r.archived {
 			continue
 		}
+		if admitted.Groups.Active() {
+			key, ok := projectKeys[id]
+			if !ok || !admitted.Groups.Matches(memberships[key]) {
+				continue
+			}
+		}
 		if drainErr := s.ensureDrained(ctx, tx, r); drainErr != nil {
 			return nil, drainErr
 		}
 		ids = append(ids, id)
 	}
 	return ids, nil
+}
+
+// rootProjectKeys resolves canonical project keys for the admitted root IDs inside the final writer transaction.
+func rootProjectKeys(ctx context.Context, tx *sql.Tx, ids []string) (_ map[string]string, err error) {
+	if len(ids) == 0 {
+		return map[string]string{}, nil
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	const query = `WITH ` + taskroot.NavigationCTE + `
+ SELECT id,origin_git_common_dir,origin_physical_cwd
+ FROM navigation_roots
+ WHERE id IN (SELECT value FROM json_each(?))`
+	rows, err := tx.QueryContext(ctx, query, string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("query admitted root project keys: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	keys := make(map[string]string, len(ids))
+	for rows.Next() {
+		var id, gitDir, dir string
+		if scanErr := rows.Scan(&id, &gitDir, &dir); scanErr != nil {
+			return nil, fmt.Errorf("scan admitted root project key: %w", scanErr)
+		}
+		keys[id] = projectid.Key(gitDir, dir)
+	}
+	return keys, rows.Err()
 }
 
 // Closure keys shared by the SQL snapshot and deletion plan.

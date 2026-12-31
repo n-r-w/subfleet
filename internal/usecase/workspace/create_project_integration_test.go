@@ -42,6 +42,7 @@ func TestCancelClone(t *testing.T) {
 		FolderName:    "repo",
 		InitializeGit: false,
 		RepositoryURL: mo.Some(remote),
+		GroupIDs:      nil,
 	}
 	// Act after the clone has reached its remote, including a retry of the same admission.
 	op, err := s.StartProject(ctx, req)
@@ -88,6 +89,7 @@ func TestPlainProjectInRepository(t *testing.T) {
 		FolderName:    "child",
 		InitializeGit: false,
 		RepositoryURL: mo.None[string](),
+		GroupIDs:      nil,
 	})
 	require.NoError(t, err)
 	waitWorkspace(t, wake)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
@@ -132,18 +133,17 @@ func TestCheckoutNavigation(t *testing.T) {
 	git("-C", linked, "config", "--worktree", "--unset", "core.worktree")
 
 	query := web.TasksQuery{
-		Archived:       false,
-		ProjectSort:    web.ProjectSortName,
-		TaskSort:       web.TaskSortCreated,
-		ParkedLast:     false,
-		StageFilter:    web.StageFilter{},
-		Project:        mo.None[string](),
-		Search:         mo.None[string](),
-		Checkout:       mo.None[string](),
-		HideExternal:   false,
-		ActiveWorkflow: false,
-		Limit:          10,
-		Offset:         0,
+		Archived:    false,
+		ProjectSort: web.ProjectSortName,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{},
+		Project:     mo.None[string](),
+		GroupFilter: projectgroup.Filter{},
+		Search:      mo.None[string](),
+		SearchMode:  web.TaskSearchAll,
+		Limit:       10,
+		Offset:      0,
 	}
 
 	// Act and assert that the registered empty group appears alongside the linked task.
@@ -158,7 +158,7 @@ func TestCheckoutNavigation(t *testing.T) {
 		page.Groups,
 	)
 	require.Equal(t, mo.Some("feature"), page.Tasks[0].Worktree.OrEmpty().Branch)
-	query.Checkout, query.Search = mo.Some("wt"), mo.Some("FEATURE")
+	query.Search = mo.Some("FEATURE")
 	page, err = svc.ListTasks(ctx, query)
 	require.NoError(t, err)
 	require.Equal(

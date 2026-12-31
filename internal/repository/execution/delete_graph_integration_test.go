@@ -12,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
@@ -101,9 +102,11 @@ func TestDeleteManagedGraph(t *testing.T) {
 	repo := lifecycle.New(db, store.New(db, nil))
 	ctx := t.Context()
 	selection := uc.Selection{
-		Task:         "orch-1",
-		Project:      "",
-		RestoringIDs: mo.None[[]string](),
+		Task:             "orch-1",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}
 	admitted, err := repo.AdmitDelete(ctx, selection, false, false, false)
 	require.NoError(t, err)
@@ -165,9 +168,11 @@ func TestLifecycleRejectsUnfinishedBranchStop(t *testing.T) {
 	require.Len(t, dispatch.Members, 1)
 	require.NotContains(t, dispatch.Excluded, "orch-1")
 	selection := uc.Selection{
-		Task:         "orch-1",
-		Project:      "",
-		RestoringIDs: mo.None[[]string](),
+		Task:             "orch-1",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}
 
 	// Act and assert neither lifecycle mutation admits a concurrent drain or leaves a guard behind.
