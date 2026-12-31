@@ -35,6 +35,7 @@ type Service struct {
 	source           SessionSource
 	monitorFeed      MonitorFeedFactory
 	quotaClients     QuotaClientTracker
+	refresh          RefreshCapability
 	checkouts        CheckoutInspector
 	branches         BranchObservationStore
 	launches         map[driver.Kind]LaunchReader
@@ -55,12 +56,14 @@ func New(
 	branches BranchObservationStore,
 	monitorFeed MonitorFeedFactory,
 	quotaClients QuotaClientTracker,
+	refresh RefreshCapability,
 ) *Service {
 	return &Service{
 		repo:             repo,
 		source:           source,
 		monitorFeed:      monitorFeed,
 		quotaClients:     quotaClients,
+		refresh:          refresh,
 		checkouts:        checkouts,
 		branches:         branches,
 		launches:         launches,

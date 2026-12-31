@@ -13,6 +13,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
@@ -273,6 +274,7 @@ done
 		ServerSettings: nil,
 		IdleTTLSeconds: 0,
 		ManagedAgent:   rawDef,
+		LaunchOverride: mo.None[chat.Selection](),
 	}, dir)
 	require.NoError(t, err)
 
@@ -310,7 +312,8 @@ done
 			ListedTools: func(context.Context) ([]string, error) {
 				return []string{"init"}, nil
 			},
-			Guidance: "dynamic guidance",
+			Guidance:       "dynamic guidance",
+			LaunchOverride: mo.None[chat.Selection](),
 		}, events)
 		require.NoError(t, openErr)
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{

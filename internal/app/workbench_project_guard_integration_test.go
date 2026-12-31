@@ -64,6 +64,8 @@ func TestWorkbenchProjectDeleteGuardBlocksLaunchAndProvision(t *testing.T) {
 		Revision:      options.JSON200.Revision,
 		Workflow:      nil,
 		WorktreeId:    nil,
+		Model:         nil,
+		Thinking:      nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, denied.JSON409, string(denied.Body))

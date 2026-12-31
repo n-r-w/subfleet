@@ -36,6 +36,7 @@ const (
 	argAPIKey       = "--api-key"              // argAPIKey binds an inline key to the CLI model provider.
 	argTools        = "--tools"                // argTools selects the allowed tools.
 	argExcludeTools = "--exclude-tools"        // argExcludeTools selects the excluded tools.
+	argExport       = "--export"               // argExport writes a one-shot HTML transcript.
 	ArgSubagent     = "--subagent"             // ArgSubagent selects a named native agent.
 	argAppendPrompt = "--append-system-prompt" // argAppendPrompt adds role instructions.
 	argSystemPrompt = "--system-prompt"        // argSystemPrompt replaces native system instructions.
@@ -167,7 +168,6 @@ func ConsumesLiteral(arg string) bool {
 		models            = "--models"
 		shortTools        = "-t"
 		shortExcludeTools = "-xt"
-		exportPath        = "--export"
 		skill             = "--skill"
 		promptTemplate    = "--prompt-template"
 		theme             = "--theme"
@@ -175,7 +175,7 @@ func ConsumesLiteral(arg string) bool {
 	switch arg {
 	case ArgProvider, ArgModel, argAPIKey, argSystemPrompt, argAppendPrompt, name, shortName,
 		sessionPath, ArgSessionID, ArgFork, argSessionDir, models, argTools, shortTools,
-		argExcludeTools, shortExcludeTools, ArgThinking, exportPath, argExtension, shortExtension,
+		argExcludeTools, shortExcludeTools, ArgThinking, argExport, argExtension, shortExtension,
 		skill, promptTemplate, theme:
 		return true
 	default:

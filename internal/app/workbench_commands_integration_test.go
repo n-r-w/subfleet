@@ -164,6 +164,8 @@ func publishModel(t *testing.T, ctx context.Context, open fixtureOpen, revision 
 		Models:          []chat.Model{{Name: model, Thinking: nil, ModelOnly: true}},
 		Commands:        nil,
 		CommandsPending: false,
+		Provisional:     false,
+		ImageKnown:      true,
 	}
 	require.NoError(t, changed.Publish(ctx, open.events))
 }
@@ -189,6 +191,8 @@ func advertiseCommands(t *testing.T, ctx context.Context, open fixtureOpen) uc.D
 			{Name: "/new", Kind: chat.Standalone, Description: "", Source: "peer"},
 			{Name: "/ping", Kind: chat.Standalone, Description: "", Source: "peer"},
 		},
+		Provisional: false,
+		ImageKnown:  true,
 	}
 	require.NoError(t, event.Publish(ctx, open.events))
 	return event

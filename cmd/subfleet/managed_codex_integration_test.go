@@ -152,6 +152,8 @@ orchestrator:
 		PhysicalCwd:   dir,
 		Revision:      options.JSON200.Revision,
 		Workflow:      new("review"),
+		Model:         nil,
+		Thinking:      nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, created.JSON202, string(created.Body))

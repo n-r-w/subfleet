@@ -42,6 +42,7 @@ func mapChat(c mo.Option[chat.State], removed bool) *webapi.WebChat {
 		Error:         mo.EmptyableToOption(state.Diagnostic).ToPointer(),
 		CanSend:       !removed && state.CanSend(),
 		CanOpen:       !removed && state.CanOpen(),
+		LaunchFailed:  new(state.LaunchFailed),
 	}
 }
 
@@ -133,6 +134,28 @@ func commandConflict[T any, P commandConflictJSON[T]](err error, detail webapi.W
 	}
 }
 
+// mapWorkflowOptions projects structured workflow options onto the generated Web API list.
+func mapWorkflowOptions(options []WorkflowOption) []webapi.WebWorkflowOption {
+	return lo.Map(options, func(w WorkflowOption, _ int) webapi.WebWorkflowOption {
+		return webapi.WebWorkflowOption{
+			Id:          w.ID,
+			Description: w.Description,
+		}
+	})
+}
+
+// mapLaunchOrchestrator projects one orchestrator's cached catalog and defaults onto its Web API model.
+func mapLaunchOrchestrator(o LaunchOrchestrator) webapi.WebLaunchOrchestrator {
+	return webapi.WebLaunchOrchestrator{
+		Name:                o.Name,
+		Models:              mapModelChoices(o.Catalog.Models, o.Catalog.Images),
+		DefaultSelection:    mapSelection(o.DefaultSelection),
+		ConfiguredSelection: mapSelection(o.ConfiguredSelection),
+		CanRefreshModels:    o.CanRefreshModels,
+		CatalogUpdatedAt:    o.CatalogUpdatedAt.ToPointer(),
+	}
+}
+
 // GetLaunchOptions returns named choices, never executable configuration.
 func (s *Service) GetLaunchOptions(
 	ctx context.Context,
@@ -143,12 +166,88 @@ func (s *Service) GetLaunchOptions(
 		d, _ := commandError(err)
 		return webapi.GetLaunchOptions500JSONResponse(d), nil
 	}
+	orchestrators := lo.Map(v.Orchestrators, func(o LaunchOrchestrator, _ int) webapi.WebLaunchOrchestrator {
+		return mapLaunchOrchestrator(o)
+	})
+	workflowOptions := mapWorkflowOptions(v.WorkflowOptions)
 	return webapi.GetLaunchOptions200JSONResponse{
-		Configurations: v.Configurations,
-		Directories:    v.Directories,
-		Revision:       v.Revision,
-		Workflows:      v.Workflows,
+		Configurations:  v.Configurations,
+		Orchestrators:   new(orchestrators),
+		Directories:     v.Directories,
+		Revision:        v.Revision,
+		Workflows:       v.Workflows,
+		WorkflowOptions: new(workflowOptions),
 	}, nil
+}
+
+// GetWorkflowOptions returns permitted workflows and descriptions without directory scans or probes.
+func (s *Service) GetWorkflowOptions(
+	ctx context.Context,
+	_ webapi.GetWorkflowOptionsRequestObject,
+) (webapi.GetWorkflowOptionsResponseObject, error) {
+	v, err := s.workbench.WorkflowOptions(ctx)
+	if err != nil {
+		d, _ := commandError(err)
+		return webapi.GetWorkflowOptions500JSONResponse(d), nil
+	}
+	return webapi.GetWorkflowOptions200JSONResponse{
+		Revision:  v.Revision,
+		Workflows: mapWorkflowOptions(v.Workflows),
+	}, nil
+}
+
+// RefreshOrchestratorModels probes one orchestrator's model catalog against a revision-fenced publication.
+func (s *Service) RefreshOrchestratorModels(
+	ctx context.Context,
+	req webapi.RefreshOrchestratorModelsRequestObject,
+) (webapi.RefreshOrchestratorModelsResponseObject, error) {
+	v, err := s.workbench.RefreshOrchestrator(ctx, req.Configuration, req.Body.Revision)
+	if err == nil {
+		return webapi.RefreshOrchestratorModels200JSONResponse(mapLaunchOrchestrator(v)), nil
+	}
+	detail, status := commandError(err)
+	if errors.Is(err, ErrUnknownOrchestrator) {
+		return webapi.RefreshOrchestratorModels404JSONResponse(detail), nil
+	}
+	if _, upstream := errors.AsType[UpstreamError](err); upstream {
+		return webapi.RefreshOrchestratorModels502JSONResponse(detail), nil
+	}
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.RefreshOrchestratorModels400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.RefreshOrchestratorModels409JSONResponse(detail), nil
+	default:
+		return webapi.RefreshOrchestratorModels500JSONResponse(detail), nil
+	}
+}
+
+// RefreshTaskModels refreshes one managed chat's model catalog via live or stateless discovery.
+func (s *Service) RefreshTaskModels(
+	ctx context.Context,
+	req webapi.RefreshTaskModelsRequestObject,
+) (webapi.RefreshTaskModelsResponseObject, error) {
+	state, canRefresh, err := s.workbench.RefreshChatModels(ctx, req.Id)
+	if err == nil {
+		mapped := mapChat(mo.Some(state), false)
+		mapped.Controls.CanRefreshModels = new(canRefresh)
+		return webapi.RefreshTaskModels200JSONResponse(*mapped), nil
+	}
+	detail, status := commandError(err)
+	if errors.Is(err, ErrUnknownTask) {
+		return webapi.RefreshTaskModels404JSONResponse(detail), nil
+	}
+	if _, upstream := errors.AsType[UpstreamError](err); upstream {
+		return webapi.RefreshTaskModels502JSONResponse(detail), nil
+	}
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.RefreshTaskModels400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.RefreshTaskModels409JSONResponse(detail), nil
+	default:
+		return webapi.RefreshTaskModels500JSONResponse(detail), nil
+	}
 }
 
 // ResolveWorkspace reviews a host directory without starting an assistant.
@@ -164,13 +263,15 @@ func (s *Service) ResolveWorkspace(
 		WorktreeID:    mo.PointerToOption(b.WorktreeId),
 	})
 	if err == nil {
+		workflowOptions := mapWorkflowOptions(v.WorkflowOptions)
 		return webapi.ResolveWorkspace200JSONResponse{
-			Cwd:           v.CWD,
-			Configuration: v.Configuration,
-			Revision:      v.Revision,
-			WorktreeId:    v.WorktreeID.ToPointer(),
-			PhysicalCwd:   v.PhysicalCWD,
-			Workflows:     v.Workflows,
+			Cwd:             v.CWD,
+			Configuration:   v.Configuration,
+			Revision:        v.Revision,
+			WorktreeId:      v.WorktreeID.ToPointer(),
+			PhysicalCwd:     v.PhysicalCWD,
+			Workflows:       v.Workflows,
+			WorkflowOptions: new(workflowOptions),
 		}, nil
 	}
 	detail, status := commandError(err)
@@ -215,6 +316,33 @@ func (s *Service) CreateTask(
 			Current:  nil,
 		}, nil
 	}
+	if b.Model != nil && strings.TrimSpace(*b.Model) == "" {
+		const recovery = "Choose a model or leave it unselected."
+		return webapi.CreateTask400JSONResponse{
+			Error:    "empty model selection",
+			Field:    new("model"),
+			Recovery: recovery,
+			Current:  nil,
+		}, nil
+	}
+	if b.Thinking != nil && strings.TrimSpace(*b.Thinking) == "" {
+		const recovery = "Choose a thinking level or leave it unselected."
+		return webapi.CreateTask400JSONResponse{
+			Error:    "empty thinking selection",
+			Field:    new("thinking"),
+			Recovery: recovery,
+			Current:  nil,
+		}, nil
+	}
+	if b.Thinking != nil && b.Model == nil {
+		const recovery = "Choose a model alongside the thinking level."
+		return webapi.CreateTask400JSONResponse{
+			Error:    "thinking selection requires a model",
+			Field:    new("thinking"),
+			Recovery: recovery,
+			Current:  nil,
+		}, nil
+	}
 	cmd := taskCommand(chat.Create, b.OperationId, "", "")
 	cmd.Workspace = Workspace{
 		CWD:           b.Cwd,
@@ -224,6 +352,10 @@ func (s *Service) CreateTask(
 	}
 	cmd.PhysicalCWD = b.PhysicalCwd
 	cmd.Workflow = lo.FromPtr(b.Workflow)
+	cmd.Choice = chat.Selection{
+		Model:    lo.FromPtr(b.Model),
+		Thinking: lo.FromPtr(b.Thinking),
+	}
 	receipt, err := s.workbench.Execute(ctx, cmd)
 	if err == nil {
 		return webapi.CreateTask202JSONResponse(mapReceipt(receipt)), nil

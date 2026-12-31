@@ -902,6 +902,37 @@ func (mr *MockWorkbenchUsecaseMockRecorder) Preview(arg0, arg1 any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Preview", reflect.TypeOf((*MockWorkbenchUsecase)(nil).Preview), arg0, arg1)
 }
 
+// RefreshChatModels mocks base method.
+func (m *MockWorkbenchUsecase) RefreshChatModels(arg0 context.Context, arg1 string) (chat.State, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RefreshChatModels", arg0, arg1)
+	ret0, _ := ret[0].(chat.State)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// RefreshChatModels indicates an expected call of RefreshChatModels.
+func (mr *MockWorkbenchUsecaseMockRecorder) RefreshChatModels(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RefreshChatModels", reflect.TypeOf((*MockWorkbenchUsecase)(nil).RefreshChatModels), arg0, arg1)
+}
+
+// RefreshOrchestrator mocks base method.
+func (m *MockWorkbenchUsecase) RefreshOrchestrator(arg0 context.Context, arg1, arg2 string) (LaunchOrchestrator, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RefreshOrchestrator", arg0, arg1, arg2)
+	ret0, _ := ret[0].(LaunchOrchestrator)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RefreshOrchestrator indicates an expected call of RefreshOrchestrator.
+func (mr *MockWorkbenchUsecaseMockRecorder) RefreshOrchestrator(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RefreshOrchestrator", reflect.TypeOf((*MockWorkbenchUsecase)(nil).RefreshOrchestrator), arg0, arg1, arg2)
+}
+
 // ResolveWorkspace mocks base method.
 func (m *MockWorkbenchUsecase) ResolveWorkspace(arg0 context.Context, arg1 Workspace) (Resolution, error) {
 	m.ctrl.T.Helper()
@@ -931,6 +962,21 @@ func (m *MockWorkbenchUsecase) Stop(arg0 context.Context, arg1 string, arg2 bran
 func (mr *MockWorkbenchUsecaseMockRecorder) Stop(arg0, arg1, arg2, arg3 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Stop", reflect.TypeOf((*MockWorkbenchUsecase)(nil).Stop), arg0, arg1, arg2, arg3)
+}
+
+// WorkflowOptions mocks base method.
+func (m *MockWorkbenchUsecase) WorkflowOptions(arg0 context.Context) (WorkflowOptions, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WorkflowOptions", arg0)
+	ret0, _ := ret[0].(WorkflowOptions)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// WorkflowOptions indicates an expected call of WorkflowOptions.
+func (mr *MockWorkbenchUsecaseMockRecorder) WorkflowOptions(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkflowOptions", reflect.TypeOf((*MockWorkbenchUsecase)(nil).WorkflowOptions), arg0)
 }
 
 // MockMemoryUsecase is a mock of MemoryUsecase interface.

@@ -18,6 +18,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
@@ -313,13 +314,17 @@ func assertStartingControls(t *testing.T, current *operator.WebChat, pending boo
 	t.Helper()
 	require.Equal(t, "starting", current.Status)
 	require.Equal(t, !pending, current.CanSend)
+	require.Equal(t, new(true), current.Controls.CanEditSettings)
 	require.False(t, current.Controls.CanSelectWorkflow)
 	require.Equal(t, pending, current.Controls.CanQueue)
 	require.False(t, current.Controls.CanResume)
 	require.False(t, current.Controls.CanSteer)
 	require.False(t, current.Controls.Steer)
 	require.Nil(t, current.Controls.SteerImages)
-	require.Empty(t, current.Controls.Models)
+	require.Nil(t, current.Controls.Effective)
+	if len(current.Controls.Models) > 0 {
+		require.Equal(t, new(true), current.Controls.Provisional)
+	}
 	require.Empty(t, current.Controls.Commands)
 	require.Zero(t, current.Controls.CapabilityRevision)
 	require.Equal(t, &operator.WebImageLimits{}, current.Controls.Images)
@@ -394,8 +399,10 @@ func checkStartingUpload(
 		// Act by failing the in-progress open after cold Send committed.
 		release <- errors.New("fixture startup failure")
 		watch(0, "failed")
-		// Assert the input receipt reports failure without consuming the image.
-		assertStartingRefusal(t, ctx, client(), snapshot().Chat, message, data.Bytes(), "failed")
+		// Assert the input receipt reports failure without consuming the image and marks launch_failed.
+		failed := snapshot().Chat
+		require.Equal(t, new(true), failed.LaunchFailed)
+		assertStartingRefusal(t, ctx, client(), failed, message, data.Bytes(), "failed")
 		return
 	}
 	if scenario == "starting-restart" {
@@ -425,13 +432,32 @@ func checkStartingUpload(
 	list(peer)
 	if scenario == "starting-refusal" {
 		watch(0, "ready")
-		// Assert the live handle survives strict preflight without a driver submission.
+		// Assert the live handle survives strict preflight by holding the unsent prompt in the paused queue.
 		current := snapshot().Chat
-		assertStartingRefusal(t, ctx, client(), current, message, data.Bytes(), "ready")
+		require.Equal(t, "ready", current.Status)
+		require.Nil(t, current.Delivery)
+		require.Nil(t, current.Error)
+		require.Equal(t, new(false), current.LaunchFailed)
 		require.Equal(t, starting.Epoch, current.Epoch)
 		require.True(t, current.CanSend)
 		require.EqualValues(t, 1, current.Controls.CapabilityRevision)
 		require.Nil(t, current.Controls.Images)
+		require.True(t, current.Controls.Paused)
+		require.NotNil(t, current.Controls.Hold)
+		require.Equal(t, operator.WebHoldNoticeKind("image_limit"), current.Controls.Hold.Kind)
+		require.Len(t, current.Controls.Queue, 1)
+		require.Equal(t, current.Controls.Queue[0].Id, current.Controls.Hold.ItemId)
+		require.Equal(t, message.Text, current.Controls.Queue[0].Text)
+		require.Len(t, current.Controls.Queue[0].Images, 1)
+		stored, imgErr := client().GetMessageImageWithResponse(ctx, id, current.Controls.Queue[0].Images[0].Id)
+		require.NoError(t, imgErr)
+		require.Equal(t, http.StatusOK, stored.StatusCode())
+		require.Equal(t, data.Bytes(), stored.Body)
+		receipt, recErr := client().GetOperationWithResponse(ctx, message.OperationId)
+		require.NoError(t, recErr)
+		require.NotNil(t, receipt.JSON200)
+		require.Equal(t, chat.Done, receipt.JSON200.Disposition)
+		require.Nil(t, receipt.JSON200.Delivery)
 		return
 	}
 	in := receiveStarting(t, ctx, submitted)

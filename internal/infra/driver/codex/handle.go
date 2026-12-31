@@ -42,6 +42,7 @@ var (
 	_ executionuc.ManagedSteerer   = (*handle)(nil)
 	_ executionuc.ManagedSelector  = (*handle)(nil)
 	_ executionuc.ManagedCompactor = (*handle)(nil)
+	_ executionuc.ManagedRefresher = (*handle)(nil)
 )
 
 // command holds one worker operation and an ordered reply after its observations.
@@ -70,6 +71,7 @@ const (
 	submitCommand                       // submitCommand acquires as needed and submits the prompt.
 	steerCommand                        // steerCommand submits guidance into the active turn.
 	settingsCommand                     // settingsCommand updates model and thinking on an idle thread.
+	refreshCommand                      // refreshCommand rediscovers live model capabilities on an idle thread.
 	interruptCommand                    // interruptCommand drains an identified active turn.
 	compactCommand                      // compactCommand rewrites context without a user turn.
 )
@@ -169,6 +171,14 @@ func (h *handle) SelectSettings(ctx context.Context, choice chat.Selection) erro
 		input:     executionuc.Input{},
 		result:    nil,
 	}).err
+}
+
+// SupportsLiveRefresh reports whether this live handle can rediscover capabilities on demand.
+func (*handle) SupportsLiveRefresh() bool { return true }
+
+// RefreshCapabilities rediscovers live model capabilities on the idle thread.
+func (h *handle) RefreshCapabilities(ctx context.Context) error {
+	return h.execute(ctx, refreshCommand, "", executionuc.Input{}).err
 }
 
 // Compact serializes a native context rewrite on the acquired thread.
@@ -312,7 +322,7 @@ func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 			s.draining, s.drained = false, nil
 		}
 	}
-	h.endErr = errors.Join(s.loss, ctx.Err())
+	h.endErr = errors.Join(codexsession.SanitizeError(s.loss, s.plan.Proof, s.plan.Env), ctx.Err())
 }
 
 // execute runs one command on the sole owner of the app-server connection.
@@ -320,9 +330,7 @@ func (s *protocol) execute(handleCtx context.Context, cmd command) error {
 	switch cmd.kind {
 	case resumeCommand:
 		if s.thread == "" {
-			err := s.ops.acquire(s, cmd.ctx, cmd.backendID)
-			s.plan.Proof = "" // Discovery no longer needs to redact the launch proof.
-			return err
+			return s.ops.acquire(s, cmd.ctx, cmd.backendID)
 		}
 		if s.thread != cmd.backendID {
 			return errors.New("managed Codex resume does not match the acquired thread")
@@ -333,6 +341,8 @@ func (s *protocol) execute(handleCtx context.Context, cmd command) error {
 		return s.submission.Steer(handleCtx, cmd.ctx, cmd.action, cmd.input.Images, s.active.Attempt())
 	case settingsCommand:
 		return s.selectSettings(cmd.ctx, cmd.selection)
+	case refreshCommand:
+		return s.refreshCapabilities(cmd.ctx)
 	case interruptCommand:
 		s.draining = true
 		return s.ops.interrupt(s, cmd.ctx)
@@ -347,12 +357,20 @@ func (s *protocol) selectSettings(ctx context.Context, choice chat.Selection) er
 	if s.active.ActiveTurnID() != "" {
 		return executionuc.ErrStaleHandle
 	}
-	if err := s.transport.Select(ctx, choice); err != nil {
+	if err := s.transport.Select(ctx, choice, s.plan.Env); err != nil {
 		return err
 	}
 	s.submission.Plan.Model = choice.Model
 	s.submission.Plan.Effort = choice.Thinking
 	return nil
+}
+
+// refreshCapabilities rediscovers live models only while the thread is acquired and idle.
+func (s *protocol) refreshCapabilities(ctx context.Context) error {
+	if s.thread == "" || s.active.ActiveTurnID() != "" {
+		return executionuc.ErrStaleHandle
+	}
+	return s.transport.Refresh(ctx, s.plan.Env)
 }
 
 // dispatchIdle treats an unrecoverable server-request response fault as loss of the protocol.
@@ -362,13 +380,15 @@ func (s *protocol) dispatchIdle(ctx context.Context, frame framing.Envelope) {
 	}
 }
 
-// reportLoss publishes a stream fault after the command has processed its earlier frames.
+// reportLoss publishes a redacted stream fault after the command has processed its earlier frames.
 func (s *protocol) reportLoss(ctx context.Context) {
 	if s.loss == nil || ctx.Err() != nil {
 		return
 	}
+	_, reaped := errors.AsType[proc.ProcessExitError](s.loss)
+	s.loss = codexsession.SanitizeError(s.loss, s.plan.Proof, s.plan.Env)
 	event := executionuc.NewObservationLostEvent(s.handle.request.Epoch, s.loss)
-	if _, reaped := errors.AsType[proc.ProcessExitError](s.loss); reaped {
+	if reaped {
 		event = executionuc.NewExitEvent(s.handle.request.Epoch, s.loss)
 	}
 	_ = s.emit(ctx, event)

@@ -50,8 +50,9 @@ func (t *Transport) Steer(ctx context.Context, action chat.Action, images []chat
 		}
 	}
 	// Retire the handle rather than letting an unbounded late write target another prompt.
-	_ = uc.NewObservationLostEvent(t.epoch, err).Publish(ctx, t.events)
-	return err
+	safeErr := t.managed.startup.redactError(err)
+	_ = uc.NewObservationLostEvent(t.epoch, safeErr).Publish(ctx, t.events)
+	return safeErr
 }
 
 // clearSteerSlot reports uncertainty only when Pi acknowledges clearing a still-live native slot.

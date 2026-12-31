@@ -4,6 +4,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/samber/mo"
 
@@ -15,10 +16,39 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Directories,Inspection,Workspaces,TaskDirectoryVerifier,ReviewOrigins,ReviewFiles,RootCheckoutReader,GitInspector,WorkspaceCheckouts,CheckoutFileSaver
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Catalog,Execution,Directories,Inspection,Workspaces,TaskDirectoryVerifier,ReviewOrigins,ReviewFiles,RootCheckoutReader,GitInspector,WorkspaceCheckouts,CheckoutFileSaver
 
 // ErrInvalidDirectory identifies a host path that the operator can correct.
 var ErrInvalidDirectory = errors.New("invalid directory")
+
+// ErrUnknownOrchestrator identifies a managed orchestrator configuration absent from the active publication.
+var ErrUnknownOrchestrator = errors.New("unknown orchestrator")
+
+// InvalidError reports an invalid or unsupported request parameter that maps to HTTP 400.
+type InvalidError struct {
+	// Cause is the underlying validation or capability error.
+	Cause error
+	// Field names the offending request field when applicable.
+	Field string
+}
+
+// Error returns the underlying validation error message.
+func (e InvalidError) Error() string { return e.Cause.Error() }
+
+// Unwrap exposes the underlying validation error.
+func (e InvalidError) Unwrap() error { return e.Cause }
+
+// UpstreamError reports an upstream driver probe or live refresh failure that maps to HTTP 502.
+type UpstreamError struct {
+	// Cause is the sanitized upstream failure returned by the assistant driver.
+	Cause error
+}
+
+// Error returns the underlying upstream error message.
+func (e UpstreamError) Error() string { return e.Cause.Error() }
+
+// Unwrap exposes the underlying upstream error.
+func (e UpstreamError) Unwrap() error { return e.Cause }
 
 // DirectoryEntry describes a child folder and its direct Git marker.
 type DirectoryEntry struct {
@@ -34,10 +64,47 @@ type DirectoryListing struct {
 	Entries        []DirectoryEntry  // Direct child directories visible in this listing.
 }
 
-// LaunchOptions lists names and workflow IDs from one publication.
+// WorkflowOption pairs a permitted workflow identifier with its human-readable description.
+type WorkflowOption struct {
+	// ID is the stable workflow identifier.
+	ID string
+	// Description is the human-readable workflow summary.
+	Description string
+}
+
+// LaunchOptions lists names and workflow choices from one publication.
 type LaunchOptions struct {
-	Names, Workflows []string // Permitted configuration names and workflow identifiers.
-	Revision         string   // Publication revision pinning the returned choices.
+	Names, Workflows []string         // Permitted configuration names and workflow identifiers.
+	WorkflowOptions  []WorkflowOption // Permitted workflows with human-readable descriptions.
+	Revision         string           // Publication revision pinning the returned choices.
+}
+
+// LaunchOrchestrator describes one managed orchestrator's cached catalog, defaults, and refresh capability.
+type LaunchOrchestrator struct {
+	// Name is the named managed orchestrator configuration key.
+	Name string
+	// Catalog holds the cached model inventory and image support metadata.
+	Catalog chat.CatalogSnapshot
+	// DefaultSelection is the pre-selected launch choice after precedence resolution.
+	DefaultSelection mo.Option[chat.Selection]
+	// ConfiguredSelection is the immutable static configuration baseline, if any.
+	ConfiguredSelection mo.Option[chat.Selection]
+	// CanRefreshModels reports whether pre-session catalog refresh is supported.
+	CanRefreshModels bool
+	// CatalogUpdatedAt records when Catalog was last observed.
+	CatalogUpdatedAt mo.Option[time.Time]
+}
+
+// LaunchCatalog captures one atomic publication of workflows and persisted orchestrator launch state.
+type LaunchCatalog struct {
+	// Revision pins the publication revision for staleness checks.
+	Revision string
+	// Workflows lists permitted workflow identifiers.
+	Workflows []string
+	// WorkflowOptions lists permitted workflows with human-readable descriptions.
+	WorkflowOptions []WorkflowOption
+	// Orchestrators lists configured managed orchestrators sorted by configuration name.
+	Orchestrators []LaunchOrchestrator
 }
 type (
 
@@ -195,8 +262,9 @@ type Create struct {
 	Project workspace.Project
 	// WorktreeID is the checkout binding selected for the managed chat.
 	WorktreeID                        mo.Option[string]
-	Origin                            delegation.Origin // Verified host origin and Git common directory.
-	Configuration, Revision, Workflow string            // Launch config, revision, and workflow.
+	Origin                            delegation.Origin         // Verified host origin and Git common directory.
+	Configuration, Revision, Workflow string                    // Launch config, revision, and workflow.
+	LaunchOverride                    mo.Option[chat.Selection] // Optional explicit launch model and thinking override.
 }
 
 // Fleet owns preview, confirmation and independent cancellation.
@@ -209,4 +277,11 @@ type Fleet interface {
 type Execution interface {
 	CreateChat(context.Context, chat.Intent, Create) (chat.Receipt, error)
 	CommandChat(context.Context, chat.Intent, chat.Request) (chat.Receipt, error)
+	// LaunchCatalog returns the active publication's workflows and persisted orchestrator catalogs,
+	// scheduling non-blocking background probes for stale or missing refreshable orchestrators.
+	LaunchCatalog(context.Context) (LaunchCatalog, error)
+	// RefreshOrchestrator probes one orchestrator's model catalog against a revision-fenced publication.
+	RefreshOrchestrator(context.Context, string, string) (LaunchOrchestrator, error)
+	// RefreshChatModels refreshes one managed chat's model catalog and returns its updated state and refresh support.
+	RefreshChatModels(context.Context, string) (chat.State, bool, error)
 }

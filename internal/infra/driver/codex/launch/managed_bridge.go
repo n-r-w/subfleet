@@ -11,6 +11,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/config/env"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -23,6 +24,8 @@ type Plan struct {
 	Proof string
 	// Bridge is present only for managed sessions that require the local Subfleet MCP server.
 	Bridge mo.Option[Bridge]
+	// LaunchOverride holds an explicit model and thinking choice for a fresh managed open.
+	LaunchOverride mo.Option[chat.Selection]
 }
 
 // Bridge identifies the required local server and its bound SDK inventory.
@@ -77,9 +80,10 @@ func NewPlan(
 	open, ok := managed.Get()
 	if !ok {
 		return Plan{
-			Snapshot: snapshot,
-			Proof:    "",
-			Bridge:   mo.None[Bridge](),
+			Snapshot:       snapshot,
+			Proof:          "",
+			Bridge:         mo.None[Bridge](),
+			LaunchOverride: mo.None[chat.Selection](),
 		}, nil
 	}
 	if err := open.Validate(); err != nil {
@@ -112,6 +116,10 @@ func NewPlan(
 		return Plan{}, errors.New("encode Codex server override")
 	}
 	snapshot.ExtraArgs = append(slices.Clone(snapshot.ExtraArgs), shortConfig, ServerKey+"="+strings.TrimSpace(value))
+	launchOverride := mo.None[chat.Selection]()
+	if open.Request.BackendID == "" {
+		launchOverride = open.LaunchOverride
+	}
 	return Plan{
 		Snapshot: snapshot,
 		Proof:    open.Proof,
@@ -119,5 +127,6 @@ func NewPlan(
 			Entry:       entry,
 			ListedTools: open.ListedTools,
 		}),
+		LaunchOverride: launchOverride,
 	}, nil
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/fleet"
 	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 	"github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
@@ -41,12 +42,13 @@ type Service struct {
 
 // Service provides session execution and lifecycle ports.
 var (
-	_ fleet.Execution             = (*Service)(nil)
-	_ lifecycle.Execution         = (*Service)(nil)
-	_ workbench.Execution         = (*Service)(nil)
-	_ workspace.ExecutionReleaser = (*Service)(nil)
-	_ mcp.Sessions                = (*Service)(nil)
-	_ daemon.SessionLifecycle     = (*Service)(nil)
+	_ fleet.Execution              = (*Service)(nil)
+	_ lifecycle.Execution          = (*Service)(nil)
+	_ workbench.Execution          = (*Service)(nil)
+	_ workspace.ExecutionReleaser  = (*Service)(nil)
+	_ mcp.Sessions                 = (*Service)(nil)
+	_ daemon.SessionLifecycle      = (*Service)(nil)
+	_ webmonitor.RefreshCapability = (*Service)(nil)
 )
 
 // ConfigureCheckoutInspector supplies the live Git observations needed for bound execution.

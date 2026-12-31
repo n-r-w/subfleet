@@ -1607,6 +1607,60 @@ paths:
                 $ref: '#/components/schemas/WebCommandError'
       tags:
         - web
+  /api/v1/web/orchestrators/{configuration}/models/refresh:
+    post:
+      operationId: RefreshOrchestratorModels
+      parameters:
+        - name: configuration
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebLaunchOrchestrator'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebRefreshOrchestratorRequest'
   /api/v1/web/project-groups:
     get:
       operationId: GetProjectGroups
@@ -6745,6 +6799,54 @@ paths:
             encoding:
               metadata:
                 contentType: application/json
+  /api/v1/web/tasks/{id}/models/refresh:
+    post:
+      operationId: RefreshTaskModels
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebChat'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
   /api/v1/web/tasks/{id}/open:
     post:
       operationId: OpenTask
@@ -7883,6 +7985,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+  /api/v1/web/workflow-options:
+    get:
+      operationId: GetWorkflowOptions
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkflowOptions'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
       tags:
         - web
   /api/v1/web/workspace-resolution:
@@ -9727,6 +9848,8 @@ components:
           type: boolean
         can_open:
           type: boolean
+        launch_failed:
+          type: boolean
     WebChatItem:
       type: object
       required:
@@ -10021,6 +10144,16 @@ components:
           format: int64
         active_operation:
           type: string
+        can_refresh_models:
+          type: boolean
+        can_edit_settings:
+          type: boolean
+        provisional:
+          type: boolean
+        configured_selection:
+          $ref: '#/components/schemas/WebSelection'
+        hold:
+          $ref: '#/components/schemas/WebHoldNotice'
     WebConversationFindMatch:
       type: object
       required:
@@ -10109,6 +10242,10 @@ components:
         physical_cwd:
           type: string
         workflow:
+          type: string
+        model:
+          type: string
+        thinking:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebWorkspace'
@@ -11365,6 +11502,26 @@ components:
           type: array
           items:
             type: string
+    WebHoldNotice:
+      type: object
+      required:
+        - kind
+        - reason
+        - item_id
+      properties:
+        kind:
+          type: string
+          enum:
+            - selection
+            - image_limit
+        reason:
+          type: string
+        selection:
+          $ref: '#/components/schemas/WebSelection'
+        item_id:
+          type: integer
+          format: int64
+      description: Reason a definitely-unsent prompt was returned to the paused queue before dispatch.
     WebHostEntriesResponse:
       type: object
       required:
@@ -11456,6 +11613,37 @@ components:
           type: array
           items:
             type: string
+        orchestrators:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebLaunchOrchestrator'
+        workflow_options:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebWorkflowOption'
+    WebLaunchOrchestrator:
+      type: object
+      required:
+        - name
+        - models
+        - can_refresh_models
+      properties:
+        name:
+          type: string
+        models:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebModelChoice'
+        default_selection:
+          $ref: '#/components/schemas/WebSelection'
+        configured_selection:
+          $ref: '#/components/schemas/WebSelection'
+        can_refresh_models:
+          type: boolean
+        catalog_updated_at:
+          type: string
+          format: date-time
+      description: Launch metadata and cached model inventory for one managed orchestrator configuration.
     WebLineCounts:
       type: object
       required:
@@ -11764,6 +11952,8 @@ components:
           items:
             type: string
         images:
+          type: boolean
+        model_only:
           type: boolean
     WebMonitorAccepted:
       type: object
@@ -12722,6 +12912,14 @@ components:
       allOf:
         - $ref: '#/components/schemas/WebIntent'
       description: Admission is not evidence that an assistant accepted input.
+    WebRefreshOrchestratorRequest:
+      type: object
+      required:
+        - revision
+      properties:
+        revision:
+          type: string
+      description: Revision-fenced request to refresh one orchestrator's cached model catalog.
     WebReorderWorkStages:
       type: object
       required:
@@ -12747,6 +12945,10 @@ components:
           type: array
           items:
             type: string
+        workflow_options:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebWorkflowOption'
       allOf:
         - $ref: '#/components/schemas/WebWorkspace'
     WebResolvedSettingField:
@@ -14389,6 +14591,30 @@ components:
           format: int64
       allOf:
         - $ref: '#/components/schemas/WebIntent'
+    WebWorkflowOption:
+      type: object
+      required:
+        - id
+        - description
+      properties:
+        id:
+          type: string
+        description:
+          type: string
+      description: Selectable workflow with its identifier and human-readable description.
+    WebWorkflowOptions:
+      type: object
+      required:
+        - revision
+        - workflows
+      properties:
+        revision:
+          type: string
+        workflows:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebWorkflowOption'
+      description: Probe-free workflow list for choosing or replacing a chat workflow.
     WebWorkspace:
       type: object
       required:

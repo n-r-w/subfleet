@@ -173,8 +173,10 @@ func checkCodexControls(
 			require.Equal(t, "acknowledged", *after.Chat.Delivery)
 			require.Equal(t, "completed", string(*after.Chat.Outcome))
 		} else {
-			require.NotNil(t, after.Chat.Error)
-			require.Equal(t, "refused", *after.Chat.Delivery)
+			require.Nil(t, after.Chat.Error)
+			require.Nil(t, after.Chat.Delivery)
+			require.NotNil(t, after.Chat.Controls.Hold)
+			require.Equal(t, operator.Selection, after.Chat.Controls.Hold.Kind)
 		}
 		require.Equal(t, "fixture", after.Chat.Controls.Effective.Model)
 		require.Len(t, after.Chat.Controls.Queue, 1)

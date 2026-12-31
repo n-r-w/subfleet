@@ -88,6 +88,8 @@ func TestCheckReadySkipsStoppingChat(t *testing.T) {
 		Commands:        nil,
 		Images:          nil,
 		Models:          nil,
+		Provisional:     false,
+		ImageKnown:      true,
 	})
 	actor.manager = &Service{}
 	store := NewMockManagedRepository(ctrl)
@@ -260,6 +262,7 @@ func TestBackgroundProgressRetirement(t *testing.T) {
 					compact:  "",
 					attempt:  0,
 					settings: 0,
+					refresh:  false,
 					err:      nil,
 				}))
 				require.Same(t, h, actor.handle)
@@ -1022,11 +1025,18 @@ func TestLateModelOverflow(t *testing.T) {
 			}
 			// Act when A's pre-write rejection arrives after the optional model switch.
 			failed, err := job.failedSubmission(r)
-			// Assert the intact group remains held, but B can resume without another change.
+			// Assert the intact group remains held without failing the chat, and B can resume without another change.
 			require.NoError(t, err)
+			require.True(t, failed.ReturnedAttempt)
+			require.Empty(t, failed.Event)
+			require.Equal(t, chat.Done, failed.FinishInput)
 			state := failed.Record.State
 			require.True(t, state.Controls.Held())
-			require.Equal(t, job.err.Error(), state.Diagnostic)
+			require.Empty(t, state.Diagnostic)
+			hold := state.Controls.Hold.MustGet()
+			require.Equal(t, chat.HoldImageLimit, hold.Kind)
+			require.Equal(t, job.err.Error(), hold.Reason)
+			require.Equal(t, group[0].ID, hold.ItemID)
 			require.Len(t, state.Queue, 2)
 			for i, m := range group {
 				require.Equal(t, m.ID, state.Queue[i].ID)

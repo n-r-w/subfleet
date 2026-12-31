@@ -360,6 +360,8 @@ orchestrator:
 		PhysicalCwd:   dir,
 		Revision:      options.JSON200.Revision,
 		Workflow:      new("review"),
+		Model:         nil,
+		Thinking:      nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, created.JSON202, string(created.Body))
@@ -643,32 +645,45 @@ orchestrator:
 		require.NoError(t, err)
 	}
 	v = wait(settled)
-	// Assert an explicit refusal, unsupported readback and uncertain execution are distinct from acceptance.
-	require.NotNil(t, v.Chat.Delivery)
+	// Assert pre-write selection holds return cleanly to the paused queue while explicit refusals
+	// and uncertain execution remain distinct from acceptance on Delivery.
 	switch scenario {
-	case "clamp", "refusal":
+	case "clamp":
+		require.Nil(t, v.Chat.Delivery)
+		require.Nil(t, v.Chat.Error)
+		require.True(t, v.Chat.CanSend)
+		require.True(t, v.Chat.Controls.Pending)
+		require.True(t, v.Chat.Controls.Paused)
+		require.NotNil(t, v.Chat.Controls.Hold)
+		require.Equal(t, operator.Selection, v.Chat.Controls.Hold.Kind)
+		require.Equal(t, "fixture", v.Chat.Controls.Effective.Model)
+		require.Len(t, v.Chat.Controls.Queue, 1)
+		require.Equal(t, "message", v.Chat.Controls.Queue[0].Text)
+		return
+	case "refusal":
+		require.NotNil(t, v.Chat.Delivery)
 		require.Equal(t, "refused", *v.Chat.Delivery)
 		require.True(t, v.Chat.CanSend)
-		if scenario == "clamp" {
-			require.True(t, v.Chat.Controls.Pending)
-			require.Equal(t, "fixture", v.Chat.Controls.Effective.Model)
-		}
 		return
 	case "limit":
+		require.NotNil(t, v.Chat.Delivery)
 		require.Equal(t, "acknowledged", *v.Chat.Delivery)
 		requireACPOutcome(t, v, "failed")
 		return
 	case "discovery":
+		require.NotNil(t, v.Chat.Delivery)
 		require.Equal(t, "uncertain", *v.Chat.Delivery)
 		require.Empty(t, v.Sessions)
 		require.True(t, v.Chat.Controls.Paused)
 		return
 	case "tool", "disconnect":
+		require.NotNil(t, v.Chat.Delivery)
 		require.True(t, v.Chat.Controls.Paused)
 		require.Len(t, v.Chat.Controls.Queue, 1)
 		require.Len(t, v.Sessions, 1)
 		requireACPOutcome(t, v, "failed")
 	default:
+		require.NotNil(t, v.Chat.Delivery)
 		requireACPOutcome(t, v, "completed")
 	}
 	require.Equal(t, "acknowledged", *v.Chat.Delivery)
@@ -819,21 +834,25 @@ orchestrator:
 		_, err = signal.WriteString("x")
 		require.NoError(t, err)
 		after = wait(settled)
-		// Assert the refreshed readback is visible and the queued turn never reached native input.
-		require.Equal(t, "refused", *after.Chat.Delivery)
-		require.NotNil(t, after.Chat.Error)
+		// Assert the refreshed readback is visible and the unsent queued turn returned cleanly to the paused queue.
+		require.Nil(t, after.Chat.Delivery)
+		require.Nil(t, after.Chat.Error)
 		require.True(t, after.Chat.Controls.Pending)
 		require.Equal(t, c.Desired, after.Chat.Controls.Desired)
 		require.Equal(t, "next", after.Chat.Controls.Effective.Model)
 		require.Equal(t, "off", after.Chat.Controls.Effective.Thinking)
 		require.Equal(t, []string{"off"}, after.Chat.Controls.Models[1].Thinking)
 		require.True(t, after.Chat.Controls.Paused)
+		require.NotNil(t, after.Chat.Controls.Hold)
+		require.Equal(t, operator.Selection, after.Chat.Controls.Hold.Kind)
 		require.Len(t, after.Chat.Controls.Queue, 1)
 		require.Equal(t, "later", after.Chat.Controls.Queue[0].Text)
 		for _, item := range after.Timeline {
-			if item.Kind == "ordinary_posted" && item.Outgoing.AttemptId == *after.Chat.AttemptId {
-				require.Equal(t, operator.WebOutgoingExceptionStatusNotDelivered, item.Outgoing.Exception.Status)
-			}
+			require.False(
+				t,
+				item.Kind == "ordinary_posted" && item.Outgoing.AttemptId == *after.Chat.AttemptId,
+				"returned unsent attempt should not remain visible in the timeline",
+			)
 		}
 	}
 	if scenario == "load" {

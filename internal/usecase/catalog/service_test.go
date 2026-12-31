@@ -13,8 +13,10 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // TestDiscoveryRequiresCurrentEligibility checks executor eligibility and the shared depth bound.
@@ -423,4 +425,70 @@ func TestSelectLaunchRejections(t *testing.T) {
 			require.EqualError(t, err, tc.wantMessage)
 		})
 	}
+}
+
+// TestManagedLaunchCatalogAndWorkflowOptions checks atomic publication of orchestrators and workflow descriptions.
+func TestManagedLaunchCatalogAndWorkflowOptions(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a config with two managed orchestrators and two permitted workflows with descriptions.
+	var cfg config.Config
+	cfg.IdleTTLSeconds = 120
+	cfg.Backends = map[string]config.Backend{
+		"codex": {Driver: driver.CodexAppServer, Profile: "", Bin: "codex", ExtraArgs: nil, Env: nil, Settings: nil},
+	}
+	cfg.ManagedOrchestrators = map[string]config.ManagedOrchestrator{
+		"zeta": {
+			Backend:        "codex",
+			Model:          "gpt-5.4",
+			Thinking:       "high",
+			Instructions:   "",
+			Tools:          mo.None[[]string](),
+			ExcludeTools:   mo.None[[]string](),
+			MaxWaitSeconds: mo.None[int](),
+		},
+		"alpha": {
+			Backend:        "codex",
+			Model:          "",
+			Thinking:       "",
+			Instructions:   "",
+			Tools:          mo.None[[]string](),
+			ExcludeTools:   mo.None[[]string](),
+			MaxWaitSeconds: mo.None[int](),
+		},
+	}
+	var codingDef, reviewDef workflow.Definition
+	codingDef.ID, codingDef.Description = "coding", "Implement features"
+	reviewDef.ID, reviewDef.Description = "review", "Review changes"
+	cfg.Workflows = map[string]workflow.Definition{
+		"coding": codingDef,
+		"review": reviewDef,
+	}
+	cfg.Orchestrator = config.Permissions{
+		Agents: config.Grants{},
+		Workflows: config.Grants{
+			All:   false,
+			Names: map[string]struct{}{"coding": {}, "review": {}},
+		},
+	}
+	svc := New(cfg, nil)
+
+	// Act by reading LaunchOptions and ManagedLaunchCatalog from the same publication.
+	opts := svc.LaunchOptions()
+	snap := svc.ManagedLaunchCatalog()
+
+	// Assert both expose identical revision, sorted orchestrators, and structured workflow descriptions.
+	require.Equal(t, opts.Revision, snap.Revision)
+	require.Equal(t, []string{"alpha", "zeta"}, opts.Names)
+	require.Equal(t, []string{"coding", "review"}, opts.Workflows)
+	require.Equal(t, opts.WorkflowOptions, snap.WorkflowOptions)
+	require.Equal(t, []workbench.WorkflowOption{
+		{ID: "coding", Description: "Implement features"},
+		{ID: "review", Description: "Review changes"},
+	}, snap.WorkflowOptions)
+	require.Len(t, snap.Orchestrators, 2)
+	require.Equal(t, "alpha", snap.Orchestrators[0].Configuration)
+	require.Equal(t, "zeta", snap.Orchestrators[1].Configuration)
+	require.Equal(t, "gpt-5.4", snap.Orchestrators[1].Settings.Choice.Model)
+	require.Equal(t, 120, snap.Orchestrators[1].Settings.IdleTTLSeconds)
 }

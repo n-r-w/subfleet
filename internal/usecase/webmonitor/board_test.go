@@ -45,6 +45,7 @@ func TestBoardProjection(t *testing.T) {
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 	rows := []TaskRow{
 		stagedNavigationRow("a", "/alpha", 10, workstage.CategoryWaiting, 1),
@@ -166,7 +167,7 @@ func TestBoardProjectionErrors(t *testing.T) {
 	), NewMockCheckoutInspector(
 		ctrl,
 	)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil, nil)
 	failure := errors.New("unavailable")
 	source.EXPECT().InspectLiveFaults().Return(nil).Times(2)
 	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{}, failure)
@@ -198,7 +199,7 @@ func TestBoardGroupScopingAndFocusFallback(t *testing.T) {
 	), NewMockCheckoutInspector(
 		ctrl,
 	)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil, nil)
 	workKey := projectid.Key("", "/work")
 	personalKey := projectid.Key("", "/personal")
 	navigation := TaskNavigation{
@@ -272,7 +273,7 @@ func TestBoardFallbackCellLimitDefaults(t *testing.T) {
 	), NewMockCheckoutInspector(
 		ctrl,
 	)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil, nil)
 	workKey := projectid.Key("", "/work")
 	personalKey := projectid.Key("", "/personal")
 	tasks := make([]TaskRow, 0, 22)

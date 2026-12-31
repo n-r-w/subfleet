@@ -146,6 +146,7 @@ func TestQueuedDispatchAfterCheckoutLoss(t *testing.T) {
 		compact:  "",
 		action:   "",
 		settings: 0,
+		refresh:  false,
 		err:      err,
 	})
 
@@ -377,6 +378,7 @@ func TestManagedSteerAfterCheckoutLoss(t *testing.T) {
 		compact:  "",
 		action:   steerID,
 		settings: 0,
+		refresh:  false,
 		err:      err,
 	})
 

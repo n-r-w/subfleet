@@ -195,6 +195,11 @@ func (s *Service) apply(ctx context.Context, cfg *config.Config, notifyReload bo
 	}
 	cfg.ManagedAgents = definitions
 	cfg.ManagedOrchestratorAgents = orchestrators
+	if s.session != nil {
+		if err := s.session.ReconcileOrchestrators(ctx, *cfg); err != nil {
+			return false, err
+		}
+	}
 	s.level.Set(level)
 	s.catalog.Publish(*cfg)
 	if notifyReload && s.quota != nil {

@@ -46,6 +46,8 @@ func testChatActor(svc *Service, id string) *chatActor {
 		openStartedAt:          time.Time{},
 		appliedSettings:        0,
 		stop:                   nil,
+		refresh:                nil,
+		refreshWaiter:          nil,
 		forceClosing:           false,
 		stopErr:                nil,
 		cancelWork:             nil,

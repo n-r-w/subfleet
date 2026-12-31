@@ -12,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -156,9 +157,16 @@ type TaskRead struct {
 
 // TaskRecord holds task metadata at the read snapshot's high-water cursor.
 type TaskRecord struct {
-	Task      TaskRow         // Task navigation metadata row.
-	Sessions  []SessionRecord // Sessions associated with the task.
-	Workflows []RunRow        // Workflow runs associated with the task.
+	Task      TaskRow                   // Task navigation metadata row.
+	Backend   mo.Option[config.Backend] // Frozen managed chat backend configuration for detail refresh capability checks.
+	Sessions  []SessionRecord           // Sessions associated with the task.
+	Workflows []RunRow                  // Workflow runs associated with the task.
+}
+
+// RefreshCapability reports whether a managed chat's current state and backend support on-demand model refresh.
+type RefreshCapability interface {
+	// CanRefreshChatModels evaluates refresh availability for one managed chat snapshot and its frozen backend.
+	CanRefreshChatModels(state chat.State, backend config.Backend) bool
 }
 
 // OutcomeRow separates checkout freshness from operator attention for a task.

@@ -98,6 +98,72 @@ func TestThinkingCacheProbeTTLAndKeyIsolation(t *testing.T) {
 	require.Equal(t, recovered, cache.probe(t.Context(), snapshot, subset, provider))
 }
 
+// TestThinkingCacheInvalidateBackend verifies that invalidating one backend clears both observed and probed entries
+// without disturbing entries keyed by other executables, profiles, or environments.
+func TestThinkingCacheInvalidateBackend(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a cache populated with observed and probed entries for two distinct backends and an env-superset backend.
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	cache := newThinkingCache(func() time.Time { return now })
+	ctrl := gomock.NewController(t)
+	provider := NewMockModelThinkingProfile(ctrl)
+
+	target := LaunchSnapshot{
+		Profile:         driver.Antigravity,
+		Executable:      "/usr/local/bin/agy",
+		ExtraArgs:       nil,
+		Env:             map[string]string{"A": "1"},
+		Model:           "",
+		Thinking:        "",
+		Mode:            "",
+		Instructions:    "",
+		ManagedAgent:    "",
+		BackendSettings: nil,
+		RoleSettings:    nil,
+	}
+	supersetEnv := target
+	supersetEnv.Env = map[string]string{"A": "1", "B": "2"}
+	otherBin := target
+	otherBin.Executable = "/opt/agy"
+
+	models := []string{"gemini-4-neon"}
+	initial := map[string][]string{"gemini-4-neon": {"low", "high"}}
+	refreshed := map[string][]string{"gemini-4-neon": {"low", "high", "xhigh"}}
+
+	cache.recordObserved(target, "gemini-4-neon", []string{"low"})
+	cache.recordObserved(supersetEnv, "gemini-4-neon", []string{"medium"})
+	cache.recordObserved(otherBin, "gemini-4-neon", []string{"high"})
+
+	provider.EXPECT().ModelThinkingLevels(gomock.Any(), target.Executable, target.Env, models).Return(initial).Times(1)
+	provider.EXPECT().ModelThinkingLevels(gomock.Any(), supersetEnv.Executable, supersetEnv.Env, models).
+		Return(initial).Times(1)
+	provider.EXPECT().ModelThinkingLevels(gomock.Any(), otherBin.Executable, otherBin.Env, models).
+		Return(initial).Times(1)
+	require.Equal(t, initial, cache.probe(t.Context(), target, models, provider))
+	require.Equal(t, initial, cache.probe(t.Context(), supersetEnv, models, provider))
+	require.Equal(t, initial, cache.probe(t.Context(), otherBin, models, provider))
+
+	// Act by invalidating only the target backend (plus no-op calls on nil cache and empty executable).
+	var nilCache *thinkingCache
+	nilCache.invalidateBackend(target.Profile, target.Executable, target.Env)
+	cache.invalidateBackend(target.Profile, "", target.Env)
+	cache.invalidateBackend(target.Profile, target.Executable, target.Env)
+
+	// Assert target observed and probed entries are gone while sibling env and bin entries remain cached.
+	require.Nil(t, cache.observedFor(target))
+	require.Equal(t, map[string][]string{"gemini-4-neon": {"medium"}}, cache.observedFor(supersetEnv))
+	require.Equal(t, map[string][]string{"gemini-4-neon": {"high"}}, cache.observedFor(otherBin))
+
+	provider.EXPECT().
+		ModelThinkingLevels(gomock.Any(), target.Executable, target.Env, models).
+		Return(refreshed).
+		Times(1)
+	require.Equal(t, refreshed, cache.probe(t.Context(), target, models, provider))
+	require.Equal(t, initial, cache.probe(t.Context(), supersetEnv, models, provider))
+	require.Equal(t, initial, cache.probe(t.Context(), otherBin, models, provider))
+}
+
 // TestThinkingCacheObservedAndCapabilitiesPrecedence verifies cross-session observation isolation
 // and capability precedence: active live options > observed levels > probed levels.
 func TestThinkingCacheObservedAndCapabilitiesPrecedence(t *testing.T) {

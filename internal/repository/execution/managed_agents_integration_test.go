@@ -149,6 +149,7 @@ func TestSavedAgentReferences(t *testing.T) {
 				ServerSettings: nil,
 				IdleTTLSeconds: 0,
 				ManagedAgent:   managedAgent,
+				LaunchOverride: mo.None[chat.Selection](),
 			},
 			Run: mo.None[workflow.Run](),
 		}, verifier)
@@ -184,6 +185,9 @@ func TestSavedAgentReferences(t *testing.T) {
 					UpdatedCorrection:   mo.None[chat.Correction](),
 					AuthorizeCorrection: "",
 					PlaceCorrections:    false,
+					ReturnedAttempt:     false,
+					SaveDefault:         mo.None[executionuc.OrchestratorDefaultUpdate](),
+					SaveCatalog:         mo.None[executionuc.OrchestratorCatalogUpdate](),
 				}, nil
 			},
 		)

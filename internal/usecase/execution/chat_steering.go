@@ -45,6 +45,7 @@ func (a *chatActor) startSteering(ctx context.Context, head chat.Correction) {
 			action:   head.ID,
 			attempt:  0,
 			settings: 0,
+			refresh:  false,
 			handle:   nil,
 			err:      a.runSteering(ctx, r, h, head),
 		}

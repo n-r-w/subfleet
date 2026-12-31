@@ -13,6 +13,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
@@ -34,6 +35,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 	}).AnyTimes()
 	grants := NewMockFileGrantIssuer(ctrl)
 	record := TaskRecord{
+		Backend: mo.None[config.Backend](),
 		Task: TaskRow{
 			WorktreeID:       mo.None[string](),
 			ArchivedAt:       mo.None[time.Time](),
@@ -78,7 +80,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 		Kind: web.FileOriginTask,
 		ID:   "task",
 	}, "/original/selected.md").Return("grant")
-	monitor := New(repo, source, nil, grants, "", mo.None[string](), nil, nil, nil, nil)
+	monitor := New(repo, source, nil, grants, "", mo.None[string](), nil, nil, nil, nil, nil)
 
 	// Act by requesting only the first visible item.
 	snapshot, err := monitor.GetTask(t.Context(), web.TaskQuery{

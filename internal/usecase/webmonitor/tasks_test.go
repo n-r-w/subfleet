@@ -15,7 +15,9 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
@@ -38,7 +40,7 @@ func TestTaskOrdering(t *testing.T) {
 		RegistryRev: 0,
 	}).AnyTimes()
 	probes := NewMockCheckoutInspector(ctrl)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.Some("daemon-user"), probes, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.Some("daemon-user"), probes, nil, nil, nil, nil)
 	outcomes := map[string]mo.Option[execution.Outcome]{
 		"e": mo.Some(execution.Stopped),
 		"g": mo.Some(execution.Failed),
@@ -212,7 +214,7 @@ func TestTaskStageOrdering(t *testing.T) {
 		FleetRev:    0,
 		RegistryRev: 0,
 	}).AnyTimes()
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil, nil)
 	rows := []TaskRow{
 		stagedNavigationRow("a", "/alpha", 10, workstage.CategoryWaiting, 1),
 		stagedNavigationRow("b", "/alpha", 7, workstage.CategoryActive, 1),
@@ -313,7 +315,7 @@ func TestArchiveSearchHint(t *testing.T) {
 		RegistryRev: 2,
 	}
 	probes := NewMockCheckoutInspector(ctrl)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil, nil)
 	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations)
 	noOutcome := mo.None[execution.Outcome]()
 	rows := []TaskRow{
@@ -475,7 +477,7 @@ func TestTaskGroupFilteringAndSearchModes(t *testing.T) {
 	source.EXPECT().BackgroundProgress(gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(mo.None[chat.BackgroundProgress]()).AnyTimes()
 	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).AnyTimes()
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil, nil)
 
 	authKey := projectid.Key("", "/auth-service")
 	payKey := projectid.Key("", "/payments")
@@ -741,6 +743,8 @@ func navigationRow(
 		Queue:               nil,
 		Compaction:          mo.None[string](),
 		Active:              mo.None[chat.Action](),
+		ConfiguredSelection: mo.None[chat.Selection](),
+		LaunchFailed:        false,
 	}
 	return TaskRow{
 		WorktreeID:       mo.None[string](),
@@ -763,4 +767,50 @@ func navigationRow(
 		Workflow:         mo.None[RunRow](),
 		WorkStage:        mo.None[workstage.Stage](),
 	}
+}
+
+// TestCanRefreshChatModelsDetailProjection verifies RefreshCapability drives TaskSnapshot.CanRefreshModels and digest.
+func TestCanRefreshChatModelsDetailProjection(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a webmonitor service with a mock RefreshCapability and a managed task record with a frozen backend.
+	ctrl := gomock.NewController(t)
+	refresh := NewMockRefreshCapability(ctrl)
+	svc := New(nil, nil, nil, nil, "", mo.None[string](), nil, nil, nil, nil, refresh)
+	row := navigationRow("orch-1", "/repo", chat.Ready, 100, 100, mo.None[execution.Outcome]())
+	backend := config.Backend{
+		Driver:    driver.CodexAppServer,
+		Profile:   "",
+		Bin:       "codex",
+		ExtraArgs: nil,
+		Env:       nil,
+		Settings:  nil,
+	}
+	record := TaskRecord{
+		Task:      row,
+		Backend:   mo.Some(backend),
+		Sessions:  nil,
+		Workflows: nil,
+	}
+	refresh.EXPECT().CanRefreshChatModels(row.Chat.MustGet(), backend).Return(true)
+
+	// Act by evaluating refresh capability and comparing metadata digests with false vs true.
+	got := svc.canRefreshChatModels(record)
+	cut := FleetCut{
+		BootID:      "boot",
+		RegistryRev: 1,
+		FleetRev:    0,
+	}
+	digestFalse, err := computeTaskMetadataDigest(
+		cut, record, mo.None[chat.BackgroundProgress](), mo.None[string](), nil, nil, false, false,
+	)
+	require.NoError(t, err)
+	digestTrue, err := computeTaskMetadataDigest(
+		cut, record, mo.None[chat.BackgroundProgress](), mo.None[string](), nil, nil, false, true,
+	)
+	require.NoError(t, err)
+
+	// Assert RefreshCapability result is surfaced and changes the task metadata digest.
+	require.True(t, got)
+	require.NotEqual(t, digestFalse, digestTrue)
 }

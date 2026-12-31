@@ -1560,11 +1560,48 @@ model WebDirectoryListing {
   entries: WebDirectoryEntry[];
 }
 
+/** Selectable workflow with its identifier and human-readable description. */
+model WebWorkflowOption {
+  id: string;
+  description: string;
+}
+
+/** Probe-free workflow list for choosing or replacing a chat workflow. */
+model WebWorkflowOptions {
+  revision: string;
+  workflows: WebWorkflowOption[];
+}
+
+/** Launch metadata and cached model inventory for one managed orchestrator configuration. */
+model WebLaunchOrchestrator {
+  name: string;
+  models: WebModelChoice[];
+  default_selection?: WebSelection;
+  configured_selection?: WebSelection;
+  can_refresh_models: boolean;
+  catalog_updated_at?: utcDateTime;
+}
+
+/** Revision-fenced request to refresh one orchestrator's cached model catalog. */
+model WebRefreshOrchestratorRequest {
+  revision: string;
+}
+
+/** Reason a definitely-unsent prompt was returned to the paused queue before dispatch. */
+model WebHoldNotice {
+  kind: "selection" | "image_limit";
+  reason: string;
+  selection?: WebSelection;
+  item_id: int64;
+}
+
 model WebLaunchOptions {
   configurations: string[];
   revision: string;
   directories: string[];
   workflows: string[];
+  orchestrators?: WebLaunchOrchestrator[];
+  workflow_options?: WebWorkflowOption[];
 }
 
 model WebWorkspace {
@@ -1577,6 +1614,7 @@ model WebWorkspace {
 model WebResolution extends WebWorkspace {
   physical_cwd: string;
   workflows: string[];
+  workflow_options?: WebWorkflowOption[];
 }
 
 model WebIntent {
@@ -1587,6 +1625,8 @@ model WebCreateTask extends WebWorkspace {
   operation_id: string;
   physical_cwd: string;
   workflow?: string;
+  `model`?: string;
+  thinking?: string;
 }
 
 model WebTitle extends WebIntent {
@@ -1684,6 +1724,7 @@ model WebModelChoice {
   `model`: string;
   thinking: string[];
   images: boolean;
+  model_only?: boolean;
 }
 
 model WebSelection {
@@ -1759,6 +1800,11 @@ model WebControls {
   pending: boolean;
   settings_revision: int64;
   active_operation?: string;
+  can_refresh_models?: boolean;
+  can_edit_settings?: boolean;
+  provisional?: boolean;
+  configured_selection?: WebSelection;
+  hold?: WebHoldNotice;
 }
 
 /** Admission is not evidence that an assistant accepted input. */
@@ -1871,6 +1917,7 @@ model WebChat {
   error?: string;
   can_send: boolean;
   can_open: boolean;
+  launch_failed?: boolean;
 }
 
 /** Stable item coordinates within a managed attempt. A full update replaces prior deltas. */
@@ -1934,6 +1981,27 @@ op listDirectories(
 @operationId("GetLaunchOptions")
 @tag("web")
 op getLaunchOptions(): WebLaunchOptions
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@get
+@route("/api/v1/web/workflow-options")
+@operationId("GetWorkflowOptions")
+@tag("web")
+op getWorkflowOptions(): WebWorkflowOptions
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/orchestrators/{configuration}/models/refresh")
+@operationId("RefreshOrchestratorModels")
+@tag("web")
+op refreshOrchestratorModels(
+  @path configuration: string,
+  @body input: WebRefreshOrchestratorRequest,
+): WebLaunchOrchestrator
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 404; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 502; @body detail: WebCommandError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @post
@@ -2072,6 +2140,17 @@ op compactTask(@path id: string, @body input: WebCompact): { @statusCode status:
 op changeSettings(@path id: string, @body input: WebSettings): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
   | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/tasks/{id}/models/refresh")
+@operationId("RefreshTaskModels")
+@tag("web")
+op refreshTaskModels(@path id: string): WebChat
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 404; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 502; @body detail: WebCommandError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @post

@@ -54,6 +54,8 @@ func TestWorkbenchSteerCheckoutLoss(t *testing.T) {
 		Revision:      options.JSON200.Revision,
 		Workflow:      nil,
 		WorktreeId:    nil,
+		Model:         nil,
+		Thinking:      nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, created.JSON202, string(created.Body))

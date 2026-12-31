@@ -106,6 +106,20 @@ func (mr *MockSessionLifecycleMockRecorder) Close(arg0 any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Close", reflect.TypeOf((*MockSessionLifecycle)(nil).Close), arg0)
 }
 
+// ReconcileOrchestrators mocks base method.
+func (m *MockSessionLifecycle) ReconcileOrchestrators(arg0 context.Context, arg1 config.Config) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReconcileOrchestrators", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReconcileOrchestrators indicates an expected call of ReconcileOrchestrators.
+func (mr *MockSessionLifecycleMockRecorder) ReconcileOrchestrators(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReconcileOrchestrators", reflect.TypeOf((*MockSessionLifecycle)(nil).ReconcileOrchestrators), arg0, arg1)
+}
+
 // SweepManagedAgents mocks base method.
 func (m *MockSessionLifecycle) SweepManagedAgents(arg0 context.Context, arg1 driver.Kind, arg2 func(context.Context, []driver.AgentReference) error) error {
 	m.ctrl.T.Helper()

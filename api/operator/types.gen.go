@@ -1113,6 +1113,24 @@ func (e WebGitReviewProvider) Valid() bool {
 	}
 }
 
+// Defines values for WebHoldNoticeKind.
+const (
+	ImageLimit WebHoldNoticeKind = "image_limit"
+	Selection  WebHoldNoticeKind = "selection"
+)
+
+// Valid indicates whether the value is a known member of the WebHoldNoticeKind enum.
+func (e WebHoldNoticeKind) Valid() bool {
+	switch e {
+	case ImageLimit:
+		return true
+	case Selection:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebMemoryBlockFilter.
 const (
 	WebMemoryFilterConversation WebMemoryBlockFilter = "conversation"
@@ -2890,6 +2908,7 @@ type WebChat struct {
 	Delivery     *string          `json:"delivery,omitempty"`
 	Epoch        int64            `json:"epoch"`
 	Error        *string          `json:"error,omitempty"`
+	LaunchFailed *bool            `json:"launch_failed,omitempty"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome  *WebSessionOutcome `json:"outcome,omitempty"`
@@ -3010,7 +3029,9 @@ type WebControls struct {
 
 	// CanCompact Whether a new compaction can be admitted now.
 	CanCompact         bool               `json:"can_compact"`
+	CanEditSettings    *bool              `json:"can_edit_settings,omitempty"`
 	CanQueue           bool               `json:"can_queue"`
+	CanRefreshModels   *bool              `json:"can_refresh_models,omitempty"`
 	CanResume          bool               `json:"can_resume"`
 	CanSelectWorkflow  bool               `json:"can_select_workflow"`
 	CanSteer           bool               `json:"can_steer"`
@@ -3021,12 +3042,16 @@ type WebControls struct {
 	Compact bool `json:"compact"`
 
 	// Compacting True while compaction occupies the ready handle.
-	Compacting      *bool         `json:"compacting,omitempty"`
-	Desired         *WebSelection `json:"desired,omitempty"`
-	EditItemId      *int64        `json:"edit_item_id,omitempty"`
-	Editing         *bool         `json:"editing,omitempty"`
-	Effective       *WebSelection `json:"effective,omitempty"`
-	HasMoreSteering bool          `json:"has_more_steering"`
+	Compacting          *bool         `json:"compacting,omitempty"`
+	ConfiguredSelection *WebSelection `json:"configured_selection,omitempty"`
+	Desired             *WebSelection `json:"desired,omitempty"`
+	EditItemId          *int64        `json:"edit_item_id,omitempty"`
+	Editing             *bool         `json:"editing,omitempty"`
+	Effective           *WebSelection `json:"effective,omitempty"`
+	HasMoreSteering     bool          `json:"has_more_steering"`
+
+	// Hold Reason a definitely-unsent prompt was returned to the paused queue before dispatch.
+	Hold *WebHoldNotice `json:"hold,omitempty"`
 
 	// Images Available for ordinary input on the desired (otherwise effective) model.
 	Images           *WebImageLimits     `json:"images,omitzero"`
@@ -3034,6 +3059,7 @@ type WebControls struct {
 	Overflow         *string             `json:"overflow,omitempty"`
 	Paused           bool                `json:"paused"`
 	Pending          bool                `json:"pending"`
+	Provisional      *bool               `json:"provisional,omitempty"`
 	Queue            []WebPendingMessage `json:"queue"`
 	QueueRevision    int64               `json:"queue_revision"`
 	SettingsRevision int64               `json:"settings_revision"`
@@ -3084,9 +3110,11 @@ type WebCreateProjectGroup struct {
 type WebCreateTask struct {
 	Configuration string  `json:"configuration"`
 	Cwd           string  `json:"cwd"`
+	Model         *string `json:"model,omitempty"`
 	OperationId   string  `json:"operation_id"`
 	PhysicalCwd   string  `json:"physical_cwd"`
 	Revision      string  `json:"revision"`
+	Thinking      *string `json:"thinking,omitempty"`
 	Workflow      *string `json:"workflow,omitempty"`
 	WorktreeId    *string `json:"worktree_id,omitempty"`
 }
@@ -3727,6 +3755,17 @@ type WebGitReviewStatus struct {
 	TargetTipOid    *string                  `json:"target_tip_oid,omitempty"`
 }
 
+// WebHoldNotice Reason a definitely-unsent prompt was returned to the paused queue before dispatch.
+type WebHoldNotice struct {
+	ItemId    int64             `json:"item_id"`
+	Kind      WebHoldNoticeKind `json:"kind"`
+	Reason    string            `json:"reason"`
+	Selection *WebSelection     `json:"selection,omitempty"`
+}
+
+// WebHoldNoticeKind defines model for WebHoldNotice.Kind.
+type WebHoldNoticeKind string
+
 // WebHostEntriesResponse Bounded listing of one directory on the daemon host.
 type WebHostEntriesResponse struct {
 	// Entries Children matching the requested filters.
@@ -3770,10 +3809,22 @@ type WebIntent struct {
 
 // WebLaunchOptions defines model for WebLaunchOptions.
 type WebLaunchOptions struct {
-	Configurations []string `json:"configurations"`
-	Directories    []string `json:"directories"`
-	Revision       string   `json:"revision"`
-	Workflows      []string `json:"workflows"`
+	Configurations  []string                 `json:"configurations"`
+	Directories     []string                 `json:"directories"`
+	Orchestrators   *[]WebLaunchOrchestrator `json:"orchestrators,omitempty"`
+	Revision        string                   `json:"revision"`
+	WorkflowOptions *[]WebWorkflowOption     `json:"workflow_options,omitempty"`
+	Workflows       []string                 `json:"workflows"`
+}
+
+// WebLaunchOrchestrator Launch metadata and cached model inventory for one managed orchestrator configuration.
+type WebLaunchOrchestrator struct {
+	CanRefreshModels    bool             `json:"can_refresh_models"`
+	CatalogUpdatedAt    *time.Time       `json:"catalog_updated_at,omitempty"`
+	ConfiguredSelection *WebSelection    `json:"configured_selection,omitempty"`
+	DefaultSelection    *WebSelection    `json:"default_selection,omitempty"`
+	Models              []WebModelChoice `json:"models"`
+	Name                string           `json:"name"`
 }
 
 // WebLineCounts defines model for WebLineCounts.
@@ -3928,9 +3979,10 @@ type WebMessage struct {
 
 // WebModelChoice defines model for WebModelChoice.
 type WebModelChoice struct {
-	Images   bool     `json:"images"`
-	Model    string   `json:"model"`
-	Thinking []string `json:"thinking"`
+	Images    bool     `json:"images"`
+	Model     string   `json:"model"`
+	ModelOnly *bool    `json:"model_only,omitempty"`
+	Thinking  []string `json:"thinking"`
 }
 
 // WebMonitorAccepted The latest accepted revision, not an acknowledgment of coverage.
@@ -4482,6 +4534,11 @@ type WebReceipt struct {
 	Text            *string          `json:"text,omitempty"`
 }
 
+// WebRefreshOrchestratorRequest Revision-fenced request to refresh one orchestrator's cached model catalog.
+type WebRefreshOrchestratorRequest struct {
+	Revision string `json:"revision"`
+}
+
 // WebReorderWorkStages A complete ordered permutation of a category's current stage IDs.
 type WebReorderWorkStages struct {
 	// Category Canonical work-stage board columns.
@@ -4491,12 +4548,13 @@ type WebReorderWorkStages struct {
 
 // WebResolution defines model for WebResolution.
 type WebResolution struct {
-	Configuration string   `json:"configuration"`
-	Cwd           string   `json:"cwd"`
-	PhysicalCwd   string   `json:"physical_cwd"`
-	Revision      string   `json:"revision"`
-	Workflows     []string `json:"workflows"`
-	WorktreeId    *string  `json:"worktree_id,omitempty"`
+	Configuration   string               `json:"configuration"`
+	Cwd             string               `json:"cwd"`
+	PhysicalCwd     string               `json:"physical_cwd"`
+	Revision        string               `json:"revision"`
+	WorkflowOptions *[]WebWorkflowOption `json:"workflow_options,omitempty"`
+	Workflows       []string             `json:"workflows"`
+	WorktreeId      *string              `json:"worktree_id,omitempty"`
 }
 
 // WebResolvedSettingField A preference as resolved for the requested scope.
@@ -5393,6 +5451,18 @@ type WebWorkflowChoice struct {
 	Workflow string  `json:"workflow"`
 }
 
+// WebWorkflowOption Selectable workflow with its identifier and human-readable description.
+type WebWorkflowOption struct {
+	Description string `json:"description"`
+	Id          string `json:"id"`
+}
+
+// WebWorkflowOptions Probe-free workflow list for choosing or replacing a chat workflow.
+type WebWorkflowOptions struct {
+	Revision  string              `json:"revision"`
+	Workflows []WebWorkflowOption `json:"workflows"`
+}
+
 // WebWorkspace defines model for WebWorkspace.
 type WebWorkspace struct {
 	Configuration string  `json:"configuration"`
@@ -6244,6 +6314,9 @@ type InspectGitRefsByPathJSONRequestBody = WebProjectPath
 
 // ReplaceMonitorDemandJSONRequestBody defines body for ReplaceMonitorDemand for application/json ContentType.
 type ReplaceMonitorDemandJSONRequestBody = WebMonitorDemand
+
+// RefreshOrchestratorModelsJSONRequestBody defines body for RefreshOrchestratorModels for application/json ContentType.
+type RefreshOrchestratorModelsJSONRequestBody = WebRefreshOrchestratorRequest
 
 // CreateProjectGroupJSONRequestBody defines body for CreateProjectGroup for application/json ContentType.
 type CreateProjectGroupJSONRequestBody = WebCreateProjectGroup

@@ -94,7 +94,9 @@ func (m *managedRuntime) admitControl(
 		if !r.State.Select(req) {
 			return rejected(r.State, "settings", errors.New("stale or unsupported model and thinking selection"))
 		}
-		return change(r), nil
+		c := change(r)
+		c.SaveDefault = m.rememberedDefaultUpdate(r, req.Choice)
+		return c, nil
 	case chat.Compact:
 		if !r.State.Current(req) || !r.State.CanCompact() {
 			return rejected(r.State, capabilitiesField, chat.ErrUnavailable)

@@ -43,7 +43,7 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 	}
 	gomock.InOrder(
 		f.managed.EXPECT().Materialize(gomock.Any(), initial).Return(ManagedDefinitions{}, nil),
-
+		f.session.EXPECT().ReconcileOrchestrators(gomock.Any(), initial).Return(nil),
 		f.catalog.EXPECT().Publish(initial),
 	)
 	d, err := New(t.Context(), initial, load, f.catalog, f.session,
@@ -153,7 +153,7 @@ func TestReloadPublishesBeforeSweep(t *testing.T) {
 	d.memory, d.workspace = memory, workspace
 	gomock.InOrder(
 		f.managed.EXPECT().Materialize(gomock.Any(), fixed).Return(definitions, nil),
-
+		f.session.EXPECT().ReconcileOrchestrators(gomock.Any(), prepared).Return(nil),
 		f.catalog.EXPECT().
 			Publish(prepared).
 			Do(func(config.Config) { require.Equal(t, slog.LevelInfo, f.level.Level()) }),
@@ -190,7 +190,7 @@ func TestReloadSerializesThroughCleanup(t *testing.T) {
 		return initial, nil
 	})
 	f.managed.EXPECT().Materialize(gomock.Any(), initial).Return(ManagedDefinitions{}, nil).Times(2)
-
+	f.session.EXPECT().ReconcileOrchestrators(gomock.Any(), initial).Return(nil).Times(2)
 	f.catalog.EXPECT().Publish(initial).Times(2)
 	gomock.InOrder(
 		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).DoAndReturn(
@@ -259,7 +259,7 @@ func TestReloadDrainsAfterAdmissionCloses(t *testing.T) {
 					return ManagedDefinitions{}, reloadCtx.Err()
 				},
 			),
-
+			f.session.EXPECT().ReconcileOrchestrators(gomock.Any(), initial).Return(nil),
 			f.catalog.EXPECT().Publish(initial),
 			f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).Do(
 				func(context.Context, driver.Kind, func(context.Context, []driver.AgentReference) error) { close(swept) },
@@ -337,8 +337,10 @@ func TestZeroManagedManagersReloadsWithoutDefinitionsOrSweep(t *testing.T) {
 	memory := NewMockMemoryConfigSync(ctrl)
 	workspace := NewMockWorkspaceChangeNotifier(ctrl)
 	gomock.InOrder(
+		session.EXPECT().ReconcileOrchestrators(gomock.Any(), initial).Return(nil),
 		catalog.EXPECT().Publish(initial),
 		memory.EXPECT().ApplyConfig(initial.Memory).Return(false),
+		session.EXPECT().ReconcileOrchestrators(gomock.Any(), candidate).Return(nil),
 		catalog.EXPECT().Publish(candidate),
 		memory.EXPECT().ApplyConfig(candidate.Memory).Return(false),
 	)
@@ -394,11 +396,11 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 			Agents:        map[string]string{},
 			Orchestrators: map[string]string{},
 		}, nil),
-
+		session.EXPECT().ReconcileOrchestrators(gomock.Any(), initial).Return(nil),
 		catalog.EXPECT().Publish(initial),
 		first.EXPECT().Materialize(gomock.Any(), candidate).Return(firstDefs, nil),
 		second.EXPECT().Materialize(gomock.Any(), candidate).Return(secondDefs, nil),
-
+		session.EXPECT().ReconcileOrchestrators(gomock.Any(), publishedCandidate).Return(nil),
 		catalog.EXPECT().Publish(publishedCandidate),
 		session.EXPECT().SweepManagedAgents(gomock.Any(), driver.PiRPC, gomock.Any()).DoAndReturn(
 			func(ctx context.Context, _ driver.Kind, prune func(context.Context, []driver.AgentReference) error) error {
@@ -447,11 +449,16 @@ func TestReloadAppliesQuotaAndAutoArchiveConfig(t *testing.T) {
 	candidate.AutoArchiveAfterDays = 7
 	published := candidate
 	published.Port = initial.Port
-	initialPublish := catalog.EXPECT().Publish(initial)
+	initialReconcile := session.EXPECT().ReconcileOrchestrators(gomock.Any(), initial).Return(nil)
+	initialPublish := catalog.EXPECT().Publish(initial).After(initialReconcile)
 	initialAutoArchive := autoArchiveSync.EXPECT().
 		ApplyAutoArchiveConfig(initial.AutoArchiveAfterDays).
 		After(initialPublish)
-	reloadPublish := catalog.EXPECT().Publish(published).After(initialAutoArchive)
+	reloadReconcile := session.EXPECT().
+		ReconcileOrchestrators(gomock.Any(), published).
+		Return(nil).
+		After(initialAutoArchive)
+	reloadPublish := catalog.EXPECT().Publish(published).After(reloadReconcile)
 	quotaSync.EXPECT().ApplyConfig(published).After(reloadPublish)
 	autoArchiveSync.EXPECT().ApplyAutoArchiveConfig(7).After(reloadPublish)
 	d, err := New(
@@ -476,4 +483,28 @@ func TestReloadAppliesQuotaAndAutoArchiveConfig(t *testing.T) {
 	// Assert startup applied initial auto-archive days only, and reload delivered both published updates.
 	require.NoError(t, reloadErr)
 	require.NoError(t, warning)
+}
+
+// TestReloadFailsBeforePublishWhenOrchestratorReconcileFails checks reconciliation errors abort before publication.
+func TestReloadFailsBeforePublishWhenOrchestratorReconcileFails(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an initial daemon and a reload whose orchestrator reconciliation fails.
+	initial := startupConfig()
+	candidate := initial
+	candidate.LogLevel = "debug"
+	reconcileErr := errors.New("sqlite writer locked")
+	d, f := arrangeReload(t, initial, func() (config.Config, error) { return candidate, nil })
+	gomock.InOrder(
+		f.managed.EXPECT().Materialize(gomock.Any(), candidate).Return(ManagedDefinitions{}, nil),
+		f.session.EXPECT().ReconcileOrchestrators(gomock.Any(), candidate).Return(reconcileErr),
+	)
+
+	// Act by attempting to reload.
+	warning, err := d.Reload(t.Context())
+
+	// Assert the error is propagated and neither log level nor catalog publication changed.
+	require.ErrorIs(t, err, reconcileErr)
+	require.NoError(t, warning)
+	require.Equal(t, slog.LevelWarn, f.level.Level())
 }

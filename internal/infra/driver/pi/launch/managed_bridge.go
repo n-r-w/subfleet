@@ -91,6 +91,97 @@ func validateManaged(open uc.ManagedOpen, args []string) error {
 	return nil
 }
 
+// ValidateProbeArgs rejects extra CLI options that conflict with side-effect-free catalog probing.
+func ValidateProbeArgs(args []string) error {
+	for _, flag := range optionFlags(args) {
+		switch flag {
+		case argMode, sessionPath, ArgSessionID, argResume, shortResume, argContinue, shortContinue,
+			ArgFork, argExport, argExtension, shortExtension, argNoMCP, argNoApprove, shortNoApprove, ArgEndOptions:
+			return fmt.Errorf("configured Pi option %q conflicts with catalog probing", flag)
+		}
+	}
+	return nil
+}
+
+// BuildProbeArgs constructs the bare RPC catalog probe argument vector with validated extra options.
+// Attached --api-key=value spellings are normalized to separate tokens, and model is added to satisfy
+// Pi options (--api-key or --provider) that require an accompanying --model flag.
+func BuildProbeArgs(extraArgs []string, model string) []string {
+	normalized := normalizeInlineAPIKeyArgs(extraArgs)
+	const (
+		baseArgCount  = 4
+		modelArgCount = 2
+	)
+	args := make([]string, 0, baseArgCount+modelArgCount+len(normalized))
+	args = append(args, argMode, rpcMode, argNoSession, argNoExtensions)
+	if model != "" && (HasInlineAPIKey(normalized) || hasOptionValue(normalized, ArgProvider)) &&
+		!hasOptionValue(normalized, ArgModel) {
+		args = append(args, ArgModel, model)
+	}
+	return append(args, normalized...)
+}
+
+// normalizeInlineAPIKeyArgs rewrites attached --api-key=value options into separate tokens for Pi's native parser.
+func normalizeInlineAPIKeyArgs(args []string) []string {
+	if len(args) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(args))
+	start := 0
+	for i, flag := range optionFlags(args) {
+		if flag != argAPIKey {
+			continue
+		}
+		if _, value, attached := strings.Cut(args[i], "="); attached {
+			out = append(out, args[start:i]...)
+			out = append(out, argAPIKey, value)
+			start = i + 1
+		}
+	}
+	return append(out, args[start:]...)
+}
+
+// hasOptionValue reports whether args supplies a non-empty value for the target long option.
+func hasOptionValue(args []string, target string) bool {
+	present := false
+	for i, flag := range optionFlags(args) {
+		if flag != target {
+			continue
+		}
+		if _, value, attached := strings.Cut(args[i], "="); attached {
+			present = value != ""
+			continue
+		}
+		present = i+1 < len(args) && args[i+1] != ""
+	}
+	return present
+}
+
+// HasInlineAPIKey reports whether args supplies a non-empty inline Pi --api-key option.
+func HasInlineAPIKey(args []string) bool {
+	return hasOptionValue(args, argAPIKey)
+}
+
+// InlineAPIKeyValues returns all non-empty inline Pi --api-key option values for diagnostic redaction.
+func InlineAPIKeyValues(args []string) []string {
+	var values []string
+	for i, flag := range optionFlags(args) {
+		if flag != argAPIKey {
+			continue
+		}
+		if _, value, attached := strings.Cut(args[i], "="); attached {
+			if value != "" {
+				values = append(values, value)
+			}
+			continue
+		}
+		if i+1 < len(args) && args[i+1] != "" {
+			values = append(values, args[i+1])
+		}
+	}
+	return values
+}
+
 // StartManaged loads the private MCP bootstrap, built-in tool discovery, and the selected local extensions.
 func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, events chan<- uc.DriverEvent,
 	buildArgs func(Snapshot, string, bool) []string,
@@ -127,6 +218,15 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 	cliSnapshot.HasTools = false
 	cliSnapshot.Tools = nil
 	cliSnapshot.ExcludeTools = nil
+	cliSnapshot.ExtraArgs = normalizeInlineAPIKeyArgs(snapshot.ExtraArgs)
+	if req.BackendID == "" {
+		override, ok := open.LaunchOverride.Get()
+		if ok && override.Model != "" && !HasInlineAPIKey(cliSnapshot.ExtraArgs) {
+			cliSnapshot.Model = override.Model
+			cliSnapshot.Thinking = override.Thinking
+			cliSnapshot.ExtraArgs = StripSelectionArgs(cliSnapshot.ExtraArgs)
+		}
+	}
 	args := buildArgs(cliSnapshot, id, req.BackendID != "")
 	var restoreBranch bool
 	if req.BackendID != "" {
@@ -157,16 +257,11 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 // Pi normally restores its own selection. An inline key requires the original
 // CLI model/provider pair; restore the branch selection over RPC in that case.
 func restoreSelection(args []string) ([]string, bool) {
-	inline := false
-	for i := range optionFlags(args) {
-		if args[i] == argAPIKey {
-			inline = i+1 < len(args) && args[i+1] != ""
-		}
-	}
+	inline := HasInlineAPIKey(args)
 	const flagAndValue = 2
 	kept, start := args[:0], 0
-	for i := range optionFlags(args) {
-		switch args[i] {
+	for i, flag := range optionFlags(args) {
+		switch flag {
 		case ArgProvider, ArgModel:
 			if inline {
 				continue
@@ -174,10 +269,36 @@ func restoreSelection(args []string) ([]string, bool) {
 			fallthrough
 		case ArgThinking:
 			kept = append(kept, args[start:i]...)
-			start = min(i+flagAndValue, len(args))
+			if strings.Contains(args[i], "=") {
+				start = i + 1
+			} else {
+				start = min(i+flagAndValue, len(args))
+			}
 		}
 	}
 	return append(kept, args[start:]...), inline
+}
+
+// StripSelectionArgs returns a copy of args without provider, model, or thinking options.
+func StripSelectionArgs(args []string) []string {
+	if len(args) == 0 {
+		return nil
+	}
+	const flagAndValue = 2
+	kept := make([]string, 0, len(args))
+	start := 0
+	for i, flag := range optionFlags(args) {
+		switch flag {
+		case ArgProvider, ArgModel, ArgThinking:
+			kept = append(kept, args[start:i]...)
+			if strings.Contains(args[i], "=") {
+				start = i + 1
+			} else {
+				start = min(i+flagAndValue, len(args))
+			}
+		}
+	}
+	return append(kept, args[start:]...)
 }
 
 // install writes the initial guidance file and configured extension module into the temp directory.

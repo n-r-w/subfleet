@@ -405,6 +405,8 @@ type TaskSnapshot struct {
 	ResolvedAnchorCursor mo.Option[int64]
 	// Chat carries the managed chat state when the task is managed.
 	Chat mo.Option[chat.State]
+	// CanRefreshModels reports whether the task's current chat state and assistant support model refresh.
+	CanRefreshModels bool
 	// StartupStatus carries ephemeral startup progress while the managed chat is starting.
 	StartupStatus mo.Option[string]
 	// Task holds the shared task header metadata.

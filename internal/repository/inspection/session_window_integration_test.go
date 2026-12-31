@@ -80,6 +80,7 @@ func TestSessionWindowReadsBoundedAtomicGroups(t *testing.T) {
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 	query := web.SessionQuery{
 		ID: "parent",

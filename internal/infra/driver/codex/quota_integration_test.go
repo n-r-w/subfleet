@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/config/env"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/memory"
@@ -245,6 +246,7 @@ done
 			ServerSettings: nil,
 			IdleTTLSeconds: 0,
 			ManagedAgent:   "",
+			LaunchOverride: mo.None[chat.Selection](),
 			Choice: config.ManagedOrchestrator{
 				Backend:        "",
 				Model:          "",
@@ -279,6 +281,7 @@ done
 				ListedTools: func(context.Context) ([]string, error) {
 					return []string{"subagent_start"}, nil
 				},
+				LaunchOverride: mo.None[chat.Selection](),
 			}, events)
 		})
 	})

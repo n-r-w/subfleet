@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -28,12 +30,13 @@ func TestExtensionInstallWritesManagedBridgeTimeout(t *testing.T) {
 		instructions: "",
 	}
 	open := uc.ManagedOpen{
-		DaemonURL:   "http://127.0.0.1:4312",
-		Request:     uc.LaunchRequest{},
-		Proof:       "",
-		RetryProof:  nil,
-		ListedTools: nil,
-		Guidance:    "guidance",
+		DaemonURL:      "http://127.0.0.1:4312",
+		Request:        uc.LaunchRequest{},
+		Proof:          "",
+		RetryProof:     nil,
+		ListedTools:    nil,
+		Guidance:       "guidance",
+		LaunchOverride: mo.None[chat.Selection](),
 	}
 
 	// Act by installing the extension module and reading back its injected config header.

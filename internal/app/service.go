@@ -345,7 +345,7 @@ func New(
 	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
-	}, webFiles, homeDir, hostUser, git, workspaceStore, liveWorkspace, quotaSvc)
+	}, webFiles, homeDir, hostUser, git, workspaceStore, liveWorkspace, quotaSvc, executor)
 	webCtrl := webcontroller.New(
 		monitor,
 		webFiles,

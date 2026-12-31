@@ -60,6 +60,8 @@ var (
 	_ discovery.AvailabilityChecker = (*Service)(nil)
 	_ executionuc.Driver            = (*Service)(nil)
 	_ executionuc.ManagedDriver     = (*Service)(nil)
+	_ executionuc.CatalogProber     = (*Service)(nil)
+	_ executionuc.LiveRefreshDriver = (*Service)(nil)
 	_ executionuc.WaitLimitedDriver = (*Service)(nil)
 	_ gitopsuc.TextGenerator        = (*Service)(nil)
 	_ quotauc.Collector             = (*Service)(nil)
@@ -141,6 +143,16 @@ func defaultOperations(clientVersion string) operations {
 				return err
 			}
 			s.thread = id
+			if s.plan.Bridge.IsSome() && saved == "" && s.plan.LaunchOverride.IsSome() {
+				// Sync turn/start defaults to the confirmed thread selection so stale overrides are never replayed.
+				if effective, ok := s.transport.EffectiveSelection(); ok {
+					s.submission.Plan.Model = effective.Model
+					s.submission.Plan.Effort = effective.Thinking
+				} else {
+					s.submission.Plan.Model = ""
+					s.submission.Plan.Effort = ""
+				}
+			}
 			return nil
 		},
 		submit: func(s *protocol, handleCtx, ctx context.Context, input executionuc.Input) error {

@@ -375,5 +375,8 @@ func writerChange(r uc.ManagedRecord) uc.ManagedChange {
 		UpdatedCorrection:   mo.None[chat.Correction](),
 		AuthorizeCorrection: "",
 		PlaceCorrections:    false,
+		ReturnedAttempt:     false,
+		SaveDefault:         mo.None[uc.OrchestratorDefaultUpdate](),
+		SaveCatalog:         mo.None[uc.OrchestratorCatalogUpdate](),
 	}
 }

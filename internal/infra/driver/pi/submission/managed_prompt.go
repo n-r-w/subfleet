@@ -84,7 +84,11 @@ func (t *Transport) preflight(ctx context.Context, state nativeState, input uc.I
 		return nativeCommand{}, err
 	}
 	if previous.Effective != t.managed.caps.Effective {
-		return nativeCommand{}, errors.New("effective Pi selection changed before dispatch")
+		cause := errors.New("effective Pi selection changed before dispatch")
+		return nativeCommand{}, uc.SelectionMismatchError{
+			Cause:  cause,
+			Reason: cause.Error(),
+		}
 	}
 	if strings.HasPrefix(input.Text, skillPrefix) && previous.Revision != t.managed.caps.Revision {
 		return nativeCommand{}, chat.ErrStalePrompt

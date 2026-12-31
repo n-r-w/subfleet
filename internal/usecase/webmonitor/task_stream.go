@@ -240,15 +240,16 @@ func (s *transcriptStream) queueTaskActivity(row *web.TaskActivity) {
 // watchedTaskDigestSnapshot holds task metadata, checkout availability, and live overlays
 // independently of timeline history.
 type watchedTaskDigestSnapshot struct {
-	BootID          string                             // Daemon identity at the start of the read.
-	RegistryRev     int64                              // Registry revision at the start of the read.
-	Task            TaskRow                            // Durable task row with UTC timestamps and live chat fault overlay.
-	Background      mo.Option[chat.BackgroundProgress] // Live active-turn background counters.
-	StartupStatus   mo.Option[string]                  // Live ephemeral startup progress while status is Starting.
-	CheckoutOrigins []CheckoutOrigin                   // Sorted project origins driving checkout chat_count.
-	WorktreeRemoved bool                               // Whether the selected working directory is unavailable.
-	Sessions        []normalizedSessionBase            // Normalized child session summaries with live faults.
-	Workflows       []RunRow                           // All workflow runs associated with the task.
+	BootID           string                             // Daemon identity at the start of the read.
+	RegistryRev      int64                              // Registry revision at the start of the read.
+	Task             TaskRow                            // Durable task row with UTC times and live chat fault overlay.
+	Background       mo.Option[chat.BackgroundProgress] // Live active-turn background counters.
+	StartupStatus    mo.Option[string]                  // Live ephemeral startup progress while status is Starting.
+	CheckoutOrigins  []CheckoutOrigin                   // Sorted project origins driving checkout chat_count.
+	WorktreeRemoved  bool                               // Whether the selected working directory is unavailable.
+	CanRefreshModels bool                               // Whether the task detail view exposes on-demand model refresh.
+	Sessions         []normalizedSessionBase            // Normalized child session summaries with live faults.
+	Workflows        []RunRow                           // All workflow runs associated with the task.
 }
 
 // queueWatchedTask emits task_changed and arms activity draining when watched task state changed
@@ -345,6 +346,7 @@ func (s *transcriptStream) watchedTaskDigest(ctx context.Context) (mo.Option[[32
 		origins,
 		taskSessionSummaries(record.Sessions, faults),
 		worktreeRemoved,
+		s.service.canRefreshChatModels(record),
 	)
 	return mo.TupleToOption(digest, err == nil), record.Task.Cursor, err
 }
@@ -352,7 +354,7 @@ func (s *transcriptStream) watchedTaskDigest(ctx context.Context) (mo.Option[[32
 // computeTaskMetadataDigest hashes metadata independent of timeline output and read time zone.
 func computeTaskMetadataDigest(
 	cut FleetCut, record TaskRecord, progress mo.Option[chat.BackgroundProgress], startupStatus mo.Option[string],
-	origins []CheckoutOrigin, sessions []web.SessionSummary, worktreeRemoved bool,
+	origins []CheckoutOrigin, sessions []web.SessionSummary, worktreeRemoved, canRefreshModels bool,
 ) ([32]byte, error) {
 	task := record.Task
 	task.CreatedAt = task.CreatedAt.UTC()
@@ -369,15 +371,16 @@ func computeTaskMetadataDigest(
 	orderedOrigins := slices.Clone(origins)
 	slices.SortFunc(orderedOrigins, compareCheckoutOrigins)
 	snapshot := watchedTaskDigestSnapshot{
-		BootID:          cut.BootID,
-		RegistryRev:     cut.RegistryRev,
-		Task:            task,
-		Background:      progress,
-		StartupStatus:   startupStatus,
-		CheckoutOrigins: orderedOrigins,
-		WorktreeRemoved: worktreeRemoved,
-		Sessions:        normalizeTaskSessions(sessions),
-		Workflows:       record.Workflows,
+		BootID:           cut.BootID,
+		RegistryRev:      cut.RegistryRev,
+		Task:             task,
+		Background:       progress,
+		StartupStatus:    startupStatus,
+		CheckoutOrigins:  orderedOrigins,
+		WorktreeRemoved:  worktreeRemoved,
+		CanRefreshModels: canRefreshModels,
+		Sessions:         normalizeTaskSessions(sessions),
+		Workflows:        record.Workflows,
 	}
 	encoded, err := json.Marshal(snapshot, json.Deterministic(true))
 	if err != nil {

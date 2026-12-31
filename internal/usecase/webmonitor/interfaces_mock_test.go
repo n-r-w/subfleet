@@ -17,12 +17,51 @@ import (
 
 	web "github.com/n-r-w/subfleet/internal/controller/web"
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
+	config "github.com/n-r-w/subfleet/internal/domain/config"
 	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	workspace "github.com/n-r-w/subfleet/internal/domain/workspace"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
+
+// MockRefreshCapability is a mock of RefreshCapability interface.
+type MockRefreshCapability struct {
+	ctrl     *gomock.Controller
+	recorder *MockRefreshCapabilityMockRecorder
+	isgomock struct{}
+}
+
+// MockRefreshCapabilityMockRecorder is the mock recorder for MockRefreshCapability.
+type MockRefreshCapabilityMockRecorder struct {
+	mock *MockRefreshCapability
+}
+
+// NewMockRefreshCapability creates a new mock instance.
+func NewMockRefreshCapability(ctrl *gomock.Controller) *MockRefreshCapability {
+	mock := &MockRefreshCapability{ctrl: ctrl}
+	mock.recorder = &MockRefreshCapabilityMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockRefreshCapability) EXPECT() *MockRefreshCapabilityMockRecorder {
+	return m.recorder
+}
+
+// CanRefreshChatModels mocks base method.
+func (m *MockRefreshCapability) CanRefreshChatModels(state chat.State, backend config.Backend) bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CanRefreshChatModels", state, backend)
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// CanRefreshChatModels indicates an expected call of CanRefreshChatModels.
+func (mr *MockRefreshCapabilityMockRecorder) CanRefreshChatModels(state, backend any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CanRefreshChatModels", reflect.TypeOf((*MockRefreshCapability)(nil).CanRefreshChatModels), state, backend)
+}
 
 // MockSessionReadSnapshot is a mock of SessionReadSnapshot interface.
 type MockSessionReadSnapshot struct {

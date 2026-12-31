@@ -107,7 +107,11 @@ func (t *Transport) PublishLoss(ctx context.Context, scanErr error) {
 // routeLoss delivers reader failure independently of acknowledgments during managed Stop.
 func (t *Transport) routeLoss(ctx context.Context, loss executionuc.DriverEvent) error {
 	if t.managed != nil {
-		loss.Cause = t.managed.startup.readerFailure(loss.Cause)
+		var suppress bool
+		suppress, loss.Cause = t.managed.startup.recordLoss(loss.Cause)
+		if suppress {
+			return loss.Cause
+		}
 	}
 	if call := t.pending.Load(); call != nil && call.command.Type == framing.CommandAbort {
 		failure := &readerLossError{event: loss}

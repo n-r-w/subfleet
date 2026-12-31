@@ -9,6 +9,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
@@ -19,7 +20,7 @@ import (
 	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session,StartupCleaner,ProtectedPathsProfile,ModelThinkingProfile,QuotaProfile
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session,StartupCleaner,ProtectedPathsProfile,ModelThinkingProfile,QuotaProfile,CatalogProbeProfile
 
 // ProtectedPathsProfile is a registered profile that reports protected installation roots.
 type ProtectedPathsProfile interface {
@@ -286,6 +287,13 @@ type ModelThinkingProfile interface {
 		env map[string]string,
 		models []string,
 	) map[string][]string
+}
+
+// CatalogProbeProfile optionally discovers selectable models and thinking levels
+// without creating a persistent ACP session.
+type CatalogProbeProfile interface {
+	// ProbeModelCatalog queries available models and thinking levels for the resolved executable.
+	ProbeModelCatalog(ctx context.Context, executable string, env map[string]string) (chat.CatalogSnapshot, error)
 }
 
 // StartupCleaner removes stale profile-owned runtime artifacts on daemon startup.

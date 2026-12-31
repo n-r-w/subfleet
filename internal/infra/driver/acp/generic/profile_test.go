@@ -6,12 +6,16 @@ import (
 	"encoding/json/jsontext"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestGenericProfileBehavior verifies permissions, native instruction detection, binding validation, and optional caps.
@@ -22,13 +26,46 @@ func TestGenericProfileBehavior(t *testing.T) {
 	reg := Registration()
 	p := reg.Profile
 
-	// Assert generic does not implement optional managed-definition, option-fallback, or startup-cleaner capabilities.
+	// Assert generic omits managed-definition, option-fallback, startup-cleaner, and catalog-probe capabilities.
 	_, hasManaged := p.(acp.ManagedDefinitionProfile)
 	_, hasOptionFallbacks := p.(acp.OptionFallbackProfile)
 	_, hasCleaner := p.(acp.StartupCleaner)
+	_, hasCatalogProbe := p.(acp.CatalogProbeProfile)
 	require.False(t, hasManaged)
 	require.False(t, hasOptionFallbacks)
 	require.False(t, hasCleaner)
+	require.False(t, hasCatalogProbe)
+
+	// Assert ACP Service reports generic as non-probeable and refuses ProbeModelCatalog.
+	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
+		driver.Generic: reg,
+	}, "test")
+	settings := executionuc.ManagedSettings{
+		Choice: policy.ManagedOrchestrator{
+			Backend:        "generic-acp",
+			Model:          "",
+			Thinking:       "",
+			Instructions:   "",
+			Tools:          mo.None[[]string](),
+			ExcludeTools:   mo.None[[]string](),
+			MaxWaitSeconds: mo.None[int](),
+		},
+		Backend: policy.Backend{
+			Driver:    driver.ACP,
+			Profile:   driver.Generic,
+			Bin:       "/bin/true",
+			ExtraArgs: nil,
+			Env:       nil,
+			Settings:  nil,
+		},
+		ServerSettings: nil,
+		IdleTTLSeconds: 0,
+		ManagedAgent:   "",
+		LaunchOverride: mo.None[chat.Selection](),
+	}
+	require.False(t, svc.SupportsCatalogProbe(settings))
+	_, probeErr := svc.ProbeModelCatalog(t.Context(), settings)
+	require.ErrorContains(t, probeErr, "does not support model catalog probing")
 
 	// Assert SavedSelections extracts explicit model and thinking without I/O.
 	require.Equal(t, driver.LaunchSelection{

@@ -24,6 +24,7 @@ import (
 type managedRuntime struct {
 	services     ManagedServices               // Ports wired during daemon composition.
 	drivers      map[driver.Kind]ManagedDriver // Registered managed-capable drivers by kind.
+	catalog      orchestratorCatalog           // Single-flight coordinator for stateless catalog probes.
 	mu           sync.Mutex                    // Guards the actor registry, release failures, and output barriers.
 	handles      map[string]*chatActor         // Active managed chat actors keyed by task ID.
 	closeFailure map[string]error              // Unresolved lifecycle closes, keyed by managed task ID.
@@ -34,6 +35,7 @@ type managedRuntime struct {
 func (s *Service) ConfigureManaged(services ManagedServices) {
 	s.managed.services = services
 	s.managed.drivers = make(map[driver.Kind]ManagedDriver)
+	s.managed.catalog = newOrchestratorCatalog()
 	s.managed.handles = make(map[string]*chatActor)
 	s.managed.closeFailure = make(map[string]error)
 	for k, d := range s.drivers {
@@ -75,10 +77,11 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 		s.mu.Unlock()
 		return chat.Receipt{}, workbench.ConflictError{
 			Cause:   err,
-			Field:   "configuration",
+			Field:   configurationField,
 			Current: mo.None[chat.State](),
 		}
 	}
+	settings.LaunchOverride = in.LaunchOverride
 	createDone := make(chan struct{})
 	s.managedCreateDone = createDone
 	s.managedCreateKind = settings.Backend.Driver
@@ -110,7 +113,11 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 	if registered {
 		s.live.NotifyWorkspaceChanged()
 	}
-	s.startChat(ctx, receipt.TaskID, receipt.Epoch, proof)
+	initialSettings := int64(0)
+	if in.LaunchOverride.IsSome() {
+		initialSettings = 1
+	}
+	s.startChat(ctx, receipt.TaskID, receipt.Epoch, proof, initialSettings)
 	return receipt, nil
 }
 
@@ -140,6 +147,9 @@ func change(r ManagedRecord) ManagedChange {
 		UpdatedCorrection:   mo.None[chat.Correction](),
 		AuthorizeCorrection: "",
 		PlaceCorrections:    false,
+		ReturnedAttempt:     false,
+		SaveDefault:         mo.None[OrchestratorDefaultUpdate](),
+		SaveCatalog:         mo.None[OrchestratorCatalogUpdate](),
 	}
 }
 
@@ -158,6 +168,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 	a := m.handles[i.Target]
 	var proof ManagedProof
 	var prepared, dispatch bool
+	var initialSettings int64
 	receipt, replayed, err := m.services.Store.ChangeChat(
 		ctx,
 		i.Target,
@@ -185,8 +196,10 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 				prepared = admitted.Record.State.Version.AttemptID > r.State.Version.AttemptID
 				dispatch = i.Kind == chat.Compact && admitted.Record.State.ReadyForCompaction()
 				admitted.Uploads = req.Images
+				initialSettings = admitted.Record.State.Controls.SettingsRevision
 				return admitted, err
 			}
+			initialSettings = c.Record.State.Controls.SettingsRevision
 			return c, nil
 		},
 	)
@@ -197,7 +210,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 		return receipt, err
 	}
 	if proof.Retire != nil {
-		s.startChat(ctx, i.Target, receipt.Epoch, proof)
+		s.startChat(ctx, i.Target, receipt.Epoch, proof, initialSettings)
 	} else {
 		s.live.ExecutionCommitted(i.Target)
 		wakeChat(a, receipt, prepared || dispatch)
@@ -225,10 +238,25 @@ func (m *managedRuntime) checkCommand(v chat.State, kind string) error {
 func (m *managedRuntime) openChat(c ManagedChange) (ManagedChange, ManagedProof) {
 	proof := m.services.Bindings.IssueBinding()
 	c.Bind = proof.Verifier
-	c.Record.State.Status = chat.Starting
-	c.Record.State.Controls.Capabilities = chat.Capabilities{}
-	c.Record.State.Diagnostic = ""
-	c.Record.State.Blocked = false
+	v := &c.Record.State
+	v.Status = chat.Starting
+	v.Diagnostic = ""
+	v.Blocked = false
+	v.LaunchFailed = false
+	prev := v.Controls.Capabilities
+	v.Controls.Capabilities = chat.Capabilities{
+		Images:          prev.Images,
+		SteerImages:     false,
+		Revision:        0,
+		Effective:       mo.None[chat.Selection](),
+		Models:          prev.Models,
+		Commands:        nil,
+		CommandsPending: false,
+		Steer:           false,
+		Compact:         false,
+		Provisional:     true,
+		ImageKnown:      prev.ImageKnown,
+	}
 	return c, proof
 }
 
@@ -251,7 +279,13 @@ func needsDispatch(r chat.Receipt) bool {
 
 // startChat is called under the managed admission lock. A prior generation
 // must finish releasing its process before another can open the same native ID.
-func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof ManagedProof) {
+func (s *Service) startChat(
+	ctx context.Context,
+	id string,
+	epoch int64,
+	proof ManagedProof,
+	initialSettings int64,
+) {
 	m := &s.managed
 	prior := m.handles[id]
 	a := &chatActor{
@@ -277,8 +311,10 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 		backgroundAttempt:      0,
 		startupStatusPublished: false,
 		openStartedAt:          time.Time{},
-		appliedSettings:        0,
+		appliedSettings:        initialSettings,
 		stop:                   make(chan stopRequest, 1),
+		refresh:                make(chan refreshRequest),
+		refreshWaiter:          nil,
 		forceClosing:           false,
 		stopErr:                nil,
 		cancelWork:             nil,
@@ -405,6 +441,7 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 	defer m.mu.Unlock()
 	for _, pending := range m.pending {
 		var proof ManagedProof
+		var initialSettings int64
 		receipt, _, err := m.services.Store.ChangeChat(
 			ctx,
 			pending.ID,
@@ -416,6 +453,7 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 				}
 				c, binding := m.openChat(change(r))
 				proof = binding
+				initialSettings = c.Record.State.Controls.SettingsRevision
 				return c, nil
 			},
 		)
@@ -426,7 +464,7 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 			return err
 		}
 		if proof.Retire != nil {
-			s.startChat(ctx, pending.ID, receipt.Epoch, proof)
+			s.startChat(ctx, pending.ID, receipt.Epoch, proof, initialSettings)
 		}
 	}
 	m.pending = nil
@@ -438,6 +476,7 @@ func releaseChat(r ManagedRecord) ManagedChange {
 	c := change(r)
 	c.Record.State.Status = chat.Released
 	c.Record.State.Blocked = false
+	c.Record.State.LaunchFailed = false
 	abandonAction(&c)
 	c.Revoke = true
 	return c

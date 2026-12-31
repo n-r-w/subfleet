@@ -70,6 +70,7 @@ func TestManagedPiInterrupt(t *testing.T) {
 		ServerSettings: nil,
 		IdleTTLSeconds: 0,
 		ManagedAgent:   "",
+		LaunchOverride: mo.None[chat.Selection](),
 	}, dir)
 	require.NoError(t, err)
 	events := make(chan uc.DriverEvent)
@@ -98,11 +99,12 @@ func TestManagedPiInterrupt(t *testing.T) {
 			BackendID:   "",
 			Observation: "",
 		},
-		DaemonURL:   rt.url,
-		Proof:       proof.Proof,
-		RetryProof:  proof.RetryProof,
-		ListedTools: proof.ListedTools,
-		Guidance:    "initial",
+		DaemonURL:      rt.url,
+		Proof:          proof.Proof,
+		RetryProof:     proof.RetryProof,
+		ListedTools:    proof.ListedTools,
+		Guidance:       "initial",
+		LaunchOverride: mo.None[chat.Selection](),
 	}
 	// Act with each missing bridge prerequisite before opening the real handle.
 	for _, omit := range []func(*uc.ManagedOpen){
@@ -420,6 +422,8 @@ orchestrator:
 		PhysicalCwd:   dir,
 		Revision:      options.JSON200.Revision,
 		Workflow:      new("review"),
+		Model:         nil,
+		Thinking:      nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, created.JSON202, string(created.Body))
@@ -658,34 +662,54 @@ orchestrator:
 		return
 	}
 	view = snapshot()
-	// Assert only an explicit start proves native acceptance, including when execution later fails.
-	require.NotNil(t, view.Chat.Delivery)
+	// Assert pre-write selection/image rejections return unsent prompts to the paused queue cleanly,
+	// while native post-preflight refusals and starts remain distinct on Delivery.
 	switch scenario {
 	case "clamp":
+		require.Nil(t, view.Chat.Delivery)
+		require.Nil(t, view.Chat.Error)
+		require.True(t, view.Chat.CanSend)
 		require.True(t, view.Chat.Controls.Pending)
+		require.True(t, view.Chat.Controls.Paused)
+		require.NotNil(t, view.Chat.Controls.Hold)
+		require.Equal(t, operator.Selection, view.Chat.Controls.Hold.Kind)
 		require.Equal(t, "high", view.Chat.Controls.Effective.Thinking)
 		require.Equal(t, "local/next", view.Chat.Controls.Effective.Model)
-		fallthrough
-	case "image-limit", "refused", "handled":
-		if scenario == "image-limit" {
-			// Assert a count-only change at preflight is published and the whole message stays unsent.
-			require.Greater(t, view.Chat.Controls.CapabilityRevision, c.CapabilityRevision)
-			require.NotNil(t, view.Chat.Controls.Images)
-			require.Equal(t, new(int32(1)), view.Chat.Controls.Images.MaxPerMessage)
-		}
+		require.Len(t, view.Chat.Controls.Queue, 1)
+		require.Len(t, view.Chat.Controls.Queue[0].Images, 1)
+		return
+	case "image-limit":
+		// Assert a count-only change at preflight is published and the unsent prompt is held cleanly in the queue.
+		require.Nil(t, view.Chat.Delivery)
+		require.Nil(t, view.Chat.Error)
+		require.True(t, view.Chat.CanSend)
+		require.Greater(t, view.Chat.Controls.CapabilityRevision, c.CapabilityRevision)
+		require.NotNil(t, view.Chat.Controls.Images)
+		require.Equal(t, new(int32(1)), view.Chat.Controls.Images.MaxPerMessage)
+		require.True(t, view.Chat.Controls.Paused)
+		require.NotNil(t, view.Chat.Controls.Hold)
+		require.Equal(t, operator.ImageLimit, view.Chat.Controls.Hold.Kind)
+		require.Len(t, view.Chat.Controls.Queue, 1)
+		require.Len(t, view.Chat.Controls.Queue[0].Images, 2)
+		return
+	case "refused", "handled":
+		require.NotNil(t, view.Chat.Delivery)
 		require.Equal(t, "refused", *view.Chat.Delivery)
 		require.True(t, view.Chat.CanSend)
 		return
 	case "queued", "unknown":
+		require.NotNil(t, view.Chat.Delivery)
 		require.Equal(t, "uncertain", *view.Chat.Delivery)
 		require.False(t, view.Chat.CanSend)
 		return
 	case "failed", "aborted":
+		require.NotNil(t, view.Chat.Delivery)
 		require.Equal(t, "acknowledged", *view.Chat.Delivery)
 		require.Equal(t, "failed", string(*view.Chat.Outcome))
 		require.Contains(t, *view.Chat.Error, "native failure")
 		return
 	}
+	require.NotNil(t, view.Chat.Delivery)
 	if view.Chat.Error != nil {
 		t.Fatal(*view.Chat.Error)
 	}

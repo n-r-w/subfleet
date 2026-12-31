@@ -351,6 +351,8 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		PhysicalCwd:   flows,
 		Revision:      options.JSON200.Revision,
 		Workflow:      new("audit"),
+		Model:         nil,
+		Thinking:      nil,
 	}
 	invalid, err := client.CreateTaskWithResponse(ctx, create)
 	require.NoError(t, err)

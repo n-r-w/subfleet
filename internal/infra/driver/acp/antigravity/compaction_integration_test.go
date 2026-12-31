@@ -13,6 +13,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/generic"
@@ -233,11 +234,12 @@ done
 			BackendID:   "",
 			Observation: "",
 		},
-		DaemonURL:   "http://127.0.0.1:1234",
-		Proof:       "fixture-proof",
-		RetryProof:  nil,
-		Guidance:    "active workflow guidance",
-		ListedTools: func(context.Context) ([]string, error) { return []string{"init"}, nil },
+		DaemonURL:      "http://127.0.0.1:1234",
+		Proof:          "fixture-proof",
+		RetryProof:     nil,
+		Guidance:       "active workflow guidance",
+		ListedTools:    func(context.Context) ([]string, error) { return []string{"init"}, nil },
+		LaunchOverride: mo.None[chat.Selection](),
 	}, events)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = h.Close() })

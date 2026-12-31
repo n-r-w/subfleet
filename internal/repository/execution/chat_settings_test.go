@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -54,6 +55,7 @@ func TestSavedManagedSettingsWithoutWaitCeiling(t *testing.T) {
 				ServerSettings: nil,
 				IdleTTLSeconds: 0,
 				ManagedAgent:   "",
+				LaunchOverride: mo.None[chat.Selection](),
 			}
 			encoded, err := json.Marshal(original)
 			require.NoError(t, err)

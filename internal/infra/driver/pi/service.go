@@ -64,6 +64,8 @@ var (
 	_ executionuc.ManagedDriver           = (*Service)(nil)
 	_ executionuc.WaitLimitedDriver       = (*Service)(nil)
 	_ executionuc.AutomaticDeliveryDriver = (*Service)(nil)
+	_ executionuc.CatalogProber           = (*Service)(nil)
+	_ executionuc.LiveRefreshDriver       = (*Service)(nil)
 	_ gitopsuc.TextGenerator              = (*Service)(nil)
 )
 

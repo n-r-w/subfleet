@@ -235,6 +235,7 @@ func TestSweepWaitsForInFlightCreateChat(t *testing.T) {
 			ServerSettings: nil,
 			IdleTTLSeconds: 0,
 			ManagedAgent:   selectedDef,
+			LaunchOverride: mo.None[chat.Selection](),
 		}
 		reserveEntered, finishReserve := make(chan struct{}), make(chan struct{})
 		releaseReserve := sync.OnceFunc(func() { close(finishReserve) })
@@ -281,12 +282,13 @@ func TestSweepWaitsForInFlightCreateChat(t *testing.T) {
 				Target: "",
 				Digest: "d",
 			}, workbench.Create{
-				Configuration: "daily",
-				Revision:      "rev-1",
-				Workflow:      "",
-				Origin:        NewSession{}.Origin(),
-				Project:       Reservation{}.Project,
-				WorktreeID:    mo.None[string](),
+				Configuration:  "daily",
+				Revision:       "rev-1",
+				Workflow:       "",
+				Origin:         NewSession{}.Origin(),
+				Project:        Reservation{}.Project,
+				WorktreeID:     mo.None[string](),
+				LaunchOverride: mo.None[chat.Selection](),
 			})
 			created <- err
 		}()

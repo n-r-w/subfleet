@@ -46,19 +46,28 @@ type ImageLimits struct {
 	MaxPerRequest mo.Option[int32]
 }
 
+// ImageLimitError reports an attachment set violating model image support or published count ceilings.
+type ImageLimitError struct {
+	// Reason describes the image support or count violation.
+	Reason string
+}
+
+// Error returns the image support or published count violation text.
+func (e ImageLimitError) Error() string { return e.Reason }
+
 // Check validates the image count of a native message sent in one request.
 func (limits ImageLimits) Check(count int) error {
 	if count <= 0 {
 		return nil
 	}
 	if !limits.Supported {
-		return errors.New("images unavailable for this model or operation")
+		return ImageLimitError{Reason: "images unavailable for this model or operation"}
 	}
 	if limit, ok := limits.MaxPerMessage.Get(); ok && count > int(limit) {
-		return fmt.Errorf("at most %d images per message", limit)
+		return ImageLimitError{Reason: fmt.Errorf("at most %d images per message", limit).Error()}
 	}
 	if limit, ok := limits.MaxPerRequest.Get(); ok && count > int(limit) {
-		return fmt.Errorf("at most %d images per request", limit)
+		return ImageLimitError{Reason: fmt.Errorf("at most %d images per request", limit).Error()}
 	}
 	return nil
 }
@@ -96,17 +105,31 @@ func narrowerImageCeiling(a, b mo.Option[int32]) mo.Option[int32] {
 func (s State) ImageBudget(steer bool) ImageLimits {
 	caps := s.Controls.Capabilities
 	if !steer && s.Status == Starting && caps.Revision == 0 {
-		return ImageLimits{
-			Supported:     true,
-			MaxPerMessage: mo.None[int32](),
-			MaxPerRequest: mo.None[int32](),
-		}
+		return s.startingImageBudget(caps)
 	}
 	choice := caps.Effective.OrEmpty()
 	if !steer {
 		choice = s.Controls.Desired.OrElse(choice)
 	}
 	return caps.ImageBudget(choice, steer)
+}
+
+// startingImageBudget enforces cached image support when known and falls back to unbounded provisional admission.
+func (s State) startingImageBudget(caps Capabilities) ImageLimits {
+	choice := s.Controls.Desired.OrElse(s.ConfiguredSelection.OrEmpty())
+	if choice.Model != "" {
+		if limits, ok := caps.Images[choice.Model]; ok {
+			return limits
+		}
+		if caps.ImageKnown && caps.HasModel(choice.Model) {
+			return ImageLimits{}
+		}
+	}
+	return ImageLimits{
+		Supported:     true,
+		MaxPerMessage: mo.None[int32](),
+		MaxPerRequest: mo.None[int32](),
+	}
 }
 
 // ResolveImages resolves item-scoped edit references and validates new uploads against the admission budget.

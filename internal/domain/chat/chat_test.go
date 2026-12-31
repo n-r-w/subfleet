@@ -386,6 +386,8 @@ func TestSendReadiness(t *testing.T) {
 			Diagnostic:          "",
 			Controls:            Controls{},
 			Queue:               []Message{{}},
+			ConfiguredSelection: mo.None[Selection](),
+			LaunchFailed:        false,
 		}
 		s.Controls.Paused = true
 		s.Controls.Capabilities.Models = []Model{{Name: "model", Thinking: nil, ModelOnly: true}}
@@ -394,18 +396,19 @@ func TestSendReadiness(t *testing.T) {
 		req.Choice.Model = "model"
 
 		// Act before changing the queue.
-		send, idle, resume := s.CanSend(), s.ReadyIdle(), s.CanResume()
+		send, idle, resume, editSettings := s.CanSend(), s.ReadyIdle(), s.CanResume(), s.CanEditSettings()
 		selected := s.Select(req)
 		_, claimed := s.Claim(true)
 
-		// Assert cold-start Send does not open the idle gates for other operations.
+		// Assert cold-start Send and settings edits stay separated from workflow/resume idle gates.
 		idleOrReleased := tc.send && tc.status != Starting
 		require.Equal(t, tc.send, send, tc)
 		require.Equal(t, idleOrReleased, s.CanSelectWorkflow(), tc)
 		require.Equal(t, tc.idle, idle, tc)
 		require.Equal(t, idleOrReleased, resume, tc)
 		require.Equal(t, tc.status == Working && !tc.stopping, s.CanQueue(), tc)
-		require.Equal(t, idleOrReleased || tc.status == Working && !tc.stopping, selected, tc)
+		require.Equal(t, tc.send || tc.status == Working && !tc.stopping, editSettings, tc)
+		require.Equal(t, tc.send || tc.status == Working && !tc.stopping, selected, tc)
 		require.Equal(t, idleOrReleased, claimed, tc)
 	}
 }

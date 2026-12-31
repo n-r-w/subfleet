@@ -33,7 +33,7 @@ const ReceiptQuery = `WITH coordinates AS (
  coalesce(op.diagnostic,''),coalesce(op.item_id,0),coalesce(op.revision,0),coalesce(op.run_id,''),
  CASE WHEN op.hydrate OR op.kind='` + chat.Native + `' THEN coalesce(op.input,'')
  WHEN op.disposition='` + chat.Failed + `' THEN coalesce(msg.body,'') ELSE '' END,
- coalesce(a.delivery,''),
+ coalesce(nullif(a.delivery,'returned'),''),
  CASE WHEN op.hydrate OR op.kind='` + chat.Native + `' THEN op.images ELSE coalesce(msg.images,'[]') END,
  op.accepted_at_ms,op.admission_cursor,op.steer_placement+op.send_placement,
  op.hydrate,CASE WHEN op.hydrate THEN op.edit_revision END,CASE WHEN op.hydrate THEN op.binding ELSE 'null' END,

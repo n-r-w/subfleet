@@ -38,7 +38,7 @@ func newCheckoutMonitor(
 		home,
 		mo.None[string](),
 		gitworktree.New(hostfile.New(), 0),
-		nil, nil, nil,
+		nil, nil, nil, nil,
 	)
 }
 
@@ -115,7 +115,7 @@ func TestCheckoutNavigation(t *testing.T) {
 		"",
 		mo.None[string](),
 		gitAdapter,
-		branches, nil, nil,
+		branches, nil, nil, nil,
 	)
 	// Act on the nested task's scoped checkout observation before and after a private Git redirect.
 	before, err := svc.CheckoutObservation(ctx, "orch-1", mo.None[string]())

@@ -107,19 +107,113 @@ func reject(field string, cause error, action string) error {
 	}
 }
 
-// LaunchOptions joins host origins with configured names.
+// LaunchOptions joins host origins with configured names and cached per-orchestrator catalogs.
 func (s *Service) LaunchOptions(ctx context.Context) (web.LaunchOptions, error) {
 	dirs, err := s.reads.KnownDirectories(ctx)
 	if err != nil {
 		return web.LaunchOptions{}, err
 	}
-	choices := s.catalog.LaunchOptions()
+	choices, err := s.executor.LaunchCatalog(ctx)
+	if err != nil {
+		return web.LaunchOptions{}, err
+	}
+	names := make([]string, len(choices.Orchestrators))
+	orchestrators := make([]web.LaunchOrchestrator, len(choices.Orchestrators))
+	for i := range choices.Orchestrators {
+		names[i] = choices.Orchestrators[i].Name
+		orchestrators[i] = mapLaunchOrchestrator(choices.Orchestrators[i])
+	}
 	return web.LaunchOptions{
-		Configurations: choices.Names,
-		Revision:       choices.Revision,
-		Directories:    s.dirs.FilterExistingDirectories(ctx, dirs),
-		Workflows:      choices.Workflows,
+		Configurations:  names,
+		Orchestrators:   orchestrators,
+		Revision:        choices.Revision,
+		Directories:     s.dirs.FilterExistingDirectories(ctx, dirs),
+		Workflows:       choices.Workflows,
+		WorkflowOptions: mapWorkflowOptions(choices.WorkflowOptions),
 	}, nil
+}
+
+// WorkflowOptions reads permitted workflows and descriptions from the active catalog without probes or directory scans.
+func (s *Service) WorkflowOptions(ctx context.Context) (web.WorkflowOptions, error) {
+	if err := ctx.Err(); err != nil {
+		return web.WorkflowOptions{}, err
+	}
+	choices := s.catalog.LaunchOptions()
+	return web.WorkflowOptions{
+		Revision:  choices.Revision,
+		Workflows: mapWorkflowOptions(choices.WorkflowOptions),
+	}, nil
+}
+
+// RefreshOrchestrator probes one orchestrator's model catalog against a revision-fenced publication.
+func (s *Service) RefreshOrchestrator(
+	ctx context.Context,
+	configuration, revision string,
+) (web.LaunchOrchestrator, error) {
+	orch, err := s.executor.RefreshOrchestrator(ctx, configuration, revision)
+	if err != nil {
+		return web.LaunchOrchestrator{}, mapRefreshError(err)
+	}
+	return mapLaunchOrchestrator(orch), nil
+}
+
+// RefreshChatModels refreshes one managed chat's model catalog and returns its updated state and refresh support.
+func (s *Service) RefreshChatModels(ctx context.Context, taskID string) (chat.State, bool, error) {
+	state, canRefresh, err := s.executor.RefreshChatModels(ctx, taskID)
+	if err != nil {
+		return chat.State{}, false, mapRefreshError(err)
+	}
+	return state, canRefresh, nil
+}
+
+// mapWorkflowOptions converts workbench workflow options to the web controller contract.
+func mapWorkflowOptions(in []WorkflowOption) []web.WorkflowOption {
+	out := make([]web.WorkflowOption, len(in))
+	for i, w := range in {
+		out[i] = web.WorkflowOption{
+			ID:          w.ID,
+			Description: w.Description,
+		}
+	}
+	return out
+}
+
+// mapLaunchOrchestrator converts one execution orchestrator projection to the web controller contract.
+func mapLaunchOrchestrator(o LaunchOrchestrator) web.LaunchOrchestrator {
+	return web.LaunchOrchestrator{
+		Name:                o.Name,
+		Catalog:             o.Catalog,
+		DefaultSelection:    o.DefaultSelection,
+		ConfiguredSelection: o.ConfiguredSelection,
+		CanRefreshModels:    o.CanRefreshModels,
+		CatalogUpdatedAt:    o.CatalogUpdatedAt,
+	}
+}
+
+// mapRefreshError translates execution refresh errors into web controller contract errors.
+func mapRefreshError(err error) error {
+	switch {
+	case errors.Is(err, ErrUnknownOrchestrator):
+		return web.ErrUnknownOrchestrator
+	case errors.Is(err, chat.ErrUnknown):
+		return web.ErrUnknownTask
+	}
+	if e, ok := errors.AsType[InvalidError](err); ok {
+		return reject(e.Field, e.Cause, invalid)
+	}
+	if e, ok := errors.AsType[ConflictError](err); ok {
+		return web.CommandError{
+			Cause:    e,
+			Field:    e.Field,
+			Recovery: conflict,
+			Conflict: true,
+			Current:  e.Current,
+		}
+	}
+	if e, ok := errors.AsType[UpstreamError](err); ok {
+		return web.UpstreamError{Cause: e.Cause}
+	}
+	return err
 }
 
 // ResolveWorkspace previews a physical target without opening a session.
@@ -154,9 +248,10 @@ func (s *Service) ResolveWorkspace(ctx context.Context, w web.Workspace) (web.Re
 		}
 	}
 	return web.Resolution{
-		Workspace:   w,
-		PhysicalCWD: physical,
-		Workflows:   c.Workflows,
+		Workspace:       w,
+		PhysicalCWD:     physical,
+		Workflows:       c.Workflows,
+		WorkflowOptions: mapWorkflowOptions(c.WorkflowOptions),
 	}, nil
 }
 
@@ -234,7 +329,18 @@ func intent(c web.Command) chat.Intent {
 		)
 	}
 	switch c.Kind {
-	case chat.Create, chat.Send, chat.Open, chat.Rename:
+	case chat.Create:
+		if c.Choice.Model != "" {
+			_, _ = fmt.Fprintf(
+				h,
+				":selection:%d:%s:%d:%s",
+				len(c.Choice.Model),
+				c.Choice.Model,
+				len(c.Choice.Thinking),
+				c.Choice.Thinking,
+			)
+		}
+	case chat.Send, chat.Open, chat.Rename:
 	default:
 		for _, v := range []string{c.EditOwner, c.Command, c.RunID, c.CatalogRevision, c.Choice.Model, c.Choice.Thinking} {
 			_, _ = fmt.Fprintf(h, "%d:%s", len(v), v)
@@ -326,7 +432,7 @@ func (s *Service) command(ctx context.Context, i chat.Intent, c web.Command) (ch
 	return s.executor.CommandChat(ctx, i, c.Request)
 }
 
-// create revalidates workspace resolution, optional workflow, and Git scope before creating a chat.
+// create revalidates workspace resolution, optional workflow, launch override, and Git scope before creating a chat.
 func (s *Service) create(ctx context.Context, i chat.Intent, c web.Command) (chat.Receipt, error) {
 	w, err := s.ResolveWorkspace(ctx, c.Workspace)
 	if err != nil {
@@ -351,9 +457,10 @@ func (s *Service) create(ctx context.Context, i chat.Intent, c web.Command) (cha
 			PhysicalCWD:  w.PhysicalCWD,
 			GitCommonDir: project.GitCommonDir,
 		},
-		Configuration: w.Configuration,
-		Revision:      w.Revision,
-		Workflow:      c.Workflow,
+		Configuration:  w.Configuration,
+		Revision:       w.Revision,
+		Workflow:       c.Workflow,
+		LaunchOverride: mo.TupleToOption(c.Choice, c.Choice.Model != ""),
 	})
 }
 
