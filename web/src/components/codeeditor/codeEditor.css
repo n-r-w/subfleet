@@ -195,6 +195,41 @@
   border-inline-end-color: color-mix(in srgb, var(--sf-hl-keyword) 45%, var(--sf-border));
 }
 
+/* Transient arrival pulse on lines or deleted blocks reached via change navigation. */
+@keyframes sf-diff-jump-pulse {
+  0% {
+    background-image: linear-gradient(
+      color-mix(in srgb, var(--sf-accent) 20%, transparent),
+      color-mix(in srgb, var(--sf-accent) 20%, transparent)
+    );
+    box-shadow: inset 2px 0 0 var(--sf-accent);
+  }
+  70% {
+    background-image: linear-gradient(
+      color-mix(in srgb, var(--sf-accent) 7%, transparent),
+      color-mix(in srgb, var(--sf-accent) 7%, transparent)
+    );
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--sf-accent) 55%, transparent);
+  }
+  100% {
+    background-image: none;
+    box-shadow: inset 2px 0 0 transparent;
+  }
+}
+
+.sf-diff-surface .cm-line.sf-diff-jump-line,
+.sf-diff-surface .cm-deletedChunk.sf-diff-jump-line {
+  animation: sf-diff-jump-pulse 1050ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-diff-surface .cm-line.sf-diff-jump-line,
+  .sf-diff-surface .cm-deletedChunk.sf-diff-jump-line {
+    animation: none;
+    box-shadow: inset 2px 0 0 var(--sf-accent);
+  }
+}
+
 /* Inline non-blocking editor notices (save error, conflict, external change, mixed EOL, paused blame). */
 .sf-editor-banner {
   display: flex;

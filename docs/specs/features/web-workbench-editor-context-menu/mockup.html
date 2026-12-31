@@ -1,0 +1,2039 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet — Code &amp; Diff Selection and Context Menu (Target Mockup)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='12' rx='3' fill='%231677ff'/%3E%3Crect x='3' y='5' width='10' height='2' rx='1' fill='%23ffffff'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* =====================================================================
+     OUTER REVIEWER CHROME (always dark neutral slate, outside .rv-frame)
+     ===================================================================== */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 7px 14px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 12px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12.5px; white-space: nowrap; }
+  .rv-kind {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    border: 1px solid #304158;
+    background: #172130;
+    color: #93c5fd;
+  }
+  .rv-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 3px 8px;
+    border-radius: 5px;
+    font: 500 11.5px/1.25 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 12px 14px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    position: relative;
+    width: 100%;
+    max-width: 1280px;
+    min-height: 540px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    transition: max-width 150ms ease;
+
+    /* Real Subfleet dark tokens (from web/src/styles.css) */
+    color-scheme: dark;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-accent: #1677ff;
+    --sf-link: #79c0ff;
+    --sf-code-bg: #0b0e14;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-string: #a5d6ff;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-comment: #9da7b3;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-menu-bg: #1c2128;
+    --sf-menu-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    --sf-diff-add-bg: color-mix(in srgb, var(--sf-hl-addition) 14%, transparent);
+    --sf-diff-add-word: color-mix(in srgb, var(--sf-hl-addition) 28%, transparent);
+    --sf-diff-del-bg: color-mix(in srgb, var(--sf-hl-keyword) 14%, transparent);
+    --sf-diff-del-word: color-mix(in srgb, var(--sf-hl-keyword) 28%, transparent);
+    --sf-selection-bg: color-mix(in srgb, var(--sf-accent) 28%, transparent);
+
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+  }
+  .rv-frame[data-theme="light"] {
+    color-scheme: light;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-accent: #1677ff;
+    --sf-link: #0550ae;
+    --sf-code-bg: #f6f8fa;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-string: #0a3069;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-comment: #59636e;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-menu-bg: #ffffff;
+    --sf-menu-shadow: 0 8px 24px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.06);
+    --sf-diff-add-bg: color-mix(in srgb, var(--sf-hl-addition) 12%, transparent);
+    --sf-diff-add-word: color-mix(in srgb, var(--sf-hl-addition) 18%, transparent);
+    --sf-diff-del-bg: color-mix(in srgb, var(--sf-hl-keyword) 11%, transparent);
+    --sf-diff-del-word: color-mix(in srgb, var(--sf-hl-keyword) 22%, transparent);
+    --sf-selection-bg: color-mix(in srgb, var(--sf-accent) 22%, transparent);
+  }
+  .rv-frame[data-viewport="narrow"] { max-width: 720px; }
+  .rv-frame[data-viewport="mobile"] { max-width: 390px; }
+
+  .rv-callout {
+    flex: none;
+    padding: 7px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* =====================================================================
+     SIMULATED SUBFLEET WORKBENCH UI
+     ===================================================================== */
+  .sf-app {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+  }
+
+  /* TopBar (reproducing web/src/styles.css .sf-topbar) */
+  .sf-topbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 34px;
+    padding: 0 6px;
+    gap: 4px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-topbar-left, .sf-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .sf-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 4px;
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--sf-text);
+  }
+  .rv-frame[data-viewport="mobile"] .sf-brand-text { display: none; }
+  .sf-status-live {
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--sf-hl-addition);
+  }
+  .sf-divider {
+    width: 1px;
+    height: 16px;
+    flex: none;
+    background: var(--sf-border);
+    margin: 0 2px;
+  }
+  .sf-icon-btn {
+    width: 26px;
+    height: 26px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    padding: 0;
+    position: relative;
+  }
+  .sf-icon-btn:hover:not(:disabled) {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-icon-btn[aria-pressed="true"] {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-icon-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .sf-badge-dot {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: var(--sf-accent);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 13px;
+    text-align: center;
+  }
+  .rv-frame[data-viewport="mobile"] .sf-topbar-desktop-only { display: none; }
+  .sf-topbar-mobile-only { display: none; }
+  .rv-frame[data-viewport="mobile"] .sf-topbar-mobile-only { display: inline-flex; }
+
+  /* Workbench body: docked sidebars on desktop, center-only on narrow/mobile */
+  .sf-workbench {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+  .sf-sidebar {
+    flex: 0 0 210px;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    border-right: 1px solid var(--sf-border);
+    overflow: hidden;
+  }
+  .sf-inspector {
+    flex: 0 0 236px;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    border-left: 1px solid var(--sf-border);
+    overflow: hidden;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-sidebar,
+  .rv-frame[data-viewport="narrow"] .sf-inspector,
+  .rv-frame[data-viewport="mobile"] .sf-sidebar,
+  .rv-frame[data-viewport="mobile"] .sf-inspector {
+    display: none;
+  }
+
+  .sf-side-head {
+    flex: none;
+    height: 36px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--sf-text-muted);
+    border-bottom: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+  }
+  .sf-side-list {
+    flex: 1;
+    overflow: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sf-chat-card {
+    padding: 7px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sf-chat-card.is-active {
+    background: var(--sf-surface-active);
+    color: var(--sf-text);
+    box-shadow: inset 2px 0 0 var(--sf-accent);
+  }
+  .sf-chat-card-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sf-chat-card-meta { font-size: 11px; color: var(--sf-text-muted); display: flex; justify-content: space-between; }
+
+  .sf-insp-tabs {
+    flex: none;
+    display: flex;
+    height: 36px;
+    padding: 0 8px;
+    gap: 12px;
+    align-items: center;
+    border-bottom: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+  .sf-insp-tab.is-active {
+    color: var(--sf-text);
+    font-weight: 600;
+    height: 100%;
+    display: inline-flex;
+    align-items: center;
+    box-shadow: inset 0 -2px 0 var(--sf-accent);
+  }
+  .sf-tree-row {
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    white-space: nowrap;
+  }
+  .sf-tree-row.is-active {
+    background: var(--sf-surface-active);
+    color: var(--sf-text);
+    box-shadow: inset 2px 0 0 var(--sf-accent);
+  }
+  .sf-tree-row .sf-git-badge {
+    margin-left: auto;
+    font-family: var(--sf-font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .sf-git-m { color: var(--sf-hl-warning); }
+  .sf-git-a { color: var(--sf-hl-addition); }
+
+  /* Center inspection stage */
+  .sf-center {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+  }
+
+  /* View Header (reproducing FileViewerHeader & DiffView) */
+  .sf-view-header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 38px;
+    padding: 5px 10px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .rv-frame[data-viewport="mobile"] .sf-view-header { padding: 5px 6px; gap: 4px; }
+  .sf-vh-left, .sf-vh-right {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .sf-vh-left { flex: 1 1 auto; }
+  .sf-vh-right { flex: none; }
+  .sf-vh-title {
+    display: inline-flex;
+    align-items: baseline;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    font-size: 13px;
+    color: var(--sf-text);
+  }
+  .sf-vh-title.is-mono { font-family: var(--sf-font-mono); font-size: 12.5px; }
+  .sf-vh-dir {
+    color: var(--sf-text-muted);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-vh-file { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rv-frame[data-viewport="mobile"] .sf-vh-dir { display: none; }
+  .sf-file-icon { flex: none; display: inline-flex; align-items: center; color: #38bdf8; }
+  .sf-size-badge {
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    white-space: nowrap;
+    flex: none;
+  }
+  .rv-frame[data-viewport="mobile"] .sf-size-badge { display: none; }
+
+  /* PathCopyMenu button */
+  .sf-path-copy-wrap { position: relative; flex: none; }
+  .sf-path-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 26px;
+    padding: 0 5px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+  }
+  .sf-path-copy-btn:hover, .sf-path-copy-btn[aria-expanded="true"] {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+
+  /* Old (Current) L18-24 x chip in FileViewerHeader */
+  .sf-line-chip-group {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    height: 22px;
+    border: 1px solid var(--sf-border);
+    border-radius: 4px;
+    background: var(--sf-surface-hover);
+    overflow: hidden;
+  }
+  .sf-line-chip-btn {
+    border: 0;
+    background: transparent;
+    color: var(--sf-hl-value);
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    padding: 0 6px;
+    height: 20px;
+    cursor: pointer;
+  }
+  .sf-line-chip-clear {
+    border: 0;
+    border-left: 1px solid color-mix(in srgb, var(--sf-border) 75%, transparent);
+    background: transparent;
+    color: var(--sf-text-muted);
+    width: 20px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+  }
+  .sf-line-chip-clear:hover { color: var(--sf-text); background: var(--sf-surface-active); }
+
+  /* Compact Open in Editor split button (OpenInEditorButton.css) */
+  .sf-editor-split {
+    display: inline-flex;
+    flex: none;
+    height: 26px;
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--sf-text) 3%, transparent);
+    color: var(--sf-text-muted);
+    overflow: hidden;
+  }
+  .sf-editor-split button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+  }
+  .sf-editor-split .sf-ed-go { width: 24px; }
+  .sf-editor-split .sf-ed-pick { width: 18px; border-left: 1px solid var(--sf-border); }
+  .sf-editor-split button:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+
+  /* Segmented control (Split | Unified) */
+  .sf-segmented {
+    display: inline-flex;
+    padding: 2px;
+    gap: 1px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    flex: none;
+  }
+  .sf-segmented button {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 11.5px/18px inherit;
+    padding: 0 7px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .sf-segmented button.is-active {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-diff-count {
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    font-variant-numeric: tabular-nums;
+    padding: 0 2px;
+    white-space: nowrap;
+  }
+
+  /* Responsive tool hiding to match Priority+ overflow */
+  .rv-frame[data-viewport="narrow"] .sf-tool-low,
+  .rv-frame[data-viewport="mobile"] .sf-tool-low,
+  .rv-frame[data-viewport="mobile"] .sf-tool-med {
+    display: none;
+  }
+  .sf-tool-overflow { display: none; }
+  .rv-frame[data-viewport="narrow"] .sf-tool-overflow,
+  .rv-frame[data-viewport="mobile"] .sf-tool-overflow {
+    display: inline-flex;
+  }
+
+  /* Diff metadata strip (changes.css .sf-diff-meta-bar) */
+  .sf-diff-meta {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    min-height: 30px;
+    border-bottom: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    font-size: 12px;
+  }
+  .sf-diff-meta h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--sf-text); }
+  .sf-layer-pill {
+    font-family: var(--sf-font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--sf-hl-warning) 16%, transparent);
+    color: var(--sf-hl-warning);
+  }
+  .sf-branch-pill {
+    margin-left: auto;
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    color: var(--sf-text-muted);
+    max-width: 190px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* =====================================================================
+     CODE & DIFF EDITOR SURFACES (reproducing CM6 theme.ts & codeEditor.css)
+     ===================================================================== */
+  .sf-editor-area {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    background: var(--sf-code-bg);
+    font-family: var(--sf-font-mono);
+    font-size: 13px;
+    line-height: 1.6;
+    user-select: none;
+  }
+  .sf-code-table {
+    display: flex;
+    flex-direction: column;
+    padding: 6px 0;
+    min-width: max-content;
+    width: 100%;
+  }
+  .sf-code-row {
+    display: flex;
+    align-items: stretch;
+    min-height: 21px;
+    cursor: text;
+  }
+  .sf-gutter {
+    flex: 0 0 46px;
+    padding: 0 10px 0 8px;
+    text-align: right;
+    color: var(--sf-text-muted);
+    background: var(--sf-surface);
+    border-right: 1px solid var(--sf-border);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    user-select: none;
+  }
+  .sf-gutter:hover { color: var(--sf-text); }
+  .sf-code-row.is-active-line .sf-gutter {
+    background: color-mix(in srgb, var(--sf-text) 7%, var(--sf-surface));
+    color: var(--sf-text);
+  }
+  .sf-code-row.is-active-line .sf-code-cell {
+    background: color-mix(in srgb, var(--sf-text) 4%, transparent);
+  }
+  .sf-code-cell {
+    flex: 1 1 auto;
+    padding: 0 12px 0 10px;
+    white-space: pre;
+    position: relative;
+  }
+  /* Normal CodeMirror text selection highlight (Proposed) */
+  .sf-code-row.is-cm-selected .sf-sel-span {
+    background: var(--sf-selection-bg);
+    border-radius: 2px;
+  }
+  /* Visible editor caret on active line */
+  .sf-caret {
+    display: inline-block;
+    width: 1.5px;
+    height: 14px;
+    background: var(--sf-text);
+    vertical-align: -2px;
+    margin-right: -1.5px;
+    animation: sf-blink 1.1s steps(1) infinite;
+  }
+  @keyframes sf-blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+
+  /* Old (Current) sticky full-line highlight (.sf-line-target) */
+  .sf-code-row.is-legacy-target .sf-code-cell {
+    background: color-mix(in srgb, var(--sf-accent) 16%, transparent);
+    box-shadow: inset 2px 0 0 var(--sf-accent);
+  }
+  .sf-code-row.is-legacy-target .sf-gutter {
+    color: var(--sf-text);
+    background: color-mix(in srgb, var(--sf-accent) 10%, var(--sf-surface));
+  }
+
+  /* Diff Split layout */
+  .sf-split-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    min-height: 100%;
+  }
+  .sf-split-pane {
+    min-width: 0;
+    overflow-x: auto;
+    background: var(--sf-code-bg);
+  }
+  .sf-split-pane + .sf-split-pane {
+    border-left: 1px solid var(--sf-border);
+  }
+  .sf-pane-banner {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 2px 10px;
+    font-family: var(--sf-font-sans);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    justify-content: space-between;
+  }
+  .sf-change-bar {
+    flex: 0 0 4px;
+    background: transparent;
+  }
+  .sf-row-del .sf-change-bar { background: var(--sf-hl-keyword); }
+  .sf-row-add .sf-change-bar { background: var(--sf-hl-addition); }
+  .sf-row-del .sf-code-cell { background: var(--sf-diff-del-bg); }
+  .sf-row-add .sf-code-cell { background: var(--sf-diff-add-bg); }
+  .sf-word-del { background: var(--sf-diff-del-word); border-radius: 2px; }
+  .sf-word-add { background: var(--sf-diff-add-word); border-radius: 2px; }
+
+  /* Unified deleted chunk (read-only widget without current-file line numbers) */
+  .sf-deleted-chunk {
+    background: var(--sf-diff-del-bg);
+    border-top: 1px solid color-mix(in srgb, var(--sf-hl-keyword) 20%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--sf-hl-keyword) 20%, transparent);
+    padding: 2px 12px 2px 56px;
+    position: relative;
+    cursor: text;
+  }
+  .sf-deleted-chunk::before {
+    content: "";
+    position: absolute;
+    left: 46px;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    background: var(--sf-hl-keyword);
+  }
+  .sf-deleted-line { white-space: pre; min-height: 21px; }
+  .sf-deleted-line.is-cm-selected .sf-sel-span { background: var(--sf-selection-bg); border-radius: 2px; }
+
+  .sf-collapsed-lines {
+    padding: 4px 12px;
+    background: var(--sf-surface);
+    border-top: 1px solid color-mix(in srgb, var(--sf-border) 75%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 75%, transparent);
+    color: var(--sf-text-muted);
+    font-family: var(--sf-font-sans);
+    font-size: 11.5px;
+  }
+
+  /* Syntax highlighting tokens */
+  .tok-kw { color: var(--sf-hl-keyword); }
+  .tok-str { color: var(--sf-hl-string); }
+  .tok-val { color: var(--sf-hl-value); }
+  .tok-sym { color: var(--sf-hl-symbol); }
+  .tok-cmt { color: var(--sf-hl-comment); font-style: italic; }
+
+  /* =====================================================================
+     CONTEXT MENU & DROPDOWN MENUS (matching Ant Design 6 menu styling)
+     ===================================================================== */
+  .sf-ctx-menu {
+    position: absolute;
+    z-index: 40;
+    min-width: 248px;
+    max-width: min(320px, calc(100% - 16px));
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-menu-bg);
+    box-shadow: var(--sf-menu-shadow);
+    font-family: var(--sf-font-sans);
+    font-size: 13px;
+    color: var(--sf-text);
+  }
+  .sf-ctx-item {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--sf-text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 5px;
+    font: 400 12.5px/1.3 inherit;
+    text-align: left;
+    cursor: pointer;
+    position: relative;
+  }
+  .sf-ctx-item:hover:not(:disabled) {
+    background: var(--sf-surface-hover);
+  }
+  .sf-ctx-item:disabled {
+    color: var(--sf-text-muted);
+    opacity: 0.56;
+    cursor: not-allowed;
+  }
+  .sf-ctx-item-icon {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--sf-text-muted);
+  }
+  .sf-ctx-item:hover:not(:disabled) .sf-ctx-item-icon { color: var(--sf-text); }
+  .sf-ctx-item-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sf-ctx-reason {
+    opacity: 0.85;
+    font-size: 11.5px;
+  }
+  .sf-ctx-extra {
+    flex: none;
+    margin-left: 14px;
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    white-space: nowrap;
+  }
+  .sf-ctx-item:disabled .sf-ctx-extra.is-actionable-hint {
+    color: var(--sf-text);
+    opacity: 1;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--sf-text) 9%, transparent);
+    border: 1px solid color-mix(in srgb, var(--sf-border) 85%, transparent);
+  }
+  .sf-ctx-item .sf-ctx-chevron {
+    flex: none;
+    margin-left: 4px;
+    color: var(--sf-text-muted);
+    display: inline-flex;
+  }
+  .sf-ctx-divider {
+    height: 1px;
+    margin: 4px 0;
+    background: var(--sf-border);
+  }
+
+  /* Submenu for Open in Editor presets */
+  .sf-ctx-submenu {
+    position: absolute;
+    top: -4px;
+    left: calc(100% + 4px);
+    min-width: 170px;
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-menu-bg);
+    box-shadow: var(--sf-menu-shadow);
+    display: none;
+    z-index: 45;
+  }
+  .sf-ctx-has-sub:hover .sf-ctx-submenu,
+  .sf-ctx-has-sub.is-sub-open .sf-ctx-submenu {
+    display: block;
+  }
+  .sf-ctx-menu.is-flip-sub .sf-ctx-submenu {
+    left: auto;
+    right: calc(100% + 4px);
+  }
+
+  /* Header PathCopyMenu dropdown */
+  .sf-path-dropdown {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 45;
+    min-width: 268px;
+    max-width: min(330px, calc(100vw - 32px));
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-menu-bg);
+    box-shadow: var(--sf-menu-shadow);
+  }
+  .rv-frame[data-viewport="mobile"] .sf-path-dropdown {
+    left: -96px;
+    width: 326px;
+    max-width: 356px;
+  }
+  .sf-path-item-stack {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+  }
+  .sf-path-item-stack small {
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Simulated native browser / OS touch callout (for Mobile / Current contrast) */
+  .sf-native-touch-callout {
+    position: absolute;
+    z-index: 35;
+    display: inline-flex;
+    align-items: center;
+    background: #1f242c;
+    color: #f3f6fa;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+    font-family: var(--sf-font-sans);
+    font-size: 12.5px;
+  }
+  .rv-frame[data-theme="light"] .sf-native-touch-callout {
+    background: #20242a;
+    color: #ffffff;
+  }
+  .sf-native-touch-callout button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    padding: 7px 11px;
+    font: 500 12px/1 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sf-native-touch-callout button + button {
+    border-left: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  .sf-native-touch-callout button:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  .sf-native-touch-arrow {
+    position: absolute;
+    bottom: -6px;
+    left: 50%;
+    transform: translateX(-50%) rotate(45deg);
+    width: 10px;
+    height: 10px;
+    background: #1f242c;
+    border-right: 1px solid rgba(255, 255, 255, 0.14);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  /* Native browser desktop menu simulation (Current Diff / Shift+Right-click) */
+  .sf-browser-menu {
+    position: absolute;
+    z-index: 40;
+    min-width: 196px;
+    padding: 5px;
+    border-radius: 8px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-menu-bg);
+    box-shadow: var(--sf-menu-shadow);
+    font-family: var(--sf-font-sans);
+    font-size: 12.5px;
+    color: var(--sf-text);
+  }
+  .sf-browser-menu-row {
+    padding: 5px 10px;
+    border-radius: 4px;
+    display: flex;
+    justify-content: space-between;
+    color: var(--sf-text);
+  }
+  .sf-browser-menu-row.is-muted { color: var(--sf-text-muted); opacity: 0.55; }
+  .sf-browser-menu-row span:last-child { font-size: 11px; color: var(--sf-text-muted); }
+
+  /* Toast notification (AntD message.success style) */
+  .sf-toast {
+    position: absolute;
+    top: 44px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 60;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-menu-bg);
+    box-shadow: var(--sf-menu-shadow);
+    color: var(--sf-text);
+    font-size: 12.5px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.14s ease;
+  }
+  .sf-toast.is-visible { opacity: 1; }
+  .sf-toast-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--sf-hl-addition);
+  }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">Code &amp; Diff Selection &amp; Context Menu</span>
+    <span class="rv-kind" data-kind="target">Target spec</span>
+
+    <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">Surface</span>
+      <div class="rv-seg" data-rv-group="surface">
+        <button class="rv-btn" type="button" data-value="file" aria-pressed="true">File Viewer</button>
+        <button class="rv-btn" type="button" data-value="diff-split" aria-pressed="false">Diff (Split)</button>
+        <button class="rv-btn" type="button" data-value="diff-unified" aria-pressed="false">Diff (Unified)</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">State</span>
+      <div class="rv-seg" data-rv-group="state">
+        <button class="rv-btn" type="button" data-value="caret-http" aria-pressed="true">Caret (HTTP)</button>
+        <button class="rv-btn" type="button" data-value="selection-http" aria-pressed="false">Selection (HTTP)</button>
+        <button class="rv-btn" type="button" data-value="https" aria-pressed="false">HTTPS / Local</button>
+        <button class="rv-btn" type="button" data-value="readonly" aria-pressed="false">Read-only / Base</button>
+        <button class="rv-btn" type="button" data-value="deeplink" aria-pressed="false">Deep link #L18-24</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <div class="rv-group">
+        <span class="rv-label">Viewport</span>
+        <div class="rv-seg" data-rv-group="viewport">
+          <button class="rv-btn" type="button" data-value="desktop" aria-pressed="true">Desktop</button>
+          <button class="rv-btn" type="button" data-value="narrow" aria-pressed="false">Narrow</button>
+          <button class="rv-btn" type="button" data-value="mobile" aria-pressed="false">Mobile</button>
+        </div>
+      </div>
+
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" data-version="proposed" data-surface="file" data-state="caret-http" aria-label="Simulated Subfleet Web Workbench">
+      <div class="sf-app" id="sim-root"></div>
+      <div class="sf-toast" id="sf-toast" role="status" aria-live="polite">
+        <span class="sf-toast-dot"></span>
+        <span id="sf-toast-text"></span>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <span class="rv-callout-scope">Target mockup: visual specification within agreed requirements; concrete widgets follow idiomatic AntD/CodeMirror primitives. Interactive: click lines, Shift+click ranges, right-click anywhere (Shift+right-click for native browser menu), or open the header path menu.</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const frame = document.getElementById('sim-frame');
+  const root = document.getElementById('sim-root');
+  const calloutText = document.getElementById('rv-callout-text');
+  const toastEl = document.getElementById('sf-toast');
+  const toastText = document.getElementById('sf-toast-text');
+  let toastTimer = null;
+
+  const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || '');
+  const MOD = isMac ? '⌘' : 'Ctrl+';
+
+  const FILE_REL = 'internal/usecase/service.go';
+  const FILE_ABS = '/home/dev/subfleet/internal/usecase/service.go';
+
+  const SOURCE_LINES = [
+    { n: 12, html: '<span class="tok-kw">package</span> usecase' },
+    { n: 13, html: '' },
+    { n: 14, html: '<span class="tok-cmt">// Dispatch sends an instruction to an active session and records delivery metadata.</span>' },
+    { n: 15, html: '<span class="tok-kw">func</span> (s *<span class="tok-sym">Service</span>) <span class="tok-sym">Dispatch</span>(ctx context.<span class="tok-sym">Context</span>, req <span class="tok-sym">DispatchRequest</span>) (<span class="tok-sym">Receipt</span>, <span class="tok-sym">error</span>) {' },
+    { n: 16, html: '    <span class="tok-kw">if</span> req.SessionID == <span class="tok-str">""</span> {' },
+    { n: 17, html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, <span class="tok-sym">ErrInvalidSession</span>' },
+    { n: 18, html: '    }' },
+    { n: 19, html: '    session, err := s.store.<span class="tok-sym">FindSession</span>(ctx, req.SessionID)' },
+    { n: 20, html: '    <span class="tok-kw">if</span> err != <span class="tok-val">nil</span> {' },
+    { n: 21, html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, fmt.<span class="tok-sym">Errorf</span>(<span class="tok-str">"load session: %w"</span>, err)' },
+    { n: 22, html: '    }' },
+    { n: 23, html: '    <span class="tok-kw">if</span> !session.<span class="tok-sym">AcceptsInput</span>() {' },
+    { n: 24, html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, <span class="tok-sym">ErrSessionNotReady</span>' },
+    { n: 25, html: '    }' },
+    { n: 26, html: '    receipt, err := s.runner.<span class="tok-sym">Send</span>(ctx, session, req.Body)' },
+    { n: 27, html: '    <span class="tok-kw">if</span> err != <span class="tok-val">nil</span> {' },
+    { n: 28, html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, err' },
+    { n: 29, html: '    }' },
+    { n: 30, html: '    <span class="tok-kw">return</span> receipt, <span class="tok-val">nil</span>' },
+    { n: 31, html: '}' },
+  ];
+
+  const DIFF_OLD = [
+    { n: 16, kind: 'ctx', html: '    <span class="tok-kw">if</span> req.SessionID == <span class="tok-str">""</span> {' },
+    { n: 17, kind: 'ctx', html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, <span class="tok-sym">ErrInvalidSession</span>' },
+    { n: 18, kind: 'ctx', html: '    }' },
+    { n: 19, kind: 'del', html: '    session, err := s.store.<span class="tok-word-del"><span class="tok-sym">Get</span></span>(ctx, req.SessionID)' },
+    { n: 20, kind: 'del', html: '    <span class="tok-kw">if</span> err != <span class="tok-val">nil</span> {' },
+    { n: 21, kind: 'del', html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, err' },
+    { n: 22, kind: 'del', html: '    }' },
+    { n: 23, kind: 'ctx', html: '    <span class="tok-kw">if</span> !session.<span class="tok-sym">AcceptsInput</span>() {' },
+    { n: 24, kind: 'ctx', html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, <span class="tok-sym">ErrSessionNotReady</span>' },
+    { n: 25, kind: 'ctx', html: '    }' },
+    { n: 26, kind: 'ctx', html: '    receipt, err := s.runner.<span class="tok-sym">Send</span>(ctx, session, req.Body)' },
+    { n: 27, kind: 'ctx', html: '    <span class="tok-kw">if</span> err != <span class="tok-val">nil</span> {' },
+    { n: 28, kind: 'ctx', html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, err' },
+    { n: 29, kind: 'ctx', html: '    }' },
+    { n: 30, kind: 'ctx', html: '    <span class="tok-kw">return</span> receipt, <span class="tok-val">nil</span>' },
+  ];
+
+  const DIFF_NEW = [
+    { n: 16, kind: 'ctx', html: '    <span class="tok-kw">if</span> req.SessionID == <span class="tok-str">""</span> {' },
+    { n: 17, kind: 'ctx', html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, <span class="tok-sym">ErrInvalidSession</span>' },
+    { n: 18, kind: 'ctx', html: '    }' },
+    { n: 19, kind: 'add', html: '    session, err := s.store.<span class="tok-word-add"><span class="tok-sym">FindSession</span></span>(ctx, req.SessionID)' },
+    { n: 20, kind: 'add', html: '    <span class="tok-kw">if</span> err != <span class="tok-val">nil</span> {' },
+    { n: 21, kind: 'add', html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, <span class="tok-word-add">fmt.<span class="tok-sym">Errorf</span>(<span class="tok-str">"load session: %w"</span>, err)</span>' },
+    { n: 22, kind: 'add', html: '    }' },
+    { n: 23, kind: 'ctx', html: '    <span class="tok-kw">if</span> !session.<span class="tok-sym">AcceptsInput</span>() {' },
+    { n: 24, kind: 'ctx', html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, <span class="tok-sym">ErrSessionNotReady</span>' },
+    { n: 25, kind: 'ctx', html: '    }' },
+    { n: 26, kind: 'ctx', html: '    receipt, err := s.runner.<span class="tok-sym">Send</span>(ctx, session, req.Body)' },
+    { n: 27, kind: 'ctx', html: '    <span class="tok-kw">if</span> err != <span class="tok-val">nil</span> {' },
+    { n: 28, kind: 'ctx', html: '        <span class="tok-kw">return</span> <span class="tok-sym">Receipt</span>{}, err' },
+    { n: 29, kind: 'ctx', html: '    }' },
+    { n: 30, kind: 'ctx', html: '    <span class="tok-kw">return</span> receipt, <span class="tok-val">nil</span>' },
+  ];
+
+  // SVG icon helpers (compact, uniform 14px / 15px stroke icons)
+  const IC = {
+    back: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3m4-4-4 4 4 4"/></svg>',
+    wifi: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.2 6.4a8.2 8.2 0 0 1 11.6 0M4.7 9a4.7 4.7 0 0 1 6.6 0M7.2 11.8a1.1 1.1 0 1 1 1.6 0"/></svg>',
+    activity: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8h2.6l1.7-4.5 2.4 9 1.8-4.5h4.5"/></svg>',
+    layers: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 2 14 5.5 8 9 2 5.5 8 2Z"/><path d="M2 8.5 8 12l6-3.5M2 11.5 8 15l6-3.5"/></svg>',
+    search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg>',
+    board: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="3.5" height="11" rx="1"/><rect x="6.25" y="2.5" width="3.5" height="7.5" rx="1"/><rect x="10.5" y="2.5" width="3.5" height="9.5" rx="1"/></svg>',
+    reload: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.3-3.6M13.5 2.5v2.7h-2.7"/></svg>',
+    settings: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6m0 9.2v1.6M1.8 8h1.6m9.2 0h1.6m-10-4.4 1.1 1.1m6.6 6.6 1.1 1.1m0-8.8-1.1 1.1m-6.6 6.6-1.1 1.1"/></svg>',
+    sun: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.8v1.5m0 9.4v1.5M1.8 8h1.5m9.4 0h1.5m-10-4.4 1 1m7 7 1 1m0-9-1 1m-7 7-1 1"/></svg>',
+    sidebarL: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6 2.5v11" /><rect x="2.5" y="3" width="3" height="10" fill="currentColor" opacity="0.28"/></svg>',
+    sidebarR: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M10 2.5v11" /><rect x="10.5" y="3" width="3" height="10" fill="currentColor" opacity="0.28"/></svg>',
+    goFile: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2.5" width="13" height="11" rx="2.5" fill="currentColor" opacity="0.16"/><text x="8" y="10.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" font-family="ui-monospace,monospace">GO</text></svg>',
+    copy: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>',
+    cut: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><circle cx="4.5" cy="11.5" r="2"/><circle cx="11.5" cy="11.5" r="2"/><path d="M5.9 10.1 12 2.5M10.1 10.1 4 2.5"/></svg>',
+    paste: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"><rect x="3" y="3.5" width="10" height="11" rx="1.5"/><path d="M6 2.5h4a1 1 0 0 1 1 1v1H5v-1a1 1 0 0 1 1-1Z"/></svg>',
+    selectAll: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M2.5 5V3.5a1 1 0 0 1 1-1H5M11 2.5h1.5a1 1 0 0 1 1 1V5M13.5 11v1.5a1 1 0 0 1-1 1H11M5 13.5H3.5a1 1 0 0 1-1-1V11M5.5 6.2h5M5.5 8.5h5M5.5 10.8h3.5"/></svg>',
+    link: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M6.8 9.2a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2L7.7 4M9.2 6.8a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l1.1-1"/></svg>',
+    down: '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m3 4.5 3 3 3-3"/></svg>',
+    right: '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m4.5 3 3 3-3 3"/></svg>',
+    left: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m10 3.5-4.5 4.5L10 12.5"/></svg>',
+    next: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg>',
+    vscode: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M11.6 1.7 5.7 7.1 3.1 5.1 2 5.7v4.6l1.1.6 2.6-2 5.9 5.4 2.4-1.1V2.8l-2.4-1.1Zm-.4 3.2v6.2L7.7 8l3.5-3.1Z" fill="#3b82f6"/></svg>',
+    blame: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2.1 1.4"/></svg>',
+    expand: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/></svg>',
+    download: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.5v8m0 0-3-3m3 3 3-3M3 13h10"/></svg>',
+    ext: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5"/></svg>',
+    wrap: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 4h12M2 8h9a2 2 0 1 1 0 4H9m1.5-1.5L9 12l1.5 1.5M2 12h4"/></svg>',
+    context: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 8h11M8 2.5v3m-2-1.5L8 2.5l2 1.5M8 13.5v-3m-2 1.5L8 13.5l2-1.5"/></svg>',
+    folder: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 4a1.2 1.2 0 0 1 1.2-1.2h3.1l1.4 1.4h5.1A1.2 1.2 0 0 1 14 5.4v6.4A1.2 1.2 0 0 1 12.8 13H3.2A1.2 1.2 0 0 1 2 11.8V4Z"/></svg>',
+    more: '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3.5" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="8" cy="12.5" r="1.2"/></svg>',
+    close: '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m3 3 6 6M9 3 3 9"/></svg>',
+  };
+
+  const controls = {
+    version: 'proposed',
+    surface: 'file',
+    state: 'caret-http',
+    viewport: 'desktop',
+    theme: 'dark',
+  };
+
+  // Interactive simulated editor state
+  const sim = {
+    caretLine: 24,
+    selRange: null,       // { start, end } or null
+    selSide: 'new',       // 'new' | 'old' | 'deleted'
+    legacyRange: null,    // Only used in version='current'
+    menuOpen: true,
+    menuKind: 'custom',   // 'custom' | 'browser' | 'touch'
+    menuPos: { x: 250, y: 195 },
+    menuSubOpen: false,
+    pathMenuOpen: false,
+  };
+
+  function showToast(msg) {
+    toastText.textContent = msg;
+    toastEl.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('is-visible'), 2200);
+  }
+
+  function applyPresetState() {
+    sim.pathMenuOpen = false;
+    sim.menuSubOpen = false;
+    const isMobile = controls.viewport === 'mobile';
+    const isCurrent = controls.version === 'current';
+    const isDiff = controls.surface !== 'file';
+
+    if (controls.state === 'caret-http') {
+      sim.caretLine = 24;
+      sim.selRange = null;
+      sim.selSide = 'new';
+      sim.legacyRange = null;
+      sim.menuPos = { x: isDiff && controls.surface === 'diff-split' ? 500 : 255, y: 286 };
+      if (isMobile) {
+        sim.menuOpen = true;
+        sim.menuKind = 'touch';
+      } else if (isCurrent) {
+        sim.menuOpen = true;
+        sim.menuKind = 'browser';
+      } else {
+        sim.menuOpen = true;
+        sim.menuKind = 'custom';
+      }
+    } else if (controls.state === 'selection-http') {
+      sim.caretLine = 18;
+      sim.selRange = { start: 18, end: 24 };
+      sim.selSide = 'new';
+      sim.legacyRange = isCurrent && !isDiff ? { start: 18, end: 24 } : null;
+      sim.menuPos = { x: isDiff && controls.surface === 'diff-split' ? 500 : 275, y: 215 };
+      if (isMobile) {
+        sim.menuOpen = true;
+        sim.menuKind = 'touch';
+      } else if (isCurrent) {
+        sim.menuOpen = true;
+        sim.menuKind = isDiff ? 'browser' : 'custom';
+      } else {
+        sim.menuOpen = true;
+        sim.menuKind = 'custom';
+      }
+    } else if (controls.state === 'https') {
+      sim.caretLine = 24;
+      sim.selRange = null;
+      sim.selSide = 'new';
+      sim.legacyRange = null;
+      sim.menuPos = { x: isDiff && controls.surface === 'diff-split' ? 500 : 255, y: 286 };
+      sim.menuOpen = true;
+      sim.menuKind = isMobile ? 'touch' : isCurrent ? 'browser' : 'custom';
+    } else if (controls.state === 'readonly') {
+      sim.caretLine = 20;
+      sim.selRange = { start: 19, end: 21 };
+      sim.selSide = isDiff ? (controls.surface === 'diff-split' ? 'old' : 'deleted') : 'new';
+      sim.legacyRange = null;
+      sim.menuPos = { x: isDiff && controls.surface === 'diff-split' ? 140 : 255, y: 175 };
+      sim.menuOpen = true;
+      sim.menuKind = isMobile ? 'touch' : isCurrent ? 'browser' : 'custom';
+    } else if (controls.state === 'deeplink') {
+      sim.caretLine = 18;
+      sim.selRange = { start: 18, end: 24 };
+      sim.selSide = 'new';
+      sim.legacyRange = isCurrent && !isDiff ? { start: 18, end: 24 } : null;
+      sim.menuOpen = false;
+      sim.menuKind = 'custom';
+    }
+  }
+
+  function formatRangeTag(start, end) {
+    return start === end ? `#L${start}` : `#L${start}-L${end}`;
+  }
+
+  function activeTargetRange() {
+    if (sim.selRange) return sim.selRange;
+    return { start: sim.caretLine, end: sim.caretLine };
+  }
+
+  function isEditableContext() {
+    if (controls.state === 'readonly') return false;
+    if (controls.surface === 'diff-split' && sim.selSide === 'old') return false;
+    if (controls.surface === 'diff-unified' && sim.selSide === 'deleted') return false;
+    return true;
+  }
+
+  function hasCurrentFileLineNumbers() {
+    if (controls.surface === 'diff-split' && sim.selSide === 'old') return false;
+    if (controls.surface === 'diff-unified' && sim.selSide === 'deleted') return false;
+    return true;
+  }
+
+  function updateCallout() {
+    const v = controls.version;
+    const s = controls.surface;
+    const st = controls.state;
+    const vp = controls.viewport;
+    let text = '';
+
+    if (vp === 'mobile') {
+      text = 'Mobile (390px): touch long-press is NOT intercepted, so native OS Cut / Copy / Paste works over plain HTTP. Tapping the header PathCopyMenu reads the active selection (or gutter-tapped line) on the fly with middle-truncated paths so #L18-L24 stays visible.';
+    } else if (v === 'current') {
+      if (s !== 'file') {
+        text = 'Diff View: no custom editor context menu at all (only the raw browser menu), and no way to copy line references from code.';
+      } else if (st === 'selection-http' || st === 'deeplink') {
+        text = 'File Viewer: selecting text creates sticky selectedRange, jumps the scroll to center, paints permanent full-line bars, adds the L18-24 x chip in the header, and disables the custom menu when right-clicking directly on selected text.';
+      } else {
+        text = 'File Viewer: right-clicking a line without a prior sticky selectedRange falls through to the raw browser menu with no path/reference copy or Open in Editor.';
+      }
+    } else {
+      if (st === 'caret-http') {
+        text = 'Plain HTTP, caret on L24: no sticky highlight or header chip. Caret line L24 is the target for Copy relative/absolute line reference (#L24) and Open in Editor. Paste stays visible as "Paste (restricted)" with a concise OS shortcut badge (Use ' + MOD + 'V) and tooltip.';
+      } else if (st === 'selection-http') {
+        text = 'Plain HTTP, multi-line selection L18-L24: normal CodeMirror selection only (zero scroll jump, zero header chip). Right-clicking inside selection keeps it intact: Cut/Copy are active, line references target #L18-L24, and Paste shows "Paste (restricted)" + Use ' + MOD + 'V.';
+      } else if (st === 'https') {
+        text = 'HTTPS / localhost: identical menu layout, with Paste enabled via navigator.clipboard.readText() (and soft shortcut fallback if permission is denied). Shift+Right-click always opens the native browser menu.';
+      } else if (st === 'readonly') {
+        text = s === 'file'
+          ? 'Read-only file: Cut and Paste are omitted completely; Copy, Select all, line references (#L19-L21), and Open in Editor remain available.'
+          : 'Diff baseline / deleted chunk: read-only surface omits Cut and Paste, keeps Copy on selected text, and copies plain file paths without misleading current-file #L line numbers.';
+      } else if (st === 'deeplink') {
+        text = 'Incoming link #L18-L24 from chat/URL: scrolls once to line 18 and selects lines 18-24 with ordinary editor selection that clears on the first click or edit; no sticky accent bar and no L18-24 x chip in the header.';
+      }
+    }
+    calloutText.innerHTML = '<strong>' + (v === 'proposed' ? 'Proposed' : 'Current') + '</strong>: ' + text;
+  }
+
+  function renderTopBar() {
+    return `
+      <div class="sf-topbar">
+        <div class="sf-topbar-left">
+          <span class="sf-brand">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2" width="13" height="12" rx="3" fill="var(--sf-accent)"/><path d="M4.5 6h7M4.5 9.5h4.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <span class="sf-brand-text">Subfleet</span>
+          </span>
+          <span class="sf-divider"></span>
+          <span class="sf-status-live" title="Connected">${IC.wifi}</span>
+          <button class="sf-icon-btn" type="button" title="Global activity">${IC.activity}<span class="sf-badge-dot">2</span></button>
+        </div>
+        <div class="sf-topbar-right">
+          <button class="sf-icon-btn" type="button" title="Project groups">${IC.layers}</button>
+          <button class="sf-icon-btn" type="button" title="Search">${IC.search}</button>
+          <button class="sf-icon-btn" type="button" title="Board">${IC.board}</button>
+          <span class="sf-divider sf-topbar-desktop-only"></span>
+          <button class="sf-icon-btn sf-topbar-desktop-only" type="button" title="Reload config">${IC.reload}</button>
+          <button class="sf-icon-btn sf-topbar-desktop-only" type="button" title="Settings">${IC.settings}</button>
+          <button class="sf-icon-btn sf-topbar-desktop-only" type="button" title="Toggle theme">${IC.sun}</button>
+          <button class="sf-icon-btn sf-topbar-mobile-only" type="button" title="More">${IC.more}</button>
+          <span class="sf-divider"></span>
+          <button class="sf-icon-btn" type="button" title="Chats" aria-pressed="${controls.viewport === 'desktop'}">${IC.sidebarL}</button>
+          <button class="sf-icon-btn" type="button" title="Inspector" aria-pressed="${controls.viewport === 'desktop'}">${IC.sidebarR}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSidebars() {
+    const fileActive = controls.surface === 'file';
+    return {
+      left: `
+        <aside class="sf-sidebar" aria-label="Chats">
+          <div class="sf-side-head"><span>Chats</span></div>
+          <div class="sf-side-list">
+            <div class="sf-chat-card is-active">
+              <div class="sf-chat-card-title">Editor context menu &amp; selection</div>
+              <div class="sf-chat-card-meta"><span>subfleet-go</span><span>2m</span></div>
+            </div>
+            <div class="sf-chat-card">
+              <div class="sf-chat-card-title">ACP v2 background delivery</div>
+              <div class="sf-chat-card-meta"><span>subfleet-go</span><span>1h</span></div>
+            </div>
+            <div class="sf-chat-card">
+              <div class="sf-chat-card-title">Diff viewer word wrap</div>
+              <div class="sf-chat-card-meta"><span>subfleet-go</span><span>Yesterday</span></div>
+            </div>
+          </div>
+        </aside>
+      `,
+      right: `
+        <aside class="sf-inspector" aria-label="Inspector">
+          <div class="sf-insp-tabs">
+            <span class="sf-insp-tab">Activity</span>
+            <span class="sf-insp-tab ${!fileActive ? 'is-active' : ''}">Changes</span>
+            <span class="sf-insp-tab ${fileActive ? 'is-active' : ''}">Files</span>
+            <span class="sf-insp-tab">Terminal</span>
+          </div>
+          <div class="sf-side-list">
+            <div class="sf-tree-row">${IC.folder}<span>internal/usecase</span></div>
+            <div class="sf-tree-row is-active" style="padding-left:18px;">
+              <span class="sf-file-icon">${IC.goFile}</span>
+              <span>service.go</span>
+              <span class="sf-git-badge sf-git-m">M</span>
+            </div>
+            <div class="sf-tree-row" style="padding-left:18px;">
+              <span class="sf-file-icon">${IC.goFile}</span>
+              <span>service_test.go</span>
+              <span class="sf-git-badge sf-git-m">M</span>
+            </div>
+            <div class="sf-tree-row" style="padding-left:18px;">
+              <span class="sf-file-icon">${IC.goFile}</span>
+              <span>receipt.go</span>
+              <span class="sf-git-badge sf-git-a">A</span>
+            </div>
+          </div>
+        </aside>
+      `,
+    };
+  }
+
+  function previewPath(text) {
+    const limit = controls.viewport === 'mobile' ? 38 : 48;
+    if (text.length <= limit) return text;
+    return `${text.slice(0, 12)}…${text.slice(-(limit - 13))}`;
+  }
+
+  function renderPathDropdown() {
+    if (!sim.pathMenuOpen) return '';
+    const hasExplicitSelection = Boolean(sim.selRange) && hasCurrentFileLineNumbers();
+    const isCurrentLegacy = controls.version === 'current' && Boolean(sim.legacyRange);
+    const range = isCurrentLegacy ? sim.legacyRange : hasExplicitSelection ? sim.selRange : null;
+
+    if (range) {
+      const tag = formatRangeTag(range.start, range.end);
+      return `
+        <div class="sf-path-dropdown" role="menu" aria-label="Copy path or line reference">
+          <button class="sf-ctx-item" type="button" data-action="copy-rel-line" title="${FILE_REL}${tag}">
+            <span class="sf-ctx-item-icon">${IC.link}</span>
+            <span class="sf-path-item-stack">
+              <span>Copy relative line reference</span>
+              <small>${previewPath(FILE_REL + tag)}</small>
+            </span>
+          </button>
+          <button class="sf-ctx-item" type="button" data-action="copy-abs-line" title="${FILE_ABS}${tag}">
+            <span class="sf-ctx-item-icon">${IC.copy}</span>
+            <span class="sf-path-item-stack">
+              <span>Copy absolute line reference</span>
+              <small>${previewPath(FILE_ABS + tag)}</small>
+            </span>
+          </button>
+          ${controls.version === 'proposed' ? `
+            <div class="sf-ctx-divider"></div>
+            <button class="sf-ctx-item" type="button" data-action="copy-rel-file" title="${FILE_REL}">
+              <span class="sf-ctx-item-icon">${IC.link}</span>
+              <span class="sf-path-item-stack">
+                <span>Copy relative path</span>
+                <small>${previewPath(FILE_REL)}</small>
+              </span>
+            </button>
+            <button class="sf-ctx-item" type="button" data-action="copy-abs-file" title="${FILE_ABS}">
+              <span class="sf-ctx-item-icon">${IC.copy}</span>
+              <span class="sf-path-item-stack">
+                <span>Copy absolute path</span>
+                <small>${previewPath(FILE_ABS)}</small>
+              </span>
+            </button>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="sf-path-dropdown" role="menu" aria-label="Copy file path">
+        <button class="sf-ctx-item" type="button" data-action="copy-rel-file" title="${FILE_REL}">
+          <span class="sf-ctx-item-icon">${IC.link}</span>
+          <span class="sf-path-item-stack">
+            <span>Copy relative path</span>
+            <small>${previewPath(FILE_REL)}</small>
+          </span>
+        </button>
+        <button class="sf-ctx-item" type="button" data-action="copy-abs-file" title="${FILE_ABS}">
+          <span class="sf-ctx-item-icon">${IC.copy}</span>
+          <span class="sf-path-item-stack">
+            <span>Copy absolute path</span>
+            <small>${previewPath(FILE_ABS)}</small>
+          </span>
+        </button>
+      </div>
+    `;
+  }
+
+  function renderViewHeader() {
+    const isFile = controls.surface === 'file';
+    const showLegacyChip = isFile && controls.version === 'current' && Boolean(sim.legacyRange);
+    const chipLabel = sim.legacyRange
+      ? `L${sim.legacyRange.start}${sim.legacyRange.end !== sim.legacyRange.start ? '-' + sim.legacyRange.end : ''}`
+      : '';
+
+    if (isFile) {
+      return `
+        <div class="sf-view-header">
+          <div class="sf-vh-left">
+            <button class="sf-icon-btn" type="button" title="Back">${IC.back}</button>
+            <span class="sf-file-icon">${IC.goFile}</span>
+            <strong class="sf-vh-title" title="${FILE_ABS}"><span class="sf-vh-file">service.go</span></strong>
+            <div class="sf-path-copy-wrap">
+              <button class="sf-path-copy-btn" type="button" data-toggle-path-menu aria-expanded="${sim.pathMenuOpen}" title="Copy file path">
+                ${IC.copy}${IC.down}
+              </button>
+              ${renderPathDropdown()}
+            </div>
+            ${showLegacyChip ? `
+              <span class="sf-line-chip-group">
+                <button class="sf-line-chip-btn" type="button" title="Jump to line">${chipLabel}</button>
+                <button class="sf-line-chip-clear" type="button" data-clear-legacy title="Clear line selection">${IC.close}</button>
+              </span>
+            ` : ''}
+            <span class="sf-size-badge">4.2 KiB</span>
+          </div>
+          <div class="sf-vh-right">
+            <span class="sf-editor-split sf-tool-med" title="Open in VS Code">
+              <button class="sf-ed-go" type="button" data-action="open-editor">${IC.vscode}</button>
+              <button class="sf-ed-pick" type="button">${IC.down}</button>
+            </span>
+            <button class="sf-icon-btn sf-tool-med" type="button" title="Git blame">${IC.blame}</button>
+            <button class="sf-icon-btn" type="button" title="Copy file contents" data-action="copy-whole-file">${IC.copy}</button>
+            <button class="sf-icon-btn sf-tool-low" type="button" title="Expand to full width">${IC.expand}</button>
+            <button class="sf-icon-btn sf-tool-low" type="button" title="Download">${IC.download}</button>
+            <button class="sf-icon-btn sf-tool-low" type="button" title="Open in new tab">${IC.ext}</button>
+            <button class="sf-icon-btn sf-tool-overflow" type="button" title="More actions">${IC.more}</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const isSplit = controls.surface === 'diff-split';
+    const showSplitToggle = controls.viewport === 'desktop';
+    return `
+      <div class="sf-view-header">
+        <div class="sf-vh-left">
+          <button class="sf-icon-btn" type="button" title="Back">${IC.back}</button>
+          <span class="sf-file-icon">${IC.goFile}</span>
+          <strong class="sf-vh-title is-mono" title="${FILE_ABS}">
+            <span class="sf-vh-dir">internal/usecase/</span><span class="sf-vh-file">service.go</span>
+          </strong>
+          <div class="sf-path-copy-wrap">
+            <button class="sf-path-copy-btn" type="button" data-toggle-path-menu aria-expanded="${sim.pathMenuOpen}" title="Copy file path">
+              ${IC.copy}${IC.down}
+            </button>
+            ${renderPathDropdown()}
+          </div>
+        </div>
+        <div class="sf-vh-right">
+          <span class="sf-editor-split sf-tool-med" title="Open in VS Code">
+            <button class="sf-ed-go" type="button" data-action="open-editor">${IC.vscode}</button>
+            <button class="sf-ed-pick" type="button">${IC.down}</button>
+          </span>
+          ${showSplitToggle ? `
+            <div class="sf-segmented" role="group" aria-label="Diff layout">
+              <button type="button" class="${isSplit ? 'is-active' : ''}" data-switch-surface="diff-split">Split</button>
+              <button type="button" class="${!isSplit ? 'is-active' : ''}" data-switch-surface="diff-unified">Unified</button>
+            </div>
+          ` : ''}
+          <button class="sf-icon-btn sf-tool-med" type="button" title="Word wrap">${IC.wrap}</button>
+          <button class="sf-icon-btn sf-tool-low" type="button" title="Expand context">${IC.context}</button>
+          <span class="sf-divider sf-tool-med"></span>
+          <button class="sf-icon-btn sf-tool-low" type="button" title="Show in Files">${IC.folder}</button>
+          <button class="sf-icon-btn" type="button" title="Previous file">${IC.left}</button>
+          <span class="sf-diff-count">2/5</span>
+          <button class="sf-icon-btn" type="button" title="Next file">${IC.next}</button>
+          <button class="sf-icon-btn sf-tool-low" type="button" title="Refresh diff">${IC.reload}</button>
+          <button class="sf-icon-btn sf-tool-low" type="button" title="Expand to full width">${IC.expand}</button>
+          <button class="sf-icon-btn sf-tool-low" type="button" title="Open in new tab">${IC.ext}</button>
+          <button class="sf-icon-btn sf-tool-overflow" type="button" title="More actions">${IC.more}</button>
+        </div>
+      </div>
+      <div class="sf-diff-meta">
+        <h4>Unstaged</h4>
+        <span class="sf-layer-pill">M</span>
+        <span class="sf-branch-pill">feat/editor-context-menu</span>
+      </div>
+    `;
+  }
+
+  function renderCodeLine(line, side, diffKind) {
+    const isCurrent = controls.version === 'current';
+    const isLegacy = isCurrent && controls.surface === 'file' && sim.legacyRange &&
+      line.n >= sim.legacyRange.start && line.n <= sim.legacyRange.end;
+    const isSelected = !isLegacy && sim.selRange && sim.selSide === side &&
+      line.n >= sim.selRange.start && line.n <= sim.selRange.end;
+    const isCaret = !sim.selRange && sim.selSide === side && sim.caretLine === line.n &&
+      !(controls.state === 'readonly' && controls.surface === 'file');
+
+    const classes = ['sf-code-row'];
+    if (diffKind === 'del') classes.push('sf-row-del');
+    if (diffKind === 'add') classes.push('sf-row-add');
+    if (isLegacy) classes.push('is-legacy-target');
+    else if (isSelected) classes.push('is-cm-selected');
+    else if (isCaret && isEditableContext()) classes.push('is-active-line');
+
+    const content = isSelected
+      ? `<span class="sf-sel-span">${line.html || ' '}</span>`
+      : isCaret
+        ? `${line.html.slice(0, 0)}<span class="sf-caret"></span>${line.html}`
+        : (line.html || ' ');
+
+    return `
+      <div class="${classes.join(' ')}" data-line="${line.n}" data-side="${side}">
+        <div class="sf-gutter" data-gutter-line="${line.n}" data-side="${side}">${line.n}</div>
+        ${diffKind ? '<div class="sf-change-bar"></div>' : ''}
+        <div class="sf-code-cell">${content}</div>
+      </div>
+    `;
+  }
+
+  function renderEditorSurface() {
+    if (controls.surface === 'file') {
+      return `
+        <div class="sf-editor-area" id="editor-surface">
+          <div class="sf-code-table">
+            ${SOURCE_LINES.map((l) => renderCodeLine(l, 'new', '')).join('')}
+          </div>
+          ${renderActiveOverlay()}
+        </div>
+      `;
+    }
+
+    if (controls.surface === 'diff-split' && controls.viewport === 'desktop') {
+      return `
+        <div class="sf-editor-area" id="editor-surface">
+          <div class="sf-collapsed-lines">15 unchanged lines</div>
+          <div class="sf-split-grid">
+            <div class="sf-split-pane" data-pane="old">
+              <div class="sf-code-table">
+                ${DIFF_OLD.map((l) => renderCodeLine(l, 'old', l.kind)).join('')}
+              </div>
+            </div>
+            <div class="sf-split-pane" data-pane="new">
+              <div class="sf-code-table">
+                ${DIFF_NEW.map((l) => renderCodeLine(l, 'new', l.kind)).join('')}
+              </div>
+            </div>
+          </div>
+          ${renderActiveOverlay()}
+        </div>
+      `;
+    }
+
+    // Unified Diff (also used automatically for Narrow/Mobile)
+    const deletedSelected = sim.selRange && sim.selSide === 'deleted';
+    const preRows = DIFF_NEW.slice(0, 3).map((l) => renderCodeLine(l, 'new', l.kind)).join('');
+    const deletedBlock = `
+      <div class="sf-deleted-chunk" data-side="deleted" data-deleted-chunk="true">
+        ${DIFF_OLD.slice(3, 7).map((l) => {
+          const sel = deletedSelected && l.n >= sim.selRange.start && l.n <= sim.selRange.end;
+          return `<div class="sf-deleted-line ${sel ? 'is-cm-selected' : ''}">${sel ? `<span class="sf-sel-span">${l.html}</span>` : l.html}</div>`;
+        }).join('')}
+      </div>
+    `;
+    const postRows = DIFF_NEW.slice(3).map((l) => renderCodeLine(l, 'new', l.kind)).join('');
+
+    return `
+      <div class="sf-editor-area" id="editor-surface">
+        <div class="sf-collapsed-lines">15 unchanged lines</div>
+        <div class="sf-code-table">
+          ${preRows}
+          ${deletedBlock}
+          ${postRows}
+        </div>
+        ${renderActiveOverlay()}
+      </div>
+    `;
+  }
+
+  function renderActiveOverlay() {
+    if (!sim.menuOpen) return '';
+
+    // Mobile touch callout simulation (native OS popup — never intercepted)
+    if (sim.menuKind === 'touch' || controls.viewport === 'mobile') {
+      const top = Math.max(26, Math.min(sim.menuPos.y - 46, 260));
+      const left = 24;
+      const editable = isEditableContext();
+      return `
+        <div class="sf-native-touch-callout" style="top:${top}px; left:${left}px;" role="toolbar" aria-label="Native OS touch callout">
+          ${editable ? '<button type="button" data-action="cut">Cut</button>' : ''}
+          <button type="button" data-action="copy">Copy</button>
+          ${editable ? '<button type="button" data-action="native-paste">Paste</button>' : ''}
+          <button type="button" data-action="select-all">Select All</button>
+          <span class="sf-native-touch-arrow"></span>
+        </div>
+      `;
+    }
+
+    // Native browser desktop menu (Current fallback or Shift+Right-click)
+    if (sim.menuKind === 'browser') {
+      const x = Math.min(sim.menuPos.x, controls.viewport === 'narrow' ? 480 : 620);
+      const y = Math.min(sim.menuPos.y, 210);
+      return `
+        <div class="sf-browser-menu" style="left:${x}px; top:${y}px;" role="menu" aria-label="Native browser context menu">
+          <div class="sf-browser-menu-row ${sim.selRange ? '' : 'is-muted'}"><span>Cut</span><span>${MOD}X</span></div>
+          <div class="sf-browser-menu-row ${sim.selRange ? '' : 'is-muted'}"><span>Copy</span><span>${MOD}C</span></div>
+          <div class="sf-browser-menu-row"><span>Paste</span><span>${MOD}V</span></div>
+          <div class="sf-ctx-divider"></div>
+          <div class="sf-browser-menu-row"><span>Translate to English</span><span></span></div>
+          <div class="sf-browser-menu-row"><span>Inspect</span><span></span></div>
+        </div>
+      `;
+    }
+
+    // Current legacy highlighted-row menu (File Viewer only)
+    if (controls.version === 'current' && controls.surface === 'file') {
+      const x = Math.min(sim.menuPos.x, controls.viewport === 'narrow' ? 410 : 540);
+      const y = Math.min(sim.menuPos.y, 220);
+      return `
+        <div class="sf-ctx-menu" style="left:${x}px; top:${y}px;" role="menu" aria-label="Highlighted line actions">
+          <button class="sf-ctx-item" type="button" data-action="open-editor">
+            <span class="sf-ctx-item-icon">${IC.vscode}</span>
+            <span class="sf-ctx-item-label">Open in VS Code</span>
+            <span class="sf-ctx-chevron">${IC.right}</span>
+          </button>
+          <div class="sf-ctx-divider"></div>
+          <button class="sf-ctx-item" type="button" data-action="copy-rel-line">
+            <span class="sf-ctx-item-icon">${IC.link}</span>
+            <span class="sf-ctx-item-label">Copy relative line reference</span>
+          </button>
+          <button class="sf-ctx-item" type="button" data-action="copy-abs-line">
+            <span class="sf-ctx-item-icon">${IC.copy}</span>
+            <span class="sf-ctx-item-label">Copy absolute line reference</span>
+          </button>
+          <div class="sf-ctx-divider"></div>
+          <button class="sf-ctx-item" type="button" data-action="copy">
+            <span class="sf-ctx-item-icon">${IC.copy}</span>
+            <span class="sf-ctx-item-label">Copy contents</span>
+          </button>
+        </div>
+      `;
+    }
+
+    // Proposed unified IDE-style editor context menu
+    const editable = isEditableContext();
+    const hasSel = Boolean(sim.selRange);
+    const canProgrammaticPaste = controls.state === 'https';
+    const hasLines = hasCurrentFileLineNumbers();
+    const range = activeTargetRange();
+    const rangeTag = formatRangeTag(range.start, range.end);
+
+    const maxX = controls.viewport === 'narrow' ? 410 : 515;
+    const x = Math.max(12, Math.min(sim.menuPos.x, maxX));
+    const y = Math.max(12, Math.min(sim.menuPos.y, 295));
+    const flipSub = x > maxX - 140;
+
+    return `
+      <div class="sf-ctx-menu ${flipSub ? 'is-flip-sub' : ''}" style="left:${x}px; top:${y}px;" role="menu" aria-label="Editor context menu">
+        ${editable ? `
+          <button class="sf-ctx-item" type="button" ${hasSel ? '' : 'disabled'} data-action="cut">
+            <span class="sf-ctx-item-icon">${IC.cut}</span>
+            <span class="sf-ctx-item-label">Cut</span>
+            <span class="sf-ctx-extra">${MOD}X</span>
+          </button>
+        ` : ''}
+        <button class="sf-ctx-item" type="button" ${hasSel ? '' : 'disabled'} data-action="copy">
+          <span class="sf-ctx-item-icon">${IC.copy}</span>
+          <span class="sf-ctx-item-label">Copy</span>
+          <span class="sf-ctx-extra">${MOD}C</span>
+        </button>
+        ${editable ? `
+          <button
+            class="sf-ctx-item"
+            type="button"
+            ${canProgrammaticPaste ? '' : 'disabled'}
+            data-action="paste"
+            title="${canProgrammaticPaste ? 'Paste from clipboard' : 'Clipboard read is unavailable over plain HTTP. Press ' + MOD + 'V or Shift+Right-click.'}"
+          >
+            <span class="sf-ctx-item-icon">${IC.paste}</span>
+            <span class="sf-ctx-item-label">${canProgrammaticPaste ? 'Paste' : 'Paste <span class="sf-ctx-reason">(restricted)</span>'}</span>
+            <span class="sf-ctx-extra ${canProgrammaticPaste ? '' : 'is-actionable-hint'}">${canProgrammaticPaste ? MOD + 'V' : 'Use ' + MOD + 'V'}</span>
+          </button>
+        ` : ''}
+        <button class="sf-ctx-item" type="button" data-action="select-all">
+          <span class="sf-ctx-item-icon">${IC.selectAll}</span>
+          <span class="sf-ctx-item-label">Select all</span>
+          <span class="sf-ctx-extra">${MOD}A</span>
+        </button>
+
+        <div class="sf-ctx-divider"></div>
+
+        <button class="sf-ctx-item" type="button" data-action="${hasLines ? 'copy-rel-line' : 'copy-rel-file'}" title="${FILE_REL}${hasLines ? rangeTag : ''}">
+          <span class="sf-ctx-item-icon">${IC.link}</span>
+          <span class="sf-ctx-item-label">${hasLines ? 'Copy relative line reference' : 'Copy relative path'}</span>
+          ${hasLines ? `<span class="sf-ctx-extra">${rangeTag}</span>` : ''}
+        </button>
+        <button class="sf-ctx-item" type="button" data-action="${hasLines ? 'copy-abs-line' : 'copy-abs-file'}" title="${FILE_ABS}${hasLines ? rangeTag : ''}">
+          <span class="sf-ctx-item-icon">${IC.copy}</span>
+          <span class="sf-ctx-item-label">${hasLines ? 'Copy absolute line reference' : 'Copy absolute path'}</span>
+          ${hasLines ? `<span class="sf-ctx-extra">${rangeTag}</span>` : ''}
+        </button>
+
+        <div class="sf-ctx-divider"></div>
+
+        <div class="sf-ctx-has-sub ${sim.menuSubOpen ? 'is-sub-open' : ''}" style="position:relative;">
+          <button class="sf-ctx-item" type="button" data-action="open-editor">
+            <span class="sf-ctx-item-icon">${IC.vscode}</span>
+            <span class="sf-ctx-item-label">Open in VS Code</span>
+            ${hasLines ? `<span class="sf-ctx-extra">L${range.start}</span>` : ''}
+            <span class="sf-ctx-chevron">${IC.right}</span>
+          </button>
+          <div class="sf-ctx-submenu" role="menu">
+            <button class="sf-ctx-item" type="button" data-action="open-editor-preset" data-editor="VS Code"><span class="sf-ctx-item-label">VS Code</span></button>
+            <button class="sf-ctx-item" type="button" data-action="open-editor-preset" data-editor="Cursor"><span class="sf-ctx-item-label">Cursor</span></button>
+            <button class="sf-ctx-item" type="button" data-action="open-editor-preset" data-editor="Zed"><span class="sf-ctx-item-label">Zed</span></button>
+            <button class="sf-ctx-item" type="button" data-action="open-editor-preset" data-editor="GoLand"><span class="sf-ctx-item-label">GoLand</span></button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function render() {
+    frame.dataset.theme = controls.theme;
+    frame.dataset.viewport = controls.viewport;
+    frame.dataset.version = controls.version;
+    frame.dataset.surface = controls.surface;
+    frame.dataset.state = controls.state;
+
+    document.querySelectorAll('[data-rv-group]').forEach((group) => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === controls[key]));
+      });
+    });
+
+    const sidebars = renderSidebars();
+    root.innerHTML = `
+      ${renderTopBar()}
+      <div class="sf-workbench">
+        ${sidebars.left}
+        <section class="sf-center">
+          ${renderViewHeader()}
+          ${renderEditorSurface()}
+        </section>
+        ${sidebars.right}
+      </div>
+    `;
+
+    updateCallout();
+  }
+
+  // Reviewer toolbar clicks
+  document.querySelectorAll('[data-rv-group]').forEach((group) => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (event) => {
+      const btn = event.target.closest('.rv-btn');
+      if (!btn) return;
+      controls[key] = btn.dataset.value;
+      if (key !== 'theme') applyPresetState();
+      render();
+    });
+  });
+
+  // Interactive simulated UI clicks
+  root.addEventListener('click', (event) => {
+    const switchBtn = event.target.closest('[data-switch-surface]');
+    if (switchBtn) {
+      controls.surface = switchBtn.dataset.switchSurface;
+      applyPresetState();
+      render();
+      return;
+    }
+
+    const pathBtn = event.target.closest('[data-toggle-path-menu]');
+    if (pathBtn) {
+      event.stopPropagation();
+      sim.pathMenuOpen = !sim.pathMenuOpen;
+      sim.menuOpen = false;
+      render();
+      return;
+    }
+
+    const clearLegacy = event.target.closest('[data-clear-legacy]');
+    if (clearLegacy) {
+      sim.legacyRange = null;
+      sim.selRange = null;
+      sim.menuOpen = false;
+      render();
+      return;
+    }
+
+    const actionEl = event.target.closest('[data-action]');
+    if (actionEl) {
+      const action = actionEl.dataset.action;
+      const range = activeTargetRange();
+      const tag = formatRangeTag(range.start, range.end);
+      if (action === 'copy') showToast('Copied selected text');
+      else if (action === 'cut') {
+        sim.selRange = null;
+        showToast('Cut selected text');
+      } else if (action === 'paste' || action === 'native-paste') {
+        showToast('Pasted from clipboard at line ' + sim.caretLine);
+      } else if (action === 'select-all') {
+        sim.selRange = { start: 12, end: 31 };
+        showToast('Selected all lines');
+      } else if (action === 'copy-rel-line') {
+        showToast('Copied ' + FILE_REL + tag);
+      } else if (action === 'copy-abs-line') {
+        showToast('Copied ' + FILE_ABS + tag);
+      } else if (action === 'copy-rel-file') {
+        showToast('Copied ' + FILE_REL);
+      } else if (action === 'copy-abs-file') {
+        showToast('Copied ' + FILE_ABS);
+      } else if (action === 'copy-whole-file') {
+        showToast('Copied file contents');
+      } else if (action === 'open-editor' || action === 'open-editor-preset') {
+        const ed = actionEl.dataset.editor || 'VS Code';
+        const lineSuffix = hasCurrentFileLineNumbers() ? ' at line ' + range.start : '';
+        showToast('Opened in ' + ed + lineSuffix);
+      }
+      sim.menuOpen = false;
+      sim.pathMenuOpen = false;
+      render();
+      return;
+    }
+
+    // Line / gutter clicking inside the simulated editor
+    const row = event.target.closest('.sf-code-row');
+    if (row) {
+      const lineNum = Number(row.dataset.line);
+      const side = row.dataset.side || 'new';
+      sim.menuOpen = false;
+      sim.pathMenuOpen = false;
+
+      if (event.shiftKey) {
+        const anchor = sim.selRange ? sim.selRange.start : sim.caretLine;
+        const start = Math.min(anchor, lineNum);
+        const end = Math.max(anchor, lineNum);
+        sim.selRange = { start, end };
+        sim.selSide = side;
+        if (controls.version === 'current' && controls.surface === 'file') {
+          sim.legacyRange = { start, end };
+        }
+      } else if (event.target.closest('.sf-gutter')) {
+        sim.caretLine = lineNum;
+        sim.selRange = { start: lineNum, end: lineNum };
+        sim.selSide = side;
+        if (controls.version === 'current' && controls.surface === 'file') {
+          sim.legacyRange = { start: lineNum, end: lineNum };
+        }
+      } else {
+        // Plain click in code: moves caret & clears ordinary selection (in Current, legacyRange stays stuck!)
+        sim.caretLine = lineNum;
+        sim.selRange = null;
+        sim.selSide = side;
+      }
+      render();
+      return;
+    }
+
+    if (sim.menuOpen || sim.pathMenuOpen) {
+      sim.menuOpen = false;
+      sim.pathMenuOpen = false;
+      render();
+    }
+  });
+
+  // Interactive right-click inside the simulated editor
+  root.addEventListener('contextmenu', (event) => {
+    const surface = event.target.closest('#editor-surface');
+    if (!surface) return;
+    event.preventDefault();
+
+    const rect = surface.getBoundingClientRect();
+    const x = event.clientX - rect.left + surface.scrollLeft;
+    const y = event.clientY - rect.top + surface.scrollTop;
+
+    const deletedChunk = event.target.closest('[data-deleted-chunk]');
+    const row = event.target.closest('.sf-code-row');
+
+    if (deletedChunk) {
+      sim.selSide = 'deleted';
+      if (!sim.selRange) sim.selRange = { start: 19, end: 21 };
+    } else if (row) {
+      const lineNum = Number(row.dataset.line);
+      const side = row.dataset.side || 'new';
+      const insideSelection = sim.selRange && sim.selSide === side &&
+        lineNum >= sim.selRange.start && lineNum <= sim.selRange.end;
+      if (!insideSelection) {
+        // IDE behavior: right-clicking outside selection moves caret to clicked line
+        sim.caretLine = lineNum;
+        sim.selRange = null;
+        sim.selSide = side;
+      }
+    }
+
+    sim.pathMenuOpen = false;
+    sim.menuOpen = true;
+    sim.menuPos = { x, y };
+
+    if (controls.viewport === 'mobile') {
+      sim.menuKind = 'touch';
+    } else if (event.shiftKey) {
+      sim.menuKind = 'browser';
+      showToast('Shift+Right-click opened native browser menu');
+    } else if (controls.version === 'current') {
+      sim.menuKind = controls.surface === 'file' && sim.legacyRange ? 'custom' : 'browser';
+    } else {
+      sim.menuKind = 'custom';
+    }
+    render();
+  });
+
+  // Escape closes open menus
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && (sim.menuOpen || sim.pathMenuOpen)) {
+      sim.menuOpen = false;
+      sim.pathMenuOpen = false;
+      render();
+    }
+  });
+
+  applyPresetState();
+  render();
+})();
+</script>
+</body>
+</html>

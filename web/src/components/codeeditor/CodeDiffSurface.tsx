@@ -18,7 +18,7 @@ import {
 } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import {
-  type RefObject,
+  type Ref,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -26,7 +26,24 @@ import {
   useRef,
 } from 'react';
 import { createBaseEditorExtensions, editableExtensions, replaceViewDoc } from './cmShared';
-import { partialChanges, partialDeletions } from './diffHighlights';
+import type { DiffChunkMetric } from './diffChunks';
+import {
+  type ActiveChunkAnchor,
+  activateSplitChunk,
+  activateUnifiedChunk,
+  activeChunkAnchorField,
+  JUMP_HIGHLIGHT_DURATION_MS,
+  JUMP_TARGET_LINE,
+  jumpHighlightField,
+  measureDeletedFileMetrics,
+  measureSplitChunkMetrics,
+  measureUnifiedChunkMetrics,
+  partialChanges,
+  partialDeletions,
+  resolveActiveChunkIndex,
+  setActiveChunkAnchor,
+  setJumpHighlight,
+} from './diffHighlights';
 import { loadLanguageSupport } from './languages';
 import './codeEditor.css';
 
@@ -36,12 +53,14 @@ const DIFF_CONFIG: DiffConfig = { scanLimit: 1000, timeout: 1000 };
 /** Default unchanged-region folding thresholds matching Git diff context. */
 const COLLAPSE_UNCHANGED = { margin: 3, minSize: 4 } as const;
 
-/** Internal editor history and selection snapshot preserved across Split <-> Unified layout switches. */
+/** Internal editor history, selection, and active-chunk anchor preserved across layout switches. */
 interface DiffTransferState {
   /** Immutable CodeMirror history field value from the active working-tree editor. */
   history?: unknown;
   /** Active selection in the working-tree editor. */
   selection?: EditorSelection;
+  /** Last navigated diff chunk anchor carried across Split <-> Unified remounts. */
+  activeChunkAnchor?: ActiveChunkAnchor | null;
 }
 
 /** Live imperative handle exposed by CodeDiffSurface for find, navigation, and focus control. */
@@ -52,6 +71,14 @@ export interface CodeDiffHandle {
   getViews: () => { a?: EditorView; b?: EditorView; unified?: EditorView };
   /** Scrolls a match range into view on the specified side. */
   revealMatch: (side: 'a' | 'b' | 'unified', from: number, to?: number) => void;
+  /** Returns measured chunk geometry and line ranges relative to originTop (defaulting to document top). */
+  getChunkMetrics: (originTop?: number) => DiffChunkMetric[];
+  /** Returns the current chunk index matching the live-mapped active anchor, or -1 if none. */
+  getActiveChunkIndex: () => number;
+  /** Activates chunkIndex as the navigation anchor, optionally flashing a transient arrival highlight. */
+  activateChunk: (chunkIndex: number, pulse?: boolean) => void;
+  /** Clears any active transient jump arrival highlight inside this surface. */
+  clearHighlight: () => void;
 }
 
 /** Props for the unified CodeMirror 6 diff surface supporting Split and Unified layouts. */
@@ -86,8 +113,10 @@ export interface CodeDiffSurfaceProps {
   onDocChange?: (doc: Text) => void;
   /** Called when the user presses Cmd/Ctrl+S in an editable diff. */
   onSave?: () => void;
+  /** Called when diff chunks or layout geometry change so overview markers can resync. */
+  onLayoutChange?: () => void;
   /** Optional imperative handle. */
-  handleRef?: RefObject<CodeDiffHandle | null>;
+  handleRef?: Ref<CodeDiffHandle>;
 }
 
 /**
@@ -110,12 +139,16 @@ export function CodeDiffSurface({
   extensions,
   onDocChange,
   onSave,
+  onLayoutChange,
   handleRef,
 }: CodeDiffSurfaceProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mergeViewRef = useRef<MergeView | null>(null);
   const unifiedViewRef = useRef<EditorView | null>(null);
   const transferRef = useRef<DiffTransferState | undefined>(undefined);
+  const jumpTimerRef = useRef<number | null>(null);
+  const jumpFrameRef = useRef<number | null>(null);
+  const pulsedWidgetRef = useRef<Element | null>(null);
 
   const oldDocRef = useRef(oldDoc);
   oldDocRef.current = oldDoc;
@@ -126,6 +159,10 @@ export function CodeDiffSurface({
   onDocChangeRef.current = onDocChange;
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
+  const onLayoutChangeRef = useRef(onLayoutChange);
+  onLayoutChangeRef.current = onLayoutChange;
+  const deletedFileRef = useRef(deletedFile);
+  deletedFileRef.current = deletedFile;
   const lineWrapRef = useRef(lineWrap);
   lineWrapRef.current = lineWrap;
   const expandUnchangedRef = useRef(expandUnchanged);
@@ -155,6 +192,22 @@ export function CodeDiffSurface({
     }
   }, []);
 
+  const clearJumpHighlight = useCallback(() => {
+    if (jumpTimerRef.current !== null) {
+      window.clearTimeout(jumpTimerRef.current);
+      jumpTimerRef.current = null;
+    }
+    if (jumpFrameRef.current !== null) {
+      cancelAnimationFrame(jumpFrameRef.current);
+      jumpFrameRef.current = null;
+    }
+    if (pulsedWidgetRef.current) {
+      pulsedWidgetRef.current.classList.remove(JUMP_TARGET_LINE);
+      pulsedWidgetRef.current = null;
+    }
+    dispatchToAllViews(setJumpHighlight.of(null));
+  }, [dispatchToAllViews]);
+
   useImperativeHandle(
     handleRef,
     () => ({
@@ -182,8 +235,98 @@ export function CodeDiffSurface({
           effects: EditorView.scrollIntoView(start, { y: 'center' }),
         });
       },
+      getChunkMetrics: (originTop) => {
+        if (mergeViewRef.current) {
+          return measureSplitChunkMetrics(
+            mergeViewRef.current.a,
+            mergeViewRef.current.b,
+            originTop,
+          );
+        }
+        if (unifiedViewRef.current) {
+          return deletedFileRef.current
+            ? measureDeletedFileMetrics(unifiedViewRef.current, originTop)
+            : measureUnifiedChunkMetrics(unifiedViewRef.current, originTop);
+        }
+        return [];
+      },
+      getActiveChunkIndex: () => {
+        if (mergeViewRef.current) {
+          return resolveActiveChunkIndex(
+            mergeViewRef.current.b,
+            mergeViewRef.current.a.state.doc,
+            false,
+          );
+        }
+        if (unifiedViewRef.current) {
+          const docA = deletedFileRef.current
+            ? unifiedViewRef.current.state.doc
+            : getOriginalDoc(unifiedViewRef.current.state);
+          return resolveActiveChunkIndex(unifiedViewRef.current, docA, deletedFileRef.current);
+        }
+        return -1;
+      },
+      activateChunk: (chunkIndex, pulse = true) => {
+        if (chunkIndex < 0) return;
+        if (pulse) clearJumpHighlight();
+        const scheduleClear = () => {
+          jumpTimerRef.current = window.setTimeout(() => {
+            jumpTimerRef.current = null;
+            clearJumpHighlight();
+          }, JUMP_HIGHLIGHT_DURATION_MS);
+        };
+
+        if (mergeViewRef.current) {
+          if (
+            activateSplitChunk(mergeViewRef.current.a, mergeViewRef.current.b, chunkIndex, pulse) &&
+            pulse
+          ) {
+            scheduleClear();
+          }
+          return;
+        }
+
+        const view = unifiedViewRef.current;
+        if (!view) return;
+        const { activated, deletedWidgetAnchor } = activateUnifiedChunk(
+          view,
+          chunkIndex,
+          deletedFileRef.current,
+          pulse,
+        );
+        if (!activated || !pulse) return;
+
+        // Highlight Unified read-only deletion widgets alongside or instead of document lines.
+        if (deletedWidgetAnchor !== undefined) {
+          const applyWidgetClass = () => {
+            for (const widget of view.contentDOM.querySelectorAll('.cm-deletedChunk')) {
+              try {
+                if (view.posAtDOM(widget) === deletedWidgetAnchor) {
+                  widget.classList.add(JUMP_TARGET_LINE);
+                  pulsedWidgetRef.current = widget;
+                  return true;
+                }
+              } catch {
+                // Ignore detached or unmapped DOM nodes during concurrent updates.
+              }
+            }
+            return false;
+          };
+          jumpFrameRef.current = requestAnimationFrame(() => {
+            jumpFrameRef.current = null;
+            if (!applyWidgetClass()) {
+              jumpFrameRef.current = requestAnimationFrame(() => {
+                jumpFrameRef.current = null;
+                applyWidgetClass();
+              });
+            }
+          });
+        }
+        scheduleClear();
+      },
+      clearHighlight: clearJumpHighlight,
     }),
-    [],
+    [clearJumpHighlight],
   );
 
   // Mount Split MergeView or Unified EditorView, transferring working-tree historyField across switches.
@@ -203,11 +346,27 @@ export function CodeDiffSurface({
         : []),
     ];
 
+    const layoutUpdateListener = EditorView.updateListener.of((update) => {
+      const hasLayoutEffect = update.transactions.some((tr) =>
+        tr.effects.some(
+          (effect) => !effect.is(setJumpHighlight) && !effect.is(setActiveChunkAnchor),
+        ),
+      );
+      if (update.docChanged || update.geometryChanged || hasLayoutEffect) {
+        onLayoutChangeRef.current?.();
+      }
+    });
+
     const workingUpdateListener = EditorView.updateListener.of((update) => {
       if (update.docChanged) {
         onDocChangeRef.current?.(update.state.doc);
       }
     });
+
+    const anchorExtension: Extension =
+      priorTransfer?.activeChunkAnchor !== undefined
+        ? activeChunkAnchorField.init(() => priorTransfer.activeChunkAnchor ?? null)
+        : activeChunkAnchorField;
 
     const compartments = compartmentsRef.current;
     const baselineExtensions: Extension[] = [
@@ -218,6 +377,9 @@ export function CodeDiffSurface({
       }),
       ...editableExtensions(false),
       partialChanges,
+      jumpHighlightField,
+      anchorExtension,
+      layoutUpdateListener,
       compartments.wrap.of(currentWrap),
       compartments.language.of([]),
       compartments.extra.of(currentExtra),
@@ -234,7 +396,10 @@ export function CodeDiffSurface({
       compartments.language.of([]),
       compartments.extra.of(currentExtra),
       partialChanges,
+      jumpHighlightField,
+      anchorExtension,
       ...(mergeExtension ? [mergeExtension, partialDeletions] : []),
+      layoutUpdateListener,
       workingUpdateListener,
     ];
 
@@ -258,14 +423,18 @@ export function CodeDiffSurface({
       mergeViewRef.current = mergeView;
       unifiedViewRef.current = null;
       lastSyncVersionRef.current = syncVersionRef.current;
+      onLayoutChangeRef.current?.();
 
       return () => {
+        clearJumpHighlight();
         transferRef.current = {
           history: mergeView.b.state.field(historyField, false),
           selection: mergeView.b.state.selection,
+          activeChunkAnchor: mergeView.b.state.field(activeChunkAnchorField, false) ?? null,
         };
         mergeView.destroy();
         mergeViewRef.current = null;
+        onLayoutChangeRef.current?.();
       };
     }
 
@@ -281,10 +450,16 @@ export function CodeDiffSurface({
       unifiedViewRef.current = deletedView;
       mergeViewRef.current = null;
       lastSyncVersionRef.current = syncVersionRef.current;
+      onLayoutChangeRef.current?.();
 
       return () => {
+        clearJumpHighlight();
+        transferRef.current = {
+          activeChunkAnchor: deletedView.state.field(activeChunkAnchorField, false) ?? null,
+        };
         deletedView.destroy();
         unifiedViewRef.current = null;
+        onLayoutChangeRef.current?.();
       };
     }
 
@@ -310,16 +485,20 @@ export function CodeDiffSurface({
     unifiedViewRef.current = unifiedView;
     mergeViewRef.current = null;
     lastSyncVersionRef.current = syncVersionRef.current;
+    onLayoutChangeRef.current?.();
 
     return () => {
+      clearJumpHighlight();
       transferRef.current = {
         history: unifiedView.state.field(historyField, false),
         selection: unifiedView.state.selection,
+        activeChunkAnchor: unifiedView.state.field(activeChunkAnchorField, false) ?? null,
       };
       unifiedView.destroy();
       unifiedViewRef.current = null;
+      onLayoutChangeRef.current?.();
     };
-  }, [layout, deletedFile]);
+  }, [layout, deletedFile, clearJumpHighlight]);
 
   // Wait for the editable buffer to receive its initial disk snapshot before reading chunks.
   useEffect(() => {
@@ -360,6 +539,7 @@ export function CodeDiffSurface({
     const collapseOption = expandUnchanged ? undefined : COLLAPSE_UNCHANGED;
     if (mergeViewRef.current) {
       mergeViewRef.current.reconfigure({ collapseUnchanged: collapseOption });
+      onLayoutChangeRef.current?.();
     } else if (unifiedViewRef.current && !deletedFile) {
       const currentOriginal = getOriginalDoc(unifiedViewRef.current.state);
       unifiedViewRef.current.dispatch({

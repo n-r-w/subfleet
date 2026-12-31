@@ -1,9 +1,11 @@
 import { redo, undo } from '@codemirror/commands';
+import { Chunk } from '@codemirror/merge';
 import { Text } from '@codemirror/state';
 import { act, fireEvent, render } from '@testing-library/react';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { type CodeDiffHandle, CodeDiffSurface } from './CodeDiffSurface';
+import { describeDiffChunk, JUMP_TARGET_LINE } from './diffHighlights';
 
 describe('CodeDiffSurface', () => {
   // Full lines use only the row tint, even alongside a word replacement.
@@ -233,5 +235,184 @@ describe('CodeDiffSurface', () => {
 
     // Assert Unified view synced to the third document.
     expect(handleRef.current?.getViews().unified?.state.doc.toString()).toBe('third');
+  });
+
+  // Exposes classified add, mod, and del chunk metrics and highlights targeted chunks without moving caret.
+  it.each(['split', 'unified'] as const)(
+    'reports chunk metrics and highlights targeted chunks in %s layout without moving caret',
+    (layout) => {
+      // Arrange a multi-chunk diff containing pure addition, modification, and pure deletion.
+      const handleRef = createRef<CodeDiffHandle>();
+      const oldDoc = Text.of([
+        'line 1',
+        'line 2',
+        'line 3',
+        'old mod',
+        'line 5',
+        'line 6',
+        'deleted line',
+        'line 8',
+      ]);
+      const newDoc = Text.of([
+        'line 1',
+        'added line',
+        'line 2',
+        'line 3',
+        'new mod',
+        'line 5',
+        'line 6',
+        'line 8',
+      ]);
+
+      const { container } = render(
+        <CodeDiffSurface
+          oldDoc={oldDoc}
+          newDoc={newDoc}
+          editable={false}
+          layout={layout}
+          lineWrap={false}
+          expandUnchanged
+          handleRef={handleRef}
+        />,
+      );
+
+      // Act & Assert: chunk metrics classify all three hunks in order with accurate line spans.
+      const metrics = handleRef.current?.getChunkMetrics() ?? [];
+      expect(metrics.map(({ kind, startLine, endLine }) => ({ kind, startLine, endLine }))).toEqual(
+        [
+          { kind: 'add', startLine: 2, endLine: 2 },
+          { kind: 'mod', startLine: 5, endLine: 5 },
+          { kind: 'del', startLine: 7, endLine: 7 },
+        ],
+      );
+      const [addMetric, modMetric, delMetric] = metrics;
+      if (!addMetric || !modMetric || !delMetric) throw new Error('Expected three chunk metrics');
+      expect(modMetric.top).toBeGreaterThan(addMetric.top);
+      expect(delMetric.top).toBeGreaterThan(modMetric.top);
+
+      // Act: activate the modification chunk with pulse and confirm caret stays at 0 while target lines highlight.
+      const workingView = handleRef.current?.getViews().b ?? handleRef.current?.getViews().unified;
+      expect(workingView?.state.selection.main.head).toBe(0);
+      act(() => {
+        handleRef.current?.activateChunk(1, true);
+      });
+      const highlighted = Array.from(
+        container.querySelectorAll(`.${JUMP_TARGET_LINE}`),
+        (el) => el.textContent,
+      );
+      expect(highlighted).toContain('new mod');
+      expect(handleRef.current?.getActiveChunkIndex()).toBe(1);
+      expect(workingView?.state.selection.main.head).toBe(0);
+    },
+  );
+
+  // Classifies empty sides, final newlines, trailing deletions, and inline edits directly via describeDiffChunk.
+  it('classifies empty-side, final-newline, trailing-line, and inline diff chunks accurately', () => {
+    // Arrange representative edge-case pairs exercised through CodeMirror's Chunk.build.
+    const describePair = (oldLines: string[], newLines: string[]) => {
+      const docA = Text.of(oldLines);
+      const docB = Text.of(newLines);
+      return Chunk.build(docA, docB).map((chunk) => {
+        const { kind, startLine, endLine } = describeDiffChunk(chunk, docA, docB);
+        return { kind, startLine, endLine };
+      });
+    };
+
+    // Act & Assert
+    expect(describePair(['a', 'b'], [''])).toEqual([{ kind: 'del', startLine: 1, endLine: 2 }]);
+    expect(describePair(['a', 'b', ''], [''])).toEqual([{ kind: 'del', startLine: 1, endLine: 2 }]);
+    expect(describePair([''], ['a', 'b'])).toEqual([{ kind: 'add', startLine: 1, endLine: 2 }]);
+    expect(describePair(['a', 'b'], ['a'])).toEqual([{ kind: 'del', startLine: 2, endLine: 2 }]);
+    expect(describePair(['a'], ['a', 'b'])).toEqual([{ kind: 'add', startLine: 2, endLine: 2 }]);
+    expect(describePair(['return oldValue;'], ['return ;'])).toEqual([
+      { kind: 'mod', startLine: 1, endLine: 1 },
+    ]);
+    expect(describePair(['a'], ['a', ''])).toMatchObject([{ startLine: 1, endLine: 1 }]);
+    expect(describePair(['a', ''], ['a'])).toMatchObject([{ startLine: 1, endLine: 1 }]);
+  });
+
+  // Reports wholly deleted files identically across Split MergeView and the Unified non-merge path.
+  it.each(['split', 'unified'] as const)(
+    'measures wholly deleted files without phantom trailing rows in %s layout',
+    (layout) => {
+      // Arrange a deleted file with trailing LF in the target layout.
+      const handleRef = createRef<CodeDiffHandle>();
+      render(
+        <CodeDiffSurface
+          oldDoc={Text.of(['a', 'b', ''])}
+          newDoc={Text.of([''])}
+          editable={false}
+          layout={layout}
+          deletedFile
+          lineWrap={false}
+          expandUnchanged
+          handleRef={handleRef}
+        />,
+      );
+
+      // Assert both layouts classify the whole file as a pure deletion over real lines 1–2.
+      expect(handleRef.current?.getChunkMetrics()).toMatchObject([
+        { kind: 'del', startLine: 1, endLine: 2 },
+      ]);
+    },
+  );
+
+  // Maps the active chunk anchor through live edits inserted above it and preserves it across layout switches.
+  it('preserves active chunk identity across live edits above it and Split <-> Unified switches', () => {
+    // Arrange an editable Unified diff with modifications at lines 4, 8, and 12.
+    const handleRef = createRef<CodeDiffHandle>();
+    const onLayoutChange = vi.fn();
+    const baseLines = Array.from({ length: 13 }, (_, idx) => `line ${idx + 1}`);
+    const editedLines = [...baseLines];
+    editedLines[3] = 'line 4 changed';
+    editedLines[7] = 'line 8 changed';
+    editedLines[11] = 'line 12 changed';
+
+    const { rerender } = render(
+      <CodeDiffSurface
+        oldDoc={Text.of(baseLines)}
+        newDoc={Text.of(editedLines)}
+        editable
+        layout="unified"
+        lineWrap={false}
+        expandUnchanged
+        onLayoutChange={onLayoutChange}
+        handleRef={handleRef}
+      />,
+    );
+
+    // Act: select the middle change (line 8 -> index 1), then edit line 1 above it to insert a new chunk.
+    act(() => {
+      handleRef.current?.activateChunk(1, true);
+    });
+    expect(handleRef.current?.getActiveChunkIndex()).toBe(1);
+
+    onLayoutChange.mockClear();
+    const view = handleRef.current?.getViews().unified;
+    if (!view) throw new Error('Expected Unified view');
+    act(() => {
+      view.dispatch({ changes: { from: 0, to: 6, insert: 'line 1 edited' } });
+    });
+    const updatedDoc = view.state.doc;
+
+    // Assert: layout callback fired and active chunk shifted cleanly from ordinal 1 to ordinal 2 (still line 8).
+    expect(onLayoutChange).toHaveBeenCalled();
+    expect(handleRef.current?.getChunkMetrics()).toHaveLength(4);
+    expect(handleRef.current?.getActiveChunkIndex()).toBe(2);
+
+    // Act: switch layout to Split and verify active chunk identity stays anchored on chunk 2 (line 8).
+    rerender(
+      <CodeDiffSurface
+        oldDoc={Text.of(baseLines)}
+        newDoc={updatedDoc}
+        editable
+        layout="split"
+        lineWrap={false}
+        expandUnchanged
+        onLayoutChange={onLayoutChange}
+        handleRef={handleRef}
+      />,
+    );
+    expect(handleRef.current?.getActiveChunkIndex()).toBe(2);
   });
 });

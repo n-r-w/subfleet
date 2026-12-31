@@ -1,4 +1,6 @@
 import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
   CompressOutlined,
   ExpandOutlined,
   ExportOutlined,
@@ -13,9 +15,11 @@ import { App as AntApp, Button, type MenuProps, Segmented, Spin, Tooltip } from 
 import {
   lazy,
   type ReactNode,
+  type Ref,
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -31,6 +35,7 @@ import { usePreference } from '../../state/usePreference';
 import { useRetainedQueryError } from '../../state/useRetainedQueryError';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { detachedCheckoutLabel } from '../../utils/format';
+import type { CodeDiffHandle } from '../codeeditor/CodeDiffSurface';
 import {
   createDiscardOverflowItem,
   DIRTY_ACTION_WIDTHS,
@@ -47,6 +52,7 @@ import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { WorktreeLabel } from '../ui/EntityIcon';
+import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { ReadStatus } from '../ui/ReadIssue';
 import {
   COMPACT_EDITOR_WIDTH,
@@ -71,6 +77,11 @@ import {
   projectFileTarget,
   showInFilesLabels,
 } from './changeFiles';
+import {
+  DiffOverviewScrollbar,
+  type DiffSectionEntry,
+  useDiffOverview,
+} from './DiffOverviewScrollbar';
 import {
   checkoutReference,
   Layers,
@@ -98,6 +109,7 @@ const diffHeaderTitleMinWidth = 110;
 const diffHeaderPathCopyWidth = 42;
 const diffHeaderLayoutToggleWidth = 116;
 const diffHeaderDisplayDividerWidth = 13;
+const diffHeaderChangeNavWidth = 73;
 const diffHeaderSteppersCountedWidth = 96;
 const diffHeaderSteppersBareWidth = 58;
 const diffHeaderChangesToggleWidth = 44;
@@ -129,6 +141,14 @@ const displayLabels = {
   changedOnDisk: 'Working-tree diff changed on disk.',
   previewUnavailable: 'Preview unavailable.',
   previewUnavailableWithReason: (reason: string) => `Preview unavailable: ${reason}`,
+};
+/** Accessible names and shortcut tooltips for in-file diff change stepping. */
+const changeNavLabels = {
+  previous: 'Previous change',
+  previousTitle: 'Previous change (Alt+Shift+F5)',
+  next: 'Next change',
+  nextTitle: 'Next change (Alt+F5)',
+  none: 'No changes',
 };
 
 /** Distinguishes wrapping from text alignment in the display toolbar. */
@@ -214,6 +234,8 @@ function ReadOnlyTextSection({
   lineWrap,
   expandUnchanged,
   revealFirstChange,
+  handleRef,
+  onLayoutChange,
 }: {
   /** Bounded non-editable text section from WebDiff. */
   section: WebDiffSection;
@@ -225,6 +247,10 @@ function ReadOnlyTextSection({
   expandUnchanged: boolean;
   /** Only the leading section controls initial scroll. */
   revealFirstChange: boolean;
+  /** Imperative handle registration for cross-section change navigation and overview markers. */
+  handleRef?: Ref<CodeDiffHandle>;
+  /** Notifies DiffView when chunk geometry or layout updates. */
+  onLayoutChange?: () => void;
 }) {
   const deletedFile = section.new_content === undefined && section.old_content !== undefined;
   const oldDoc = useMemo(() => parseDiskText(section.old_content ?? '').doc, [section.old_content]);
@@ -241,6 +267,8 @@ function ReadOnlyTextSection({
       lineWrap={lineWrap}
       expandUnchanged={expandUnchanged}
       revealFirstChange={revealFirstChange}
+      handleRef={handleRef}
+      onLayoutChange={onLayoutChange}
     />
   );
 }
@@ -783,6 +811,9 @@ function SelectedDiff({
 
   const focus = useRef<HTMLElement>(null);
   const closeOverflow = useRef<(() => void) | null>(null);
+  const sectionHandlesRef = useRef(new Map<string, CodeDiffHandle>());
+  const sectionElementsRef = useRef(new Map<string, HTMLElement>());
+  const sectionsId = useId();
   const [paneRef, paneWidth] = useElementWidth<HTMLElement>(focus);
   const narrowPane = isBelowWidth(paneWidth, splitMinWidth);
   const [style, setStyle] = usePreference('subfleet:diff-style', 'split', 'unified');
@@ -869,6 +900,58 @@ function SelectedDiff({
   const showLayoutToggle = hasDisplayControls && !narrowPane;
   const hasContextControl = hasDisplayControls && hasCollapsibleText;
 
+  const textSections = useMemo<DiffSectionEntry[]>(() => {
+    const showSectionTitle = displayedSections.length > 1;
+    return displayedSections
+      .filter((entry) => entry.section.kind === 'text')
+      .map((entry) => ({
+        key: entry.key,
+        title: showSectionTitle ? sectionLabels[entry.section.section] : undefined,
+      }));
+  }, [displayedSections]);
+
+  const overview = useDiffOverview({
+    sections: textSections,
+    sectionHandlesRef,
+    sectionElementsRef,
+    enabled: hasDisplayControls,
+  });
+
+  // Alt+F5 / Alt+Shift+F5 steps between diff changes even while focus stays inside CodeMirror.
+  useEffect(() => {
+    if (!exposed || !hasDisplayControls || !overview.hasChanges) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== 'F5' ||
+        !event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        hasVisibleOverlayPopup()
+      ) {
+        return;
+      }
+      if (
+        event
+          .composedPath()
+          .some(
+            (part) =>
+              part instanceof Element &&
+              part.closest(
+                '.sf-terminal-viewport, [role="menu"], [role="dialog"], [aria-modal="true"]',
+              ),
+          )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      overview.stepChange(event.shiftKey ? -1 : 1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [exposed, hasDisplayControls, overview.hasChanges, overview.stepChange]);
+
   // Partition diff header actions by priority based on the controls active for this comparison.
   const priorityActions: PriorityAction[] = [];
   if (dirty) priorityActions.push({ key: 'discard', width: ICON_ACTION_WIDTH });
@@ -899,7 +982,7 @@ function SelectedDiff({
     saveReserveWidth +
     (dirty ? DIRTY_ACTION_WIDTHS.divider : 0) +
     (showLayoutToggle ? diffHeaderLayoutToggleWidth : 0) +
-    (hasDisplayControls ? diffHeaderDisplayDividerWidth : 0) +
+    (hasDisplayControls ? diffHeaderDisplayDividerWidth + diffHeaderChangeNavWidth : 0) +
     (live && index >= 0 ? diffHeaderSteppersCountedWidth : diffHeaderSteppersBareWidth) +
     (changesToggle ? diffHeaderChangesToggleWidth : 0);
   const overflowKeys = selectOverflowActions(paneWidth, reservedHeaderWidth, priorityActions);
@@ -995,7 +1078,7 @@ function SelectedDiff({
   }
   const showInlineWrap = hasDisplayControls && !overflowKeys.has('wrap');
   const showInlineContext = hasContextControl && !overflowKeys.has('context');
-  const showDisplayDivider = showLayoutToggle || showInlineWrap || showInlineContext;
+  const showInlineDisplayControls = showLayoutToggle || showInlineWrap || showInlineContext;
   const activeLayout: 'split' | 'unified' = narrowPane ? 'unified' : style;
   const fileSteppers = (
     <>
@@ -1055,7 +1138,7 @@ function SelectedDiff({
             {!overflowKeys.has('editor') && (
               <OpenInEditorButton absPath={editorPath} isDir={false} compact />
             )}
-            {showDisplayDivider && (
+            {showInlineDisplayControls && (
               <>
                 {showLayoutToggle && (
                   <Segmented
@@ -1086,6 +1169,35 @@ function SelectedDiff({
                     onClick={handleToggleContext}
                   />
                 )}
+                <span className="sf-view-header-divider" aria-hidden="true" />
+              </>
+            )}
+            {hasDisplayControls && (
+              <>
+                <span className="sf-diff-change-nav">
+                  <Tooltip title={overview.hasChanges ? undefined : changeNavLabels.none}>
+                    <span className="sf-diff-change-nav-slot">
+                      <IconButton
+                        icon={<ArrowUpOutlined />}
+                        label={changeNavLabels.previous}
+                        title={overview.hasChanges ? changeNavLabels.previousTitle : ''}
+                        disabled={!overview.hasChanges}
+                        onClick={() => overview.stepChange(-1)}
+                      />
+                    </span>
+                  </Tooltip>
+                  <Tooltip title={overview.hasChanges ? undefined : changeNavLabels.none}>
+                    <span className="sf-diff-change-nav-slot">
+                      <IconButton
+                        icon={<ArrowDownOutlined />}
+                        label={changeNavLabels.next}
+                        title={overview.hasChanges ? changeNavLabels.nextTitle : ''}
+                        disabled={!overview.hasChanges}
+                        onClick={() => overview.stepChange(1)}
+                      />
+                    </span>
+                  </Tooltip>
+                </span>
                 <span className="sf-view-header-divider" aria-hidden="true" />
               </>
             )}
@@ -1220,63 +1332,95 @@ function SelectedDiff({
               )}
             </div>
             {result.file.diagnostic && <div role="alert">{result.file.diagnostic}</div>}
-            <div className="sf-diff-sections">
-              <ChunkErrorBoundary errorTitle={rendererFailure}>
-                <Suspense fallback={<Spin />}>
-                  {displayedSections.map(({ section, isWorking, key }, index) => {
-                    const showSectionTitle = displayedSections.length > 1;
-                    return (
-                      <section key={key} className="sf-diff-section" data-section={section.section}>
-                        {showSectionTitle && (
-                          <h5 className="sf-diff-section-title">
-                            {sectionLabels[section.section]}
-                          </h5>
-                        )}
-                        {section.metadata_note && (
-                          <div className="sf-diff-meta-note">{section.metadata_note}</div>
-                        )}
-                        {section.kind === 'text' ? (
-                          isWorking ? (
-                            <LazyCodeDiffSurface
-                              revealFirstChange={index === 0}
-                              oldDoc={editableOldDoc}
-                              newDoc={buffer.state.currentDoc}
-                              externalSyncVersion={buffer.state.externalSyncVersion}
-                              oldName={section.old_name ?? path}
-                              newName={section.new_name ?? path}
-                              editable
-                              layout={activeLayout}
-                              lineWrap={overflow === 'wrap'}
-                              expandUnchanged={expanded}
-                              onDocChange={buffer.applyDocChange}
-                              onSave={() => void handleSave()}
-                            />
+            <div className="sf-diff-viewport">
+              <div
+                id={sectionsId}
+                className="sf-diff-sections"
+                ref={overview.setScrollerRef}
+                data-has-ruler={overview.hasRuler ? 'true' : undefined}
+              >
+                <ChunkErrorBoundary errorTitle={rendererFailure}>
+                  <Suspense fallback={<Spin />}>
+                    {displayedSections.map(({ section, isWorking, key }, sectionIndex) => {
+                      const showSectionTitle = displayedSections.length > 1;
+                      const registerSectionEl = (node: HTMLElement | null) => {
+                        if (node) sectionElementsRef.current.set(key, node);
+                        else sectionElementsRef.current.delete(key);
+                      };
+                      const registerSectionHandle = (handle: CodeDiffHandle | null) => {
+                        if (handle) sectionHandlesRef.current.set(key, handle);
+                        else sectionHandlesRef.current.delete(key);
+                      };
+                      return (
+                        <section
+                          key={key}
+                          ref={registerSectionEl}
+                          className="sf-diff-section"
+                          data-section={section.section}
+                        >
+                          {showSectionTitle && (
+                            <h5 className="sf-diff-section-title">
+                              {sectionLabels[section.section]}
+                            </h5>
+                          )}
+                          {section.metadata_note && (
+                            <div className="sf-diff-meta-note">{section.metadata_note}</div>
+                          )}
+                          {section.kind === 'text' ? (
+                            isWorking ? (
+                              <LazyCodeDiffSurface
+                                revealFirstChange={sectionIndex === 0}
+                                oldDoc={editableOldDoc}
+                                newDoc={buffer.state.currentDoc}
+                                externalSyncVersion={buffer.state.externalSyncVersion}
+                                oldName={section.old_name ?? path}
+                                newName={section.new_name ?? path}
+                                editable
+                                layout={activeLayout}
+                                lineWrap={overflow === 'wrap'}
+                                expandUnchanged={expanded}
+                                onDocChange={buffer.applyDocChange}
+                                onSave={() => void handleSave()}
+                                handleRef={registerSectionHandle}
+                                onLayoutChange={overview.scheduleMeasure}
+                              />
+                            ) : (
+                              <ReadOnlyTextSection
+                                revealFirstChange={sectionIndex === 0}
+                                section={section}
+                                layout={activeLayout}
+                                lineWrap={overflow === 'wrap'}
+                                expandUnchanged={expanded}
+                                handleRef={registerSectionHandle}
+                                onLayoutChange={overview.scheduleMeasure}
+                              />
+                            )
+                          ) : section.kind === 'metadata' ? (
+                            <pre className="sf-diff-plain-patch">{section.plain_patch ?? ''}</pre>
                           ) : (
-                            <ReadOnlyTextSection
-                              revealFirstChange={index === 0}
-                              section={section}
-                              layout={activeLayout}
-                              lineWrap={overflow === 'wrap'}
-                              expandUnchanged={expanded}
-                            />
-                          )
-                        ) : section.kind === 'metadata' ? (
-                          <pre className="sf-diff-plain-patch">{section.plain_patch ?? ''}</pre>
-                        ) : (
-                          <p className="sf-diff-unavailable">
-                            {section.diagnostic ??
-                              (result.file.preview !== 'text'
-                                ? displayLabels.previewUnavailableWithReason(
-                                    previews[result.file.preview].toLowerCase(),
-                                  )
-                                : displayLabels.previewUnavailable)}
-                          </p>
-                        )}
-                      </section>
-                    );
-                  })}
-                </Suspense>
-              </ChunkErrorBoundary>
+                            <p className="sf-diff-unavailable">
+                              {section.diagnostic ??
+                                (result.file.preview !== 'text'
+                                  ? displayLabels.previewUnavailableWithReason(
+                                      previews[result.file.preview].toLowerCase(),
+                                    )
+                                  : displayLabels.previewUnavailable)}
+                            </p>
+                          )}
+                        </section>
+                      );
+                    })}
+                  </Suspense>
+                </ChunkErrorBoundary>
+              </div>
+              {hasDisplayControls && (
+                <DiffOverviewScrollbar
+                  store={overview.store}
+                  scrollerRef={overview.scrollerRef}
+                  controlsId={sectionsId}
+                  onSelectMarker={overview.selectMarker}
+                />
+              )}
             </div>
           </div>
         )}

@@ -1006,4 +1006,132 @@ describe('DiffView', () => {
     expect(secondFetchAborted).toBe(false);
     expect(changesFetchCount).toBe(2);
   });
+
+  // Steps across stacked Staged and Unstaged sections with wrap-around via buttons, Alt+F5 inside CM6, and live edits.
+  it('navigates changes across sections with wrap-around via header buttons, Alt+F5, and edits above active chunk', async () => {
+    // Arrange a combined diff with 1 Staged hunk and 2 Unstaged hunks.
+    const stagedOld = 'staged 1\nstaged old\nstaged 3\n';
+    const stagedNew = 'staged 1\nstaged new\nstaged 3\n';
+    const unstagedOld = 'u1\nu2\nu3\nu4\nu5\nu6\nu7\nu8\n';
+    const unstagedNew = 'u1\nu2 changed\nu3\nu4\nu5\nu6\nu7 changed\nu8\n';
+
+    openDiff({
+      sections: [
+        {
+          section: 'staged',
+          kind: 'text',
+          editable: false,
+          old_name: 'a.ts',
+          new_name: 'a.ts',
+          old_content: stagedOld,
+          new_content: stagedNew,
+        },
+        {
+          section: 'unstaged',
+          kind: 'text',
+          editable: true,
+          old_name: 'a.ts',
+          new_name: 'a.ts',
+          old_content: unstagedOld,
+          new_content: unstagedNew,
+          content_hash: 'h-multi',
+        },
+      ],
+    });
+
+    const nextBtn = await screen.findByRole('button', { name: 'Next change' });
+    const prevBtn = screen.getByRole('button', { name: 'Previous change' });
+    await waitFor(() => expect(nextBtn).toBeEnabled());
+    expect(prevBtn).toBeEnabled();
+
+    // Give the diff scrollport a realistic visible height so stepping exercises real visible wrap-around.
+    const scroller = document.querySelector<HTMLElement>('.sf-diff-sections');
+    if (!scroller) throw new Error('Expected diff scrollport');
+    Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
+    Object.defineProperty(scroller, 'scrollHeight', { value: 400, configurable: true });
+
+    const highlightedTexts = () =>
+      Array.from(document.querySelectorAll('.sf-diff-jump-line'), (el) => el.textContent);
+
+    // Act: click Next change to step from initial Staged hunk into Unstaged hunk 0, then edit u1 above it.
+    fireEvent.click(nextBtn);
+    expect(highlightedTexts()).toContain('u2 changed');
+
+    // Insert a new change on line u1 above the currently active u2 changed hunk, then press Next.
+    replaceEditableDiffText('u1', 'u1 new');
+    fireEvent.click(nextBtn);
+    // Assert stepping continues forward to u7 changed without repeating u2 changed.
+    expect(highlightedTexts()).toContain('u7 changed');
+
+    // Act: click Next change once more -> wraps around to Staged hunk and clears Unstaged highlight.
+    fireEvent.click(nextBtn);
+    expect(highlightedTexts()).toContain('staged new');
+    expect(highlightedTexts()).not.toContain('u7 changed');
+
+    // Act: press Alt+Shift+F5 while focus is inside the editable CM6 textbox -> wraps backward to u7 changed.
+    const textbox = getEditableDiffTextbox();
+    textbox.focus();
+    fireEvent.keyDown(textbox, { key: 'F5', altKey: true, shiftKey: true });
+    expect(highlightedTexts()).toContain('u7 changed');
+    expect(highlightedTexts()).not.toContain('staged new');
+
+    // Act: press Alt+F5 from inside CM6 -> wraps forward back to Staged hunk.
+    fireEvent.keyDown(textbox, { key: 'F5', altKey: true });
+    expect(highlightedTexts()).toContain('staged new');
+    expect(highlightedTexts()).not.toContain('u7 changed');
+  });
+
+  // Disables change steppers when a text diff has zero hunks and enables them live once an edit creates a diff.
+  it('disables change buttons on identical text diffs and enables them after a live edit', async () => {
+    // Arrange an identical editable text diff with zero initial changes.
+    const sameText = 'alpha\nbeta\n';
+    openDiff({
+      sections: [
+        {
+          section: 'unstaged',
+          kind: 'text',
+          editable: true,
+          old_name: 'a.ts',
+          new_name: 'a.ts',
+          old_content: sameText,
+          new_content: sameText,
+          content_hash: 'h-same',
+        },
+      ],
+    });
+
+    const nextBtn = await screen.findByRole('button', { name: 'Next change' });
+    const prevBtn = screen.getByRole('button', { name: 'Previous change' });
+    await waitFor(() => expect(getEditableDiffTextbox()).toBeVisible());
+    expect(nextBtn).toBeDisabled();
+    expect(prevBtn).toBeDisabled();
+    // Assert disabled buttons expose the explanatory tooltip via their wrapper rather than native button title.
+    expect(nextBtn).not.toHaveAttribute('title');
+    const slot = nextBtn.parentElement;
+    if (!slot) throw new Error('Expected tooltip wrapper around Next change button');
+    fireEvent.mouseOver(slot);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('No changes');
+
+    // Act: edit the working-tree side so a change appears.
+    replaceEditableDiffText('beta', 'beta edited');
+
+    // Assert buttons enable dynamically once a diff hunk exists.
+    await waitFor(() => expect(nextBtn).toBeEnabled());
+    expect(prevBtn).toBeEnabled();
+  });
+
+  // Omits in-file change steppers when a diff contains no text sections.
+  it('omits change navigation buttons for non-text diffs', async () => {
+    // Arrange a metadata-only diff with no text sections.
+    openDiff({
+      sections: [
+        { section: 'unstaged', kind: 'metadata', editable: false, plain_patch: 'mode 100755' },
+      ],
+    });
+
+    // Act & Assert
+    await screen.findByText('mode 100755');
+    expect(screen.queryByRole('button', { name: 'Next change' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Previous change' })).toBeNull();
+  });
 });
