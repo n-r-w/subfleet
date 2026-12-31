@@ -26,6 +26,7 @@ import {
   useRef,
 } from 'react';
 import { createBaseEditorExtensions, editableExtensions, replaceViewDoc } from './cmShared';
+import { partialChanges, partialDeletions } from './diffHighlights';
 import { loadLanguageSupport } from './languages';
 import './codeEditor.css';
 
@@ -216,6 +217,7 @@ export function CodeDiffSurface({
         onSaveRef,
       }),
       ...editableExtensions(false),
+      partialChanges,
       compartments.wrap.of(currentWrap),
       compartments.language.of([]),
       compartments.extra.of(currentExtra),
@@ -231,7 +233,8 @@ export function CodeDiffSurface({
       compartments.wrap.of(currentWrap),
       compartments.language.of([]),
       compartments.extra.of(currentExtra),
-      ...(mergeExtension ? [mergeExtension] : []),
+      partialChanges,
+      ...(mergeExtension ? [mergeExtension, partialDeletions] : []),
       workingUpdateListener,
     ];
 

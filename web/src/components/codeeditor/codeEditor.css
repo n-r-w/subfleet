@@ -112,12 +112,18 @@
   flex-grow: 1;
 }
 
+/* Cancel CodeMirror's inline backgrounds unless the line also has unchanged text. */
+.sf-diff-surface .cm-editor .cm-changedLine .cm-changedText,
+.sf-diff-surface .cm-editor .cm-deletedChunk .cm-deletedText {
+  background: none;
+}
+
 /* Split merge highlights: A side shows deletions, B side shows insertions. */
 .sf-diff-surface .cm-merge-a .cm-changedLine {
   background-color: var(--sf-diff-del-bg);
 }
 
-.sf-diff-surface .cm-merge-a .cm-changedText {
+.sf-diff-surface .cm-merge-a .sf-partial-change .cm-changedText {
   background: var(--sf-diff-del-word);
 }
 
@@ -125,7 +131,7 @@
   background-color: var(--sf-diff-add-bg);
 }
 
-.sf-diff-surface .cm-merge-b .cm-changedText {
+.sf-diff-surface .cm-merge-b .sf-partial-change .cm-changedText {
   background: var(--sf-diff-add-word);
 }
 
@@ -134,7 +140,7 @@
   background-color: var(--sf-diff-add-bg);
 }
 
-.sf-diff-surface .cm-merge-unified .cm-changedText {
+.sf-diff-surface .cm-merge-unified .sf-partial-change .cm-changedText {
   background: var(--sf-diff-add-word);
 }
 
@@ -143,7 +149,7 @@
   padding: 2px 12px 2px 10px;
 }
 
-.sf-diff-surface .cm-deletedChunk .cm-deletedText {
+.sf-diff-surface .cm-deletedChunk .sf-partial-change .cm-deletedText {
   background: var(--sf-diff-del-word);
 }
 

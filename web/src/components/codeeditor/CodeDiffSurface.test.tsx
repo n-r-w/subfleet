@@ -6,6 +6,36 @@ import { describe, expect, it, vi } from 'vitest';
 import { type CodeDiffHandle, CodeDiffSurface } from './CodeDiffSurface';
 
 describe('CodeDiffSurface', () => {
+  // Full lines use only the row tint, even alongside a word replacement.
+  it.each(['split', 'unified'] as const)(
+    'emphasizes only partial changes in %s',
+    async (layout) => {
+      // Arrange
+      const oldDoc = Text.of(['removed entirely', 'context', 'return oldValue;', 'end']);
+      const newDoc = Text.of(['context', 'return newValue;', 'end', 'added entirely']);
+
+      // Act
+      const { container } = render(
+        <CodeDiffSurface
+          oldDoc={oldDoc}
+          newDoc={newDoc}
+          layout={layout}
+          editable={false}
+          lineWrap
+          expandUnchanged
+        />,
+      );
+
+      // Assert
+      await vi.waitFor(() => {
+        const partial = container.querySelectorAll('.sf-partial-change');
+        expect(Array.from(partial, (line) => line.textContent)).toEqual([
+          'return oldValue;',
+          'return newValue;',
+        ]);
+      });
+    },
+  );
   // Split keeps baseline A strictly read-only while working-tree B is editable and saves on Ctrl+S.
   it('enforces read-only baseline in Split and preserves undo/redo across Split <-> Unified', () => {
     // Arrange an editable Split diff with an imperative handle.
