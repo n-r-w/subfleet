@@ -418,7 +418,6 @@ func TestPiLaunchOverrideAndRefreshControls(t *testing.T) {
 				Env:       mergedEnv,
 				Settings:  []byte("{}"),
 			},
-			ServerSettings: nil,
 			IdleTTLSeconds: 0,
 			ManagedAgent:   "",
 			LaunchOverride: override,
@@ -437,7 +436,6 @@ func TestPiLaunchOverrideAndRefreshControls(t *testing.T) {
 				Epoch:        1,
 				AttemptID:    0,
 				Depth:        0,
-				Observation:  "",
 			},
 			Proof:          "launch-proof-secret",
 			RetryProof:     nil,
@@ -753,7 +751,6 @@ func TestPiLaunchOverrideAndRefreshControls(t *testing.T) {
 					},
 					Settings: []byte("{}"),
 				},
-				ServerSettings: nil,
 				IdleTTLSeconds: 0,
 				ManagedAgent:   "",
 				LaunchOverride: mo.Some(chat.Selection{
@@ -776,7 +773,6 @@ func TestPiLaunchOverrideAndRefreshControls(t *testing.T) {
 					Epoch:        1,
 					AttemptID:    0,
 					Depth:        0,
-					Observation:  "",
 				},
 				Proof: "initial-proof",
 				RetryProof: func() (string, bool) {

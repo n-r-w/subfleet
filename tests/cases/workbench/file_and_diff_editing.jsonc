@@ -12,7 +12,7 @@
     {"id":"stage-initial","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["add","README.md","notes.txt","app.go"]}},
     {"id":"commit-initial","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-m","initial"]}},
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
-    {"id":"protect-private","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: tmux, profile: antigravity, data_dir: edit-repo/private}\n"}},
+    {"id":"protect-private","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: acp, profile: antigravity, bin: ./unused-protected, env: {GEMINI_CLI_HOME: '{{steps.repo.response.cwd}}/private'}}\n"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"project","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects","headers":{"Content-Type":"application/json"},"body":{"path":"{{steps.repo.response.cwd}}"}},"expect_mode":"partial","expect":{"status":201,"body":{"key":{"$not_empty":true}}}},
 

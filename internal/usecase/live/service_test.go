@@ -45,7 +45,7 @@ func TestHistoryWakeupsCoalesceIndependently(t *testing.T) {
 // TestObservationLifetime checks that only execution commits retire transient faults.
 func TestObservationLifetime(t *testing.T) {
 	t.Parallel()
-	// Arrange readers before publishing a fault and an attachment.
+	// Arrange readers before publishing a fault.
 	service := New()
 	fleet := service.SubscribeChanges()
 	history, release := service.SubscribeHistory("sf-1")
@@ -78,14 +78,9 @@ func TestObservationLifetime(t *testing.T) {
 		Agent:       "worker",
 		Description: "fault",
 	}
-	hint := execution.AttachHint{
-		SocketPath: "socket",
-		PaneID:     "%3",
-	}
 
 	// Act without committing history.
 	service.PublishFault(view)
-	service.SetAttachHint(view.ID, hint)
 
 	// Assert only fleet readers wake and snapshots are independent.
 	select {
@@ -94,18 +89,15 @@ func TestObservationLifetime(t *testing.T) {
 		t.Fatal("missing fault wake")
 	}
 	require.Empty(t, history)
-	faults, hints := service.InspectLiveSessions()
+	faults := service.InspectLiveFaults()
 	require.Equal(t, view, faults[view.ID])
-	require.Equal(t, hint, hints[view.ID])
 	delete(faults, view.ID)
-	delete(hints, view.ID)
-	delete(service.InspectLiveFaults(), view.ID)
 
 	// Act on a history-only commit.
 	fleet = service.SubscribeChanges()
 	service.WorkflowCommitted(mo.Some(view.ID))
 
-	// Assert both readers wake without losing either overlay.
+	// Assert both readers wake without losing the fault.
 	select {
 	case <-fleet:
 	default:
@@ -115,15 +107,11 @@ func TestObservationLifetime(t *testing.T) {
 	fault, ok := service.WriteFault(view.ID)
 	require.True(t, ok)
 	require.Equal(t, view, fault)
-	_, hints = service.InspectLiveSessions()
-	require.Equal(t, hint, hints[view.ID])
 
-	// Act on execution progress and detach.
+	// Act on execution progress.
 	service.ExecutionCommitted(view.ID)
-	service.SetAttachHint(view.ID, execution.AttachHint{})
 
-	// Assert both overlays have retired.
-	faults, hints = service.InspectLiveSessions()
+	// Assert the fault has retired.
+	faults = service.InspectLiveFaults()
 	require.Empty(t, faults)
-	require.Empty(t, hints)
 }

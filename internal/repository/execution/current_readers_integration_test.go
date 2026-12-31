@@ -63,8 +63,8 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	cwd, err := dirs.ResolveWorkingDirectory(dir)
 	require.NoError(t, err)
 	view := reserveSessionAt(t, repo, cwd)
-	answerFirstPrompt(t, repo, view, mo.None[string]())
-	saved, _, err := repo.ReadLaunch(ctx, view.ID)
+	answerFirstPrompt(t, repo, view, execution.Suspended)
+	saved, err := repo.ReadLaunch(ctx, view.ID)
 	require.NoError(t, err)
 	ctrl := gomock.NewController(t)
 	adapter := NewMockDriver(ctrl)
@@ -94,7 +94,7 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	handle.EXPECT().Close()
 	flows := workflow.New(nil, signals, nil, catalog.New(config.Config{}, nil), workflow.ActivationText{})
 	svc := uc.New(repo, reads, dirs, nil, flows, signals, map[driver.Kind]uc.Driver{driver.ACP: adapter})
-	defer func() { require.NoError(t, svc.Close(ctx)) }()
+	defer func() { require.NoError(t, svc.Close()) }()
 	parent := status.New(reads, repo, signals, svc.Shutdown(), time.Now)
 	tools := mcp.New(nil, identity, parent, nil, nil, repo, signals, nil)
 	call := mcp.SessionCall{
@@ -202,7 +202,7 @@ func TestFollowupWriteFault(t *testing.T) {
 	monitor := newCheckoutMonitor(queries, observations, nil, nil, "")
 	ops := operator.New(queries, observations, nil, nil, nil, nil)
 	handler := controller.New("80", "/mcp", http.NotFoundHandler(), nil, ops, nil, nil, nil)
-	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), mo.None[string]())
+	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), execution.Suspended)
 	require.NoError(t, repo.ConsumeDelivery(t.Context(), done.View.ID, 1, time.Now()))
 	candidate := done.View
 	candidate.State = candidate.Admit()
@@ -293,7 +293,10 @@ func TestCurrentAttemptSelection(t *testing.T) {
 	observations := live.New()
 	monitor := newCheckoutMonitor(queries, observations, nil, nil, "")
 	ops := operator.New(queries, observations, nil, nil, nil, nil)
-	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), mo.Some("retained"))
+	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), execution.Idle)
+	const seedRetained = `UPDATE sessions SET runtime_json='retained' WHERE id=?`
+	_, seedErr := writer.ExecContext(t.Context(), seedRetained, done.View.ID)
+	require.NoError(t, seedErr)
 	require.NoError(t, repo.ConsumeDelivery(t.Context(), done.View.ID, 1, time.Now()))
 	candidate := done.View
 	candidate.State = candidate.Admit()

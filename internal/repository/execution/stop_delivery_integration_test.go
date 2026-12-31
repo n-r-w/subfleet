@@ -126,45 +126,29 @@ func TestParentStopDelivery(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			// Arrange a restored conversation with a controllable interrupt drain.
+			// Arrange a live continuation with a controllable interrupt drain.
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
-			db, writer := openStores(t)
-			repo := store.New(db, nil)
-			view := reserveSession(t, repo)
-			input, accepted := firstPrompt(view, mo.Some(`{"runtime":"retained"}`))
-			accepted.At, accepted.StartedAt = time.Now(), time.Now()
-			updates := []uc.TurnUpdate{accepted}
+			f := newStopDeliveryFixture(t)
+			handle, writer, svc, parent, view := f.handle, f.reader, f.service, f.parent, f.session
+			handle.EXPECT().Submit(gomock.Any(), gomock.Any(), false).DoAndReturn(
+				func(submitCtx context.Context, input uc.Input, _ bool) error {
+					for _, kind := range []uc.DriverEventKind{uc.InputSent, uc.TurnAccepted} {
+						if err := uc.NewBarrierEvent(kind, f.epoch).
+							ForAttempt(input.AttemptID).
+							Publish(submitCtx, f.events); err != nil {
+							return err
+						}
+					}
+					return nil
+				})
+			require.NoError(t, f.tools.SendSubagent(ctx, f.caller, view.LocalID, "continue"))
+			epoch, events := f.epoch, f.events
 			if tc.idle {
-				failed := accepted
-				failed.Event = execution.TurnFinished
-				failed.View.Version.Revision++
-				failed.View.State = failed.View.State.Settle(tc.terminal.OrEmpty())
-				updates = append(updates, failed)
+				ev := uc.NewSettlementEvent(epoch, tc.terminal.MustGet())
+				ev.Ack = make(chan error, 1)
+				require.NoError(t, ev.Publish(ctx, events))
 			}
-			_, err := repo.CommitTurn(ctx, input, updates...)
-			require.NoError(t, err)
-			reads, observations := inspection.New(db.Reader), live.New()
-			ctrl := gomock.NewController(t)
-			drv, retained, handle := NewMockDriver(ctrl), NewMockRetainedDriver(ctrl), NewMockAgentHandle(ctrl)
-			drv.EXPECT().ValidateSaved(gomock.Any()).Return(nil).MinTimes(1)
-			var epoch uint64
-			var events chan<- uc.DriverEvent
-			retained.EXPECT().Recover(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-				func(_ context.Context, req uc.RecoveryRequest, out chan<- uc.DriverEvent) (uc.RecoveredHandle, error) {
-					epoch, events = req.Epoch, out
-					return uc.RecoveredHandle{
-						Handle:           handle,
-						Activate:         func(context.Context) {},
-						Observations:     nil,
-						LossProgress:     nil,
-						InspectionFailed: false,
-						Gone:             false,
-						PaneScreen:       "",
-						Exited:           false,
-					}, nil
-				},
-			)
 			publishTerminal := func(ctx context.Context) ([]uc.DriverEvent, error) {
 				terminal, ok := tc.terminal.Get()
 				if !ok {
@@ -202,23 +186,8 @@ func TestParentStopDelivery(t *testing.T) {
 				}
 				return tc.closeErr
 			})
-			if tc.closeErr != nil {
-				retained.EXPECT().ReleaseResource(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-			}
-			svc := uc.New(repo, reads, nil, nil, nil, observations, map[driver.Kind]uc.Driver{
-				driver.ACP: struct {
-					*MockDriver
-					*MockRetainedDriver
-				}{
-					MockDriver:         drv,
-					MockRetainedDriver: retained,
-				},
-			})
-			t.Cleanup(func() { require.NoError(t, svc.Close(context.WithoutCancel(ctx))) })
-			require.NoError(t, svc.Restore(ctx))
 			if tc.releaseFault {
-				retained.EXPECT().ReleaseResource(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-				_, err = writer.ExecContext(ctx, `CREATE TRIGGER reject_release BEFORE INSERT ON session_events
+				_, err := writer.ExecContext(ctx, `CREATE TRIGGER reject_release BEFORE INSERT ON session_events
  WHEN NEW.kind='session_suspended' BEGIN SELECT RAISE(ABORT,'secondary release rejected'); END`)
 				require.NoError(t, err)
 				t.Cleanup(func() {
@@ -226,7 +195,6 @@ func TestParentStopDelivery(t *testing.T) {
 					require.NoError(t, dropErr)
 				})
 			}
-			parent := status.New(reads, repo, observations, svc.Shutdown(), time.Now)
 			request := mcp.WaitRequest{
 				LocalIDs: []string{view.LocalID},
 				Timeout:  time.Minute,
@@ -560,6 +528,8 @@ func TestParentStopDeliveryQueuedConflict(t *testing.T) {
 
 // stopDeliveryFixture holds a verified parent, an answered session, and a controllable continuation handle.
 type stopDeliveryFixture struct {
+	service *uc.Service
+	parent  *status.Service
 	tools   *mcp.Service
 	caller  mcpcontroller.Caller      // Verified parent of the seeded session.
 	wait    mcpcontroller.WaitRequest // Wait targeting only the seeded session.
@@ -583,17 +553,19 @@ func newStopDeliveryFixture(t *testing.T) *stopDeliveryFixture {
 	cwd, err := dirs.ResolveWorkingDirectory(dir)
 	require.NoError(t, err)
 	view := reserveSessionAt(t, repo, cwd)
-	answerFirstPrompt(t, repo, view, mo.None[string]())
-	saved, _, err := repo.ReadLaunch(ctx, view.ID)
+	answerFirstPrompt(t, repo, view, execution.Suspended)
+	saved, err := repo.ReadLaunch(ctx, view.ID)
 	require.NoError(t, err)
 	ctrl := gomock.NewController(t)
 	adapter, handle := NewMockDriver(ctrl), NewMockAgentHandle(ctrl)
 	flows := workflow.New(nil, signals, nil, catalog.New(config.Config{}, nil), workflow.ActivationText{})
 	svc := uc.New(repo, reads, dirs, nil, flows, signals, map[driver.Kind]uc.Driver{driver.ACP: adapter})
-	t.Cleanup(func() { require.NoError(t, svc.Close(context.WithoutCancel(ctx))) })
+	t.Cleanup(func() { require.NoError(t, svc.Close()) })
 	parent := status.New(reads, repo, signals, svc.Shutdown(), time.Now)
 	f := &stopDeliveryFixture{
-		tools: mcp.New(nil, identity, parent, svc, nil, repo, signals, nil),
+		service: svc,
+		parent:  parent,
+		tools:   mcp.New(nil, identity, parent, svc, nil, repo, signals, nil),
 		caller: mcpcontroller.Caller{
 			Credentials: delegation.Credentials{
 				SessionID: mo.None[string](),

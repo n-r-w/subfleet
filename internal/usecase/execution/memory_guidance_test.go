@@ -217,14 +217,14 @@ func TestSubmitWorkDelegatedMemoryGuidance(t *testing.T) {
 		GitCommonDir: mo.None[string](),
 		Accepted:     false,
 		Request: LaunchRequest{
-			ID:           sessionID,
-			PhysicalCWD:  "/tmp/work",
-			Agent:        "analyst",
-			Depth:        1,
-			Epoch:        1,
-			AttemptID:    1,
-			BackendID:    "",
-			Observation:  "",
+			ID:          sessionID,
+			PhysicalCWD: "/tmp/work",
+			Agent:       "analyst",
+			Depth:       1,
+			Epoch:       1,
+			AttemptID:   1,
+			BackendID:   "",
+
 			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		Prepared:       PreparedLaunch{},
@@ -234,7 +234,6 @@ func TestSubmitWorkDelegatedMemoryGuidance(t *testing.T) {
 		Thinking:       "medium",
 		IdleTTLSeconds: 0,
 		PromptNumber:   1,
-		CleanupBlocked: false,
 	}
 	delegatedIdentity := delegation.Identity{
 		ManagedRootID:       mo.Some("managed-1"),

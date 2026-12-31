@@ -58,7 +58,7 @@ func (s *Service) ListSessions(
 	if err != nil {
 		return controller.SessionListing{}, err
 	}
-	faults, hints := s.source.InspectLiveSessions()
+	faults := s.source.InspectLiveFaults()
 	query := ListQuery{
 		Scope:         scope,
 		Faults:        faults,
@@ -96,7 +96,6 @@ func (s *Service) ListSessions(
 			UpdatedAt:        row.UpdatedAt,
 			LastTurnAt:       row.LastTurnAt,
 			WriteFault:       writeFault,
-			AttachHint:       hints[view.ID],
 		})
 	}
 	return controller.SessionListing{

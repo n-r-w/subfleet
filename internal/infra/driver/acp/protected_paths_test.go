@@ -49,11 +49,11 @@ func TestProtectedPaths(t *testing.T) {
 		ManagedAgents:             nil,
 		ManagedOrchestratorAgents: nil,
 		OrchestratorInstructions:  "",
-		ServerDriverSettings:      nil,
-		Workflows:                 nil,
-		Orchestrator:              config.Permissions{},
-		Backends:                  map[string]config.Backend{"own": backend, "other": other},
-		Agents:                    nil,
+
+		Workflows:    nil,
+		Orchestrator: config.Permissions{},
+		Backends:     map[string]config.Backend{"own": backend, "other": other},
+		Agents:       nil,
 	}
 	prof.EXPECT().ProtectedRoots([]byte("x"), backend.Env, backend.ExtraArgs).Return([]string{"/root"})
 	// Act with the active catalog configuration.

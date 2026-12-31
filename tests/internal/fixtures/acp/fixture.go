@@ -125,7 +125,7 @@ func (*Fixture) Observe(_ context.Context, in struct {
 	}, nil
 }
 
-// InstallAntigravity writes a fake agy executable in an isolated no-tmux-bin directory.
+// InstallAntigravity writes a fake agy executable in an isolated agy-bin directory.
 func (f *Fixture) InstallAntigravity(_ context.Context, in struct {
 	Version      string `json:"version"`
 	ModelCatalog string `json:"model_catalog"`
@@ -139,7 +139,7 @@ func (f *Fixture) InstallAntigravity(_ context.Context, in struct {
 	if err != nil {
 		return nil, err
 	}
-	binDir := filepath.Join(f.dir, "no-tmux-bin")
+	binDir := filepath.Join(f.dir, "agy-bin")
 	if err = os.MkdirAll(binDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -151,10 +151,6 @@ func (f *Fixture) InstallAntigravity(_ context.Context, in struct {
 	modelsOverrideFile := filepath.Join(f.dir, "agy-models-override.tsv")
 	const wrapper = `#!/bin/sh
 set -eu
-if command -v tmux >/dev/null 2>&1; then
-  echo "unexpected tmux on PATH" >&2
-  exit 99
-fi
 if [ "$#" -ge 1 ] && [ "$1" = "--version" ]; then
   printf '%%s\n' "${AGY_CLI_DISABLE_AUTO_UPDATE:-unset}" >> %s
   echo "antigravity CLI version: %s"

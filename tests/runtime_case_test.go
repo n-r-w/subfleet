@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/acp"
-	"github.com/n-r-w/subfleet/tests/internal/fixtures/antigravity"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/catalog"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/codex"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/pi"
@@ -47,7 +46,6 @@ type runtimeCase struct {
 	catalog     *catalog.Fixture
 	pi          *pi.Fixture
 	codex       *codex.Fixture
-	antigravity *antigravity.Fixture
 	acp         *acp.Fixture
 	quota       *quotafixture.Fixture
 }
@@ -55,7 +53,7 @@ type runtimeCase struct {
 // newRuntimeCase prepares isolated paths and registers fallback cleanup.
 func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
 	t.Helper()
-	// The terminal peer verifies its physical working directory against this path.
+	// Use physical paths for comparisons with subprocess working directories.
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err, "resolve private case directory")
 	h := &runtimeCase{
@@ -68,7 +66,6 @@ func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
 		catalog:     catalog.New(t, dir),
 		pi:          pi.New(t, dir, binary != ""),
 		codex:       codex.New(t, dir),
-		antigravity: antigravity.New(t, dir),
 		acp:         acp.New(dir),
 		quota:       quotafixture.New(t, dir),
 	}
@@ -151,7 +148,11 @@ func prepare(_ context.Context, h *runtimeCase, in prepareRequest) (any, error) 
 		if err := h.catalog.InstallBlockingProbe(); err != nil {
 			return nil, err
 		}
-	case "pi", "codex", "acp_generic", "acp_antigravity": // Driver-specific steps install the executable separately.
+	case "pi",
+		"codex",
+		"acp_generic",
+		"acp_antigravity",
+		"acp_reload": // Driver-specific steps install the executable separately.
 	default:
 		return nil, fmt.Errorf("unknown external fixture %q", in.Fixture)
 	}
@@ -265,26 +266,4 @@ func observeQueueWriter(_ context.Context, h *runtimeCase, _ struct{}) (any, err
 // preparePi supplies the embedded RPC script to the Pi fixture.
 func preparePi(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return nil, h.pi.Install(piFixture)
-}
-
-// prepareAntigravity drains the daemon before the fixture releases its private tmux server.
-func prepareAntigravity(ctx context.Context, h *runtimeCase, in antigravity.PrepareRequest) (any, error) {
-	config, err := fixtureConfigs.ReadFile("fixtures/antigravity.yaml")
-	if err != nil {
-		return nil, err
-	}
-	return h.antigravity.Prepare(ctx, in, config, h.daemon.Drain)
-}
-
-// terminalDirectory changes only the next daemon process's inherited private socket directory.
-func terminalDirectory(_ context.Context, h *runtimeCase, in struct {
-	Relocated bool `json:"relocated"`
-},
-) (any, error) {
-	dir := h.antigravity.TerminalDirectory(in.Relocated)
-	if dir == "" {
-		return nil, errors.New("no private terminal directory for this case")
-	}
-	h.daemon.SetTerminalDirectory(dir)
-	return struct{}{}, nil
 }

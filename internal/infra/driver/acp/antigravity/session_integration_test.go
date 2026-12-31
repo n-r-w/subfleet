@@ -242,7 +242,6 @@ done
 			Depth:        1,
 			Epoch:        1,
 			BackendID:    "",
-			Observation:  "",
 			SessionUsage: mo.None[execution.SessionUsage](),
 		}, events)
 		require.NoError(t, err)
@@ -271,7 +270,6 @@ done
 				Depth:        1,
 				Epoch:        1,
 				BackendID:    "",
-				Observation:  "",
 				SessionUsage: mo.None[execution.SessionUsage](),
 			}, events)
 			require.NoError(t, err)
@@ -299,13 +297,9 @@ done
 						executionuc.DispatchEffect,
 						executionuc.TurnEffect,
 						executionuc.RetryInput,
-						executionuc.StopInterruptIntent,
 						executionuc.LaunchBound,
-						executionuc.RuntimeBound,
-						executionuc.CheckpointSaved,
 						executionuc.InputSent,
 						executionuc.GuidedInputSent,
-						executionuc.InterruptIntent,
 						executionuc.TurnAccepted,
 						executionuc.SteeringQueued,
 						executionuc.SteeringDelivered,
@@ -503,7 +497,6 @@ done
 				Depth:        0,
 				Epoch:        1,
 				BackendID:    "",
-				Observation:  "",
 				SessionUsage: mo.None[execution.SessionUsage](),
 			},
 			DaemonURL: "http://127.0.0.1:1234",
@@ -602,7 +595,6 @@ done
 					Depth:        0,
 					Epoch:        1,
 					BackendID:    tc.backendID,
-					Observation:  "",
 					SessionUsage: mo.None[execution.SessionUsage](),
 				},
 				DaemonURL: "http://127.0.0.1:1234",
@@ -686,7 +678,6 @@ done
 				Depth:        1,
 				Epoch:        1,
 				BackendID:    "sess-saved",
-				Observation:  "",
 				SessionUsage: mo.None[execution.SessionUsage](),
 			}
 			h, err := svc.Launch(t.Context(), prepared, req, events)
@@ -849,7 +840,6 @@ done
 			Depth:        1,
 			Epoch:        1,
 			BackendID:    "",
-			Observation:  "",
 			SessionUsage: mo.None[execution.SessionUsage](),
 		}
 		h, err := svc.Launch(t.Context(), prepared, req, events)
@@ -1468,7 +1458,6 @@ done
 		Depth:        1,
 		Epoch:        1,
 		BackendID:    "",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
@@ -1495,7 +1484,6 @@ done
 		Depth:        1,
 		Epoch:        2,
 		BackendID:    "s-fallback",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	resumeEvents, _ := setupEvents(t, 82, nil)
@@ -1636,7 +1624,6 @@ done
 			Depth:        0,
 			Epoch:        1,
 			BackendID:    "",
-			Observation:  "",
 			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		DaemonURL: "http://127.0.0.1:1234",

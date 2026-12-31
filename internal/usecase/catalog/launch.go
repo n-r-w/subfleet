@@ -52,7 +52,7 @@ func (s *Service) SelectLaunch(
 		IdleTTLSeconds: ttl,
 		Role:           role,
 		Backend:        backend,
-		ServerSettings: cfg.ServerDriverSettings[backend.Driver],
-		ManagedAgent:   cfg.ManagedAgents[agent],
+
+		ManagedAgent: cfg.ManagedAgents[agent],
 	}, initial, nil
 }

@@ -227,11 +227,13 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	// Arrange one journal with a known upper bound followed by a later committed event.
 	repo, writer := openOperatorRepo(t)
 	seedOperatorSession(t, writer, "sf-1", "selected", "/project", execution.Running, time.UnixMilli(1))
-	const events = `INSERT INTO session_events VALUES ('sf-1',1,1,'session_created','{}',1),
+	const events = `UPDATE sessions SET driver='tmux_session' WHERE id='sf-1';
+ INSERT INTO session_events VALUES ('sf-1',1,1,'session_created','{}',1),
  ('sf-1',2,1,'output','{"text":"hello","kind":"tool_result","tool_id":"call-2","is_error":false}',2),
- ('sf-1',3,1,'turn_finished','{"response":"","failure":
+ ('sf-1',3,1,'turn_finished','{"response":"","pane_screen":"saved screen","failure":
  {"code":"original","message":"outer: inner!\nsecond line.","uncertain":false}}',3),
- ('sf-1',4,1,'output','{"kind":"tool_call","tool":"read_file","tool_args":{}}',4);
+ ('sf-1',4,1,'output','{"kind":"tool_call","tool":"read_file","tool_args":{}}',4),
+ ('sf-1',5,1,'checkpoint_saved','{}',5);
  INSERT INTO session_activity(task_id,caller_id,session_id,seq)
  SELECT 'orch-1','orch-1',session_id,seq FROM session_events`
 	_, err := writer.ExecContext(t.Context(), events)
@@ -262,8 +264,8 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	current, err := repo.ReadEventPage(t.Context(), operator.EventQuery{
 		ID:    "sf-1",
 		After: 3,
-		Upper: 4,
-		Limit: 1,
+		Upper: 5,
+		Limit: 2,
 	})
 	require.NoError(t, err)
 
@@ -283,6 +285,7 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	require.Len(t, next, 1)
 	require.EqualValues(t, 3, next[0].Seq)
 	require.Equal(t, mo.Some(""), next[0].Facts.Response)
+	require.Equal(t, mo.Some("saved screen"), next[0].Facts.PaneScreen)
 	require.True(t, next[0].Facts.Failed.IsAbsent())
 	require.Equal(t, mo.Some(execution.HistoryFailure{
 		Code:           "original",
@@ -292,8 +295,9 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	}), next[0].Facts.Failure)
 
 	// Assert an explicit empty argument object is distinct from the old result without arguments.
-	require.Len(t, current, 1)
+	require.Len(t, current, 2)
 	require.Equal(t, map[string]any{}, current[0].Facts.ToolArgs)
+	require.Equal(t, execution.CheckpointSaved, current[1].Kind)
 }
 
 // openOperatorRepo opens a private migrated repository for operator query tests.

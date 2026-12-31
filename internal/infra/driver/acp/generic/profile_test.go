@@ -58,7 +58,7 @@ func TestGenericProfileBehavior(t *testing.T) {
 			Env:       nil,
 			Settings:  nil,
 		},
-		ServerSettings: nil,
+
 		IdleTTLSeconds: 0,
 		ManagedAgent:   "",
 		LaunchOverride: mo.None[chat.Selection](),

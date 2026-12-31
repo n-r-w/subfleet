@@ -1,6 +1,6 @@
 //go:build integration
 
-package antigravity
+package acp
 
 import (
 	"fmt"
@@ -12,10 +12,10 @@ import (
 // MutateDefinitions edits one generated definition and replaces another with identical content.
 func (h *Fixture) MutateDefinitions() ([]string, error) {
 	dir := filepath.Join(h.dir, "definitions")
-	const decoy = "subfleet-manual-deadbeef.md"
+	const decoy = "subfleet-acp-manual-deadbeef.md"
 	kept := []string{decoy}
 	for _, role := range []string{"edited", "replaced"} {
-		matches, err := filepath.Glob(filepath.Join(dir, "subfleet-"+role+"-*.md"))
+		matches, err := filepath.Glob(filepath.Join(dir, "subfleet-acp-"+role+"-*.md"))
 		if err != nil {
 			return nil, err
 		}

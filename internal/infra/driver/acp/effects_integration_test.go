@@ -114,14 +114,14 @@ done
 		Snapshot:         snapshot,
 		ManagedAgent:     "",
 	}, executionuc.LaunchRequest{
-		ID:           "warm",
-		PhysicalCWD:  dir,
-		Agent:        "worker",
-		Depth:        1,
-		Epoch:        5,
-		AttemptID:    71,
-		BackendID:    "",
-		Observation:  "",
+		ID:          "warm",
+		PhysicalCWD: dir,
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       5,
+		AttemptID:   71,
+		BackendID:   "",
+
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)

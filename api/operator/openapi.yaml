@@ -8406,17 +8406,6 @@ components:
           items:
             $ref: '#/components/schemas/Agent'
       description: All configured subagents, including unavailable roles and those hidden by grants.
-    AttachHint:
-      type: object
-      required:
-        - socket_path
-        - pane_id
-      properties:
-        socket_path:
-          type: string
-        pane_id:
-          type: string
-      description: A verified target for attaching to a currently held tmux pane.
     Availability:
       type: object
       required:
@@ -8958,8 +8947,6 @@ components:
           description: The live storage diagnostic when a failed write changed state without adding an event.
         has_runtime:
           type: boolean
-        attach_hint:
-          $ref: '#/components/schemas/AttachHint'
         backend_session_id:
           type: string
         handler_id:

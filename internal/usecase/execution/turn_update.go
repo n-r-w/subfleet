@@ -35,13 +35,12 @@ type TurnUpdate struct {
 	Detail            error                             // Additional diagnostic preserved for operators.
 	SubmissionFailure mo.Option[execution.FailureError] // Candidate failure when rejecting an uncommitted turn.
 	Binding           PreparedLaunch                    // Updated driver binding saved on LaunchBound events.
-	DriverState       DriverState                       // Opaque driver runtime or checkpoint update.
-	PaneScreen        string                            // Operator-only terminal snapshot captured on failure.
-	PromptNumber      int64                             // Latest accepted prompt number after this update.
-	EventPromptNumber int64                             // Prompt number to which this event is attributed.
-	At                time.Time                         // Timestamp when the update was created.
-	StartedAt         time.Time                         // Timestamp when the active turn started.
-	ConsumeDelivery   bool                              // Whether this stop-owned outcome is delivered in the same commit.
+
+	PromptNumber      int64     // Latest accepted prompt number after this update.
+	EventPromptNumber int64     // Prompt number to which this event is attributed.
+	At                time.Time // Timestamp when the update was created.
+	StartedAt         time.Time // Timestamp when the active turn started.
+	ConsumeDelivery   bool      // Whether this stop-owned outcome is delivered in the same commit.
 }
 
 // RecordsResult reports whether this update closes a prompt with a terminal result.

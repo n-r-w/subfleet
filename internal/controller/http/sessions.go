@@ -54,13 +54,6 @@ func sessionResponse(summary *SessionSummary) operator.Session {
 	if value, ok := view.Outcome.Get(); ok {
 		outcome = new(operator.SessionOutcome(value))
 	}
-	var attach *operator.AttachHint
-	if value := summary.AttachHint; value != (execution.AttachHint{}) {
-		attach = &operator.AttachHint{
-			SocketPath: value.SocketPath,
-			PaneId:     value.PaneID,
-		}
-	}
 	return operator.Session{
 		Id:               view.ID,
 		LocalSessionId:   view.LocalID,
@@ -82,7 +75,6 @@ func sessionResponse(summary *SessionSummary) operator.Session {
 		Failure:          failureResponse(view.Failure),
 		WriteFault:       failureResponse(summary.WriteFault),
 		HasRuntime:       view.HasRuntime,
-		AttachHint:       attach,
 		BackendSessionId: mo.EmptyableToOption(summary.BackendID).ToPointer(),
 		HandlerId:        mo.EmptyableToOption(summary.HandlerID).ToPointer(),
 		InstalledVersion: mo.EmptyableToOption(summary.InstalledVersion).ToPointer(),

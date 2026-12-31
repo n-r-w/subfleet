@@ -225,7 +225,7 @@ func (s *Service) enqueue(
 
 // loadCold restores the saved launch after the actor owns its command mailbox.
 func (a *actor) loadCold(ctx context.Context) {
-	saved, runtime, err := a.manager.repo.ReadLaunch(ctx, a.view.ID)
+	saved, err := a.manager.repo.ReadLaunch(ctx, a.view.ID)
 	a.manager.mu.Lock()
 	if err == nil {
 		err = ctx.Err()
@@ -234,7 +234,7 @@ func (a *actor) loadCold(ctx context.Context) {
 	a.cancelLoad = nil
 	if err == nil {
 		a.manager.mu.Unlock()
-		a.saved, a.runtime = saved, runtime
+		a.saved = saved
 		a.adapter = a.manager.drivers[saved.Prepared.Driver]
 		a.run(context.WithoutCancel(ctx))
 		return

@@ -113,13 +113,12 @@ func (mr *MockSessionRepositoryMockRecorder) CreateSession(ctx, data any) *gomoc
 }
 
 // ReadLaunch mocks base method.
-func (m *MockSessionRepository) ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error) {
+func (m *MockSessionRepository) ReadLaunch(ctx context.Context, id string) (SavedLaunch, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReadLaunch", ctx, id)
 	ret0, _ := ret[0].(SavedLaunch)
-	ret1, _ := ret[1].(string)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // ReadLaunch indicates an expected call of ReadLaunch.

@@ -119,8 +119,6 @@ type Config struct {
 	ManagedAgents map[string]string
 	// ManagedOrchestratorAgents holds materialized driver definitions by managed orchestrator name.
 	ManagedOrchestratorAgents map[string]string
-	// ServerDriverSettings maps driver kinds to opaque driver-owned server settings payloads.
-	ServerDriverSettings map[driver.Kind][]byte
 }
 
 // Catalog exposes the definitions and grants from this configuration.

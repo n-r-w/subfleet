@@ -93,17 +93,17 @@ func (mr *MockSessionLifecycleMockRecorder) BeginShutdown() *gomock.Call {
 }
 
 // Close mocks base method.
-func (m *MockSessionLifecycle) Close(arg0 context.Context) error {
+func (m *MockSessionLifecycle) Close() error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Close", arg0)
+	ret := m.ctrl.Call(m, "Close")
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Close indicates an expected call of Close.
-func (mr *MockSessionLifecycleMockRecorder) Close(arg0 any) *gomock.Call {
+func (mr *MockSessionLifecycleMockRecorder) Close() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Close", reflect.TypeOf((*MockSessionLifecycle)(nil).Close), arg0)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Close", reflect.TypeOf((*MockSessionLifecycle)(nil).Close))
 }
 
 // ReconcileOrchestrators mocks base method.

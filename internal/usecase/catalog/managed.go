@@ -33,9 +33,9 @@ func workflowChoices(defs []workflow.Definition) ([]string, []workbench.Workflow
 func managedSettingsFor(cfg *config.Config, name string, choice config.ManagedOrchestrator) uc.ManagedSettings {
 	backend := cfg.Backends[choice.Backend]
 	return uc.ManagedSettings{
-		Choice:         choice,
-		Backend:        backend,
-		ServerSettings: cfg.ServerDriverSettings[backend.Driver],
+		Choice:  choice,
+		Backend: backend,
+
 		IdleTTLSeconds: cfg.IdleTTLSeconds,
 		ManagedAgent:   cfg.ManagedOrchestratorAgents[name],
 		LaunchOverride: mo.None[chat.Selection](),

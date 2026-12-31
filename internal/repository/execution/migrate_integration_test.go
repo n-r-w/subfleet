@@ -323,7 +323,7 @@ func TestOpenUpgradesExecutionRevision(t *testing.T) {
 	require.Equal(t, int64(2), views[0].LastSeq)
 	require.Equal(t, "saved result", views[0].Response.MustGet())
 	require.Equal(t, execution.Acknowledged, views[0].Attempt)
-	launch, _, err := repo.ReadLaunch(t.Context(), views[0].ID)
+	launch, err := repo.ReadLaunch(t.Context(), views[0].ID)
 	require.NoError(t, err)
 	require.Equal(t, "saved-model", launch.Model)
 	require.Equal(t, "saved-backend-session", launch.Request.BackendID)
@@ -456,7 +456,11 @@ func TestUpgradePendingAttempts(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, records, 2)
 	require.Equal(t, "answer", records[0].View.Response.OrEmpty())
-	require.Equal(t, "retained", records[1].Runtime)
+	require.True(t, records[1].View.HasRuntime)
+	var retained string
+	const readRetained = `SELECT runtime_json FROM sessions WHERE id='sf-2'`
+	require.NoError(t, db.Reader.QueryRowContext(t.Context(), readRetained).Scan(&retained))
+	require.Equal(t, "retained", retained)
 	require.EqualValues(t, 5, records[0].View.LastSeq)
 	require.EqualValues(t, 3, records[1].View.LastSeq)
 

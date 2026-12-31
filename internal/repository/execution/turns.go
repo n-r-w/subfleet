@@ -34,8 +34,6 @@ const (
  last_failure_json=?, execution_revision=execution_revision+1, prompt_number=?,
  backend_session_id=COALESCE(NULLIF(?,''),backend_session_id),
  handler_id=COALESCE(NULLIF(?,''),handler_id),installed_version=COALESCE(NULLIF(?,''),installed_version),
- runtime_json=CASE WHEN ? IS NULL THEN runtime_json ELSE NULLIF(?,'') END,
- observation_json=COALESCE(NULLIF(?,''),observation_json),
  turn_started_at_ms=COALESCE(?,turn_started_at_ms),last_turn_at_ms=COALESCE(?,last_turn_at_ms)
  WHERE id=? AND execution_revision=? AND attempt_id=?`
 	insertEvent = `INSERT INTO session_events(session_id,seq,prompt_number,kind,payload_json,created_at_ms)
@@ -252,9 +250,6 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update execution
 		update.BackendID,
 		update.Binding.HandlerID,
 		update.Binding.InstalledVersion,
-		update.DriverState.Runtime,
-		update.DriverState.Runtime,
-		update.DriverState.Observation,
 		started,
 		last,
 		view.ID,

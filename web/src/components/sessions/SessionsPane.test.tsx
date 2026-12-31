@@ -389,7 +389,7 @@ describe('SessionsPane', () => {
                 context_usage: { limit_tokens: 200000 },
               }),
               makeSession({
-                id: 'sf-tmux',
+                id: 'sf-no-usage',
                 description: 'Terminal subagent',
               }),
             ]}
@@ -408,7 +408,7 @@ describe('SessionsPane', () => {
       const clearedCard = screen
         .getByText('Cleared subagent')
         .closest('.sf-session-card') as HTMLElement;
-      const tmuxCard = screen
+      const noUsageCard = screen
         .getByText('Terminal subagent')
         .closest('.sf-session-card') as HTMLElement;
 
@@ -424,7 +424,7 @@ describe('SessionsPane', () => {
       expect(zeroMeter).toHaveTextContent('0%');
 
       expect(within(clearedCard).queryByRole('meter', { name: 'Context window' })).toBeNull();
-      expect(within(tmuxCard).queryByRole('meter', { name: 'Context window' })).toBeNull();
+      expect(within(noUsageCard).queryByRole('meter', { name: 'Context window' })).toBeNull();
 
       // Act by hovering the indicator to open and then close its read-only popover without selecting.
       fireEvent.mouseEnter(zeroMeter);

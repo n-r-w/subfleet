@@ -109,7 +109,6 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		ManagedAgents:             nil,
 		ManagedOrchestratorAgents: nil,
 		OrchestratorInstructions:  "",
-		ServerDriverSettings:      nil,
 		Workflows:                 nil,
 		Orchestrator:              policy.Permissions{},
 	}
@@ -179,7 +178,6 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		ManagedAgents:             nil,
 		ManagedOrchestratorAgents: managed.Orchestrators,
 		OrchestratorInstructions:  "",
-		ServerDriverSettings:      nil,
 		Workflows:                 nil,
 		Orchestrator:              policy.Permissions{},
 	}

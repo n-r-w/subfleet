@@ -31,11 +31,6 @@ type ManagedConfigDecoder interface {
 	ValidateManaged(choice policy.ManagedOrchestrator, backend policy.Backend) error
 }
 
-// ServerConfigDecoder validates a driver's settings under server.
-type ServerConfigDecoder interface {
-	DecodeServer(fields fields.Fields) ([]byte, error)
-}
-
 // OrchestratorClientConfigDecoder validates one orchestrator client's settings under orchestrator.clients.
 type OrchestratorClientConfigDecoder interface {
 	DecodeClient(fields fields.Fields) ([]byte, error)

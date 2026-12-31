@@ -489,7 +489,6 @@ func TestManagedChatSeedingHoldAndInspectionHydration(t *testing.T) {
 			MaxWaitSeconds: mo.None[int](),
 		},
 		Backend:        backend,
-		ServerSettings: nil,
 		IdleTTLSeconds: 60,
 		ManagedAgent:   "",
 		LaunchOverride: mo.Some(chat.Selection{
@@ -675,7 +674,6 @@ func TestManagedChatRebindOverlaysCachedCatalog(t *testing.T) {
 			MaxWaitSeconds: mo.None[int](),
 		},
 		Backend:        backend,
-		ServerSettings: nil,
 		IdleTTLSeconds: 60,
 		ManagedAgent:   "",
 		LaunchOverride: mo.None[chat.Selection](),

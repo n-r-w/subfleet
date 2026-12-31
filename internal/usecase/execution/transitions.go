@@ -44,12 +44,12 @@ func (a *actor) bufferStopHandoff(ev DriverEvent) bool {
 // acceptStopObservation keeps final observations from the retiring handle until its drain takes over.
 func (a *actor) acceptStopObservation(ev DriverEvent) bool {
 	return a.release != nil && a.release.reason == releaseStop && a.storageFault() == nil &&
-		a.saved.Request.Epoch == ev.HandleEpoch && (a.isStopObservation(ev) || ev.Kind == StopInterruptIntent)
+		a.saved.Request.Epoch == ev.HandleEpoch && a.isStopObservation(ev)
 }
 
 // isStopObservation accepts final observations, including delivery of an acknowledged queue entry.
 func (a *actor) isStopObservation(ev DriverEvent) bool {
-	return ev.Kind == Output || ev.Kind == CheckpointSaved || ev.Kind == ContextUsageUpdated ||
+	return ev.Kind == Output || ev.Kind == ContextUsageUpdated ||
 		ev.Kind == SessionUsageUpdated || ev.Kind == TurnSettled || ev.Kind == ProcessExit ||
 		ev.Kind == ObservationLost || a.queuedDisposition(ev)
 }
@@ -63,16 +63,14 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 		return a.recordUsage(ctx, ev)
 	case CapabilitiesChanged, SteeringUncertain, SteeringRefused, TargetClosed, BlockClosed:
 		return ErrStaleHandle
-	case CheckpointSaved:
-		return a.recordCheckpoint(ctx, ev)
 	case Output:
 		return a.recordOutput(ctx, ev)
 	case TurnSettled:
 		return a.settle(ctx, ev)
-	case ProcessExit, ObservationLost:
-		return a.recordLoss(ctx, ev)
-	case StopInterruptIntent:
-		return a.recordStopInterruptIntent(ctx, ev)
+	case ProcessExit:
+		return a.backendLoss(ctx, codeExit, execution.ProcessExited, ev.Cause)
+	case ObservationLost:
+		return a.backendLoss(ctx, execution.CodeTurn, execution.ObservationLost, ev.Cause)
 	case DispatchEffect:
 		if !a.submitting(ev) || a.view.Attempt != execution.Dispatching {
 			return ErrStaleHandle
@@ -80,7 +78,7 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 		return a.checkCancellation(ctx)
 	case RetryInput, TurnEffect:
 		return a.authorizeActive(ctx, ev)
-	case PrepareEffect, BackendSessionBound, LaunchBound, RuntimeBound, InputSent, GuidedInputSent, InterruptIntent:
+	case PrepareEffect, BackendSessionBound, LaunchBound, InputSent, GuidedInputSent:
 		return a.authorizeCandidate(ctx, ev)
 	case TurnAccepted, SteeringQueued, SteeringDelivered, TurnConflict, OverlappingStart, SubmissionRejected:
 		return a.applyDisposition(ctx, ev)
@@ -139,30 +137,6 @@ func (a *actor) commitMetrics(
 	return nil
 }
 
-// recordStopInterruptIntent records an interrupt intent only for an accepted retiring stop observation.
-func (a *actor) recordStopInterruptIntent(ctx context.Context, ev DriverEvent) error {
-	if !a.acceptStopObservation(ev) {
-		return ErrStaleHandle
-	}
-	return a.recordInterruptIntent(ctx)
-}
-
-// recordInterruptIntent authorizes interruption only while the current accepted turn is unfinished.
-func (a *actor) recordInterruptIntent(ctx context.Context) error {
-	if a.view.Status != execution.Running {
-		return ErrStaleHandle
-	}
-	return a.commit(ctx, a.update(execution.InterruptIntent))
-}
-
-// recordLoss preserves whether a failed observation established process exit.
-func (a *actor) recordLoss(ctx context.Context, ev DriverEvent) error {
-	if ev.Kind == ProcessExit {
-		return a.backendLoss(ctx, codeExit, execution.ProcessExited, ev)
-	}
-	return a.backendLoss(ctx, execution.CodeTurn, execution.ObservationLost, ev)
-}
-
 // bindBackend stores the native identity before a driver can rely on it.
 func (a *actor) bindBackend(ctx context.Context, id string) error {
 	update := a.update(execution.BackendBound)
@@ -175,51 +149,10 @@ func (a *actor) bindBackend(ctx context.Context, id string) error {
 	return nil
 }
 
-// recordCheckpoint advances the observation of a still-active turn.
-func (a *actor) recordCheckpoint(ctx context.Context, ev DriverEvent) error {
-	if a.view.Status != execution.Running {
-		return nil
-	}
-	update := a.update(execution.CheckpointSaved)
-	update.DriverState = ev.DriverState
-	return a.commitObservation(ctx, ev.ProgressBatch, update)
-}
-
-// commitObservation keeps attributable output and its cursor or terminal disposition in one transaction.
-func (a *actor) commitObservation(
-	ctx context.Context, progress []execution.Progress, final TurnUpdate, following ...TurnUpdate,
-) error {
-	updates := make([]TurnUpdate, 0, len(progress)+1+len(following))
-	output := a.update(execution.Output)
-	output.At = final.At
-	for i := range progress {
-		normalized, keep := normalizeProgress(progress[i])
-		if !keep {
-			continue
-		}
-		output.Progress = normalized
-		updates = append(updates, output)
-	}
-	if len(updates) == 0 {
-		return a.commit(ctx, final, following...)
-	}
-	if final.Event == execution.CheckpointSaved {
-		updates[len(updates)-1].DriverState = final.DriverState
-	} else {
-		updates = append(updates, final)
-	}
-	updates = append(updates, following...)
-	for i := range updates {
-		updates[i].View.Version.Revision = a.view.Version.Revision + int64(i) + 1
-	}
-	return a.commit(ctx, updates[0], updates[1:]...)
-}
-
 // recordInputAttempt writes the durability barrier before the worker can write a prompt.
 func (a *actor) recordInputAttempt(ctx context.Context, ev DriverEvent) error {
 	update := a.update(execution.InputSent)
 	update.View.Attempt = execution.Dispatching
-	update.DriverState = ev.DriverState
 	update.EventPromptNumber = update.View.NextPrompt(update.PromptNumber)
 	if err := a.commit(ctx, update); err != nil {
 		return err
@@ -233,37 +166,23 @@ func (a *actor) recordOutput(ctx context.Context, ev DriverEvent) error {
 	if a.view.Status != execution.Running {
 		return nil
 	}
-	progress, keep := normalizeProgress(ev.Progress.OrEmpty())
-	if !keep {
-		if ev.DriverState == (DriverState{}) {
+	progress := ev.Progress.OrEmpty()
+	if progress.Kind == execution.Thinking {
+		progress.Text = normalizeThinking(progress.Text)
+		if progress.Text == "" {
 			return nil
 		}
-		// Preserve the observation cursor even when whitespace-only thinking is dropped.
-		update := a.update(execution.CheckpointSaved)
-		update.DriverState = ev.DriverState
-		return a.commit(ctx, update)
 	}
 	update := a.update(execution.Output)
 	update.Progress = progress
-	update.DriverState = ev.DriverState
 	update.EventPromptNumber -= ev.PriorTurns
 	return a.commit(ctx, update)
-}
-
-// normalizeProgress normalizes thinking progress text and reports whether the record should be persisted.
-func normalizeProgress(p execution.Progress) (execution.Progress, bool) {
-	if p.Kind != execution.Thinking {
-		return p, true
-	}
-	p.Text = normalizeThinking(p.Text)
-	return p, p.Text != ""
 }
 
 // acceptTurn replaces the current view only after the backend acknowledgment commits.
 func (a *actor) acceptTurn(ctx context.Context, ev DriverEvent) error {
 	update := a.update(execution.TurnAccepted).accepted(a.prompt, a.withContext)
 	steered := update.Event == execution.TurnSteered
-	update.DriverState = ev.DriverState
 	update.BackendID = ev.BackendID.OrEmpty()
 	if err := a.commit(ctx, update); err != nil {
 		return err
@@ -323,7 +242,6 @@ func (a *actor) settle(ctx context.Context, ev DriverEvent) error {
 	}
 	result := ev.Result.OrEmpty()
 	update := a.update(execution.TurnFinished)
-	update.DriverState = ev.DriverState
 	update.Detail = ev.Cause
 	update.View.State = update.View.Settle(result)
 	startedAt := a.startedAt
@@ -338,7 +256,7 @@ func (a *actor) settle(ctx context.Context, ev DriverEvent) error {
 		}
 		return nil
 	}
-	if err := a.commitObservation(ctx, ev.ProgressBatch, update); err != nil {
+	if err := a.commit(ctx, update); err != nil {
 		return err
 	}
 	if update.View.Status == execution.Error {
@@ -351,8 +269,7 @@ func (a *actor) settle(ctx context.Context, ev DriverEvent) error {
 }
 
 // backendLoss fails unfinished work but never overwrites a committed terminal response.
-func (a *actor) backendLoss(ctx context.Context, code string, kind execution.EventKind, ev DriverEvent) error {
-	cause := ev.Cause
+func (a *actor) backendLoss(ctx context.Context, code string, kind execution.EventKind, cause error) error {
 	if cause == nil {
 		cause = errors.New("backend closed without reporting a cause")
 	}
@@ -364,7 +281,7 @@ func (a *actor) backendLoss(ctx context.Context, code string, kind execution.Eve
 	}
 	defer a.detach()
 	if a.startReply != nil && a.view.Attempt.Pending() && a.view.Status != execution.Starting {
-		if err := a.recordSubmissionFailure(ctx, a.candidateFailure(code, cause), ""); err != nil {
+		if err := a.recordSubmissionFailure(ctx, a.candidateFailure(code, cause)); err != nil {
 			return err
 		}
 	}
@@ -375,19 +292,10 @@ func (a *actor) backendLoss(ctx context.Context, code string, kind execution.Eve
 		}
 		failure := a.turnFailure(code, cause)
 		update := a.failedTurn(afterLoss, failure)
-		update.PaneScreen = ev.PaneScreen
-		if len(ev.ProgressBatch) == 0 {
-			return a.commitFailure(ctx, update, failure)
-		}
-		if err := a.commitObservation(ctx, ev.ProgressBatch, update); err != nil {
-			return err
-		}
-		a.reportFailure(ctx, failure)
-		return nil
+		return a.commitFailure(ctx, update, failure)
 	}
 	update := a.update(kind)
 	update.Detail = cause
-	update.PaneScreen = ev.PaneScreen
 	if err := a.commit(ctx, update); err != nil {
 		return err
 	}

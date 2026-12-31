@@ -25,20 +25,17 @@ func (a *actor) failJob(ctx context.Context, err error) {
 		return
 	}
 	failure := a.submissionFailure(err)
-	exit, _ := errors.AsType[SubmissionExitError](err)
 	if a.view.Status != execution.Starting {
-		if a.recordSubmissionFailure(ctx, failure, exit.PaneScreen) != nil {
+		if a.recordSubmissionFailure(ctx, failure) != nil {
 			return
 		}
 		if a.view.RetainsHandle(failure) {
 			return
 		}
 		failure = a.turnFailure(execution.CodeTurn, err)
-		exit.PaneScreen = ""
 	}
 	if a.view.Outcome.IsNone() {
 		update := a.failedTurn(execution.Error, failure)
-		update.PaneScreen = exit.PaneScreen
 		_ = a.commitFailure(ctx, update, failure)
 	}
 	a.detach()
@@ -81,7 +78,7 @@ func (a *actor) candidateFailure(code string, cause error) execution.FailureErro
 }
 
 // recordSubmissionFailure journals a rejected candidate without replacing the committed turn.
-func (a *actor) recordSubmissionFailure(ctx context.Context, failure execution.FailureError, paneScreen string) error {
+func (a *actor) recordSubmissionFailure(ctx context.Context, failure execution.FailureError) error {
 	update := a.update(execution.SubmissionFailed).rejected(failure)
 	var requester string
 	if a.release != nil && a.release.reason == releaseStop {
@@ -97,7 +94,6 @@ func (a *actor) recordSubmissionFailure(ctx context.Context, failure execution.F
 		update.ConsumeDelivery = true
 		update.View.CandidateDelivered = true
 	}
-	update.PaneScreen = paneScreen
 	if err := a.commit(ctx, update); err != nil {
 		return err
 	}
@@ -197,8 +193,6 @@ func newTurnUpdate(view delegation.View, number int64, startedAt time.Time, kind
 		Detail:            nil,
 		SubmissionFailure: mo.None[execution.FailureError](),
 		Binding:           PreparedLaunch{},
-		DriverState:       DriverState{},
-		PaneScreen:        "",
 		PromptNumber:      number,
 		EventPromptNumber: number,
 		At:                time.Now(),
@@ -260,16 +254,11 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 		return err
 	}
 	if err != nil {
-		diagnostic := update
-		if update.Event == execution.Output && len(following) != 0 {
-			// A native batch can carry its failure or terminal details after its progress.
-			diagnostic = following[len(following)-1]
-		}
-		a.writeFailed(ctx, diagnostic, err)
+		a.writeFailed(ctx, update, err)
 		return err
 	}
 	settled := update.RecordsResult()
-	a.rememberDriverState(update)
+	a.rememberAcceptance(update)
 	if a.release != nil && update.ConsumeDelivery {
 		a.release.consumed = true
 	}
@@ -277,7 +266,7 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 		if following[i].RecordsResult() {
 			settled = true
 		}
-		a.rememberDriverState(following[i])
+		a.rememberAcceptance(following[i])
 		if a.release != nil && following[i].ConsumeDelivery {
 			a.release.consumed = true
 		}
@@ -317,22 +306,10 @@ func (a *actor) writeFailed(ctx context.Context, diagnostic TurnUpdate, err erro
 	a.logWriteFault(ctx, diagnostic.Event, cause)
 }
 
-// rememberDriverState tracks persisted resource and observation state for explicit continuation.
-func (a *actor) rememberDriverState(update TurnUpdate) {
+// rememberAcceptance tracks committed turn acceptance.
+func (a *actor) rememberAcceptance(update TurnUpdate) {
 	if update.Event.RecordsTurnAcceptance() {
 		a.saved.Accepted = true
 		a.turnAttempt = update.View.Version.AttemptID
-	}
-	if update.Event == execution.RuntimeCleanupBlocked {
-		a.saved.CleanupBlocked = true
-	}
-	if update.DriverState.Observation != "" {
-		a.saved.Request.Observation = update.DriverState.Observation
-	}
-	if runtime, changed := update.DriverState.Runtime.Get(); changed {
-		a.runtime = runtime
-		if runtime == "" {
-			a.saved.CleanupBlocked = false
-		}
 	}
 }

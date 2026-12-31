@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -34,7 +33,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
-	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/infra/fswatch"
 	gitopsinfra "github.com/n-r-w/subfleet/internal/infra/gitops"
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
@@ -149,10 +147,7 @@ func New(
 	level *slog.LevelVar,
 	appVersion string,
 ) (*Service, error) {
-	const (
-		terminalLogDir = "tmux-logs"
-		acpLogDir      = "acp-logs"
-	)
+	const acpLogDir = "acp-logs"
 	storageRoot, err := prepareWorktreeStorage(cfg.WorktreesDir, cfg.StateDir)
 	if err != nil {
 		return nil, err
@@ -162,7 +157,6 @@ func New(
 	if err != nil {
 		return nil, fmt.Errorf("resolve web monitor listener: %w", err)
 	}
-	terminal := tmux.New(terminalProfiles(filepath.Join(cfg.StateDir, terminalLogDir)))
 	acpDriver := acp.New(acpProfiles(filepath.Join(cfg.StateDir, acpLogDir)), appVersion)
 	db, err := sqlite.New(ctx, cfg.StateDir)
 	if err != nil {
@@ -190,11 +184,10 @@ func New(
 	piAdapter, codexAdapter := pi.New(), codex.New(appVersion)
 	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
-		driver.TmuxSession: terminal, driver.ACP: acpDriver,
+		driver.ACP: acpDriver,
 	})
 	agDenier := antigravity.NewAuthPathDenier(func() []string {
-		active := agents.Config()
-		return slices.Concat(terminal.ProtectedPaths(active), acpDriver.ProtectedPaths(active))
+		return acpDriver.ProtectedPaths(agents.Config())
 	})
 	hostFiles := hostfile.New(agDenier)
 	dirs := projectdir.New(hostFiles)
@@ -243,7 +236,6 @@ func New(
 		cfg,
 		map[driver.Kind]quotauc.Collector{
 			driver.ACP:            acpDriver,
-			driver.TmuxSession:    terminal,
 			driver.CodexAppServer: codexAdapter,
 		},
 		settings,
@@ -263,7 +255,7 @@ func New(
 		observations,
 		map[driver.Kind]executionuc.Driver{
 			driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
-			driver.TmuxSession: terminal, driver.ACP: acpDriver,
+			driver.ACP: acpDriver,
 		},
 	)
 	executor.ConfigureQuotaNotifier(quotaSvc)
@@ -271,7 +263,7 @@ func New(
 	executor.ConfigureSuggestions(promptSuggestions)
 	operatorService := operator.New(queries, observations, dirs, workflows, runs, map[driver.Kind]operator.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
-		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
+		driver.ACP: acpDriver.SavedSelections,
 	})
 	git := gitworktree.New(hostFiles, 0)
 	workspaceStore := workspacerepo.New(db, executionStore)
@@ -349,8 +341,7 @@ func New(
 	)
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, executor,
 		map[driver.Kind]daemon.ManagedAgentManager{
-			driver.TmuxSession: terminal,
-			driver.ACP:         acpDriver,
+			driver.ACP: acpDriver,
 		}, level, controller.RefreshTools, memSvc, observations, quotaSvc, taskLifecycle)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), closeStartup())
@@ -377,7 +368,7 @@ func New(
 	)
 	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
-		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
+		driver.ACP: acpDriver.SavedSelections,
 	}, webFiles, homeDir, hostUser, git, workspaceStore, liveWorkspace, quotaSvc, executor)
 	webCtrl := webcontroller.New(
 		monitor,
@@ -581,7 +572,7 @@ func (s *Service) Serve(ctx context.Context) error {
 	backgroundWG.Wait()
 	liveWorkspaceErr := s.liveWorkspace.Close()
 	s.daemon.BeginShutdown()
-	daemonErr := s.daemon.Close(ctx)
+	daemonErr := s.daemon.Close()
 	quotaDrainCtx, cancelQuotaDrain := context.WithTimeout(shutdownCtx, shutdownTimeout)
 	defer cancelQuotaDrain()
 	quotaErr := s.quota.Close(quotaDrainCtx)

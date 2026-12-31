@@ -30,7 +30,7 @@ type StopRepository interface {
 
 //go:generate go tool mockgen -destination=selection_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution CatalogPolicy,ProjectDirResolver,Driver,CheckoutInspector
 
-//go:generate go tool mockgen -destination=handle_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution AgentHandle,AttachableHandle
+//go:generate go tool mockgen -destination=handle_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution AgentHandle
 
 //go:generate go tool mockgen -destination=publisher_mock_test.go -package=execution -build_constraint=!integration . LivePublisher,WorkflowSupport,QuotaTurnNotifier,TitleNotifier,SuggestionInvalidator
 
@@ -81,7 +81,6 @@ type LivePublisher interface {
 	OutputCommitted(id string, hasRootText bool)
 	NotifyWorkspaceChanged()
 	PublishFault(view delegation.View)
-	SetAttachHint(id string, hint execution.AttachHint)
 }
 
 // QuotaTurnNotifier receives a settled turn's frozen launch identity after durable commit.
@@ -119,7 +118,7 @@ type SessionRepository interface {
 		sessionUsage mo.Option[execution.SessionUsage],
 	) error
 	ConsumeDelivery(ctx context.Context, sessionID string, attemptID int64, at time.Time) error
-	ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error)
+	ReadLaunch(ctx context.Context, id string) (SavedLaunch, error)
 	ReadRecovery(ctx context.Context) ([]RecoveryRecord, error)
 	ReadSavedAgentReferences(ctx context.Context, kind driver.Kind) ([]driver.AgentReference, error)
 }
@@ -147,9 +146,8 @@ type RecoveryRecord struct {
 	PendingRunID mo.Option[string] // Workflow run ID awaiting settlement, if any.
 	View         delegation.View   // Last committed session view.
 	Saved        SavedLaunch       // Immutable launch record saved for continuation.
-	Runtime      string            // Persisted driver runtime identifier when a resource is retained.
-	Interrupted  bool              // True when startup must drain an interrupted turn instead of observing.
-	StartedAt    time.Time         // Timestamp when the active turn started.
-	IdleSince    time.Time         // Timestamp when the session last became idle.
-	LaunchError  error             // Earlier validation or load error carried into recovery disposition.
+
+	StartedAt time.Time // Timestamp when the active turn started.
+
+	LaunchError error // Earlier validation or load error carried into recovery disposition.
 }

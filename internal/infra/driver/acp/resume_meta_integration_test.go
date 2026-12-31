@@ -90,7 +90,6 @@ done
 		Depth:        1,
 		Epoch:        1,
 		BackendID:    "saved-1",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	hGen, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
@@ -134,7 +133,6 @@ done
 		Depth:        1,
 		Epoch:        1,
 		BackendID:    "saved-1",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	hAgy, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
@@ -259,7 +257,6 @@ done
 		ManagedAgents:             nil,
 		ManagedOrchestratorAgents: nil,
 		OrchestratorInstructions:  "",
-		ServerDriverSettings:      nil,
 		Workflows:                 nil,
 		Orchestrator:              policy.Permissions{},
 	}
@@ -275,7 +272,6 @@ done
 	prepared, err := svc.PrepareManaged(t.Context(), executionuc.ManagedSettings{
 		Choice:         cfg.ManagedOrchestrators["daily"],
 		Backend:        cfg.Backends["agy"],
-		ServerSettings: nil,
 		IdleTTLSeconds: 0,
 		ManagedAgent:   rawDef,
 		LaunchOverride: mo.None[chat.Selection](),
@@ -309,7 +305,6 @@ done
 				Epoch:        epoch,
 				AttemptID:    attemptID,
 				BackendID:    backendID,
-				Observation:  "",
 				SessionUsage: mo.None[execution.SessionUsage](),
 			},
 			Proof:      "proof-1",

@@ -37,7 +37,7 @@ func TestAntigravityConfigDecoding(t *testing.T) {
 		require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
 		return config.Load(p, map[driver.Kind]config.DriverConfigDecoder{
 			driver.ACP: dec,
-		}, nil, nil)
+		}, nil)
 	}
 
 	// Act by loading a valid Antigravity ACP configuration with default bin, custom agents_dir, and all allowed modes.
@@ -650,7 +650,7 @@ exit 1
 				},
 				Settings: nil,
 			},
-			ServerSettings: nil,
+
 			IdleTTLSeconds: 0,
 			ManagedAgent:   "",
 			LaunchOverride: mo.None[chat.Selection](),

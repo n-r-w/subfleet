@@ -55,7 +55,7 @@ func TestFencedFollowup(t *testing.T) {
 					s.actors.Add(1)
 					go a.run(t.Context())
 				} else {
-					repo.EXPECT().ReadLaunch(gomock.Any(), view.ID).Return(saved, "", nil)
+					repo.EXPECT().ReadLaunch(gomock.Any(), view.ID).Return(saved, nil)
 					adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, "").Return(saved.Prepared, nil)
 				}
 				queries.EXPECT().ReadSessions(gomock.Any(), "owner", view.LocalID).DoAndReturn(

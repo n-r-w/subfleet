@@ -15,8 +15,6 @@ import (
 	acpgeneric "github.com/n-r-w/subfleet/internal/infra/driver/acp/generic"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
-	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
-	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity"
 	piconfig "github.com/n-r-w/subfleet/internal/infra/pi/config"
 )
 
@@ -32,24 +30,15 @@ func OrchestratorClientDecoders() map[string]config.OrchestratorClientConfigDeco
 
 // LoadConfig loads startup YAML with the daemon's registered driver decoders.
 func LoadConfig(path string) (policy.Config, error) {
-	terminal := tmux.NewConfigDecoder(terminalProfiles(""))
 	cfg, err := config.Load(path, map[driver.Kind]config.DriverConfigDecoder{
 		driver.PiRPC:          pi.NewConfigDecoder(),
 		driver.CodexAppServer: codex.NewConfigDecoder(),
-		driver.TmuxSession:    terminal,
 		driver.ACP:            acp.NewConfigDecoder(acpProfiles("")),
-	}, map[driver.Kind]config.ServerConfigDecoder{driver.TmuxSession: terminal}, OrchestratorClientDecoders())
+	}, OrchestratorClientDecoders())
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("load daemon configuration: %w", err)
 	}
 	return cfg, nil
-}
-
-// terminalProfiles returns the shared terminal profile registrations wired into config and runtime.
-func terminalProfiles(antigravityLogsDir string) map[driver.ProfileKind]tmux.ProfileRegistration {
-	return map[driver.ProfileKind]tmux.ProfileRegistration{
-		driver.Antigravity: antigravity.Registration(antigravityLogsDir),
-	}
 }
 
 // acpProfiles returns the shared ACP profile registrations wired into config and runtime.

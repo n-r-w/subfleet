@@ -3,7 +3,9 @@
   "name": "Reload retains explicit native selections through an alias and cold continuation",
   "steps": [
     // Arrange a generated worker definition and an alternate directory path to that same file.
-    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"fixture","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_reload"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
+    {"id":"instructions","kind":"prepare","handler":"WriteReloadFile","request":{"path":"role.md","content":"Follow the fixture instructions."}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
@@ -22,13 +24,13 @@
       // Assert that reload succeeds and retains the previously generated file.
       "expect":{"status":200,"body":{"applied":true},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
     {"id":"native-file","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"},"expect":{"files":["{{steps.definition.response.files.0}}"]}},
-    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"project","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"lifecycle"}},
     // Act by launching the selected worker and waiting for its first answer.
     {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"native reference","description":"reload fixture"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
     {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that the initial turn completes with the requested answer.
-      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"native reference"}]}}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: native reference"}]}}},
     // Act by stopping the session after the first turn completes.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       // Assert that stop reports the completed outcome before the selection is changed again.
@@ -45,5 +47,5 @@
     {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}}
   ],
   // Assert that the cold continuation returns the new answer.
-  "assert": {"code":"OK","response_from_step":"cold","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"cold native reference"}]}}}
+  "assert": {"code":"OK","response_from_step":"cold","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: cold native reference"}]}}}
 }

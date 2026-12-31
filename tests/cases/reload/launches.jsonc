@@ -1,27 +1,30 @@
-// Keep one accepted turn running across reload; use the same pane, then resume cold with the saved definition.
+// Keep one accepted turn running across reload; use the same peer, then resume cold with the saved definition.
 {
   "name": "Reload retains running and cold launch settings while future launches use the new installation",
   "steps": [
-    // Arrange three terminal projects and leave one accepted turn running with the original installation and an aliased definitions directory.
-    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    // Arrange three ACP projects and leave one accepted turn running with the original installation and an aliased definitions directory.
+    {"id":"fixture","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_reload"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
+    {"id":"instructions","kind":"prepare","handler":"WriteReloadFile","request":{"path":"role.md","content":"Follow the fixture instructions."}},
     {"id":"initial-alias","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"definitions","alias":"mirror"}},
     {"id":"use-initial-alias","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents_dir: definitions","to":"agents_dir: mirror"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
-    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"next-project","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"spare-project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"project","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"steer"}},
+    {"id":"next-project","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"lifecycle"}},
+    {"id":"spare-project","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"lifecycle"}},
     {"id":"running","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"hold","description":"reload fixture"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
+    {"id":"await-prompt","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.project.response.cwd}}","await_method":"session/prompt"}},
     // Arrange a filename reference from the running session's saved definition name.
     {"id":"original","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(managed_agent_json,'$.name')||'.md' FROM sessions WHERE id='sf-1'"}},
     // Arrange a candidate that renames the original installation, points to the physical definitions path, and exposes the spare installation through an alternate role.
     {"id":"replace-installation","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  fixture:","to":"  renamed: &current"}},
     {"id":"rebind-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: fixture","to":"backend: renamed"}},
-    {"id":"second-installation","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"\nagents:","to":"\n  spare: {<<: *current, tmux_cols: 240}\nagents:"}},
+    {"id":"second-installation","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"\nagents:","to":"\n  spare: {<<: *current, env: {FIXTURE_INSTALL: spare}}\nagents:"}},
     {"id":"use-physical-path","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents_dir: mirror","to":"agents_dir: definitions"}},
-    {"id":"future-size","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    profile: antigravity","to":"    profile: antigravity\n    tmux_cols: 220"}},
+    {"id":"future-install","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"FIXTURE_INSTALL: original","to":"FIXTURE_INSTALL: renamed"}},
     {"id":"defaults","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"port: 0, state_dir: state","to":"port: 0, state_dir: not-active, idle_ttl_seconds: 900, log_max_size_mib: 1"}},
     {"id":"future-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"description: Test role","to":"description: Future role"}},
     {"id":"allow-spare","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents: [worker]","to":"agents: [worker, alternate]"}},
@@ -38,37 +41,39 @@
     {"id":"held","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"},"expect":{"files":[{"$not_empty":true},{"$not_empty":true},{"$not_empty":true}]}},
     {"id":"new-definitions","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions","exclude":["{{steps.original.response.values.0}}"]},"expect":{"files":[{"$not_empty":true},{"$not_empty":true}]}},
     // Act by sending a follow-up to the running session and waiting for the answer.
-    {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"continued on old pane"}},
+    {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"continued after reload"}},
       // Assert that the session accepts the follow-up and completes with its answer.
       "expect":{"is_error":false,"structured":{}}},
     {"id":"old-result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
-      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"continued on old pane"}]}}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"steered: continued after reload"}]}}},
     // Act by stopping the settled session before cold continuation.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       // Assert that stop reports the completed outcome.
       "expect":{"is_error":false,"structured":{"outcome":"completed"}}},
+    // Arrange a normal response from the new peer after cold resume.
+    {"id":"resume-scenario","kind":"prepare","handler":"WriteReloadFile","request":{"path":"{{steps.project.response.directory}}/scenario","content":"lifecycle"}},
     // Act by continuing the original session after stopping it.
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resumed with saved definition"}},
       // Assert that cold send succeeds and the resumed session returns the follow-up answer.
       "expect":{"is_error":false,"structured":{}}},
     {"id":"resumed","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
-      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"resumed with saved definition"}]}}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: resumed with saved definition"}]}}},
     // Act by launching a new session in the second project and waiting for its answer.
     {"id":"future","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.next-project.response.cwd}}","prompt":"new configuration","description":"reload fixture"}},
       // Assert that the new session gets its own ID and completes under the reloaded configuration.
       "expect":{"is_error":false,"structured":{"session_id":"sf-2"}}},
     {"id":"next-result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-2"]}},
-      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"new configuration"}]}}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"agy: new configuration"}]}}},
     // Act by launching the alternate role on the spare installation from the same MCP connection and waiting for its answer.
     {"id":"alternate","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"alternate","cwd":"{{steps.spare-project.response.cwd}}","prompt":"alternate installation","description":"reload fixture"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-3"}}},
     {"id":"alternate-result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-3"]}}},
-    // Assert that the original session keeps its backend, pane width, and idle TTL, and each new session stores the settings for its selected installation.
-    {"id":"saved","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT backend||':'||json_extract(driver_launch_json,'$.backend.tmux_cols')||':'||json_extract(launch_settings_json,'$.idle_ttl_seconds') FROM sessions ORDER BY id","format":"column"},"expect":{"values":["fixture:200:1800","renamed:220:900","spare:240:900"]}},
+    // Assert that the original session keeps its backend, installation marker, and idle TTL, and each new session stores the settings for its selected installation.
+    {"id":"saved","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT backend||':'||json_extract(driver_launch_json,'$.env.FIXTURE_INSTALL')||':'||json_extract(launch_settings_json,'$.idle_ttl_seconds') FROM sessions ORDER BY id","format":"column"},"expect":{"values":["fixture:original:1800","renamed:renamed:900","spare:spare:900"]}},
     // Assert that the original and new worker sessions use different saved definition names, and that the original still matches the captured filename.
     {"id":"definitions","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST((SELECT json_extract(managed_agent_json,'$.name') FROM sessions WHERE id='sf-1') <> (SELECT json_extract(managed_agent_json,'$.name') FROM sessions WHERE id='sf-2') AS TEXT)","format":"column"},"expect":{"values":["1"]}},
     {"id":"original-after","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(managed_agent_json,'$.name')||'.md' FROM sessions WHERE id='sf-1'"},"expect":"{{steps.original.response}}"}
   ],
   // Assert that the wait on the alternate role returns the completed answer for the third session.
-  "assert": {"code":"OK","response_from_step":"alternate-result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"alternate installation"}]}}}
+  "assert": {"code":"OK","response_from_step":"alternate-result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"agy: alternate installation"}]}}}
 }

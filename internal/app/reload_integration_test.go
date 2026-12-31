@@ -185,8 +185,8 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 			IdleTTLSeconds: 60,
 			Role:           config.Agent{},
 			Backend:        config.Backend{},
-			ServerSettings: nil,
-			ManagedAgent:   "",
+
+			ManagedAgent: "",
 		},
 		Prepared: executionuc.PreparedLaunch{
 			Driver:           driver.PiRPC,

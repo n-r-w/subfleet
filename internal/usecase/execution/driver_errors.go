@@ -44,18 +44,6 @@ func (e InputNotSentError) Error() string { return e.Cause.Error() }
 // Unwrap preserves the cause of the pre-input failure.
 func (e InputNotSentError) Unwrap() error { return e.Cause }
 
-// SubmissionExitError carries a confirmed submission-time exit and operator-only pane evidence.
-type SubmissionExitError struct {
-	Cause      error  // Confirmed process exit diagnostic.
-	PaneScreen string // Operator-only terminal snapshot captured at exit.
-}
-
-// Error returns the original diagnostic without the pane snapshot.
-func (e SubmissionExitError) Error() string { return e.Cause.Error() }
-
-// Unwrap preserves the original exit diagnostic.
-func (e SubmissionExitError) Unwrap() error { return e.Cause }
-
 // SelectionMismatchError reports a pre-write model or thinking rejection after live capability reconciliation.
 type SelectionMismatchError struct {
 	Cause  error  // Underlying selection mismatch error, if any.

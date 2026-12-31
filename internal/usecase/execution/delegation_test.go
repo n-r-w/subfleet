@@ -66,7 +66,7 @@ func TestUnacceptedRelease(t *testing.T) {
 	}
 }
 
-// TestToolObservations checks that the entire recovered batch reaches storage unchanged.
+// TestToolObservations checks that tool calls and results reach storage unchanged and in order.
 func TestToolObservations(t *testing.T) {
 	t.Parallel()
 	// Arrange a structured observation with nested secrets and a tool result echoing credentials.
@@ -92,19 +92,19 @@ func TestToolObservations(t *testing.T) {
 		Failed: false,
 	}
 	var saved []TurnUpdate
-	repo.EXPECT().
-		CommitTurn(gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, first TurnUpdate, rest ...TurnUpdate) (int64, error) {
-			saved = append(saved, first)
-			saved = append(saved, rest...)
-			return 2, nil
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Times(2).
+		DoAndReturn(func(_ context.Context, update TurnUpdate, _ ...TurnUpdate) (int64, error) {
+			saved = append(saved, update)
+			return int64(len(saved)), nil
 		})
-	// Act through the batch path shared with recovery.
+
+	// Act through the ordered output stream.
 	result := progress
 	result.Kind = execution.ToolResult
-	err := a.commitObservation(t.Context(), []execution.Progress{progress, result}, a.update(execution.CheckpointSaved))
+	a.applyEvent(t.Context(), NewOutputEvent(a.epoch, progress))
+	a.applyEvent(t.Context(), NewOutputEvent(a.epoch, result))
+
 	// Assert both updates retain labels, nested fields, values and original result text.
-	require.NoError(t, err)
 	require.Len(t, saved, 2)
 	require.Equal(t, progress, saved[0].Progress)
 	require.Equal(t, result, saved[1].Progress)

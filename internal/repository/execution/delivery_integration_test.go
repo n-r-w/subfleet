@@ -32,7 +32,7 @@ func TestOverlappingWaitsRollBackPartialBatch(t *testing.T) {
 	b := reserveSession(t, repo)
 	c := reserveSession(t, repo)
 	for _, view := range []delegation.View{a, b, c} {
-		answerFirstPrompt(t, repo, view, mo.None[string]())
+		answerFirstPrompt(t, repo, view, execution.Suspended)
 	}
 	const timeout = 20 * time.Second
 	var winner mcp.WaitResult
@@ -88,7 +88,7 @@ func TestLiveFaultDeliverySurvivesRecovery(t *testing.T) {
 			seedOrchestrator(t, writer, "orch-1", mo.None[string]())
 			repo := store.New(db, nil)
 			view := reserveSession(t, repo)
-			input, accepted := firstPrompt(view, mo.None[string]())
+			input, accepted := firstPrompt(view)
 			_, err := repo.CommitTurn(ctx, input, accepted)
 			require.NoError(t, err)
 			admitted := accepted.View
@@ -138,7 +138,7 @@ func TestLiveFaultDeliverySurvivesRecovery(t *testing.T) {
 			observations = live.New()
 			svc := uc.New(repo, reads, nil, nil, nil, observations, nil)
 			require.NoError(t, svc.Restore(ctx))
-			t.Cleanup(func() { require.NoError(t, svc.Close(context.WithoutCancel(ctx))) })
+			t.Cleanup(func() { require.NoError(t, svc.Close()) })
 			parent = status.New(reads, repo, observations, svc.Shutdown(), time.Now)
 			wait, err = parent.Wait(ctx, "orch-1", request, nil)
 
@@ -148,6 +148,39 @@ func TestLiveFaultDeliverySurvivesRecovery(t *testing.T) {
 			require.Empty(t, wait.Results)
 			require.Equal(t, request.LocalIDs, wait.InactiveLocalIDs)
 		})
+	}
+}
+
+// TestSavedAnswerSurvivesDriverRemoval checks that recovery preserves results and does not replay a lost handle.
+func TestSavedAnswerSurvivesDriverRemoval(t *testing.T) {
+	t.Parallel()
+	// Arrange a completed turn with a persisted runtime and no registered driver.
+	ctx := t.Context()
+	db, writer := openStores(t)
+	repo, reads := store.New(db, nil), inspection.New(db.Reader)
+	view := reserveSession(t, repo)
+	done, _ := answerFirstPrompt(t, repo, view, execution.Idle)
+	const seedRetained = `UPDATE sessions SET driver='tmux_session',runtime_json='retained' WHERE id=?`
+	_, err := writer.ExecContext(ctx, seedRetained, view.ID)
+	require.NoError(t, err)
+
+	// Act across two daemon starts with the same SQLite database.
+	var previous delegation.View
+	for range 2 {
+		svc := uc.New(repo, reads, nil, nil, nil, live.New(), nil)
+		require.NoError(t, svc.Restore(ctx))
+		require.NoError(t, svc.Close())
+		views, readErr := reads.ReadSessions(ctx, "orch-1", view.LocalID)
+		require.NoError(t, readErr)
+
+		// Assert the answer remains readable and subsequent starts leave its history alone.
+		require.Len(t, views, 1)
+		require.Equal(t, done.View.Response, views[0].Response)
+		require.Equal(t, done.View.Outcome, views[0].Outcome)
+		if previous.ID != "" {
+			require.Equal(t, previous.Version, views[0].Version)
+		}
+		previous = views[0]
 	}
 }
 
@@ -161,8 +194,8 @@ func TestClaimStorageFailureRollsBack(t *testing.T) {
 	parent := status.New(reads, repo, live.New(), nil, time.Now)
 	a := reserveSession(t, repo)
 	b := reserveSession(t, repo)
-	answerFirstPrompt(t, repo, a, mo.None[string]())
-	answerFirstPrompt(t, repo, b, mo.None[string]())
+	answerFirstPrompt(t, repo, a, execution.Suspended)
+	answerFirstPrompt(t, repo, b, execution.Suspended)
 	_, err := writer.ExecContext(t.Context(), `CREATE TABLE delivery_guard(
  session_id TEXT NOT NULL REFERENCES sessions(id) DEFERRABLE INITIALLY DEFERRED);
  CREATE TRIGGER reject_delivery AFTER UPDATE OF delivered_at_ms ON execution_attempts
@@ -193,7 +226,7 @@ func TestWaitCancellationBeforeClaim(t *testing.T) {
 	repo := store.New(db, nil)
 	parent := status.New(inspection.New(db.Reader), repo, live.New(), nil, time.Now)
 	view := reserveSession(t, repo)
-	answerFirstPrompt(t, repo, view, mo.None[string]())
+	answerFirstPrompt(t, repo, view, execution.Suspended)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	request := mcp.WaitRequest{

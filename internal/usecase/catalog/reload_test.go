@@ -251,8 +251,8 @@ func discoveryConfig(installation string) config.Config {
 		ManagedAgents:             nil,
 		ManagedOrchestratorAgents: nil,
 		OrchestratorInstructions:  "",
-		ServerDriverSettings:      nil,
-		Workflows:                 nil,
+
+		Workflows: nil,
 		Orchestrator: config.Permissions{
 			Agents: config.Grants{
 				All:   true,

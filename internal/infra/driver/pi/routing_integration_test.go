@@ -156,7 +156,6 @@ done
 		Agent:          "worker",
 		Depth:          1,
 		IdleTTLSeconds: 60,
-		ServerSettings: nil,
 		ManagedAgent:   "",
 		Role: config.Agent{
 			MemoryScope:      memory.ScopeNone,
@@ -316,7 +315,6 @@ done
 		Epoch:        1,
 		PhysicalCWD:  dir,
 		BackendID:    uuid.NewString(),
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	rawHandle, err := svc.Launch(t.Context(), resumed, req, events)
@@ -541,7 +539,6 @@ done
 		Epoch:        2,
 		PhysicalCWD:  dir,
 		BackendID:    "",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
@@ -562,7 +559,6 @@ done
 		Epoch:        3,
 		PhysicalCWD:  dir,
 		BackendID:    "custom-non-uuid-id",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
@@ -649,7 +645,6 @@ func TestPrepareManagedForwardsTools(t *testing.T) {
 					MaxWaitSeconds: mo.None[int](),
 				},
 				Backend:        backend,
-				ServerSettings: nil,
 				IdleTTLSeconds: 0,
 				ManagedAgent:   "",
 				LaunchOverride: mo.None[chat.Selection](),

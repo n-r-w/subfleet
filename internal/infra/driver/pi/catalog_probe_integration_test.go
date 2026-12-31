@@ -132,7 +132,7 @@ esac
 			},
 			Settings: []byte("{}"),
 		},
-		ServerSettings: nil,
+
 		IdleTTLSeconds: 0,
 		ManagedAgent:   "",
 		LaunchOverride: mo.None[chat.Selection](),

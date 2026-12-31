@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -15,35 +14,24 @@ const launchColumns = `s.physical_cwd,s.git_common_dir,s.agent,s.backend,s.initi
  s.` + registration.AcceptedSession + `,
  coalesce(s.backend_session_id,''),
  s.driver,coalesce(s.handler_id,''),coalesce(s.installed_version,''),s.driver_launch_json,s.launch_settings_json,
- s.prompt_number,coalesce(s.managed_agent_json,''),coalesce(s.observation_json,''),
- s.runtime_json IS NOT NULL AND coalesce((SELECT b.kind FROM session_events b
-   WHERE b.session_id=s.id
-     AND b.kind IN ('` + string(
-	execution.RuntimeCleanupBlocked,
-) + `','` + string(
-	execution.RuntimeBound,
-) + `')
-   ORDER BY b.seq DESC LIMIT 1) = '` + string(
-	execution.RuntimeCleanupBlocked,
-) + `',0)`
+ s.prompt_number,coalesce(s.managed_agent_json,'')`
 
 // selectLaunch reads the saved launch for an authorized global identity.
-const selectLaunch = `SELECT ` + launchColumns + `,coalesce(s.runtime_json,'') FROM sessions s WHERE s.id=?`
+const selectLaunch = `SELECT ` + launchColumns + ` FROM sessions s WHERE s.id=?`
 
 // ReadLaunch loads settings without consulting the active catalog.
-func (s *Service) ReadLaunch(ctx context.Context, id string) (executionuc.SavedLaunch, string, error) {
+func (s *Service) ReadLaunch(ctx context.Context, id string) (executionuc.SavedLaunch, error) {
 	var saved executionuc.SavedLaunch
 	var settingsJSON []byte
-	var runtime string
 	saved.Request.ID = id
 	fields := launchFields(&saved, &settingsJSON)
-	if err := s.db.Reader.QueryRowContext(ctx, selectLaunch, id).Scan(append(fields, &runtime)...); err != nil {
-		return executionuc.SavedLaunch{}, "", fmt.Errorf("read launch for %s: %w", id, err)
+	if err := s.db.Reader.QueryRowContext(ctx, selectLaunch, id).Scan(fields...); err != nil {
+		return executionuc.SavedLaunch{}, fmt.Errorf("read launch for %s: %w", id, err)
 	}
 	if err := decodeLaunchSettings(&saved, settingsJSON); err != nil {
-		return executionuc.SavedLaunch{}, "", err
+		return executionuc.SavedLaunch{}, err
 	}
-	return saved, runtime, nil
+	return saved, nil
 }
 
 // launchFields matches the common launch columns used for continuation and restoration.
@@ -63,8 +51,6 @@ func launchFields(saved *executionuc.SavedLaunch, settingsJSON *[]byte) []any {
 		settingsJSON,
 		&saved.PromptNumber,
 		&saved.Prepared.ManagedAgent,
-		&saved.Request.Observation,
-		&saved.CleanupBlocked,
 	}
 }
 

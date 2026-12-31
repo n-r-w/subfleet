@@ -136,14 +136,14 @@ func (s *Service) installActor(ctx context.Context, reservation NewSession, star
 		GitCommonDir: reservation.GitCommonDir,
 		Accepted:     false,
 		Request: LaunchRequest{
-			ID:           view.ID,
-			PhysicalCWD:  reservation.PhysicalCWD,
-			Agent:        reservation.Settings.Agent,
-			Depth:        reservation.Settings.Depth,
-			Epoch:        0,
-			AttemptID:    0,
-			BackendID:    "",
-			Observation:  "",
+			ID:          view.ID,
+			PhysicalCWD: reservation.PhysicalCWD,
+			Agent:       reservation.Settings.Agent,
+			Depth:       reservation.Settings.Depth,
+			Epoch:       0,
+			AttemptID:   0,
+			BackendID:   "",
+
 			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		Prepared:       reservation.Prepared,
@@ -153,7 +153,6 @@ func (s *Service) installActor(ctx context.Context, reservation NewSession, star
 		Thinking:       reservation.Settings.Role.Thinking,
 		IdleTTLSeconds: reservation.Settings.IdleTTLSeconds,
 		PromptNumber:   1,
-		CleanupBlocked: false,
 	}
 	a := newActor(s, view)
 	a.saved, a.adapter = launch, s.drivers[reservation.Settings.Backend.Driver]
@@ -237,9 +236,9 @@ func (s *Service) BeginShutdown() {
 	}
 }
 
-// Close drains actors and retries verified cold releases before storage closes.
-func (s *Service) Close(ctx context.Context) error {
+// Close drains actors before storage closes.
+func (s *Service) Close() error {
 	s.BeginShutdown()
 	s.actors.Wait()
-	return errors.Join(s.cleanupErr, s.releaseColdResources(context.WithoutCancel(ctx)))
+	return s.cleanupErr
 }

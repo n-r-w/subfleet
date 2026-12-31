@@ -15,7 +15,6 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 	chattitleuc "github.com/n-r-w/subfleet/internal/usecase/chattitle"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
@@ -70,8 +69,6 @@ type Service struct {
 	startup map[string]startupSnapshot
 	// faults tracks active execution write faults keyed by session ID.
 	faults map[string]delegation.View
-	// hints tracks live attach hints keyed by session ID.
-	hints map[string]execution.AttachHint
 	// history maps session IDs to coalescing wakeup channels for history subscribers.
 	history map[string]map[chan struct{}]struct{}
 	// activity maps task IDs to coalescing wakeups exclusive to output-only commits.
@@ -134,7 +131,6 @@ func New() *Service {
 		background:        make(map[string]backgroundSnapshot),
 		startup:           make(map[string]startupSnapshot),
 		faults:            make(map[string]delegation.View),
-		hints:             make(map[string]execution.AttachHint),
 		history:           make(map[string]map[chan struct{}]struct{}),
 		activity:          make(map[string]map[chan struct{}]struct{}),
 		outcomeSubs:       make(map[chan struct{}]string),
@@ -333,18 +329,11 @@ func (s *Service) broadcastLocked() {
 	s.wake = make(chan struct{})
 }
 
-// InspectLiveFaults snapshots write faults without copying attach hints.
+// InspectLiveFaults snapshots transient write faults by session ID.
 func (s *Service) InspectLiveFaults() map[string]delegation.View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return maps.Clone(s.faults)
-}
-
-// InspectLiveSessions snapshots overlays without accessing mutable actor state.
-func (s *Service) InspectLiveSessions() (faults map[string]delegation.View, hints map[string]execution.AttachHint) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return maps.Clone(s.faults), maps.Clone(s.hints)
 }
 
 // SubscribeHistory registers a coalescing wakeup for committed changes to one session.
@@ -392,15 +381,4 @@ func signalWake(wake chan<- struct{}) {
 	case wake <- struct{}{}:
 	default:
 	}
-}
-
-// SetAttachHint publishes only the safe attach target while the actor holds the handle.
-func (s *Service) SetAttachHint(id string, hint execution.AttachHint) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if hint == (execution.AttachHint{}) {
-		delete(s.hints, id)
-		return
-	}
-	s.hints[id] = hint
 }

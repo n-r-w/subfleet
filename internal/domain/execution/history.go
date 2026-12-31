@@ -8,14 +8,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-// AttachHint names a verified local tmux endpoint and pane while its handle is attached.
-type AttachHint struct {
-	// SocketPath is the local tmux Unix socket path for the attached session.
-	SocketPath string
-	// PaneID is the tmux pane identifier backing the session handle.
-	PaneID string
-}
-
 // HistoryEvent is one durable sequence entry with the facts recorded for that event.
 type HistoryEvent struct {
 	// SessionID is the global identifier of the session owning this entry.

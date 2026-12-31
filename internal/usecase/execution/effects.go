@@ -40,14 +40,8 @@ func (a *actor) authorizeCandidate(ctx context.Context, ev DriverEvent) error {
 		update := a.update(execution.LaunchBound)
 		update.Binding = ev.Binding
 		err = a.commit(ctx, update)
-	case RuntimeBound:
-		update := a.update(execution.RuntimeBound)
-		update.DriverState = ev.DriverState
-		err = a.commit(ctx, update)
 	case InputSent, GuidedInputSent:
 		err = a.recordInputAttempt(ctx, ev)
-	case InterruptIntent:
-		err = a.recordInterruptIntent(ctx)
 	default:
 		return ErrStaleHandle
 	}

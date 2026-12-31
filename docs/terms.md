@@ -12,9 +12,9 @@
 - **executor**: The subagent that performs a delegated task.
 - [Workflow terms](specs/features/workflows/terms.md): workflow, catalog, stage, transition and run.
 - **ACP (Agent Client Protocol)**: Standard JSON-RPC 2.0 protocol over `stdin`/`stdout` used by coding-agent CLIs to expose session creation, resumption, prompting, cancellation, structured progress updates, and permission requests.
-- **backend**: Configured CLI installation (for example, `pi`, `codex`, `acp`, or `tmux`) bound to a driver kind, optional profile, executable path, arguments, and environment.
+- **backend**: Configured CLI installation (for example, `pi`, `codex`, or `acp`) bound to a driver kind, optional profile, executable path, arguments, and environment.
 - **driver**: Internal adapter that translates session commands into backend-specific CLI or terminal operations and emits normalized driver events.
-- **profile**: CLI-specific strategy plugged into a multi-CLI driver (`tmux_session` or `acp`, for example `antigravity` or `generic`) to handle CLI-specific launch conventions, capabilities, instruction delivery, permissions, error classification, or observation.
+- **profile**: CLI-specific strategy plugged into a multi-CLI driver (`acp`, for example `antigravity` or `generic`) to handle CLI-specific launch conventions, capabilities, instruction delivery, permissions, error classification, or observation.
 - **generic profile**: Built-in baseline ACP `profile` used when a `backend` connects an ACP-compatible CLI without a dedicated CLI-specific profile.
 - **subagent**: An agent that Subfleet launches on a configured backend to perform a delegated task. Its role describes the work it does.
 - **session**: A durable delegated conversation owned by one orchestrator. Its global ID identifies the conversation across Subfleet; the ID returned to its owner is local to that orchestrator. Both use the form `sf-N`.
@@ -24,7 +24,6 @@
 - **session actor**: Dedicated goroutine per active session that owns all mutable session state transitions, driver event consumption, and SQLite commits while dispatching long-running driver I/O to a serialized command worker.
 - **driver event**: Concrete discriminated struct sent from a driver to a session actor over a unidirectional channel, optionally carrying an acknowledgment channel (`Ack`) when durability is required before a side effect.
 - **managed agent**: Backend-specific definition file (such as an Antigravity `.md` agent file) materialized by a driver from configuration and retained while referenced by active or recoverable sessions.
-- **adoption**: Reattaching to a surviving backend process after a daemon restart and continuing observation without resubmitting the prompt.
 - **resumption**: Starting a new backend process for an existing session using its saved backend conversation identifier and launch settings.
 - **poisoned session**: Saved conversation whose native state is permanently corrupted (for example, corrupted thought signature, leaked placeholder model key, or failed agent rebuild) and can no longer accept new turns, requiring a fresh session.
 - **stdio bridge**: Local proxy command (`subfleet mcp`) that adapts MCP over standard input/output to the daemon's loopback Streamable HTTP `/mcp` endpoint.

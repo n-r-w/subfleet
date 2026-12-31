@@ -182,9 +182,9 @@ func (s *Service) CanRefreshChatModels(state chat.State, backend config.Backend)
 		return s.supportsLiveRefresh(backend)
 	case chat.Starting, chat.Released:
 		return s.supportsCatalogProbe(ManagedSettings{
-			Choice:         config.ManagedOrchestrator{},
-			Backend:        backend,
-			ServerSettings: nil,
+			Choice:  config.ManagedOrchestrator{},
+			Backend: backend,
+
 			IdleTTLSeconds: 0,
 			ManagedAgent:   "",
 			LaunchOverride: mo.None[chat.Selection](),

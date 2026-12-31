@@ -22,7 +22,6 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/testutil/sqliteseed"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/acp"
-	"github.com/n-r-w/subfleet/tests/internal/fixtures/antigravity"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/catalog"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/codex"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/pi"
@@ -116,12 +115,11 @@ func assignmentCases() fstest.MapFS {
 		{"pi", "PreparePi", "PiGate", `{"before_ack":"control"}`},
 		{"acp_generic", "PrepareACP", "ACPWorkdir", `{"scenario":"standard"}`},
 		{"codex", "PrepareCodex", "CodexWorkdir", `{"scenario":"workspace"}`},
-		{"antigravity", "PrepareAntigravity", "AntigravityProject", "{}"},
 	} {
 		const prepare = `{"id":"base","kind":"prepare","handler":"Prepare","request":{"fixture":"%s"}},`
 		base := fmt.Sprintf(prepare, peer.fixture)
 		role, expanded := "  worker:", "  worker:"
-		command := "/fixture native turn"
+		const command = "/fixture native turn"
 		commandRun, commandGuidance := `{"$absent":true}`, `{"$absent":true}`
 		activation, other := "fresh-input", "fresh-command"
 		otherRun := commandRun
@@ -130,9 +128,6 @@ func assignmentCases() fstest.MapFS {
 			commandRun, commandGuidance = `"{{steps.input-one.response.activation.run_id}}"`, `{"$not_empty":true}`
 			activation, other = other, activation
 			otherRun = `"{{steps.fresh-command.response.activation.run_id}}"`
-		case "antigravity":
-			command = "/help native turn"
-			base = "" // PrepareAntigravity writes the configuration with its private socket.
 		case "pi":
 			role = "  worker: {backend: fixture, description: Test role}"
 			expanded += `\n    backend: fixture\n    description: Test role`
@@ -193,7 +188,6 @@ func TestRuntimeCases(t *testing.T) {
 	catalogFixture := func(h *runtimeCase) *catalog.Fixture { return h.catalog }
 	piFixture := func(h *runtimeCase) *pi.Fixture { return h.pi }
 	codexFixture := func(h *runtimeCase) *codex.Fixture { return h.codex }
-	agyFixture := func(h *runtimeCase) *antigravity.Fixture { return h.antigravity }
 	acpFixture := func(h *runtimeCase) *acp.Fixture { return h.acp }
 	quotaFixture := func(h *runtimeCase) *quotafixture.Fixture { return h.quota }
 	binary := func() (harness.ClientExecutable, error) { return clientBinary(t.Context()) }
@@ -211,9 +205,6 @@ func TestRuntimeCases(t *testing.T) {
 		"RestartSameAddress":      itestkit.JSONHandler(restartSameAddress),
 		"Stop":                    itestkit.JSONHandler(stop),
 		"CrashDaemon":             itestkit.BindComponent(daemon, (*harness.Daemon).Crash),
-		"ExpectStartFailure":      itestkit.BindComponent(daemon, (*harness.Daemon).ExpectStartFailure),
-		"TerminalDirectory":       itestkit.JSONHandler(terminalDirectory),
-		"CheckSocketDecoy":        itestkit.BindComponent(agyFixture, (*antigravity.Fixture).CheckSocketDecoy),
 		"ConnectStdioMCP":         itestkit.JSONHandler(stdioConnector(binary, false)),
 		"ConnectManagedCodexMCP":  itestkit.JSONHandler(stdioConnector(binary, true)),
 		"PrepareGitOperationCLIs": itestkit.JSONHandler(prepareGitOperationCLIs(binary)),
@@ -244,18 +235,6 @@ func TestRuntimeCases(t *testing.T) {
 		"ObserveCredential":       itestkit.BindComponent(daemon, (*harness.Daemon).ObserveCredential),
 		"Verify":                  itestkit.JSONHandler(verify),
 
-		"PrepareAntigravity":         itestkit.JSONHandler(prepareAntigravity),
-		"AntigravityProject":         itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Project),
-		"AntigravityEvidence":        itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Evidence),
-		"AntigravityNative":          itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Native),
-		"AntigravityRelease":         itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Release),
-		"AntigravityLayout":          itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Layout),
-		"AntigravityStartupExit":     itestkit.BindComponent(agyFixture, (*antigravity.Fixture).StartupExit),
-		"AntigravityTerminalFault":   itestkit.BindComponent(agyFixture, (*antigravity.Fixture).TerminalFault),
-		"AntigravityLaunchAudit":     itestkit.BindComponent(agyFixture, (*antigravity.Fixture).LaunchAudit),
-		"AntigravityArtifacts":       itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Artifacts),
-		"AntigravityRetargetProject": itestkit.BindComponent(agyFixture, (*antigravity.Fixture).RetargetProject),
-		"AntigravityWorkspaces":      itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Workspaces),
 		"PrepareCodex":               itestkit.BindComponent(codexFixture, (*codex.Fixture).Install),
 		"CodexWorkdir":               itestkit.BindComponent(codexFixture, (*codex.Fixture).Workdir),
 		"CodexCaseWorkdirs":          itestkit.BindComponent(codexFixture, (*codex.Fixture).CaseWorkdirs),

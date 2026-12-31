@@ -1,8 +1,8 @@
-// Antigravity ACP detached child teardown (on stop and daemon shutdown), stalled initialize/cancel/resume recovery with preserved stderr and pre-shutdown private log cleanup, and absent _meta first-prompt instruction fallback without tmux.
+// Antigravity ACP detached child teardown (on stop and daemon shutdown), stalled initialize/cancel/resume recovery with preserved stderr and pre-shutdown private log cleanup, and absent _meta first-prompt instruction fallback.
 {
   "name": "ACP Antigravity child teardown, stalled recovery, and fallback instructions",
   "steps": [
-    // Arrange Antigravity ACP daemon without tmux and scenario workspaces.
+    // Arrange Antigravity ACP daemon and scenario workspaces.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
     {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},

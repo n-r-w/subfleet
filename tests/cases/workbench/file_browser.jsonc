@@ -95,7 +95,7 @@
     {"id":"host-hop","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"host-real","alias":"host-hop"}},
     {"id":"host-alias","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"host-hop","alias":"host-alias"}},
     // Act after a reload denies synthetic directories. Assert pre-probe denial of missing and aliased children.
-    {"id":"protect","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: tmux, profile: antigravity, data_dir: repo-linked/docs}\n  protected-child: {type: tmux, profile: antigravity, data_dir: host-hop/private}\n"}},
+    {"id":"protect","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: acp, profile: antigravity, bin: ./unused-protected, env: {GEMINI_CLI_HOME: '{{steps.docs.response.cwd}}'}}\n  protected-child: {type: acp, profile: antigravity, bin: ./unused-protected, env: {GEMINI_CLI_HOME: '{{steps.host-hop.response.alias}}/private'}}\n"}},
     {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200}},
     {"id":"protected-root","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-2/files/tree"},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path"}}},
     {"id":"protected-missing","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.docs.response.alias}}/missing"]}},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path"}}},
@@ -113,7 +113,7 @@
     // Act on the project picker with enrichment enabled; assert the child initially inherits the repository identity.
     {"id":"picker-public","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.repo.response.cwd}}"],"check_projects":["true"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":{"$contains_items":[{"name":"picker-child","already_added":true}]}}}},
     // Arrange a reload that denies the synthetic repository's metadata, without hiding the child.
-    {"id":"protect-picker","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected-picker: {type: tmux, profile: antigravity, data_dir: repo/.git}\n"}},
+    {"id":"protect-picker","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected-picker: {type: acp, profile: antigravity, bin: ./unused-protected, env: {GEMINI_CLI_HOME: '{{steps.repo.response.cwd}}/.git'}}\n"}},
     {"id":"reload-picker","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200}},
     // Act on the same listing; assert unavailable repository identity no longer marks the child as already added.
     {"id":"picker-denied","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.repo.response.cwd}}"],"check_projects":["true"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":{"$contains_items":[{"name":"picker-child","already_added":false}]}}}},
