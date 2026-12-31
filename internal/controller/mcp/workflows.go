@@ -37,7 +37,7 @@ const (
     "cwd":{"type":"string","description":
       "Existing absolute task directory for a new run; omit when replacing."},
     "description":{"type":"string","description":
-      "Short task description. When replacing, omit to keep the existing description."},
+      "Concise human-readable task title shown to the user and in workflow_find. Describe the work in a short phrase rather than a single-word label. When replacing, omit to keep the existing description."},
     "run_id":{"type":"string","description":
       "Only when replacing an active run: ID of the active run to end."},
     "revision":{"type":"integer","description":"Only when replacing an active run: latest revision returned for that run."}

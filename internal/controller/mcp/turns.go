@@ -57,9 +57,9 @@ type startInput struct {
 	Prompt string `json:"prompt" jsonschema:"Task for the subagent."`
 	// CWD is the absolute directory in which the subagent works.
 	CWD string `json:"cwd" jsonschema:"Absolute path to an existing directory where the subagent should work."`
-	// Description is the short task summary displayed in subagent_status.
+	// Description is the human-readable task title shown to the user and in subagent_status.
 	//nolint:lll // Struct tags carry the exact MCP parameter descriptions.
-	Description string `json:"description" jsonschema:"Short task summary shown in subagent_status (not sent to the subagent)."`
+	Description string `json:"description" jsonschema:"Concise human-readable task title shown to the user and in subagent_status (not sent to the subagent). Describe the work in a short phrase rather than a single-word label."`
 }
 
 // startOutput identifies the accepted session within its orchestrator.

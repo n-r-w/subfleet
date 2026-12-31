@@ -42,7 +42,7 @@ In a managed chat, `tools/list` advertises `init` as read-only without `cwd`; ca
 - `subagent` (string): Name of an available subagent.
 - `prompt` (nonblank string): Task for the subagent.
 - `cwd` (string): Absolute path to an existing directory where the subagent should work.
-- `description` (nonblank string): Short task summary shown in subagent_status (not sent to the subagent).
+- `description` (nonblank string): Concise human-readable task title shown to the user and in subagent_status (not sent to the subagent). Describe the work in a short phrase rather than a single-word label.
 
 **Input:**
 
@@ -224,7 +224,7 @@ Start an independent standalone task:
 {"orchestrator_token":"<token>","workflow_id":"review","cwd":"/work/project","description":"Review auth changes"}
 ```
 
-Choose a `workflow_id` from `init` or `workflow_list`. For standalone work, supply `orchestrator_token` (from `init`), the task's accessible absolute working directory as `cwd`, and an optional short `description`. For delegated work, omit `orchestrator_token` and `cwd`: the session uses its saved directory and permits at most one active run. Each orchestrator likewise permits at most one active standalone run.
+Choose a `workflow_id` from `init` or `workflow_list`. For standalone work, supply `orchestrator_token` (from `init`), the task's accessible absolute working directory as `cwd`, and an optional concise human-readable `description` (short phrase shown to the user and in `workflow_find`). For delegated work, omit `orchestrator_token` and `cwd`: the session uses its saved directory and permits at most one active run. Each orchestrator likewise permits at most one active standalone run.
 
 If a response is lost, check `workflow_find` before starting again.
 
