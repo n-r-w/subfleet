@@ -161,26 +161,6 @@ func (s *Service) GetProject(
 	}
 }
 
-// UpdateProjectName saves or clears the project display name via the shared General update owner.
-func (s *Service) UpdateProjectName(
-	ctx context.Context,
-	req webapi.UpdateProjectNameRequestObject,
-) (webapi.UpdateProjectNameResponseObject, error) {
-	name, ok := req.Body.DisplayName.Get()
-	if !ok {
-		detail, _ := workspaceProblem(errors.Join(workspace.ErrInvalidRequest, errors.New("display_name is required")))
-		return webapi.UpdateProjectName400JSONResponse(detail), nil
-	}
-	value, err := s.projects.UpdateProjectGeneral(ctx, req.ProjectKey, UpdateProjectGeneralRequest{
-		DisplayName: mo.Some(name),
-		GroupIDs:    mo.None[[]string](),
-	})
-	if err == nil {
-		return webapi.UpdateProjectName200JSONResponse(mapProjectDetail(value)), nil
-	}
-	return projectNameFailure(err), nil
-}
-
 // UpdateProjectGeneral atomically saves a project's display name, group memberships, or both.
 func (s *Service) UpdateProjectGeneral(
 	ctx context.Context,
@@ -212,21 +192,6 @@ func (s *Service) UpdateProjectGeneral(
 		return webapi.UpdateProjectGeneral422JSONResponse(detail), nil
 	default:
 		return webapi.UpdateProjectGeneral500JSONResponse(detail), nil
-	}
-}
-
-// projectNameFailure maps registry and checkout failures to the rename endpoint.
-func projectNameFailure(err error) webapi.UpdateProjectNameResponseObject {
-	detail, status := workspaceProblem(err)
-	switch status {
-	case http.StatusNotFound:
-		return webapi.UpdateProjectName404JSONResponse(detail)
-	case http.StatusConflict:
-		return webapi.UpdateProjectName409JSONResponse(detail)
-	case http.StatusUnprocessableEntity:
-		return webapi.UpdateProjectName422JSONResponse(detail)
-	default:
-		return webapi.UpdateProjectName500JSONResponse(detail)
 	}
 }
 

@@ -76,16 +76,6 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 			},
 		},
 		{
-			http.MethodPut, prefix + "projects/p/name", `{"display_name":"Label"}`,
-			[]failure{notFound, conflict, unprocessable, internal},
-			func(m *MockProjectUsecase, err error) {
-				m.EXPECT().UpdateProjectGeneral(gomock.Any(), "p", UpdateProjectGeneralRequest{
-					DisplayName: mo.Some("Label"),
-					GroupIDs:    mo.None[[]string](),
-				}).Return(ProjectSummary{}, err)
-			},
-		},
-		{
 			http.MethodPatch, prefix + "projects/p/general", `{"display_name":"Label","group_ids":["grp_1"]}`,
 			[]failure{badRequest, notFound, conflict, unprocessable, internal},
 			func(m *MockProjectUsecase, err error) {

@@ -110,19 +110,6 @@ func TestProjectRoutes(t *testing.T) {
 	require.Contains(t, updated.Body.String(), `"setup_script":"printf hello"`)
 	require.Contains(t, updated.Body.String(), `"archived_chats_count":3`)
 
-	// Act with a missing name and assert it cannot silently clear the override.
-	require.Equal(t, http.StatusBadRequest, workspaceHTTP(t, svc, http.MethodPut, projects+"/p_demo/name", `{}`).Code)
-	// Act with an explicit name and assert the effective label is returned.
-	renamed := p
-	renamed.Project.DisplayName = mo.Some("Custom")
-	mock.EXPECT().UpdateProjectGeneral(ctx, p.Project.Key, UpdateProjectGeneralRequest{
-		DisplayName: mo.Some("Custom"),
-		GroupIDs:    mo.None[[]string](),
-	}).Return(renamed, nil)
-	response := workspaceHTTP(t, svc, http.MethodPut, projects+"/p_demo/name", `{"display_name":"Custom"}`)
-	require.Equal(t, http.StatusOK, response.Code)
-	require.Contains(t, response.Body.String(), `"name":"Custom"`)
-
 	// Act and assert only an explicit empty string is a valid script clear request.
 	const settings = projects + "/p_demo/setup-script"
 	for _, body := range []string{`{}`, `{"setup_script":null}`} {

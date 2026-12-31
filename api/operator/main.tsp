@@ -826,12 +826,6 @@ model WebAddProject extends WebProjectPath {
   display_name?: string;
   group_ids?: string[];
 }
-model WebProjectName {
-  /** Blank restores the folder name. */
-  @extension("x-go-type", "mo.Option[string]")
-  @extension("x-go-type-import", #{ path: "github.com/samber/mo", name: "mo" })
-  display_name: string;
-}
 model WebProjectSetupScript {
   @extension("x-go-type", "mo.Option[string]")
   @extension("x-go-type-import", #{ path: "github.com/samber/mo", name: "mo" })
@@ -894,17 +888,6 @@ op addProject(@body input: WebAddProject): { @statusCode status: 201; @body proj
 @tag("web")
 op getProject(@path projectKey: string): WebProjectDetail
   | WebWorkspaceNotFound
-  | WebWorkspaceInternal;
-
-@put
-@route("/api/v1/web/projects/{projectKey}/name")
-@operationId("UpdateProjectName")
-@tag("web")
-op updateProjectName(@path projectKey: string, @body input: WebProjectName): WebProjectDetail
-  | WebWorkspaceBadRequest
-  | WebWorkspaceNotFound
-  | WebWorkspaceConflict
-  | WebWorkspaceUnprocessable
   | WebWorkspaceInternal;
 
 @put

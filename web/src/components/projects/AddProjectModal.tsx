@@ -235,6 +235,18 @@ export default function AddProjectModal({
       </ProjectDialog>
     );
   }
+  const pathToolbar = (
+    <div className="sf-project-toolbar">
+      <IconButton
+        label="Up one folder"
+        icon={<ArrowUpOutlined />}
+        disabled={!directory?.parent_path}
+        onClick={() => browse(directory?.parent_path)}
+      />
+      <DirectoryPathInput browser={browser} onBrowse={browse} />
+      <HiddenFoldersToggle browser={browser} />
+    </div>
+  );
   return (
     <ProjectDialog
       title={ADD_PROJECT}
@@ -308,17 +320,14 @@ export default function AddProjectModal({
             </label>
           </>
         )}
-        <div className="sf-project-toolbar">
-          {clone && <small>{PARENT}</small>}
-          <IconButton
-            label="Up one folder"
-            icon={<ArrowUpOutlined />}
-            disabled={!directory?.parent_path}
-            onClick={() => browse(directory?.parent_path)}
-          />
-          <DirectoryPathInput browser={browser} onBrowse={browse} />
-          <HiddenFoldersToggle browser={browser} />
-        </div>
+        {clone ? (
+          <div className="sf-project-field sf-project-parent-field">
+            <span>{PARENT}</span>
+            {pathToolbar}
+          </div>
+        ) : (
+          pathToolbar
+        )}
         <div className="sf-project-toolbar">
           <FolderFilter browser={browser} />
           {!clone && (

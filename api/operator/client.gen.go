@@ -471,14 +471,6 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	UpdateProjectMemory(ctx context.Context, projectKey string, body UpdateProjectMemoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// UpdateProjectNameWithBody performs a PUT /api/v1/web/projects/{projectKey}/name (the `UpdateProjectName` operationId) request,
-	// with any type of body and a specified content type.
-	UpdateProjectNameWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// UpdateProjectName performs a PUT /api/v1/web/projects/{projectKey}/name (the `UpdateProjectName` operationId) request.
-	// Takes a body of the `application/json` content type.
-	UpdateProjectName(ctx context.Context, projectKey string, body UpdateProjectNameJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// RestoreProjectWithBody performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request,
 	// with any type of body and a specified content type.
 	RestoreProjectWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2260,34 +2252,6 @@ func (c *Client) UpdateProjectMemoryWithBody(ctx context.Context, projectKey str
 // Takes a body of the `application/json` content type.
 func (c *Client) UpdateProjectMemory(ctx context.Context, projectKey string, body UpdateProjectMemoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateProjectMemoryRequest(c.Server, projectKey, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// UpdateProjectNameWithBody performs a PUT /api/v1/web/projects/{projectKey}/name (the `UpdateProjectName` operationId) request,
-// with any type of body and a specified content type.
-func (c *Client) UpdateProjectNameWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUpdateProjectNameRequestWithBody(c.Server, projectKey, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// UpdateProjectName performs a PUT /api/v1/web/projects/{projectKey}/name (the `UpdateProjectName` operationId) request.
-// Takes a body of the `application/json` content type.
-func (c *Client) UpdateProjectName(ctx context.Context, projectKey string, body UpdateProjectNameJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUpdateProjectNameRequest(c.Server, projectKey, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7848,53 +7812,6 @@ func NewUpdateProjectMemoryRequestWithBody(server string, projectKey string, con
 	return req, nil
 }
 
-// NewUpdateProjectNameRequest calls the generic UpdateProjectName builder with application/json body
-func NewUpdateProjectNameRequest(server string, projectKey string, body UpdateProjectNameJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := runtime.JSONMarshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewUpdateProjectNameRequestWithBody(server, projectKey, "application/json", bodyReader)
-}
-
-// NewUpdateProjectNameRequestWithBody constructs an http.Request for the UpdateProjectName method, with any body, and a specified content type
-func NewUpdateProjectNameRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/api/v1/web/projects/" + pathParam0 + "/name"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewRestoreProjectRequest calls the generic RestoreProject builder with application/json body
 func NewRestoreProjectRequest(server string, projectKey string, body RestoreProjectJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -13286,16 +13203,6 @@ type ClientWithResponsesInterface interface {
 	// UpdateProjectMemoryWithResponse performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	UpdateProjectMemoryWithResponse(ctx context.Context, projectKey string, body UpdateProjectMemoryJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectMemoryResponse, error)
-
-	// UpdateProjectNameWithBodyWithResponse performs a PUT /api/v1/web/projects/{projectKey}/name (the `UpdateProjectName` operationId) request,
-	// with any type of body and a specified content type.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	UpdateProjectNameWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectNameResponse, error)
-
-	// UpdateProjectNameWithResponse performs a PUT /api/v1/web/projects/{projectKey}/name (the `UpdateProjectName` operationId) request.
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	UpdateProjectNameWithResponse(ctx context.Context, projectKey string, body UpdateProjectNameJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectNameResponse, error)
 
 	// RestoreProjectWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request,
 	// with any type of body and a specified content type.
@@ -18722,82 +18629,6 @@ func (r UpdateProjectMemoryResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpdateProjectMemoryResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type UpdateProjectNameResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *WebProjectDetail
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *WebWorkspaceError
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *WebWorkspaceError
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *WebWorkspaceError
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *WebWorkspaceError
-	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *WebWorkspaceError
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r UpdateProjectNameResponse) GetJSON200() *WebProjectDetail {
-	return r.JSON200
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r UpdateProjectNameResponse) GetJSON400() *WebWorkspaceError {
-	return r.JSON400
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r UpdateProjectNameResponse) GetJSON404() *WebWorkspaceError {
-	return r.JSON404
-}
-
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r UpdateProjectNameResponse) GetJSON409() *WebWorkspaceError {
-	return r.JSON409
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r UpdateProjectNameResponse) GetJSON422() *WebWorkspaceError {
-	return r.JSON422
-}
-
-// GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r UpdateProjectNameResponse) GetJSON500() *WebWorkspaceError {
-	return r.JSON500
-}
-
-// GetBody returns the raw response body bytes
-func (r UpdateProjectNameResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r UpdateProjectNameResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r UpdateProjectNameResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r UpdateProjectNameResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -25809,28 +25640,6 @@ func (c *ClientWithResponses) UpdateProjectMemoryWithResponse(ctx context.Contex
 	return ParseUpdateProjectMemoryResponse(rsp)
 }
 
-// UpdateProjectNameWithBodyWithResponse performs a PUT /api/v1/web/projects/{projectKey}/name (the `UpdateProjectName` operationId) request,
-// with any type of body and a specified content type.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) UpdateProjectNameWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectNameResponse, error) {
-	rsp, err := c.UpdateProjectNameWithBody(ctx, projectKey, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUpdateProjectNameResponse(rsp)
-}
-
-// UpdateProjectNameWithResponse performs a PUT /api/v1/web/projects/{projectKey}/name (the `UpdateProjectName` operationId) request.
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) UpdateProjectNameWithResponse(ctx context.Context, projectKey string, body UpdateProjectNameJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectNameResponse, error) {
-	rsp, err := c.UpdateProjectName(ctx, projectKey, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUpdateProjectNameResponse(rsp)
-}
-
 // RestoreProjectWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -31041,67 +30850,6 @@ func ParseUpdateProjectMemoryResponse(rsp *http.Response) (*UpdateProjectMemoryR
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorDetail
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseUpdateProjectNameResponse parses an HTTP response from a UpdateProjectNameWithResponse call
-func ParseUpdateProjectNameResponse(rsp *http.Response) (*UpdateProjectNameResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &UpdateProjectNameResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest WebProjectDetail
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest WebWorkspaceError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest WebWorkspaceError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest WebWorkspaceError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest WebWorkspaceError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest WebWorkspaceError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

@@ -4187,12 +4187,6 @@ type WebProjectMemoryUpdate struct {
 	Excluded mo.Option[bool] `json:"excluded"`
 }
 
-// WebProjectName defines model for WebProjectName.
-type WebProjectName struct {
-	// DisplayName Blank restores the folder name.
-	DisplayName mo.Option[string] `json:"display_name"`
-}
-
 // WebProjectPath defines model for WebProjectPath.
 type WebProjectPath struct {
 	Path string `json:"path"`
@@ -6173,9 +6167,6 @@ type ProjectGitUnstageJSONRequestBody = WebProjectGitPathSelection
 
 // UpdateProjectMemoryJSONRequestBody defines body for UpdateProjectMemory for application/json ContentType.
 type UpdateProjectMemoryJSONRequestBody = WebProjectMemoryUpdate
-
-// UpdateProjectNameJSONRequestBody defines body for UpdateProjectName for application/json ContentType.
-type UpdateProjectNameJSONRequestBody = WebProjectName
 
 // RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
 type RestoreProjectJSONRequestBody = WebProjectRestoreRequest

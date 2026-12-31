@@ -37,7 +37,7 @@ internal/
   usecase/webmonitor/                            # Existing + NEW task_search.go: remove retired task filters; add GroupFilter + SearchMode on ListTasks (preserving per-card predicate for board continuation and plain Archive predicate for archive_matches), GroupFilter on GetBoard, GroupMemberships on TaskNavigation, ProjectKey+GroupIDs on outcomes
   usecase/memory/                                # Existing: human-only GroupFilter on HistoryFilter (explicit inactive initializers in shared callers for exhaustruct; internal/domain/memory.Scope and agent behavior unchanged)
   usecase/lifecycle/                             # Existing: GroupFilter + ScopeFingerprint on Selection and Admission for EmptyArchive
-  controller/web/                                # Existing + NEW project_groups.go: catalog handlers, UpdateProjectGeneral (with existing PUT /name delegating directly to it), decodeGroupFilter, SearchMode, updated tasks/board/memory/outcomes/archive mappings
+  controller/web/                                # Existing + NEW project_groups.go: catalog handlers, UpdateProjectGeneral (retiring legacy PUT /name), decodeGroupFilter, SearchMode, updated tasks/board/memory/outcomes/archive mappings
   repository/
     sqlite/migrations/035_project_groups.sql     # NEW: project_groups + project_group_memberships tables and indexes
     workspace/workspacetx/groups.go              # NEW: shared LoadProjectGroupMembershipsTx, LoadProjectGroupIDsTx, ReplaceProjectGroupsTx
@@ -172,7 +172,7 @@ DROP TABLE project_groups;
   - `Live.NotifyWorkspaceChanged()`
 - `web.ProjectUsecase` (extended in `internal/controller/web/interfaces.go`, implemented by `internal/usecase/workspace.Service`):
   - `AddProject(ctx context.Context, path, displayName string, groupIDs []string) (ProjectSummary, error)`
-  - `UpdateProjectGeneral(ctx context.Context, projectKey string, req UpdateProjectGeneralRequest) (ProjectSummary, error)` (replaces `UpdateProjectName` on `ProjectUsecase`; the existing `PUT /projects/{projectKey}/name` HTTP handler delegates directly to `UpdateProjectGeneral` with `DisplayName: Some(name)` and `GroupIDs: None` so there is strictly one write owner in usecase and repository while keeping `api/operator/main.tsp` additive).
+  - `UpdateProjectGeneral(ctx context.Context, projectKey string, req UpdateProjectGeneralRequest) (ProjectSummary, error)` (replaces `UpdateProjectName` on `ProjectUsecase` and retires the legacy `PUT /projects/{projectKey}/name` route so there is strictly one General write endpoint and owner across HTTP, usecase, and repository).
 - `workspace.Repository` (extended in `internal/usecase/workspace/interfaces.go`, implemented by `internal/repository/workspace.Service` without changing `checkout.Repository`):
   - `GetProjectWithGroups(ctx context.Context, projectKey string) (workspace.Project, []string, error)` (single read transaction returning coherent project metadata and memberships)
   - `ValidateProjectGroupIDs(ctx context.Context, groupIDs []string) error`
@@ -244,7 +244,7 @@ All Operator Web HTTP contract additions live in `api/operator/main.tsp` (regene
      - Requires at least one of `display_name` or `group_ids` (else 400).
      - Runs in **one** SQLite writer transaction under `checkProjectWrite` (409 if project deleting):
        - When `group_ids` is present: requires an existing `projects` row with `explicit = 1` (else 409/400 `project_not_registered`; never synthesizes a missing row), validates all IDs strictly via `ReplaceProjectGroupsTx(..., ignoreMissing=false)` (400 `project_group_not_found` if any group was deleted), and replaces memberships.
-       - When `display_name` is present: updates `display_name` (or upserts non-explicit row for an observed name-only edit, matching existing `UpdateProjectName`).
+       - When `display_name` is present: updates `display_name` (or upserts non-explicit row for an observed name-only edit).
      - Returns fresh `ProjectSummary` (with updated `GroupIDs`) and emits **one** `NotifyWorkspaceChanged()` after commit. If any step fails, the entire transaction rolls back so name and groups stay coherent.
    - `GetProject` reads `(project, groupIDs)` atomically via `GetProjectWithGroups` (preserving the observed fallback with empty `groupIDs` when unregistered); `UpdateProjectGeneral` and `UpdateSetupScript` return `(saved, groupIDs)` from their writer transactions so every `WebProjectDetail` response is snapshot-consistent.
 
@@ -351,7 +351,7 @@ All Operator Web HTTP contract additions live in `api/operator/main.tsp` (regene
   - Keeping `groups` out of `internal/domain/memory.Scope` avoids coupling a human UI filter to agent permission ordering.
   - Carrying `project_key` and `group_ids` on `WebTaskOutcome` avoids a parallel outcomes-by-group endpoint or client pagination stitching while keeping collapsed badge counts accurate for off-page tasks.
   - Scoping `DELETE /api/v1/web/archive` with admission + finalization revalidation prevents permanent out-of-scope history loss without introducing new lock tables.
-  - Using one atomic `PATCH /api/v1/web/projects/{projectKey}/general` endpoint eliminates partial General saves and duplicate SSE refreshes while leaving `PUT /projects/{key}/name` untouched.
+  - Replacing `PUT /projects/{key}/name` with one atomic `PATCH /api/v1/web/projects/{projectKey}/general` endpoint eliminates partial General saves, duplicate SSE refreshes, and temporary compatibility shims.
   - Keeping `group_ids` narrowly on `WebProjectDetail` avoids cross-feature expansion of unrelated project/task/checkout contracts.
 - **Accepted limitations**:
   - Independent browser tabs share one `localStorage` key (`subfleet:project-groups`) for the last selected scope (matching existing sort/folding preferences); simultaneous edits in two tabs affect only the next page reload, not the other tab's active view.
