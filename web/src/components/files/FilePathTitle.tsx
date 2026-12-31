@@ -6,7 +6,7 @@ const directoryMinWidth = 460;
 
 /** Path and available space in a file or diff header. */
 interface FilePathTitleProps {
-  /** Project-relative path or standalone filename. */
+  /** Project-relative path, absolute external path, or standalone filename. */
   path: string;
   /** Full host path for the tooltip when known. */
   absPath?: string;

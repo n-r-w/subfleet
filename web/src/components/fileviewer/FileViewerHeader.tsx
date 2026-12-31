@@ -14,7 +14,7 @@ import { useRef } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
-import { relativeFilePath } from '../../utils/fileReferences';
+import { isStrictChildPath, relativeFilePath } from '../../utils/fileReferences';
 import {
   createDiscardOverflowItem,
   DIRTY_ACTION_WIDTHS,
@@ -261,6 +261,12 @@ export function FileViewerHeader({
     ? `L${lineStart}${lineEnd && lineEnd !== lineStart ? `-${lineEnd}` : ''}`
     : '';
   const name = file?.name ?? path?.split('/').pop() ?? fileTitle;
+  let displayPath = name;
+  if (path && registeredBase) {
+    displayPath = isStrictChildPath(path, registeredBase)
+      ? relativeFilePath(path, registeredBase)
+      : path;
+  }
   const routeLineEnd = lineEnd && lineEnd !== lineStart ? lineEnd : undefined;
   const newTabHref = file
     ? pdf
@@ -453,7 +459,7 @@ export function FileViewerHeader({
           <>
             {file && <FileTypeIcon kind="file" name={name} size={16} />}
             <FilePathTitle
-              path={path && registeredBase ? relativeFilePath(path, registeredBase) : name}
+              path={displayPath}
               absPath={path}
               width={headerWidth}
               overflowing={overflowKeys.size > 0}

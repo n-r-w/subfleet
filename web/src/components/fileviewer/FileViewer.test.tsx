@@ -338,6 +338,24 @@ it('stops automatic reconciliation after two unchanged inspections', async () =>
   expect(blame).toHaveBeenCalledOnce();
 });
 
+/** Only files below the project root use relative titles. */
+it.each([
+  ['/repo/src/file.ts', 'src/file.ts'],
+  ['/repo-other/tmp/file.ts', '/repo-other/tmp/file.ts'],
+])('displays the viewer path for %s', async (path, title) => {
+  // Arrange
+  stubElementWidth('sf-viewer-header', 1200, 36);
+  fileRequests(
+    () => Response.json({ status: 'unavailable' }),
+    () => Response.json(attribution),
+    () => Response.json({ ...file, path }),
+  );
+  // Act
+  openViewer();
+  // Assert
+  expect((await screen.findByTitle(path)).textContent).toBe(title);
+});
+
 /** Narrow headers move secondary file tools into More actions while preserving disabled blame reasons. */
 it('collapses secondary file tools into More actions on narrow widths and preserves disabled blame reason', async () => {
   // Arrange an ultra-narrow 290px viewer where Git blame is unavailable for an untracked file.
