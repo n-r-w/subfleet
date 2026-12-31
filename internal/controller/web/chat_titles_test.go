@@ -122,6 +122,30 @@ func TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting(t *testing.T
 			wantError:   "Chat title generation timed out after 45s: upstream rate limit: retry later",
 		},
 		{
+			name: "inner timeout omits guessed duration",
+			failure: domainchattitle.Failure{
+				Kind:       domainchattitle.FailureTimedOut,
+				Backend:    mo.Some("agy"),
+				Detail:     "",
+				Timeout:    0,
+				OccurredAt: at,
+			},
+			wantBackend: new("agy"),
+			wantError:   "Chat title generation timed out",
+		},
+		{
+			name: "inner timeout appends distinct detail without guessed duration",
+			failure: domainchattitle.Failure{
+				Kind:       domainchattitle.FailureTimedOut,
+				Backend:    mo.Some("agy"),
+				Detail:     "waiting for auth",
+				Timeout:    0,
+				OccurredAt: at,
+			},
+			wantBackend: new("agy"),
+			wantError:   "Chat title generation timed out: waiting for auth",
+		},
+		{
 			name: "empty output",
 			failure: domainchattitle.Failure{
 				Kind:       domainchattitle.FailureEmptyOutput,

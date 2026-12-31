@@ -185,7 +185,9 @@ function substituteProjectPlaceholder(
 ): string {
   const clean = projectName?.trim().replace(/\s+/g, ' ');
   if (!clean || !placeholder) return text;
-  return text.replaceAll(placeholder, clean);
+  // Match Go's %q inner escaping for quotes and backslashes inside the template's outer quotes.
+  const escaped = JSON.stringify(clean).slice(1, -1);
+  return text.replaceAll(placeholder, escaped);
 }
 
 /** Renders the contextual last-failure warning banner in global Settings. */

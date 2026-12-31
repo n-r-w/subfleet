@@ -415,6 +415,20 @@ it('renders live single-source prompt previews in global and project modes', asy
   expect(pre.querySelectorAll('.sf-chat-title-prompt-fixed')).toHaveLength(1);
   unmount();
 
+  // Act by rendering a project name containing quotes, backslashes, and repeated whitespace.
+  const { unmount: unmountEscaped } = render(
+    <QueryClientProvider client={testQueryClient()}>
+      <ChatTitlesForm project="proj/demo" projectName={'Demo   "API" \\ core'} />
+    </QueryClientProvider>,
+  );
+  const escapedSummary = await screen.findByText('View full prompt');
+  fireEvent.click(escapedSummary);
+  const escapedPre = escapedSummary.closest('details')?.querySelector('pre') as HTMLElement;
+  expect(escapedPre.textContent).toContain(
+    'Never include the project name ("Demo \\"API\\" \\\\ core").',
+  );
+  unmountEscaped();
+
   // Act by mounting global mode and verifying placeholder preservation.
   vi.stubGlobal(
     'fetch',

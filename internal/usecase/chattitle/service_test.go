@@ -96,7 +96,9 @@ func TestTriggerInitialTitleSuccessClearsDiagnosticsAndNotifiesLive(t *testing.T
 
 	projectKey := mo.Some("p_alpha")
 	rawBase64 := strings.Repeat("A", 520)
-	rawBody := "Fix retry bug sfo_token123\n" + rawBase64
+	const inlineMediaPayload = "shortInlinePNG=="
+	rawBody := "Fix retry bug sfo_token123\n" +
+		`See {"type":"image","data":"` + inlineMediaPayload + `"} in trace` + "\n" + rawBase64
 
 	cfg.EXPECT().Resolve(gomock.Any(), domainchattitle.Namespace, mo.None[string]()).
 		Return(resolvedChatTitleSettings(true, "pi-fast", "haiku", "low", "Global guide", mo.None[string]()), nil)
@@ -122,6 +124,7 @@ func TestTriggerInitialTitleSuccessClearsDiagnosticsAndNotifiesLive(t *testing.T
 			require.Contains(t, p.Input, texthygiene.BinaryOmitted)
 			require.Contains(t, p.Input, "[image attached]")
 			require.NotContains(t, p.Input, "sfo_token123")
+			require.NotContains(t, p.Input, inlineMediaPayload)
 			require.NotContains(t, p.Input, rawBase64)
 			return domaintextgen.Completion{
 				Text:    "Title: **Fix retry bug.**",
@@ -303,46 +306,80 @@ func TestTriggerInitialTitleConcurrencyCapAndQueuedSettingsCoherence(t *testing.
 }
 
 // TestCancelTaskSilentOnRename verifies CancelTask aborts an in-flight generation without recording a failure.
+// TestCancelTaskSilentOnRename verifies canceling an in-flight generation suppresses diagnostics and writes
+// whether Generate returns a cancellation error or an empty nil-error completion.
 func TestCancelTaskSilentOnRename(t *testing.T) {
 	t.Parallel()
-	// Arrange one in-flight generation that blocks until its context cancels.
-	ctrl := gomock.NewController(t)
-	repo := NewMockRepository(ctrl)
-	cfg := NewMockSettingsReader(ctrl)
-	runner := NewMockTextRunner(ctrl)
-	live := NewMockLiveNotifier(ctrl)
-	diag := NewDiagnostics()
-	svc := New(repo, cfg, runner, live, diag)
+	// Arrange both canceled-error and late nil-error empty-completion variants.
+	variants := []struct {
+		name string
+		run  func(ctx context.Context) (domaintextgen.Completion, error)
+	}{
+		{
+			name: "context canceled error",
+			run: func(ctx context.Context) (domaintextgen.Completion, error) {
+				return domaintextgen.Completion{
+					Text:    "",
+					Backend: "pi",
+				}, ctx.Err()
+			},
+		},
+		{
+			name: "empty nil-error completion after cancel",
+			run: func(_ context.Context) (domaintextgen.Completion, error) {
+				return domaintextgen.Completion{
+					Text:    "",
+					Backend: "agy",
+				}, nil
+			},
+		},
+	}
 
-	enabled := resolvedChatTitleSettings(true, "", "", "", domainchattitle.DefaultInstructions, mo.None[string]())
-	cfg.EXPECT().Resolve(gomock.Any(), domainchattitle.Namespace, mo.None[string]()).Return(enabled, nil).Times(2)
-	repo.EXPECT().LoadFirstPrompt(gomock.Any(), "task-rename", int64(1)).Return(PromptRecord{
-		TaskID:      "task-rename",
-		TitleSource: chat.TitleSourceFallback,
-		Body:        "Rename me",
-		ImageCount:  0,
-		ProjectKey:  mo.None[string](),
-		ProjectName: "",
-	}, true, nil)
-	inGenerate := make(chan struct{})
-	runner.EXPECT().Generate(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(ctx context.Context, _ domaintextgen.Prompt) (domaintextgen.Completion, error) {
-			close(inGenerate)
-			<-ctx.Done()
-			return domaintextgen.Completion{
-				Text:    "",
-				Backend: "pi",
-			}, ctx.Err()
+	for _, tc := range variants {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange one in-flight generation that blocks until its context cancels.
+			ctrl := gomock.NewController(t)
+			repo := NewMockRepository(ctrl)
+			cfg := NewMockSettingsReader(ctrl)
+			runner := NewMockTextRunner(ctrl)
+			live := NewMockLiveNotifier(ctrl)
+			diag := NewDiagnostics()
+			svc := New(repo, cfg, runner, live, diag)
+
+			enabled := resolvedChatTitleSettings(
+				true, "", "", "", domainchattitle.DefaultInstructions, mo.None[string](),
+			)
+			cfg.EXPECT().
+				Resolve(gomock.Any(), domainchattitle.Namespace, mo.None[string]()).
+				Return(enabled, nil).
+				Times(2)
+			repo.EXPECT().LoadFirstPrompt(gomock.Any(), "task-rename", int64(1)).Return(PromptRecord{
+				TaskID:      "task-rename",
+				TitleSource: chat.TitleSourceFallback,
+				Body:        "Rename me",
+				ImageCount:  0,
+				ProjectKey:  mo.None[string](),
+				ProjectName: "",
+			}, true, nil)
+			inGenerate := make(chan struct{})
+			runner.EXPECT().Generate(gomock.Any(), gomock.Any()).
+				DoAndReturn(func(ctx context.Context, _ domaintextgen.Prompt) (domaintextgen.Completion, error) {
+					close(inGenerate)
+					<-ctx.Done()
+					return tc.run(ctx)
+				})
+
+			// Act by canceling the task while Generate is running, then closing the service.
+			svc.TriggerInitialTitle("task-rename", 1)
+			<-inGenerate
+			svc.CancelTask("task-rename")
+			require.NoError(t, svc.Close())
+
+			// Assert no failure was recorded and ApplyGeneratedTitle was never called.
+			require.True(t, diag.Get().IsNone())
 		})
-
-	// Act by canceling the task while Generate is running, then closing the service.
-	svc.TriggerInitialTitle("task-rename", 1)
-	<-inGenerate
-	svc.CancelTask("task-rename")
-	require.NoError(t, svc.Close())
-
-	// Assert no failure was recorded and ApplyGeneratedTitle was never called.
-	require.True(t, diag.Get().IsNone())
+	}
 }
 
 // TestFailureClassificationsAndStatus verifies Diagnostics recording across runner and output failures.
@@ -350,12 +387,14 @@ func TestFailureClassificationsAndStatus(t *testing.T) {
 	t.Parallel()
 	// Arrange a fixed clock and short timeout on Service.
 	fixedNow := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	const outerTimeout = 25 * time.Millisecond
 	cases := []struct {
 		name        string
 		run         func(ctx context.Context) (domaintextgen.Completion, error)
 		wantKind    domainchattitle.FailureKind
 		wantBackend mo.Option[string]
 		wantDetail  string
+		wantTimeout time.Duration
 	}{
 		{
 			name: "no backend",
@@ -368,14 +407,16 @@ func TestFailureClassificationsAndStatus(t *testing.T) {
 			wantKind:    domainchattitle.FailureNoBackend,
 			wantBackend: mo.Some("codex"),
 			wantDetail:  "",
+			wantTimeout: 0,
 		},
 		{
-			name: "timeout with stderr",
+			name: "outer deadline timeout with stderr",
 			run: func(ctx context.Context) (domaintextgen.Completion, error) {
 				<-ctx.Done()
 				cmdErr := &domaintextgen.CommandError{
-					Cause:  ctx.Err(),
-					Stderr: "provider slow",
+					Cause:      ctx.Err(),
+					Diagnostic: "",
+					Stderr:     "provider slow",
 				}
 				return domaintextgen.Completion{
 					Text:    "",
@@ -385,6 +426,25 @@ func TestFailureClassificationsAndStatus(t *testing.T) {
 			wantKind:    domainchattitle.FailureTimedOut,
 			wantBackend: mo.Some("pi"),
 			wantDetail:  "provider slow",
+			wantTimeout: outerTimeout,
+		},
+		{
+			name: "inner deadline timeout reports zero outer timeout and preserves stderr",
+			run: func(_ context.Context) (domaintextgen.Completion, error) {
+				cmdErr := &domaintextgen.CommandError{
+					Cause:      errors.Join(errors.New("ACP initialize timed out"), context.DeadlineExceeded),
+					Diagnostic: "",
+					Stderr:     "waiting for auth",
+				}
+				return domaintextgen.Completion{
+					Text:    "",
+					Backend: "agy",
+				}, cmdErr
+			},
+			wantKind:    domainchattitle.FailureTimedOut,
+			wantBackend: mo.Some("agy"),
+			wantDetail:  "waiting for auth",
+			wantTimeout: 0,
 		},
 		{
 			name: "empty normalized output",
@@ -397,13 +457,28 @@ func TestFailureClassificationsAndStatus(t *testing.T) {
 			wantKind:    domainchattitle.FailureEmptyOutput,
 			wantBackend: mo.Some("agy"),
 			wantDetail:  "",
+			wantTimeout: 0,
+		},
+		{
+			name: "emphasized placeholder keeps fallback and records empty output",
+			run: func(_ context.Context) (domaintextgen.Completion, error) {
+				return domaintextgen.Completion{
+					Text:    "*Untitled*",
+					Backend: "agy",
+				}, nil
+			},
+			wantKind:    domainchattitle.FailureEmptyOutput,
+			wantBackend: mo.Some("agy"),
+			wantDetail:  "",
+			wantTimeout: 0,
 		},
 		{
 			name: "command error preserves stderr",
 			run: func(_ context.Context) (domaintextgen.Completion, error) {
 				cmdErr := &domaintextgen.CommandError{
-					Cause:  errors.New("exit status 1"),
-					Stderr: "quota exceeded",
+					Cause:      errors.New("exit status 1"),
+					Diagnostic: "",
+					Stderr:     "quota exceeded",
 				}
 				return domaintextgen.Completion{
 					Text:    "",
@@ -413,6 +488,61 @@ func TestFailureClassificationsAndStatus(t *testing.T) {
 			wantKind:    domainchattitle.FailureCommand,
 			wantBackend: mo.Some("codex"),
 			wantDetail:  "quota exceeded",
+			wantTimeout: 0,
+		},
+		{
+			name: "rpc provider diagnostic without stderr strips internal wrapper",
+			run: func(_ context.Context) (domaintextgen.Completion, error) {
+				cmdErr := &domaintextgen.CommandError{
+					Cause:      errors.New("request ACP session/prompt: JSON-RPC error -32000: Provider unavailable"),
+					Diagnostic: "Provider unavailable",
+					Stderr:     "",
+				}
+				return domaintextgen.Completion{
+					Text:    "",
+					Backend: "acp-generic",
+				}, cmdErr
+			},
+			wantKind:    domainchattitle.FailureCommand,
+			wantBackend: mo.Some("acp-generic"),
+			wantDetail:  "Provider unavailable",
+			wantTimeout: 0,
+		},
+		{
+			name: "rpc provider diagnostic combined with distinct startup stderr",
+			run: func(_ context.Context) (domaintextgen.Completion, error) {
+				cmdErr := &domaintextgen.CommandError{
+					Cause:      errors.New("request ACP session/prompt: JSON-RPC error -32000: Provider unavailable"),
+					Diagnostic: "Provider unavailable",
+					Stderr:     "Startup warning",
+				}
+				return domaintextgen.Completion{
+					Text:    "",
+					Backend: "acp-generic",
+				}, cmdErr
+			},
+			wantKind:    domainchattitle.FailureCommand,
+			wantBackend: mo.Some("acp-generic"),
+			wantDetail:  "Provider unavailable\nStartup warning",
+			wantTimeout: 0,
+		},
+		{
+			name: "provider diagnostic and stderr deduplicated when overlapping",
+			run: func(_ context.Context) (domaintextgen.Completion, error) {
+				cmdErr := &domaintextgen.CommandError{
+					Cause:      errors.New("⚠ Verification Required\nVerification URL: https://verify.example.test"),
+					Diagnostic: "⚠ Verification Required\nVerification URL: https://verify.example.test",
+					Stderr:     "Verification Required",
+				}
+				return domaintextgen.Completion{
+					Text:    "",
+					Backend: "agy",
+				}, cmdErr
+			},
+			wantKind:    domainchattitle.FailureCommand,
+			wantBackend: mo.Some("agy"),
+			wantDetail:  "⚠ Verification Required\nVerification URL: https://verify.example.test",
+			wantTimeout: 0,
 		},
 	}
 
@@ -427,7 +557,7 @@ func TestFailureClassificationsAndStatus(t *testing.T) {
 			live := NewMockLiveNotifier(ctrl)
 			diag := NewDiagnostics()
 			svc := New(repo, cfg, runner, live, diag)
-			svc.timeout = 25 * time.Millisecond
+			svc.timeout = outerTimeout
 			svc.now = func() time.Time { return fixedNow }
 
 			enabled := resolvedChatTitleSettings(
@@ -476,6 +606,7 @@ func TestFailureClassificationsAndStatus(t *testing.T) {
 			require.Equal(t, tc.wantKind, failure.Kind)
 			require.Equal(t, tc.wantBackend, failure.Backend)
 			require.Equal(t, tc.wantDetail, failure.Detail)
+			require.Equal(t, tc.wantTimeout, failure.Timeout)
 			require.Equal(t, fixedNow, failure.OccurredAt)
 		})
 	}

@@ -163,8 +163,9 @@ func TestGitCommandFailures(t *testing.T) {
 		t.Parallel()
 		// Arrange an upstream one-shot text generation failure carrying CLI stderr.
 		err := &domaintextgen.CommandError{
-			Cause:  errors.New("exit status 7"),
-			Stderr: "provider rejected request",
+			Cause:      errors.New("exit status 7"),
+			Diagnostic: "",
+			Stderr:     "provider rejected request",
 		}
 		// Act on the text generation command error.
 		result := gitFailure(err, true)

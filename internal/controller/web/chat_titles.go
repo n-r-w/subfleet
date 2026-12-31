@@ -12,14 +12,14 @@ import (
 
 // User-facing messages for chat title generation failures formatted at the Web UI boundary.
 const (
-	chatTitleNoBackendMessage       = "No eligible text-generation backend is available."
-	chatTitleNoBackendPrefix        = "No eligible text-generation backend is available"
-	chatTitleTimedOutTemplate       = "Chat title generation timed out after %s"
-	chatTitleEmptyOutputMessage     = "Title generator returned an empty title."
-	chatTitleCommandFailedMessage   = "Chat title generation failed."
-	chatTitleCommandFailedPrefix    = "Chat title generation failed"
-	chatTitleDiagnosticSeparator    = ": "
-	chatTitleDefaultTimeoutFallback = 45 * time.Second
+	chatTitleNoBackendMessage     = "No eligible text-generation backend is available."
+	chatTitleNoBackendPrefix      = "No eligible text-generation backend is available"
+	chatTitleTimedOutMessage      = "Chat title generation timed out"
+	chatTitleTimedOutTemplate     = "Chat title generation timed out after %s"
+	chatTitleEmptyOutputMessage   = "Title generator returned an empty title."
+	chatTitleCommandFailedMessage = "Chat title generation failed."
+	chatTitleCommandFailedPrefix  = "Chat title generation failed"
+	chatTitleDiagnosticSeparator  = ": "
 )
 
 // GetChatTitleStatus returns eligible chat title backends, prompt template segments, and any recent failure.
@@ -65,14 +65,13 @@ func formatChatTitleFailure(failure domainchattitle.Failure) string {
 		}
 		return chatTitleNoBackendMessage
 	case domainchattitle.FailureTimedOut:
-		timeout := failure.Timeout
-		if timeout <= 0 {
-			timeout = chatTitleDefaultTimeoutFallback
+		base := chatTitleTimedOutMessage
+		if timeout := failure.Timeout; timeout > 0 {
+			if timeout >= time.Second {
+				timeout = timeout.Round(time.Second)
+			}
+			base = fmt.Sprintf(chatTitleTimedOutTemplate, timeout)
 		}
-		if timeout >= time.Second {
-			timeout = timeout.Round(time.Second)
-		}
-		base := fmt.Sprintf(chatTitleTimedOutTemplate, timeout)
 		if detail != "" {
 			return base + chatTitleDiagnosticSeparator + detail
 		}

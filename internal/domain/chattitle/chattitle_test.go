@@ -84,6 +84,15 @@ func TestPromptTemplateMatchesBuildSystemPrompt(t *testing.T) {
 	require.NotContains(t, unnamed, ProjectPlaceholder)
 	require.Contains(t, unnamed, "<first_user_prompt>")
 	require.Contains(t, unnamed, DefaultInstructions)
+
+	// Act and assert project names with repeated whitespace, quotes, and backslashes escape consistently.
+	quotedName := `Demo   "API" \ core`
+	escapedQuoted := `Demo \"API\" \\ core`
+	require.Equal(
+		t,
+		BuildSystemPrompt(quotedName, "Keep it brief."),
+		renderFromTemplate(escapedQuoted, "Keep it brief."),
+	)
 }
 
 // TestWrapFirstPrompt checks explicit data delimiter wrapping.
@@ -106,6 +115,22 @@ func TestPreparePrompt(t *testing.T) {
 	// Act and assert prompts that collapse to redaction placeholders skip generation.
 	_, ok = PreparePrompt("sfo_secret", "[protocol field omitted]  \n [binary omitted]", 0)
 	require.False(t, ok)
+
+	// Act and assert redacted token-only JSON envelopes skip generation while real text or raw punctuation runs.
+	_, ok = PreparePrompt(`{"orchestrator_token": "sfo_0123456789abcdef"}`, `{[protocol field omitted]}`, 0)
+	require.False(t, ok)
+
+	withQuestion, ok := PreparePrompt(
+		`{"orchestrator_token": "sfo_0123456789abcdef"}`+"\nWhy did auth fail?",
+		"{[protocol field omitted]}\nWhy did auth fail?",
+		0,
+	)
+	require.True(t, ok)
+	require.Contains(t, withQuestion, "Why did auth fail?")
+
+	punctOnly, ok := PreparePrompt("{}", "{}", 0)
+	require.True(t, ok)
+	require.Equal(t, "{}", punctOnly)
 
 	// Act and assert CRLF normalization and singular/plural image markers.
 	single, ok := PreparePrompt("line1\r\nline2", "line1\r\nline2\r\n", 1)
@@ -193,6 +218,66 @@ func TestNormalizeTitle(t *testing.T) {
 			raw:  strings.Repeat("a", MaxTitleRunes),
 			want: strings.Repeat("a", MaxTitleRunes),
 		},
+		{
+			name: "single asterisk emphasized placeholder rejected",
+			raw:  "*Untitled*",
+			want: "",
+		},
+		{
+			name: "single underscore emphasized placeholder rejected",
+			raw:  "_Untitled_",
+			want: "",
+		},
+		{
+			name: "bold markdown label prefix stripped",
+			raw:  "**Title:** Fix cache.",
+			want: "Fix cache",
+		},
+		{
+			name: "italic markdown label prefix stripped",
+			raw:  "*Title:* Fix cache.",
+			want: "Fix cache",
+		},
+		{
+			name: "underscore bold chat title label prefix stripped",
+			raw:  "__Chat title:__ Fix cache",
+			want: "Fix cache",
+		},
+		{
+			name: "heading label and single emphasis stripped",
+			raw:  "## Title: *Cache*.",
+			want: "Cache",
+		},
+		{
+			name: "label with empty quoted string rejected",
+			raw:  `Title: ""`,
+			want: "",
+		},
+		{
+			name: "empty emphasis pairs rejected",
+			raw:  "**",
+			want: "",
+		},
+		{
+			name: "json object with null title rejected",
+			raw:  `{"title":null}`,
+			want: "",
+		},
+		{
+			name: "json object with numeric title rejected",
+			raw:  `{"title":42}`,
+			want: "",
+		},
+		{
+			name: "unclosed leading think tag rejected",
+			raw:  "<think>private thoughts",
+			want: "",
+		},
+		{
+			name: "unclosed leading unicode think tag rejected",
+			raw:  "◁think▷private thoughts",
+			want: "",
+		},
 	}
 
 	for _, tc := range cases {
@@ -200,13 +285,15 @@ func TestNormalizeTitle(t *testing.T) {
 		require.Equal(t, tc.want, NormalizeTitle(tc.raw), tc.name)
 	}
 
-	// Act on a >80-rune sentence and an unbroken >80-rune token.
+	// Act on a >80-rune sentence, a short prefix plus overlong identifier, and an unbroken >80-rune Unicode token.
 	longSentence := "Investigate flaky background worker cancellation during daemon shutdown under heavy load"
 	truncatedSentence := NormalizeTitle(longSentence)
+	shortPrefixLongID := "Fix " + strings.Repeat("x", 90)
+	truncatedShortPrefix := NormalizeTitle(shortPrefixLongID)
 	longToken := strings.Repeat("я", 95)
 	truncatedToken := NormalizeTitle(longToken)
 
-	// Assert both are capped at 80 runes with ellipsis, backing up to a word boundary when sufficient length remains.
+	// Assert all are capped at 80 runes with ellipsis, backing up to the last available whitespace before hard cutting.
 	require.LessOrEqual(t, utf8.RuneCountInString(truncatedSentence), MaxTitleRunes)
 	require.True(t, strings.HasSuffix(truncatedSentence, "…"))
 	require.Equal(
@@ -214,6 +301,8 @@ func TestNormalizeTitle(t *testing.T) {
 		"Investigate flaky background worker cancellation during daemon shutdown under…",
 		truncatedSentence,
 	)
+
+	require.Equal(t, "Fix…", truncatedShortPrefix)
 
 	require.Equal(t, MaxTitleRunes, utf8.RuneCountInString(truncatedToken))
 	require.Equal(t, strings.Repeat("я", MaxTitleRunes-1)+"…", truncatedToken)

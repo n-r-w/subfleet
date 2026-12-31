@@ -3,7 +3,9 @@
 package acp
 
 import (
+	"encoding/json/jsontext"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,6 +13,8 @@ import (
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 )
 
 // textGenCapableMockProfile combines generated Profile and TextGenProfile mocks for delegation tests.
@@ -69,4 +73,49 @@ func TestServiceCheckTextGen(t *testing.T) {
 	require.ErrorContains(t, unknownErr, "unknown ACP profile")
 	require.NoError(t, genericErr)
 	require.ErrorIs(t, antigravityErr, wantErr)
+}
+
+// TestTextGenHandleNotificationDiscardsThoughtChunks checks that unused reasoning deltas never buffer in the coalescer.
+func TestTextGenHandleNotificationDiscardsThoughtChunks(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a one-shot runner with a coalescer and a large agent_thought_chunk notification.
+	coalescer := updates.NewCoalescer(nil, nil, nil)
+	coalescer.StreamChunks = true
+	runner := &textGenRunner{
+		process:       nil,
+		profile:       nil,
+		session:       nil,
+		snapshot:      LaunchSnapshot{},
+		timeouts:      timeouts{},
+		clientVersion: "",
+		nextID:        0,
+		coalescer:     coalescer,
+		frames:        nil,
+		scanDone:      nil,
+		stopScan:      nil,
+		scanErr:       nil,
+	}
+	thought := strings.Repeat("r", 4096)
+	frame := framing.Envelope{
+		Version: framing.RPCVersion,
+		ID:      nil,
+		Method:  framing.MethodSessionUpdate,
+		Params: jsontext.Value(
+			`{"sessionId":"sess-tg","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"` +
+				thought + `"}}}`,
+		),
+		Result: nil,
+		Error:  nil,
+	}
+
+	// Act by delivering 20 thought chunks and checking whether any open block was buffered.
+	for range 20 {
+		require.NoError(t, runner.handleNotification(frame, true))
+	}
+	closed := runner.coalescer.CloseStreamedBlock()
+
+	// Assert no reasoning block was opened or buffered in the coalescer.
+	require.True(t, closed.IsNone())
+	require.Empty(t, runner.coalescer.AccumulatedText())
 }

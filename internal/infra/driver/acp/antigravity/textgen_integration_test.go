@@ -62,6 +62,11 @@ emit_chunk() {
     '"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"' \
     "$1"'"}}}}'
 }
+emit_usage() {
+  printf '%s%s\n' \
+    '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"agy-sess-1",' \
+    '"update":{"sessionUpdate":"usage_update","used":64,"size":4096}}}'
+}
 opts_open='[{"id":"model","category":"model","currentValue":"m1"},{"id":"thinking_level","currentValue":"medium"}]'
 opts_set='[{"id":"model","category":"model","currentValue":"m1"},{"id":"thinking_level","currentValue":"low"}]'
 while IFS= read -r line; do
@@ -90,6 +95,12 @@ while IFS= read -r line; do
           ;;
         quota)
           emit_chunk "⚠ Individual quota reached. Try again later."
+          printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+          ;;
+        quota-split-usage)
+          emit_chunk "⚠ Individual "
+          emit_usage
+          emit_chunk "quota reached. Try again later."
           printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
           ;;
         verification)
@@ -224,6 +235,11 @@ func TestAntigravityGenerateTextOutcomeClassification(t *testing.T) {
 		{
 			name:           "quota exhaustion notice classified as CommandError",
 			mode:           "quota",
+			wantErrContain: []string{"Individual quota reached"},
+		},
+		{
+			name:           "usage_update inside split quota exhaustion notice still classified as CommandError",
+			mode:           "quota-split-usage",
 			wantErrContain: []string{"Individual quota reached"},
 		},
 		{

@@ -165,8 +165,9 @@ func TestGenerateSelectionAndAttribution(t *testing.T) {
 	t.Parallel()
 
 	providerErr := &domaintextgen.CommandError{
-		Cause:  errors.New("exit status 1"),
-		Stderr: "provider quota exceeded",
+		Cause:      errors.New("exit status 1"),
+		Diagnostic: "",
+		Stderr:     "provider quota exceeded",
 	}
 
 	cases := []struct {

@@ -62,3 +62,71 @@ func TestRedactBinaryObject(t *testing.T) {
 	require.Equal(t, BinaryOmitted, media["data"])
 	require.Equal(t, "hello", regular["data"])
 }
+
+// TestSanitizeRedactsMarkdownWrappedProtocolTokens checks sfo_ tokens wrapped in underscores without eating emphasis.
+func TestSanitizeRedactsMarkdownWrappedProtocolTokens(t *testing.T) {
+	t.Parallel()
+	// Arrange bare, assignment, and Markdown underscore-wrapped 16-hex bearers.
+	const bearer = "sfo_0123456789abcdef"
+	input := strings.Join([]string{
+		"Bare " + bearer + " token",
+		"orchestrator_token=" + bearer,
+		"Emphasized _" + bearer + "_ and __" + bearer + "__ in prose",
+	}, "\n")
+
+	// Act by sanitizing the input.
+	got := Sanitize(input)
+
+	// Assert every bearer form is redacted while surrounding Markdown underscores remain intact.
+	require.NotContains(t, got, bearer)
+	require.NotContains(t, got, "0123456789abcdef")
+	require.Contains(t, got, "Bare "+ProtocolOmitted+" token")
+	require.Contains(t, got, ProtocolOmitted)
+	require.Contains(t, got, "Emphasized _"+ProtocolOmitted+"_ and __"+ProtocolOmitted+"__ in prose")
+}
+
+// TestSanitizeRedactsOmittedTypeDataURI checks base64 data URIs with an omitted media type.
+func TestSanitizeRedactsOmittedTypeDataURI(t *testing.T) {
+	t.Parallel()
+	// Arrange a short (<512 char) base64 data URI without an explicit media type.
+	const uriPayload = "iVBORw0KGgoOmittedType=="
+	input := "Attach data:;base64," + uriPayload + " for repro."
+
+	// Act by sanitizing the text.
+	got := Sanitize(input)
+
+	// Assert the payload is removed while surrounding prose stays verbatim.
+	require.NotContains(t, got, uriPayload)
+	require.Equal(t, "Attach "+BinaryOmitted+" for repro.", got)
+}
+
+// TestRedactEmbeddedStructuredBinary checks inline prose JSON and fenced multiline JSON media redaction.
+func TestRedactEmbeddedStructuredBinary(t *testing.T) {
+	t.Parallel()
+	// Arrange short (<512 char) media objects inside inline prose and a multiline Markdown code fence.
+	const (
+		inlinePayload = "iVBORw0KGgoInlinePNG=="
+		fencedPayload = "iVBORw0KGgoFencedPNG=="
+	)
+	input := strings.Join([]string{
+		`See {"type":"image","data":"` + inlinePayload + `","note":"keep"} in this trace.`,
+		"Payload snippet:",
+		"```json",
+		"{",
+		`  "type": "image",`,
+		`  "data": "` + fencedPayload + `"`,
+		"}",
+		"```",
+		"Please inspect.",
+	}, "\n")
+
+	// Act by redacting embedded structured binary payloads.
+	got := RedactEmbeddedStructuredBinary(input)
+
+	// Assert payloads are removed while surrounding prose and code fences remain verbatim.
+	require.NotContains(t, got, inlinePayload)
+	require.NotContains(t, got, fencedPayload)
+	require.Contains(t, got, `See {"type":"image","data":"`+BinaryOmitted+`","note":"keep"} in this trace.`)
+	require.Contains(t, got, "```json\n{\n  \"type\": \"image\",\n  \"data\": \""+BinaryOmitted+"\"\n}\n```")
+	require.Contains(t, got, "Please inspect.")
+}

@@ -31,6 +31,7 @@ const (
 	pluralImageMarker     = "\n\n[%d images attached]"
 	binaryPlaceholder     = "[binary omitted]"
 	protocolPlaceholder   = "[protocol field omitted]"
+	redactedEnvelopePunct = `{}[],:"'`
 	boundarySnapWindow    = 100
 	halfDivisor           = 2
 )
@@ -89,7 +90,7 @@ func PreparePrompt(rawText, sanitizedText string, imageCount int) (string, bool)
 	}
 	normalized := normalizeLineEndings(sanitizedText)
 	normalized = strings.TrimSpace(normalized)
-	if !hasUsableText(normalized) {
+	if !hasUsableText(normalized, sanitizedText != rawText) {
 		return "", false
 	}
 	suffix := imageMarker(imageCount)
@@ -104,11 +105,21 @@ func normalizeLineEndings(text string) string {
 	return strings.ReplaceAll(text, "\r", "\n")
 }
 
-// hasUsableText reports whether text retains non-whitespace content beyond redaction placeholders.
-func hasUsableText(text string) bool {
+// hasUsableText reports whether text retains meaningful content beyond redaction placeholders
+// and, when redaction occurred, empty JSON/wrapper envelope punctuation.
+func hasUsableText(text string, redacted bool) bool {
 	remainder := strings.ReplaceAll(text, binaryPlaceholder, "")
 	remainder = strings.ReplaceAll(remainder, protocolPlaceholder, "")
-	return strings.TrimSpace(remainder) != ""
+	if !redacted {
+		return strings.TrimSpace(remainder) != ""
+	}
+	remainder = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || strings.ContainsRune(redactedEnvelopePunct, r) {
+			return -1
+		}
+		return r
+	}, remainder)
+	return remainder != ""
 }
 
 // imageMarker formats the compact attachment suffix appended when images accompany text.

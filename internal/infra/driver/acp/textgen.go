@@ -212,6 +212,7 @@ func newTextGenRunner(
 		profile.NormalizeToolResult,
 		sess.NewBlockFilter,
 	)
+	coalescer.StreamChunks = true
 	if filter, ok := sess.(StreamFilter); ok {
 		coalescer.StreamPrefix = filter.StreamPrefix
 	}
@@ -439,6 +440,13 @@ func (r *textGenRunner) handleNotification(frame framing.Envelope, collect bool)
 	if !collect {
 		return nil
 	}
+	if kind == updates.KindAgentThoughtChunk {
+		// Discard unused reasoning deltas so long thinking streams never accumulate in memory.
+		if r.coalescer.PeekOpenText() != "" {
+			r.coalescer.Flush()
+		}
+		return nil
+	}
 	r.coalescer.Handle(frame.Params, true)
 	if r.collectedBytes() > textGenOutputLimit {
 		return fmt.Errorf("ACP one-shot output exceeded %d-byte limit", textGenOutputLimit)
@@ -464,7 +472,7 @@ func (r *textGenRunner) finalizePrompt(frame framing.Envelope) (string, error) {
 		OpenText:        "",
 	})
 	if outcome.Failure != nil {
-		return "", r.commandError(outcome.Failure)
+		return "", r.commandErrorWithDiagnostic(outcome.Failure, turnFailureDiagnostic(outcome.Failure, rpcErr))
 	}
 	if stopReason != submission.StopReasonEndTurn || outcome.Stopped {
 		return "", r.commandError(fmt.Errorf("ACP one-shot prompt ended with stopReason %q", stopReason))
@@ -509,12 +517,53 @@ func (r *textGenRunner) exitCause() error {
 	return r.process.ExitCause(exitCtx, r.scanErr)
 }
 
-// commandError wraps a one-shot failure together with any captured subprocess stderr.
+// commandError wraps a one-shot failure together with any extracted RPC diagnostic and subprocess stderr.
 func (r *textGenRunner) commandError(cause error) error {
-	return &domaintextgen.CommandError{
-		Cause:  cause,
-		Stderr: strings.TrimSpace(r.process.Stderr()),
+	diagnostic := ""
+	if rpcErr, ok := errors.AsType[framing.RPCError](cause); ok {
+		diagnostic = cleanRPCMessage(rpcErr)
 	}
+	return r.commandErrorWithDiagnostic(cause, diagnostic)
+}
+
+// commandErrorWithDiagnostic wraps a one-shot failure with an explicit user-facing diagnostic and stderr.
+func (r *textGenRunner) commandErrorWithDiagnostic(cause error, diagnostic string) error {
+	return &domaintextgen.CommandError{
+		Cause:      cause,
+		Diagnostic: strings.TrimSpace(diagnostic),
+		Stderr:     strings.TrimSpace(r.process.Stderr()),
+	}
+}
+
+// turnFailureDiagnostic extracts the user-facing provider message from a classified turn failure.
+func turnFailureDiagnostic(failure, rpcErr error) string {
+	if extracted, ok := errors.AsType[framing.RPCError](failure); ok {
+		return cleanRPCMessage(extracted)
+	}
+	msg := strings.TrimSpace(failure.Error())
+	if rpcErr != nil {
+		if extracted, ok := errors.AsType[framing.RPCError](rpcErr); ok {
+			if clean := cleanRPCMessage(extracted); clean != "" {
+				msg = strings.Replace(msg, rpcErr.Error(), clean, 1)
+			}
+		}
+	}
+	return msg
+}
+
+// cleanRPCMessage formats a JSON-RPC peer error without Subfleet's internal method or code wrapper.
+func cleanRPCMessage(rpcErr framing.RPCError) string {
+	msg := strings.TrimSpace(rpcErr.Message)
+	if len(rpcErr.Data) != 0 && rpcErr.Data.Kind() != jsontext.KindNull {
+		data := strings.TrimSpace(string(rpcErr.Data))
+		if data != "" {
+			if msg == "" {
+				return data
+			}
+			return msg + "\n" + data
+		}
+	}
+	return msg
 }
 
 // sessionUpdateKind extracts the sessionUpdate discriminator from a session/update notification payload.

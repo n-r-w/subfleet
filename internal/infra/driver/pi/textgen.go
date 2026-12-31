@@ -62,8 +62,9 @@ func (*Service) GenerateText(ctx context.Context, req textgenuc.Request) (string
 	)
 	if err != nil {
 		return "", &domaintextgen.CommandError{
-			Cause:  err,
-			Stderr: stderr,
+			Cause:      err,
+			Diagnostic: "",
+			Stderr:     stderr,
 		}
 	}
 	return strings.TrimSpace(stdout), nil

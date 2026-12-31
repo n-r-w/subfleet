@@ -25,8 +25,9 @@ func TestCommandErrorFormattingAndUnwrap(t *testing.T) {
 		{
 			name: "cause and stderr",
 			err: &CommandError{
-				Cause:  sentinel,
-				Stderr: "model not found",
+				Cause:      sentinel,
+				Diagnostic: "",
+				Stderr:     "model not found",
 			},
 			wantText:  "exit status 7: model not found",
 			wantCause: sentinel,
@@ -34,8 +35,9 @@ func TestCommandErrorFormattingAndUnwrap(t *testing.T) {
 		{
 			name: "cause only",
 			err: &CommandError{
-				Cause:  sentinel,
-				Stderr: "",
+				Cause:      sentinel,
+				Diagnostic: "",
+				Stderr:     "",
 			},
 			wantText:  "exit status 7",
 			wantCause: sentinel,
@@ -43,8 +45,9 @@ func TestCommandErrorFormattingAndUnwrap(t *testing.T) {
 		{
 			name: "stderr only",
 			err: &CommandError{
-				Cause:  nil,
-				Stderr: "bare diagnostic",
+				Cause:      nil,
+				Diagnostic: "",
+				Stderr:     "bare diagnostic",
 			},
 			wantText:  "bare diagnostic",
 			wantCause: nil,

@@ -41,11 +41,25 @@ fi
 if [ -n "${PID_FILE:-}" ]; then
   printf '%s' "$$" > "$PID_FILE"
 fi
+if [ "${PEER_MODE:-}" = "rpc-error-stderr" ]; then
+  printf 'Startup warning\n' >&2
+fi
 emit_chunk() {
   printf '%s%s%s\n' \
     '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-tg",' \
     '"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"' \
     "$1"'"}}}}'
+}
+emit_thought() {
+  printf '%s%s%s\n' \
+    '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-tg",' \
+    '"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"' \
+    "$1"'"}}}}'
+}
+emit_usage() {
+  printf '%s%s\n' \
+    '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-tg",' \
+    '"update":{"sessionUpdate":"usage_update","used":128,"size":4096}}}'
 }
 opts_initial='[{"id":"model","category":"model","currentValue":"default"},'
 opts_initial="$opts_initial"'{"id":"thought","category":"thought_level","currentValue":"medium"}]'
@@ -78,6 +92,22 @@ while IFS= read -r line; do
         ok|native-system-prompt)
           emit_chunk "  Hello "
           emit_chunk "title  "
+          printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+          ;;
+        usage-between-chunks)
+          emit_chunk "  Hello "
+          emit_usage
+          emit_chunk "title  "
+          printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+          ;;
+        oversized-thought)
+          chunk=$(/usr/bin/printf '%04096d' 0)
+          i=0
+          while [ "$i" -lt 20 ]; do
+            emit_thought "$chunk"
+            i=$((i + 1))
+          done
+          emit_chunk "  Hello title  "
           printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
           ;;
         request-permission)
@@ -124,7 +154,7 @@ while IFS= read -r line; do
           emit_chunk "cannot comply"
           printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"refusal"}}\n' "$id"
           ;;
-        rpc-error)
+        rpc-error|rpc-error-stderr)
           printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"upstream model failed"}}\n' "$id"
           ;;
         premature-exit)
@@ -172,7 +202,7 @@ done
 func TestGenerateTextIsolatedProtocol(t *testing.T) {
 	t.Parallel()
 
-	for _, mode := range []string{"ok", "native-system-prompt"} {
+	for _, mode := range []string{"ok", "native-system-prompt", "usage-between-chunks", "oversized-thought"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 
@@ -264,66 +294,96 @@ func TestGenerateTextRefusesSideEffectsAndInvalidOutcomes(t *testing.T) {
 		mode           string
 		wantReplySub   string
 		wantErrContain string
+		wantDiagnostic string
+		wantStderr     string
 	}{
 		{
 			name:           "permission request canceled and aborted",
 			mode:           "request-permission",
 			wantReplySub:   `"outcome":"` + requests.OutcomeCancelled + `"`,
 			wantErrContain: "permission",
+			wantDiagnostic: "",
+			wantStderr:     "",
 		},
 		{
 			name:           "client RPC receives -32601 and aborts",
 			mode:           "client-rpc",
 			wantReplySub:   `"code":-32601`,
 			wantErrContain: "fs/read_text_file",
+			wantDiagnostic: "",
+			wantStderr:     "",
 		},
 		{
 			name:           "tool_call notification aborts immediately",
 			mode:           "tool-call",
 			wantReplySub:   "",
 			wantErrContain: "tool_call",
+			wantDiagnostic: "",
+			wantStderr:     "",
 		},
 		{
 			name:           "tool_call_update notification aborts immediately",
 			mode:           "tool-call-update",
 			wantReplySub:   "",
 			wantErrContain: "tool_call_update",
+			wantDiagnostic: "",
+			wantStderr:     "",
 		},
 		{
 			name:           "max_tokens stopReason rejected",
 			mode:           "max-tokens",
 			wantReplySub:   "",
 			wantErrContain: "max_tokens",
+			wantDiagnostic: "",
+			wantStderr:     "",
 		},
 		{
 			name:           "canceled stopReason rejected",
 			mode:           "canceled-stop",
 			wantReplySub:   "",
 			wantErrContain: submission.StopReasonCancelled,
+			wantDiagnostic: "",
+			wantStderr:     "",
 		},
 		{
 			name:           "refusal stopReason rejected",
 			mode:           "refusal-stop",
 			wantReplySub:   "",
 			wantErrContain: "cannot comply",
+			wantDiagnostic: "cannot comply",
+			wantStderr:     "",
 		},
 		{
-			name:           "JSON-RPC prompt error rejected",
+			name:           "JSON-RPC prompt error exposes clean provider diagnostic",
 			mode:           "rpc-error",
 			wantReplySub:   "",
 			wantErrContain: "upstream model failed",
+			wantDiagnostic: "upstream model failed",
+			wantStderr:     "",
+		},
+		{
+			name:           "JSON-RPC prompt error keeps clean provider diagnostic alongside stderr",
+			mode:           "rpc-error-stderr",
+			wantReplySub:   "",
+			wantErrContain: "upstream model failed",
+			wantDiagnostic: "upstream model failed",
+			wantStderr:     "Startup warning",
 		},
 		{
 			name:           "premature subprocess exit preserves stderr",
 			mode:           "premature-exit",
 			wantReplySub:   "",
 			wantErrContain: "fatal peer crash",
+			wantDiagnostic: "",
+			wantStderr:     "fatal peer crash",
 		},
 		{
 			name:           "output exceeding 64 KiB aborts",
 			mode:           "oversized",
 			wantReplySub:   "",
 			wantErrContain: "limit",
+			wantDiagnostic: "",
+			wantStderr:     "",
 		},
 	}
 
@@ -359,11 +419,17 @@ func TestGenerateTextRefusesSideEffectsAndInvalidOutcomes(t *testing.T) {
 				Prompt:       "prompt",
 			})
 
-			// Assert the run failed with a CommandError and sent any expected refusal reply.
+			// Assert the run failed with a CommandError, expected provider diagnostic, and any refusal reply.
 			require.Error(t, err)
-			_, isCmdErr := errors.AsType[*domaintextgen.CommandError](err)
+			cmdErr, isCmdErr := errors.AsType[*domaintextgen.CommandError](err)
 			require.True(t, isCmdErr, "expected *domaintextgen.CommandError, got %T: %v", err, err)
 			require.ErrorContains(t, err, tc.wantErrContain)
+			if tc.wantDiagnostic != "" {
+				assert.Equal(t, tc.wantDiagnostic, cmdErr.Diagnostic)
+			}
+			if tc.wantStderr != "" {
+				assert.Equal(t, tc.wantStderr, cmdErr.Stderr)
+			}
 			if tc.wantReplySub != "" {
 				replyBytes, readErr := os.ReadFile(replyFile)
 				require.NoError(t, readErr)

@@ -76,8 +76,9 @@ func (*Service) GenerateText(ctx context.Context, req textgenuc.Request) (string
 	stdout, stderr, err := proc.RunWithStdinStdout(ctx, draftName, binary, dir, args, env, input, draftStdoutLimit)
 	if err != nil {
 		return "", &domaintextgen.CommandError{
-			Cause:  err,
-			Stderr: stderr,
+			Cause:      err,
+			Diagnostic: "",
+			Stderr:     stderr,
 		}
 	}
 	output, err := readBoundedOutput(outFile, draftStdoutLimit)

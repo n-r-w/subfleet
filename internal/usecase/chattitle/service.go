@@ -32,6 +32,7 @@ const (
 	logAppliedGeneratedTitle    = "applied generated chat title"
 	logSkippedStaleTitleUpdate  = "skipped generated chat title because provenance changed"
 	errNoBackendSuffixSeparator = ": "
+	diagnosticJoinSeparator     = "\n"
 )
 
 // Service executes bounded background chat title generation and exposes status diagnostics.
@@ -203,7 +204,9 @@ func (s *Service) run(taskCtx context.Context, cancel context.CancelFunc, taskID
 		return
 	}
 
-	sanitized := texthygiene.RedactLongBase64(texthygiene.Sanitize(record.Body))
+	sanitized := texthygiene.RedactLongBase64(
+		texthygiene.RedactEmbeddedStructuredBinary(texthygiene.Sanitize(record.Body)),
+	)
 	prepared, usable := domainchattitle.PreparePrompt(record.Body, sanitized, record.ImageCount)
 	if !usable {
 		slog.DebugContext(taskCtx, logSkipUnusablePrompt, "task_id", taskID, "attempt_id", attemptID)
@@ -268,10 +271,11 @@ func (s *Service) generateNormalizedTitle(
 		SystemPrompt: domainchattitle.BuildSystemPrompt(projectName, prefs.Instructions),
 		Input:        domainchattitle.WrapFirstPrompt(prepared),
 	})
+	// Suppress diagnostics and writes whenever the task was canceled, even on a late nil-error return.
+	if taskCtx.Err() != nil {
+		return "", false
+	}
 	if err != nil {
-		if taskCtx.Err() != nil {
-			return "", false
-		}
 		failure := classifyFailure(genCtx, err, res.Backend, s.timeout, s.now().UTC())
 		slog.WarnContext(
 			taskCtx,
@@ -301,7 +305,7 @@ func (s *Service) generateNormalizedTitle(
 	return title, true
 }
 
-// classifyFailure converts runner errors into typed domain failures while preserving captured stderr.
+// classifyFailure converts runner errors into typed domain failures while preserving external diagnostics.
 func classifyFailure(
 	genCtx context.Context,
 	err error,
@@ -309,10 +313,12 @@ func classifyFailure(
 	timeout time.Duration,
 	occurredAt time.Time,
 ) domainchattitle.Failure {
-	var stderr string
+	var diagnostic, stderr string
 	if cmdErr, ok := errors.AsType[*domaintextgen.CommandError](err); ok {
+		diagnostic = strings.TrimSpace(cmdErr.Diagnostic)
 		stderr = strings.TrimSpace(cmdErr.Stderr)
 	}
+	combined := combineDiagnostics(diagnostic, stderr)
 	selected := mo.EmptyableToOption(backend)
 	switch {
 	case errors.Is(err, domaintextgen.ErrNoBackend):
@@ -328,20 +334,40 @@ func classifyFailure(
 			OccurredAt: occurredAt,
 		}
 	case errors.Is(genCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded):
+		reportedTimeout := time.Duration(0)
+		if errors.Is(genCtx.Err(), context.DeadlineExceeded) {
+			reportedTimeout = timeout
+		}
 		return domainchattitle.Failure{
 			Kind:       domainchattitle.FailureTimedOut,
 			Backend:    selected,
-			Detail:     stderr,
-			Timeout:    timeout,
+			Detail:     combined,
+			Timeout:    reportedTimeout,
 			OccurredAt: occurredAt,
 		}
 	default:
 		return domainchattitle.Failure{
 			Kind:       domainchattitle.FailureCommand,
 			Backend:    selected,
-			Detail:     cmp.Or(stderr, err.Error()),
+			Detail:     cmp.Or(combined, err.Error()),
 			Timeout:    0,
 			OccurredAt: occurredAt,
 		}
+	}
+}
+
+// combineDiagnostics merges distinct provider diagnostics and subprocess stderr without duplicating overlapping text.
+func combineDiagnostics(primary, secondary string) string {
+	switch {
+	case primary == "":
+		return secondary
+	case secondary == "":
+		return primary
+	case strings.Contains(primary, secondary):
+		return primary
+	case strings.Contains(secondary, primary):
+		return secondary
+	default:
+		return primary + diagnosticJoinSeparator + secondary
 	}
 }

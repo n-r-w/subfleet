@@ -13,9 +13,10 @@ import (
 
 // Redaction placeholders carry no source bytes or protocol coordinates.
 const (
-	BinaryOmitted     = "[binary omitted]"
-	binaryOmittedJSON = `"[binary omitted]"`
-	ProtocolOmitted   = "[protocol field omitted]"
+	BinaryOmitted            = "[binary omitted]"
+	binaryOmittedJSON        = `"[binary omitted]"`
+	ProtocolOmitted          = "[protocol field omitted]"
+	protocolTokenReplacement = "${1}" + ProtocolOmitted
 )
 
 // Structured media JSON keys identify binary payloads returned by tool and attachment schemas.
@@ -32,9 +33,9 @@ const protocolValue = `(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;}\]]+)`
 
 // Patterns recognize explicit inline binary payloads and protocol tokens in free-form text.
 var (
-	dataURI       = regexp.MustCompile(`(?i)data:[a-z0-9/+.-]+(?:;[a-z0-9=._-]+)*;base64,[a-z0-9+/]+={0,2}`)
+	dataURI       = regexp.MustCompile(`(?i)data:[a-z0-9/+.-]*(?:;[a-z0-9=._-]+)*;base64,[a-z0-9+/]+={0,2}`)
 	tokenField    = regexp.MustCompile(`(?i)"?\borchestrator_token\b"?[\t ]*[:=][\t ]*` + protocolValue)
-	protocolToken = regexp.MustCompile(`\bsfo_[A-Za-z0-9_-]+\b`)
+	protocolToken = regexp.MustCompile(`(^|[^A-Za-z0-9])(sfo_[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?)`)
 	longBase64    = regexp.MustCompile(`[A-Za-z0-9+/=]{512,}`)
 )
 
@@ -43,12 +44,45 @@ func Sanitize(text string) string {
 	text = redactStructuredBinary(text)
 	text = dataURI.ReplaceAllString(text, BinaryOmitted)
 	text = tokenField.ReplaceAllString(text, ProtocolOmitted)
-	return protocolToken.ReplaceAllString(text, ProtocolOmitted)
+	return protocolToken.ReplaceAllString(text, protocolTokenReplacement)
 }
 
 // RedactLongBase64 replaces contiguous raw base64 chunks of at least 512 characters with BinaryOmitted.
 func RedactLongBase64(text string) string {
 	return longBase64.ReplaceAllString(text, BinaryOmitted)
+}
+
+// RedactEmbeddedStructuredBinary scrubs structured JSON media data fields embedded inside prose or Markdown fences.
+func RedactEmbeddedStructuredBinary(text string) string {
+	if !mayContainStructuredMedia(text) {
+		return text
+	}
+	var spans []byteSpan
+	for pos := 0; pos < len(text); {
+		rel := strings.IndexByte(text[pos:], '{')
+		if rel < 0 {
+			break
+		}
+		start := pos + rel
+		sub := text[start:]
+		dec := jsontext.NewDecoder(strings.NewReader(sub))
+		var local []byteSpan
+		if scanJSONValue(dec, sub, &local) {
+			for _, span := range local {
+				spans = append(spans, byteSpan{
+					start: start + span.start,
+					end:   start + span.end,
+				})
+			}
+			pos = start + max(int(dec.InputOffset()), 1)
+			continue
+		}
+		pos = start + 1
+	}
+	if len(spans) == 0 {
+		return text
+	}
+	return applyBinarySpans(text, spans)
 }
 
 // RedactBinaryObject replaces a non-empty inline data payload on a recognized media object.
@@ -125,20 +159,30 @@ func redactJSONBinary(raw string) (string, bool) {
 	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
 		return raw, false
 	}
-	slices.SortFunc(spans, func(a, b byteSpan) int { return cmp.Compare(a.start, b.start) })
 	lead := strings.Index(raw, trimmed)
+	shifted := make([]byteSpan, len(spans))
+	for i, span := range spans {
+		shifted[i] = byteSpan{
+			start: lead + span.start,
+			end:   lead + span.end,
+		}
+	}
+	return applyBinarySpans(raw, shifted), true
+}
+
+// applyBinarySpans replaces each JSON string span in text with binaryOmittedJSON while keeping other bytes verbatim.
+func applyBinarySpans(text string, spans []byteSpan) string {
+	slices.SortFunc(spans, func(a, b byteSpan) int { return cmp.Compare(a.start, b.start) })
 	var out strings.Builder
-	out.Grow(len(raw))
-	out.WriteString(raw[:lead])
+	out.Grow(len(text))
 	cursor := 0
 	for _, span := range spans {
-		out.WriteString(trimmed[cursor:span.start])
+		out.WriteString(text[cursor:span.start])
 		out.WriteString(binaryOmittedJSON)
 		cursor = span.end
 	}
-	out.WriteString(trimmed[cursor:])
-	out.WriteString(raw[lead+len(trimmed):])
-	return out.String(), true
+	out.WriteString(text[cursor:])
+	return out.String()
 }
 
 // scanJSONValue validates one JSON value and appends media data string spans.

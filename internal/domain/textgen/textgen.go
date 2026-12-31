@@ -42,17 +42,21 @@ type Completion struct {
 	Backend string // Selected backend installation name, preserved on execution failures.
 }
 
-// CommandError associates a one-shot CLI failure with its captured stderr diagnostic.
+// CommandError associates a one-shot CLI failure with its captured diagnostics.
 type CommandError struct {
-	Cause  error  // Underlying execution or protocol failure usable with errors.Is.
-	Stderr string // Captured CLI stderr diagnostic, without normalization.
+	Cause      error  // Underlying execution or protocol failure usable with errors.Is.
+	Diagnostic string // Optional user-facing provider diagnostic distinct from internal Cause wrappers and Stderr.
+	Stderr     string // Captured CLI stderr diagnostic, without normalization.
 }
 
 // Error reports the underlying failure and any captured stderr diagnostic.
 func (e *CommandError) Error() string {
 	const separator = ": "
 	if e.Cause == nil {
-		return e.Stderr
+		if e.Stderr != "" {
+			return e.Stderr
+		}
+		return e.Diagnostic
 	}
 	if e.Stderr == "" {
 		return e.Cause.Error()
