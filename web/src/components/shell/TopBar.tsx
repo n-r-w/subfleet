@@ -6,8 +6,8 @@ import {
   SunOutlined,
 } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
-import { Alert, type MenuProps } from 'antd';
-import { lazy, memo, type RefObject, Suspense, useEffect, useRef, useState } from 'react';
+import { App as AntApp, type MenuProps } from 'antd';
+import { lazy, memo, type RefObject, Suspense, useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { FleetActivity, ReloadResult } from '../../api/types';
 import type { ThemeMode } from '../../state/theme';
@@ -53,15 +53,14 @@ const TopBarQuota = lazy(() =>
   import('./TopBarQuota').then((module) => ({ default: module.TopBarQuota })),
 );
 
-// Feedback for the last explicit configuration reload.
-interface ReloadBannerState {
-  /** Severity presented by the alert. */
-  type: 'success' | 'warning' | 'error';
-  /** Short reload result. */
-  title: string;
-  /** Actionable detail when the result needs explanation. */
-  description?: string;
-}
+// Confirmation for a configuration reload without warnings.
+const RELOAD_SUCCESS_TITLE = 'Configuration reloaded.';
+
+// Replace the previous reload result on each attempt.
+const RELOAD_NOTIFICATION_KEY = 'configuration-reload';
+// Titles for persistent reload results requiring attention.
+const RELOAD_WARNING_TITLE = 'Configuration reloaded with warning';
+const RELOAD_ERROR_TITLE = 'Configuration reload failed';
 
 // Sidebar actions are owned by the responsive panel model.
 type Panel = ReturnType<typeof usePanels>['chats'];
@@ -287,7 +286,7 @@ export const TopBar = memo(function TopBar({
   onReloadConfig,
   onReconnect,
 }: TopBarProps) {
-  const [reloadBanner, setReloadBanner] = useState<ReloadBannerState | null>(null);
+  const { notification } = AntApp.useApp();
   const reloadInFlightRef = useRef(false);
   const settingsTriggerRef = useRef<HTMLButtonElement>(null);
   const [barRef, barWidth] = useElementWidth<HTMLElement>();
@@ -312,16 +311,14 @@ export const TopBar = memo(function TopBar({
     mutationFn: onReloadConfig,
     onSuccess: (result) => {
       if (result.warning) {
-        setReloadBanner({
-          type: 'warning',
-          title: 'Configuration reloaded with warning',
+        notification.warning({
+          key: RELOAD_NOTIFICATION_KEY,
+          duration: 0,
+          title: RELOAD_WARNING_TITLE,
           description: result.warning,
         });
       } else {
-        setReloadBanner({
-          type: 'success',
-          title: 'Configuration reloaded.',
-        });
+        notification.success({ key: RELOAD_NOTIFICATION_KEY, title: RELOAD_SUCCESS_TITLE });
       }
     },
     onError: (err) => {
@@ -331,9 +328,10 @@ export const TopBar = memo(function TopBar({
           : err instanceof Error
             ? err.message
             : 'Unknown reload error';
-      setReloadBanner({
-        type: 'error',
-        title: 'Configuration reload failed',
+      notification.error({
+        key: RELOAD_NOTIFICATION_KEY,
+        duration: 0,
+        title: RELOAD_ERROR_TITLE,
         description: detail,
       });
     },
@@ -483,18 +481,6 @@ export const TopBar = memo(function TopBar({
         settings={settings}
         triggerRef={settingsTriggerRef}
       />
-
-      {reloadBanner ? (
-        <Alert
-          type={reloadBanner.type}
-          banner
-          showIcon
-          closable
-          onClose={() => setReloadBanner(null)}
-          title={reloadBanner.title}
-          description={reloadBanner.description}
-        />
-      ) : null}
     </div>
   );
 });

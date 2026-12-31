@@ -9,12 +9,17 @@ import type { ProjectGroupsScope } from '../../state/useProjectGroups';
 import { stubElementWidth } from '../../test/layout';
 import type { SettingsTab } from '../settings/SettingsModal';
 import settingsModalStyles from '../settings/settings-modal.css?inline';
+import { FeedbackProvider } from '../ui/FeedbackProvider';
 import { TopBar } from './TopBar';
 
 /** Supplies the same controlled Settings state as the workbench shell. */
 function StatefulTopBar(props: Omit<Parameters<typeof TopBar>[0], 'settings'>) {
   const settings = useState<SettingsTab | null>(null);
-  return <TopBar {...props} settings={settings} />;
+  return (
+    <FeedbackProvider>
+      <TopBar {...props} settings={settings} />
+    </FeedbackProvider>
+  );
 }
 
 /** Mounts the toolbar with mocked operator actions. */
@@ -123,8 +128,8 @@ describe('TopBar reload config and status indicators', () => {
     expect(theme).toHaveBeenCalledOnce();
   });
 
-  // Verifies in-flight duplicate click guard and success alert rendering.
-  it('blocks duplicate reload submissions while in flight and renders success alert', async () => {
+  // Verifies in-flight duplicate click guard and success notification placement.
+  it('blocks duplicate reload submissions while in flight and shows success at the bottom right', async () => {
     // Arrange deferred reload promise.
     let resolveReload!: (value: ReloadResult) => void;
     const reloadSpy = vi.fn(
@@ -153,38 +158,43 @@ describe('TopBar reload config and status indicators', () => {
     // Act resolve with success.
     resolveReload({ applied: true });
 
-    // Assert success alert renders and button re-enables.
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(/configuration reloaded/i);
-    });
+    // Assert success appears in the shared notification area and the button re-enables.
+    const success = await screen.findByText(/configuration reloaded/i);
+    expect(success.closest('.ant-notification-bottomRight')).toBeInTheDocument();
     expect(button).not.toBeDisabled();
   });
 
-  // Verifies warning alert displays warning detail returned by daemon.
-  it('renders warning alert when reload succeeds with a non-fatal warning', async () => {
+  // Verifies warning notification displays warning detail returned by daemon.
+  it('renders warning notification when reload succeeds with a non-fatal warning', async () => {
+    // Arrange
     const reloadSpy = vi.fn().mockResolvedValue({
       applied: true,
       warning: 'unused backend warning',
     });
     renderTopBar(reloadSpy);
 
+    // Act
     fireEvent.click(screen.getByRole('button', { name: /reload config/i }));
 
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('unused backend warning');
-    });
+    // Assert
+    const detail = await screen.findByText('unused backend warning');
+    const notice = detail.closest('.ant-notification-notice-warning');
+    expect(notice?.closest('.ant-notification-bottomRight')).toBeInTheDocument();
   });
 
-  // Verifies error alert displays API error message on failure.
-  it('renders error alert when reload fails with ApiError', async () => {
+  // Verifies error notification displays API error message on failure.
+  it('renders error notification when reload fails with ApiError', async () => {
+    // Arrange
     const reloadSpy = vi.fn().mockRejectedValue(new ApiError(400, 'invalid yaml at line 12'));
     renderTopBar(reloadSpy);
 
+    // Act
     fireEvent.click(screen.getByRole('button', { name: /reload config/i }));
 
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('invalid yaml at line 12');
-    });
+    // Assert
+    const detail = await screen.findByText('invalid yaml at line 12');
+    const notice = detail.closest('.ant-notification-notice-error');
+    expect(notice?.closest('.ant-notification-bottomRight')).toBeInTheDocument();
   });
 
   // A disconnected Workbench offers reconnect rather than a live-only reload or stale activity.
