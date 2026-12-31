@@ -7,6 +7,7 @@ import type { Draft, Workbench } from '../../state/useWorkbench';
 import { useDraft } from '../../state/workbenchJournalStore';
 import { duplicateWorkWarning } from '../transcript/OutgoingException';
 import { IntentButton } from '../ui/IntentButton';
+import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
 import { IconButton } from '../ui/ViewHeader';
 import { imagePickerAccept, useImages } from './Attachments';
 import { ContextUsageRing } from './ContextUsageRing';
@@ -31,10 +32,48 @@ const compactLabel = 'Compact';
 const compactUnsupported = 'This chat does not support context compaction.';
 const compactArguments = '/compact does not take arguments.';
 const compactImages = 'Remove images to compact context.';
+/** Width threshold below which the Composer primary submit button compacts to an icon-only control. */
+const COMPOSER_COMPACT_SUBMIT_WIDTH = 420;
+/** Trailing Enter-key cue appended to primary composer submit captions. */
+const submitEnterSuffix = ' ↵';
+
+/** Delivery or command route represented by the primary composer submit control. */
+type SubmitKind = 'send' | 'steer' | 'queue' | 'compact' | 'command';
+
+/** Distinct SVG path definitions for compact icon-only submit controls. */
+const submitIconPaths: Record<SubmitKind, string> = {
+  send: 'M8 13V3.2M4 7l4-4 4 4',
+  steer: 'M3 13V7.5a3 3 0 0 1 3-3h7M10 1.8 13.2 4.5 10 7.2',
+  queue: 'M2.5 4h11M2.5 8h7M2.5 12h5.5M12.5 9.2v4.6M10.2 11.5h4.6',
+  compact: 'M6 2.5V6H2.5M10 2.5V6h3.5M6 13.5V10H2.5M10 13.5V10h3.5',
+  command: 'M4.5 3.2 13 8l-8.5 4.8Z',
+};
+
+/** Renders the 15x15 glyph for a compact primary composer submit button. */
+function SubmitIcon({ kind }: { /** Active submission mode. */ kind: SubmitKind }) {
+  const filled = kind === 'command';
+  return (
+    <svg
+      aria-hidden="true"
+      width="15"
+      height="15"
+      viewBox="0 0 16 16"
+      fill={filled ? 'currentColor' : 'none'}
+      stroke={filled ? undefined : 'currentColor'}
+      strokeWidth={filled ? undefined : '1.7'}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={submitIconPaths[kind]} />
+    </svg>
+  );
+}
 
 // The single effective submission route for the current draft.
 interface Action {
-  /** Visible submit caption. */
+  /** Submission mode distinguishing Send, Steer, Queue, Compact, and standalone commands. */
+  kind: SubmitKind;
+  /** Visible submit caption and accessible name. */
   label: string;
   /** Versioned identity used to guard the submit control. */
   intent: string;
@@ -86,6 +125,8 @@ export function Composer({
   const { text, command, uncertain, ...editable } = draft;
   const editor = useRef<EditorView>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [toolbarRef, toolbarWidth] = useElementWidth<HTMLDivElement>();
+  const compactSubmit = isBelowWidth(toolbarWidth, COMPOSER_COMPACT_SUBMIT_WIDTH);
   const nativeCommands = controls?.commands;
   const compactSupported = !!controls?.compact;
   // DraftEditor treats a new catalog reference as a reason to close autocomplete.
@@ -141,7 +182,8 @@ export function Composer({
 
   // Compaction is a local action, never a backend prompt or native catalog command.
   function primary(): Action {
-    if (!chat) return { label: 'Send', intent: 'loading', disabled: true, run: () => {} };
+    if (!chat)
+      return { kind: 'send', label: 'Send', intent: 'loading', disabled: true, run: () => {} };
     if (hasCompactPrefix(text)) {
       const issue = !compactSupported
         ? compactUnsupported
@@ -151,6 +193,7 @@ export function Composer({
             ? compactImages
             : undefined;
       return {
+        kind: 'compact',
         label: compactLabel,
         intent: `compact:${version}`,
         issue,
@@ -175,6 +218,7 @@ export function Composer({
           ? 'Remove images to run a command.'
           : undefined;
       return {
+        kind: 'command',
         label: 'Run command',
         intent: `command:${version}`,
         issue,
@@ -185,6 +229,7 @@ export function Composer({
     if (steer && controls) {
       const issue = invalidSkill ?? images.problem(limits);
       return {
+        kind: 'steer',
         label: 'Steer',
         intent: `steer:${version}:${attempt_id}`,
         issue,
@@ -206,6 +251,7 @@ export function Composer({
         : images.problem(controls?.images));
     const kind = working ? 'queue' : 'send';
     return {
+      kind,
       label: working ? 'Queue' : 'Send',
       intent: `${kind}:${version}:${attempt_id}`,
       issue,
@@ -284,7 +330,7 @@ export function Composer({
             />
           )}
         </div>
-        <div className="sf-toolbar">
+        <div ref={toolbarRef} className="sf-toolbar">
           {limits && (
             <input
               hidden
@@ -341,10 +387,14 @@ export function Composer({
               intent={action.intent}
               source={draft}
               type="primary"
+              className={compactSubmit ? 'sf-submit-compact' : undefined}
+              icon={compactSubmit ? <SubmitIcon kind={action.kind} /> : undefined}
+              aria-label={compactSubmit ? action.label : undefined}
+              title={compactSubmit ? `${action.label}${submitEnterSuffix}` : undefined}
               disabled={action.disabled}
               onClick={action.run}
             >
-              {action.label} ↵
+              {compactSubmit ? null : `${action.label}${submitEnterSuffix}`}
             </IntentButton>
           </div>
         </div>

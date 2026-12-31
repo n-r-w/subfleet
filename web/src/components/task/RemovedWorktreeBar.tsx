@@ -45,7 +45,7 @@ export function RemovedWorktreeBar({
             })
           }
         >
-          {newChatOn(branch)}
+          <span className="sf-removed-checkout-label">{newChatOn(branch)}</span>
         </Button>
       )}
     </div>

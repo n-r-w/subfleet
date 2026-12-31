@@ -4,6 +4,7 @@ import type { MonitorDemand } from '../api/types';
 import { checkoutState, reviewStatus } from '../components/changes/fixtures.testdata';
 import { inspect } from '../test/fileBrowser';
 import { emptyProjectPage } from '../test/fixtures';
+import { stubElementWidth } from '../test/layout';
 import { registerMonitorShellHooks } from '../test/monitorShell';
 import { browse, page, StubEventSource, task } from '../test/shell';
 import { chooseOption, connect } from '../test/workbench';
@@ -832,5 +833,27 @@ describe('Project Workspace in the Workbench', () => {
     removed = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', {}));
     await waitFor(() => expect(location.pathname).toBe('/'));
+  });
+
+  // Narrow project headers compact New chat to an icon and move Editor and Project settings into More actions.
+  it('compacts New chat and collapses secondary project controls into More actions below 520px', async () => {
+    // Arrange a project workspace whose header renders at 360px.
+    stubElementWidth('sf-project-workspace-header', 360, 44);
+    daemon(repo);
+    browse(route, { browser: true });
+    await connect();
+    await center().findByRole('heading', { name: repo.name });
+
+    // Assert New chat keeps its accessible name as an icon button while Project settings moves into More actions.
+    const newChat = center().getByRole('button', { name: 'New chat' });
+    expect(newChat).toHaveClass('sf-icon-btn');
+    expect(center().queryByRole('button', { name: 'Project settings' })).toBeNull();
+
+    // Act by opening More actions and launching Project settings.
+    fireEvent.click(center().getByRole('button', { name: 'More actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Project settings' }));
+
+    // Assert the Project settings dialog opens from the overflow menu.
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'General' })).toBeVisible());
   });
 });

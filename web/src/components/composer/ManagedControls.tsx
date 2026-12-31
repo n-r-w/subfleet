@@ -11,7 +11,7 @@ import { IconButton } from '../ui/ViewHeader';
 import { Attachments } from './Attachments';
 
 // Accessible label and hover tooltip for the inline chat-title rename trigger.
-const renameChatLabel = 'Rename chat';
+export const renameChatLabel = 'Rename chat';
 
 // Delayed status captions for outstanding workbench operations.
 const progress: Record<Operation['intent']['kind'], string> = {
@@ -200,14 +200,17 @@ export function RenameChat({
   current,
   title,
   untitled = false,
+  hideTrigger = false,
 }: {
   work: Workbench;
   id: string;
   current: boolean;
   title: string;
   untitled?: boolean;
-  /** One-shot request from the row menu for this task. */
+  /** One-shot request from the row or overflow menu for this task. */
   requestRename?: () => void;
+  /** Hides the inline rename button when Rename lives in the compact overflow menu. */
+  hideTrigger?: boolean;
 }) {
   const [rename, setRename] = useState<string>();
   useLayoutEffect(() => {
@@ -259,12 +262,14 @@ export function RenameChat({
       >
         {untitled ? 'New chat' : title}
       </strong>
-      <IconButton
-        className="sf-title-rename"
-        label={renameChatLabel}
-        icon={<EditOutlined />}
-        onClick={() => setRename(untitled ? '' : title)}
-      />
+      {!hideTrigger && (
+        <IconButton
+          className="sf-title-rename"
+          label={renameChatLabel}
+          icon={<EditOutlined />}
+          onClick={() => setRename(untitled ? '' : title)}
+        />
+      )}
     </span>
   );
 }

@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Controls } from '../api/types';
 import { changed, chooseMode, controls, pasteScreenshot, working } from '../test/composer';
+import { stubElementWidth } from '../test/layout';
 import { browse, task } from '../test/shell';
 import {
   chooseOption,
@@ -429,5 +430,52 @@ describe('Managed composer', () => {
       ]),
     );
     expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('Keep this draft');
+  });
+
+  // Narrow composer bars compact the primary submit button to an icon-only control to protect Model and Thinking space.
+  it('compacts the primary submit button to an icon-only control below 420px while preserving submit actions', async () => {
+    // Arrange a narrow 340px composer toolbar on a working steerable chat.
+    stubElementWidth('sf-toolbar', 340, 34);
+    const sent: [string, Record<string, unknown>][] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...working,
+            attempt_id: 'att-1',
+            controls: { ...controls, can_queue: true, steer: true, can_steer: true },
+          },
+        });
+      if (body.operation_id) {
+        sent.push([path, body]);
+        return Response.json({
+          task_id: task.id,
+          disposition: 'accepted',
+          operation_id: body.operation_id,
+        });
+      }
+    });
+    localStorage.setItem('subfleet:sending', 'steer');
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+
+    // Assert the submit button renders as an icon-only compact control with accessible Steer label.
+    const steerButton = screen.getByRole('button', { name: 'Steer' });
+    expect(steerButton).toHaveClass('sf-submit-compact');
+    expect(steerButton).toHaveTextContent('');
+    expect(screen.getByLabelText('Model')).toBeVisible();
+    expect(screen.getByLabelText('Thinking')).toBeVisible();
+
+    // Act by entering a correction and activating the compact icon button.
+    typeText(field, 'Focus on bottom bar');
+    await waitFor(() => expect(steerButton).toBeEnabled());
+    fireEvent.click(steerButton);
+
+    // Assert the steer request submits cleanly from the compact icon control.
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.[0]).toBe('tasks/orch-alpha/messages');
+    expect(sent[0]?.[1]).toMatchObject({ text: 'Focus on bottom bar', steer_attempt: 'att-1' });
   });
 });

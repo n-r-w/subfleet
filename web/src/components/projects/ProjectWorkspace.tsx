@@ -5,19 +5,24 @@ import {
   ReloadOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
-import { Button, Select, Spin } from 'antd';
-import type { ReactNode } from 'react';
+import { Button, type MenuProps, Select, Spin } from 'antd';
+import { type ReactNode, useRef } from 'react';
 import type { TaskCard, Worktree } from '../../api/types';
 import type { useProjectWorkspace } from '../../state/useProjectWorkspace';
 import type { ProjectInspectorTab, Review } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { abbreviateHomePath, formatCount } from '../../utils/format';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
+import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
-import { IconButton, ViewHeader } from '../ui/ViewHeader';
+import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
+import { ActionOverflowMenu, IconButton, ViewHeader } from '../ui/ViewHeader';
 import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
 import './project-workspace.css';
+
+/** Width threshold below which ProjectWorkspace compacts New chat and moves secondary actions into More actions. */
+const PROJECT_HEADER_OVERFLOW_WIDTH = 520;
 
 /** Project View labels shared across its overview and preview modes. */
 const labels = {
@@ -141,7 +146,19 @@ export default function ProjectWorkspace({
   onSelectCheckout,
   onOpenInspector,
 }: ProjectWorkspaceProps) {
+  const closeOverflow = useRef<(() => void) | null>(null);
+  const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
   const { project, launch, selected, main, worktrees, summary, counts, status } = workspace;
+  const path = project
+    ? (selected?.path ?? (!review.checkout ? project.path : undefined))
+    : undefined;
+  const editorMenu = useHeaderEditorMenu({
+    absPath: path,
+    isDir: true,
+    disabled: Boolean(selected?.missing_on_disk),
+    disabledReason: labels.editorUnavailable,
+    onAction: () => closeOverflow.current?.(),
+  });
   if (!project) {
     if (!summary.error) return summary.isPending ? <Spin /> : null;
     return (
@@ -153,9 +170,9 @@ export default function ProjectWorkspace({
       </div>
     );
   }
+  const compact = isBelowWidth(headerWidth, PROJECT_HEADER_OVERFLOW_WIDTH);
   const checkouts = main ? [main, ...worktrees] : worktrees;
   const activePreview = !!preview;
-  const path = selected?.path ?? (!review.checkout ? project.path : undefined);
   const errors = new Set([summary.error?.message, counts.error?.message, status.error?.message]);
   errors.delete(undefined);
   const refresh = () => {
@@ -163,56 +180,85 @@ export default function ProjectWorkspace({
     void counts.refetch();
     if (project.is_git) void status.refetch();
   };
+  const overflowItems: NonNullable<MenuProps['items']> = [];
+  if (editorMenu.item) overflowItems.push(editorMenu.item);
+  overflowItems.push({
+    key: 'settings',
+    icon: <SettingOutlined aria-hidden />,
+    label: labels.settings,
+    onClick: () => onSettings(project),
+  });
+  const checkoutSwitcher = activePreview && project.is_git && checkouts.length > 1 && (
+    <Select
+      className={
+        compact
+          ? 'sf-project-checkout-switcher sf-project-checkout-switcher-compact'
+          : 'sf-project-checkout-switcher'
+      }
+      aria-label={labels.checkout}
+      size="small"
+      variant="outlined"
+      showSearch={{ optionFilterProp: 'label' }}
+      optionLabelProp="branch"
+      popupMatchSelectWidth={230}
+      value={review.checkout ?? ''}
+      options={checkouts.map((tree) => ({
+        value: tree.id ?? '',
+        label: `${checkoutBranchLabel(tree.branch)} · ${checkoutRole(tree)}`,
+        branch: checkoutBranchLabel(tree.branch),
+      }))}
+      onChange={(id) => onSelectCheckout(id || undefined)}
+    />
+  );
   return (
     <section className="sf-project-workspace" aria-label={project.name}>
       <ViewHeader
+        headerRef={headerRef}
         className="sf-project-workspace-header sf-editor-header"
         inert={headerCovered}
         heading={<h1 title={project.name}>{project.name}</h1>}
         icon={<EntityIcon kind="project" />}
         tools={
-          <>
-            {activePreview && project.is_git && checkouts.length > 1 && (
-              <Select
-                className="sf-project-checkout-switcher"
-                aria-label={labels.checkout}
-                size="small"
-                variant="outlined"
-                showSearch={{ optionFilterProp: 'label' }}
-                optionLabelProp="branch"
-                popupMatchSelectWidth={230}
-                value={review.checkout ?? ''}
-                options={checkouts.map((tree) => ({
-                  value: tree.id ?? '',
-                  label: `${checkoutBranchLabel(tree.branch)} · ${checkoutRole(tree)}`,
-                  branch: checkoutBranchLabel(tree.branch),
-                }))}
-                onChange={(id) => onSelectCheckout(id || undefined)}
+          compact ? (
+            <>
+              {checkoutSwitcher}
+              <IconButton
+                icon={<PlusOutlined aria-hidden />}
+                label={labels.newChat}
+                disabled={!launch || !onLaunch}
+                onClick={() => launch && onLaunch?.(launch)}
               />
-            )}
-            <OpenInEditorButton
-              absPath={path}
-              isDir
-              disabled={Boolean(selected?.missing_on_disk)}
-              disabledTitle={labels.editorUnavailable}
-            />
-            <Button
-              size="small"
-              type="text"
-              icon={<PlusOutlined aria-hidden />}
-              disabled={!launch || !onLaunch}
-              onClick={() => launch && onLaunch?.(launch)}
-            >
-              {labels.newChat}
-            </Button>
-          </>
+              <ActionOverflowMenu closeRef={closeOverflow} items={overflowItems} />
+            </>
+          ) : (
+            <>
+              {checkoutSwitcher}
+              <OpenInEditorButton
+                absPath={path}
+                isDir
+                disabled={Boolean(selected?.missing_on_disk)}
+                disabledTitle={labels.editorUnavailable}
+              />
+              <Button
+                size="small"
+                type="text"
+                icon={<PlusOutlined aria-hidden />}
+                disabled={!launch || !onLaunch}
+                onClick={() => launch && onLaunch?.(launch)}
+              >
+                {labels.newChat}
+              </Button>
+            </>
+          )
         }
         lifecycle={
-          <IconButton
-            label={labels.settings}
-            icon={<SettingOutlined />}
-            onClick={() => onSettings(project)}
-          />
+          compact ? undefined : (
+            <IconButton
+              label={labels.settings}
+              icon={<SettingOutlined />}
+              onClick={() => onSettings(project)}
+            />
+          )
         }
         metadata={
           <div className="sf-project-workspace-meta">
@@ -305,6 +351,7 @@ export default function ProjectWorkspace({
           </div>
         )}
       </div>
+      {editorMenu.modal}
     </section>
   );
 }

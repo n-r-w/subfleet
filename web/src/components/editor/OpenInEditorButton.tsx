@@ -1,5 +1,5 @@
 import { DownOutlined } from '@ant-design/icons';
-import { Dropdown, Input, Tooltip } from 'antd';
+import { Dropdown, Input, Modal, Tooltip } from 'antd';
 import { useRef, useState } from 'react';
 import { useExternalEditor } from '../../state/useExternalEditor';
 import {
@@ -17,6 +17,7 @@ import './OpenInEditorButton.css';
 const labels = {
   choose: 'Choose external editor',
   options: 'External editor and connection options',
+  connectionTitle: 'External editor connection',
   localMachine: 'Local machine',
   auto: 'Auto',
   local: 'Local',
@@ -31,11 +32,14 @@ const labels = {
 /** Expands the connection summary into an editor-independent preference form. */
 function ConnectionFooter({
   prefs,
+  defaultExpanded = false,
 }: {
   /** Shared browser preferences. */ prefs: NonNullable<ReturnType<typeof useExternalEditor>>;
+  /** Starts expanded when hosted inside the dedicated connection modal. */
+  defaultExpanded?: boolean;
 }) {
   const { connection, effectiveTarget, setConnection } = prefs;
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [editing, setEditing] = useState(connection.mode === 'ssh');
   const [host, setHost] = useState(connection.sshHost ?? '');
   const valid = validateCustomSshHost(host);
@@ -130,6 +134,32 @@ function ConnectionFooter({
         </div>
       )}
     </div>
+  );
+}
+
+/** Modal exposing the shared local/SSH connection override form from compact header menus. */
+export function EditorConnectionModal({
+  open,
+  onClose,
+}: {
+  /** Whether the connection dialog is currently open. */ open: boolean;
+  /** Dismisses the dialog without altering saved preferences. */ onClose: () => void;
+}) {
+  const prefs = useExternalEditor();
+  if (!prefs || !open) return null;
+  return (
+    <Modal
+      open={open}
+      title={labels.connectionTitle}
+      footer={null}
+      width={360}
+      destroyOnHidden
+      onCancel={onClose}
+    >
+      <div className="sf-editor-connection-modal">
+        <ConnectionFooter prefs={prefs} defaultExpanded />
+      </div>
+    </Modal>
   );
 }
 

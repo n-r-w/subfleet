@@ -284,6 +284,7 @@ function QuotaTriggerButton({
   ref,
   subscriptions,
   mode,
+  compactMode,
   open,
   onOpen,
   onClick,
@@ -295,6 +296,8 @@ function QuotaTriggerButton({
   subscriptions: WebQuotaSubscription[];
   /** Active display orientation. */
   mode: QuotaDisplayMode;
+  /** Width-driven compact presentation when multiple subscriptions exceed desktop space. */
+  compactMode?: 'pill' | 'icon';
   /** Whether the breakdown popover is open. */
   open: boolean;
   /** Explicit open handler compensating for AntD omitting click binding when closed content is hidden. */
@@ -312,6 +315,7 @@ function QuotaTriggerButton({
       ref={ref}
       type="button"
       className="sf-quota-trigger"
+      data-compact={compactMode}
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-label={QUOTA_TITLE}
@@ -339,10 +343,12 @@ function QuotaTriggerButton({
 interface TopBarQuotaProps {
   /** Shared quota state and actions owned by MonitorShell. */
   quota: QuotaController;
+  /** Forces compact pill or icon-only gauge before multi-subscription bars crowd TopBar. */
+  compactMode?: 'pill' | 'icon';
 }
 
 /** Renders the responsive TopBar quota strip and unified per-group breakdown popover. */
-export function TopBarQuota({ quota }: TopBarQuotaProps) {
+export function TopBarQuota({ quota, compactMode }: TopBarQuotaProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const visible = quota.live && quota.visibleSubscriptions.length > 0;
@@ -379,6 +385,7 @@ export function TopBarQuota({ quota }: TopBarQuotaProps) {
           ref={triggerRef}
           subscriptions={quota.visibleSubscriptions}
           mode={quota.displayMode}
+          compactMode={compactMode}
           open={open}
           onOpen={() => handleOpenChange(true)}
         />

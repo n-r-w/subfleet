@@ -9,7 +9,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Segmented, Spin, Tooltip } from 'antd';
+import { type MenuProps, Segmented, Spin, Tooltip } from 'antd';
 import {
   type ReactNode,
   useCallback,
@@ -29,12 +29,20 @@ import { useRetainedQueryError } from '../../state/useRetainedQueryError';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { detachedCheckoutLabel } from '../../utils/format';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
+import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { WorktreeLabel } from '../ui/EntityIcon';
-import { focusWidthLabels, IconButton, ViewHeader } from '../ui/ViewHeader';
+import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
+import {
+  ActionOverflowMenu,
+  focusWidthLabels,
+  IconButton,
+  menuItemWithReason,
+  ViewHeader,
+} from '../ui/ViewHeader';
 import {
   diffFiles,
   formatRefLabel,
@@ -56,6 +64,8 @@ import './changes.css';
 
 /** Minimum diff body width for legible split columns. */
 const splitMinWidth = 760;
+/** Width threshold below which DiffView moves secondary header tools into More actions. */
+const diffHeaderOverflowWidth = 560;
 /** Failure and recovery labels for the diff surface. */
 const unavailable = 'Checkout or file changed. Return to Changes and select again.';
 const outOfDate = 'This comparison is out of date.';
@@ -67,8 +77,12 @@ const displayLabels = {
   wrap: 'Word wrap',
   wrapOn: 'Word wrap: on (switch to scroll)',
   wrapOff: 'Word wrap: off (switch to wrap)',
+  disableWrap: 'Disable word wrap',
+  enableWrap: 'Enable word wrap',
   expand: 'Expand all unmodified lines',
   collapse: 'Collapse unmodified lines',
+  refresh: 'Refresh diff',
+  openTab: 'Open in new tab',
 };
 /** Distinguishes wrapping from text alignment in the display toolbar. */
 const wrapIcon = (
@@ -378,22 +392,21 @@ function SelectedDiff({
   const showTarget = onShowInFiles
     ? reference && !absentUntracked
       ? projectFileTarget({ absPath: reference.absPath, baseDir, deleted })
-      : { disabledReason: showInFilesLabels.unavailable }
+      : {
+          disabledReason: showInFilesLabels.unavailable,
+          shortReason: showInFilesLabels.unavailableShort,
+        }
     : undefined;
   const body = useRef<HTMLDivElement>(null);
   const focus = useRef<HTMLElement>(null);
-  const [narrowPane, setNarrowPane] = useState(false);
+  const closeOverflow = useRef<(() => void) | null>(null);
+  const [paneRef, paneWidth] = useElementWidth<HTMLElement>(focus);
+  const narrowPane = isBelowWidth(paneWidth, splitMinWidth);
+  const compactHeader = isBelowWidth(paneWidth, diffHeaderOverflowWidth);
   const [style, setStyle] = usePreference('subfleet:diff-style', 'split', 'unified');
   const [overflow, setOverflow] = usePreference('subfleet:diff-wrap', 'wrap', 'scroll');
   useLayoutEffect(() => {
     focus.current?.focus({ preventScroll: true });
-    if (!body.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry?.contentRect.width ?? 0;
-      setNarrowPane(width > 0 && width < splitMinWidth);
-    });
-    observer.observe(body.current);
-    return () => observer.disconnect();
   }, []);
   const stepping = exposed && live && index >= 0;
   const page = (offset: number) => {
@@ -475,8 +488,109 @@ function SelectedDiff({
       setVerifiedAt(fresh.dataUpdatedAt);
   };
   const slash = path.lastIndexOf('/') + 1;
+  const refreshBusy = checkout.isFetching || patch.isFetching;
+  const handleToggleWrap = () => setOverflow(overflow === 'wrap' ? 'scroll' : 'wrap');
+  const handleToggleContext = () => {
+    setExpanded(!expandAll);
+    if (expandAll) setCollapse((previous) => previous + 1);
+  };
+  const handleRefresh = () => {
+    if (checkout.removed || refreshBusy) return;
+    void refreshDiff();
+  };
+  const editorMenu = useHeaderEditorMenu({
+    absPath: editorPath,
+    isDir: false,
+    onAction: () => closeOverflow.current?.(),
+  });
+  const overflowItems: NonNullable<MenuProps['items']> = [];
+  if (editorMenu.item) overflowItems.push(editorMenu.item);
+  if (parts.length > 0 && !lost) {
+    overflowItems.push({
+      key: 'wrap',
+      icon: wrapIcon,
+      label: overflow === 'wrap' ? displayLabels.disableWrap : displayLabels.enableWrap,
+      onClick: handleToggleWrap,
+    });
+    if (live && version && hasExpandableParts) {
+      overflowItems.push({
+        key: 'context',
+        icon: contextIcon(expandAll),
+        label: expandAll ? displayLabels.collapse : displayLabels.expand,
+        disabled: !read || !canExpand || hydrating > 0,
+        onClick: handleToggleContext,
+      });
+    }
+  }
+  if (showTarget) {
+    const showPath = showTarget.path;
+    overflowItems.push(
+      showPath
+        ? {
+            key: 'show-in-files',
+            icon: <FolderOpenOutlined aria-hidden />,
+            label: showInFilesLabels.action,
+            onClick: () => onShowInFiles?.(showPath),
+          }
+        : {
+            key: 'show-in-files',
+            icon: <FolderOpenOutlined aria-hidden />,
+            disabled: true,
+            title: showTarget.disabledReason,
+            label: menuItemWithReason(
+              showInFilesLabels.action,
+              showTarget.shortReason,
+              showTarget.disabledReason,
+            ),
+          },
+    );
+  }
+  overflowItems.push({
+    key: 'refresh',
+    icon: <ReloadOutlined spin={refreshBusy} aria-hidden />,
+    label: displayLabels.refresh,
+    disabled: checkout.removed || refreshBusy,
+    onClick: handleRefresh,
+  });
+  if (canToggleFocus && onToggleFocus) {
+    overflowItems.push({
+      key: 'focus',
+      icon: focusExpanded ? <CompressOutlined aria-hidden /> : <ExpandOutlined aria-hidden />,
+      label: focusExpanded ? focusWidthLabels.restore : focusWidthLabels.expand,
+      onClick: onToggleFocus,
+    });
+  }
+  if (onOpenStandalone && !lost) {
+    overflowItems.push({
+      key: 'standalone',
+      icon: <ExportOutlined aria-hidden />,
+      label: displayLabels.openTab,
+      onClick: onOpenStandalone,
+    });
+  }
+  const fileSteppers = (
+    <>
+      <IconButton
+        disabled={!stepping || index === 0}
+        label="Previous file"
+        icon={<LeftOutlined />}
+        onClick={() => page(-1)}
+      />
+      {live && index >= 0 && (
+        <span className="sf-diff-count">
+          {index + 1}/{files.length}
+        </span>
+      )}
+      <IconButton
+        disabled={!stepping || index === files.length - 1}
+        label="Next file"
+        icon={<RightOutlined />}
+        onClick={() => page(1)}
+      />
+    </>
+  );
   return (
-    <section className="sf-diff" aria-label="Diff" tabIndex={-1} ref={focus}>
+    <section className="sf-diff" aria-label="Diff" tabIndex={-1} ref={paneRef}>
       <ViewHeader
         className="sf-diff-head"
         onBack={onBack}
@@ -485,113 +599,104 @@ function SelectedDiff({
           <>
             <FileTypeIcon kind="file" name={path.slice(slash)} size={16} />
             <strong title={reference?.absPath ?? path}>
-              {!!slash && <span className="sf-diff-directory">{path.slice(0, slash)}</span>}
+              {!!slash && !compactHeader && (
+                <span className="sf-diff-directory">{path.slice(0, slash)}</span>
+              )}
               <span className="sf-diff-filename">{path.slice(slash)}</span>
             </strong>
             {reference && <PathCopyMenu {...reference} />}
           </>
         }
         tools={
-          <>
-            <OpenInEditorButton absPath={editorPath} isDir={false} compact />
-            {parts.length > 0 && !lost && (
-              <>
-                {!narrowPane && (
-                  <Segmented
-                    size="small"
-                    aria-label="Diff layout"
-                    value={style}
-                    onChange={setStyle}
-                    options={[
-                      { label: 'Split', value: 'split' },
-                      { label: 'Unified', value: 'unified' },
-                    ]}
-                  />
-                )}
-                <IconButton
-                  icon={wrapIcon}
-                  label={displayLabels.wrap}
-                  title={overflow === 'wrap' ? displayLabels.wrapOn : displayLabels.wrapOff}
-                  aria-pressed={overflow === 'wrap'}
-                  onClick={() => setOverflow(overflow === 'wrap' ? 'scroll' : 'wrap')}
-                />
-                {live && version && hasExpandableParts && (
+          compactHeader ? (
+            <>
+              {fileSteppers}
+              <ActionOverflowMenu closeRef={closeOverflow} items={overflowItems} />
+            </>
+          ) : (
+            <>
+              <OpenInEditorButton absPath={editorPath} isDir={false} compact />
+              {parts.length > 0 && !lost && (
+                <>
+                  {!narrowPane && (
+                    <Segmented
+                      size="small"
+                      aria-label="Diff layout"
+                      value={style}
+                      onChange={setStyle}
+                      options={[
+                        { label: 'Split', value: 'split' },
+                        { label: 'Unified', value: 'unified' },
+                      ]}
+                    />
+                  )}
                   <IconButton
-                    icon={contextIcon(expandAll)}
-                    label={expandAll ? displayLabels.collapse : displayLabels.expand}
-                    aria-pressed={expandAll}
-                    disabled={!read || !canExpand || hydrating > 0}
-                    onClick={() => {
-                      setExpanded(!expandAll);
-                      if (expandAll) setCollapse((previous) => previous + 1);
-                    }}
+                    icon={wrapIcon}
+                    label={displayLabels.wrap}
+                    title={overflow === 'wrap' ? displayLabels.wrapOn : displayLabels.wrapOff}
+                    aria-pressed={overflow === 'wrap'}
+                    onClick={handleToggleWrap}
                   />
-                )}
-                <span className="sf-view-header-divider" aria-hidden="true" />
-              </>
-            )}
-            {showTarget &&
-              (showTarget.path ? (
-                <IconButton
-                  icon={<FolderOpenOutlined />}
-                  label={showInFilesLabels.action}
-                  onClick={() => {
-                    if (showTarget.path) onShowInFiles?.(showTarget.path);
-                  }}
-                />
-              ) : (
-                <Tooltip title={showTarget.disabledReason} trigger={['hover', 'focus']}>
+                  {live && version && hasExpandableParts && (
+                    <IconButton
+                      icon={contextIcon(expandAll)}
+                      label={expandAll ? displayLabels.collapse : displayLabels.expand}
+                      aria-pressed={expandAll}
+                      disabled={!read || !canExpand || hydrating > 0}
+                      onClick={handleToggleContext}
+                    />
+                  )}
+                  <span className="sf-view-header-divider" aria-hidden="true" />
+                </>
+              )}
+              {showTarget &&
+                (showTarget.path ? (
                   <IconButton
                     icon={<FolderOpenOutlined />}
                     label={showInFilesLabels.action}
-                    title=""
-                    aria-disabled="true"
-                    onClick={(event) => event.preventDefault()}
+                    onClick={() => {
+                      if (showTarget.path) onShowInFiles?.(showTarget.path);
+                    }}
                   />
-                </Tooltip>
-              ))}
-            <IconButton
-              disabled={!stepping || index === 0}
-              label="Previous file"
-              icon={<LeftOutlined />}
-              onClick={() => page(-1)}
-            />
-            {live && index >= 0 && (
-              <span className="sf-diff-count">
-                {index + 1}/{files.length}
-              </span>
-            )}
-            <IconButton
-              disabled={!stepping || index === files.length - 1}
-              label="Next file"
-              icon={<RightOutlined />}
-              onClick={() => page(1)}
-            />
-            <IconButton
-              icon={<ReloadOutlined />}
-              loading={checkout.isFetching || patch.isFetching}
-              aria-busy={checkout.isFetching || patch.isFetching}
-              label="Refresh diff"
-              disabled={checkout.removed}
-              onClick={() => void refreshDiff()}
-            />
-            {canToggleFocus && onToggleFocus && (
+                ) : (
+                  <Tooltip title={showTarget.disabledReason} trigger={['hover', 'focus']}>
+                    <IconButton
+                      icon={<FolderOpenOutlined />}
+                      label={showInFilesLabels.action}
+                      title=""
+                      aria-disabled="true"
+                      onClick={(event) => event.preventDefault()}
+                    />
+                  </Tooltip>
+                ))}
+              {fileSteppers}
               <IconButton
-                icon={focusExpanded ? <CompressOutlined /> : <ExpandOutlined />}
-                label={focusExpanded ? focusWidthLabels.restore : focusWidthLabels.expand}
-                onClick={onToggleFocus}
+                icon={<ReloadOutlined />}
+                loading={refreshBusy}
+                aria-busy={refreshBusy}
+                label={displayLabels.refresh}
+                disabled={checkout.removed}
+                onClick={handleRefresh}
               />
-            )}
-            {onOpenStandalone && !lost && (
-              <IconButton
-                icon={<ExportOutlined />}
-                label="Open in new tab"
-                onClick={onOpenStandalone}
-              />
-            )}
-          </>
+              {canToggleFocus && onToggleFocus && (
+                <IconButton
+                  icon={focusExpanded ? <CompressOutlined /> : <ExpandOutlined />}
+                  label={focusExpanded ? focusWidthLabels.restore : focusWidthLabels.expand}
+                  onClick={onToggleFocus}
+                />
+              )}
+              {onOpenStandalone && !lost && (
+                <IconButton
+                  icon={<ExportOutlined />}
+                  label={displayLabels.openTab}
+                  onClick={onOpenStandalone}
+                />
+              )}
+            </>
+          )
         }
       />
+      {editorMenu.modal}
       <CoverageNotice
         matches={(interest) =>
           interest.kind === 'git' &&

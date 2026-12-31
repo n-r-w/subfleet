@@ -308,42 +308,6 @@
   color: var(--sf-text);
   background: var(--sf-surface-hover);
 }
-.sf-menu-item-reason {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-}
-.sf-menu-item-reason small {
-  color: inherit;
-  opacity: 0.78;
-  font-size: 11px;
-}
-/* Keep the path and its copy menu readable when the full tool group needs its own row. */
-.sf-diff {
-  container: diff-header / inline-size;
-}
-@container diff-header (width < 460px) {
-  .sf-diff-head .sf-view-header-row {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-  .sf-diff-head .sf-view-header-title {
-    flex-basis: calc(100% - 32px);
-  }
-  .sf-diff-head .sf-view-header-actions {
-    flex: 1 1 100%;
-    min-width: 0;
-    justify-content: flex-end;
-  }
-  .sf-diff-head .sf-view-header-group {
-    flex: 0 1 auto;
-    flex-wrap: wrap;
-    gap: 4px;
-    justify-content: flex-end;
-  }
-}
 .sf-diff-count {
   flex: none;
   font-variant-numeric: tabular-nums;

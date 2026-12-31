@@ -42,6 +42,9 @@
   min-width: 72px;
   max-width: 170px;
 }
+.sf-project-checkout-switcher-compact {
+  max-width: 120px;
+}
 .sf-project-overview {
   min-height: 0;
   overflow: auto;

@@ -15,12 +15,13 @@ import {
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { type MenuProps, Modal, Popconfirm } from 'antd';
-import { type ReactElement, useRef, useState } from 'react';
+import { lazy, type ReactElement, Suspense, useRef, useState } from 'react';
 import type { TaskCard } from '../../api/types';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { isEditorMenuKey, useOpenInEditorMenuItem } from '../editor/OpenInEditorMenuItem';
 import { COPY_REFERENCE } from '../memory/referenceLabels';
 import { RowDropdown, useRowMenu } from '../ui/ActionRow';
+import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 import {
@@ -30,7 +31,6 @@ import {
 } from '../workstages/StagePickerPopover';
 import { SET_STAGE_LABEL } from '../workstages/workStageMeta';
 import { checkoutLaunchLabel, taskCheckoutLaunchPreset } from './checkoutLaunchPreset';
-import { DeleteTaskWorktreeModal } from './DeleteTaskWorktreeModal';
 import {
   canOfferWorktreeRemoval,
   itemHasActiveWork,
@@ -42,6 +42,15 @@ import {
   type TaskLifecycle,
   taskRemovableWorktree,
 } from './useTaskLifecycle';
+
+/** Worktree delete modal stays out of the startup bundle until a worktree deletion opens it. */
+const DeleteTaskWorktreeModal = lazy(() =>
+  import('./DeleteTaskWorktreeModal').then((module) => ({
+    default: module.DeleteTaskWorktreeModal,
+  })),
+);
+/** Recovery title shown when the deferred DeleteTaskWorktreeModal chunk fails to load. */
+const worktreeDeleteLoadError = 'Worktree delete dialog could not be loaded.';
 
 // Shared destructive action label for all lifecycle surfaces.
 export const deletePermanently = 'Delete permanently';
@@ -456,14 +465,25 @@ export function LifecycleModal({
     removableWorktree
   ) {
     return (
-      <DeleteTaskWorktreeModal
-        lifecycle={lifecycle}
-        worktree={removableWorktree}
-        stopping={stopping}
-        stopMessage={formatStopFirstMessage(stopCounts)}
-        externalCount={external}
-        homePath={homePath}
-      />
+      <ChunkErrorBoundary
+        errorTitle={worktreeDeleteLoadError}
+        wrapFallback={(content) => (
+          <Modal open title={deletePermanently} footer={null} width={440} onCancel={cancel}>
+            {content}
+          </Modal>
+        )}
+      >
+        <Suspense fallback={null}>
+          <DeleteTaskWorktreeModal
+            lifecycle={lifecycle}
+            worktree={removableWorktree}
+            stopping={stopping}
+            stopMessage={formatStopFirstMessage(stopCounts)}
+            externalCount={external}
+            homePath={homePath}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
     );
   }
   const name =

@@ -16,7 +16,7 @@ import { FileTypeIcon } from '../files/FileTypeIcon';
 import { useReferenceActions } from '../files/ReferenceActions';
 import { ActionRow, RowDropdown, treeDepthStyle, useRowMenu } from '../ui/ActionRow';
 import { Chevron } from '../ui/Disclosure';
-import { IconButton } from '../ui/ViewHeader';
+import { IconButton, menuItemWithReason } from '../ui/ViewHeader';
 import { checkoutReference, Layers, matchesDiffSelection } from './useCheckout';
 import './changes.css';
 import {
@@ -419,13 +419,10 @@ function TreeActions({
       icon: <FolderOpenOutlined aria-hidden />,
       disabled: !showPath,
       title: showTarget.disabledReason,
-      label: showTarget.shortReason ? (
-        <span className="sf-menu-item-reason" title={showTarget.disabledReason}>
-          <span>{showInFilesLabels.action}</span>
-          <small>{showTarget.shortReason}</small>
-        </span>
-      ) : (
-        showInFilesLabels.action
+      label: menuItemWithReason(
+        showInFilesLabels.action,
+        showTarget.shortReason,
+        showTarget.disabledReason,
       ),
       onClick: ({ domEvent }) => {
         domEvent.stopPropagation();

@@ -1,6 +1,14 @@
-import { DeleteOutlined, PlusOutlined, RollbackOutlined } from '@ant-design/icons';
-import { Button, Popover } from 'antd';
-import { type ReactNode, type RefObject, useState } from 'react';
+import { DeleteOutlined, EditOutlined, PlusOutlined, RollbackOutlined } from '@ant-design/icons';
+import { Button, type MenuProps, Modal, Popover } from 'antd';
+import {
+  lazy,
+  type ReactNode,
+  type RefObject,
+  Suspense,
+  useCallback,
+  useRef,
+  useState,
+} from 'react';
 import type { Chat } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import type { Workbench } from '../../state/useWorkbench';
@@ -18,14 +26,26 @@ import {
   itemHasActiveWork,
   type TaskLifecycle,
 } from '../chats/useTaskLifecycle';
-import { RenameChat } from '../composer/ManagedControls';
+import { RenameChat, renameChatLabel } from '../composer/ManagedControls';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
+import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
+import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
-import { IconButton, ViewHeader } from '../ui/ViewHeader';
+import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
+import { ActionOverflowMenu, IconButton, ViewHeader } from '../ui/ViewHeader';
 import { WorkflowLabel } from '../ui/WorkflowBadge';
 import { WorkStageBadge } from '../workstages/WorkStageBadge';
-import { WorkflowPicker } from './WorkflowPicker';
+
+/** Workflow picker modal stays out of the startup bundle until opened from the header. */
+const WorkflowPicker = lazy(() =>
+  import('./WorkflowPicker').then((module) => ({ default: module.WorkflowPicker })),
+);
+/** Recovery title shown when the deferred WorkflowPicker chunk fails to load. */
+const workflowPickerLoadError = 'Workflow picker could not be loaded.';
+
+/** Width threshold below which TaskHeader collapses secondary actions into the overflow menu. */
+const TASK_HEADER_OVERFLOW_WIDTH = 520;
 
 // Labels for terminal metadata and chat icon states.
 const archivedLabel = 'Archived';
@@ -44,6 +64,22 @@ const restoreChatLabel = 'Restore chat';
 const restoreSessionLabel = 'Restore session';
 const resumeLabel = 'Resume chat';
 const retryLaunchLabel = 'Retry launch';
+
+/** Shared archive tray glyph used in both inline headers and compact overflow menus. */
+const archiveIcon = (
+  <svg
+    aria-hidden="true"
+    width="1em"
+    height="1em"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.4"
+  >
+    <rect x="2" y="2.5" width="12" height="3" rx="0.8" />
+    <path d="M3.2 5.5v7.2a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V5.5M6.5 8.5h3" />
+  </svg>
+);
 
 // Resolves the terminal display once for metadata and the chat icon.
 function terminalState({ chat, task }: TaskState) {
@@ -73,70 +109,6 @@ function iconState({ chat, task }: TaskState, terminal: ReturnType<typeof termin
   )
     return workingLabel;
   return readyLabel;
-}
-
-// Uses the same Delete anchor in every task header, deferring active-work checks to lifecycle.
-function HeaderLifecycle({
-  task,
-  lifecycle,
-  workflowButton,
-}: {
-  task: TaskState['task'];
-  lifecycle: TaskLifecycle;
-  /** Optional workflow picker trigger rendered alongside lifecycle actions for managed chats. */
-  workflowButton?: ReactNode;
-}) {
-  const needsModal = itemHasActiveWork(task) || canOfferWorktreeRemoval(task);
-  const deleting = (
-    <IconButton
-      tone="quiet-danger"
-      icon={<DeleteOutlined />}
-      label={deletePermanently}
-      onClick={needsModal ? () => void lifecycle.item('deleteTask', task) : undefined}
-    />
-  );
-  return (
-    <>
-      {workflowButton}
-      {task.archived ? (
-        <Button
-          size="small"
-          type="primary"
-          icon={<RollbackOutlined />}
-          aria-label={task.kind === 'managed' ? restoreChatLabel : restoreSessionLabel}
-          onClick={() => void lifecycle.restore(task)}
-        >
-          {restoreLabel}
-        </Button>
-      ) : (
-        <IconButton
-          icon={
-            <svg
-              aria-hidden="true"
-              width="1em"
-              height="1em"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.4"
-            >
-              <rect x="2" y="2.5" width="12" height="3" rx="0.8" />
-              <path d="M3.2 5.5v7.2a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V5.5M6.5 8.5h3" />
-            </svg>
-          }
-          label={archiveLabel}
-          onClick={() => void lifecycle.item('archiveTask', task)}
-        />
-      )}
-      {needsModal ? (
-        deleting
-      ) : (
-        <ConfirmItemDelete task={task} lifecycle={lifecycle} placement="bottomRight">
-          {deleting}
-        </ConfirmItemDelete>
-      )}
-    </>
-  );
 }
 
 // Uses a workflow's description when it names the external task more precisely.
@@ -178,10 +150,18 @@ export function TaskHeader({
   const observedTask = checkout === task.worktree ? task : { ...task, worktree: checkout };
   const [workflowOpen, setWorkflowOpen] = useState(false);
   const [workflowOwner, setWorkflowOwner] = useState(task.id);
+  const [renameRequested, setRenameRequested] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const closeOverflow = useRef<(() => void) | null>(null);
+  const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
+  const compact = isBelowWidth(headerWidth, TASK_HEADER_OVERFLOW_WIDTH);
   if (workflowOwner !== task.id) {
     setWorkflowOwner(task.id);
     setWorkflowOpen(false);
+    setRenameRequested(false);
+    setDeleting(false);
   }
+  const clearLocalRename = useCallback(() => setRenameRequested(false), []);
   const terminal = terminalState(snapshot);
   const state = iconState(snapshot, terminal);
   const canRecover =
@@ -222,150 +202,306 @@ export function TaskHeader({
     )
     .join(' · ');
   const locationFacts = linked && facts ? ` · ${facts}` : facts;
+  const editorMenu = useHeaderEditorMenu({
+    absPath: workspace,
+    isDir: true,
+    disabled: Boolean(checkout?.removed),
+    disabledReason: removedWorktreeTitle,
+    onAction: () => closeOverflow.current?.(),
+  });
+  const needsDeleteModal = itemHasActiveWork(observedTask) || canOfferWorktreeRemoval(observedTask);
+  if (deleting && (!compact || needsDeleteModal)) setDeleting(false);
+  const confirmDeleteOpen = compact && deleting && !needsDeleteModal;
+  const overflowItems: NonNullable<MenuProps['items']> = [];
+  if (confirmed && chat && !task.archived) {
+    overflowItems.push({
+      key: 'rename',
+      icon: <EditOutlined aria-hidden />,
+      label: renameChatLabel,
+      disabled: !current || !work.enabled,
+      onClick: () => setRenameRequested(true),
+    });
+  }
+  if (editorMenu.item) overflowItems.push(editorMenu.item);
+  if (confirmed && preset) {
+    overflowItems.push({
+      key: 'launch',
+      icon: <PlusOutlined aria-hidden />,
+      label: checkoutLaunchLabel(preset),
+      disabled: !work.live,
+      'data-testid': 'chat-header-launch',
+      onClick: () => work.setLaunchPreset(preset),
+    });
+  }
+  if (workflowAvailable) {
+    overflowItems.push({
+      key: 'workflow',
+      icon: <EntityIcon kind="workflow" size={14} />,
+      label: chooseWorkflowLabel,
+      disabled: workflowDisabled,
+      onClick: () => setWorkflowOpen(true),
+    });
+  }
+  if (confirmed && !task.archived) {
+    overflowItems.push({
+      key: 'archive',
+      icon: archiveIcon,
+      label: archiveLabel,
+      onClick: () => void lifecycle.item('archiveTask', observedTask),
+    });
+  }
+  if (confirmed) {
+    if (overflowItems.length > 0) overflowItems.push({ type: 'divider' });
+    overflowItems.push({
+      key: 'delete',
+      icon: <DeleteOutlined aria-hidden />,
+      label: deletePermanently,
+      danger: true,
+      onClick: () => {
+        if (needsDeleteModal) void lifecycle.item('deleteTask', observedTask);
+        else setDeleting(true);
+      },
+    });
+  }
+  const compactTools =
+    canRecover || stopAction ? (
+      <>
+        {canRecover && (
+          <Button
+            ref={recovery}
+            size="small"
+            type="primary"
+            disabled={!current || !work.enabled || work.blocksOpen(task.id)}
+            onClick={() => void work.run({ kind: 'open', task: task.id })}
+          >
+            {chat.attempt_id ? resumeLabel : retryLaunchLabel}
+          </Button>
+        )}
+        {stopAction}
+      </>
+    ) : undefined;
+  const restoreButton = confirmed && task.archived && (
+    <Button
+      size="small"
+      type="primary"
+      icon={<RollbackOutlined />}
+      aria-label={task.kind === 'managed' ? restoreChatLabel : restoreSessionLabel}
+      onClick={() => void lifecycle.restore(observedTask)}
+    >
+      {restoreLabel}
+    </Button>
+  );
+  const deleteButton = (
+    <IconButton
+      tone="quiet-danger"
+      icon={<DeleteOutlined />}
+      label={deletePermanently}
+      onClick={needsDeleteModal ? () => void lifecycle.item('deleteTask', observedTask) : undefined}
+    />
+  );
+  const compactLifecycle =
+    findControl || restoreButton || overflowItems.length > 0 ? (
+      <>
+        {findControl}
+        {restoreButton}
+        <ActionOverflowMenu
+          closeRef={closeOverflow}
+          suppressOpen={confirmDeleteOpen}
+          items={overflowItems}
+          wrapTrigger={
+            confirmed && !needsDeleteModal
+              ? (trigger) => (
+                  <ConfirmItemDelete
+                    task={observedTask}
+                    lifecycle={lifecycle}
+                    placement="bottomRight"
+                    open={confirmDeleteOpen}
+                    onOpenChange={(next) => {
+                      if (!next) setDeleting(false);
+                    }}
+                  >
+                    {trigger}
+                  </ConfirmItemDelete>
+                )
+              : undefined
+          }
+        />
+      </>
+    ) : undefined;
+  const wideContextTools =
+    canRecover ||
+    stopAction ||
+    isEditorPath(workspace) ||
+    findControl ||
+    (confirmed && (preset || workflowButton)) ? (
+      <>
+        {compactTools}
+        <OpenInEditorButton
+          absPath={workspace}
+          isDir
+          disabled={Boolean(checkout?.removed)}
+          disabledTitle={removedWorktreeTitle}
+        />
+        {findControl}
+        {confirmed && preset && (
+          <IconButton
+            icon={<PlusOutlined />}
+            label={checkoutLaunchLabel(preset)}
+            data-testid="chat-header-launch"
+            disabled={!work.live}
+            onClick={() => work.setLaunchPreset(preset)}
+          />
+        )}
+        {confirmed && workflowButton}
+      </>
+    ) : undefined;
   return (
-    <ViewHeader
-      className={`sf-task-head sf-editor-header${canRecover ? ' sf-task-head-recovery' : ''}`}
-      icon={
-        chat ? (
-          <EntityIcon
-            kind="chat"
-            callState={chatCallState(state)}
-            data-state={state}
-            title={state === stoppedLabel ? state : undefined}
-          />
-        ) : (
-          <EntityIcon kind="external" title="External session" />
-        )
-      }
-      heading={
-        confirmed && chat && !task.archived ? (
-          <RenameChat
-            id={task.id}
-            title={task.title}
-            untitled={untitled}
-            requestRename={lifecycle.rename}
-            work={work}
-            current={current}
-          />
-        ) : (
-          <strong title={name}>{untitled ? 'New chat' : name}</strong>
-        )
-      }
-      tools={
-        canRecover || stopAction || isEditorPath(workspace) ? (
-          <>
-            {canRecover && (
-              <Button
-                ref={recovery}
-                size="small"
-                type="primary"
-                disabled={!current || !work.enabled || work.blocksOpen(task.id)}
-                onClick={() => void work.run({ kind: 'open', task: task.id })}
-              >
-                {chat.attempt_id ? resumeLabel : retryLaunchLabel}
-              </Button>
-            )}
-            {stopAction}
-            <OpenInEditorButton
-              absPath={workspace}
-              isDir
-              disabled={Boolean(checkout?.removed)}
-              disabledTitle={removedWorktreeTitle}
+    <>
+      <ViewHeader
+        headerRef={headerRef}
+        className={`sf-task-head sf-editor-header${canRecover ? ' sf-task-head-recovery' : ''}`}
+        icon={
+          chat ? (
+            <EntityIcon
+              kind="chat"
+              callState={chatCallState(state)}
+              data-state={state}
+              title={state === stoppedLabel ? state : undefined}
             />
-          </>
-        ) : undefined
-      }
-      lifecycle={
-        findControl || confirmed ? (
-          <>
-            {findControl}
-            {confirmed && preset && (
-              <IconButton
-                icon={<PlusOutlined />}
-                label={checkoutLaunchLabel(preset)}
-                data-testid="chat-header-launch"
-                disabled={!work.live}
-                onClick={() => work.setLaunchPreset(preset)}
-              />
-            )}
-            {confirmed && (
-              <HeaderLifecycle
-                task={observedTask}
-                lifecycle={lifecycle}
-                workflowButton={workflowButton}
-              />
-            )}
-          </>
-        ) : undefined
-      }
-      metadata={
-        <>
-          <div className="sf-task-meta" title={workspace}>
-            {task.work_stage && <WorkStageBadge stage={task.work_stage} />}
-            {terminal && terminal.label !== stoppedLabel && (
-              <span className="sf-meta-state" data-tone={terminal.tone}>
-                {terminal.label}
-              </span>
-            )}
-            {root && (
-              <Popover
-                trigger="click"
-                content={
-                  <div className="sf-workflow-info">
-                    <strong>
-                      {root.workflow_id} · {root.stage_id}
-                    </strong>{' '}
-                    <span data-state={root.status}>{root.status}</span>
-                    {root.description && <div>{root.description}</div>}
-                    {root.stage_summary && <div>{root.stage_summary}</div>}
-                    {root.reason && <div>{root.reason}</div>}
-                    {directory && directory !== workspace && (
-                      <code title={directory}>{abbreviateHomePath(directory, homePath)}</code>
-                    )}
-                  </div>
-                }
-              >
-                <button
-                  type="button"
-                  className="sf-root-workflow"
-                  title={`${root.workflow_id} · ${root.stage_id}`}
+          ) : (
+            <EntityIcon kind="external" title="External session" />
+          )
+        }
+        heading={
+          confirmed && chat && !task.archived ? (
+            <RenameChat
+              id={task.id}
+              title={task.title}
+              untitled={untitled}
+              requestRename={renameRequested ? clearLocalRename : lifecycle.rename}
+              work={work}
+              current={current}
+              hideTrigger={compact}
+            />
+          ) : (
+            <strong title={name}>{untitled ? 'New chat' : name}</strong>
+          )
+        }
+        tools={compact ? compactTools : wideContextTools}
+        lifecycle={
+          compact ? (
+            compactLifecycle
+          ) : confirmed ? (
+            <>
+              {restoreButton}
+              {!task.archived && (
+                <IconButton
+                  icon={archiveIcon}
+                  label={archiveLabel}
+                  onClick={() => void lifecycle.item('archiveTask', observedTask)}
+                />
+              )}
+              {needsDeleteModal ? (
+                deleteButton
+              ) : (
+                <ConfirmItemDelete
+                  task={observedTask}
+                  lifecycle={lifecycle}
+                  placement="bottomRight"
                 >
-                  <EntityIcon kind="workflow" size={12} />
-                  <WorkflowLabel workflow={root.workflow_id} detail={root.stage_id} />
-                </button>
-              </Popover>
-            )}
-            {root && linked && <span aria-hidden="true">·</span>}
-            <div className="sf-task-location">
-              {linked && (
-                <span className="sf-priority-primary" title={`${branchLabel} · ${linked.path}`}>
-                  <WorktreeLabel>
-                    {linked.removed ? <del>{branchLabel}</del> : branchLabel}
-                  </WorktreeLabel>
+                  {deleteButton}
+                </ConfirmItemDelete>
+              )}
+            </>
+          ) : undefined
+        }
+        metadata={
+          <>
+            <div className="sf-task-meta" title={workspace}>
+              {task.work_stage && <WorkStageBadge stage={task.work_stage} />}
+              {terminal && terminal.label !== stoppedLabel && (
+                <span className="sf-meta-state" data-tone={terminal.tone}>
+                  {terminal.label}
                 </span>
               )}
-              {facts && (
-                <span className="sf-priority-preview sf-task-facts" title={facts}>
-                  {locationFacts}
-                </span>
+              {root && (
+                <Popover
+                  trigger="click"
+                  content={
+                    <div className="sf-workflow-info">
+                      <strong>
+                        {root.workflow_id} · {root.stage_id}
+                      </strong>{' '}
+                      <span data-state={root.status}>{root.status}</span>
+                      {root.description && <div>{root.description}</div>}
+                      {root.stage_summary && <div>{root.stage_summary}</div>}
+                      {root.reason && <div>{root.reason}</div>}
+                      {directory && directory !== workspace && (
+                        <code title={directory}>{abbreviateHomePath(directory, homePath)}</code>
+                      )}
+                    </div>
+                  }
+                >
+                  <button
+                    type="button"
+                    className="sf-root-workflow"
+                    title={`${root.workflow_id} · ${root.stage_id}`}
+                  >
+                    <EntityIcon kind="workflow" size={12} />
+                    <WorkflowLabel workflow={root.workflow_id} detail={root.stage_id} />
+                  </button>
+                </Popover>
+              )}
+              {root && linked && <span aria-hidden="true">·</span>}
+              <div className="sf-task-location">
+                {linked && (
+                  <span className="sf-priority-primary" title={`${branchLabel} · ${linked.path}`}>
+                    <WorktreeLabel>
+                      {linked.removed ? <del>{branchLabel}</del> : branchLabel}
+                    </WorktreeLabel>
+                  </span>
+                )}
+                {facts && (
+                  <span className="sf-priority-preview sf-task-facts" title={facts}>
+                    {locationFacts}
+                  </span>
+                )}
+              </div>
+              {!task.archived && task.active_count > 0 && (
+                <ActiveSubagentCount count={task.active_count} />
               )}
             </div>
-            {!task.archived && task.active_count > 0 && (
-              <ActiveSubagentCount count={task.active_count} />
+            {workflowOpen && workflowAvailable && (
+              <ChunkErrorBoundary
+                errorTitle={workflowPickerLoadError}
+                wrapFallback={(content) => (
+                  <Modal
+                    open
+                    title={chooseWorkflowLabel}
+                    footer={null}
+                    width={440}
+                    onCancel={() => setWorkflowOpen(false)}
+                  >
+                    {content}
+                  </Modal>
+                )}
+              >
+                <Suspense fallback={null}>
+                  <WorkflowPicker
+                    id={task.id}
+                    work={work}
+                    disabled={workflowDisabled}
+                    active={root}
+                    close={() => setWorkflowOpen(false)}
+                  />
+                </Suspense>
+              </ChunkErrorBoundary>
             )}
-          </div>
-          {workflowOpen && workflowAvailable && (
-            <WorkflowPicker
-              id={task.id}
-              work={work}
-              disabled={workflowDisabled}
-              active={root}
-              close={() => setWorkflowOpen(false)}
-            />
-          )}
-        </>
-      }
-    />
+          </>
+        }
+      />
+      {editorMenu.modal}
+    </>
   );
 }
 

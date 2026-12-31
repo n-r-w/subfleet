@@ -1,5 +1,5 @@
 import { hydratePartialDiff } from '@pierre/diffs';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { type ComponentProps, useEffect, useReducer, useRef, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
@@ -162,8 +162,9 @@ function openDiff({
   present = true,
   restricted = false,
   patchFailure = undefined as Response | undefined,
+  filePath = 'a.ts',
 } = {}) {
-  const files = ['a.ts', 'b.ts'].map((path) => ({
+  const files = [filePath, 'b.ts'].map((path) => ({
     path,
     preview: 'text',
     index: { status: combined ? 'M' : '' },
@@ -233,7 +234,7 @@ function openDiff({
   window.history.replaceState(
     {},
     '',
-    `/tasks/one/diff?root=%2Frepo&diff=a.ts${historical ? '&layer=commit&commit=abc1234' : ''}`,
+    `/tasks/one/diff?root=%2Frepo&diff=${encodeURIComponent(filePath)}${historical ? '&layer=commit&commit=abc1234' : ''}`,
   );
   render(<App />);
   return {
@@ -685,6 +686,69 @@ it('keeps expanded diff error details open while refreshing a failed patch', asy
   expect(await screen.findByText('Technical details')).toBeVisible();
   expect(screen.getByText('Technical details').closest('details')).toBe(details);
   expect(details.open).toBe(true);
+});
+
+// Narrow diff panes keep file steppers inline while moving secondary display and utility actions into More actions.
+it('collapses secondary diff tools into More actions below 560px', async () => {
+  // Arrange a narrow diff pane with an opened comparison.
+  let resize: ResizeObserverCallback | undefined;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const { state, request } = openDiff({ filePath: 'web/src/TopBar.tsx' });
+  expect(await screen.findByLabelText('split wrap patch')).toBeVisible();
+  const header = screen.getByRole('banner');
+  expect(within(header).getByText('web/src/')).toBeVisible();
+
+  // Act by narrowing the diff pane below the compact header threshold.
+  act(() =>
+    resize?.([{ contentRect: { width: 400 } } as ResizeObserverEntry], {} as ResizeObserver),
+  );
+
+  // Assert file steppers and filename stay inline while the directory prefix and secondary actions collapse.
+  expect(within(header).getByText('TopBar.tsx')).toBeVisible();
+  expect(within(header).queryByText('web/src/')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Previous file' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Next file' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Word wrap' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Refresh diff' })).toBeNull();
+
+  // Act by toggling Word wrap from the overflow menu.
+  const more = screen.getByRole('button', { name: 'More actions' });
+  fireEvent.click(more);
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable word wrap' }));
+  // Assert wrapping updated and focus returns to the still-mounted overflow trigger.
+  expect(screen.getByLabelText('unified scroll patch')).toBeVisible();
+  await waitFor(() => expect(more).toHaveFocus());
+
+  // Act by starting a slow refresh from the overflow menu and reopening the menu while busy.
+  const pendingRefresh = holdRead();
+  state.patchRead = pendingRefresh.promise;
+  const diffReadsBefore = request.mock.calls.filter(([url]) => url.includes('/diff?')).length;
+  fireEvent.click(more);
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Refresh diff' }));
+  await waitFor(() =>
+    expect(request.mock.calls.filter(([url]) => url.includes('/diff?')).length).toBe(
+      diffReadsBefore + 1,
+    ),
+  );
+  fireEvent.click(more);
+  const busyRefresh = await screen.findByRole('menuitem', { name: 'Refresh diff' });
+  // Assert Refresh diff stays disabled while the in-flight request has not settled.
+  expect(busyRefresh).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(busyRefresh);
+  expect(request.mock.calls.filter(([url]) => url.includes('/diff?')).length).toBe(
+    diffReadsBefore + 1,
+  );
+  await act(async () => pendingRefresh.release());
 });
 
 /** Suspends a mock response until the test has inspected the pending UI. */

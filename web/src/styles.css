@@ -188,9 +188,6 @@ pre {
   gap: 5px;
   min-width: 0;
 }
-.sf-topbar-left {
-  overflow: hidden;
-}
 .sf-topbar-right {
   flex: none;
 }
@@ -1018,9 +1015,11 @@ details[open] > summary > .sf-chevron,
 }
 .sf-queue-toolbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   padding-top: 6px;
 }
 .sf-draft-issue {
@@ -1047,6 +1046,7 @@ details[open] > summary > .sf-chevron,
   min-width: 0;
 }
 .sf-submit {
+  flex: none;
   margin-left: auto;
   flex-wrap: nowrap;
 }
@@ -1081,18 +1081,22 @@ details[open] > summary > .sf-chevron,
 .sf-submit .ant-btn-primary {
   min-width: 80px;
 }
-.sf-toolbar:has(.sf-settings):not(:has([role="note"])) {
+.sf-submit .ant-btn-primary.sf-submit-compact {
+  min-width: 28px;
+  width: 28px;
+  padding: 0;
+}
+.sf-toolbar:has(.sf-settings):not(:has([role="note"])):not(:has(.sf-settings-missing)) {
   flex-wrap: nowrap;
+}
+.sf-settings-missing {
+  flex: 1 0 100%;
+  min-width: 0;
 }
 .sf-settings {
-  max-width: calc(100% - 116px);
+  flex: 1 1 0;
+  max-width: max-content;
   flex-wrap: nowrap;
-}
-.sf-toolbar:has(.sf-context-ring) .sf-settings {
-  max-width: calc(100% - 148px);
-}
-.sf-submit:has(.sf-context-ring) {
-  flex-shrink: 0;
 }
 .sf-context-ring {
   position: relative;
@@ -1181,7 +1185,7 @@ details[open] > summary > .sf-chevron,
   max-width: min(20ch, 32vw);
 }
 .sf-toolbar:has(.sf-context-ring) .sf-thinking-select {
-  flex-shrink: 0;
+  flex: 0 1 auto;
   max-width: min(45%, 20ch);
 }
 .sf-settings .ant-select-content {

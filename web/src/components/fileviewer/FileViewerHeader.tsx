@@ -9,15 +9,24 @@ import {
   LoadingOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
-import { App as AntApp, Button, Segmented, Tooltip } from 'antd';
+import { App as AntApp, Button, type MenuProps, Segmented, Tooltip } from 'antd';
+import { useRef } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
+import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { useCopyText } from '../ui/useCopyText';
-import { focusWidthLabels, IconButton, ViewHeader } from '../ui/ViewHeader';
+import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
+import {
+  ActionOverflowMenu,
+  focusWidthLabels,
+  IconButton,
+  menuItemWithReason,
+  ViewHeader,
+} from '../ui/ViewHeader';
 import type { BlameButtonState } from './blame';
 import type { LineRange } from './CodeViewer';
 import { buildFilePreviewUrl } from './HtmlPreview';
@@ -38,6 +47,9 @@ const rawLabel = 'Raw';
 const jumpLabel = 'Jump to line';
 const clearLineLabel = 'Clear line selection';
 const fileTitle = 'File viewer';
+/** Width thresholds for collapsing file tools and hiding the inline line chip. */
+const FILE_HEADER_OVERFLOW_WIDTH = 560;
+const FILE_HEADER_LINE_CHIP_MIN_WIDTH = 420;
 
 /** Blame toggle labels and delayed loading affordance. */
 const blameLabels = { toggle: 'Git blame', show: 'Show Git blame', hide: 'Hide Git blame' };
@@ -114,24 +126,27 @@ export function startNativeDownload(url: string) {
   anchor.click();
 }
 
+/** Probes download availability before starting the native browser download. */
+async function runFileDownload(token: string, onFailure: () => void) {
+  const url = buildFileContentUrl(token, true);
+  // Let inspection report structured errors and recover an expired Drawer grant.
+  const response = await fetch(url, { method: 'HEAD' }).catch(() => null);
+  if (!response?.ok) {
+    onFailure();
+    return;
+  }
+  startNativeDownload(url);
+}
+
 export function Download({ token, compact = false, onFailure }: DownloadProps) {
   const url = buildFileContentUrl(token, true);
-  async function download() {
-    // Let inspection report structured errors and recover an expired Drawer grant.
-    const response = await fetch(url, { method: 'HEAD' }).catch(() => null);
-    if (!response?.ok) {
-      onFailure();
-      return;
-    }
-    startNativeDownload(url);
-  }
   const props = {
     icon: <DownloadOutlined />,
     href: url,
     onClick: (event: React.MouseEvent) => {
       if (!isPlainClick(event.nativeEvent)) return;
       event.preventDefault();
-      void download();
+      void runFileDownload(token, onFailure);
     },
     download: true,
   };
@@ -174,6 +189,10 @@ export function FileViewerHeader({
   onToggleFocus,
 }: HeaderProps) {
   const { message } = AntApp.useApp();
+  const closeOverflow = useRef<(() => void) | null>(null);
+  const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
+  const compact = isBelowWidth(headerWidth, FILE_HEADER_OVERFLOW_WIDTH);
+  const hideLineChip = isBelowWidth(headerWidth, FILE_HEADER_LINE_CHIP_MIN_WIDTH);
   const blameSpinner = useDelayedValue(blameLoading ? true : undefined, {
     delayInitial: true,
     showDelayMs: blameSpinnerDelayMs,
@@ -196,10 +215,112 @@ export function FileViewerHeader({
     : '';
   const name = file?.name ?? path?.split('/').pop() ?? fileTitle;
   const routeLineEnd = lineEnd && lineEnd !== lineStart ? lineEnd : undefined;
+  const newTabHref = file
+    ? pdf
+      ? buildFileContentUrl(file.token, false)
+      : html
+        ? buildFilePreviewUrl(file.token)
+        : buildFileViewerRoute(file.token, lineStart, routeLineEnd, registeredBase)
+    : '';
+  const editorMenu = useHeaderEditorMenu({
+    absPath: file && !stale ? file.path : undefined,
+    isDir: false,
+    line: editorLine,
+    onAction: () => closeOverflow.current?.(),
+  });
+  const overflowItems: NonNullable<MenuProps['items']> = [];
+  if (file) {
+    if (editorMenu.item) overflowItems.push(editorMenu.item);
+    if (blameButton !== 'hidden') {
+      overflowItems.push(
+        blameButton.kind === 'disabled'
+          ? {
+              key: 'blame',
+              disabled: true,
+              icon: <HistoryOutlined aria-hidden />,
+              title: blameButton.reason,
+              label: menuItemWithReason(blameLabels.toggle, blameButton.reason),
+            }
+          : {
+              key: 'blame',
+              icon: blameSpinner ? <LoadingOutlined spin /> : <HistoryOutlined aria-hidden />,
+              label: blameEnabled ? blameLabels.hide : blameLabels.show,
+              onClick: onToggleBlame,
+            },
+      );
+    }
+    if (hideLineChip && label && copyable && onClearSelection) {
+      overflowItems.push({
+        key: 'clear-line',
+        icon: <CloseOutlined aria-hidden />,
+        label: `${clearLineLabel} (${label})`,
+        onClick: onClearSelection,
+      });
+    }
+    if (frameMounted) {
+      overflowItems.push({
+        key: 'refresh',
+        icon: <ReloadOutlined aria-hidden />,
+        label: refreshLabel,
+        onClick: onRefresh,
+      });
+    }
+    if (copyable) {
+      overflowItems.push({
+        key: 'copy',
+        icon: <CopyOutlined aria-hidden />,
+        label: copyContentsLabel,
+        disabled: !file.text,
+        onClick: () => void handleCopyContents(file.text ?? ''),
+      });
+    }
+    if (canToggleFocus && onToggleFocus) {
+      overflowItems.push({
+        key: 'focus',
+        icon: focusExpanded ? <CompressOutlined aria-hidden /> : <ExpandOutlined aria-hidden />,
+        label: focusExpanded ? focusWidthLabels.restore : focusWidthLabels.expand,
+        onClick: onToggleFocus,
+      });
+    }
+    if (!stale) {
+      overflowItems.push({
+        key: 'download',
+        icon: <DownloadOutlined aria-hidden />,
+        label: downloadLabel,
+        onClick: () => void runFileDownload(file.token, onDownloadFailure),
+      });
+    }
+    if (!stale && showOpenInNewTab) {
+      const openTabText = html && presentation === 'standalone' ? openRenderedLabel : openLabel;
+      overflowItems.push({
+        key: 'open-tab',
+        icon: <ExportOutlined aria-hidden />,
+        label: (
+          <a href={newTabHref} target="_blank" rel="noopener noreferrer">
+            {openTabText}
+          </a>
+        ),
+      });
+    }
+  }
+  const modeToggle =
+    switchable || frameMounted ? (
+      <Segmented<PreviewMode>
+        className="sf-viewer-mode"
+        size="small"
+        value={mode}
+        onChange={onModeChange}
+        options={[
+          { label: previewLabel, value: 'preview' },
+          { label: rawLabel, value: 'raw' },
+        ]}
+      />
+    ) : null;
   return (
     <>
       {manualDialog}
       <ViewHeader
+        headerRef={headerRef}
         className="sf-viewer-header"
         onBack={onBack}
         onClose={onClose}
@@ -217,7 +338,7 @@ export function FileViewerHeader({
                 noticeKey={copyNotice}
               />
             )}
-            {label && copyable && (
+            {label && copyable && !hideLineChip && (
               <span className="sf-line-chip-group">
                 <Button
                   className="sf-line-chip"
@@ -241,7 +362,7 @@ export function FileViewerHeader({
                 )}
               </span>
             )}
-            {file && (
+            {file && !compact && (
               <span className="sf-viewer-size" title={`${file.size} bytes`}>
                 {formatSize(file.size)}
               </span>
@@ -249,7 +370,13 @@ export function FileViewerHeader({
           </>
         }
         tools={
-          file && (
+          file &&
+          (compact ? (
+            <>
+              {modeToggle}
+              <ActionOverflowMenu closeRef={closeOverflow} items={overflowItems} />
+            </>
+          ) : (
             <>
               {!stale && (
                 <OpenInEditorButton absPath={file.path} isDir={false} line={editorLine} compact />
@@ -275,18 +402,7 @@ export function FileViewerHeader({
                     onClick={onToggleBlame}
                   />
                 ))}
-              {switchable || frameMounted ? (
-                <Segmented<PreviewMode>
-                  className="sf-viewer-mode"
-                  size="small"
-                  value={mode}
-                  onChange={onModeChange}
-                  options={[
-                    { label: previewLabel, value: 'preview' },
-                    { label: rawLabel, value: 'raw' },
-                  ]}
-                />
-              ) : null}
+              {modeToggle}
               {frameMounted && (
                 <IconButton icon={<ReloadOutlined />} label={refreshLabel} onClick={onRefresh} />
               )}
@@ -312,19 +428,14 @@ export function FileViewerHeader({
                   label={html && presentation === 'standalone' ? openRenderedLabel : openLabel}
                   target="_blank"
                   rel="noopener noreferrer"
-                  href={
-                    pdf
-                      ? buildFileContentUrl(file.token, false)
-                      : html
-                        ? buildFilePreviewUrl(file.token)
-                        : buildFileViewerRoute(file.token, lineStart, routeLineEnd, registeredBase)
-                  }
+                  href={newTabHref}
                 />
               ) : null}
             </>
-          )
+          ))
         }
       />
+      {editorMenu.modal}
     </>
   );
 }

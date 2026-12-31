@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ConfigProvider } from 'antd';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import type { ReloadResult } from '../../api/types';
+import { stubElementWidth } from '../../test/layout';
 import type { SettingsTab } from '../settings/SettingsModal';
 import { TopBar } from './TopBar';
 
@@ -22,21 +24,23 @@ function renderTopBar(
     defaultOptions: { mutations: { retry: false } },
   });
   return render(
-    <QueryClientProvider client={queryClient}>
-      <StatefulTopBar
-        connectionState="live"
-        themeMode="dark"
-        onToggleTheme={vi.fn()}
-        onReloadConfig={postReloadFn}
-        navigation={null}
-        boardOpen={false}
-        boardButtonRef={null}
-        onToggleBoard={vi.fn()}
-        sending={['queue', vi.fn()]}
-        onReconnect={vi.fn()}
-        {...overrides}
-      />
-    </QueryClientProvider>,
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <QueryClientProvider client={queryClient}>
+        <StatefulTopBar
+          connectionState="live"
+          themeMode="dark"
+          onToggleTheme={vi.fn()}
+          onReloadConfig={postReloadFn}
+          navigation={null}
+          boardOpen={false}
+          boardButtonRef={null}
+          onToggleBoard={vi.fn()}
+          sending={['queue', vi.fn()]}
+          onReconnect={vi.fn()}
+          {...overrides}
+        />
+      </QueryClientProvider>
+    </ConfigProvider>,
   );
 }
 
@@ -502,5 +506,105 @@ describe('TopBar reload config and status indicators', () => {
 
     // Assert Settings delegates toggling back to the shared quota controller.
     expect(setSubscriptionEnabled).toHaveBeenCalledWith('codex:default', true);
+  });
+
+  // Below 480px, daemon utilities move into the overflow menu while keeping pinned controls and quota visible.
+  it('collapses daemon utilities into the overflow menu on narrow bars and restores Settings focus', async () => {
+    // Arrange a narrow 340px TopBar with search, quota, and sidebar toggles.
+    stubElementWidth('sf-topbar', 340, 34);
+    const reload = vi.fn().mockResolvedValue({});
+    const toggleTheme = vi.fn();
+    const controls = {
+      fixed: false,
+      open: vi.fn(),
+      toggle: vi.fn(),
+      close: vi.fn(),
+      width: 260,
+      min: 200,
+      max: 420,
+      resize: vi.fn(),
+      reset: vi.fn(),
+    };
+    renderTopBar(reload, {
+      onSearch: vi.fn(),
+      onToggleTheme: toggleTheme,
+      navigation: {
+        chats: { ...controls, visible: false, side: 'Chats' },
+        activity: { ...controls, visible: false, side: 'Activity' },
+        inspectorButton: null,
+        unseen: 3,
+        failures: 0,
+        active: 0,
+      },
+    });
+
+    // Assert pinned buttons stay directly visible and utilities collapse into More actions.
+    expect(screen.getByRole('button', { name: 'Search' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Workspace board' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Chats · 3 new' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Reload config' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Toggle theme' })).toBeNull();
+
+    // Act by opening the overflow menu and invoking theme toggle and reload.
+    const more = screen.getByRole('button', { name: 'More actions' });
+    fireEvent.click(more);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Switch to light theme' }));
+    expect(toggleTheme).toHaveBeenCalledOnce();
+
+    fireEvent.click(more);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Reload config' }));
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+
+    // Act by opening Settings from the overflow menu and closing it.
+    fireEvent.click(more);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'General' })).toBeVisible());
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'General' })).toBeNull());
+    // Assert focus returns to the overflow trigger after dismissing Settings.
+    expect(more).toHaveFocus();
+  });
+
+  // Multiple subscriptions step TopBarQuota down to compact mode on mid-width bars before crowding controls.
+  it('switches TopBarQuota to compact pill mode when multiple subscriptions exceed the mid-width budget', async () => {
+    // Arrange a 1265px desktop bar carrying five enabled quota subscriptions.
+    stubElementWidth('sf-topbar', 1265, 34);
+    const subscriptions = ['sub-1', 'sub-2', 'sub-3', 'sub-4', 'sub-5'].map((id) => ({
+      id,
+      name: id,
+      short_name: id,
+      enabled: true,
+      updated_at: '2026-12-30T09:58:12Z',
+      has_error: false,
+      summary_windows: [{ key: '5h', label: '5h', duration_seconds: 18000, remaining_percent: 62 }],
+    }));
+    renderTopBar(vi.fn(), {
+      quota: {
+        live: true,
+        displayMode: 'remaining',
+        updatedAt: '2026-12-30T09:58:12Z',
+        refreshing: false,
+        subscriptions,
+        visibleSubscriptions: subscriptions,
+        popoverOpen: false,
+        setPopoverOpen: vi.fn(),
+        summaryError: null,
+        retrySummary: vi.fn(),
+        detailLoading: false,
+        detailError: null,
+        retryDetail: vi.fn(),
+        saveError: null,
+        refreshError: null,
+        setDisplayMode: vi.fn(),
+        setSubscriptionEnabled: vi.fn(),
+        refresh: vi.fn(),
+      },
+    });
+
+    // Assert TopBarQuota compacts to its pill mode while right-side utilities stay inline.
+    const quotaTrigger = await screen.findByRole('button', { name: 'Subscription quota' });
+    expect(quotaTrigger).toHaveAttribute('data-compact', 'pill');
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeVisible();
   });
 });

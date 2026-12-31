@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
-import { App } from 'antd';
+import { App, ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router';
 import { vi } from 'vitest';
 import type { WebFileBlameResponse, WebFileResponse } from '../../api/types';
@@ -50,22 +50,24 @@ export function committedAttribution(author: string): WebFileBlameResponse {
 export function openViewer(monitor?: ReturnType<typeof useLiveWorkspace>) {
   const client = new QueryClient();
   render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <App>
-          <LiveWorkspaceProvider.Provider value={monitor ?? null}>
-            <FileViewer
-              token={file.token}
-              presentation="embedded"
-              positions={new Map()}
-              gitFilesTarget={monitor ? { kind: 'task', taskId: 'task' } : undefined}
-              registeredBase="/repo"
-              onNavigateFile={() => {}}
-            />
-          </LiveWorkspaceProvider.Provider>
-        </App>
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <App>
+            <LiveWorkspaceProvider.Provider value={monitor ?? null}>
+              <FileViewer
+                token={file.token}
+                presentation="embedded"
+                positions={new Map()}
+                gitFilesTarget={monitor ? { kind: 'task', taskId: 'task' } : undefined}
+                registeredBase="/repo"
+                onNavigateFile={() => {}}
+              />
+            </LiveWorkspaceProvider.Provider>
+          </App>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ConfigProvider>,
   );
 }
 

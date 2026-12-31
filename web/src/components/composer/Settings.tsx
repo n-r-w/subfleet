@@ -74,7 +74,7 @@ export function Settings({
   return (
     <>
       {missing && (
-        <small role="alert">
+        <small role="alert" className="sf-settings-missing">
           {desired.model} {desired.thinking} is unavailable. Choose another setting.
         </small>
       )}

@@ -1,7 +1,13 @@
-import { MoonOutlined, ReloadOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons';
+import {
+  LoadingOutlined,
+  MoonOutlined,
+  ReloadOutlined,
+  SettingOutlined,
+  SunOutlined,
+} from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
-import { Alert } from 'antd';
-import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
+import { Alert, type MenuProps } from 'antd';
+import { lazy, memo, type RefObject, Suspense, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { FleetActivity, ReloadResult } from '../../api/types';
 import type { ThemeMode } from '../../state/theme';
@@ -12,7 +18,8 @@ import type { Workbench } from '../../state/useWorkbench';
 import type { SettingsTab } from '../settings/SettingsModal';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { SearchIcon } from '../ui/SearchIcons';
-import { IconButton } from '../ui/ViewHeader';
+import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
+import { ActionOverflowMenu, IconButton } from '../ui/ViewHeader';
 import { BoardIcon, CLOSE_WORKSPACE_BOARD, WORKSPACE_BOARD } from './BoardHeader';
 import { TopBarStatus } from './TopBarStatus';
 
@@ -20,11 +27,19 @@ import { TopBarStatus } from './TopBarStatus';
 const reloadLabel = 'Reload config';
 const settingsLabel = 'Settings';
 const themeLabel = 'Toggle theme';
+const lightThemeLabel = 'Switch to light theme';
+const darkThemeLabel = 'Switch to dark theme';
 const searchLabel = 'Search';
 /** Shortcut hint for the global Search trigger. */
 const searchTitle = 'Search history (Ctrl+K)';
 const settingsLoadError = 'Settings could not be loaded.';
 const quotaLoadError = 'Subscription quota could not be loaded.';
+/** Width threshold below which TopBar collapses daemon utilities into the overflow menu. */
+const TOPBAR_UTILITY_OVERFLOW_WIDTH = 480;
+/** Minimum bar width for full desktop quota micro-bars plus per-subscription allowance. */
+const TOPBAR_QUOTA_FULL_MIN_WIDTH = 920;
+const TOPBAR_QUOTA_BASE_WIDTH = 480;
+const TOPBAR_QUOTA_PER_SUBSCRIPTION_WIDTH = 185;
 
 /** Settings modal stays out of the startup bundle until opened. */
 const SettingsModal = lazy(() => import('../settings/SettingsModal'));
@@ -135,18 +150,21 @@ const inspectorSurfaces = {
   folder: 'Files and Terminal',
 };
 
-// Opens the tabbed Settings modal and restores toolbar focus on dismissal.
-function SendingSettings({
+// Hosts the tabbed Settings modal and restores focus to whichever TopBar trigger opened it.
+function SettingsHost({
   sending,
   quota,
   settings: [activeTab, setActiveTab],
-}: Pick<TopBarProps, 'sending' | 'quota' | 'settings'>) {
-  const trigger = useRef<HTMLButtonElement>(null);
+  triggerRef,
+}: Pick<TopBarProps, 'sending' | 'quota' | 'settings'> & {
+  /** Active TopBar trigger (Settings button or overflow menu trigger) receiving focus on close. */
+  triggerRef: RefObject<HTMLButtonElement | null>;
+}) {
   const open = activeTab !== null;
   const restoreFocus = () => {
-    trigger.current?.focus();
+    triggerRef.current?.focus();
     // Re-apply focus on the next frame after AntD modal unmount releases its focus trap.
-    requestAnimationFrame(() => trigger.current?.focus());
+    requestAnimationFrame(() => triggerRef.current?.focus());
   };
   const dismiss = () => {
     setActiveTab(null);
@@ -161,36 +179,26 @@ function SendingSettings({
       if (document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')) return;
       e.preventDefault();
       setActiveTab(null);
-      trigger.current?.focus();
-      requestAnimationFrame(() => trigger.current?.focus());
+      triggerRef.current?.focus();
+      requestAnimationFrame(() => triggerRef.current?.focus());
     }
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
-  }, [open, setActiveTab]);
+  }, [open, setActiveTab, triggerRef]);
+  if (activeTab === null) return null;
   return (
-    <>
-      <IconButton
-        ref={trigger}
-        label={settingsLabel}
-        aria-expanded={open}
-        icon={<SettingOutlined />}
-        onClick={() => setActiveTab(open ? null : 'general')}
-      />
-      {activeTab !== null && (
-        <ChunkErrorBoundary errorTitle={settingsLoadError}>
-          <Suspense fallback={null}>
-            <SettingsModal
-              activeTab={activeTab}
-              onSelectTab={setActiveTab}
-              sending={sending}
-              quota={quota}
-              onClose={dismiss}
-              afterClose={restoreFocus}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-    </>
+    <ChunkErrorBoundary errorTitle={settingsLoadError}>
+      <Suspense fallback={null}>
+        <SettingsModal
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          sending={sending}
+          quota={quota}
+          onClose={dismiss}
+          afterClose={restoreFocus}
+        />
+      </Suspense>
+    </ChunkErrorBoundary>
   );
 }
 
@@ -268,6 +276,24 @@ export const TopBar = memo(function TopBar({
 }: TopBarProps) {
   const [reloadBanner, setReloadBanner] = useState<ReloadBannerState | null>(null);
   const reloadInFlightRef = useRef(false);
+  const settingsTriggerRef = useRef<HTMLButtonElement>(null);
+  const [barRef, barWidth] = useElementWidth<HTMLElement>();
+  const compactUtilities = isBelowWidth(barWidth, TOPBAR_UTILITY_OVERFLOW_WIDTH);
+  const [activeSettingsTab, setActiveSettingsTab] = settings;
+  const settingsOpen = activeSettingsTab !== null;
+  const subscriptionCount = quota?.live ? quota.visibleSubscriptions.length : 0;
+  const quotaCompactMode =
+    barWidth === 0
+      ? undefined
+      : barWidth < TOPBAR_UTILITY_OVERFLOW_WIDTH
+        ? ('icon' as const)
+        : barWidth <
+            Math.max(
+              TOPBAR_QUOTA_FULL_MIN_WIDTH,
+              TOPBAR_QUOTA_BASE_WIDTH + subscriptionCount * TOPBAR_QUOTA_PER_SUBSCRIPTION_WIDTH,
+            )
+          ? ('pill' as const)
+          : undefined;
 
   const reloadMutation = useMutation({
     mutationFn: onReloadConfig,
@@ -311,9 +337,40 @@ export const TopBar = memo(function TopBar({
     reloadMutation.mutate();
   };
 
+  const reloadDisabled = reloadMutation.isPending || connectionState !== 'live';
+  const themeActionLabel = themeMode === 'dark' ? lightThemeLabel : darkThemeLabel;
+  const themeIcon = themeMode === 'dark' ? <SunOutlined /> : <MoonOutlined />;
+  const themeMenuIcon =
+    themeMode === 'dark' ? <SunOutlined aria-hidden /> : <MoonOutlined aria-hidden />;
+  const utilityMenuItems: NonNullable<MenuProps['items']> = [
+    {
+      key: 'reload',
+      icon: reloadMutation.isPending ? (
+        <LoadingOutlined spin aria-hidden />
+      ) : (
+        <ReloadOutlined aria-hidden />
+      ),
+      label: reloadLabel,
+      disabled: reloadDisabled,
+      onClick: handleReloadClick,
+    },
+    {
+      key: 'settings',
+      icon: <SettingOutlined aria-hidden />,
+      label: settingsLabel,
+      onClick: () => setActiveSettingsTab(settingsOpen ? null : 'general'),
+    },
+    {
+      key: 'theme',
+      icon: themeMenuIcon,
+      label: themeActionLabel,
+      onClick: onToggleTheme,
+    },
+  ];
+
   return (
     <div className="sf-topbar-wrap">
-      <header className="sf-topbar">
+      <header ref={barRef} className="sf-topbar">
         <div className="sf-topbar-left">
           <span className="sf-brand">
             <img src="/favicon.svg" alt="Subfleet" width="21" height="21" />
@@ -329,7 +386,7 @@ export const TopBar = memo(function TopBar({
           {quota?.live && quota.visibleSubscriptions.length > 0 && (
             <ChunkErrorBoundary errorTitle={quotaLoadError}>
               <Suspense fallback={null}>
-                <TopBarQuota quota={quota} />
+                <TopBarQuota quota={quota} compactMode={quotaCompactMode} />
               </Suspense>
             </ChunkErrorBoundary>
           )}
@@ -353,21 +410,33 @@ export const TopBar = memo(function TopBar({
             aria-pressed={boardOpen}
             onClick={onToggleBoard}
           />
-          <span className="sf-view-header-divider" aria-hidden="true" />
-          <IconButton
-            icon={<ReloadOutlined />}
-            label={reloadLabel}
-            loading={reloadMutation.isPending}
-            disabled={reloadMutation.isPending || connectionState !== 'live'}
-            onClick={handleReloadClick}
-          />
-          <SendingSettings sending={sending} quota={quota} settings={settings} />
-          <IconButton
-            icon={themeMode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
-            onClick={onToggleTheme}
-            label={themeLabel}
-            title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          />
+          {compactUtilities ? (
+            <ActionOverflowMenu buttonRef={settingsTriggerRef} items={utilityMenuItems} />
+          ) : (
+            <>
+              <span className="sf-view-header-divider" aria-hidden="true" />
+              <IconButton
+                icon={<ReloadOutlined />}
+                label={reloadLabel}
+                loading={reloadMutation.isPending}
+                disabled={reloadDisabled}
+                onClick={handleReloadClick}
+              />
+              <IconButton
+                ref={settingsTriggerRef}
+                label={settingsLabel}
+                aria-expanded={settingsOpen}
+                icon={<SettingOutlined />}
+                onClick={() => setActiveSettingsTab(settingsOpen ? null : 'general')}
+              />
+              <IconButton
+                icon={themeIcon}
+                onClick={onToggleTheme}
+                label={themeLabel}
+                title={themeActionLabel}
+              />
+            </>
+          )}
           {navigation && (
             <>
               <span className="sf-view-header-divider" aria-hidden="true" />
@@ -388,6 +457,12 @@ export const TopBar = memo(function TopBar({
           )}
         </div>
       </header>
+      <SettingsHost
+        sending={sending}
+        quota={quota}
+        settings={settings}
+        triggerRef={settingsTriggerRef}
+      />
 
       {reloadBanner ? (
         <Alert

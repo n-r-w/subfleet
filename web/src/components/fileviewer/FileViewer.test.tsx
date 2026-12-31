@@ -1,6 +1,7 @@
 import { defaultScheduler, notifyManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { stubElementWidth } from '../../test/layout';
 import {
   attribution,
   file,
@@ -296,4 +297,33 @@ it('stops automatic reconciliation after two unchanged inspections', async () =>
   expect(screen.queryByText('Uncommitted')).not.toBeInTheDocument();
   expect(inspect).toHaveBeenCalledTimes(3);
   expect(blame).toHaveBeenCalledOnce();
+});
+
+/** Narrow headers move secondary file tools into More actions while preserving disabled blame reasons. */
+it('collapses secondary file tools into More actions on narrow widths and preserves disabled blame reason', async () => {
+  // Arrange a narrow 380px viewer where Git blame is unavailable for an untracked file.
+  stubElementWidth('sf-viewer-header', 380, 36);
+  fileRequests(
+    () => Response.json({ status: 'untracked' }),
+    () => Response.json(attribution),
+  );
+  openViewer();
+  expect(await screen.findByText('const x = 1;')).toBeVisible();
+
+  // Assert secondary tools left the bar and More actions is visible.
+  expect(screen.queryByRole('button', { name: 'Git blame' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy file contents' })).toBeNull();
+  const more = screen.getByRole('button', { name: 'More actions' });
+
+  // Act by opening the overflow menu.
+  fireEvent.click(more);
+
+  // Assert disabled Git blame carries its reason inline and Download/Copy are available.
+  const blameItem = await screen.findByRole('menuitem', { name: /Git blame/i });
+  await waitFor(() => {
+    expect(blameItem).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Copy file contents' })).toBeVisible();
+  });
+  expect(blameItem).toHaveTextContent('File is not tracked by Git');
+  expect(screen.getByRole('menuitem', { name: 'Download' })).toBeVisible();
 });
