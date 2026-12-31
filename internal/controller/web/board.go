@@ -11,14 +11,12 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
-// Limits for an initial board view across all projects or within one project.
+// Limits for board pagination; cell defaults are applied after effective focus resolution.
 const (
-	defaultBoardCellLimit   = 20
-	defaultFocusedCellLimit = 100
-	defaultBoardLaneLimit   = 30
-	minBoardLimit           = 1
-	maxBoardLimit           = 200
-	invalidBoardBounds      = "expected cell_limit and lane_limit between 1 and 200 and non-negative lane_offset"
+	defaultBoardLaneLimit = 30
+	minBoardLimit         = 1
+	maxBoardLimit         = 200
+	invalidBoardBounds    = "expected cell_limit and lane_limit between 1 and 200 and non-negative lane_offset"
 )
 
 // GetBoard returns a bounded overview of matching active tasks.
@@ -31,15 +29,17 @@ func (s *Service) GetBoard(
 	if !sort.Valid() {
 		return webapi.GetBoard400JSONResponse{Error: fmt.Sprintf(invalidProjectSort, sort)}, nil
 	}
-	project := mo.EmptyableToOption(lo.FromPtr(p.Project))
-	defaultCells := defaultBoardCellLimit
-	if project.IsSome() {
-		defaultCells = defaultFocusedCellLimit
+	groupFilter, groupErr := decodeGroupFilter(lo.FromPtr(p.Group))
+	if groupErr != nil {
+		//nolint:nilerr // Validation errors are returned in the generated HTTP response.
+		return webapi.GetBoard400JSONResponse{Error: groupErr.Error()}, nil
 	}
-	cellLimit := lo.FromPtrOr(p.CellLimit, defaultCells)
+	project := mo.EmptyableToOption(lo.FromPtr(p.Project))
+	cellLimit := mo.PointerToOption(p.CellLimit)
 	laneLimit := lo.FromPtrOr(p.LaneLimit, defaultBoardLaneLimit)
 	offset := lo.FromPtr(p.LaneOffset)
-	if cellLimit < minBoardLimit || cellLimit > maxBoardLimit || laneLimit < minBoardLimit ||
+	if (cellLimit.IsSome() && (cellLimit.OrEmpty() < minBoardLimit || cellLimit.OrEmpty() > maxBoardLimit)) ||
+		laneLimit < minBoardLimit ||
 		laneLimit > maxBoardLimit ||
 		offset < 0 {
 		return webapi.GetBoard400JSONResponse{Error: invalidBoardBounds}, nil
@@ -47,6 +47,7 @@ func (s *Service) GetBoard(
 	view, err := s.monitor.GetBoard(ctx, BoardQuery{
 		Search:          mo.EmptyableToOption(lo.FromPtr(p.Q)),
 		Project:         project,
+		GroupFilter:     groupFilter,
 		ProjectSort:     ProjectSort(sort),
 		IncludeUnstaged: lo.FromPtrOr(p.IncludeUnstaged, true),
 		CellLimit:       cellLimit,

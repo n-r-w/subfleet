@@ -91,6 +91,8 @@ type Config struct {
 	MaxDepth uint64
 	// IdleTTLSeconds is the default idle session lifetime in seconds.
 	IdleTTLSeconds int
+	// AutoArchiveAfterDays is the inactivity window in days before background archiving; zero disables it.
+	AutoArchiveAfterDays int
 	// LogLevel is the configured slog level name.
 	LogLevel string
 	// LogMaxSizeMiB bounds the size of each log file in MiB.

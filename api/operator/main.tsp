@@ -676,6 +676,7 @@ model WebProjectInspection extends WebProject {
 
 model WebProjectDetail extends WebProject {
   setup_script?: string;
+  group_ids: string[];
 }
 
 model WebBranchOccupancy {
@@ -764,6 +765,7 @@ model WebCreateProject {
   folder_name: string;
   initialize_git?: boolean;
   repository_url?: string;
+  group_ids?: string[];
 }
 
 /** Shared operation resource for project and worktree creation. */
@@ -820,12 +822,9 @@ model WebGitFetchError {
 }
 
 model WebProjectPath { path: string; }
-model WebAddProject extends WebProjectPath { display_name?: string; }
-model WebProjectName {
-  /** Blank restores the folder name. */
-  @extension("x-go-type", "mo.Option[string]")
-  @extension("x-go-type-import", #{ path: "github.com/samber/mo", name: "mo" })
-  display_name: string;
+model WebAddProject extends WebProjectPath {
+  display_name?: string;
+  group_ids?: string[];
 }
 model WebProjectSetupScript {
   @extension("x-go-type", "mo.Option[string]")
@@ -889,17 +888,6 @@ op addProject(@body input: WebAddProject): { @statusCode status: 201; @body proj
 @tag("web")
 op getProject(@path projectKey: string): WebProjectDetail
   | WebWorkspaceNotFound
-  | WebWorkspaceInternal;
-
-@put
-@route("/api/v1/web/projects/{projectKey}/name")
-@operationId("UpdateProjectName")
-@tag("web")
-op updateProjectName(@path projectKey: string, @body input: WebProjectName): WebProjectDetail
-  | WebWorkspaceBadRequest
-  | WebWorkspaceNotFound
-  | WebWorkspaceConflict
-  | WebWorkspaceUnprocessable
   | WebWorkspaceInternal;
 
 @put
@@ -1080,8 +1068,8 @@ model WebTaskProject {
   memory_excluded: boolean;
 }
 
-@extension("x-enum-varnames", #["WebMemoryScopeCurrent", "WebMemoryScopeProject", "WebMemoryScopeAll"])
-enum WebMemorySearchScope { current, project, all }
+@extension("x-enum-varnames", #["WebMemoryScopeCurrent", "WebMemoryScopeProject", "WebMemoryScopeGroups", "WebMemoryScopeAll"])
+enum WebMemorySearchScope { current, project, groups, all }
 @extension("x-enum-varnames", #["WebMemoryUser", "WebMemoryAssistant", "WebMemoryThinking", "WebMemoryToolCall", "WebMemoryToolOutput", "WebMemoryOutcome"])
 enum WebMemoryBlockKind { user, assistant, thinking, tool_call, tool_output, outcome }
 @extension("x-enum-varnames", #["WebMemoryFilterConversation", "WebMemoryFilterThinking", "WebMemoryFilterToolCall", "WebMemoryFilterToolOutput"])
@@ -1196,6 +1184,8 @@ op searchMemoryHistory(
   @query task_id?: string,
   @query session_id?: string,
   @query project_key?: string,
+  /** Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+  @query(#{explode: true}) group?: string[],
   @query include_archived?: boolean,
   @query include_subagents?: boolean,
   @query(#{explode: true}) block_kind?: WebMemoryBlockFilter[],
@@ -1390,6 +1380,8 @@ model WebTasksResponse {
   fleet_cut: string;
   archived_count: int32;
   archive_matches?: int32;
+  /** Deterministic digest over archived task IDs in the active scope (all or active group filter) before search and pagination. */
+  archive_scope_fingerprint?: string;
   home_path?: string;
   /** OS username of the daemon, when known. */
   host_user?: string;
@@ -1524,11 +1516,21 @@ op deleteProject(
 @route("/api/v1/web/archive")
 @operationId("EmptyArchive")
 @tag("web")
-op emptyArchive(): WebTaskDeleteResult | WebRestoreConflict | WebLifecycleFailure;
+op emptyArchive(
+  /** Scope archive deletion to projects matching any listed group ID or ungrouped. */
+  @query(#{explode: true}) group?: string[],
+  /** Snapshot fingerprint verified before deletion (required with group filter, optional for global Archive). */
+  @query scope_fingerprint?: string,
+): WebTaskDeleteResult
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | WebRestoreConflict
+  | WebLifecycleFailure;
 
 /** Checkout freshness and unread attention on the task activity sequence. */
 model WebTaskOutcome {
   id: string;
+  project_key: string;
+  group_ids?: string[];
   @doc("Latest subtree settlement or workflow exit; zero if none.")
   cursor: int64;
   @doc("Latest event requiring operator attention; zero if none.")
@@ -1836,8 +1838,25 @@ model WebContextUsage {
   limit_tokens: int64;
 }
 
+/** Cumulative backend-reported session spend and its currency or unit. */
+model WebSessionCost {
+  amount: float64;
+  currency: string;
+}
+
+/** Cumulative backend-reported token usage and cost. Absent fields are unreported rather than zero. */
+model WebSessionUsage {
+  total_tokens?: int64;
+  input_tokens?: int64;
+  output_tokens?: int64;
+  cached_input_tokens?: int64;
+  cost?: WebSessionCost;
+}
+
 model WebChat {
   context_usage?: WebContextUsage;
+  /** Cumulative backend-reported token usage and cost when available. */
+  usage?: WebSessionUsage;
   /** Ephemeral startup progress detail while status is starting. */
   startup_status?: string;
   stopped_by?: string;
@@ -2236,10 +2255,11 @@ op getTasks(
   /** Order of project groups. Defaults to latest_chat. */
   @query project_sort?: WebProjectSort,
   @query project?: string,
-  @query checkout?: string,
+  /** Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+  @query(#{explode: true}) group?: string[],
   @query q?: string,
-  @query hide_external?: boolean,
-  @query active_workflow?: boolean,
+  /** Select which project and chat fields active text search inspects. Defaults to all. */
+  @query search_mode?: WebTaskSearchMode,
   /** Within-project order in the active view. Defaults to created. */
   @query task_sort?: WebTaskSort,
   /** Put parked work last when sorting active tasks by creation. Defaults to false. */
@@ -2612,6 +2632,8 @@ op setTaskWorkStage(@path id: string, @body stage: WebSetTaskWorkStage): WebTask
 op getBoard(
   @query q?: string,
   @query project?: string,
+  /** Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+  @query(#{explode: true}) group?: string[],
   @query project_sort?: WebProjectSort,
   /** Include the unstaged cell and unstaged-only lanes. Defaults to true. */
   @query include_unstaged?: boolean,
@@ -3584,6 +3606,10 @@ model WebSessionSummary {
   has_write_fault: boolean;
   write_fault?: Failure;
   failure?: Failure;
+  /** Latest known context window footprint when reported by the backend. */
+  context_usage?: WebContextUsage;
+  /** Cumulative backend-reported token usage and cost when available. */
+  usage?: WebSessionUsage;
   created_at: utcDateTime;
   updated_at: utcDateTime;
   last_turn_at?: utcDateTime;
@@ -4763,3 +4789,93 @@ model TerminalSocketTextError<Status extends int32> {
   @header contentType: "text/plain";
   @body detail: string;
 }
+
+/** Active sidebar text search mode. */
+@extension("x-enum-varnames", #["WebTaskSearchModeAll", "WebTaskSearchModeProjects", "WebTaskSearchModeChats"])
+enum WebTaskSearchMode {
+  all,
+  projects,
+  chats,
+}
+
+/** Project group catalog entry and its assigned projects. */
+model WebProjectGroup {
+  id: string;
+  name: string;
+  project_count: integer;
+  project_names?: string[];
+}
+
+/** Durable project groups catalog and workspace ungrouped totals. */
+model WebProjectGroupsResponse {
+  groups: WebProjectGroup[];
+  ungrouped_count: integer;
+  total_project_count: integer;
+}
+
+/** Request payload creating a project group. */
+model WebCreateProjectGroup {
+  name: string;
+}
+
+/** Request payload renaming a project group. */
+model WebUpdateProjectGroup {
+  name: string;
+}
+
+/** Project group deletion result reporting cleared membership links. */
+model WebProjectGroupDeleteResult {
+  deleted_id: string;
+  cleared_count: integer;
+}
+
+/** Atomic update for a project's display name, group memberships, or both. */
+model WebUpdateProjectGeneral {
+  display_name?: string;
+  group_ids?: string[];
+}
+
+@get
+@route("/api/v1/web/project-groups")
+@operationId("GetProjectGroups")
+@tag("web")
+op getProjectGroups(): WebProjectGroupsResponse
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@post
+@route("/api/v1/web/project-groups")
+@operationId("CreateProjectGroup")
+@tag("web")
+op createProjectGroup(@body group: WebCreateProjectGroup): { @statusCode status: 201; @body group: WebProjectGroup; }
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@patch
+@route("/api/v1/web/project-groups/{id}")
+@operationId("UpdateProjectGroup")
+@tag("web")
+op updateProjectGroup(@path id: string, @body group: WebUpdateProjectGroup): WebProjectGroup
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@delete
+@route("/api/v1/web/project-groups/{id}")
+@operationId("DeleteProjectGroup")
+@tag("web")
+op deleteProjectGroup(@path id: string): WebProjectGroupDeleteResult
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@patch
+@route("/api/v1/web/projects/{projectKey}/general")
+@operationId("UpdateProjectGeneral")
+@tag("web")
+op updateProjectGeneral(@path projectKey: string, @body input: WebUpdateProjectGeneral): WebProjectDetail
+  | WebWorkspaceBadRequest
+  | WebWorkspaceNotFound
+  | WebWorkspaceConflict
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceInternal;

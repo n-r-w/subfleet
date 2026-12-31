@@ -48,6 +48,7 @@ import {
 import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
 import { useOutcomes } from '../../state/useOutcomes';
 import { usePanels } from '../../state/usePanels';
+import { useProjectGroupsScope } from '../../state/useProjectGroups';
 import { useProjectWorkspace } from '../../state/useProjectWorkspace';
 import { useQuota } from '../../state/useQuota';
 import {
@@ -74,19 +75,30 @@ import { useChatList } from '../chats/useChatList';
 import { type SidebarView, useTaskLifecycle } from '../chats/useTaskLifecycle';
 import { CenterInspectionStage, centerSurface } from '../fileviewer/CenterInspectionStage';
 import { type OpenProjectDialog, ProjectDialogs } from '../projects/ProjectDialogs';
-import { SessionHeader } from '../sessions/SessionHeader';
 import { useStop } from '../task/Stop';
 import { Inspector, Timeline } from '../task/TaskActivity';
 import type { HistoryPositions } from '../transcript/History';
-import { type TranscriptPosition, TranscriptView } from '../transcript/TranscriptView';
+import type { TranscriptPosition } from '../transcript/TranscriptView';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { FindInConversationIcon } from '../ui/SearchIcons';
-import { IconButton } from '../ui/ViewHeader';
+import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { BoardHeader, WORKSPACE_BOARD } from './BoardHeader';
 import { Panel } from './Panel';
 import { TopBar } from './TopBar';
 import { useWorkbenchMemory } from './useWorkbenchMemory';
+
+/** Delegated subagent header and transcript load only when inspecting a child session. */
+const SessionHeader = lazy(() =>
+  import('../sessions/SessionHeader').then(({ SessionHeader }) => ({ default: SessionHeader })),
+);
+const TranscriptView = lazy(() =>
+  import('../transcript/TranscriptView').then(({ TranscriptView }) => ({
+    default: TranscriptView,
+  })),
+);
+const SESSION_HEADER_LOAD_ERROR = 'Session header could not be loaded.';
+const TRANSCRIPT_LOAD_ERROR = 'Session transcript could not be loaded.';
 
 /** The Changes inspector is not part of the default Activity entry graph. */
 const ChangesPanel = lazy(() => import('../changes/ChangesPanel'));
@@ -161,19 +173,26 @@ function BranchHeader({
   const session = detail?.session;
   const parent = snapshot?.sessions.find((s) => s.id === session?.parent_session_id);
   return (
-    <SessionHeader
-      homePath={detail?.home_path ?? homePath}
-      session={session}
-      parentAgent={parent?.agent}
-      parentDescription={parent?.description}
-      activeWorkflow={snapshot?.workflows.find(
-        (run) => run.session_id === session?.id && run.status === 'active',
-      )}
-      onSelectSession={onSelect}
-      onBack={onBack}
-      actions={chat && stop.button}
-      findControl={findControl}
-    />
+    <ChunkErrorBoundary
+      errorTitle={SESSION_HEADER_LOAD_ERROR}
+      navigation={<ViewHeader className="sf-detail-head" onBack={onBack} />}
+    >
+      <Suspense fallback={null}>
+        <SessionHeader
+          homePath={detail?.home_path ?? homePath}
+          session={session}
+          parentAgent={parent?.agent}
+          parentDescription={parent?.description}
+          activeWorkflow={snapshot?.workflows.find(
+            (run) => run.session_id === session?.id && run.status === 'active',
+          )}
+          onSelectSession={onSelect}
+          onBack={onBack}
+          actions={chat && stop.button}
+          findControl={findControl}
+        />
+      </Suspense>
+    </ChunkErrorBoundary>
   );
 }
 
@@ -271,7 +290,8 @@ function WorkbenchShell({
   const reportPreviewPath = useCallback((path?: string) => {
     setLoadedPreviewPath(path);
   }, []);
-  const chatList = useChatList(id, sidebarRouteTarget);
+  const projectGroups = useProjectGroupsScope();
+  const chatList = useChatList(id, sidebarRouteTarget, projectGroups);
   const { homePath } = chatList;
   const fileAvailability = useFileAvailabilityStore();
   const [grantEpoch, setGrantEpoch] = useState(() => fileAvailability.epoch);
@@ -394,6 +414,7 @@ function WorkbenchShell({
     selected: id,
     project: snapshot?.task.project.key,
     archived: confirmed ? snapshot?.task.archived : undefined,
+    projectGroupScopeKey: projectGroups.scopeKey,
     dismiss,
     reconcileDeleted,
     reconcileProjectDeleted,
@@ -425,6 +446,7 @@ function WorkbenchShell({
     activeTranscriptCovered || viewingSession || memory.searchOpen || memory.settings[0] !== null;
   const {
     unseen,
+    filterUnseen,
     error,
     outcomeCursor,
     outcomesCut,
@@ -743,7 +765,14 @@ function WorkbenchShell({
   useEffect(() => {
     if (id && taskNotFound) reconcileMissing(id);
   }, [id, taskNotFound]);
-  const failures = [...unseen.values()].filter((label) => label === 'Failed').length;
+  const scopedUnseen = useMemo(
+    () => filterUnseen(projectGroups.matches),
+    [filterUnseen, projectGroups.matches],
+  );
+  const failures = useMemo(
+    () => [...scopedUnseen.values()].filter((label) => label === 'Failed').length,
+    [scopedUnseen],
+  );
   const inspectorCovered = boardOpen || overlay === 'Chats' || focusMode === 'center';
   const filesExposed = activity.visible && !inspectorCovered;
   const canFocusCenter =
@@ -1094,48 +1123,52 @@ function WorkbenchShell({
           </div>
         )}
 
-        <TranscriptView
-          key={sessionId}
-          positions={positions}
-          covered={!timelineVisible}
-          onOpenFile={openTranscriptFile}
-          onSelect={handleSelectSession}
-          history={sessionDetail.history}
-          sessionId={sessionDetail.session.id}
-          taskId={sessionDetail.session.root_orchestrator_id}
-          grantEpoch={grantEpoch}
-          toolRevisions={sessionDetail.toolRevisions}
-          placementResetGen={sessionDetail.placementResetGen}
-          memoryRef={sessionDetail.session.memory_ref}
-          sessionActive={sessionDetail.session.status === 'running'}
-          expandedMembers={sessionGroup?.members}
-          entries={visibleEntries}
-          activeTurn={sessionDetail.active_turn}
-          pages={{
-            before: sessionDetail.has_before,
-            after: sessionDetail.has_after,
-            busy: detail.paging,
-            older: async () => {
-              await detail.loadOlder();
-            },
-            newer: async () => {
-              await detail.loadNewer();
-            },
-            top: detail.jumpToTop,
-            latest: detail.jumpToLatest,
-          }}
-          pagingError={detail.pagingError}
-          historyPosition={detail.historyPosition}
-          seekHistory={detail.seekHistory}
-          historyTarget={detail.historyTarget}
-          memoryLanding={memory.landing}
-          find={findBar}
-          notice={memory.notice}
-          setViewport={detail.setViewport}
-          registerFollowing={detail.registerFollowing}
-          sessions={snapshot?.sessions}
-          subagentRoles={sessionDetail.subagent_roles}
-        />
+        <ChunkErrorBoundary key={`transcript:${sessionId}`} errorTitle={TRANSCRIPT_LOAD_ERROR}>
+          <Suspense fallback={<ChunkLoading />}>
+            <TranscriptView
+              key={sessionId}
+              positions={positions}
+              covered={!timelineVisible}
+              onOpenFile={openTranscriptFile}
+              onSelect={handleSelectSession}
+              history={sessionDetail.history}
+              sessionId={sessionDetail.session.id}
+              taskId={sessionDetail.session.root_orchestrator_id}
+              grantEpoch={grantEpoch}
+              toolRevisions={sessionDetail.toolRevisions}
+              placementResetGen={sessionDetail.placementResetGen}
+              memoryRef={sessionDetail.session.memory_ref}
+              sessionActive={sessionDetail.session.status === 'running'}
+              expandedMembers={sessionGroup?.members}
+              entries={visibleEntries}
+              activeTurn={sessionDetail.active_turn}
+              pages={{
+                before: sessionDetail.has_before,
+                after: sessionDetail.has_after,
+                busy: detail.paging,
+                older: async () => {
+                  await detail.loadOlder();
+                },
+                newer: async () => {
+                  await detail.loadNewer();
+                },
+                top: detail.jumpToTop,
+                latest: detail.jumpToLatest,
+              }}
+              pagingError={detail.pagingError}
+              historyPosition={detail.historyPosition}
+              seekHistory={detail.seekHistory}
+              historyTarget={detail.historyTarget}
+              memoryLanding={memory.landing}
+              find={findBar}
+              notice={memory.notice}
+              setViewport={detail.setViewport}
+              registerFollowing={detail.registerFollowing}
+              sessions={snapshot?.sessions}
+              subagentRoles={sessionDetail.subagent_roles}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       </>
     );
   };
@@ -1159,7 +1192,7 @@ function WorkbenchShell({
       chats,
       activity,
       inspectorButton,
-      unseen: unseen.size,
+      unseen: scopedUnseen.size,
       failures,
       active: activeSubagents,
       projectGit: projectRoute?.isGit,
@@ -1173,7 +1206,7 @@ function WorkbenchShell({
       focusMode,
       handleRestoreWidth,
       projectRoute?.isGit,
-      unseen.size,
+      scopedUnseen.size,
     ],
   );
   const handleSelectActivityTask = useCallback(
@@ -1191,6 +1224,8 @@ function WorkbenchShell({
     setFocusMode('none');
     dismiss();
   }, [clearLocalInspection, dismiss]);
+  const openSettings = memory.settings[1];
+  const handleOpenGroupSettings = useCallback(() => openSettings('groups'), [openSettings]);
   const handleOpenAddProject = useCallback(() => setProjectDialog({ kind: 'add' }), []);
   const handleOpenProjectSettings = useCallback(
     (project: TaskCard['project']) => setProjectDialog({ kind: 'settings', project }),
@@ -1231,6 +1266,8 @@ function WorkbenchShell({
       <ProjectDialogs
         dialog={projectDialog}
         homePath={homePath}
+        activeGroupIds={projectGroups.realGroupIds}
+        onManageGroups={handleOpenGroupSettings}
         onClose={() => setProjectDialog(undefined)}
         onAdded={(project) => {
           chatList.revealProject(project.key);
@@ -1243,6 +1280,7 @@ function WorkbenchShell({
         connectionState={connectionState}
         activity={chatList.activity}
         quota={quota}
+        projectGroups={projectGroups}
         selectedTaskId={id}
         onSelectActivityTask={handleSelectActivityTask}
         themeMode={themeMode}
@@ -1279,6 +1317,9 @@ function WorkbenchShell({
                   : undefined
               }
               initialProject={memory.searchProject}
+              activeGroups={projectGroups.selected}
+              groupScopeLabel={projectGroups.scopeLabel}
+              fullGroupScopeLabel={projectGroups.fullScopeLabel}
               projects={chatList.first?.projects.map((project) => ({
                 key: project.key,
                 name: project.name,
@@ -1311,6 +1352,7 @@ function WorkbenchShell({
           <Chats
             exposed={chats.visible && !boardOpen && overlay !== 'Activity' && focusMode === 'none'}
             chatList={chatList}
+            projectGroups={projectGroups}
             lifecycle={lifecycle}
             selected={id}
             selectedProject={projectKey}
@@ -1619,6 +1661,7 @@ function WorkbenchShell({
                   onSelect={uncoverSelection}
                   unseen={unseen}
                   projectSort={chatList.projectSort}
+                  projectGroups={projectGroups}
                 />
               </Suspense>
             </ChunkErrorBoundary>

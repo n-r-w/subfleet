@@ -47,6 +47,7 @@ func TestInterruptedProjectCleanup(t *testing.T) {
 		FolderName:    "demo",
 		InitializeGit: false,
 		RepositoryURL: mo.Some("git@example.org:org/demo.git"),
+		GroupIDs:      nil,
 	})
 	require.NoError(t, err)
 	require.NoError(t, m.svc.Close(t.Context()))
@@ -86,6 +87,7 @@ func TestInvalidProjectCreation(t *testing.T) {
 			FolderName:    tc.name,
 			InitializeGit: tc.init,
 			RepositoryURL: mo.EmptyableToOption(tc.remote),
+			GroupIDs:      nil,
 		})
 		// Assert a typed error is available at the boundary.
 		require.ErrorIs(t, err, workspace.ErrInvalidRequest, "%+v", tc)

@@ -217,6 +217,13 @@
   color: var(--sf-text-muted);
 }
 
+.sf-board-empty-actions {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .sf-board-page-error,
 .sf-stage-edit-error {
   color: var(--sf-hl-keyword);

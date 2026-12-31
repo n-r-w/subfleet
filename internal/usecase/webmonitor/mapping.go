@@ -190,30 +190,32 @@ type normalizedFailure struct {
 
 // normalizedSessionBase holds wire-visible SessionSummary fields in comparable value form.
 type normalizedSessionBase struct {
-	MemoryEligible     bool                         // Whether the session can expose a memory reference when enabled.
-	TranscriptCursor   int64                        // Highest cursor affecting session history.
-	Waiting            bool                         // Active wait flag on the session.
-	ID                 string                       // Operator session identifier.
-	LocalID            string                       // Backend-local session identifier.
-	OrchestratorID     string                       // Direct owning orchestrator identifier.
-	RootOrchestratorID string                       // Top-level orchestrator identifier.
-	ParentSessionID    mo.Option[string]            // Optional parent session identifier.
-	Agent              string                       // Configured subagent role name.
-	Initiator          string                       // Identity that initiated the session.
-	CWD                string                       // Requested working directory path.
-	PhysicalCWD        string                       // Resolved canonical working directory path.
-	Status             execution.Status             // Effective session lifecycle status.
-	Outcome            mo.Option[execution.Outcome] // Latest turn outcome, when settled.
-	StoppedBy          mo.Option[string]            // Identity that stopped the session, when stopped.
-	Description        string                       // Short session task description.
-	HasWriteFault      bool                         // Reports whether a write fault affects the session.
-	WriteFault         mo.Option[normalizedFailure] // Normalized live or stored write fault.
-	Failure            mo.Option[normalizedFailure] // Normalized execution failure diagnostic.
-	CreatedAt          string                       // RFC3339Nano UTC creation timestamp.
-	UpdatedAt          string                       // RFC3339Nano UTC last update timestamp.
-	LastTurnAt         mo.Option[string]            // Optional RFC3339Nano UTC last turn timestamp.
-	LastActivityAt     mo.Option[string]            // Optional RFC3339Nano UTC last activity timestamp.
-	LatestActivityAt   string                       // RFC3339Nano UTC combined latest activity timestamp.
+	MemoryEligible     bool                              // Whether the session can expose a memory reference when enabled.
+	TranscriptCursor   int64                             // Highest cursor affecting session history.
+	Waiting            bool                              // Active wait flag on the session.
+	ID                 string                            // Operator session identifier.
+	LocalID            string                            // Backend-local session identifier.
+	OrchestratorID     string                            // Direct owning orchestrator identifier.
+	RootOrchestratorID string                            // Top-level orchestrator identifier.
+	ParentSessionID    mo.Option[string]                 // Optional parent session identifier.
+	Agent              string                            // Configured subagent role name.
+	Initiator          string                            // Identity that initiated the session.
+	CWD                string                            // Requested working directory path.
+	PhysicalCWD        string                            // Resolved canonical working directory path.
+	Status             execution.Status                  // Effective session lifecycle status.
+	Outcome            mo.Option[execution.Outcome]      // Latest turn outcome, when settled.
+	StoppedBy          mo.Option[string]                 // Identity that stopped the session, when stopped.
+	Description        string                            // Short session task description.
+	HasWriteFault      bool                              // Reports whether a write fault affects the session.
+	WriteFault         mo.Option[normalizedFailure]      // Normalized live or stored write fault.
+	Failure            mo.Option[normalizedFailure]      // Normalized execution failure diagnostic.
+	ContextUsage       mo.Option[execution.ContextUsage] // Latest reported context window footprint.
+	SessionUsage       mo.Option[execution.SessionUsage] // Cumulative backend-reported token usage and cost.
+	CreatedAt          string                            // RFC3339Nano UTC creation timestamp.
+	UpdatedAt          string                            // RFC3339Nano UTC last update timestamp.
+	LastTurnAt         mo.Option[string]                 // Optional RFC3339Nano UTC last turn timestamp.
+	LastActivityAt     mo.Option[string]                 // Optional RFC3339Nano UTC last activity timestamp.
+	LatestActivityAt   string                            // RFC3339Nano UTC combined latest activity timestamp.
 }
 
 // normalizedSessionSummary holds all wire-visible SessionDetail fields in comparable value form.
@@ -251,6 +253,8 @@ func normalizeSessionBase(s *webcontroller.SessionSummary) normalizedSessionBase
 		HasWriteFault:      s.HasWriteFault,
 		WriteFault:         normalizeFailure(s.WriteFault),
 		Failure:            normalizeFailure(s.Failure),
+		ContextUsage:       s.ContextUsage,
+		SessionUsage:       s.SessionUsage,
 		CreatedAt:          s.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:          s.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		LastTurnAt:         formatOptionalTime(s.LastTurnAt),

@@ -12,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/branch"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 )
 
 // TestArchiveProject preserves live conflicts and aborts a failed release without committing archive.
@@ -25,9 +26,11 @@ func TestArchiveProject(t *testing.T) {
 	svc := New(store, execution, live, nil, nil, nil, NewMockTerminals(ctrl))
 	ctx := t.Context()
 	selection := Selection{
-		Task:         "",
-		Project:      "p_fixture",
-		RestoringIDs: mo.None[[]string](),
+		Task:             "",
+		Project:          "p_fixture",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}
 	conflict := ActiveWorkError{
 		RunningChats:           1,
@@ -39,6 +42,7 @@ func TestArchiveProject(t *testing.T) {
 		DeleteProjectRecord: false,
 		IDs:                 []string{"orch-1"},
 		Members:             []branch.Node{{}},
+		Groups:              projectgroup.Filter{},
 	}
 	failed := errors.New("handle close failed")
 	rollbackFailure := errors.New("injected rollback failure")
@@ -71,9 +75,11 @@ func TestRestoreProject(t *testing.T) {
 	ctx := t.Context()
 	batch := mo.Some([]string{"orch-1", "orch-2"})
 	selection := Selection{
-		Task:         "",
-		Project:      "p_fixture",
-		RestoringIDs: batch,
+		Task:             "",
+		Project:          "p_fixture",
+		RestoringIDs:     batch,
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}
 	changed := []string{"orch-2"}
 	gomock.InOrder(

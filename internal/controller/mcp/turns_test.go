@@ -110,6 +110,8 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 				MayHaveEffects: false,
 			},
 		),
+		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	view := delegation.View{
 		Delivered:          false,

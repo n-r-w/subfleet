@@ -1,9 +1,17 @@
 import { replaceEqualDeep, useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchTasks } from '../../api/client';
-import type { FleetActivity, ProjectSort, TaskCard, TaskFilters, TaskSort } from '../../api/types';
+import type {
+  FleetActivity,
+  ProjectSort,
+  TaskCard,
+  TaskFilters,
+  TaskSearchMode,
+  TaskSort,
+} from '../../api/types';
 import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
 import { usePreference, useStoredValue } from '../../state/usePreference';
+import type { ProjectGroupsScope } from '../../state/useProjectGroups';
 import { useWorkStages } from '../../state/useWorkStages';
 import { isParkedStage, UNSTAGED_STAGE_TOKEN } from '../workstages/workStageMeta';
 
@@ -12,6 +20,9 @@ const projectLimit = 6;
 
 /** Stable selection when no stage filter is configured. */
 const noStages: string[] = [];
+
+/** Default in-memory active sidebar search mode. */
+const defaultSearchMode: TaskSearchMode = 'all';
 
 // Shared preference and supported sort values for Chats and Archive.
 const projectSortPreference = 'subfleet:project-sort';
@@ -28,6 +39,16 @@ export const stageTaskSort = 'stage';
 /** Uses creation time inside each project, without live activity reshuffling. */
 export const createdTaskSort = 'created';
 
+/** Local sidebar filter subset independent of global project groups and sort orders. */
+interface SidebarFilters {
+  /** Whether the sidebar is browsing Archive instead of Active chats. */
+  archived?: boolean;
+  /** Debounced text query shared between Active and Archive views. */
+  q?: string;
+  /** Selected work-stage IDs and/or the unstaged stage token. */
+  stage?: string[];
+}
+
 /** Parses persisted project disclosure keys. */
 function parseProjectKeys(raw: string): string[] {
   const value: unknown = JSON.parse(raw);
@@ -40,7 +61,11 @@ function toggle(keys: string[], key: string) {
 }
 
 // Owns list filters, disclosure, and the exact row order shared with lifecycle navigation.
-export function useChatList(selected?: string, routeTarget?: string) {
+export function useChatList(
+  selected: string | undefined,
+  routeTarget: string | undefined,
+  projectGroups: ProjectGroupsScope,
+) {
   const routeTargetRef = useRef(routeTarget);
   // Tracks explicit user sidebar toggles so late task confirmations for the same route cannot override them.
   const manualTargetRef = useRef<string | undefined>(undefined);
@@ -70,10 +95,9 @@ export function useChatList(selected?: string, routeTarget?: string) {
     parseProjectKeys,
     JSON.stringify,
   );
-  const [filters, setFilters] = useState<
-    Omit<TaskFilters, 'project_sort' | 'task_sort' | 'parked_last'>
-  >({});
+  const [filters, setFilters] = useState<SidebarFilters>({});
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [searchMode, setSearchMode] = useState<TaskSearchMode>(defaultSearchMode);
   const archived = filters.archived === true;
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useStoredValue<string[]>(
@@ -83,6 +107,11 @@ export function useChatList(selected?: string, routeTarget?: string) {
     JSON.stringify,
   );
   const [archiveCollapsed, setArchiveCollapsed] = useState<string[]>([]);
+  // Temporary per-search expansion for compact Projects-mode matches, keyed to reset automatically when query/mode changes.
+  const [projectsSearchExpansion, setProjectsSearchExpansion] = useState<{
+    key: string;
+    keys: string[];
+  }>({ key: '', keys: noStages });
   const [full, setFull] = useState<string[]>([]);
   useEffect(() => {
     const q = search.trim() || undefined;
@@ -92,6 +121,11 @@ export function useChatList(selected?: string, routeTarget?: string) {
     );
     return () => clearTimeout(timer);
   }, [search]);
+
+  const projectsSearchCompact = !archived && searchMode === 'projects' && !!filters.q;
+  const projectsSearchKey = projectsSearchCompact ? `${searchMode}:${filters.q ?? ''}` : '';
+  const projectsSearchExpanded =
+    projectsSearchExpansion.key === projectsSearchKey ? projectsSearchExpansion.keys : noStages;
 
   const selectedStages = filters.stage ?? noStages;
   const hasStageFilter = selectedStages.some((id) => id !== UNSTAGED_STAGE_TOKEN);
@@ -115,10 +149,14 @@ export function useChatList(selected?: string, routeTarget?: string) {
     hasStageFilter,
   ]);
 
+  const groupScopeKey = projectGroups.scopeKey;
+  const selectedGroups = projectGroups.selected;
   const folding = !archived && foldParked && !filters.q && selectedStages.length === 0;
   const parkedLast = folding && taskSort === createdTaskSort;
-  const request = {
+  const request: TaskFilters = {
     ...filters,
+    group: selectedGroups.length > 0 ? selectedGroups : undefined,
+    search_mode: !archived && searchMode !== defaultSearchMode ? searchMode : undefined,
     project_sort: projectSort,
     task_sort: archived ? createdTaskSort : taskSort,
     parked_last: parkedLast,
@@ -145,19 +183,24 @@ export function useChatList(selected?: string, routeTarget?: string) {
   });
   const pages = list.data?.pages;
   const first = pages?.[0];
-  // Archive totals are independent of filters, so keep the last count while switching queries.
-  const [lastArchivedCount, setLastArchivedCount] = useState(0);
-  const archivedCount = first?.archived_count ?? lastArchivedCount;
+  // Retain the last archived count strictly within the same global group scope.
+  const [retainedArchive, setRetainedArchive] = useState<{ scopeKey: string; count: number }>({
+    scopeKey: groupScopeKey,
+    count: 0,
+  });
+  const sameScopeArchivedCount =
+    retainedArchive.scopeKey === groupScopeKey ? retainedArchive.count : 0;
+  const archivedCount = first?.archived_count ?? sameScopeArchivedCount;
   useLayoutEffect(() => {
-    if (archivedCount !== lastArchivedCount) setLastArchivedCount(archivedCount);
-  }, [archivedCount, lastArchivedCount]);
-  const activeFilterCount = [
-    filters.project,
-    filters.checkout,
-    filters.active_workflow,
-    filters.hide_external,
-    selectedStages.length > 0,
-  ].filter(Boolean).length;
+    if (
+      first?.archived_count !== undefined &&
+      (retainedArchive.scopeKey !== groupScopeKey || retainedArchive.count !== first.archived_count)
+    ) {
+      setRetainedArchive({ scopeKey: groupScopeKey, count: first.archived_count });
+    }
+  }, [first?.archived_count, groupScopeKey, retainedArchive.count, retainedArchive.scopeKey]);
+  const archiveScopeFingerprint = first?.archive_scope_fingerprint;
+  const activeFilterCount = selectedStages.length;
 
   const { cards, totals, projectedSections } = useMemo(() => {
     const cards = new Map(
@@ -189,7 +232,9 @@ export function useChatList(selected?: string, routeTarget?: string) {
       const items = groups.get(key) ?? [];
       const project = projects.get(key) ?? items[0]?.project;
       if (!project) return [];
-      const closed = (archived ? archiveCollapsed : collapsed).includes(key);
+      const closed = projectsSearchCompact
+        ? !projectsSearchExpanded.includes(key)
+        : (archived ? archiveCollapsed : collapsed).includes(key);
       const parkedCards = folding
         ? items.filter((task) => isParkedStage(task.work_stage?.category))
         : [];
@@ -249,6 +294,8 @@ export function useChatList(selected?: string, routeTarget?: string) {
     archived,
     archiveCollapsed,
     collapsed,
+    projectsSearchCompact,
+    projectsSearchExpanded,
     folding,
     filters.q,
     selectedStages.length,
@@ -305,10 +352,11 @@ export function useChatList(selected?: string, routeTarget?: string) {
     }
   }
 
-  // Explicit Add project reveals a new zero-chat section even from a filtered view.
+  // Explicit Add project or activity navigation reveals a project without resetting TopBar groups.
   function revealProject(project: string) {
     setFilters({});
     setSearch('');
+    setSearchMode(defaultSearchMode);
     expandActiveProject(project);
   }
 
@@ -327,6 +375,7 @@ export function useChatList(selected?: string, routeTarget?: string) {
     setProjectSort,
     setTaskSort,
     setFoldParked,
+    setSearchMode,
     openArchive,
     activeWorkspace,
     syncView,
@@ -334,7 +383,12 @@ export function useChatList(selected?: string, routeTarget?: string) {
     clearSearch,
     clearFilters,
     toggleCollapsed: (key: string) => {
-      if (archived) setArchiveCollapsed((keys) => toggle(keys, key));
+      if (projectsSearchCompact) {
+        setProjectsSearchExpansion((prev) => ({
+          key: projectsSearchKey,
+          keys: toggle(prev.key === projectsSearchKey ? prev.keys : [], key),
+        }));
+      } else if (archived) setArchiveCollapsed((keys) => toggle(keys, key));
       else setCollapsed(toggle(collapsed, key));
     },
     toggleParked: (key: string) => setExpandedParked(toggle(expandedParked, key)),
@@ -348,6 +402,7 @@ export function useChatList(selected?: string, routeTarget?: string) {
       setProjectSort: (sort: ProjectSort) => latest.current.setProjectSort(sort),
       setTaskSort: (sort: TaskSort) => latest.current.setTaskSort(sort),
       setFoldParked: (fold: boolean) => latest.current.setFoldParked(fold),
+      setSearchMode: (mode: TaskSearchMode) => latest.current.setSearchMode(mode),
       openArchive: (preserveSearch?: boolean) => latest.current.openArchive(preserveSearch),
       activeWorkspace: (project?: string) => latest.current.activeWorkspace(project),
       syncView: (archived: boolean, project?: string, forceReveal?: boolean) =>
@@ -379,10 +434,10 @@ export function useChatList(selected?: string, routeTarget?: string) {
     // The selected card identifies a draft target before its history arrives.
     selectedCard: selected ? cards.get(selected)?.task : undefined,
     filters,
-    setFilters,
     archived,
     search,
     setSearch,
+    searchMode,
     sections,
     onPointerDown,
     listScope: JSON.stringify(request),
@@ -397,6 +452,7 @@ export function useChatList(selected?: string, routeTarget?: string) {
     first,
     activity,
     archivedCount,
+    archiveScopeFingerprint,
     activeFilterCount,
     homePath: first?.home_path,
     hostUser: first?.host_user,

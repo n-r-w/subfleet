@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -54,12 +55,17 @@ type rpcCall struct {
 
 // Transport owns correlated RPC command writes and loss classification for one Pi process.
 type Transport struct {
-	process    *proc.Process
-	readerDone <-chan struct{}         // Closed when the protocol reader goroutine exits.
-	pending    atomic.Pointer[rpcCall] // Currently outstanding RPC command, if any.
-	epoch      uint64                  // Handle epoch attached to emitted driver events.
-	events     chan<- executionuc.DriverEvent
-	managed    *managedSession // Managed session state when opened via OpenManaged.
+	process       *proc.Process
+	readerDone    <-chan struct{}         // Closed when the protocol reader goroutine exits.
+	rpc           sync.Mutex              // Serializes command ownership across managed and delegated RPC calls.
+	pending       atomic.Pointer[rpcCall] // Currently outstanding RPC command, if any.
+	window        atomic.Int64            // Active model capacity shared between RPC queries and the event reader.
+	totalsMu      sync.Mutex              // Serializes cumulative usage updates between stats and stream events.
+	baselineKnown bool                    // Reports whether totals has an established session baseline.
+	totals        execution.SessionUsage  // Cumulative session token and cost totals synchronized with Pi.
+	epoch         uint64                  // Handle epoch attached to emitted driver events.
+	events        chan<- executionuc.DriverEvent
+	managed       *managedSession // Managed session state when opened via OpenManaged.
 }
 
 // Transport implements the managed controls.
@@ -75,15 +81,21 @@ func NewTransport(
 	process *proc.Process,
 	readerDone <-chan struct{},
 	epoch uint64,
+	resumed bool,
 	events chan<- executionuc.DriverEvent,
 ) *Transport {
 	return &Transport{
-		process:    process,
-		readerDone: readerDone,
-		pending:    atomic.Pointer[rpcCall]{},
-		epoch:      epoch,
-		events:     events,
-		managed:    nil,
+		process:       process,
+		readerDone:    readerDone,
+		rpc:           sync.Mutex{},
+		pending:       atomic.Pointer[rpcCall]{},
+		window:        atomic.Int64{},
+		totalsMu:      sync.Mutex{},
+		baselineKnown: !resumed,
+		totals:        execution.SessionUsage{},
+		epoch:         epoch,
+		events:        events,
+		managed:       nil,
 	}
 }
 
@@ -142,6 +154,9 @@ func SubmitPrompt(ctx context.Context, t *Transport, input executionuc.Input, fo
 	intent := executionuc.NewBarrierEvent(barrier, t.epoch).ForAttempt(call.attemptID)
 	if barrierErr := intent.Publish(ctx, t.events); barrierErr != nil {
 		return barrierErr
+	}
+	if !t.hasUsageBaseline() || t.window.Load() == 0 {
+		t.refreshUsage(ctx)
 	}
 	return t.request(ctx, call)
 }
@@ -257,10 +272,8 @@ func newRPCCall(kind, message, steering, source string) (*rpcCall, error) {
 
 // request publishes the correlation before writing and waits for its bounded reply.
 func (t *Transport) request(ctx context.Context, call *rpcCall) error {
-	if t.managed != nil {
-		t.managed.rpc.Lock()
-		defer t.managed.rpc.Unlock()
-	}
+	t.rpc.Lock()
+	defer t.rpc.Unlock()
 	if call.steer != nil {
 		return t.requestSteer(ctx, call)
 	}

@@ -65,7 +65,7 @@ func (s *Service) startOperation(ctx context.Context, id string, request operati
 		}
 		if !s.expired(op) {
 			s.mu.Unlock()
-			if op.request != request {
+			if !op.request.equal(request) {
 				return ProvisionOperation{}, workspace.ErrOperationConflict
 			}
 			return s.waitAdmission(ctx, op)
@@ -109,23 +109,25 @@ func (s *Service) admitProvisionLocked(
 	}
 	s.operations[id] = op
 	s.wg.Add(1)
-	// New projects need no durable worktree reservation before the worker starts.
-	if request.project.OperationID != "" {
-		value := op.value
-		close(op.admitted)
+	isProject := request.project.OperationID != ""
+	var plan provisionPlan
+	var err error
+	if !isProject || len(request.project.GroupIDs) > 0 {
+		// Validate optional project groups or reserve a durable worktree outside the mutex.
 		s.mu.Unlock()
-		go s.runProject(life, cancel, op)
-		return value, nil
+		stopOnDisconnect := context.AfterFunc(ctx, cancel)
+		if isProject {
+			err = s.repo.ValidateProjectGroupIDs(life, request.project.GroupIDs)
+		} else {
+			plan, err = s.prepareProvision(life, request.worktree)
+		}
+		stopOnDisconnect()
+		s.mu.Lock()
 	}
-	s.mu.Unlock()
-	stopOnDisconnect := context.AfterFunc(ctx, cancel)
-	plan, err := s.prepareProvision(life, request.worktree)
-	stopOnDisconnect()
-	s.mu.Lock()
 	op.admitErr = err
 	if err != nil {
 		delete(s.operations, id)
-	} else if plan.Remote.IsSome() {
+	} else if !isProject && plan.Remote.IsSome() {
 		op.value.Phase = workspace.ProvisionPhaseFetching
 	}
 	value := op.value
@@ -136,7 +138,11 @@ func (s *Service) admitProvisionLocked(
 		s.wg.Done()
 		return ProvisionOperation{}, err
 	}
-	go s.runProvision(life, cancel, op, plan)
+	if isProject {
+		go s.runProject(life, cancel, op)
+	} else {
+		go s.runProvision(life, cancel, op, plan)
+	}
 	return value, nil
 }
 
@@ -232,7 +238,7 @@ func (s *Service) provisionProject(ctx context.Context, r ProvisionRequest) (wor
 		)
 	}
 	if r.ProjectKey != "" {
-		p, _, err := s.resolveProject(ctx, r.ProjectKey)
+		p, err := s.resolveProject(ctx, r.ProjectKey)
 		return p, err
 	}
 	p, err := s.resolvePath(ctx, r.ProjectPath)

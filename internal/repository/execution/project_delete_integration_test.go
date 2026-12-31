@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
@@ -34,9 +35,11 @@ func TestDeleteRegisteredProjectWithoutTasks(t *testing.T) {
  VALUES('wt','project','/wt','managed','creating',0,0)`)
 	require.NoError(t, err)
 	selection := uc.Selection{
-		Task:         "",
-		Project:      "project",
-		RestoringIDs: mo.None[[]string](),
+		Task:             "",
+		Project:          "project",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}
 
 	// Act and assert that zero tasks do not hide the registered project's active worktree.
@@ -120,9 +123,11 @@ func TestProjectDeleteRejectsNewExternalRoot(t *testing.T) {
  UPDATE orchestrators SET physical_cwd=?2 WHERE id='orch-1'`, key, root)
 	require.NoError(t, err)
 	selection := uc.Selection{
-		Task:         "",
-		Project:      key,
-		RestoringIDs: mo.None[[]string](),
+		Task:             "",
+		Project:          key,
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}
 	admitted, err := repo.AdmitDelete(ctx, selection, false, false, true)
 	require.NoError(t, err)

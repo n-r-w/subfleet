@@ -532,17 +532,22 @@ describe('DiffView', () => {
       if (middleLine) middleLine.textContent = 'pending reload draft';
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('button', { name: 'Reload diff' })).toBeVisible();
+    const reloadDiffButton = await screen.findByRole('button', { name: 'Reload diff' });
+    expect(reloadDiffButton).toBeVisible();
 
-    // Act: trigger Reload diff while the fresh diff request stays pending.
-    fireEvent.click(screen.getByRole('button', { name: 'Reload diff' }));
+    // Act: trigger Reload diff twice rapidly while the fresh diff request stays pending.
+    fireEvent.click(reloadDiffButton);
+    fireEvent.click(reloadDiffButton);
     await waitFor(() => expect(diffCalls).toBeGreaterThanOrEqual(2));
     // Give React effects a turn to run so any overlapping observed query would have started.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
 
-    // Assert only one GET was issued for the new generation and the draft remains intact while pending.
+    // Assert only one GET was issued, Reload diff locked with stable loading, and draft remained intact.
+    expect(reloadDiffButton).toBeDisabled();
+    expect(reloadDiffButton).toHaveClass('sf-stable-loading');
+    expect(reloadDiffButton).toHaveClass('ant-btn-loading');
     expect(diffCalls).toBe(2);
     expect(editableTextbox.textContent).toContain('pending reload draft');
 

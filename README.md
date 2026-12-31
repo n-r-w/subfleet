@@ -48,7 +48,7 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
   <img src="docs/assets/workbench-new-worktree.png" alt="New chat in checkout-service with New worktree selected, origin/main as the base, and the project setup script enabled" />
 </p>
 
-**Name a project** in **Add project** or change its name later under **Project settings → General**. Leave **Project name** blank to use the folder name. Renaming a project changes its label in Subfleet, not the directory or its chats.
+**Name and group a project** in **Add project** or update both later under **Project settings → General**, and manage your many-to-many project groups in **Settings → Project groups**. Leave **Project name** blank to use the folder name. Renaming a project or editing its groups changes how it is organized in Subfleet, not the directory or its chats.
 
 **Inspect, import, and clean up worktrees**, configure per-project setup scripts, or exclude a project from memory in **Project settings**:
 
@@ -137,7 +137,7 @@ Works out of the box with local full-text search (no external server required); 
 
 Open `http://127.0.0.1:7337/` whenever `subfleet serve` is running. Web Workbench brings managed chats and external CLI orchestrators together in one browser workspace:
 
-- **Projects, work stages, and isolated Git worktrees:** organize chats by project and customizable work stages (`Research`, `Active`, `Waiting`, `On hold`) in the sidebar and **Workspace board**, launch parallel work in fresh or shared Git worktrees with optional per-project setup scripts, import existing external worktrees, and clean up finished worktrees safely without losing chat history.
+- **Projects, project groups, work stages, and isolated Git worktrees:** organize projects into many-to-many groups with a top-bar multi-select scope across Chats, Archive, **Workspace board**, and History search, search projects and chats explicitly (`All / Projects / Chats`) with a one-click **Stages and folding** popover, track customizable work stages (`Research`, `Active`, `Waiting`, `On hold`), launch parallel work in fresh or shared Git worktrees with optional per-project setup scripts, import existing external worktrees, and clean up finished worktrees safely without losing chat history.
 - **Managed chats and context compaction:** launch named orchestrator profiles (`orchestrator.managed`) on Pi, Codex, Antigravity, or any ACP CLI with an optional workflow, switch models and thinking levels, monitor context window usage and trigger compaction (`/compact`), attach images where supported, and use `@` file mentions or `/` commands.
 - **Subscription quota visibility:** see remaining or used subscription quota, burn pace, and reset countdowns across configured Antigravity and Codex subscriptions directly in the TopBar and breakdown popover, with per-subscription visibility switches in **Settings → General**.
 - **Queue and Steer:** queue follow-up turns while a chat is busy (with inline editing, pausing, and withdrawal) or steer an in-flight reply when supported.
@@ -149,7 +149,7 @@ Open `http://127.0.0.1:7337/` whenever `subfleet serve` is running. Web Workbenc
 - **Open in an external editor:** open a chat’s working directory, a project checkout, or a file in your preferred desktop editor. Use the arrow beside the editor name to change the default or override the automatic local/SSH connection.
 - **Project View:** click a registered project’s name in Chats to open it without starting a chat. Browse Files, inspect and work with Git Changes, or open a Terminal. Pick a checkout to switch all three together. Files and diffs open inline, and Terminal shows the same shell tabs from Project View and chats in the same directory. Separate checkouts keep their own tabs.
 - **Git operations:** In **Changes**, inspect staged, unstaged, and committed diffs; stage and commit files; create or switch branches; and fetch, pull, push, or publish. Create or open GitHub pull requests and GitLab merge requests using `gh` or `glab` on the Subfleet host. You can optionally draft commit messages and review text with AI. Set writing preferences in **Settings** and override them in **Project Settings**; both are saved across restarts.
-- **Archive, live reload, and optional LAN access:** archive or restore chats and whole projects, reload `config.yaml` with one click, and optionally expose Workbench to trusted devices on your LAN (see [Trusted LAN access](docs/operation.md#trusted-lan-access)).
+- **Archive, live reload, and optional LAN access:** archive or restore chats and whole projects, automatically move long-inactive idle items to Archive (`server.auto_archive_after_days`, default 30 days), reload `config.yaml` with one click, and optionally expose Workbench to trusted devices on your LAN (see [Trusted LAN access](docs/operation.md#trusted-lan-access)).
 
 ## Quick start
 

@@ -18,6 +18,7 @@ import {
   useMonitorInterest,
 } from '../../state/useLiveWorkspace';
 import { useMonitorRead } from '../../state/useMonitorRead';
+import { useRetainedQueryError } from '../../state/useRetainedQueryError';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { countSourceLines, type LineRange } from '../codeeditor/textFormat';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
@@ -150,6 +151,7 @@ export function FileViewer({
         browserRequest.requestId,
       ] as const)
     : (['webFile', token] as const);
+  const identity = JSON.stringify(queryKey);
   // A transient failure of the replacement grant must not restart the entire recovery.
   const triedRecovery = useRef(false);
   const visible = useWorkspaceVisible();
@@ -234,7 +236,12 @@ export function FileViewer({
           error: revokedLinkMessage,
         })
       : undefined;
-  const error = revokedError ?? saveDenial ?? inspectionError;
+  const retainedInspectionError = useRetainedQueryError(identity, {
+    data,
+    error: inspectionError,
+    fetchStatus,
+  });
+  const error = revokedError ?? saveDenial ?? retainedInspectionError;
   const isDefinitiveDenial = error instanceof WebFileApiError && deniesSnapshot(error);
   if (isDefinitiveDenial && (data !== deniedSnapshot || admittedSourceFile)) {
     if (data !== deniedSnapshot) setDeniedSnapshot(data);
@@ -428,15 +435,25 @@ export function FileViewer({
     refetch,
   ]);
 
+  const [reloading, setReloading] = useState(false);
+  const reloadingRef = useRef(false);
   const handleReloadFromDisk = useCallback(async () => {
-    const result = await refetch({ cancelRefetch: false });
-    if (result.isSuccess && showsSource(result.data.preview_kind, 'raw')) {
-      setAdmittedSourceFile(result.data);
-      loadedFileKeyRef.current = `${result.data.path}:${result.data.preview_kind}`;
-      lastAppliedUpdateRef.current = result.dataUpdatedAt;
-      buffer.reloadFromDisk(result.data.text ?? '', result.data.content_hash ?? '');
+    if (reloadingRef.current || buffer.state.saving) return;
+    reloadingRef.current = true;
+    setReloading(true);
+    try {
+      const result = await refetch({ cancelRefetch: false });
+      if (result.isSuccess && showsSource(result.data.preview_kind, 'raw')) {
+        setAdmittedSourceFile(result.data);
+        loadedFileKeyRef.current = `${result.data.path}:${result.data.preview_kind}`;
+        lastAppliedUpdateRef.current = result.dataUpdatedAt;
+        buffer.reloadFromDisk(result.data.text ?? '', result.data.content_hash ?? '');
+      }
+    } finally {
+      reloadingRef.current = false;
+      setReloading(false);
     }
-  }, [buffer.reloadFromDisk, refetch]);
+  }, [buffer.reloadFromDisk, buffer.state.saving, refetch]);
 
   const guardHandler = useMemo(
     () =>
@@ -504,7 +521,6 @@ export function FileViewer({
       generation: observed.generation + Number(dirtyTick || localRead),
     });
   }
-  const identity = JSON.stringify(queryKey);
   useLayoutEffect(() => {
     if (!active) void queryClient.cancelQueries({ queryKey: JSON.parse(identity), exact: true });
   }, [active, identity, queryClient]);
@@ -560,6 +576,19 @@ export function FileViewer({
     mode === 'preview' &&
     (frameMounted || inspected.preview_kind === 'html');
   if (frameMounted !== showFrame) setFrameMounted(showFrame);
+  const [retrying, setRetrying] = useState(false);
+  const retryingRef = useRef(false);
+  const handleRetry = useCallback(async () => {
+    if (retryingRef.current) return;
+    retryingRef.current = true;
+    setRetrying(true);
+    try {
+      await refetch({ cancelRefetch: false });
+    } finally {
+      retryingRef.current = false;
+      setRetrying(false);
+    }
+  }, [refetch]);
   const refresh = () => {
     void refetch({ cancelRefetch: false });
   };
@@ -739,6 +768,7 @@ export function FileViewer({
             externalSyncVersion={buffer.state.externalSyncVersion}
             dirty={sourceCapable && buffer.dirty}
             saving={buffer.state.saving}
+            reloading={reloading}
             saveError={buffer.state.saveError}
             conflict={buffer.state.conflict}
             externalNotice={buffer.state.externalNotice}
@@ -762,7 +792,8 @@ export function FileViewer({
             onDownloadFailure={recoverDownload}
             error={error}
             isBrowserOpen={isBrowserOpen}
-            onRetry={refresh}
+            retrying={retrying}
+            onRetry={() => void handleRetry()}
             selectedRange={lineRange}
             copyNotice={copyNotice}
             highlightLocator={!locatorDismissed && !lineRange}

@@ -6,6 +6,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 )
 
 // SearchRequest selects global, project, or conversation history for the operator.
@@ -15,6 +16,7 @@ type SearchRequest struct {
 	TaskID           mo.Option[string]    // Current managed task, when scoped to a chat.
 	SessionID        mo.Option[string]    // Current delegated conversation, when selected.
 	ProjectKey       mo.Option[string]    // Canonical project for workspace scope.
+	GroupFilter      projectgroup.Filter  // Project group scope for human history search.
 	IncludeArchived  mo.Option[bool]      // Defaults to including archive.
 	IncludeSubagents mo.Option[bool]      // Defaults to including delegated chats.
 	BlockKinds       []memory.BlockFilter // Categories to search; nil defaults to conversation messages.

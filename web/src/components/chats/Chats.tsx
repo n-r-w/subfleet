@@ -5,9 +5,15 @@ import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
 import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import { useChatCheckout } from '../../state/useChatCheckout';
+import { formatNoProjectsInScope, type ProjectGroupsScope } from '../../state/useProjectGroups';
 import { taskDestination } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
-import { detachedCheckoutLabel, stoppedLabel, taskCardTitle } from '../../utils/format';
+import {
+  abbreviateHomePath,
+  detachedCheckoutLabel,
+  stoppedLabel,
+  taskCardTitle,
+} from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import { REFERENCE_COPIED } from '../memory/referenceLabels';
 import { ActionRow } from '../ui/ActionRow';
@@ -19,6 +25,7 @@ import { WorkflowBadge } from '../ui/WorkflowBadge';
 import { WorkStageBadge } from '../workstages/WorkStageBadge';
 import { WorkStageIcon } from '../workstages/WorkStageIcon';
 import { ChatListControls } from './ChatListControls';
+import { HighlightMatch } from './HighlightMatch';
 import { ProjectLifecycleMenu, TaskLifecycleMenu } from './TaskLifecycleMenu';
 import type { useChatList } from './useChatList';
 import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
@@ -40,15 +47,44 @@ const RETRY = 'Retry';
 const CURRENT_CHAT = 'Current chat';
 const ACTIVE_WORK = 'Active work';
 
+/** Empty-state and recovery action labels for active, archive, and filtered views. */
+const ARCHIVE_EMPTY_LABEL = 'Archive is empty';
+const NO_CHATS_YET_LABEL = 'No chats yet';
+const NO_MATCHING_ARCHIVED_LABEL = 'No matching archived items';
+const NO_MATCHING_PROJECTS_LABEL = 'No matching projects';
+const NO_MATCHING_CHATS_LABEL = 'No matching chats';
+const CLEAR_SEARCH_LABEL = 'Clear search';
+const CLEAR_FILTERS_LABEL = 'Clear filters';
+const SHOW_ALL_GROUPS_LABEL = 'Show all groups';
+const ADD_PROJECT_LABEL = 'Add project';
+const EMPTY_ARCHIVE_LABEL = 'Empty archive';
+const ARCHIVE_LABEL = 'Archive';
+
+/** Formats the scoped empty-archive heading for the active project groups. */
+function formatNoArchivedInScope(scopeLabel: string) {
+  return `No archived chats in ${scopeLabel}`;
+}
+
+/** Formats the inline Archive match shortcut displayed under active search results. */
+function formatArchiveMatches(count: number) {
+  return `${count} ${count === 1 ? 'chat' : 'chats'} in Archive`;
+}
+
 // Renders chat metadata and a fixed creation timestamp.
 function Card({
   task,
   outcome,
+  highlight,
+  showMatchedMainBranch,
 }: {
   /** Task summary with its live checkout observation. */
   task: TaskCard;
   /** Unseen outcome, when the task has an unread change. */
   outcome?: string;
+  /** Active chat-metadata search term highlighted inline when present. */
+  highlight?: string;
+  /** Reveals a plain highlighted branch line when a non-linked main checkout branch matches active search. */
+  showMatchedMainBranch?: boolean;
 }) {
   const workflow = task.workflow?.status === 'active' ? task.workflow : undefined;
   const title = taskCardTitle(task);
@@ -58,6 +94,20 @@ function Card({
   const label = callState === 'stopped' ? stoppedLabel : iconStatus;
   const checkout = task.worktree?.is_linked ? task.worktree : undefined;
   const checkoutLabel = checkout?.branch ?? (checkout ? detachedCheckoutLabel : undefined);
+  const titleContent = <HighlightMatch text={title.label} query={highlight} />;
+  const branchContent = checkoutLabel ? (
+    <HighlightMatch text={checkoutLabel} query={highlight} />
+  ) : undefined;
+  const queryNeedle = highlight?.trim().toLowerCase();
+  const matchedMainBranch =
+    showMatchedMainBranch &&
+    !checkout &&
+    queryNeedle &&
+    task.worktree &&
+    !task.worktree.is_linked &&
+    task.worktree.branch?.toLowerCase().includes(queryNeedle)
+      ? task.worktree.branch
+      : undefined;
   return (
     <>
       <div className="sf-row">
@@ -66,7 +116,9 @@ function Card({
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}
-        <strong title={title.label}>{title.untitled ? <em>{title.label}</em> : title.label}</strong>
+        <strong title={title.label}>
+          {title.untitled ? <em>{titleContent}</em> : titleContent}
+        </strong>
         {outcome && (
           <span
             className="sf-chat-dot"
@@ -80,15 +132,20 @@ function Card({
       {checkout && (
         <div className="sf-card-branch" title={`${checkoutLabel} · ${checkout.path}`}>
           <WorktreeLabel>
-            {checkout.removed ? <del>{checkoutLabel}</del> : checkoutLabel}
+            {checkout.removed ? <del>{branchContent}</del> : branchContent}
           </WorktreeLabel>
+        </div>
+      )}
+      {matchedMainBranch && (
+        <div className="sf-card-branch" title={matchedMainBranch}>
+          <HighlightMatch text={matchedMainBranch} query={highlight} />
         </div>
       )}
       {workflow && (
         <div className="sf-card-meta">
           <WorkflowBadge
-            workflow={workflow.workflow_id}
-            stage={workflow.stage_id}
+            workflow={<HighlightMatch text={workflow.workflow_id} query={highlight} />}
+            stage={<HighlightMatch text={workflow.stage_id} query={highlight} />}
             title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
           />
         </div>
@@ -116,6 +173,8 @@ const ChatRow = memo(function ChatRow({
   current,
   onSelect,
   outcome,
+  highlight,
+  showMatchedMainBranch,
   exposed,
   menu,
 }: {
@@ -127,6 +186,10 @@ const ChatRow = memo(function ChatRow({
   onSelect: (id: string) => void;
   /** Unseen outcome, when the task has an unread change. */
   outcome?: string;
+  /** Active chat-metadata search term highlighted inline when present. */
+  highlight?: string;
+  /** Reveals a plain highlighted branch line when a non-linked main checkout branch matches active search. */
+  showMatchedMainBranch?: boolean;
   /** Whether the sidebar is uncovered and the card may observe its checkout. */
   exposed: boolean;
   /** Neighboring contextual action handlers. */
@@ -143,7 +206,12 @@ const ChatRow = memo(function ChatRow({
         aria-current={current ? 'page' : undefined}
         onClick={() => onSelect(task.id)}
       >
-        <Card outcome={outcome} task={observed} />
+        <Card
+          outcome={outcome}
+          task={observed}
+          highlight={highlight}
+          showMatchedMainBranch={showMatchedMainBranch}
+        />
       </button>
       <TaskLifecycleMenu {...menu} task={observed} />
     </ActionRow>
@@ -255,6 +323,8 @@ function ParkedToggle({
 interface ChatsProps {
   /** Current paginated sidebar model. */
   chatList: ReturnType<typeof useChatList>;
+  /** Shared global project-group scope for scoped empty states and Archive deletion. */
+  projectGroups: ProjectGroupsScope;
   /** Actions for chat lifecycle changes. */
   lifecycle: TaskLifecycle;
   /** Selected chat ID. */
@@ -284,6 +354,7 @@ interface ChatsProps {
 // Sidebar for the active workspace and Archive.
 export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
   chatList,
+  projectGroups,
   lifecycle,
   selected,
   selectedProject,
@@ -343,10 +414,29 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
     listScope,
     onPointerDown,
     search,
+    searchMode,
     archived,
     archivedCount,
+    archiveScopeFingerprint,
     activeFilterCount,
+    homePath,
   } = chatList;
+  const projectHighlight =
+    filters.q && (archived || searchMode !== 'chats') ? filters.q : undefined;
+  const chatHighlight =
+    filters.q && (archived || searchMode !== 'projects') ? filters.q : undefined;
+  const showMatchedMainBranch = !archived && Boolean(filters.q) && searchMode !== 'projects';
+  const hasLocalFilter = Boolean(filters.q) || activeFilterCount > 0;
+  const isScopedEmptyActive =
+    !archived && projectGroups.active && first?.projects.length === 0 && !first.total;
+  const isScopedEmptyArchive = archived && projectGroups.active && !first?.total && !filters.q;
+  const isFilteredEmpty =
+    Boolean(first) &&
+    !sections.length &&
+    !isScopedEmptyActive &&
+    !isScopedEmptyArchive &&
+    ((first?.total ?? 0) > 0 || hasLocalFilter);
+
   function renderCard(task: TaskCard) {
     return (
       <ChatRow
@@ -354,6 +444,8 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
         task={task}
         current={selected === task.id}
         outcome={unseen.get(task.id)}
+        highlight={chatHighlight}
+        showMatchedMainBranch={showMatchedMainBranch}
         exposed={exposed && !archived}
         onSelect={selectTask}
         menu={menu}
@@ -382,21 +474,58 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
       )}
       <div className="sf-scroll" key={listScope} onPointerDown={onPointerDown}>
         {list.isLoading && <Spin />}
-        {first && !first.total && !sections.length && (
-          <div className="sf-empty-pad">{archived ? 'Archive is empty' : 'No chats yet'}</div>
-        )}
-        {first && first.total > 0 && !sections.length && (
+        {first && !sections.length && isScopedEmptyActive && (
           <div className="sf-empty-pad">
-            <p>{archived ? 'No matching archived items' : 'No matching chats'}</p>
+            <p>{formatNoProjectsInScope(projectGroups.scopeLabel)}</p>
+            <div className="sf-empty-actions">
+              <Button size="small" onClick={projectGroups.reset}>
+                {SHOW_ALL_GROUPS_LABEL}
+              </Button>
+              {onOpenAddProject && (
+                <Button size="small" onClick={onOpenAddProject}>
+                  {ADD_PROJECT_LABEL}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+        {first && !sections.length && isScopedEmptyArchive && (
+          <div className="sf-empty-pad">
+            <p>{formatNoArchivedInScope(projectGroups.scopeLabel)}</p>
+            <div className="sf-empty-actions">
+              <Button size="small" onClick={projectGroups.reset}>
+                {SHOW_ALL_GROUPS_LABEL}
+              </Button>
+            </div>
+          </div>
+        )}
+        {first && !sections.length && isFilteredEmpty && (
+          <div className="sf-empty-pad">
+            <p>
+              {archived
+                ? NO_MATCHING_ARCHIVED_LABEL
+                : searchMode === 'projects' && filters.q
+                  ? NO_MATCHING_PROJECTS_LABEL
+                  : NO_MATCHING_CHATS_LABEL}
+            </p>
             <Button
               size="small"
               disabled={!archived && !activeFilterCount && !search.trim()}
               onClick={archived ? chatList.clearSearch : chatList.clearFilters}
             >
-              {archived ? 'Clear search' : 'Clear filters'}
+              {archived ? CLEAR_SEARCH_LABEL : CLEAR_FILTERS_LABEL}
             </Button>
           </div>
         )}
+        {first &&
+          !sections.length &&
+          !isScopedEmptyActive &&
+          !isScopedEmptyArchive &&
+          !isFilteredEmpty && (
+            <div className="sf-empty-pad">
+              {archived ? ARCHIVE_EMPTY_LABEL : NO_CHATS_YET_LABEL}
+            </div>
+          )}
         {sections.map(
           ({
             key,
@@ -415,6 +544,22 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
             const hiddenActivity =
               hidden.length || unloadedIds?.length
                 ? summarizeHiddenActivity(hidden, unseen, unloadedIds)
+                : undefined;
+            const projectQueryLower = projectHighlight?.toLowerCase();
+            const abbreviatedPath = project.path
+              ? abbreviateHomePath(project.path, homePath)
+              : undefined;
+            const nameMatches =
+              projectQueryLower !== undefined &&
+              project.name.toLowerCase().includes(projectQueryLower);
+            // Reveal a muted path subline only when search matched the project's path rather than its name.
+            const matchedPathDisplay =
+              projectQueryLower && !nameMatches && project.path
+                ? abbreviatedPath?.toLowerCase().includes(projectQueryLower)
+                  ? abbreviatedPath
+                  : project.path.toLowerCase().includes(projectQueryLower)
+                    ? project.path
+                    : undefined
                 : undefined;
             return (
               <section key={key} className="sf-project-section">
@@ -442,7 +587,9 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
                   >
                     {!selectable && <Chevron />}
                     <EntityIcon kind="project" />
-                    <span className="sf-group-name">{project.name}</span>{' '}
+                    <span className="sf-group-name">
+                      <HighlightMatch text={project.name} query={projectHighlight} />
+                    </span>{' '}
                     {project.memory_excluded && (
                       <span
                         className="sf-project-memory-badge"
@@ -515,7 +662,12 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
                     />
                   </div>
                 </ActionRow>
-                {!closed && empty && <div className="sf-empty-project">No chats yet</div>}
+                {matchedPathDisplay && (
+                  <div className="sf-project-path-sub" title={project.path}>
+                    <HighlightMatch text={matchedPathDisplay} query={projectHighlight} />
+                  </div>
+                )}
+                {!closed && empty && <div className="sf-empty-project">{NO_CHATS_YET_LABEL}</div>}
                 {visible.slice(0, primaryCount).map(renderCard)}
                 {!closed && extra > 0 && (
                   <Button size="small" type="text" onClick={() => chatList.toggleFull(key)}>
@@ -576,7 +728,7 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
             iconPlacement="end"
             onClick={() => chatList.openArchive(true)}
           >
-            {first.archive_matches} {first.archive_matches === 1 ? 'match' : 'matches'} in Archive
+            {formatArchiveMatches(first.archive_matches)}
           </Button>
         )}
       </div>
@@ -587,9 +739,22 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
             size="small"
             type="text"
             danger={archived}
-            onClick={() => (archived ? lifecycle.empty(archivedCount) : chatList.openArchive())}
+            disabled={
+              archived &&
+              (!archiveScopeFingerprint || (projectGroups.active && !projectGroups.groupsResolved))
+            }
+            onClick={() =>
+              archived
+                ? lifecycle.empty({
+                    count: archivedCount,
+                    groups: [...projectGroups.selected],
+                    fullScopeLabel: projectGroups.fullScopeLabel,
+                    fingerprint: archiveScopeFingerprint,
+                  })
+                : chatList.openArchive()
+            }
           >
-            {archived ? 'Empty archive' : 'Archive'}{' '}
+            {archived ? EMPTY_ARCHIVE_LABEL : ARCHIVE_LABEL}{' '}
             <span className="sf-count">{archivedCount}</span>
           </Button>
         </footer>

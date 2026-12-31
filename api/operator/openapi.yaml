@@ -395,7 +395,22 @@ paths:
   /api/v1/web/archive:
     delete:
       operationId: EmptyArchive
-      parameters: []
+      parameters:
+        - name: group
+          in: query
+          required: false
+          description: Scope archive deletion to projects matching any listed group ID or ungrouped.
+          schema:
+            type: array
+            items:
+              type: string
+        - name: scope_fingerprint
+          in: query
+          required: false
+          description: Snapshot fingerprint verified before deletion (required with group filter, optional for global Archive).
+          schema:
+            type: string
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -403,6 +418,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebTaskDeleteResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
         '409':
           description: The request conflicts with the current state of the server.
           content:
@@ -433,6 +454,14 @@ paths:
           schema:
             type: string
           explode: false
+        - name: group
+          in: query
+          required: false
+          description: Match projects in any listed group ID or include unassigned projects with the token ungrouped.
+          schema:
+            type: array
+            items:
+              type: string
         - name: project_sort
           in: query
           required: false
@@ -1399,6 +1428,14 @@ paths:
           schema:
             type: string
           explode: false
+        - name: group
+          in: query
+          required: false
+          description: Match projects in any listed group ID or include unassigned projects with the token ungrouped.
+          schema:
+            type: array
+            items:
+              type: string
         - name: include_archived
           in: query
           required: false
@@ -1568,6 +1605,138 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+  /api/v1/web/project-groups:
+    get:
+      operationId: GetProjectGroups
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGroupsResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+    post:
+      operationId: CreateProjectGroup
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGroup'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebCreateProjectGroup'
+  /api/v1/web/project-groups/{id}:
+    patch:
+      operationId: UpdateProjectGroup
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGroup'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebUpdateProjectGroup'
+    delete:
+      operationId: DeleteProjectGroup
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGroupDeleteResult'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
       tags:
         - web
   /api/v1/web/projects:
@@ -2434,6 +2603,60 @@ paths:
                 $ref: '#/components/schemas/WebFileBrowserError'
       tags:
         - web
+  /api/v1/web/projects/{projectKey}/general:
+    patch:
+      operationId: UpdateProjectGeneral
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectDetail'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebUpdateProjectGeneral'
   /api/v1/web/projects/{projectKey}/git-fetch:
     post:
       operationId: FetchProjectGitRefs
@@ -3531,60 +3754,6 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebProjectMemoryUpdate'
-  /api/v1/web/projects/{projectKey}/name:
-    put:
-      operationId: UpdateProjectName
-      parameters:
-        - name: projectKey
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: The request has succeeded.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebProjectDetail'
-        '400':
-          description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebWorkspaceError'
-        '404':
-          description: The server cannot find the requested resource.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebWorkspaceError'
-        '409':
-          description: The request conflicts with the current state of the server.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebWorkspaceError'
-        '422':
-          description: Client error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebWorkspaceError'
-        '500':
-          description: Server error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebWorkspaceError'
-      tags:
-        - web
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/WebProjectName'
   /api/v1/web/projects/{projectKey}/restore:
     post:
       operationId: RestoreProject
@@ -4504,29 +4673,26 @@ paths:
           schema:
             type: string
           explode: false
-        - name: checkout
+        - name: group
           in: query
           required: false
+          description: Match projects in any listed group ID or include unassigned projects with the token ungrouped.
           schema:
-            type: string
-          explode: false
+            type: array
+            items:
+              type: string
         - name: q
           in: query
           required: false
           schema:
             type: string
           explode: false
-        - name: hide_external
+        - name: search_mode
           in: query
           required: false
+          description: Select which project and chat fields active text search inspects. Defaults to all.
           schema:
-            type: boolean
-          explode: false
-        - name: active_workflow
-          in: query
-          required: false
-          schema:
-            type: boolean
+            $ref: '#/components/schemas/WebTaskSearchMode'
           explode: false
         - name: task_sort
           in: query
@@ -9305,6 +9471,10 @@ components:
       properties:
         display_name:
           type: string
+        group_ids:
+          type: array
+          items:
+            type: string
       allOf:
         - $ref: '#/components/schemas/WebProjectPath'
     WebArchiveRequest:
@@ -9523,6 +9693,10 @@ components:
       properties:
         context_usage:
           $ref: '#/components/schemas/WebContextUsage'
+        usage:
+          allOf:
+            - $ref: '#/components/schemas/WebSessionUsage'
+          description: Cumulative backend-reported token usage and cost when available.
         startup_status:
           type: string
           description: Ephemeral startup progress detail while status is starting.
@@ -9912,6 +10086,18 @@ components:
           type: boolean
         repository_url:
           type: string
+        group_ids:
+          type: array
+          items:
+            type: string
+    WebCreateProjectGroup:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+      description: Request payload creating a project group.
     WebCreateTask:
       type: object
       required:
@@ -11477,10 +11663,12 @@ components:
       enum:
         - current
         - project
+        - groups
         - all
       x-enum-varnames:
         - WebMemoryScopeCurrent
         - WebMemoryScopeProject
+        - WebMemoryScopeGroups
         - WebMemoryScopeAll
     WebMemoryStatusResponse:
       type: object
@@ -11919,9 +12107,15 @@ components:
       description: Compact registration and chat counts for a project.
     WebProjectDetail:
       type: object
+      required:
+        - group_ids
       properties:
         setup_script:
           type: string
+        group_ids:
+          type: array
+          items:
+            type: string
       allOf:
         - $ref: '#/components/schemas/WebProject'
     WebProjectGitCheckoutRequest:
@@ -12081,6 +12275,51 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebProjectGitCheckoutTarget'
+    WebProjectGroup:
+      type: object
+      required:
+        - id
+        - name
+        - project_count
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        project_count:
+          type: integer
+        project_names:
+          type: array
+          items:
+            type: string
+      description: Project group catalog entry and its assigned projects.
+    WebProjectGroupDeleteResult:
+      type: object
+      required:
+        - deleted_id
+        - cleared_count
+      properties:
+        deleted_id:
+          type: string
+        cleared_count:
+          type: integer
+      description: Project group deletion result reporting cleared membership links.
+    WebProjectGroupsResponse:
+      type: object
+      required:
+        - groups
+        - ungrouped_count
+        - total_project_count
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebProjectGroup'
+        ungrouped_count:
+          type: integer
+        total_project_count:
+          type: integer
+      description: Durable project groups catalog and workspace ungrouped totals.
     WebProjectInspection:
       type: object
       required:
@@ -12114,18 +12353,6 @@ components:
             path: github.com/samber/mo
             name: mo
           x-go-type: mo.Option[bool]
-    WebProjectName:
-      type: object
-      required:
-        - display_name
-      properties:
-        display_name:
-          type: string
-          description: Blank restores the folder name.
-          x-go-type-import:
-            path: github.com/samber/mo
-            name: mo
-          x-go-type: mo.Option[string]
     WebProjectPath:
       type: object
       required:
@@ -12693,6 +12920,18 @@ components:
         stopped_by:
           type: string
       description: Ordered event, action or settlement. Several entries may share a cursor.
+    WebSessionCost:
+      type: object
+      required:
+        - amount
+        - currency
+      properties:
+        amount:
+          type: number
+          format: double
+        currency:
+          type: string
+      description: Cumulative backend-reported session spend and its currency or unit.
     WebSessionDetail:
       type: object
       required:
@@ -12758,6 +12997,14 @@ components:
           $ref: '#/components/schemas/Failure'
         failure:
           $ref: '#/components/schemas/Failure'
+        context_usage:
+          allOf:
+            - $ref: '#/components/schemas/WebContextUsage'
+          description: Latest known context window footprint when reported by the backend.
+        usage:
+          allOf:
+            - $ref: '#/components/schemas/WebSessionUsage'
+          description: Cumulative backend-reported token usage and cost when available.
         created_at:
           type: string
           format: date-time
@@ -12905,6 +13152,14 @@ components:
           $ref: '#/components/schemas/Failure'
         failure:
           $ref: '#/components/schemas/Failure'
+        context_usage:
+          allOf:
+            - $ref: '#/components/schemas/WebContextUsage'
+          description: Latest known context window footprint when reported by the backend.
+        usage:
+          allOf:
+            - $ref: '#/components/schemas/WebSessionUsage'
+          description: Cumulative backend-reported token usage and cost when available.
         created_at:
           type: string
           format: date-time
@@ -12921,6 +13176,24 @@ components:
           type: string
           format: date-time
       description: Session summary row displayed in the selected project's session list.
+    WebSessionUsage:
+      type: object
+      properties:
+        total_tokens:
+          type: integer
+          format: int64
+        input_tokens:
+          type: integer
+          format: int64
+        output_tokens:
+          type: integer
+          format: int64
+        cached_input_tokens:
+          type: integer
+          format: int64
+        cost:
+          $ref: '#/components/schemas/WebSessionCost'
+      description: Cumulative backend-reported token usage and cost. Absent fields are unreported rather than zero.
     WebSetTaskWorkStage:
       type: object
       properties:
@@ -13584,11 +13857,18 @@ components:
       type: object
       required:
         - id
+        - project_key
         - cursor
         - attention_cursor
       properties:
         id:
           type: string
+        project_key:
+          type: string
+        group_ids:
+          type: array
+          items:
+            type: string
         cursor:
           type: integer
           format: int64
@@ -13709,6 +13989,17 @@ components:
           type: boolean
         has_after:
           type: boolean
+    WebTaskSearchMode:
+      type: string
+      enum:
+        - all
+        - projects
+        - chats
+      description: Active sidebar text search mode.
+      x-enum-varnames:
+        - WebTaskSearchModeAll
+        - WebTaskSearchModeProjects
+        - WebTaskSearchModeChats
     WebTaskSort:
       type: string
       enum:
@@ -13832,6 +14123,9 @@ components:
         archive_matches:
           type: integer
           format: int32
+        archive_scope_fingerprint:
+          type: string
+          description: Deterministic digest over archived task IDs in the active scope (all or active group filter) before search and pagination.
         home_path:
           type: string
         host_user:
@@ -13956,6 +14250,24 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebIntent'
+    WebUpdateProjectGeneral:
+      type: object
+      properties:
+        display_name:
+          type: string
+        group_ids:
+          type: array
+          items:
+            type: string
+      description: Atomic update for a project's display name, group memberships, or both.
+    WebUpdateProjectGroup:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+      description: Request payload renaming a project group.
     WebUpdateWorkStage:
       type: object
       properties:

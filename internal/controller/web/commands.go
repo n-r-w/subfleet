@@ -26,15 +26,9 @@ func mapChat(c mo.Option[chat.State], removed bool) *webapi.WebChat {
 	if state.Outcome.OrEmpty() == execution.Stopped {
 		by = new(branch.User)
 	}
-	var usage *webapi.WebContextUsage
-	if u, known := state.ContextUsage.Get(); known {
-		usage = &webapi.WebContextUsage{
-			UsedTokens:  u.UsedTokens.ToPointer(),
-			LimitTokens: u.LimitTokens,
-		}
-	}
 	return &webapi.WebChat{
-		ContextUsage:  usage,
+		ContextUsage:  mapContextUsage(state.ContextUsage),
+		Usage:         mapSessionUsage(state.SessionUsage),
 		StartupStatus: nil,
 		StoppedBy:     by,
 		Stopping:      new(state.Stopping),

@@ -555,6 +555,8 @@ func TestReleaseCheckoutClearsColdRetention(t *testing.T) {
 		HasRuntime:    false,
 		Response:      mo.None[string](),
 		Failure:       mo.None[execution.FailureError](),
+		ContextUsage:  mo.None[execution.ContextUsage](),
+		SessionUsage:  mo.None[execution.SessionUsage](),
 	}, local)
 	views.EXPECT().ReadSessions(ctx, owner, local).Return([]delegation.View{view}, nil).Times(3)
 	stops.EXPECT().FinishMember(ctx, gomock.Cond(func(n branch.Node) bool { return n.ID == id }),

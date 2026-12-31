@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { App } from 'antd';
+import { App, ConfigProvider } from 'antd';
 import { describe, expect, it, vi } from 'vitest';
 import type { WebSessionDetail } from '../../api/types';
 import { formatFullDateTime } from '../../utils/time';
@@ -126,6 +126,9 @@ describe('SessionHeader compact layout', () => {
     expect(facts).toHaveTextContent(
       /antigravity · gemini-4-neon-xhigh · high · ~\/subfleet-go · Dec 17, \d{2}:\d{2}, 10m/,
     );
+    // Keep the location separator inside .sf-detail-location so collapsing location leaves no orphaned dot.
+    expect(facts?.querySelector('.sf-detail-location')?.textContent).toMatch(/·\s*$/);
+    expect(facts?.querySelector('.sf-detail-timing')?.textContent).not.toMatch(/^\s*·/);
     expect(screen.queryByText(/^(Backend|Model|Dir|Created|Duration|Parent)$/)).toBeNull();
     expect(screen.getByRole('button', { name: 'coder' })).toHaveAttribute(
       'title',
@@ -202,5 +205,152 @@ describe('SessionHeader compact layout', () => {
     // A resumed session without a workflow also has no stage badge.
     rerender(<SessionHeader session={makeDetail({ status: 'running' })} />);
     expect(document.querySelector('.sf-detail-workflow-tag')).toBeNull();
+  });
+
+  // Context usage renders inline after timing with a read-only popover and omits unavailable states.
+  it('shows read-only context usage inline with popover details and omits unavailable telemetry', async () => {
+    // Arrange a hover-capable viewport and a session detail with warning-tier context usage.
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const result = matchMedia(query);
+      if (query === '(hover: hover)') {
+        Object.defineProperty(result, 'matches', { value: true });
+      }
+      return result;
+    });
+    const wrap = (session: WebSessionDetail) => (
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <SessionHeader session={session} />
+      </ConfigProvider>
+    );
+    try {
+      const { rerender } = render(
+        wrap(
+          makeDetail({
+            context_usage: { used_tokens: 156400, limit_tokens: 200000 },
+          }),
+        ),
+      );
+
+      // Assert the non-focusable meter sits inside the timing slot with rounded percent and tone.
+      const timing = document.querySelector('.sf-detail-timing') as HTMLElement;
+      const meter = screen.getByRole('meter', { name: 'Context window' });
+      expect(timing).toContainElement(meter);
+      expect(meter).toHaveAttribute('aria-valuenow', '78');
+      expect(meter).toHaveAttribute('aria-valuetext', '156,400/200,000 (78%)');
+      expect(meter).toHaveAttribute('data-tone', 'warning');
+      expect(meter).not.toHaveAttribute('tabindex');
+      expect(meter.closest('button')).toBeNull();
+      expect(meter).toHaveTextContent('78%');
+      expect(timing.querySelector('.sf-metrics-sep')).toHaveTextContent('·');
+
+      // Act by hovering the indicator to open the read-only popover.
+      fireEvent.mouseEnter(meter);
+      await waitFor(() => expect(screen.getByText('156,400/200,000 (78%)')).toBeVisible());
+      expect(screen.getByText('Context window')).toBeVisible();
+      expect(screen.queryByRole('button', { name: /compact/i })).toBeNull();
+
+      // Act by updating to an overshoot reading exceeding 100%.
+      rerender(
+        wrap(
+          makeDetail({
+            context_usage: { used_tokens: 204120, limit_tokens: 200000 },
+          }),
+        ),
+      );
+      expect(meter).toHaveAttribute('aria-valuenow', '100');
+      expect(meter).toHaveAttribute('aria-valuetext', '204,120/200,000 (102%)');
+      expect(meter).toHaveAttribute('data-tone', 'danger');
+      expect(meter).toHaveTextContent('100%');
+      await waitFor(() => expect(screen.getByText('204,120/200,000 (102%)')).toBeVisible());
+
+      // Act by clearing to limit-only and then removing telemetry completely.
+      rerender(wrap(makeDetail({ context_usage: { limit_tokens: 200000 } })));
+      expect(screen.queryByRole('meter', { name: 'Context window' })).toBeNull();
+      expect(timing.querySelector('.sf-metrics-sep')).toBeNull();
+
+      rerender(wrap(makeDetail({ context_usage: undefined })));
+      expect(screen.queryByRole('meter', { name: 'Context window' })).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  // Cumulative session usage renders inline beside or without context usage and opens a read-only breakdown.
+  it('shows cumulative session usage alongside context usage and standalone with breakdown popover', async () => {
+    // Arrange a hover-capable viewport and a session reporting both context and cumulative usage.
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const result = matchMedia(query);
+      if (query === '(hover: hover)') {
+        Object.defineProperty(result, 'matches', { value: true });
+      }
+      return result;
+    });
+    const wrap = (session: WebSessionDetail) => (
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <SessionHeader session={session} />
+      </ConfigProvider>
+    );
+    try {
+      const { rerender } = render(
+        wrap(
+          makeDetail({
+            context_usage: { used_tokens: 156400, limit_tokens: 200000 },
+            usage: {
+              total_tokens: 184200,
+              input_tokens: 150000,
+              output_tokens: 34200,
+              cached_input_tokens: 120000,
+              cost: { amount: 0.42, currency: 'USD' },
+            },
+          }),
+        ),
+      );
+
+      // Assert non-focusable cumulative summary sits after context usage without roleless aria-label.
+      const timing = document.querySelector('.sf-detail-timing') as HTMLElement;
+      const summary = screen
+        .getByText('Session usage: 184K tok, $0.42')
+        .closest('[data-surface]') as HTMLElement;
+      expect(timing).toContainElement(summary);
+      expect(summary.querySelector('[aria-hidden="true"]')).toHaveTextContent('184K tok, $0.42');
+      expect(summary).not.toHaveAttribute('aria-label');
+      expect(summary).not.toHaveAttribute('tabindex');
+      expect(summary.closest('button')).toBeNull();
+      expect(timing.querySelectorAll('.sf-metrics-sep')).toHaveLength(2);
+
+      // Act by hovering the usage summary to inspect the read-only breakdown.
+      fireEvent.mouseEnter(summary);
+      await waitFor(() => expect(screen.getByText('Session usage')).toBeVisible());
+      expect(screen.getByText('184,200')).toBeVisible();
+      expect(screen.getByText('150,000')).toBeVisible();
+      expect(screen.getByText('120,000 (80%)')).toBeVisible();
+      expect(screen.getByText('34,200')).toBeVisible();
+      expect(screen.getByText('$0.42')).toBeVisible();
+
+      // Act by removing context_usage while keeping cost-only cumulative usage.
+      rerender(
+        wrap(
+          makeDetail({
+            context_usage: undefined,
+            usage: { cost: { amount: 0.14, currency: 'USD' } },
+          }),
+        ),
+      );
+      expect(screen.queryByRole('meter', { name: 'Context window' })).toBeNull();
+      expect(timing.querySelectorAll('.sf-metrics-sep')).toHaveLength(1);
+      const costSummary = screen
+        .getByText('Session usage: $0.14')
+        .closest('[data-surface]') as HTMLElement;
+      expect(costSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('$0.14');
+
+      // Act by clearing cumulative usage as well.
+      rerender(wrap(makeDetail({ context_usage: undefined, usage: undefined })));
+      expect(screen.queryByText(/Session usage:/)).toBeNull();
+      expect(timing.querySelectorAll('.sf-metrics-sep')).toHaveLength(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

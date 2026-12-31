@@ -8,9 +8,11 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
+	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 )
 
-// Service coordinates archive, restore, and read-only project summaries.
+// Service coordinates archive, restore, deletion, and periodic background auto-archiving.
 type Service struct {
 	store     Store
 	execution Execution
@@ -19,11 +21,16 @@ type Service struct {
 	workflows Workflows
 	memory    MemoryPurger
 	terminals Terminals
+	// autoArchive owns background inactivity-archiving state and worker coordination.
+	autoArchive autoArchiveState
 }
 
-var _ web.LifecycleUsecase = (*Service)(nil)
+var (
+	_ web.LifecycleUsecase         = (*Service)(nil)
+	_ daemon.AutoArchiveConfigSync = (*Service)(nil)
+)
 
-// New constructs the lifecycle use case.
+// New constructs the lifecycle use case with background auto-archiving disabled until configured.
 func New(
 	store Store,
 	execution Execution,
@@ -34,31 +41,36 @@ func New(
 	terminals Terminals,
 ) *Service {
 	return &Service{
-		store:     store,
-		execution: execution,
-		live:      live,
-		files:     files,
-		workflows: workflows,
-		memory:    memory,
-		terminals: terminals,
+		store:       store,
+		execution:   execution,
+		live:        live,
+		files:       files,
+		workflows:   workflows,
+		memory:      memory,
+		terminals:   terminals,
+		autoArchive: newAutoArchiveState(),
 	}
 }
 
 // ArchiveTask archives a single root, stopping active work only when confirmed.
 func (s *Service) ArchiveTask(ctx context.Context, id string, stop bool) ([]string, error) {
 	return s.archive(ctx, Selection{
-		Task:         id,
-		Project:      "",
-		RestoringIDs: mo.None[[]string](),
+		Task:             id,
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}, stop)
 }
 
 // ArchiveProject archives every active root in the project.
 func (s *Service) ArchiveProject(ctx context.Context, project string, stop bool) ([]string, error) {
 	return s.archive(ctx, Selection{
-		Task:         "",
-		Project:      project,
-		RestoringIDs: mo.None[[]string](),
+		Task:             "",
+		Project:          project,
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}, stop)
 }
 
@@ -99,18 +111,22 @@ func drainAndFinalize[T any](
 // RestoreTask reactivates a single archived root.
 func (s *Service) RestoreTask(ctx context.Context, id string) ([]string, error) {
 	return s.restore(ctx, Selection{
-		Task:         id,
-		Project:      "",
-		RestoringIDs: mo.None[[]string](),
+		Task:             id,
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	})
 }
 
 // RestoreProject reactivates every archived root, or only an exact earlier batch.
 func (s *Service) RestoreProject(ctx context.Context, key string, ids mo.Option[[]string]) ([]string, error) {
 	return s.restore(ctx, Selection{
-		Task:         "",
-		Project:      key,
-		RestoringIDs: ids,
+		Task:             "",
+		Project:          key,
+		RestoringIDs:     ids,
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	})
 }
 
@@ -145,6 +161,8 @@ func webLifecycleError(err error) error {
 		classification = web.ErrUnknownTask
 	case errors.Is(err, ErrUnknownProject):
 		classification = web.ErrUnknownProject
+	case errors.Is(err, ErrArchiveScopeChanged):
+		classification = web.ErrArchiveScopeChanged
 	default:
 		work, ok := errors.AsType[ActiveWorkError](err)
 		if !ok {

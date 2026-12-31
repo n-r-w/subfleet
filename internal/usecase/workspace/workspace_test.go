@@ -99,10 +99,10 @@ func TestInspectAndAddProject(t *testing.T) {
 	// Arrange expectations for explicit registration.
 	saved := p
 	saved.Explicit = true
-	m.repo.EXPECT().UpsertExplicitProject(ctx, p).Return(saved, nil)
+	m.repo.EXPECT().UpsertExplicitProject(ctx, p, []string{}, false).Return(saved, []string{}, nil)
 	m.live.EXPECT().NotifyWorkspaceChanged()
 	// Act and assert explicit registration uses the same canonical project identity.
-	got, err := m.svc.AddProject(ctx, "/linked/sub", "")
+	got, err := m.svc.AddProject(ctx, "/linked/sub", "", nil)
 	require.NoError(t, err)
 	require.Equal(t, saved, got.Project)
 }

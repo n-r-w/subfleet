@@ -34,12 +34,23 @@ type TerminalReleaser interface {
 type Repository interface {
 	ListProjects(context.Context) ([]workspace.Project, error)
 	GetProject(context.Context, string) (workspace.Project, error)
-	UpsertExplicitProject(context.Context, workspace.Project) (workspace.Project, error)
+	// GetProjectWithGroups reads one project and its sorted group IDs in one read transaction.
+	GetProjectWithGroups(context.Context, string) (workspace.Project, []string, error)
+	// ValidateProjectGroupIDs verifies that every supplied group ID exists in the catalog.
+	ValidateProjectGroupIDs(context.Context, []string) error
+	// UpsertExplicitProject registers a project and optionally assigns durable group memberships in one transaction.
+	UpsertExplicitProject(context.Context, workspace.Project, []string, bool) (workspace.Project, []string, error)
 	FindProjectOrigin(context.Context, string) (NavigationOrigin, error)
 	FindHistoricalProjectOrigin(context.Context, string) (NavigationOrigin, error)
-	// UpdateProjectName persists the display override without promoting the project.
-	UpdateProjectName(context.Context, workspace.Project, mo.Option[string]) (workspace.Project, error)
-	UpdateSetupScript(context.Context, workspace.Project, mo.Option[string]) (workspace.Project, error)
+	// UpdateProjectGeneral atomically updates display_name, group memberships, or both.
+	UpdateProjectGeneral(
+		context.Context,
+		workspace.Project,
+		mo.Option[string],
+		mo.Option[[]string],
+	) (workspace.Project, []string, error)
+	// UpdateSetupScript persists the project's setup script and returns snapshot-consistent group IDs.
+	UpdateSetupScript(context.Context, workspace.Project, mo.Option[string]) (workspace.Project, []string, error)
 	UpdateMemoryExclusion(context.Context, workspace.Project, bool) (workspace.Project, error)
 	ListNavigationOriginsForBackfill(context.Context) ([]NavigationOrigin, error)
 	BackfillProjects(context.Context, []BackfillProject) error

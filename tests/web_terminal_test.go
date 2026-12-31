@@ -529,6 +529,7 @@ func registerTerminalProject(
 	res, err := client.AddProjectWithResponse(ctx, operator.WebAddProject{
 		Path:        dir,
 		DisplayName: nil,
+		GroupIds:    nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, res.JSON201, string(res.Body))

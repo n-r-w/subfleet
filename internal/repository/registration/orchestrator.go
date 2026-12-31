@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/samber/mo"
 
@@ -92,7 +93,7 @@ func (s *Service) VerifyRegistration(
 		if guardErr := taskroot.CheckGuard(ctx, tx, rootID); guardErr != nil {
 			return guardErr
 		}
-		changed, writeErr := taskroot.SetArchived(ctx, tx, rootID, false, mo.None[int64]())
+		changed, writeErr := taskroot.Restore(ctx, tx, rootID, false, time.Now().UnixMilli())
 		if writeErr != nil {
 			return writeErr
 		}

@@ -7,6 +7,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 )
 
 // DeleteTask permanently removes a root and its history, subject to stop confirmation.
@@ -15,9 +16,11 @@ func (s *Service) DeleteTask(ctx context.Context, id string, stopActive bool) ([
 		return nil, errors.New("missing task ID")
 	}
 	deleted, err := s.delete(ctx, Selection{
-		Task:         id,
-		Project:      "",
-		RestoringIDs: mo.None[[]string](),
+		Task:             id,
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}, false, stopActive, false)
 	return deleted.TaskIDs, err
 }
@@ -32,9 +35,11 @@ func (s *Service) DeleteProject(
 		return web.ProjectDeletion{}, errors.New("missing project key")
 	}
 	deleted, err := s.delete(ctx, Selection{
-		Task:         "",
-		Project:      projectKey,
-		RestoringIDs: mo.None[[]string](),
+		Task:             "",
+		Project:          projectKey,
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}, archivedOnly, stopActive, requireEmpty)
 	return web.ProjectDeletion{
 		TaskIDs: deleted.TaskIDs,
@@ -43,8 +48,18 @@ func (s *Service) DeleteProject(
 }
 
 // EmptyArchive permanently deletes roots that are still archived at commit.
-func (s *Service) EmptyArchive(ctx context.Context) ([]string, error) {
-	deleted, err := s.delete(ctx, Selection{}, true, false, false)
+func (s *Service) EmptyArchive(
+	ctx context.Context,
+	groups projectgroup.Filter,
+	scopeFingerprint mo.Option[string],
+) ([]string, error) {
+	deleted, err := s.delete(ctx, Selection{
+		Task:             "",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           groups,
+		ScopeFingerprint: scopeFingerprint,
+	}, true, false, false)
 	return deleted.TaskIDs, err
 }
 

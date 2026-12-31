@@ -122,7 +122,7 @@ describe('Managed composer', () => {
       const field = await screen.findByLabelText('Instruction');
       // Act through the mounted completion menu and accept by clicking its row.
       typeText(field, `See @${query}`);
-      fireEvent.mouseDown(await screen.findByRole('option'));
+      fireEvent.mouseDown(within(await screen.findByRole('listbox')).getByRole('option'));
       // Assert the chosen reference preserves the draft and is not submitted.
       expect(field.textContent).toBe(`See ${expected} `);
       expect(requests).toEqual([]);
@@ -150,7 +150,7 @@ describe('Managed composer', () => {
     await connect();
     const field = await screen.findByLabelText('Instruction');
     typeText(field, 'See @~/notes/re');
-    const row = await screen.findByRole('option');
+    const row = within(await screen.findByRole('listbox')).getByRole('option');
     // Act on the selected row by ArrowRight or on its trailing button by mousedown.
     if (route === 'keyboard') {
       for (const flags of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
@@ -185,7 +185,7 @@ describe('Managed composer', () => {
     const field = await screen.findByLabelText('Instruction');
     // Act on the scoped suggestion.
     typeText(field, '@scope');
-    const row = await screen.findByRole('option');
+    const row = within(await screen.findByRole('listbox')).getByRole('option');
     fireEvent.keyDown(field, { key: 'ArrowRight' });
     // Assert it cannot be drilled but can be inserted normally.
     expect(within(row).queryByRole('button')).toBeNull();
@@ -203,7 +203,7 @@ describe('Managed composer', () => {
     const notice = await screen.findByRole('status', { name: 'No entries' });
     expect(notice).toBeVisible();
     expect(queries).toEqual(['scope', 'empty/']);
-    expect(screen.queryByRole('option')).toBeNull();
+    expect(screen.queryByRole('listbox')).toBeNull();
     // Act on the notice, then dismiss it from the editor.
     fireEvent.click(notice);
     fireEvent.keyDown(field, { key: 'Enter' });

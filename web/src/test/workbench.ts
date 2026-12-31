@@ -68,6 +68,8 @@ export function peer(
     if (path === 'launch-options') return Response.json(options);
     if (path.startsWith('directories')) return Response.json({ path: '/home', entries: [] });
     if (path === 'tasks/outcomes') return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+    if (path === 'project-groups')
+      return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
     if (path === 'memory/status?summary=1') return Response.json({ enabled: false });
     if (path === 'quota' || path.startsWith('quota?'))
       return Response.json({

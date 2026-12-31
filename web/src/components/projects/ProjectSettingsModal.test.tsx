@@ -24,8 +24,19 @@ function mount(
   handler: (url: URL, init?: RequestInit) => Response | Promise<Response>,
   mainOid = 'def',
   isGit = true,
+  options?: {
+    onClose?: () => void;
+    onManageGroups?: () => void;
+    projectDetail?: { explicit: boolean; group_ids: string[] };
+    groupsCatalog?: {
+      groups: Array<{ id: string; name: string; project_count: number; project_names?: string[] }>;
+      ungrouped_count: number;
+      total_project_count: number;
+    };
+  },
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const onClose = options?.onClose ?? vi.fn();
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), location.origin);
     if (url.pathname.endsWith('/git-refs'))
@@ -36,6 +47,32 @@ function mount(
         has_remote: false,
         occupancy: {},
       });
+    if (url.pathname.endsWith('/project-groups') && (!init?.method || init.method === 'GET')) {
+      return Response.json(
+        options?.groupsCatalog ?? {
+          groups: [
+            { id: 'grp_infra', name: 'Infra', project_count: 1, project_names: ['My repo'] },
+            { id: 'grp_work', name: 'Work', project_count: 2, project_names: ['My repo', 'web'] },
+          ],
+          ungrouped_count: 0,
+          total_project_count: 2,
+        },
+      );
+    }
+    if (
+      options?.projectDetail &&
+      url.pathname.endsWith('/projects/p') &&
+      (!init?.method || init.method === 'GET')
+    ) {
+      return Response.json({
+        key: 'p',
+        name: 'My repo',
+        root_path: '/dev/demo',
+        is_git: isGit,
+        explicit: options.projectDetail.explicit,
+        group_ids: options.projectDetail.group_ids,
+      });
+    }
     return handler(url, init);
   });
   const view = render(
@@ -47,7 +84,8 @@ function mount(
           path="/dev/demo"
           isGit={isGit}
           memoryExcluded={false}
-          onClose={vi.fn()}
+          onClose={onClose}
+          onManageGroups={options?.onManageGroups}
           onWorkspaceChanged={() => {
             void client.invalidateQueries({ queryKey: ['worktrees'] });
             void client.invalidateQueries({ queryKey: ['worktreeCounts'] });
@@ -59,6 +97,7 @@ function mount(
   return {
     client,
     fetch,
+    onClose,
     close: () => {
       view.unmount();
       fetch.mockRestore();
@@ -73,10 +112,19 @@ function mountWorktrees(...args: Parameters<typeof mount>) {
   return view;
 }
 
-// General settings allow a label to be restored to the folder name.
+// General settings allow a label to be restored to the folder name via atomic PATCH /general.
 it('clears the project display name without sending a path change', async () => {
   // Arrange a project with an override.
-  const view = mount(() => Response.json({ name: 'demo', root_path: '/dev/demo' }));
+  const view = mount(() =>
+    Response.json({
+      key: 'p',
+      name: 'demo',
+      root_path: '/dev/demo',
+      is_git: true,
+      explicit: true,
+      group_ids: [],
+    }),
+  );
   try {
     const field = screen.getByRole('textbox', { name: 'Project name' });
     expect(field).toHaveValue('My repo');
@@ -86,13 +134,105 @@ it('clears the project display name without sending a path change', async () => 
     fireEvent.change(field, { target: { value: '' } });
     expect(field).toHaveAttribute('placeholder', 'demo');
     fireEvent.click(save);
-    // Assert a reset is sent to the project selected by key.
+    // Assert a reset is sent atomically to /general with only the dirty display_name field.
     await waitFor(() =>
       expect(view.fetch).toHaveBeenCalledWith(
-        expect.stringMatching(/projects\/p\/name$/),
-        expect.objectContaining({ method: 'PUT', body: JSON.stringify({ display_name: '' }) }),
+        expect.stringMatching(/projects\/p\/general$/),
+        expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ display_name: '' }) }),
       ),
     );
+  } finally {
+    view.close();
+  }
+});
+
+// Explicit projects edit display name and groups together in one atomic PATCH /general request.
+it('edits project groups atomically with display name and links to Settings > Project groups', async () => {
+  // Arrange an explicit project initially assigned to Infra.
+  const onManageGroups = vi.fn();
+  const view = mount(
+    () =>
+      Response.json({
+        key: 'p',
+        name: 'Platform',
+        root_path: '/dev/demo',
+        is_git: true,
+        explicit: true,
+        group_ids: ['grp_infra', 'grp_work'],
+      }),
+    'def',
+    true,
+    {
+      onManageGroups,
+      projectDetail: { explicit: true, group_ids: ['grp_infra'] },
+    },
+  );
+  try {
+    // Assert group picker renders with Infra selected and Save stays disabled while clean.
+    const panel = screen.getByRole('tabpanel');
+    const picker = await within(panel).findByRole('button', { name: 'Project groups' });
+    await waitFor(() =>
+      expect(within(panel).getByRole('button', { name: 'Remove Infra' })).toBeVisible(),
+    );
+    expect(within(panel).getByRole('button', { name: 'Close' })).toBeVisible();
+    expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    // Act by adding Work via the picker and renaming the project.
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Work' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Project name' }), {
+      target: { value: 'Platform' },
+    });
+
+    // Assert footer switches to Cancel and Save submits both fields in one PATCH /general request.
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(view.fetch).toHaveBeenCalledWith(
+        expect.stringMatching(/projects\/p\/general$/),
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ display_name: 'Platform', group_ids: ['grp_infra', 'grp_work'] }),
+        }),
+      ),
+    );
+  } finally {
+    view.close();
+  }
+
+  // Arrange a second open to verify Manage groups in Settings… closes ProjectSettingsModal and delegates.
+  const onClose2 = vi.fn();
+  const onManageGroups2 = vi.fn();
+  const view2 = mount(() => Response.json({}), 'def', true, {
+    onClose: onClose2,
+    onManageGroups: onManageGroups2,
+    projectDetail: { explicit: true, group_ids: [] },
+  });
+  try {
+    const picker2 = await screen.findByRole('button', { name: 'Project groups' });
+    fireEvent.click(picker2);
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage groups in Settings…' }));
+    expect(onClose2).toHaveBeenCalledOnce();
+    expect(onManageGroups2).toHaveBeenCalledOnce();
+  } finally {
+    view2.close();
+  }
+});
+
+// Observed (non-explicit) directories omit the editable group picker and explain how to enable group assignment.
+it('shows an inline note instead of the group picker for unregistered observed directories', async () => {
+  // Arrange an observed project detail where explicit is false.
+  const view = mount(() => Response.json({}), 'def', false, {
+    projectDetail: { explicit: false, group_ids: [] },
+  });
+  try {
+    // Assert the muted explanation renders and no group picker trigger is mounted.
+    await waitFor(() =>
+      expect(
+        screen.getByText('Register via Add project to assign it to project groups.'),
+      ).toBeVisible(),
+    );
+    expect(screen.queryByRole('button', { name: 'Project groups' })).toBeNull();
   } finally {
     view.close();
   }

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
@@ -40,8 +39,9 @@ type protocol struct {
 	// caps holds negotiated agent capabilities from initialize.
 	caps handshake.AgentCapabilities
 	// sessionID is the active native ACP session identifier once opened or resumed.
-	sessionID    string
-	pendingUsage map[string]chat.ContextUsage // Latest report per candidate before session binding.
+	sessionID           string
+	pendingUsage        map[string]execution.ContextUsage // Latest context report per candidate before session binding.
+	pendingSessionUsage map[string]execution.SessionUsage // Latest cumulative cost per candidate before session binding.
 	// commandActive suppresses ordinary event emission while a native slash command runs.
 	commandActive bool
 	// suppressUsage drops known-stale usage snapshots during compaction.
@@ -162,33 +162,34 @@ func newProtocol(
 		sess.NewBlockFilter,
 	)
 	p := &protocol{
-		handle:         h,
-		snapshot:       snapshot,
-		profile:        profile,
-		session:        sess,
-		timeouts:       limits,
-		clientVersion:  clientVersion,
-		nextID:         0,
-		initialized:    false,
-		managedOpened:  false,
-		caps:           handshake.AgentCapabilities{},
-		sessionID:      "",
-		pendingUsage:   nil,
-		options:        nil,
-		thinking:       thinking,
-		modelThinking:  nil,
-		revision:       0,
-		commandActive:  false,
-		suppressUsage:  false,
-		items:          managedItems{},
-		suppressReplay: false,
-		coalescer:      coalescer,
-		sub:            submission.State{},
-		loss:           nil,
-		draining:       false,
-		drained:        nil,
-		retryTimer:     nil,
-		pendingRetry:   nil,
+		handle:              h,
+		snapshot:            snapshot,
+		profile:             profile,
+		session:             sess,
+		timeouts:            limits,
+		clientVersion:       clientVersion,
+		nextID:              0,
+		initialized:         false,
+		managedOpened:       false,
+		caps:                handshake.AgentCapabilities{},
+		sessionID:           "",
+		pendingUsage:        nil,
+		pendingSessionUsage: nil,
+		options:             nil,
+		thinking:            thinking,
+		modelThinking:       nil,
+		revision:            0,
+		commandActive:       false,
+		suppressUsage:       false,
+		items:               managedItems{},
+		suppressReplay:      false,
+		coalescer:           coalescer,
+		sub:                 submission.State{},
+		loss:                nil,
+		draining:            false,
+		drained:             nil,
+		retryTimer:          nil,
+		pendingRetry:        nil,
 	}
 	coalescer.StreamChunks = h.proof.IsSome()
 	if filter, ok := sess.(StreamFilter); ok {
@@ -292,6 +293,7 @@ func (p *protocol) confirmResume(cmdCtx context.Context, savedID string) error {
 		return err
 	}
 	p.sessionID = res.SessionID
+	p.flushPendingUsage(cmdCtx)
 	p.sub.FirstPromptSent = true
 	p.sub.SupportsSteering = p.profile.SupportsSteering(p.caps)
 	return nil
@@ -353,6 +355,7 @@ func (p *protocol) openNewSession(cmdCtx context.Context) error {
 		return emitErr
 	}
 	p.sessionID = res.SessionID
+	p.flushPendingUsage(cmdCtx)
 	p.sub.NativePrompt = nativePrompt
 	p.sub.SupportsSteering = p.profile.SupportsSteering(p.caps)
 	return nil
@@ -546,6 +549,7 @@ func (p *protocol) dispatchNotification(ctx context.Context, frame framing.Envel
 	if frame.Method != framing.MethodSessionUpdate {
 		return
 	}
+	p.observeUsage(ctx, frame.Params)
 	if p.sub.Managed && p.controlUpdate(ctx, frame.Params) {
 		return
 	}

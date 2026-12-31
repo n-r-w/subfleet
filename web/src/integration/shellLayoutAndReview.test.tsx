@@ -45,6 +45,8 @@ function reviewComparisonFixture() {
     const url = new URL(String(input), location.origin);
     if (url.pathname.endsWith('/outcomes'))
       return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+    if (url.pathname.endsWith('/project-groups'))
+      return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
     if (url.pathname.endsWith('/changes')) {
       const base = url.searchParams.get('base') ?? 'origin/main';
       return Response.json({
@@ -120,6 +122,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = new URL(String(input), location.origin);
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (url.pathname.endsWith('/project-groups'))
+        return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
       if (url.pathname.endsWith('/sf-cached-1')) return Response.json(snapshot);
       if (url.pathname.endsWith('/orch-alpha'))
         return Response.json({
@@ -314,6 +318,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
             { id: chat.id, cursor: 8, attention_cursor: attentionCursor, failure_cursor: 8 },
           ],
         });
+      if (url.endsWith('/project-groups'))
+        return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
       return Response.json(
         url.includes('/tasks/')
           ? { ...detail, task: chat }
@@ -672,6 +678,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       }
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (url.pathname.endsWith('/project-groups'))
+        return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
       if (url.pathname.endsWith('/sf-cached-1')) return Response.json(snapshot);
       if (url.pathname.endsWith('/orch-alpha')) return Response.json(detail);
       if (url.pathname.endsWith('/other-chat')) return Response.json({ ...detail, task: other });

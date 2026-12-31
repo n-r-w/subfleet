@@ -56,7 +56,7 @@ GORACE=atexit_sleep_ms=0 CODEX_FIXTURE_PEER=1 exec %q -test.run='^TestCodexFixtu
 	if err = testfs.WriteExecutable(filepath.Join(h.dir, "managed-codex"), script); err != nil {
 		return nil, err
 	}
-	const config = `server: {port: 0, state_dir: state}
+	const config = `server: {port: 0, state_dir: state, auto_archive_after_days: 0}
 backends:
   root: {type: codex, bin: ./managed-codex, codex_home: %q, env: {MANAGED_CLIENT: %q}}
 %sorchestrator:
@@ -553,7 +553,12 @@ func managedAnswer(t *testing.T, thread, turn, prompt string) {
 				"last": map[string]int{
 					"totalTokens": 123,
 				},
-				"total":              map[string]int{"totalTokens": 999},
+				"total": map[string]int{
+					"totalTokens":       999,
+					"inputTokens":       800,
+					"outputTokens":      199,
+					"cachedInputTokens": 400,
+				},
 				"modelContextWindow": 1000,
 			},
 		}})

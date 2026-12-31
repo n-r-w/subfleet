@@ -491,9 +491,19 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		}
 	}
 	require.ElementsMatch(t, []string{
-		"archived", "project_sort", "project", "checkout", "q", "hide_external", "active_workflow", "limit", "offset",
+		"archived", "project_sort", "project", "group", "q", "search_mode", "limit", "offset",
 		"task_sort", "parked_last", "stage",
 	}, queryNames)
+	require.Equal(t, "array", queries["group"].Type)
+	require.Equal(t, "string", queries["group"].Items.Type)
+	require.Equal(t, "#/components/schemas/WebTaskSearchMode", queries["search_mode"].Ref)
+	searchMode := contract.Components.Schemas["WebTaskSearchMode"]
+	require.Equal(t, []string{"all", "projects", "chats"}, searchMode.Enum)
+	require.Equal(
+		t,
+		[]string{"WebTaskSearchModeAll", "WebTaskSearchModeProjects", "WebTaskSearchModeChats"},
+		searchMode.EnumNames,
+	)
 	require.Equal(t, "array", queries["stage"].Type)
 	require.Equal(t, "string", queries["stage"].Items.Type)
 	require.Equal(t, "boolean", queries["parked_last"].Type)
@@ -891,6 +901,63 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.Equal(t, "string", enum.Type, name)
 		require.ElementsMatch(t, values, enum.Enum, name)
 	}
+
+	// Assert project groups catalog routes, atomic project general route, and selective group_ids placement.
+	require.Contains(t, schemas["WebProjectDetail"].Required, "group_ids")
+	require.Equal(t, "array", schemas["WebProjectDetail"].Properties["group_ids"].Type)
+	for _, untouched := range []string{"WebProject", "WebProjectInspection", "WebTaskProject"} {
+		require.NotContains(t, schemas[untouched].Properties, "group_ids", untouched)
+	}
+	for _, reqModel := range []string{"WebAddProject", "WebCreateProject", "WebUpdateProjectGeneral"} {
+		require.NotContains(t, schemas[reqModel].Required, "group_ids", reqModel)
+		require.Equal(t, "array", schemas[reqModel].Properties["group_ids"].Type, reqModel)
+	}
+	require.ElementsMatch(
+		t,
+		[]string{"groups", "ungrouped_count", "total_project_count"},
+		schemas["WebProjectGroupsResponse"].Required,
+	)
+	require.ElementsMatch(t, []string{"id", "name", "project_count"}, schemas["WebProjectGroup"].Required)
+	require.Equal(t, "array", schemas["WebProjectGroup"].Properties["project_names"].Type)
+	require.Equal(t, "GetProjectGroups", contract.Paths["/api/v1/web/project-groups"].Get.OperationID)
+	require.Equal(t, "CreateProjectGroup", contract.Paths["/api/v1/web/project-groups"].Post.OperationID)
+	require.Equal(t, "UpdateProjectGroup", contract.Paths["/api/v1/web/project-groups/{id}"].Patch.OperationID)
+	require.Equal(t, "DeleteProjectGroup", contract.Paths["/api/v1/web/project-groups/{id}"].Delete.OperationID)
+	require.Equal(
+		t,
+		"UpdateProjectGeneral",
+		contract.Paths["/api/v1/web/projects/{projectKey}/general"].Patch.OperationID,
+	)
+	require.Contains(t, schemas["WebTasksResponse"].Properties, "archive_scope_fingerprint")
+	require.NotContains(t, schemas["WebTasksResponse"].Required, "archive_scope_fingerprint")
+	require.Contains(t, schemas["WebTaskOutcome"].Required, "project_key")
+	require.Equal(t, "string", schemas["WebTaskOutcome"].Properties["project_key"].Type)
+	require.NotContains(t, schemas["WebTaskOutcome"].Required, "group_ids")
+	require.Equal(t, "array", schemas["WebTaskOutcome"].Properties["group_ids"].Type)
+	memoryScope := schemas["WebMemorySearchScope"]
+	require.Equal(t, []string{"current", "project", "groups", "all"}, memoryScope.Enum)
+	require.Equal(
+		t,
+		[]string{"WebMemoryScopeCurrent", "WebMemoryScopeProject", "WebMemoryScopeGroups", "WebMemoryScopeAll"},
+		memoryScope.EnumNames,
+	)
+	emptyArchive := contract.Paths["/api/v1/web/archive"].Delete
+	require.ElementsMatch(t, []string{"200", "400", "409", "500"}, slices.Collect(maps.Keys(emptyArchive.Responses)))
+	var emptyArchiveParams []string
+	for _, param := range emptyArchive.Parameters {
+		emptyArchiveParams = append(emptyArchiveParams, param.Name)
+	}
+	require.ElementsMatch(t, []string{"group", "scope_fingerprint"}, emptyArchiveParams)
+	var boardParams []string
+	for _, param := range contract.Paths["/api/v1/web/board"].Get.Parameters {
+		boardParams = append(boardParams, param.Name)
+	}
+	require.Contains(t, boardParams, "group")
+	var historyParams []string
+	for _, param := range contract.Paths["/api/v1/web/memory/search"].Get.Parameters {
+		historyParams = append(historyParams, param.Name)
+	}
+	require.Contains(t, historyParams, "group")
 }
 
 // assertFileBrowserContract verifies browser routes, typed failures, and structured mention entries.

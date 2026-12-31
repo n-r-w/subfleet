@@ -78,6 +78,8 @@ interface BodyProps {
   dirty: boolean;
   /** Whether a save request is currently in flight. */
   saving: boolean;
+  /** Whether an explicit reload-from-disk request is currently in flight. */
+  reloading?: boolean;
   /** Recoverable non-conflict save failure diagnostic. */
   saveError?: string;
   /** 409 save conflict requiring Reload or confirmed Overwrite. */
@@ -127,6 +129,8 @@ interface BodyProps {
   /** Whether the incoming locator highlights rows before the user selects or clears lines. */
   highlightLocator?: boolean;
   onSelectRange?: (range?: LineRange) => void;
+  /** Whether a user-triggered stale Refresh or browser Retry fetch is currently in flight. */
+  retrying?: boolean;
   onRetry: () => void;
   // Active presentation mode.
   mode: PreviewMode;
@@ -230,6 +234,7 @@ function FileEditorNotices({
   externalNotice,
   dirty,
   saving,
+  reloading,
   sourceFormat,
   showBlamePaused,
   showHtmlUnsaved,
@@ -246,6 +251,7 @@ function FileEditorNotices({
   | 'externalNotice'
   | 'dirty'
   | 'saving'
+  | 'reloading'
   | 'sourceFormat'
   | 'onSave'
   | 'onDiscard'
@@ -277,6 +283,7 @@ function FileEditorNotices({
         externalNotice={externalNotice}
         dirty={dirty}
         saving={saving}
+        reloading={reloading}
         format={sourceFormat}
         reloadLabel={fileNoticeLabels.reloadFromDisk}
         onSave={onSave}
@@ -471,7 +478,13 @@ export function FileViewerBody(props: BodyProps) {
               {staleLabel}: {error?.message}
             </span>
             {!props.frameMounted ? (
-              <Button size="small" onClick={onRetry}>
+              <Button
+                size="small"
+                className="sf-stable-loading"
+                loading={props.retrying}
+                disabled={props.retrying}
+                onClick={onRetry}
+              >
                 {refreshLabel}
               </Button>
             ) : null}
@@ -491,7 +504,13 @@ export function FileViewerBody(props: BodyProps) {
       <h3>{isBrowserOpen && code === 'grant_invalid' ? openFailureTitle : errorTitles[code]}</h3>
       <p>{error.message}</p>
       {isBrowserOpen ? (
-        <Button size="small" onClick={onRetry}>
+        <Button
+          size="small"
+          className="sf-stable-loading"
+          loading={props.retrying}
+          disabled={props.retrying}
+          onClick={onRetry}
+        >
           {retryLabel}
         </Button>
       ) : code === 'grant_invalid' ? (

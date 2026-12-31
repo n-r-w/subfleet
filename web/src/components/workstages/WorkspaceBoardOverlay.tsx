@@ -2,6 +2,11 @@ import { SearchOutlined, SlidersOutlined } from '@ant-design/icons';
 import { Alert, Button, Input, Modal, Spin } from 'antd';
 import { type DragEvent, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { BoardCell, BoardLane, ProjectSort, TaskCard, WorkStage } from '../../api/types';
+import {
+  formatNoProjectsInScope,
+  type ProjectGroupsScope,
+  UNGROUPED_PROJECT_GROUP_TOKEN,
+} from '../../state/useProjectGroups';
 import { useSetTaskWorkStage, useWorkStages } from '../../state/useWorkStages';
 import { BoardHeader } from '../shell/BoardHeader';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
@@ -39,6 +44,12 @@ const RETRY = 'Retry';
 const NO_MATCHES = 'No matching chats';
 const HIDDEN_UNSTAGED = 'Only unstaged chats match. Show Unstaged to see them.';
 const NO_ACTIVE = 'No active chats';
+
+/** Formats the empty-board heading when assigned projects in scope currently have no active chats. */
+function formatNoActiveChatsInScope(scopeLabel: string) {
+  return `No active chats in ${scopeLabel}`;
+}
+const SHOW_ALL_GROUPS = 'Show all groups';
 const DRAG_FORMAT = 'text/plain';
 const EMPTY_CELL: BoardCell = { has_more: false, tasks: [], total: 0 };
 const NO_STAGES: readonly WorkStage[] = [];
@@ -53,6 +64,8 @@ interface BoardProps {
   unseen: ReadonlyMap<string, string>;
   /** Project ordering shared with the Chats sidebar. */
   projectSort: ProjectSort;
+  /** Active global project-group scope applied to lanes, totals, picker, and continuation reads. */
+  projectGroups: ProjectGroupsScope;
 }
 
 /** Native drag identity, independent of any pointer hover or temporary picker. */
@@ -85,6 +98,22 @@ function dropPoint(event: DragEvent<HTMLElement>): DropPoint {
     return { x: event.clientX, y: event.clientY };
   const rect = event.currentTarget.getBoundingClientRect();
   return { x: rect.left, y: rect.top };
+}
+
+/** Reports whether the loaded group catalog confirms zero assigned projects in the active scope. */
+function scopeHasNoProjects(projectGroups: ProjectGroupsScope) {
+  const { catalog } = projectGroups;
+  if (!projectGroups.active || catalog.isPending || catalog.isError) return false;
+  const countById = new Map(catalog.groups.map((group) => [group.id, group.project_count]));
+  for (const token of projectGroups.selected) {
+    if (token === UNGROUPED_PROJECT_GROUP_TOKEN) {
+      if (catalog.ungroupedCount > 0) return false;
+      continue;
+    }
+    const count = countById.get(token);
+    if (count === undefined || count > 0) return false;
+  }
+  return true;
 }
 
 /** Mounts an immediately dismissible dialog before the editor chunk resolves. */
@@ -137,6 +166,7 @@ export default function WorkspaceBoardOverlay({
   onSelect,
   unseen,
   projectSort,
+  projectGroups,
 }: BoardProps) {
   const {
     overview,
@@ -153,7 +183,7 @@ export default function WorkspaceBoardOverlay({
     showUnstaged,
     unstagedCount,
     toggleUnstaged,
-  } = useBoardOverview(projectSort);
+  } = useBoardOverview(projectSort, projectGroups);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [manager, setManager] = useState<'open' | 'closing'>();
   const [dragged, setDragged] = useState<DraggedCard>();
@@ -252,12 +282,14 @@ export default function WorkspaceBoardOverlay({
             <ColumnHeading column={column} count={lane?.counts[column.id] ?? 0} />
             <div className="sf-board-column-scroll">
               <FocusedCards
-                key={JSON.stringify([key, q, tokens, data.tasks.length])}
+                key={JSON.stringify([key, q, tokens, data.tasks.length, projectGroups.scopeKey])}
                 cell={data}
                 project={key}
                 column={column.id}
                 q={q}
                 tokens={tokens}
+                groups={projectGroups.selected}
+                groupsKey={projectGroups.scopeKey}
                 ready={catalog.isSuccess}
                 renderCard={cards}
               />
@@ -324,7 +356,16 @@ export default function WorkspaceBoardOverlay({
 
   const hiddenOnly =
     !showUnstaged && unstagedCount > 0 && !workStageCategories.some(({ id }) => first?.counts[id]);
-  const emptyLabel = hiddenOnly ? HIDDEN_UNSTAGED : q ? NO_MATCHES : NO_ACTIVE;
+  const scopedEmpty = !project && projectGroups.active && !q && !hiddenOnly && lanes.size === 0;
+  const emptyLabel = hiddenOnly
+    ? HIDDEN_UNSTAGED
+    : q
+      ? NO_MATCHES
+      : scopedEmpty
+        ? scopeHasNoProjects(projectGroups)
+          ? formatNoProjectsInScope(projectGroups.scopeLabel)
+          : formatNoActiveChatsInScope(projectGroups.scopeLabel)
+        : NO_ACTIVE;
   const dropStages = pendingDrop ? stagesFor(pendingDrop.column) : NO_STAGES;
 
   return (
@@ -413,14 +454,21 @@ export default function WorkspaceBoardOverlay({
         <div className="sf-board-scroll" data-focused={!!project}>
           {lanes.size === 0 && (
             <div className="sf-board-empty" role="status">
-              {emptyLabel}
+              <span>{emptyLabel}</span>
+              {scopedEmpty && (
+                <div className="sf-board-empty-actions">
+                  <Button size="small" onClick={projectGroups.reset}>
+                    {SHOW_ALL_GROUPS}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
           {project ? (
             <div className="sf-board-grid sf-board-kanban">
               {columns.map((column) => renderCell(column, lanes.get(project)))}
             </div>
-          ) : (
+          ) : lanes.size > 0 ? (
             <>
               <div className="sf-board-grid sf-board-sticky">
                 {columns.map((column) => (
@@ -445,7 +493,7 @@ export default function WorkspaceBoardOverlay({
                 </Button>
               )}
             </>
-          )}
+          ) : null}
         </div>
       )}
       {pendingDrop && (

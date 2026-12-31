@@ -74,6 +74,10 @@ type State struct {
 	Response mo.Option[string]
 	// Failure holds the classified failure when the turn or submission failed.
 	Failure mo.Option[FailureError]
+	// ContextUsage holds the latest reported context window footprint when available.
+	ContextUsage mo.Option[ContextUsage]
+	// SessionUsage holds cumulative backend-reported token usage and cost when available.
+	SessionUsage mo.Option[SessionUsage]
 }
 
 // Reserve initializes a conversation before the first prompt is acknowledged.
@@ -87,12 +91,14 @@ func Reserve(id string) State {
 			Revision:  1,
 			AttemptID: 1,
 		},
-		Attempt:    Preparing,
-		LastSeq:    0,
-		HasRuntime: false,
-		Outcome:    mo.None[Outcome](),
-		Response:   mo.None[string](),
-		Failure:    mo.None[FailureError](),
+		Attempt:      Preparing,
+		LastSeq:      0,
+		HasRuntime:   false,
+		Outcome:      mo.None[Outcome](),
+		Response:     mo.None[string](),
+		Failure:      mo.None[FailureError](),
+		ContextUsage: mo.None[ContextUsage](),
+		SessionUsage: mo.None[SessionUsage](),
 	}
 }
 

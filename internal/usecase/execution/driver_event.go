@@ -38,6 +38,7 @@ const (
 	ProcessExit                                // ProcessExit reports a reaped leader and its exit diagnostic.
 	CapabilitiesChanged                        // CapabilitiesChanged replaces session options, never proving execution.
 	ContextUsageUpdated                        // Handle-scoped snapshot or explicit invalidation.
+	SessionUsageUpdated                        // Handle-scoped cumulative session token and cost snapshot.
 	ObservationLost                            // ObservationLost reports a lost stream without proof of process exit.
 
 	// BackgroundProgressChanged carries live attempt telemetry from an automatic delivery driver.
@@ -69,7 +70,8 @@ type DriverEvent struct {
 	BackgroundProgress chat.BackgroundProgress
 	// StartupStatus supplies the ephemeral live status text for StartupStatusChanged.
 	StartupStatus string
-	ContextUsage  mo.Option[chat.ContextUsage] // None clears a previously known snapshot.
+	ContextUsage  mo.Option[execution.ContextUsage] // None clears a previously known snapshot.
+	SessionUsage  mo.Option[execution.SessionUsage] // Cumulative backend-reported token and cost snapshot.
 	// InterruptedAnswerID is set only for a provider-confirmed unfinished answer at settlement.
 	InterruptedAnswerID mo.Option[string]
 	Capabilities        chat.Capabilities // Updated session capabilities for CapabilitiesChanged events.
@@ -104,7 +106,8 @@ func newObservation(kind DriverEventKind, epoch uint64) DriverEvent {
 	return DriverEvent{
 		BackgroundProgress:  chat.BackgroundProgress{},
 		StartupStatus:       "",
-		ContextUsage:        mo.None[chat.ContextUsage](),
+		ContextUsage:        mo.None[execution.ContextUsage](),
+		SessionUsage:        mo.None[execution.SessionUsage](),
 		InterruptedAnswerID: mo.None[string](),
 		ItemID:              "",
 		Delta:               false,
@@ -146,9 +149,16 @@ func NewStartupStatusEvent(epoch uint64, status string) DriverEvent {
 }
 
 // NewContextUsageEvent publishes telemetry without a durability barrier.
-func NewContextUsageEvent(epoch uint64, usage mo.Option[chat.ContextUsage]) DriverEvent {
+func NewContextUsageEvent(epoch uint64, usage mo.Option[execution.ContextUsage]) DriverEvent {
 	event := newObservation(ContextUsageUpdated, epoch)
 	event.ContextUsage = usage
+	return event
+}
+
+// NewSessionUsageEvent publishes cumulative session telemetry without a durability barrier.
+func NewSessionUsageEvent(epoch uint64, usage execution.SessionUsage) DriverEvent {
+	event := newObservation(SessionUsageUpdated, epoch)
+	event.SessionUsage = mo.Some(usage)
 	return event
 }
 

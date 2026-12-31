@@ -1,9 +1,25 @@
-import { defaultScheduler, notifyManager } from '@tanstack/react-query';
-import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
+import {
+  defaultScheduler,
+  notifyManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { App, ConfigProvider } from 'antd';
+import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
-import { useLiveWorkspace } from '../../state/useLiveWorkspace';
+import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
 import { stubElementWidth } from '../../test/layout';
 import * as textFormat from '../codeeditor/textFormat';
+import { FileViewer } from './FileViewer';
 import {
   attribution,
   file,
@@ -701,7 +717,9 @@ it('gates viewer on grant_invalid save loss while keeping write-only permission_
   // Act: first Save returns write-only permission_denied -> stays inline with Retry save.
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('read-only file on disk')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Retry save' })).toBeVisible();
+  const retrySaveButton = screen.getByRole('button', { name: 'Retry save' });
+  expect(retrySaveButton).toBeVisible();
+  expect(retrySaveButton).toHaveClass('sf-stable-loading');
   expect(screen.getByRole('textbox')).toBeVisible();
 
   // Act: Retry save returns grant_invalid -> enters denial card and removes stale editor/Save.
@@ -751,4 +769,178 @@ it('avoids serializing the full draft on keystrokes and serializes only when Cop
   // Assert serialization ran on click and copied exact CRLF draft text.
   await waitFor(() => expect(serializeSpy).toHaveBeenCalledOnce());
   expect(writeText).toHaveBeenCalledWith('line1-edit-2\r\nline2\r\n');
+});
+
+/** Reload from disk locks controls with stable loading and ignores duplicate clicks while pending. */
+it('locks Reload from disk and Overwrite with stable loading while a disk reload is in flight', async () => {
+  // Arrange a 409 save conflict whose subsequent disk reload stays pending until resolved.
+  let getCount = 0;
+  const pendingReload = pendingResponse();
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/blame/status')) return Response.json({ status: 'not_in_repository' });
+    if (url.endsWith('/files/file') && init?.method === 'PUT') {
+      return Response.json(
+        {
+          code: 'conflict',
+          error: 'file changed on disk before save',
+          current_hash: 'disk-hash',
+        },
+        { status: 409 },
+      );
+    }
+    if (url.endsWith('/files/file')) {
+      getCount += 1;
+      if (getCount === 1) return Response.json(file);
+      return pendingReload.promise;
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', request);
+  openViewer();
+  const textbox = await screen.findByRole('textbox');
+  const line = textbox.querySelector('.cm-line');
+  if (!line) throw new Error('Expected CM6 line element');
+  act(() => {
+    line.textContent = 'const x = 42;';
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+  const reloadBtn = await screen.findByRole('button', { name: 'Reload from disk' });
+  const overwriteBtn = screen.getByRole('button', { name: 'Overwrite with my changes' });
+
+  // Act: activate Reload from disk twice rapidly while the refetch is pending.
+  fireEvent.click(reloadBtn);
+  fireEvent.click(reloadBtn);
+
+  // Assert immediate locking, stable loading classes, and single in-flight request.
+  await waitFor(() => expect(reloadBtn).toBeDisabled());
+  expect(reloadBtn).toHaveClass('sf-stable-loading');
+  expect(reloadBtn).toHaveClass('ant-btn-loading');
+  expect(overwriteBtn).toBeDisabled();
+  expect(overwriteBtn).toHaveClass('sf-stable-loading');
+  expect(getCount).toBe(2);
+
+  // Act: resolve reload with updated disk contents.
+  await act(async () => {
+    pendingReload.resolve(
+      Response.json({ ...file, text: 'const x = 100;', content_hash: 'disk-hash' }),
+    );
+  });
+
+  // Assert editor adopts disk contents and clears conflict banner and dirty state.
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Reload from disk' })).toBeNull(),
+  );
+  expect(screen.getByRole('textbox')).toHaveTextContent('const x = 100;');
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+});
+
+/** Browser Retry and stale Refresh buttons lock with stable loading while their retry request is in flight. */
+it('locks browser Retry and stale Refresh buttons with stable loading while retrying', async () => {
+  // Arrange a browser-opened file whose initial open fails, retry succeeds, and a later stale refresh is pending.
+  let openCalls = 0;
+  const pendingRetry = pendingResponse();
+  const pendingStaleRefresh = pendingResponse();
+  const monitor = renderHook(useLiveWorkspace).result.current;
+  const request = vi.fn(async (url: string, _init?: RequestInit) => {
+    if (url.endsWith('/monitor/demand')) return Response.json({});
+    if (url.endsWith('/blame/status')) return Response.json({ status: 'not_in_repository' });
+    if (url.endsWith('/files/open')) {
+      openCalls += 1;
+      if (openCalls === 1) {
+        return Response.json(
+          { code: 'not_found', error: 'Temporary read failure' },
+          { status: 404 },
+        );
+      }
+      if (openCalls === 2) return pendingRetry.promise;
+      if (openCalls === 3) {
+        return Response.json(
+          { code: 'file_not_found', error: 'Transient stale error' },
+          { status: 404 },
+        );
+      }
+      return pendingStaleRefresh.promise;
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', request);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <App>
+            <LiveWorkspaceProvider.Provider value={monitor}>
+              <FileViewer
+                browserRequest={{
+                  requestId: 1,
+                  target: { kind: 'task', taskId: 'task' },
+                  scope: 'project',
+                  path: 'file.ts',
+                }}
+                presentation="embedded"
+                positions={new Map()}
+                registeredBase="/repo"
+                onNavigateFile={() => {}}
+              />
+            </LiveWorkspaceProvider.Provider>
+          </App>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ConfigProvider>,
+  );
+  act(() => monitor.ready({ connection_id: 'monitor' }));
+
+  // Act: click browser Retry twice while the retry request stays pending.
+  const retryBtn = await screen.findByRole('button', { name: 'Retry' });
+  fireEvent.click(retryBtn);
+  fireEvent.click(retryBtn);
+
+  // Assert Retry locks immediately with stable loading and sends only one retry request.
+  await waitFor(() => expect(retryBtn).toBeDisabled());
+  expect(retryBtn).toHaveClass('sf-stable-loading');
+  expect(retryBtn).toHaveClass('ant-btn-loading');
+  expect(openCalls).toBe(2);
+
+  // Act: resolve the browser retry, then trigger a failed monitor refresh to enter the stale state.
+  await act(async () => {
+    pendingRetry.resolve(Response.json(file));
+  });
+  await screen.findByRole('textbox');
+  await waitFor(() =>
+    expect(request.mock.calls.some(([url]) => String(url).endsWith('/monitor/demand'))).toBe(true),
+  );
+  const demandBody = JSON.parse(
+    String(
+      request.mock.calls.filter(([url]) => String(url).endsWith('/monitor/demand')).at(-1)?.[1]
+        ?.body,
+    ),
+  ) as { revision: number; interests: { key: string; kind: string }[] };
+  const fileInterest = demandBody.interests.find((item) => item.kind === 'file');
+  if (!fileInterest) throw new Error('Expected file monitor interest');
+  act(() =>
+    monitor.update({
+      revision: demandBody.revision,
+      items: [{ key: fileInterest.key, state: 'ready', dirty: true }],
+    }),
+  );
+
+  // Act: click stale Refresh twice while its refetch stays pending.
+  const refreshBtn = await screen.findByRole('button', { name: 'Refresh' });
+  fireEvent.click(refreshBtn);
+  fireEvent.click(refreshBtn);
+
+  // Assert stale Refresh locks immediately with stable loading and deduplicates clicks.
+  await waitFor(() => expect(refreshBtn).toBeDisabled());
+  expect(refreshBtn).toHaveClass('sf-stable-loading');
+  expect(refreshBtn).toHaveClass('ant-btn-loading');
+  expect(openCalls).toBe(4);
+
+  // Act: resolve stale Refresh with the current file.
+  await act(async () => {
+    pendingStaleRefresh.resolve(Response.json(file));
+  });
+
+  // Assert stale banner clears cleanly.
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull());
 });

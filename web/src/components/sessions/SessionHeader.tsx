@@ -5,6 +5,9 @@ import type { TaskSnapshot, WebSessionDetail } from '../../api/types';
 import { isActiveStatus } from '../../state/sessionTree';
 import { abbreviateHomePath } from '../../utils/format';
 import { COPY_REFERENCE, REFERENCE_COPIED } from '../memory/referenceLabels';
+import { metricsSeparator } from '../metrics/MetricPopover';
+import { SessionUsageSummary } from '../metrics/SessionUsageSummary';
+import { SubagentContextUsage } from '../metrics/SubagentContextUsage';
 import { CopyButton } from '../ui/CopyButton';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { EntityIcon, sessionCallState } from '../ui/EntityIcon';
@@ -160,14 +163,16 @@ function SessionInfo({
               {' · '}
               {directory}
             </span>
+            {metricsSeparator}
           </span>
           <span className="sf-detail-timing">
-            {' · '}
             <EntityTiming
               createdAt={session.created_at}
               latestActivityAt={session.latest_activity_at}
               active={active}
             />
+            <SubagentContextUsage usage={session.context_usage} surface="header" />
+            <SessionUsageSummary usage={session.usage} surface="header" />
           </span>
         </span>
       </div>

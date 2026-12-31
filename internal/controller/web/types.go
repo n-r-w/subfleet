@@ -51,6 +51,10 @@ type SessionSummary struct {
 	WriteFault mo.Option[execution.FailureError]
 	// Failure carries the execution failure detail when present.
 	Failure mo.Option[execution.FailureError]
+	// ContextUsage carries the latest reported context window footprint when available.
+	ContextUsage mo.Option[execution.ContextUsage]
+	// SessionUsage carries cumulative backend-reported token usage and cost when available.
+	SessionUsage mo.Option[execution.SessionUsage]
 	// CreatedAt is when the session was created.
 	CreatedAt time.Time
 	// UpdatedAt is when the session record was last updated.

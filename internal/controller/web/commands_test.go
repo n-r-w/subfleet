@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -24,9 +25,10 @@ func TestRemovedCheckoutCommands(t *testing.T) {
 	t.Parallel()
 	// Arrange an idle chat and a command rejected by the use-case checkout gate.
 	wb := NewMockWorkbenchUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, wb, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, wb, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	ready := chat.State{
-		ContextUsage:        mo.None[chat.ContextUsage](),
+		ContextUsage:        mo.None[execution.ContextUsage](),
+		SessionUsage:        mo.None[execution.SessionUsage](),
 		Stopping:            false,
 		ID:                  "history",
 		Epoch:               1,
@@ -148,11 +150,11 @@ func TestMapChatContextUsageSerialization(t *testing.T) {
 	t.Parallel()
 	// Arrange three chat states: absent usage, known zero usage, and cleared post-compaction usage.
 	var absent, zero, cleared chat.State
-	zero.ContextUsage = mo.Some(chat.ContextUsage{
+	zero.ContextUsage = mo.Some(execution.ContextUsage{
 		UsedTokens:  mo.Some(int64(0)),
 		LimitTokens: 100000,
 	})
-	cleared.ContextUsage = mo.Some(chat.ContextUsage{
+	cleared.ContextUsage = mo.Some(execution.ContextUsage{
 		UsedTokens:  mo.None[int64](),
 		LimitTokens: 100000,
 	})
@@ -170,6 +172,150 @@ func TestMapChatContextUsageSerialization(t *testing.T) {
 	require.Contains(t, string(zeroJSON), `"context_usage":{"limit_tokens":100000,"used_tokens":0}`)
 	require.Contains(t, string(clearedJSON), `"context_usage":{"limit_tokens":100000}`)
 	require.NotContains(t, string(clearedJSON), `"used_tokens"`)
+}
+
+// TestMapSessionContextUsageSerialization verifies absent and present context_usage on delegated views.
+func TestMapSessionContextUsageSerialization(t *testing.T) {
+	t.Parallel()
+	// Arrange delegated session summaries and details for absent and zero-used context snapshots.
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	absent := makeSessionSummary("sf-absent", now)
+	zero := makeSessionSummary("sf-zero", now)
+	zero.ContextUsage = mo.Some(execution.ContextUsage{
+		UsedTokens:  mo.Some(int64(0)),
+		LimitTokens: 100000,
+	})
+	detailOf := func(s SessionSummary) *SessionDetail {
+		return &SessionDetail{
+			Summary:       s,
+			Backend:       "pi",
+			Driver:        "pi_rpc",
+			Model:         mo.None[string](),
+			Thinking:      mo.None[string](),
+			LastEventSeq:  1,
+			HasRuntime:    false,
+			Response:      mo.None[string](),
+			TurnStartedAt: mo.None[time.Time](),
+		}
+	}
+
+	// Act by marshaling summary and detail projections for absent and explicit-zero context snapshots.
+	absentSummaryJSON, err := json.Marshal(mapWebSessionSummary(&absent, false))
+	require.NoError(t, err)
+	zeroSummaryJSON, err := json.Marshal(mapWebSessionSummary(&zero, false))
+	require.NoError(t, err)
+	absentDetailJSON, err := json.Marshal(mapWebSessionDetail(detailOf(absent), false))
+	require.NoError(t, err)
+	zeroDetailJSON, err := json.Marshal(mapWebSessionDetail(detailOf(zero), false))
+	require.NoError(t, err)
+
+	// Assert absent omits context_usage and explicit zero serializes used_tokens:0 on both projections.
+	for _, raw := range []string{string(absentSummaryJSON), string(absentDetailJSON)} {
+		require.NotContains(t, raw, `"context_usage"`)
+	}
+	for _, raw := range []string{string(zeroSummaryJSON), string(zeroDetailJSON)} {
+		require.Contains(t, raw, `"context_usage":{"limit_tokens":100000,"used_tokens":0}`)
+	}
+}
+
+// TestSessionUsageSerialization checks field variants in mapSessionUsage and per-surface JSON attachment.
+func TestSessionUsageSerialization(t *testing.T) {
+	t.Parallel()
+	// Arrange representative SessionUsage variants covering absent, invalid, explicit zeros, partial tokens, and credits.
+	zeroUsage := mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(0)),
+		InputTokens:       mo.Some(int64(0)),
+		OutputTokens:      mo.Some(int64(0)),
+		CachedInputTokens: mo.Some(int64(0)),
+		Cost: mo.Some(execution.SessionCost{
+			Amount:   0,
+			Currency: "USD",
+		}),
+	})
+	partialUsage := mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(999)),
+		InputTokens:       mo.Some(int64(800)),
+		OutputTokens:      mo.Some(int64(199)),
+		CachedInputTokens: mo.Some(int64(400)),
+		Cost:              mo.None[execution.SessionCost](),
+	})
+	creditsUsage := mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.None[int64](),
+		InputTokens:       mo.None[int64](),
+		OutputTokens:      mo.None[int64](),
+		CachedInputTokens: mo.None[int64](),
+		Cost: mo.Some(execution.SessionCost{
+			Amount:   1.5,
+			Currency: "credits",
+		}),
+	})
+
+	// Act and assert field-level serialization once through the common mapper.
+	require.Nil(t, mapSessionUsage(mo.None[execution.SessionUsage]()))
+	require.Nil(t, mapSessionUsage(mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.None[int64](),
+		InputTokens:       mo.None[int64](),
+		OutputTokens:      mo.None[int64](),
+		CachedInputTokens: mo.None[int64](),
+		Cost:              mo.None[execution.SessionCost](),
+	})))
+
+	zeroJSON, err := json.Marshal(mapSessionUsage(zeroUsage))
+	require.NoError(t, err)
+	require.JSONEq(
+		t,
+		`{"cached_input_tokens":0,"cost":{"amount":0,"currency":"USD"},`+
+			`"input_tokens":0,"output_tokens":0,"total_tokens":0}`,
+		string(zeroJSON),
+	)
+
+	partialJSON, err := json.Marshal(mapSessionUsage(partialUsage))
+	require.NoError(t, err)
+	require.JSONEq(
+		t,
+		`{"cached_input_tokens":400,"input_tokens":800,"output_tokens":199,"total_tokens":999}`,
+		string(partialJSON),
+	)
+
+	creditsJSON, err := json.Marshal(mapSessionUsage(creditsUsage))
+	require.NoError(t, err)
+	require.JSONEq(t, `{"cost":{"amount":1.5,"currency":"credits"}}`, string(creditsJSON))
+
+	// Act by marshaling absent vs explicit-zero usage across chat, session summary, and session detail surfaces.
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	marshalSurfaces := func(id string, usage mo.Option[execution.SessionUsage]) []string {
+		t.Helper()
+		var c chat.State
+		c.SessionUsage = usage
+		chatBytes, marshalErr := json.Marshal(mapChat(mo.Some(c), false))
+		require.NoError(t, marshalErr)
+		sum := makeSessionSummary(id, now)
+		sum.SessionUsage = usage
+		sumBytes, marshalErr := json.Marshal(mapWebSessionSummary(&sum, false))
+		require.NoError(t, marshalErr)
+		det := &SessionDetail{
+			Summary:       sum,
+			Backend:       "codex",
+			Driver:        "codex_app_server",
+			Model:         mo.None[string](),
+			Thinking:      mo.None[string](),
+			LastEventSeq:  1,
+			HasRuntime:    false,
+			Response:      mo.None[string](),
+			TurnStartedAt: mo.None[time.Time](),
+		}
+		detBytes, marshalErr := json.Marshal(mapWebSessionDetail(det, false))
+		require.NoError(t, marshalErr)
+		return []string{string(chatBytes), string(sumBytes), string(detBytes)}
+	}
+
+	// Assert absent omits usage while explicit zero attaches the mapped usage object on every surface.
+	for _, raw := range marshalSurfaces("sf-absent", mo.None[execution.SessionUsage]()) {
+		require.NotContains(t, raw, `"usage"`)
+	}
+	for _, raw := range marshalSurfaces("sf-zero", zeroUsage) {
+		require.Contains(t, raw, `"usage":`+string(zeroJSON))
+	}
 }
 
 // TestMapTaskChatStartupStatus verifies ephemeral startup_status maps only when present on TaskSnapshot.

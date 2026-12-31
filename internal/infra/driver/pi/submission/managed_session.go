@@ -180,9 +180,7 @@ func (d *startupDiagnostics) finish(err error) error {
 // managedSession holds per-handle readiness, diagnostics, and live capabilities.
 // Only the serialized command worker updates capabilities.
 type managedSession struct {
-	window       atomic.Int64            // Active model capacity shared with the event reader.
 	registry     nativeRegistry          // Last refreshed inventory, including non-publishable entries.
-	rpc          sync.Mutex              // Serializes command ownership when Stop cancels a pending write.
 	steer        atomic.Pointer[rpcCall] // Written correction observed independently of its canceled worker.
 	wakeVerified atomic.Bool             // Whether the current native registry verified the reserved command.
 	steering     bool                    // The selected route supports managed queue correlation.
@@ -196,9 +194,7 @@ type managedSession struct {
 func (t *Transport) Attach(ext launch.Extension, proof string, steering bool) {
 	const startupReports = 2 // Possible empty snapshot, followed by the registered inventory.
 	t.managed = &managedSession{
-		window:       atomic.Int64{},
 		registry:     nativeRegistry{},
-		rpc:          sync.Mutex{},
 		steer:        atomic.Pointer[rpcCall]{},
 		wakeVerified: atomic.Bool{},
 		steering:     steering,
@@ -357,7 +353,7 @@ func (t *Transport) idle(ctx context.Context) (nativeState, error) {
 	if json.Unmarshal(state.Model.Window, &window) != nil {
 		window = 0
 	}
-	t.managed.window.Store(window)
+	t.window.Store(window)
 	return state, nil
 }
 

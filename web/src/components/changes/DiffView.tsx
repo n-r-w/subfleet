@@ -301,6 +301,7 @@ function SelectedDiff({
   const [saveLostError, setSaveLostError] = useState<Error>();
   const [reloadError, setReloadError] = useState<string>();
   const [reloadingDiff, setReloadingDiff] = useState(false);
+  const reloadingDiffRef = useRef(false);
   const [expanded, setExpanded] = useState(false);
   const [generation, setGeneration] = useState(dataUpdatedAt);
   const diffQueryKey = useCallback(
@@ -604,7 +605,8 @@ function SelectedDiff({
   ]);
 
   const handleReloadDiff = useCallback(async () => {
-    if (reloadingDiff || buffer.state.saving) return;
+    if (reloadingDiffRef.current || buffer.state.saving) return;
+    reloadingDiffRef.current = true;
     setReloadingDiff(true);
     setReloadError(undefined);
     const priorGeneration = dataUpdatedAt;
@@ -661,10 +663,10 @@ function SelectedDiff({
         setReloadError(error instanceof Error ? error.message : String(error));
       }
     } finally {
+      reloadingDiffRef.current = false;
       setReloadingDiff(false);
     }
   }, [
-    reloadingDiff,
     buffer.state.saving,
     buffer.discard,
     buffer.reloadFromDisk,
@@ -1139,6 +1141,8 @@ function SelectedDiff({
                 <div className="sf-editor-banner-actions">
                   <Button
                     size="small"
+                    className="sf-stable-loading"
+                    disabled={buffer.state.saving || reloadingDiff}
                     loading={reloadingDiff}
                     onClick={() => void handleReloadDiff()}
                   >

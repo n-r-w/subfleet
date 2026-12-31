@@ -1,7 +1,7 @@
 import { CloseOutlined, LoadingOutlined } from '@ant-design/icons';
 import { Spin } from 'antd';
 import type { ReactNode } from 'react';
-import { memo, useLayoutEffect, useMemo, useRef } from 'react';
+import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef } from 'react';
 import { outgoingOwnsFailure } from '../../state/outgoing';
 import { projectOutgoing } from '../../state/outgoingProjection';
 import type { FileRequest } from '../../state/sourceFiles';
@@ -14,18 +14,31 @@ import type { Workbench } from '../../state/useWorkbench';
 import { formatCount, stoppedChat } from '../../utils/format';
 import type { TaskLifecycle } from '../chats/useTaskLifecycle';
 import { Composer } from '../composer/Composer';
-import { SessionsPane } from '../sessions/SessionsPane';
 import type { HistoryNavigation } from '../stream/historyCoordinates';
 import type { MemoryLanding } from '../stream/useMemoryLanding';
 import { History, type HistoryPositions } from '../transcript/History';
 import { AcceptanceTime, exceptionLabel, OutgoingRecovery } from '../transcript/OutgoingException';
+import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { IconButton } from '../ui/ViewHeader';
-import { ArchivedBar } from './ArchivedBar';
-import { RemovedWorktreeBar } from './RemovedWorktreeBar';
 import { useStop } from './Stop';
 import { ChatNotice, TaskHeader } from './TaskHeader';
 
 import '../files/files.css';
+
+// Delegated subagents list and historical footer bars load only when their task state needs them.
+const SessionsPane = lazy(() =>
+  import('../sessions/SessionsPane').then(({ SessionsPane }) => ({ default: SessionsPane })),
+);
+const ArchivedBar = lazy(() =>
+  import('./ArchivedBar').then(({ ArchivedBar }) => ({ default: ArchivedBar })),
+);
+const RemovedWorktreeBar = lazy(() =>
+  import('./RemovedWorktreeBar').then(({ RemovedWorktreeBar }) => ({
+    default: RemovedWorktreeBar,
+  })),
+);
+const SESSIONS_PANE_LOAD_ERROR = 'The subagents panel could not be loaded.';
+const FOOTER_BAR_LOAD_ERROR = 'The historical chat footer could not be loaded.';
 
 interface ActivityProps {
   /** Whether the activity surface is shown and may tick. */
@@ -68,15 +81,19 @@ export const Inspector = memo(function Inspector({
     return active;
   }, [runs]);
   return sessions.length ? (
-    <SessionsPane
-      visible={visible}
-      homePath={homePath}
-      workspace={workspace}
-      sessions={sessions}
-      workflows={workflows}
-      selectedSessionId={selected}
-      onSelectSession={onSelect}
-    />
+    <ChunkErrorBoundary errorTitle={SESSIONS_PANE_LOAD_ERROR}>
+      <Suspense fallback={<ChunkLoading />}>
+        <SessionsPane
+          visible={visible}
+          homePath={homePath}
+          workspace={workspace}
+          sessions={sessions}
+          workflows={workflows}
+          selectedSessionId={selected}
+          onSelectSession={onSelect}
+        />
+      </Suspense>
+    </ChunkErrorBoundary>
   ) : (
     <div className="sf-center-pad">No subagents yet</div>
   );
@@ -399,13 +416,24 @@ export function Timeline({
         </div>
       )}
       {task.archived
-        ? mounted && <ArchivedBar task={task} />
+        ? mounted && (
+            <ChunkErrorBoundary errorTitle={FOOTER_BAR_LOAD_ERROR}>
+              <Suspense fallback={null}>
+                <ArchivedBar task={task} chat={chat} />
+              </Suspense>
+            </ChunkErrorBoundary>
+          )
         : removed
           ? mounted && (
-              <RemovedWorktreeBar
-                task={observedTask}
-                onLaunch={work.live ? work.setLaunchPreset : undefined}
-              />
+              <ChunkErrorBoundary errorTitle={FOOTER_BAR_LOAD_ERROR}>
+                <Suspense fallback={null}>
+                  <RemovedWorktreeBar
+                    task={observedTask}
+                    chat={chat}
+                    onLaunch={work.live ? work.setLaunchPreset : undefined}
+                  />
+                </Suspense>
+              </ChunkErrorBoundary>
             )
           : composer}
     </OutgoingRecovery>

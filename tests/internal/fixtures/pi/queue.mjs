@@ -59,7 +59,10 @@ let steerReads = 0;
 function settle(compaction) {
   active = false;
   if (manualCompaction) statsTokens = 456;
-  line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],usage:{totalTokens:compaction ? 31000 : 456},stopReason:'stop'}});
+  const usage = compaction
+    ? {input:15000,output:6000,cacheRead:8000,cacheWrite:2000,totalTokens:31000,cost:{total:0.08}}
+    : {totalTokens:456};
+  line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],usage,stopReason:'stop'}});
   if (compaction) {
     const aborted = compaction === 'cancel compaction';
     line({type:'compaction_end',reason:'threshold',aborted,willRetry:false,

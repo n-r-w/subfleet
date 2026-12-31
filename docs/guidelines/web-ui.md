@@ -6,7 +6,7 @@ Conventions for designing, implementing, testing, building, and mocking Subfleet
 
 Apply when designing or changing the corresponding UI surface:
 
-- Buttons, headers, Top Bar, navigation transitions, overflow and row context menus, stream scroll controls, queue editing, and file/change trees: `docs/guidelines/ui-controls-and-navigation.md`
+- Buttons, asynchronous loading and continuation controls, headers, Top Bar, navigation transitions, overflow and row context menus, stream scroll controls, queue editing, and file/change trees: `docs/guidelines/ui-controls-and-navigation.md`
 - Dates, times, durations, entity icons, lifecycle statuses, disclosure rows, entity cards, metadata strips, and horizontal truncation priority: `docs/guidelines/ui-time-and-metadata.md`
 
 ## Information Visibility and Error Messages
@@ -33,4 +33,4 @@ Bound initial network transfers for direct remote access over constrained links 
 
 - Show every state in both dark and light themes, including in temporary mockups.
 - Open interactive mockups in dark mode regardless of the device theme and let reviewers switch themes without changing the selected state; present dark mode first in static previews.
-- Visually inspect each state in both themes at the intended viewport sizes before presenting a mockup.
+- Include desktop (`>= 920px`), narrow (`< 920px`, overlay sidebars), and mobile (`390px` or `320px`) viewport checks for every responsive Workbench mockup, and visually inspect each state across themes and viewports before presenting.

@@ -36,6 +36,7 @@ export default function ProjectSettingsModal({
   memoryExcluded,
   onClose,
   onWorkspaceChanged,
+  onManageGroups,
 }: {
   /** Canonical project identity. */
   projectKey: string;
@@ -51,6 +52,8 @@ export default function ProjectSettingsModal({
   homePath?: string;
   /** Refreshes other workspace consumers after a mutation. */
   onWorkspaceChanged?: () => void;
+  /** Opens global Settings directly on the Project groups tab. */
+  onManageGroups?: () => void;
   /** Dismisses settings. */
   onClose: () => void;
 }) {
@@ -75,6 +78,14 @@ export default function ProjectSettingsModal({
         path={path}
         homePath={homePath}
         active={tab === 'general'}
+        onManageGroups={
+          onManageGroups
+            ? () => {
+                onClose();
+                onManageGroups();
+              }
+            : undefined
+        }
         onSaved={onWorkspaceChanged}
         onClose={onClose}
       />

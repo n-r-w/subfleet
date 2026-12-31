@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"github.com/samber/mo"
 
@@ -51,15 +52,39 @@ func (s *Service) GetProject(ctx context.Context, key string) (workspace.Project
 	return getProject(ctx, s.db.Reader, key)
 }
 
+// GetProjectWithGroups reads one registered project and its sorted group IDs in one read snapshot.
+func (s *Service) GetProjectWithGroups(ctx context.Context, key string) (workspace.Project, []string, error) {
+	tx, err := s.db.Reader.BeginTx(ctx, nil)
+	if err != nil {
+		return workspace.Project{}, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	p, err := getProject(ctx, tx, key)
+	if err != nil {
+		return workspace.Project{}, nil, err
+	}
+	groupIDs, err := workspacetx.LoadProjectGroupIDsTx(ctx, tx, key)
+	if err != nil {
+		return workspace.Project{}, nil, err
+	}
+	return p, groupIDs, nil
+}
+
 // getProject shares the key lookup between reader and writer decisions.
 func getProject(ctx context.Context, db queryer, key string) (workspace.Project, error) {
 	p, err := scanProject(db.QueryRowContext(ctx, projectProjection+` WHERE key=?`, key))
 	return p, replaceNoRows(err, workspace.ErrProjectNotFound)
 }
 
-// UpsertExplicitProject registers a project, rejecting an existing explicit registration.
-func (s *Service) UpsertExplicitProject(ctx context.Context, p workspace.Project) (workspace.Project, error) {
+// UpsertExplicitProject registers a project and optionally assigns group memberships in one transaction.
+func (s *Service) UpsertExplicitProject(
+	ctx context.Context,
+	p workspace.Project,
+	groupIDs []string,
+	ignoreMissingGroups bool,
+) (workspace.Project, []string, error) {
 	var result workspace.Project
+	var committedGroups []string
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		if err := checkProjectWrite(ctx, tx, p.Key); err != nil {
 			return err
@@ -79,10 +104,26 @@ func (s *Service) UpsertExplicitProject(ctx context.Context, p workspace.Project
 				return nameErr
 			}
 		}
+		if len(groupIDs) > 0 {
+			committedGroups, err = workspacetx.ReplaceProjectGroupsTx(
+				ctx,
+				tx,
+				p.Key,
+				groupIDs,
+				currentMs(),
+				ignoreMissingGroups,
+			)
+			if err != nil {
+				return err
+			}
+		} else {
+			// Non-explicit projects hold zero memberships before explicit registration.
+			committedGroups = []string{}
+		}
 		result, err = getProject(ctx, tx, p.Key)
 		return err
 	})
-	return result, err
+	return result, committedGroups, err
 }
 
 // checkProjectWrite rejects registry updates while project deletion holds admission.
@@ -106,26 +147,51 @@ func ensureProject(ctx context.Context, tx *sql.Tx, p workspace.Project) error {
 	return err
 }
 
-// UpdateProjectName persists the optional project label.
-func (s *Service) UpdateProjectName(
+// UpdateProjectGeneral atomically updates display_name, group memberships, or both.
+func (s *Service) UpdateProjectGeneral(
 	ctx context.Context,
 	p workspace.Project,
-	name mo.Option[string],
-) (workspace.Project, error) {
-	p.DisplayName = name
+	displayName mo.Option[string],
+	groupIDs mo.Option[[]string],
+) (workspace.Project, []string, error) {
 	var result workspace.Project
+	var committedGroups []string
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		if err := checkProjectWrite(ctx, tx, p.Key); err != nil {
 			return err
 		}
-		if err := setDisplayName(ctx, tx, p); err != nil {
-			return err
+		// Group memberships require an existing explicitly registered project row.
+		if ids, updateGroups := groupIDs.Get(); updateGroups {
+			existing, err := getProject(ctx, tx, p.Key)
+			if errors.Is(err, workspace.ErrProjectNotFound) || (err == nil && !existing.Explicit) {
+				return workspace.ErrProjectNotRegistered
+			}
+			if err != nil {
+				return err
+			}
+			committedGroups, err = workspacetx.ReplaceProjectGroupsTx(ctx, tx, p.Key, ids, currentMs(), false)
+			if err != nil {
+				return err
+			}
+		}
+		if rawName, updateName := displayName.Get(); updateName {
+			p.DisplayName = mo.EmptyableToOption(strings.TrimSpace(rawName))
+			if err := setDisplayName(ctx, tx, p); err != nil {
+				return err
+			}
+		}
+		if !groupIDs.IsSome() {
+			var err error
+			committedGroups, err = workspacetx.LoadProjectGroupIDsTx(ctx, tx, p.Key)
+			if err != nil {
+				return err
+			}
 		}
 		var err error
 		result, err = getProject(ctx, tx, p.Key)
 		return err
 	})
-	return result, err
+	return result, committedGroups, err
 }
 
 // setDisplayName also supports an active chat whose project is not yet registered.
@@ -180,8 +246,9 @@ func (s *Service) UpdateSetupScript(
 	ctx context.Context,
 	p workspace.Project,
 	script mo.Option[string],
-) (workspace.Project, error) {
+) (workspace.Project, []string, error) {
 	var result workspace.Project
+	var committedGroups []string
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		if err := ensureProject(ctx, tx, p); err != nil {
 			return err
@@ -192,9 +259,13 @@ func (s *Service) UpdateSetupScript(
 		}
 		var err error
 		result, err = getProject(ctx, tx, p.Key)
+		if err != nil {
+			return err
+		}
+		committedGroups, err = workspacetx.LoadProjectGroupIDsTx(ctx, tx, p.Key)
 		return err
 	})
-	return result, err
+	return result, committedGroups, err
 }
 
 // navigationOrigins is the shared projection of canonical root origins, not delegated session directories.

@@ -49,6 +49,8 @@ export function ProjectDialogBoundary({
 export function ProjectDialogs({
   dialog,
   homePath,
+  activeGroupIds,
+  onManageGroups,
   onClose,
   onAdded,
   onWorkspaceChanged,
@@ -57,6 +59,10 @@ export function ProjectDialogs({
   dialog?: OpenProjectDialog;
   /** Home directory used to abbreviate checkout paths. */
   homePath?: string;
+  /** Active non-virtual project group IDs pre-filled when adding a project. */
+  activeGroupIds?: readonly string[];
+  /** Opens global Settings directly on the Project groups tab. */
+  onManageGroups?: () => void;
   /** Dismisses the active project dialog. */
   onClose: () => void;
   /** Reveals a newly registered project. */
@@ -68,7 +74,12 @@ export function ProjectDialogs({
   if (dialog.kind === 'add') {
     return (
       <ProjectDialogBoundary key={dialog.kind} title={addTitle} onClose={onClose}>
-        <AddProjectModal onClose={onClose} onAdded={onAdded} />
+        <AddProjectModal
+          initialGroupIds={activeGroupIds}
+          onManageGroups={onManageGroups}
+          onClose={onClose}
+          onAdded={onAdded}
+        />
       </ProjectDialogBoundary>
     );
   }
@@ -85,6 +96,7 @@ export function ProjectDialogs({
         isGit={dialog.project.is_git}
         memoryExcluded={dialog.project.memory_excluded}
         homePath={homePath}
+        onManageGroups={onManageGroups}
         onClose={onClose}
         onWorkspaceChanged={onWorkspaceChanged}
       />

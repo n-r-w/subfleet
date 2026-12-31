@@ -17,8 +17,9 @@
     {"id":"proj-dead","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"start-dead","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.proj-dead.response.cwd}}","description":"detached dead","prompt":"exit with detached"}}},
     {"id":"wait-dead","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-2"]}}},
-    // Assert teardown after pane leader exit terminated the surviving detached PGID child while preserving the unrelated tmux session.
-    {"id":"dead-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.proj-dead.response.cwd}}","sessions":1,"gone":true,"child_signaled":true}}
+    // Assert teardown after pane leader exit terminated the surviving detached PGID child while preserving the unrelated tmux session, and tmux sessions omit structured metrics.
+    {"id":"dead-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.proj-dead.response.cwd}}","sessions":1,"gone":true,"child_signaled":true}},
+    {"id":"tmux-metrics-absent","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2"},"expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-2","context_usage":{"$absent":true},"usage":{"$absent":true}}}}}
   ],
   "assert":{"code":"OK","response_from_step":"wait-dead","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"failed"}]}}}
 }

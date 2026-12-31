@@ -28,7 +28,7 @@ func TestManagedPromptImageOmission(t *testing.T) {
 	// Arrange a pending image-bearing prompt with a started response.
 	const text = "inspect this"
 	events := make(chan uc.DriverEvent, 4)
-	transport := NewTransport(nil, nil, 1, events)
+	transport := NewTransport(nil, nil, 1, false, events)
 	transport.Attach(launch.Extension{}, "", false)
 	stream := NewStream(SettlementCallbacks{
 		Reset:       func() {},

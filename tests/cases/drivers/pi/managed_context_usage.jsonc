@@ -10,8 +10,8 @@
     // Act on a turn whose threshold compaction is cancelled.
     {"id":"send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"inspect","text":"cancel compaction"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1}},
     {"id":"settled","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","format":"column"},"expect":{"values":["completed"]}},
-    // Assert a cancelled compaction leaves the last footprint intact.
-    {"id":"before","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"chat":{"context_usage":{"used_tokens":31000,"limit_tokens":32000}}}}},
+    // Assert a cancelled compaction leaves the last footprint and normalized cumulative Pi usage intact.
+    {"id":"before","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"chat":{"context_usage":{"used_tokens":31000,"limit_tokens":32000},"usage":{"total_tokens":31000,"input_tokens":25000,"output_tokens":6000,"cached_input_tokens":8000,"cost":{"amount":0.08,"currency":"USD"}}}}}},
     // Act on a successful compaction with no follow-up assistant response.
     {"id":"next","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"finish","text":"finish compaction"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1}},
     {"id":"finished","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","format":"column"},"expect":{"values":["completed","completed"]}},
@@ -22,6 +22,6 @@
     {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
     {"id":"after","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}}}
   ],
-  // Assert no stale percentage is returned while the known window limit survives restart.
-  "assert":{"code":"OK","response_mode":"partial","response":{"status":200,"body":{"chat":{"context_usage":{"used_tokens":{"$absent":true},"limit_tokens":32000}}}}}
+  // Assert context used_tokens stays cleared while limit and accumulated two-turn Pi usage (62k tokens, $0.16 USD) survive compaction and restart.
+  "assert":{"code":"OK","response_mode":"partial","response":{"status":200,"body":{"chat":{"context_usage":{"used_tokens":{"$absent":true},"limit_tokens":32000},"usage":{"total_tokens":62000,"input_tokens":50000,"output_tokens":12000,"cached_input_tokens":16000,"cost":{"amount":0.16,"currency":"USD"}}}}}}
 }

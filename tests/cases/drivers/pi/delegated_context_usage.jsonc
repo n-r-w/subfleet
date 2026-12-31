@@ -1,0 +1,51 @@
+// Verify delegated Pi context usage reports from message_end with cached window, persists across restart, clears on compaction, creates no synthetic transcript entry, and stays absent on unreported sessions.
+{
+  "name": "Pi delegated subagent context usage persists and clears on compaction",
+  "steps": [
+    // Arrange a Pi daemon with one context-reporting workspace and one unreported workspace.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"install-pi","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"wd-ctx","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-context"}},
+    {"id":"wd-plain","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+
+    // Act by completing one turn on the context-reporting subagent and one on the unreported subagent.
+    {"id":"start-ctx","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-ctx.response.cwd}}","description":"ctx pi","prompt":"report"}}},
+    {"id":"wait-ctx","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-ctx.response.structured.session_id}}"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"report"}]}}},
+    {"id":"start-plain","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-plain.response.cwd}}","description":"plain pi","prompt":"plain"}}},
+    {"id":"wait-plain","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-plain.response.structured.session_id}}"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"plain"}]}}},
+
+    // Assert session detail and task views expose context_usage and normalized Pi cumulative usage (input=20000+8000+2000, cached=8000, USD cost) without synthetic transcript rows, and omit usage when unreported.
+    {"id":"detail-ctx","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":42000,"limit_tokens":100000},"usage":{"total_tokens":42000,"input_tokens":30000,"output_tokens":12000,"cached_input_tokens":8000,"cost":{"amount":0.125,"currency":"USD"}}}}}},
+    {"id":"detail-plain","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-2","context_usage":{"$absent":true},"usage":{"$absent":true}}}}},
+    {"id":"events-ctx","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT kind FROM session_events WHERE session_id='sf-1' ORDER BY seq","format":"column"},
+      "expect":{"values":["session_created","backend_session_bound","input_sent","turn_accepted","output","turn_finished"]}},
+    {"id":"task-before","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.detail-ctx.response.body.session.root_orchestrator_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","context_usage":{"used_tokens":42000,"limit_tokens":100000},"usage":{"total_tokens":42000,"input_tokens":30000,"output_tokens":12000,"cached_input_tokens":8000,"cost":{"amount":0.125,"currency":"USD"}}},{"id":"sf-2","context_usage":{"$absent":true},"usage":{"$absent":true}}]}}}},
+
+    // Act by restarting the daemon and verifying persisted usage survives restart.
+    {"id":"stop-1","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+    {"id":"detail-after-restart","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":42000,"limit_tokens":100000},"usage":{"total_tokens":42000,"input_tokens":30000,"output_tokens":12000,"cached_input_tokens":8000,"cost":{"amount":0.125,"currency":"USD"}}}}}},
+    {"id":"task-after-restart","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.detail-ctx.response.body.session.root_orchestrator_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","context_usage":{"used_tokens":42000,"limit_tokens":100000},"usage":{"total_tokens":42000,"input_tokens":30000,"output_tokens":12000,"cached_input_tokens":8000,"cost":{"amount":0.125,"currency":"USD"}}},{"id":"sf-2","context_usage":{"$absent":true},"usage":{"$absent":true}}]}}}},
+
+    // Act by resuming and triggering committed compaction; assert delegated context_usage clears while cumulative usage survives.
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    {"id":"send-compact","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"compact"}}},
+    {"id":"wait-compact","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"compact"}]}}},
+    {"id":"detail-cleared","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"$absent":true},"usage":{"total_tokens":42000,"input_tokens":30000,"output_tokens":12000,"cached_input_tokens":8000,"cost":{"amount":0.125,"currency":"USD"}}}}}},
+    {"id":"task-cleared","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.detail-ctx.response.body.session.root_orchestrator_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","context_usage":{"$absent":true},"usage":{"total_tokens":42000,"input_tokens":30000,"output_tokens":12000,"cached_input_tokens":8000,"cost":{"amount":0.125,"currency":"USD"}}},{"id":"sf-2","context_usage":{"$absent":true},"usage":{"$absent":true}}]}}}},
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}}
+  ]
+}

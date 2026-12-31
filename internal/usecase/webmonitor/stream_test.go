@@ -697,7 +697,8 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
 
 	chatState := chat.State{
-		ContextUsage: mo.None[chat.ContextUsage](),
+		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 		Stopping:     false,
 		ID:           "orch-1",
 		Epoch:        1,
@@ -1178,4 +1179,157 @@ func TestWatchedTaskStartupStatus(t *testing.T) {
 
 	// Assert GetTask suppresses startup_status once the chat leaves Starting.
 	require.True(t, afterReady.StartupStatus.IsNone())
+}
+
+// projectUsageMetrics computes summary, task metadata digest, and normalized detail for metric transitions.
+func projectUsageMetrics(
+	t *testing.T,
+	chatState mo.Option[chat.State],
+	contextUsage mo.Option[execution.ContextUsage],
+	sessionUsage mo.Option[execution.SessionUsage],
+) (webcontroller.SessionSummary, [32]byte, normalizedSessionSummary) {
+	t.Helper()
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	cut := FleetCut{
+		BootID:      "boot-1",
+		RegistryRev: 1,
+		FleetRev:    0,
+	}
+	task := TaskRecord{
+		Task: TaskRow{
+			WorktreeID:       mo.None[string](),
+			ArchivedAt:       mo.None[time.Time](),
+			Waiting:          false,
+			Chat:             chatState,
+			ID:               "orch-1",
+			Configuration:    mo.None[string](),
+			Title:            mo.None[string](),
+			Registered:       true,
+			CWD:              "/repos/demo",
+			PhysicalCWD:      "/repos/demo",
+			GitCommonDir:     "",
+			Initiator:        "",
+			Description:      "",
+			ActiveCount:      1,
+			CreatedAt:        now,
+			LatestActivityAt: now,
+			Cursor:           5,
+			Workflow:         mo.None[RunRow](),
+			WorkStage:        mo.None[workstage.Stage](),
+		},
+		Sessions:  nil,
+		Workflows: nil,
+	}
+	rec := newTestSessionRecord("sf-child", "loc-1", 4, now)
+	rec.View.ContextUsage = contextUsage
+	rec.View.SessionUsage = sessionUsage
+	summary := buildSessionSummary(&rec, nil)
+	digest, err := computeTaskMetadataDigest(
+		cut,
+		task,
+		mo.None[chat.BackgroundProgress](),
+		mo.None[string](),
+		nil,
+		[]webcontroller.SessionSummary{summary},
+		false,
+	)
+	require.NoError(t, err)
+	detail := webcontroller.SessionDetail{
+		Summary:       summary,
+		Backend:       rec.Backend,
+		Driver:        rec.Driver,
+		Model:         mo.None[string](),
+		Thinking:      mo.None[string](),
+		LastEventSeq:  rec.View.LastSeq,
+		HasRuntime:    rec.View.HasRuntime,
+		Response:      mo.None[string](),
+		TurnStartedAt: rec.TurnStartedAt,
+	}
+	return summary, digest, normalizeSessionSummary(&detail)
+}
+
+// TestDelegatedContextUsageChangesDigestAndSessionSummary verifies live context updates invalidate both projections.
+func TestDelegatedContextUsageChangesDigestAndSessionSummary(t *testing.T) {
+	t.Parallel()
+	// Arrange representative known and explicit-zero delegated context snapshots.
+	knownUsage := mo.Some(execution.ContextUsage{
+		UsedTokens:  mo.Some(int64(42000)),
+		LimitTokens: 100000,
+	})
+	zeroUsage := mo.Some(execution.ContextUsage{
+		UsedTokens:  mo.Some(int64(0)),
+		LimitTokens: 100000,
+	})
+	noChat := mo.None[chat.State]()
+	noSession := mo.None[execution.SessionUsage]()
+
+	// Act across absent -> known -> zero -> cleared usage transitions without changing any cursor or turn field.
+	sNone, dNone, nNone := projectUsageMetrics(t, noChat, mo.None[execution.ContextUsage](), noSession)
+	sKnown, dKnown, nKnown := projectUsageMetrics(t, noChat, knownUsage, noSession)
+	sZero, dZero, nZero := projectUsageMetrics(t, noChat, zeroUsage, noSession)
+	sCleared, dCleared, nCleared := projectUsageMetrics(t, noChat, mo.None[execution.ContextUsage](), noSession)
+
+	// Assert summary carries the snapshot and both task digest and normalized detail detect every transition.
+	require.True(t, sNone.ContextUsage.IsNone())
+	require.Equal(t, knownUsage, sKnown.ContextUsage)
+	require.Equal(t, zeroUsage, sZero.ContextUsage)
+	require.True(t, sCleared.ContextUsage.IsNone())
+	require.NotEqual(t, dNone, dKnown)
+	require.NotEqual(t, dKnown, dZero)
+	require.NotEqual(t, dZero, dCleared)
+	require.Equal(t, dNone, dCleared)
+	require.NotEqual(t, nNone, nKnown)
+	require.NotEqual(t, nKnown, nZero)
+	require.NotEqual(t, nZero, nCleared)
+	require.Equal(t, nNone, nCleared)
+}
+
+// TestSessionUsageChangesDigestAndSummary checks digest and session summary invalidation across usage updates.
+func TestSessionUsageChangesDigestAndSummary(t *testing.T) {
+	t.Parallel()
+	// Arrange a ready managed chat state and two distinct cumulative SessionUsage snapshots.
+	var baseChat chat.State
+	baseChat.ID = "orch-1"
+	baseChat.Status = chat.Ready
+	baseChat.Version = execution.Version{
+		Revision:  3,
+		AttemptID: 1,
+	}
+	u1 := mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(1200)),
+		InputTokens:       mo.Some(int64(900)),
+		OutputTokens:      mo.Some(int64(300)),
+		CachedInputTokens: mo.Some(int64(400)),
+		Cost: mo.Some(execution.SessionCost{
+			Amount:   0.05,
+			Currency: "USD",
+		}),
+	})
+	u2 := mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(2400)),
+		InputTokens:       mo.Some(int64(1800)),
+		OutputTokens:      mo.Some(int64(600)),
+		CachedInputTokens: mo.Some(int64(800)),
+		Cost: mo.Some(execution.SessionCost{
+			Amount:   0.10,
+			Currency: "USD",
+		}),
+	})
+	chatWithUsage := baseChat
+	chatWithUsage.SessionUsage = u1
+	noCtx := mo.None[execution.ContextUsage]()
+
+	// Act across absent, managed usage, and delegated usage changes.
+	_, dNone, nNone := projectUsageMetrics(t, mo.Some(baseChat), noCtx, mo.None[execution.SessionUsage]())
+	_, dChat, nChat := projectUsageMetrics(t, mo.Some(chatWithUsage), noCtx, mo.None[execution.SessionUsage]())
+	_, dSess1, nSess1 := projectUsageMetrics(t, mo.Some(chatWithUsage), noCtx, u1)
+	_, dSess2, nSess2 := projectUsageMetrics(t, mo.Some(chatWithUsage), noCtx, u2)
+
+	// Assert task digest changes for chat and delegated usage, and summary detects delegated usage changes.
+	require.NotEqual(t, dNone, dChat)
+	require.Equal(t, nNone, nChat)
+	require.NotEqual(t, dChat, dSess1)
+	require.NotEqual(t, dSess1, dSess2)
+	require.NotEqual(t, nNone, nSess1)
+	require.NotEqual(t, nSess1, nSess2)
 }

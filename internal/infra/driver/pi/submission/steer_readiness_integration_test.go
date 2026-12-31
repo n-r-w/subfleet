@@ -258,7 +258,7 @@ func steerWire(t *testing.T, ctx context.Context) (*Transport, *Stream, <-chan f
 		}
 	}()
 	events := make(chan uc.DriverEvent, 4)
-	transport := NewTransport(process, readerDone, 41, events)
+	transport := NewTransport(process, readerDone, 41, false, events)
 	transport.Attach(launch.Extension{
 		ID:          "wire-session",
 		Nonce:       "",

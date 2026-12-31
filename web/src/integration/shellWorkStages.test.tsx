@@ -104,7 +104,7 @@ describe('Workbench stages', () => {
       const search = await screen.findByRole('combobox', { name: 'Filter stages' });
       await waitFor(() => expect(search).toHaveFocus());
       fireEvent.change(search, { target: { value: 'PR' } });
-      expect(screen.getAllByRole('option')).toHaveLength(1);
+      expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1);
       if (kind === 'managed')
         expect(screen.getByRole('menuitem', { name: 'Set stage' })).toHaveAttribute(
           'aria-expanded',
@@ -169,7 +169,7 @@ describe('Workbench stages', () => {
     expect(header().getByTitle(qa.name)).toBeVisible();
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     fireEvent.change(search, { target: { value: 'unstaged' } });
-    expect(screen.getAllByRole('option')).toEqual([
+    expect(within(screen.getByRole('listbox')).getAllByRole('option')).toEqual([
       screen.getByRole('option', { name: 'No stage' }),
     ]);
     fireEvent.keyDown(search, { key: 'Enter' });
@@ -471,7 +471,7 @@ describe('Workbench stages', () => {
     expect(
       screen.queryByRole('button', { name: /^(?!Actions for).*Review parked/ }),
     ).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search chats' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Projects & chats' }), {
       target: { value: 'parked' },
     });
     await screen.findByRole('button', { name: /^(?!Actions for).*Review parked/ });
@@ -492,7 +492,8 @@ describe('Workbench stages', () => {
           : Response.json({ stages });
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
-      if (url.pathname.endsWith('/worktrees')) return Response.json([]);
+      if (url.pathname.endsWith('/project-groups'))
+        return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
       queries(url.searchParams.getAll('stage'));
       return Response.json(page);
     });
@@ -501,9 +502,8 @@ describe('Workbench stages', () => {
     await screen.findByText(task.title);
     expect(fetch.mock.calls.some(([input]) => isCatalog(input))).toBe(false);
 
-    // Act on filtered category actions, keeping a previously selected nonmatching stage.
+    // Act on filtered category actions directly inside the floating popover, keeping a previously selected nonmatching stage.
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stages' }));
     const search = await screen.findByRole('searchbox', { name: 'Filter stages' });
     fireEvent.click(await screen.findByRole('checkbox', { name: qa.name }));
     fireEvent.change(search, { target: { value: 'PR' } });
@@ -514,9 +514,8 @@ describe('Workbench stages', () => {
     fireEvent.change(search, { target: { value: 'unstaged' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'No stage' }));
     fireEvent.keyDown(search, { key: 'Escape' });
-    const drawer = screen.getByRole('button', { name: 'Filters (1 active)' });
-    expect(screen.getByRole('button', { name: 'Stages: 2 selected' })).toBeVisible();
-    fireEvent.click(drawer);
+    const trigger = screen.getByRole('button', { name: 'Filters (2 active)' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await waitFor(() => expect(queries).toHaveBeenLastCalledWith(['none', qa.id]));
 
     // Assert failure preserves both selections; a later successful read prunes QA only.
@@ -530,9 +529,9 @@ describe('Workbench stages', () => {
     stages = [stage, hold];
     fleetChanged();
     await waitFor(() => expect(queries).toHaveBeenLastCalledWith(['none']));
-    fireEvent.click(drawer);
-    expect(screen.getByRole('button', { name: 'Stages: No stage' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear stages' }));
+    expect(screen.getByRole('button', { name: 'Remove No stage stage filter' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Filters (1 active)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear stages' }));
     expect(screen.getByRole('button', { name: 'Filters' })).toBeVisible();
   });
 

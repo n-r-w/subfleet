@@ -53,6 +53,7 @@ type Service struct {
 	workbench     WorkbenchUsecase
 	lifecycle     LifecycleUsecase
 	projects      ProjectUsecase
+	projectGroups ProjectGroupUsecase
 	workStages    WorkStageUsecase
 	reviewer      ReviewUsecase
 	gitOps        GitOpsUsecase
@@ -90,6 +91,7 @@ func New(
 	terminals TerminalUsecase,
 	monitorDemand MonitorDemandUsecase,
 	quota QuotaUsecase,
+	projectGroups ProjectGroupUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
@@ -113,6 +115,7 @@ func New(
 		terminals,
 		monitorDemand,
 		quota,
+		projectGroups,
 	)
 }
 
@@ -134,6 +137,7 @@ func newWithAssets(
 	terminals TerminalUsecase,
 	monitorDemand MonitorDemandUsecase,
 	quota QuotaUsecase,
+	projectGroups ProjectGroupUsecase,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
 	if err != nil {
@@ -154,6 +158,7 @@ func newWithAssets(
 		workbench:         workbench,
 		lifecycle:         lifecycle,
 		projects:          projects,
+		projectGroups:     projectGroups,
 		workStages:        workStages,
 		reviewer:          reviewer,
 		files:             files,

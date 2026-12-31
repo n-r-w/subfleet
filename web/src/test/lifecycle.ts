@@ -47,6 +47,11 @@ export function fleet(
         last_event_seq: 0,
         subagent_roles: {},
       });
+    const archiveFingerprint = () =>
+      ids(true)
+        .map(({ id }) => id)
+        .sort()
+        .join(',') || 'empty';
     if (url === 'tasks') {
       const archived = params.get('archived') === 'true';
       const match = (item: typeof alpha) =>
@@ -60,6 +65,7 @@ export function fleet(
         matching: visible.length,
         archived_count: ids(true).length,
         archive_matches: ids(true).filter(match).length,
+        archive_scope_fingerprint: archiveFingerprint(),
       });
     }
     if (url === `projects/${project}/summary`)
@@ -72,6 +78,15 @@ export function fleet(
         external_active_sessions: 0,
       });
     if (url === 'archive' || url === `projects/${project}` || params.has('stop_active')) {
+      if (url === 'archive') {
+        const expected = params.get('scope_fingerprint');
+        if (expected && expected !== archiveFingerprint()) {
+          return Response.json(
+            { error: 'Archive scope changed; refresh and confirm again' },
+            { status: 409 },
+          );
+        }
+      }
       const removed =
         url === 'archive' || params.get('scope') === 'archived'
           ? ids(true).map(({ id }) => id)

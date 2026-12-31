@@ -8,7 +8,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -38,11 +38,17 @@ func (s *State) Compact(handleCtx, ctx context.Context) error {
 }
 
 // compactThread scopes usage and turn observations to this operation until the native outcome is known.
-func (s *State) compactThread(ctx context.Context) (mo.Option[chat.ContextUsage], error) {
+func (s *State) compactThread(ctx context.Context) (mo.Option[execution.ContextUsage], error) {
 	emit := s.Transport.OnUsage
 	defer func() { s.Transport.OnUsage = emit }()
-	var usage mo.Option[chat.ContextUsage]
-	s.Transport.OnUsage = func(_ context.Context, event uc.DriverEvent) error {
+	var usage mo.Option[execution.ContextUsage]
+	s.Transport.OnUsage = func(usageCtx context.Context, event uc.DriverEvent) error {
+		if event.Kind == uc.SessionUsageUpdated {
+			if emit != nil {
+				return emit(usageCtx, event)
+			}
+			return nil
+		}
 		if snapshot, ok := event.ContextUsage.Get(); ok && snapshot.Valid() {
 			usage = event.ContextUsage
 		}
@@ -65,7 +71,7 @@ func (s *State) compactThread(ctx context.Context) (mo.Option[chat.ContextUsage]
 	_, err := s.Transport.Call(start, framing.ThreadCompactStart, params, observe)
 	cancel()
 	if _, refused := errors.AsType[framing.RPCError](err); refused {
-		return mo.None[chat.ContextUsage](), uc.RefusalError{Cause: err}
+		return mo.None[execution.ContextUsage](), uc.RefusalError{Cause: err}
 	}
 	if err == nil {
 		err = s.awaitCompaction(ctx, &turn, observe)
@@ -76,7 +82,7 @@ func (s *State) compactThread(ctx context.Context) (mo.Option[chat.ContextUsage]
 	if _, refused := errors.AsType[uc.RefusalError](err); !refused && ctx.Err() == nil && *s.Loss == nil {
 		*s.Loss = err
 	}
-	return mo.None[chat.ContextUsage](), err
+	return mo.None[execution.ContextUsage](), err
 }
 
 // awaitCompaction keeps processing server requests while awaiting the identified terminal notification.

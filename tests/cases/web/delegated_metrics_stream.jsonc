@@ -1,0 +1,59 @@
+// Verify delegated metrics-only updates and context clears deliver live task_changed and session_updated SSE frames without advancing transcript_cursor.
+{
+  "name": "Delegated metrics-only updates and context clears stream live via SSE without advancing transcript cursor",
+  "steps": [
+    // Arrange a Pi daemon with a gated context-reporting delegated workspace and an external MCP orchestrator.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"install-pi","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"wd-ctx","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-context"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+
+    // Act by launching a gated delegated subagent that pauses immediately after turn acceptance before emitting any output.
+    {"id":"start-child","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-ctx.response.cwd}}","description":"stream metrics child","prompt":"stream-metrics"}},"expect_mode":"partial","expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
+    {"id":"await-working","kind":"await","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},"expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","status":"running","context_usage":{"$absent":true},"usage":{"$absent":true}}}}},
+    {"id":"task-before","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.await-working.response.body.session.root_orchestrator_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","status":"running","transcript_cursor":"{{steps.await-working.response.body.session.transcript_cursor}}","context_usage":{"$absent":true},"usage":{"$absent":true}}]}}}},
+
+    // Arrange live parent task and child session SSE streams synchronized at the pre-metrics cut.
+    {"id":"open-task","kind":"action","handler":"OpenRawSSE","request":{"name":"task-usage","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["{{steps.await-working.response.body.session.root_orchestrator_id}}"],"after_seq":["+{{steps.task-before.response.body.cursor}}"],"task_digest":["{{steps.task-before.response.body.metadata_digest}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    {"id":"sync-task","kind":"action","handler":"ReadRawSSE","request":{"name":"task-usage","count":1},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","id":{"$absent":true},"data":{"task_synced":true}}]}},
+    {"id":"open-session","kind":"action","handler":"OpenRawSSE","request":{"name":"child-session","request":{"method":"GET","path":"/api/v1/web/stream","query":{"session":["sf-1"]},"headers":{"Accept":"text/event-stream"}}}},
+    {"id":"sync-session","kind":"action","handler":"ReadRawSSE","request":{"name":"child-session","event":"session_updated","count":1},"expect_mode":"partial","expect":{"frames":[{"event":"session_updated","data":{"id":"sf-1","transcript_cursor":"{{steps.await-working.response.body.session.transcript_cursor}}","context_usage":{"$absent":true},"usage":{"$absent":true}}}]}},
+
+    // Act by releasing a cumulative-only entry_appended usage frame (no transcript entry, no context footprint).
+    {"id":"release-usage","kind":"publish","handler":"ReleasePi","request":{"cwd":"{{steps.wd-ctx.response.cwd}}","command":"usage"}},
+
+    // Assert live task_changed and session_updated frames arrive and both HTTP endpoints reflect the update with unchanged cursor.
+    {"id":"task-usage-wake","kind":"action","handler":"ReadRawSSE","request":{"name":"task-usage","event":"task_changed","count":1},"expect_mode":"partial","expect":{"frames":[{"event":"task_changed","id":{"$absent":true},"data":{}}]}},
+    {"id":"session-usage-wake","kind":"action","handler":"ReadRawSSE","request":{"name":"child-session","event":"session_updated","count":1,"match":{"data":{"usage":{"total_tokens":1500}}}},"expect_mode":"partial","expect":{"frames":[{"event":"session_updated","data":{"id":"sf-1","transcript_cursor":"{{steps.await-working.response.body.session.transcript_cursor}}","context_usage":{"$absent":true},"usage":{"total_tokens":1500,"input_tokens":1300,"output_tokens":200,"cached_input_tokens":300,"cost":{"amount":0.015,"currency":"USD"}}}}]}},
+    {"id":"detail-after-usage","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},"expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","transcript_cursor":"{{steps.await-working.response.body.session.transcript_cursor}}","context_usage":{"$absent":true},"usage":{"total_tokens":1500,"input_tokens":1300,"output_tokens":200,"cached_input_tokens":300,"cost":{"amount":0.015,"currency":"USD"}}}}}},
+    {"id":"task-after-usage","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.await-working.response.body.session.root_orchestrator_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"cursor":"{{steps.task-before.response.body.cursor}}","sessions":{"$contains_items":[{"id":"sf-1","transcript_cursor":"{{steps.await-working.response.body.session.transcript_cursor}}","context_usage":{"$absent":true},"usage":{"total_tokens":1500,"input_tokens":1300,"output_tokens":200,"cached_input_tokens":300,"cost":{"amount":0.015,"currency":"USD"}}}]}}}},
+
+    // Act by releasing a metrics-only assistant update carrying both context footprint and cumulative delta.
+    {"id":"release-metrics","kind":"publish","handler":"ReleasePi","request":{"cwd":"{{steps.wd-ctx.response.cwd}}","command":"metrics"}},
+
+    // Assert session_updated and task_changed deliver the combined metrics with unchanged transcript_cursor.
+    {"id":"task-metrics-wake","kind":"action","handler":"ReadRawSSE","request":{"name":"task-usage","event":"task_changed","count":1},"expect_mode":"partial","expect":{"frames":[{"event":"task_changed","id":{"$absent":true},"data":{}}]}},
+    {"id":"session-metrics-wake","kind":"action","handler":"ReadRawSSE","request":{"name":"child-session","event":"session_updated","count":1,"match":{"data":{"context_usage":{"used_tokens":42000},"usage":{"total_tokens":43500}}}},"expect_mode":"partial","expect":{"frames":[{"event":"session_updated","data":{"id":"sf-1","transcript_cursor":"{{steps.await-working.response.body.session.transcript_cursor}}","context_usage":{"used_tokens":42000,"limit_tokens":100000},"usage":{"total_tokens":43500,"input_tokens":31300,"output_tokens":12200,"cached_input_tokens":8300,"cost":{"amount":0.14,"currency":"USD"}}}}]}},
+    {"id":"task-after-metrics","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.await-working.response.body.session.root_orchestrator_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"cursor":"{{steps.task-before.response.body.cursor}}","sessions":{"$contains_items":[{"id":"sf-1","transcript_cursor":"{{steps.await-working.response.body.session.transcript_cursor}}","context_usage":{"used_tokens":42000,"limit_tokens":100000},"usage":{"total_tokens":43500,"input_tokens":31300,"output_tokens":12200,"cached_input_tokens":8300,"cost":{"amount":0.14,"currency":"USD"}}}]}}}},
+
+    // Arrange a fresh parent task SSE cut after the metrics update so the context-clear wake is strictly causally verified.
+    {"id":"open-task-clear","kind":"action","handler":"OpenRawSSE","request":{"name":"task-clear","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["{{steps.await-working.response.body.session.root_orchestrator_id}}"],"after_seq":["+{{steps.task-after-metrics.response.body.cursor}}"],"task_digest":["{{steps.task-after-metrics.response.body.metadata_digest}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    {"id":"sync-task-clear","kind":"action","handler":"ReadRawSSE","request":{"name":"task-clear","count":1},"expect_mode":"partial","expect":{"frames":[{"event":"stream_synced","id":{"$absent":true},"data":{"task_synced":true}}]}},
+
+    // Act by releasing a committed compaction clear without touching transcript history.
+    {"id":"release-clear","kind":"publish","handler":"ReleasePi","request":{"cwd":"{{steps.wd-ctx.response.cwd}}","command":"clear"}},
+
+    // Assert task_changed and session_updated deliver the cleared context while preserving cumulative usage and unchanged transcript_cursor.
+    {"id":"task-clear-wake","kind":"action","handler":"ReadRawSSE","request":{"name":"task-clear","event":"task_changed","count":1},"expect_mode":"partial","expect":{"frames":[{"event":"task_changed","id":{"$absent":true},"data":{}}]}},
+    {"id":"session-clear-wake","kind":"action","handler":"ReadRawSSE","request":{"name":"child-session","event":"session_updated","count":1,"match":{"data":{"context_usage":{"$absent":true}}}},"expect_mode":"partial","expect":{"frames":[{"event":"session_updated","data":{"id":"sf-1","transcript_cursor":"{{steps.await-working.response.body.session.transcript_cursor}}","context_usage":{"$absent":true},"usage":{"total_tokens":43500,"input_tokens":31300,"output_tokens":12200,"cached_input_tokens":8300,"cost":{"amount":0.14,"currency":"USD"}}}}]}},
+    {"id":"detail-after-clear","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},"expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","transcript_cursor":"{{steps.await-working.response.body.session.transcript_cursor}}","context_usage":{"$absent":true},"usage":{"total_tokens":43500,"input_tokens":31300,"output_tokens":12200,"cached_input_tokens":8300,"cost":{"amount":0.14,"currency":"USD"}}}}}},
+    {"id":"task-after-clear","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.await-working.response.body.session.root_orchestrator_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"cursor":"{{steps.task-before.response.body.cursor}}","sessions":{"$contains_items":[{"id":"sf-1","transcript_cursor":"{{steps.await-working.response.body.session.transcript_cursor}}","context_usage":{"$absent":true},"usage":{"total_tokens":43500,"input_tokens":31300,"output_tokens":12200,"cached_input_tokens":8300,"cost":{"amount":0.14,"currency":"USD"}}}]}}}},
+
+    // Act by finishing the gated delegated turn cleanly and shutting down the daemon.
+    {"id":"release-finish","kind":"publish","handler":"ReleasePi","request":{"cwd":"{{steps.wd-ctx.response.cwd}}","command":"finish"}},
+    {"id":"wait-child","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},"expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"stream-metrics"}]}}},
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}}
+  ]
+}

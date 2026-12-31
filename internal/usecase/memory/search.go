@@ -141,6 +141,7 @@ func webFilter(req web.SearchRequest) (HistoryFilter, error) {
 		Scope:            req.Scope,
 		RootID:           req.TaskID.OrEmpty(),
 		ProjectKey:       req.ProjectKey.OrEmpty(),
+		GroupFilter:      req.GroupFilter,
 		ConversationKey:  mo.None[string](),
 		IncludeArchived:  req.IncludeArchived.OrElse(true),
 		IncludeDelegated: req.IncludeSubagents.OrElse(true),

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../../api/types';
 import { formatFullDateTime } from '../../utils/time';
@@ -353,5 +354,203 @@ describe('SessionsPane', () => {
       'pending',
     );
     expect(within(waitingCard).queryByText('Waiting')).toBeNull();
+  });
+
+  // Subagent cards display context usage on the timing row and keep indicator/popover clicks isolated from card selection.
+  it('renders right-aligned context usage on cards and isolates popover interactions from selection', async () => {
+    // Arrange a hover-capable viewport and sessions covering active, zero, cleared, and missing telemetry.
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const result = matchMedia(query);
+      if (query === '(hover: hover)') {
+        Object.defineProperty(result, 'matches', { value: true });
+      }
+      return result;
+    });
+    const select = vi.fn();
+    try {
+      render(
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <SessionsPane
+            sessions={[
+              makeSession({
+                id: 'sf-warn',
+                description: 'High context subagent',
+                context_usage: { used_tokens: 188200, limit_tokens: 200000 },
+              }),
+              makeSession({
+                id: 'sf-zero',
+                description: 'Fresh subagent',
+                context_usage: { used_tokens: 0, limit_tokens: 200000 },
+              }),
+              makeSession({
+                id: 'sf-cleared',
+                description: 'Cleared subagent',
+                context_usage: { limit_tokens: 200000 },
+              }),
+              makeSession({
+                id: 'sf-tmux',
+                description: 'Terminal subagent',
+              }),
+            ]}
+            onSelectSession={select}
+          />
+        </ConfigProvider>,
+      );
+
+      // Assert valid readings render inside the card timing row and unavailable readings are omitted.
+      const warnCard = screen
+        .getByText('High context subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const zeroCard = screen
+        .getByText('Fresh subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const clearedCard = screen
+        .getByText('Cleared subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const tmuxCard = screen
+        .getByText('Terminal subagent')
+        .closest('.sf-session-card') as HTMLElement;
+
+      const warnMeter = within(warnCard).getByRole('meter', { name: 'Context window' });
+      expect(warnMeter.closest('.sf-session-card-time')).not.toBeNull();
+      expect(warnMeter).toHaveAttribute('aria-valuenow', '94');
+      expect(warnMeter).toHaveAttribute('data-tone', 'danger');
+      expect(warnMeter).toHaveTextContent('94%');
+
+      const zeroMeter = within(zeroCard).getByRole('meter', { name: 'Context window' });
+      expect(zeroMeter).toHaveAttribute('aria-valuenow', '0');
+      expect(zeroMeter).toHaveAttribute('data-tone', 'normal');
+      expect(zeroMeter).toHaveTextContent('0%');
+
+      expect(within(clearedCard).queryByRole('meter', { name: 'Context window' })).toBeNull();
+      expect(within(tmuxCard).queryByRole('meter', { name: 'Context window' })).toBeNull();
+
+      // Act by hovering the indicator to open and then close its read-only popover without selecting.
+      fireEvent.mouseEnter(zeroMeter);
+      await waitFor(() => expect(screen.getByText('0/200,000 (0%)')).toBeVisible());
+      fireEvent.mouseLeave(zeroMeter);
+      await waitFor(() => expect(screen.getByText('0/200,000 (0%)')).not.toBeVisible());
+      expect(select).not.toHaveBeenCalled();
+
+      // Act by tapping the card indicator and then clicking inside its portaled popover.
+      fireEvent.click(warnMeter);
+      await waitFor(() => expect(screen.getByText('188,200/200,000 (94%)')).toBeVisible());
+      expect(select).not.toHaveBeenCalled();
+
+      const warnDetail = screen.getByText('188,200/200,000 (94%)');
+      const warnPopover = warnDetail.closest('.ant-popover') as HTMLElement;
+      fireEvent.click(within(warnPopover).getByText('Context window'));
+      fireEvent.click(warnDetail);
+      expect(select).not.toHaveBeenCalled();
+
+      // Act by clicking the timestamp text elsewhere on the card.
+      const timeText = warnCard.querySelector('.sf-session-card-time-text') as HTMLElement;
+      fireEvent.click(timeText);
+
+      // Assert normal card navigation remains intact outside the metric indicator.
+      expect(select).toHaveBeenCalledExactlyOnceWith('sf-warn');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  // Subagent cards show cumulative usage inside the context popover or standalone when context is absent.
+  it('displays cumulative usage in card context popovers and standalone usage-only cards without selecting', async () => {
+    // Arrange a hover-capable viewport and sessions covering combined, usage-only, and omitted metrics.
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const result = matchMedia(query);
+      if (query === '(hover: hover)') {
+        Object.defineProperty(result, 'matches', { value: true });
+      }
+      return result;
+    });
+    const select = vi.fn();
+    try {
+      render(
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <SessionsPane
+            sessions={[
+              makeSession({
+                id: 'sf-both',
+                description: 'Combined metrics subagent',
+                context_usage: { used_tokens: 156400, limit_tokens: 200000 },
+                usage: {
+                  total_tokens: 184200,
+                  input_tokens: 150000,
+                  output_tokens: 34200,
+                  cost: { amount: 0.42, currency: 'USD' },
+                },
+              }),
+              makeSession({
+                id: 'sf-usage-only',
+                description: 'Cumulative only subagent',
+                context_usage: { limit_tokens: 200000 },
+                usage: {
+                  total_tokens: 92400,
+                  cost: { amount: 0.14, currency: 'USD' },
+                },
+              }),
+              makeSession({
+                id: 'sf-cost-only',
+                description: 'Cost only subagent',
+                usage: { cost: { amount: 12.5, currency: 'credits' } },
+              }),
+              makeSession({
+                id: 'sf-none',
+                description: 'Unreported subagent',
+              }),
+            ]}
+            onSelectSession={select}
+          />
+        </ConfigProvider>,
+      );
+
+      const bothCard = screen
+        .getByText('Combined metrics subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const usageOnlyCard = screen
+        .getByText('Cumulative only subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const costOnlyCard = screen
+        .getByText('Cost only subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const noneCard = screen
+        .getByText('Unreported subagent')
+        .closest('.sf-session-card') as HTMLElement;
+
+      // Assert the combined card renders only the ring inline while exposing both sections in its popover.
+      const bothMeter = within(bothCard).getByRole('meter', { name: 'Context window' });
+      expect(within(bothCard).queryByText(/Session usage:/)).toBeNull();
+      fireEvent.click(bothMeter);
+      await waitFor(() => expect(screen.getByText('156,400/200,000 (78%)')).toBeVisible());
+      expect(screen.getByText('Session usage')).toBeVisible();
+      expect(screen.getByText('184,200')).toBeVisible();
+      expect(screen.getByText('$0.42')).toBeVisible();
+      expect(select).not.toHaveBeenCalled();
+
+      // Assert usage-only cards render cumulative labels with unit clarity right-aligned and isolate clicks.
+      const usageSummary = within(usageOnlyCard)
+        .getByText('Session usage: 92K tok, $0.14')
+        .closest('[data-surface]') as HTMLElement;
+      expect(usageSummary.closest('.sf-session-card-time')).not.toBeNull();
+      expect(usageSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent(
+        '92K tok, $0.14',
+      );
+      fireEvent.click(usageSummary);
+      await waitFor(() => expect(screen.getByText('92,400')).toBeVisible());
+      fireEvent.click(screen.getByText('92,400'));
+      expect(select).not.toHaveBeenCalled();
+
+      const costSummary = within(costOnlyCard)
+        .getByText('Session usage: 12.5 credits')
+        .closest('[data-surface]') as HTMLElement;
+      expect(costSummary.querySelector('[aria-hidden="true"]')).toHaveTextContent('12.5 credits');
+      expect(within(noneCard).queryByRole('meter', { name: 'Context window' })).toBeNull();
+      expect(within(noneCard).queryByText(/Session usage:/)).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

@@ -30,6 +30,7 @@ import type {
   TaskCard,
   WorktreeRemoveOptions,
 } from '../../api/types';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import { taskPath } from '../../state/useReview';
 import type { useChatList } from './useChatList';
 
@@ -73,6 +74,18 @@ export function canOfferWorktreeRemoval(task: TaskCard): boolean {
 // Work counts shared by the authoritative preview and the conflict response.
 type WorkCounts = Omit<ActiveWorkConflict, 'error'>;
 
+/** Immutable scope snapshot captured when opening the Empty archive confirmation. */
+interface EmptyArchiveScope {
+  /** Number of archived chats advertised for the confirmed scope. */
+  count: number;
+  /** Active project group tokens at confirmation time (empty for unscoped global emptying). */
+  groups: string[];
+  /** Full human-readable group list displayed in confirmation copy. */
+  fullScopeLabel: string;
+  /** Server-provided archive snapshot fingerprint verified before deletion. */
+  fingerprint?: string;
+}
+
 // What a confirmation authorizes and what its preview can say about the scope.
 export type LifecycleConfirmation =
   | { kind: 'archiveTask' | 'deleteTask'; task: TaskCard; counts?: WorkCounts }
@@ -82,7 +95,7 @@ export type LifecycleConfirmation =
       scope: ProjectDeleteScope;
       counts: WorkCounts;
     }
-  | { kind: 'empty'; count: number }
+  | ({ kind: 'empty' } & EmptyArchiveScope)
   | {
       kind: 'worktreeRemovalFailed';
       task: TaskCard;
@@ -169,6 +182,7 @@ export function useTaskLifecycle({
   selected,
   project,
   archived,
+  projectGroupScopeKey,
   dismiss,
   reconcileDeleted,
   reconcileProjectDeleted,
@@ -178,6 +192,8 @@ export function useTaskLifecycle({
   selected?: string;
   project?: string;
   archived?: boolean;
+  /** Canonical active global group scope key; changing it cancels any open Empty archive dialog. */
+  projectGroupScopeKey?: string;
   dismiss: () => void;
   reconcileDeleted: (ids: string[], previous?: SidebarView) => void;
   /** Refreshes project/navigation state even when there were no chats. */
@@ -188,6 +204,7 @@ export function useTaskLifecycle({
   const client = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
+  const { confirmNavigation, hasDirty } = useDirtyGuard();
   const { notification: notice } = AntApp.useApp();
   const [confirmation, setConfirmation] = useState<LifecycleConfirmation>();
   const [busy, setBusy] = useState(false);
@@ -213,6 +230,16 @@ export function useTaskLifecycle({
   useEffect(() => {
     if (request && location.key !== request.from && !requestMatches) setRequest(undefined);
   }, [location.key, request, requestMatches]);
+
+  // Cancel any open Empty archive confirmation if the operator changes global groups in TopBar.
+  const lastGroupScopeKey = useRef(projectGroupScopeKey);
+  useEffect(() => {
+    if (lastGroupScopeKey.current === projectGroupScopeKey) return;
+    lastGroupScopeKey.current = projectGroupScopeKey;
+    if (!busyRef.current) {
+      setConfirmation((prev) => (prev?.kind === 'empty' ? undefined : prev));
+    }
+  }, [projectGroupScopeKey]);
 
   const sidebar = useRef<{
     /** Last committed view of the selected root. */
@@ -462,7 +489,13 @@ export function useTaskLifecycle({
                   stopActive,
                   requiresEmptyProject(action),
                 )
-              : emptyArchive());
+              : action.kind === 'empty'
+                ? emptyArchive(
+                    action.groups.length > 0
+                      ? { group: action.groups, scope_fingerprint: action.fingerprint }
+                      : { scope_fingerprint: action.fingerprint },
+                  )
+                : emptyArchive());
           if (action.kind === 'deleteProject' && result.project_deleted)
             latest.current.reconcileProjectDeleted(
               action.summary.project.key,
@@ -482,6 +515,13 @@ export function useTaskLifecycle({
       }
       setConfirmation(undefined);
     } catch (error) {
+      if (action.kind === 'empty' && error instanceof ApiError && error.status === 409) {
+        // Scope contents shifted since opening confirmation; dismiss and refresh Archive for review.
+        setConfirmation(undefined);
+        void client.invalidateQueries({ queryKey: ['tasks'] });
+        reportMutationFailure(error);
+        return;
+      }
       if (
         action.kind === 'deleteProject' &&
         error instanceof WorkspaceApiError &&
@@ -561,10 +601,20 @@ export function useTaskLifecycle({
   }
 
   async function item(kind: 'archiveTask' | 'deleteTask', task: TaskCard) {
-    const action = { kind, task } as const;
-    if (requiresStop(action) || (kind === 'deleteTask' && canOfferWorktreeRemoval(task)))
-      setConfirmation(action);
-    else await run(action, false);
+    const execute = async () => {
+      const action = { kind, task } as const;
+      if (requiresStop(action) || (kind === 'deleteTask' && canOfferWorktreeRemoval(task)))
+        setConfirmation(action);
+      else await run(action, false);
+    };
+    // Prompt for unsaved edits before permanent deletion runs or tears down local previews.
+    if (kind === 'deleteTask' && hasDirty()) {
+      confirmNavigation(() => {
+        void execute();
+      });
+      return;
+    }
+    await execute();
   }
 
   async function projectAction(
@@ -572,34 +622,62 @@ export function useTaskLifecycle({
     project: LifecycleProject,
     scope: ProjectDeleteScope = 'all',
   ) {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    let summary: ProjectSummary;
-    try {
-      summary = await client.fetchQuery(projectSummaryQuery(project.key));
-    } catch (error) {
-      report(error);
+    const execute = async () => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      let summary: ProjectSummary;
+      try {
+        summary = await client.fetchQuery(projectSummaryQuery(project.key));
+      } catch (error) {
+        report(error);
+        return;
+      } finally {
+        busyRef.current = false;
+      }
+      if (kind === 'deleteProject' && scope === 'all' && summary.managed_worktrees_count > 0) {
+        report(new Error(managedWorktreesBlock(summary.managed_worktrees_count)));
+        return;
+      }
+      const counts =
+        scope === 'all'
+          ? summary
+          : { running_chats: 0, active_subagents: 0, external_active_sessions: 0 };
+      const action = { kind, summary, scope, counts } as const;
+      if (kind === 'archiveProject' && !requiresStop(action)) await run(action, false);
+      else setConfirmation(action);
+    };
+    // Prompt for unsaved edits before initiating permanent project deletion.
+    if (kind === 'deleteProject' && hasDirty()) {
+      confirmNavigation(() => {
+        void execute();
+      });
       return;
-    } finally {
-      busyRef.current = false;
     }
-    if (kind === 'deleteProject' && scope === 'all' && summary.managed_worktrees_count > 0) {
-      report(new Error(managedWorktreesBlock(summary.managed_worktrees_count)));
+    await execute();
+  }
+
+  function empty(scope: EmptyArchiveScope) {
+    const openConfirmation = () =>
+      setConfirmation({
+        kind: 'empty',
+        count: scope.count,
+        groups: [...scope.groups],
+        fullScopeLabel: scope.fullScopeLabel,
+        fingerprint: scope.fingerprint,
+      });
+    // Prompt for unsaved edits before opening archive deletion confirmation.
+    if (hasDirty()) {
+      confirmNavigation(openConfirmation);
       return;
     }
-    const counts =
-      scope === 'all'
-        ? summary
-        : { running_chats: 0, active_subagents: 0, external_active_sessions: 0 };
-    const action = { kind, summary, scope, counts } as const;
-    if (kind === 'archiveProject' && !requiresStop(action)) await run(action, false);
-    else setConfirmation(action);
+    openConfirmation();
   }
 
   // Row menus retain their handlers across inventory-neutral updates without retaining old state.
   const handlers = {
     item,
     projectAction,
+    empty,
     restore,
     redirectRemoved,
     refresh,
@@ -622,7 +700,7 @@ export function useTaskLifecycle({
         actionsRef.current.redirectRemoved(...args),
       refresh: (ids?: string[]) => actionsRef.current.refresh(ids),
       requestRename: (id: string) => actionsRef.current.requestActivation(id, 'rename'),
-      empty: (count: number) => setConfirmation({ kind: 'empty', count }),
+      empty: (scope: EmptyArchiveScope) => actionsRef.current.empty(scope),
       cancel: () => {
         if (!busyRef.current) setConfirmation(undefined);
       },

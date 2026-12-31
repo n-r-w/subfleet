@@ -68,14 +68,21 @@ export function EditorNotices({
             <span>{COMMON_NOTICE_LABELS.conflictChanged}</span>
           </div>
           <div className="sf-editor-banner-actions">
-            <Button size="small" disabled={saving} loading={reloading} onClick={onReload}>
+            <Button
+              size="small"
+              className="sf-stable-loading"
+              disabled={saving || reloading}
+              loading={reloading}
+              onClick={onReload}
+            >
               {reloadLabel}
             </Button>
             <Button
               size="small"
               type="primary"
               danger
-              disabled={reloading}
+              className="sf-stable-loading"
+              disabled={reloading || saving}
               loading={saving}
               onClick={() => onSave(conflict.currentHash)}
             >
@@ -91,7 +98,13 @@ export function EditorNotices({
             <span>{saveError}</span>
           </div>
           <div className="sf-editor-banner-actions">
-            <Button size="small" loading={saving} onClick={() => onSave()}>
+            <Button
+              size="small"
+              className="sf-stable-loading"
+              disabled={saving || reloading}
+              loading={saving}
+              onClick={() => onSave()}
+            >
               {COMMON_NOTICE_LABELS.retrySave}
             </Button>
           </div>
@@ -104,10 +117,16 @@ export function EditorNotices({
             <span>{changedOnDiskMessage}</span>
           </div>
           <div className="sf-editor-banner-actions">
-            <Button size="small" disabled={saving} loading={reloading} onClick={onReload}>
+            <Button
+              size="small"
+              className="sf-stable-loading"
+              disabled={saving || reloading}
+              loading={reloading}
+              onClick={onReload}
+            >
               {reloadLabel}
             </Button>
-            <Button size="small" onClick={onDismissExternalNotice}>
+            <Button size="small" disabled={saving || reloading} onClick={onDismissExternalNotice}>
               {COMMON_NOTICE_LABELS.keepEdits}
             </Button>
           </div>

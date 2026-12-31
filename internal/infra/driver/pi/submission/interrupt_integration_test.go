@@ -50,7 +50,7 @@ func TestInterruptWire(t *testing.T) {
 			}()
 			const wake = "wake-private"
 			readerErr := errors.New("original pipe read cause")
-			transport := NewTransport(process, make(chan struct{}), 41, nil)
+			transport := NewTransport(process, make(chan struct{}), 41, false, nil)
 			paired := scenario != "unqualified" && scenario != "delegated"
 			if scenario != "delegated" {
 				ext := launch.Extension{
@@ -199,7 +199,7 @@ func TestPairedInterruptPartialWrite(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = process.Close() })
 	readerDone := make(chan struct{})
-	transport := NewTransport(process, readerDone, 41, nil)
+	transport := NewTransport(process, readerDone, 41, false, nil)
 	const beyondPipeBuffer = 1 << 20
 	// A normally short wake invocation is enlarged here to force an observable OS partial write.
 	ext := launch.Extension{

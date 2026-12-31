@@ -2,7 +2,7 @@
   "name": "Work stages synchronize fleet and watched tabs only after successful writes",
   "steps": [
     // Arrange a quiet ownerless task and two concurrent tabs; one also watches the task.
-    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\n"}},
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, auto_archive_after_days: 0}\n"}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
     {"id":"task","kind":"prepare","handler":"ExecSQL","request":{"sql":"INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms) VALUES('watched','review','orchestrator','/live','/live','{}','[]','{}','work',1,'exited',1000,1000)"}},
     {"id":"open-fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream"}}},

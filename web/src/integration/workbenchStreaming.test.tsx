@@ -50,7 +50,8 @@ describe('Managed workbench', () => {
     expect(params.get('after_seq')).toBe('0');
     expect(reads.filter((path) => path.startsWith('tasks?'))).toHaveLength(1);
     expect(reads.filter((path) => path === 'tasks/orch-alpha')).toHaveLength(1);
-    expect(reads.filter((path) => path === 'tasks/outcomes')).toHaveLength(1);
+    // Initial stream_synced reconciles outcomes once after the initial read to converge group memberships.
+    await waitFor(() => expect(reads.filter((path) => path === 'tasks/outcomes')).toHaveLength(2));
   });
   it('merges a tool result into its own call without losing arguments or grouping a different attempt', async () => {
     const timeline = ['tool_call', 'tool_result', 'tool_call'].map((kind, i) => {

@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
@@ -43,6 +44,7 @@ func (s *Service) ListProjects(ctx context.Context) ([]ProjectSummary, error) {
 			ActiveChats:    0,
 			ArchivedChats:  0,
 			ReadyWorktrees: 0,
+			GroupIDs:       nil,
 		}
 		index[p.Key] = i
 	}
@@ -68,13 +70,18 @@ func countProjectChat(p *ProjectSummary, chat ProjectChat) {
 	}
 }
 
-// GetProject reads detail and counts for the selected registered or active project.
+// GetProject reads detail, group memberships, and counts for the selected registered or active project.
 func (s *Service) GetProject(ctx context.Context, key string) (ProjectSummary, error) {
-	p, registered, err := s.resolveProject(ctx, key)
+	p, groupIDs, registered, err := s.resolveProjectWithGroups(ctx, key)
 	if err != nil {
 		return ProjectSummary{}, err
 	}
-	return s.projectSummary(ctx, p, registered)
+	summary, err := s.projectSummary(ctx, p, registered)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	summary.GroupIDs = groupIDs
+	return summary, nil
 }
 
 // projectSummary gathers counts for one workspace without unnecessary checkout probes.
@@ -85,6 +92,7 @@ func (s *Service) projectSummary(ctx context.Context, p workspace.Project, regis
 		ActiveChats:    0,
 		ArchivedChats:  0,
 		ReadyWorktrees: 0,
+		GroupIDs:       nil,
 	}
 	trees, err := s.repo.ListProjectWorktrees(ctx, p.Key)
 	if err != nil {
@@ -129,9 +137,13 @@ func (s *Service) InspectPath(ctx context.Context, path string) (ProjectSummary,
 	return s.projectSummary(ctx, p, false)
 }
 
-// AddProject explicitly registers the canonical main checkout or plain directory.
-func (s *Service) AddProject(ctx context.Context, path, displayName string) (ProjectSummary, error) {
-	project, err := s.registerProject(ctx, path, displayName)
+// AddProject explicitly registers the canonical main checkout or plain directory with optional groups.
+func (s *Service) AddProject(ctx context.Context, path, displayName string, groupIDs []string) (ProjectSummary, error) {
+	normalized, err := projectgroup.NormalizeIDs(groupIDs)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	project, err := s.registerProject(ctx, path, displayName, normalized, false)
 	if err == nil {
 		s.live.NotifyWorkspaceChanged()
 	}
@@ -139,7 +151,12 @@ func (s *Service) AddProject(ctx context.Context, path, displayName string) (Pro
 }
 
 // registerProject persists an explicit registration; the caller signals after its result is ready.
-func (s *Service) registerProject(ctx context.Context, path, displayName string) (ProjectSummary, error) {
+func (s *Service) registerProject(
+	ctx context.Context,
+	path, displayName string,
+	groupIDs []string,
+	ignoreMissingGroups bool,
+) (ProjectSummary, error) {
 	p, err := s.resolvePath(ctx, path)
 	if err != nil {
 		return ProjectSummary{}, err
@@ -149,7 +166,7 @@ func (s *Service) registerProject(ctx context.Context, path, displayName string)
 		return ProjectSummary{}, err
 	}
 	p.DisplayName = mo.EmptyableToOption(strings.TrimSpace(displayName))
-	saved, err := s.repo.UpsertExplicitProject(ctx, p)
+	saved, committedGroups, err := s.repo.UpsertExplicitProject(ctx, p, groupIDs, ignoreMissingGroups)
 	if duplicate, ok := errors.AsType[*workspace.ProjectAlreadyExistsError](err); ok {
 		summary.Project = duplicate.Project
 		return summary, err
@@ -158,28 +175,48 @@ func (s *Service) registerProject(ctx context.Context, path, displayName string)
 		return ProjectSummary{}, err
 	}
 	summary.Project = saved
+	summary.GroupIDs = committedGroups
 	return summary, nil
 }
 
-// UpdateProjectName changes a project's label without renaming its directory.
-func (s *Service) UpdateProjectName(ctx context.Context, key, name string) (ProjectSummary, error) {
-	summary, err := s.GetProject(ctx, key)
+// UpdateProjectGeneral atomically changes a project's label, group memberships, or both.
+func (s *Service) UpdateProjectGeneral(
+	ctx context.Context,
+	key string,
+	req web.UpdateProjectGeneralRequest,
+) (ProjectSummary, error) {
+	if req.DisplayName.IsNone() && req.GroupIDs.IsNone() {
+		return ProjectSummary{}, fmt.Errorf("%w: display_name or group_ids is required", workspace.ErrInvalidRequest)
+	}
+	groupIDs := mo.None[[]string]()
+	if rawIDs, ok := req.GroupIDs.Get(); ok {
+		normalized, err := projectgroup.NormalizeIDs(rawIDs)
+		if err != nil {
+			return ProjectSummary{}, err
+		}
+		groupIDs = mo.Some(normalized)
+	}
+	p, err := s.resolveProject(ctx, key)
 	if err != nil {
 		return ProjectSummary{}, err
 	}
-	saved, err := s.repo.UpdateProjectName(ctx, summary.Project, mo.EmptyableToOption(strings.TrimSpace(name)))
+	summary, err := s.projectSummary(ctx, p, true)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	saved, committedGroups, err := s.repo.UpdateProjectGeneral(ctx, p, req.DisplayName, groupIDs)
 	if err != nil {
 		return ProjectSummary{}, err
 	}
 	summary.Project = saved
-	summary.Registered = true
+	summary.GroupIDs = committedGroups
 	s.live.NotifyWorkspaceChanged()
 	return summary, nil
 }
 
 // UpdateSetupScript registers an active Git project and changes its optional multiline script.
 func (s *Service) UpdateSetupScript(ctx context.Context, key, script string) (ProjectSummary, error) {
-	p, _, err := s.resolveProject(ctx, key)
+	p, err := s.resolveProject(ctx, key)
 	if err != nil {
 		return ProjectSummary{}, err
 	}
@@ -190,30 +227,56 @@ func (s *Service) UpdateSetupScript(ctx context.Context, key, script string) (Pr
 	if err != nil {
 		return ProjectSummary{}, err
 	}
-	saved, err := s.repo.UpdateSetupScript(ctx, p, mo.TupleToOption(script, strings.TrimSpace(script) != ""))
+	saved, committedGroups, err := s.repo.UpdateSetupScript(
+		ctx,
+		p,
+		mo.TupleToOption(script, strings.TrimSpace(script) != ""),
+	)
 	if err != nil {
 		return ProjectSummary{}, err
 	}
 	summary.Project = saved
+	summary.GroupIDs = committedGroups
 	s.live.NotifyWorkspaceChanged()
 	return summary, nil
 }
 
+// resolveProjectWithGroups reads a saved registration with its group memberships or falls back to an observed origin.
+func (s *Service) resolveProjectWithGroups(
+	ctx context.Context,
+	key string,
+) (project workspace.Project, groupIDs []string, registered bool, err error) {
+	project, groupIDs, err = s.repo.GetProjectWithGroups(ctx, key)
+	if !errors.Is(err, workspace.ErrProjectNotFound) {
+		return project, groupIDs, err == nil, err
+	}
+	project, err = s.resolveObservedProject(ctx, key)
+	if err != nil {
+		return workspace.Project{}, nil, false, err
+	}
+	return project, []string{}, false, nil
+}
+
 // resolveProject reads a saved registration or canonicalizes a currently visible navigation origin.
-func (s *Service) resolveProject(ctx context.Context, key string) (workspace.Project, bool, error) {
+func (s *Service) resolveProject(ctx context.Context, key string) (workspace.Project, error) {
 	p, err := s.repo.GetProject(ctx, key)
 	if !errors.Is(err, workspace.ErrProjectNotFound) {
-		return p, err == nil, err
+		return p, err
 	}
+	return s.resolveObservedProject(ctx, key)
+}
+
+// resolveObservedProject canonicalizes a visible navigation origin matching key.
+func (s *Service) resolveObservedProject(ctx context.Context, key string) (workspace.Project, error) {
 	origin, err := s.repo.FindProjectOrigin(ctx, key)
 	if err != nil {
-		return workspace.Project{}, false, err
+		return workspace.Project{}, err
 	}
-	p, err = s.resolvePath(ctx, origin.PhysicalCWD)
+	p, err := s.resolvePath(ctx, origin.PhysicalCWD)
 	if err == nil && p.Key != key {
-		return workspace.Project{}, false, workspace.ErrProjectNotFound
+		return workspace.Project{}, workspace.ErrProjectNotFound
 	}
-	return p, false, err
+	return p, err
 }
 
 // LaunchProject resolves the canonical project to register atomically with a managed chat.

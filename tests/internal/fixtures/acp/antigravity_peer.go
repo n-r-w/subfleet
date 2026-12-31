@@ -424,6 +424,33 @@ func handleAgyPrompt(
 		handleAgySteerCancelBoth(ctx, send, req, cancelCh, permReplyCh, steerCh)
 	case "permissions":
 		handleAgyPermissionsPrompt(ctx, send, req.id, permReplyCh)
+	case "context-usage":
+		used := 18000
+		costAmount := 0.14
+		costCurrency := "USD"
+		if promptText == "zero" {
+			used = 0
+			costAmount = 0.25
+			costCurrency = "credits"
+		}
+		send(framing.Notification{
+			Version: framing.RPCVersion,
+			Method:  framing.MethodSessionUpdate,
+			Params: map[string]any{
+				"sessionId": "agy-sess-1",
+				"update": map[string]any{
+					"sessionUpdate": "usage_update",
+					"used":          used,
+					"size":          50000,
+					"cost": map[string]any{
+						"amount":   costAmount,
+						"currency": costCurrency,
+					},
+				},
+			},
+		})
+		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "agy: "+promptText)
+		sendEndTurn(send, req.id, submission.StopReasonEndTurn)
 	case "retry-ok":
 		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "⚠ Model produced invalid output.")
 		sendUsageUpdate(send, "agy-sess-1")

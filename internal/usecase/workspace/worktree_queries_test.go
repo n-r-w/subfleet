@@ -208,7 +208,8 @@ func TestActivePlainProjectCanBeReadButNotSetUp(t *testing.T) {
 	m := mockWorkspace(t)
 	root := "/plain"
 	key := projectid.Key("", root)
-	m.repo.EXPECT().GetProject(ctx, key).Return(workspace.Project{}, workspace.ErrProjectNotFound).Times(2)
+	m.repo.EXPECT().GetProjectWithGroups(ctx, key).Return(workspace.Project{}, nil, workspace.ErrProjectNotFound)
+	m.repo.EXPECT().GetProject(ctx, key).Return(workspace.Project{}, workspace.ErrProjectNotFound)
 	m.repo.EXPECT().FindProjectOrigin(ctx, key).Return(NavigationOrigin{
 		GitCommonDir:    "",
 		PhysicalCWD:     root,

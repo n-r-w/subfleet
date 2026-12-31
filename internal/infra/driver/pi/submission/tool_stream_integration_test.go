@@ -32,7 +32,7 @@ func TestManagedToolStream(t *testing.T) {
 	})
 	stream.turn.attempt = 9
 	events := make(chan uc.DriverEvent, 8)
-	transport := NewTransport(nil, nil, 1, events)
+	transport := NewTransport(nil, nil, 1, false, events)
 	transport.managed = &managedSession{}
 	result := `{"content":[{"type":"text","text":"fallback"}],"details":{"server":"subfleet",` +
 		`"tool":"workflow_inspect"},"structuredContent":{"content":[],` +
@@ -133,7 +133,7 @@ func TestDelegatedToolStream(t *testing.T) {
 		Settle:      nil,
 	})
 	events := make(chan uc.DriverEvent, 4)
-	feed := toolRecordFeeder(t, stream, NewTransport(nil, nil, 1, events))
+	feed := toolRecordFeeder(t, stream, NewTransport(nil, nil, 1, false, events))
 	body := `{"role":"toolResult","toolCallId":"call","content":[{"type":"text","text":"denied"}],` +
 		`"details":{"error":"denied","request":"kept"},"isError":true}`
 
@@ -201,7 +201,7 @@ func TestBackgroundToolStream(t *testing.T) {
 			stream.active = true
 			stream.turn.attempt = 9
 			events := make(chan uc.DriverEvent, 8)
-			transport := NewTransport(nil, nil, 1, events)
+			transport := NewTransport(nil, nil, 1, false, events)
 			if managed {
 				transport.managed = &managedSession{}
 			}
@@ -281,7 +281,7 @@ func TestManagedSteerIgnoresBackgroundEntry(t *testing.T) {
 	stream.active = true
 	stream.turn.attempt = 9
 	events := make(chan uc.DriverEvent, 4)
-	transport := NewTransport(nil, nil, 1, events)
+	transport := NewTransport(nil, nil, 1, false, events)
 	transport.Attach(launch.Extension{
 		ID:          "",
 		Nonce:       "test-nonce",

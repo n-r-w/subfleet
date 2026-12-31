@@ -400,6 +400,7 @@ func newManagedRuntime(t *testing.T, ctx context.Context, cfg config.Config) *ma
 		nil,
 		observations,
 		nil,
+		nil,
 	)
 	require.NoError(t, err)
 	require.NoError(t, executor.Restore(ctx))

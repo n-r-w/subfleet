@@ -137,7 +137,7 @@ func TestProvisionAndRemove(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(root, tracked), []byte("committed\n"), 0o600))
 	runGit(t, root, "add", tracked)
 	runGit(t, root, "commit", "-qm", "track removal fixture")
-	project, err := s.AddProject(ctx, root, "")
+	project, err := s.AddProject(ctx, root, "", nil)
 	require.NoError(t, err)
 	p := project.Project
 	_, err = s.UpdateSetupScript(ctx, p.Key, "printf 'start\\n'; yes content | head -n 10000; printf 'end\\n'")
@@ -290,7 +290,7 @@ func TestForgetAndReimport(t *testing.T) {
 	ctx := t.Context()
 	s, repo, _ := newWorkspace(t)
 	root := fixtureRepository(t)
-	project, err := s.AddProject(ctx, root, "")
+	project, err := s.AddProject(ctx, root, "", nil)
 	require.NoError(t, err)
 	p := project.Project
 	path := filepath.Join(canonicalTemp(t), "external")

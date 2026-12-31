@@ -290,7 +290,8 @@ done
 					case executionuc.TurnSettled:
 						close(settled)
 						return
-					case executionuc.ContextUsageUpdated, executionuc.BackgroundProgressChanged,
+					case executionuc.ContextUsageUpdated, executionuc.SessionUsageUpdated,
+						executionuc.BackgroundProgressChanged,
 						executionuc.StartupStatusChanged,
 						executionuc.CapabilitiesChanged, executionuc.PrepareEffect,
 						executionuc.DispatchEffect,

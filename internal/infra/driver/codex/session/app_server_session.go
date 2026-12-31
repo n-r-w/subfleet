@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
@@ -34,10 +34,13 @@ type Transport struct {
 	AnswerRequest func(method string) map[string]any
 	// OnLoss records a terminal transport or process failure observed during Receive.
 	OnLoss  func(error)
-	OnUsage func(context.Context, executionuc.DriverEvent) error // Managed observation sink including stop drain.
+	OnUsage func(context.Context, executionuc.DriverEvent) error // Context usage observation sink including stop drain.
 	// OnRateLimits observes account/rateLimits/updated notifications when configured without interrupting turns.
-	OnRateLimits func(context.Context, jsontext.Value)
-	pendingUsage map[string]chat.ContextUsage // Latest pre-bind snapshot per candidate thread.
+	OnRateLimits        func(context.Context, jsontext.Value)
+	usageThread         string                            // Bound native thread ID for usage observation.
+	usageEpoch          uint64                            // Handle generation epoch attached to emitted usage events.
+	pendingUsage        map[string]execution.ContextUsage // Latest pre-bind context snapshot per candidate thread.
+	pendingSessionUsage map[string]execution.SessionUsage // Latest pre-bind cumulative snapshot per candidate thread.
 	// nextID allocates monotonically increasing JSON-RPC request identifiers.
 	nextID uint64
 	// controls stores the thread-scoped capabilities and readback state.
@@ -97,7 +100,7 @@ func (t *Transport) writeFrame(
 			return err
 		}
 		if frame.Method != "" && len(frame.ID) == 0 {
-			if observeErr := observe(frame); observeErr != nil {
+			if observeErr := t.Dispatch(ctx, frame, observe); observeErr != nil {
 				return errors.Join(cause, observeErr)
 			}
 		}
@@ -266,6 +269,9 @@ func Acquire(
 		if bindErr := bound.Publish(ctx, events); bindErr != nil {
 			return "", bindErr
 		}
+	}
+	if bindErr := t.BindUsage(ctx, id, req.Epoch); bindErr != nil {
+		return "", bindErr
 	}
 	return id, nil
 }
