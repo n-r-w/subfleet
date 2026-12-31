@@ -56,7 +56,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: split into YAML-free `internal/config/env` (process environment variables `SUBFLEET_CONFIG`/`SUBFLEET_SESSION_ID`, default paths/ports/URLs, `ResolvePath`), reusable `internal/config/fields` (YAML `Fields` map decoder and `ReadFile`), and daemon YAML loader `internal/config` (loads and validates reloadable YAML daemon configuration and the shared `orchestrator:` section, owns the two-level mapping from authored YAML backend `type`/`profile` to `(driver.Kind, driver.ProfileKind)`, uses `ServerConfigDecoder`, `DriverConfigDecoder`, and `OrchestratorClientConfigDecoder` with `fields.Fields`, resolves YAML-relative `instructions_file` paths, and supplies the validated `internal/domain/config` snapshot on startup and reload). Driver and orchestrator-client settings are carried as opaque JSON bytes.
   - Contracts: YAML config file, process environment variables (`SUBFLEET_CONFIG`, `SUBFLEET_SESSION_ID`).
 - `internal/domain`:
-  - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`client`, `config`, `execution`, `delegation`, `catalog`, `driver`, `workflow`, `workspace`); `domain/client` defines shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/execution`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
+  - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`client`, `config`, `execution`, `delegation`, `catalog`, `driver`, `workflow`, `workspace`); `domain/client` defines shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`); allows pure value-type `mo.Option` (per `docs/guidelines/go-backend.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/execution`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
 - `internal/usecase/daemon`:
   - Purpose: orchestrates serialized configuration reload (preserving startup `port`, `web`, `state_dir`, `worktrees_dir`, and log rotation limits), atomic managed-agent materialization and guarded pruning across registered `ManagedAgentManager` drivers, dynamic log-level updates via `*slog.LevelVar`, and daemon-side shutdown phases (`BeginShutdown`, `Close`).
   - Consumes: `SessionLifecycle`, `CatalogLifecycle`, `ManagedAgentManager`, `ConfigLoader`, plus concrete `*slog.LevelVar` from `log/slog`.
@@ -692,7 +692,8 @@ No open questions.
 
 ## References
 
-- `AGENTS.md` (project rules, tech stack, and module layout)
+- `AGENTS.md` (project-wide rules, verification commands, and guideline index)
+- `docs/guidelines/go-backend.md` (Go backend tech stack, Clean Architecture boundaries, and coding rules)
 - `docs/terms.md` (domain glossary)
 - `ifaceguard.cfg` (interface ownership, assertion, and constructor linter configuration)
 - `.golangci.yml` (static analysis and linter configuration)
