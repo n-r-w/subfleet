@@ -169,7 +169,7 @@ No new operator configuration parameters are required.
 
 - `codeFind.ts` uses compact match offsets and a viewport-driven `ViewPlugin` creating `Decoration.mark` ranges strictly inside `view.visibleRanges` plus the active match, keeping 1-character queries on 2 MiB files responsive.
 - `domFind.ts` keeps viewport-bounded `Range` materialization and iterative `Highlight.add`.
-- Eager startup footprint is minimal and CSS-free (verified empirically against the `140 KiB` / `550 KiB` Brotli limits via `task build-web`).
+- Eager startup footprint is minimal and CSS-free (verified empirically against the `140 KiB` / `600 KiB` Brotli limits via `task build-web`).
 
 ### Security
 

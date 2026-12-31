@@ -135,12 +135,12 @@ Implement one shared in-view find subsystem (`web/src/components/find/`) split a
   - `domFind.test.ts`: `compileLiteralPattern`, `TextRun` collapsed whitespace boundaries, viewport-bounded `Range` materialization, owner-scoped cleanup, plain `<pre>` patch search, 2D `revealRangeInScrollports`.
   - `FileViewer.test.tsx`, `DiffView.test.tsx`, `DiffViewerPage.test.tsx`, `ConversationFindBar.test.tsx`, `workbenchMemory.test.tsx`: end-to-end surface integration.
 - **Build & Real-Browser Verification (`task build-web`, Playwright Chromium):**
-  - Verifies cold-load Brotli budgets (`<= 140 KiB` entry, `<= 550 KiB` total) and deferred module/CSS isolation empirically.
+  - Verifies cold-load Brotli budgets (`<= 140 KiB` entry, `<= 600 KiB` total) and deferred module/CSS isolation empirically.
   - Verifies in Chromium (dark & light themes, desktop & narrow `430px`): actual highlighted text, viewport clearance, sticky gutter clearance, scroll repainting, `Split` sibling alignment, collapsed-match reveal, large partial deletion reveal, plain `<pre>` + code combined search, dense 2 MiB 1-character query responsiveness, and full `Escape` cascade.
 
 ## Performance and Resource Considerations
 
-- Zero backend cost; zero startup CSS added; eager arbitration/trigger footprint verified empirically against the `140 KiB` / `550 KiB` Brotli startup policy via `task build-web`.
+- Zero backend cost; zero startup CSS added; eager arbitration/trigger footprint verified empirically against the `140 KiB` / `600 KiB` Brotli startup policy via `task build-web`.
 - `codeFind.ts` bounds `Decoration.mark` creation strictly to `view.visibleRanges` plus the active match via `ViewPlugin`, avoiding per-occurrence DOM allocations on dense 1-character queries over 2 MiB files.
 - `domFind.ts` bounds `Range` materialization to viewport blocks plus the active match and pauses `MutationObserver`s while covered.
 

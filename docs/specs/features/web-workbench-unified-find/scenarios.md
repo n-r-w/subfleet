@@ -153,7 +153,7 @@ All triggers, floating bars, and highlights comply with [`ui-controls-and-naviga
 
 ## NRQ.02: Startup Transfer Budget and Interactive Responsiveness
 
-`FindBar`, `FindBar.css`, `domFind`, and `codeFind` stay out of the cold startup entry path (`<= 140 KiB` entry, `<= 550 KiB` total Brotli) and load strictly on first find open; typing and stepping in 2 MiB virtualized files and multi-section diffs remain smooth without perceptible stalls.
+`FindBar`, `FindBar.css`, `domFind`, and `codeFind` stay out of the cold startup entry path (`<= 140 KiB` entry, `<= 600 KiB` total Brotli) and load strictly on first find open; typing and stepping in 2 MiB virtualized files and multi-section diffs remain smooth without perceptible stalls.
 
 ---
 

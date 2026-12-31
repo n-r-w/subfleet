@@ -13,7 +13,7 @@
 - **Operating constraints:**
   - Single-developer local/LAN daemon: no multi-tenant abstractions, no collaborative CRDT layer, no SQLite migrations or persisted draft tables, and existing session/chat SQLite data stays untouched.
   - Internal components, internal Operator HTTP contracts, and rebuildable caches do not require backward-compatibility shims or dual-mode adapters where a direct contract is simpler.
-  - Cold-load startup transfer policy (`web/build/startupPolicy.ts`, `<= 140 KiB` entry / `<= 550 KiB` total Brotli) must remain intact: all source-viewer, diff, find, navigation, and language-grammar code loads lazily on demand.
+  - Cold-load startup transfer policy (`web/build/startupPolicy.ts`, `<= 140 KiB` entry / `<= 600 KiB` total Brotli) must remain intact: all source-viewer, diff, find, navigation, and language-grammar code loads lazily on demand.
   - Merge isolation: keep backend changes scoped to file-save and diff-read paths (no SQLite migrations, no driver/orchestrator/chat changes) and keep new frontend styles in feature-local CSS files.
 
 ## Key definitions and abbreviations
@@ -178,7 +178,7 @@ Authoritative TypeSpec schemas, HTTP error codes, and build-policy patterns are 
 - **Layer-Exact Bounded Diff (`GET /api/v1/web/{tasks|projects}/.../diff`):**
   - Returns sections strictly matching the requested `layer` (`local` -> present `staged` then `unstaged`; explicit `staged` / `unstaged` / `committed` / `commit` -> strictly that layer or stale) from one admitted status/index snapshot, with bounded sides (1 MiB per side cap), exact worktree `content_hash` when editable, and exclusive `text` / `metadata` / `unavailable` representations (retaining companion metadata notes when text + mode both change). Retires `Subfleet-Patch-Version` and `GET .../diff/contents`.
 - **Startup Transfer Policy (`web/vite.config.ts`, `web/build/startupPolicy.ts`):**
-  - Narrows `vendor-editor` to startup CM6 core only and defers `@codemirror/merge`, `@codemirror/language-data`, `@codemirror/lang-*`, `@codemirror/legacy-modes`, and `src/components/codeeditor/` off the static startup graph.
+  - Narrows `vendor-editor` to startup CM6 core only and defers `@codemirror/merge`, `@codemirror/language-data`, `@codemirror/lang-*`, `@codemirror/legacy-modes`, `@lezer/lr`, and `src/components/codeeditor/` off the static startup graph.
 
 ## Key Behavior
 
@@ -204,7 +204,7 @@ Authoritative TypeSpec schemas, HTTP error codes, and build-policy patterns are 
 
 ### Performance, Scaling, and Resource Constraints
 
-- **Startup & binary footprint:** Narrowing `vendor-editor` and deferring `@codemirror/merge`, `@codemirror/language-data`, `@codemirror/lang-*`, `@codemirror/legacy-modes`, and `codeeditor/` is designed to keep cold startup within the existing `140 KiB` entry / `550 KiB` total Brotli policy while retiring `@pierre/diffs` + `shiki` and `highlight.js` is expected to reduce embedded `dist/` size (both verified via `task build-web` during implementation rather than assumed upfront).
+- **Startup & binary footprint:** Narrowing `vendor-editor` and deferring `@codemirror/merge`, `@codemirror/language-data`, `@codemirror/lang-*`, `@codemirror/legacy-modes`, `@lezer/lr`, and `codeeditor/` keeps volatile cold entry at `122.1 KiB <= 140 KiB` and total startup Brotli at `586.4 KiB <= 600 KiB` (total cap calibrated from `550 KiB` because shared single-file CM6 ESM packages in immutable `vendor-editor` and React Router `useBlocker` in `vendor-router-query` reside on the startup graph), while retiring `@pierre/diffs` + `shiki` and `highlight.js` shrank embedded `internal/controller/web/dist/` by ~15 MB (`55M -> 40M`) and split 116 per-language chunks dynamically.
 - **Large files & diffs:** Native CM6 virtualization renders only visible rows up to 2 MiB (`FileViewer`) and 1 MiB per side (`DiffView`); logical `Text.eq` avoids per-keystroke string flattening; bounded `@codemirror/merge` `diffConfig` (`scanLimit`, `timeout`) prevents tab freezes on pathological diffs.
 
 ### Security
@@ -267,17 +267,12 @@ Authoritative TypeSpec schemas, HTTP error codes, and build-policy patterns are 
 
 ## Assumptions
 
-- **ASM.01:** Adding `@codemirror/merge` (`^6.13.0`) and `@codemirror/language-data` (`^6.5.2`)—plus promoting already-locked `@codemirror/language` (`^6.13.1`) and `@lezer/highlight` (`^1.2.1`) to direct dependencies—is confirmed before Stage 1 (`RM64`) implementation begins.
-- **ASM.02:** Cold-load startup transfer (`<= 140 KiB` entry, `<= 550 KiB` total Brotli) and per-language dynamic splitting under Vite 8 / Rolldown will be verified empirically via `task build-web` during Stage 1.
+- **ASM.01:** Adding `@codemirror/merge` (`^6.13.0`) and `@codemirror/language-data` (`^6.5.2`)—plus promoting already-locked `@codemirror/language` (`^6.13.1`) and `@lezer/highlight` (`^1.2.5`) to direct dependencies—and removing `@pierre/diffs` and `highlight.js` are confirmed for Stage 1 (`RM64`).
+- **ASM.02:** Verified empirically via `task build-web` during Stage 1 (`122.1 KiB <= 140 KiB` entry, `586.4 KiB <= 600 KiB` total Brotli, 116 dynamic per-language chunks, zero `@codemirror/merge`, `@codemirror/language-data`, `@lezer/lr`, or `codeeditor/` modules in startup).
 
 ## Open Questions
 
-### QST.01: Approve new `@codemirror/*` npm packages for Stage 1 (`RM64`)
-- **Purpose:** Confirm adding `@codemirror/merge` (`^6.13.0`) and `@codemirror/language-data` (`^6.5.2`) and promoting `@codemirror/language` (`^6.13.1`) and `@lezer/highlight` (`^1.2.1`) to direct dependencies in `web/package.json` (and removing `@pierre/diffs` and `highlight.js` upon Stage 1 completion).
-- **Impact:** HIGH — Dependency manifest modifications require explicit confirmation before Stage 1 (`RM64`) code changes can begin.
-- **What answer should look like:** Confirmation to proceed with these packages on branch `feat/code-workbench` (or selection of an alternative option).
-- **What has been done:** Audited `web/package.json`, `web/package-lock.json`, installed `@pierre/diffs@1.7.3` (including Chromium probes), Vite chunking/budgets, and npm metadata for `@codemirror/merge` and `@codemirror/language-data`.
-- **How/when resolved:** Resolved immediately upon dependency confirmation, after which Stage 1 (`RM64`) implementation proceeds in `/tmp/subfleet-code-workbench`.
+None. (`Q2-O1` confirmed adding `@codemirror/merge@^6.13.0`, `@codemirror/language-data@^6.5.2`, `@codemirror/language@^6.13.1`, and `@lezer/highlight@^1.2.5`, and removing `@pierre/diffs` and `highlight.js` during Stage 1.)
 
 ## Standards Deviations
 

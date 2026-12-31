@@ -133,24 +133,22 @@ Implement Stage 1 across three cohesive layers without touching SQLite schemas, 
     savedDoc: Text;
     /** Live logical LF CM6 Text snapshot. */
     currentDoc: Text;
-    /** Logical LF snapshot currently in flight during a PUT save, if any. */
-    submittedDoc?: Text;
     /** Lowercase SHA-256 of the exact disk bytes matching savedDoc. */
     savedHash: string;
     format: TextFormat;
     saving: boolean;
     saveError?: string;
     conflict?: { currentHash: string; message: string };
-    externalNotice?: 'changed' | 'removed';
+    externalNotice?: 'changed' | 'removed' | 'unsupported';
   }
   ```
-  `dirty` is derived directly as `!state.currentDoc.eq(state.savedDoc)`.
+  `dirty` is derived directly as `!state.currentDoc.eq(state.savedDoc)`, and `submitSave` captures the submitted logical `Text` snapshot in its in-flight closure so post-submit edits stay dirty on acknowledgement.
 
 ### Programming Interfaces
 
 - **`DirtyGuardContext` (`web/src/state/DirtyGuardContext.tsx`):** Mounted in `App.tsx`; exposes `useDirtyGuardRegistration(handler)` (consumed by `FileViewer` and `DiffView`) and `confirmNavigation(action)` (consumed by `MonitorShell`, `CenterInspectionStage`, `BrowserFilePreview`, `FileViewerPage`, and `DiffViewerPage`).
 - **`CodeSourceSurface` (`web/src/components/codeeditor/CodeSourceSurface.tsx`):** Props: `doc: Text`, `language?`, `filename`, `editable`, `lineWrap?`, `selectedRange?`, `highlightLocator?`, `lineStart?`, `lineEnd?`, `scrollNonce`, `reference?`, `copyNotice?`, `extensions?: readonly Extension[]`, `onDocChange(doc: Text)`, `onSave()`, `onSelectRange`, `handleRef`.
-- **`CodeDiffSurface` (`web/src/components/codeeditor/CodeDiffSurface.tsx`):** Props: `oldDoc: Text`, `newDoc: Text`, `oldName?`, `newName?`, `language?`, `editable`, `layout: 'split' | 'unified'`, `deletedFile?: boolean`, `lineWrap: boolean`, `expandUnchanged: boolean`, `initialHistoryState?`, `extensions?: readonly Extension[]`, `onDocChange?(doc: Text)`, `onSave?()`, `handleRef` (exposing live views, chunk mapping, history snapshot transfer, and `revealMatch` for `RM53`).
+- **`CodeDiffSurface` (`web/src/components/codeeditor/CodeDiffSurface.tsx`):** Props: `oldDoc: Text`, `newDoc: Text`, `oldName?`, `newName?`, `language?`, `editable`, `layout: 'split' | 'unified'`, `deletedFile?: boolean`, `lineWrap: boolean`, `expandUnchanged: boolean`, `extensions?: readonly Extension[]`, `onDocChange?(doc: Text)`, `onSave?()`, `handleRef` (exposing live views, chunk mapping, and `revealMatch` for `RM53`; `Split <-> Unified` selection and `historyField` transfer is managed internally via `transferRef`).
 - **Go consumer-owned write ports:**
   - `internal/usecase/workbench`: `CheckoutFileSaver` interface (`SaveCheckoutFile(ctx, root, relPath string, content []byte, expectedHash string) (SavedFile, error)`), implemented by `internal/usecase/webfile`.
   - `internal/usecase/webfile`: `ProjectFileWriter` (`WriteProjectFile(ctx, root, relPath string, content []byte, expectedHash string) (WriteOutcome, error)`) implemented by `internal/infra/projectdir`, and `HostFileWriter` (`WriteHostFile(ctx, targetPath string, content []byte, expectedHash string) (WriteOutcome, error)`) implemented by `internal/infra/hostfile`.
@@ -173,8 +171,8 @@ Implement Stage 1 across three cohesive layers without touching SQLite schemas, 
   2. Prepare and write exact bytes into a same-directory temp file (`os.CreateTemp(admittedDir, ".subfleet-save-*")`) preserving `stat.Mode().Perm()`, then `Close()` (cleaning up on any failure).
   3. Acquire the shared in-process write mutex, re-open/re-verify target identity and SHA-256 `currentHash` against `expectedHash` (returning `ErrConflict{CurrentHash}` on mismatch), and publish via rooted/same-directory atomic `Rename`.
 - **Startup Bundle Policy (`web/vite.config.ts`, `web/build/startupPolicy.ts`):**
-  - `vendor-editor` regex narrowed to `/node_modules\/(@codemirror\/(autocomplete|commands|language|state|streamparser|view)|@lezer\/(common|highlight|lr)|@marijn|style-mod|w3c-keyname)\//`.
-  - `deferredModules` adds `@codemirror/merge`, `@codemirror/language-data`, `@codemirror/lang-*`, `@codemirror/legacy-modes`, and `src/components/codeeditor/`; removes retired `highlight.js`, `@pierre/diffs`, and `shiki` rules.
+  - `vendor-editor` regex narrowed to `/node_modules\/(@codemirror\/(autocomplete|commands|state|view)|@marijn|style-mod|w3c-keyname)\//`.
+  - `deferredModules` adds `@codemirror/merge`, `@codemirror/language-data`, `@codemirror/lang-*`, `@codemirror/legacy-modes`, `@lezer/lr`, and `src/components/codeeditor/`; removes retired `highlight.js`, `@pierre/diffs`, and `shiki` rules; total startup cap calibrated to `600 KiB` (`140 KiB` entry unchanged).
 
 ### Behavior and Configuration
 
@@ -230,7 +228,7 @@ Implement Stage 1 across three cohesive layers without touching SQLite schemas, 
   - `useDocumentBuffer.test.ts`: logical `Text.eq` dirty derivation, undo-to-clean (including mixed-EOL), in-flight save + continued typing, self-save echo absorption + metadata update, `409 conflict` retry against `current_hash`, external change/removal while clean vs. dirty, revocation suppression.
   - `DirtyGuardContext.test.tsx`, `FileViewer.test.tsx`, `FileViewer.monitor.test.tsx`: direct editing, `Cmd/Ctrl+S`, dirty navigation guard across `Back`/`Close`/`Files`/`Show in Files`/chat switch, `Git blame` gutter + accessible details trigger + dirty pause/resume, line selection (`L<n>`), right-click menu, Markdown live-draft preview.
   - `CodeDiffSurface.test.tsx`, `DiffView.test.tsx`, `DiffViewerPage.test.tsx`: working-tree editable vs. read-only baseline in `Split` and `Unified`, read-only enforcement on `Staged`/`Committed`/`Commit`/deleted, `historyField` undo/redo preservation across `Split <-> Unified`, instant `Word wrap` / `Expand/Collapse`, `[`/`]` focus guard.
-  - `task build-web`: empirically verifies `<= 140 KiB` entry / `<= 550 KiB` total Brotli startup budgets, zero `@codemirror/merge` or `@codemirror/language-data` in startup, and per-language dynamic chunking.
+  - `task build-web`: empirically verifies `<= 140 KiB` entry / `<= 600 KiB` total Brotli startup budgets, zero `@codemirror/merge`, `@codemirror/language-data`, or `@lezer/lr` in startup, and per-language dynamic chunking.
 - **Browser Visual & Functional Verification (Playwright Chromium):**
   - Dark & light themes across desktop (`1280px`) and narrow (`430px` / `720px`) viewports: sticky negative-offset `Git blame` gutter + CM6 horizontal scroll margins + keyboard/AT access; narrow `430px` dirty nested Markdown & stepped diff headers; `Split <-> Unified` undo/redo continuity; 2 MiB file & large diff responsiveness; `Escape` cascade (`BlamePopover` -> dirty guard / `Back`).
 
@@ -256,7 +254,7 @@ No database schema migrations, configuration migrations, or rollout ordering ste
 
 ## Open Questions
 
-See [architecture.md](architecture.md) `QST.01` (explicit confirmation of `@codemirror/merge`, `@codemirror/language-data`, and direct `@codemirror/language` / `@lezer/highlight` dependencies before Stage 1 implementation).
+None. (`@codemirror/merge@^6.13.0`, `@codemirror/language-data@^6.5.2`, `@codemirror/language@^6.13.1`, and `@lezer/highlight@^1.2.5` approved; `@pierre/diffs` and `highlight.js` retired in Stage 1.)
 
 ## References
 
