@@ -65,6 +65,38 @@ export function patchSettings(
   );
 }
 
+/** Encodes a string setting value with only its matching arm set. */
+export function stringSettingValue(string_value: string): SettingsSchemas['WebSettingValue'] {
+  return { kind: 'string', string_value };
+}
+
+/** Encodes a string-list setting value with only its matching arm set. */
+export function stringListSettingValue(
+  string_list_value: string[],
+): SettingsSchemas['WebSettingValue'] {
+  return { kind: 'string_list', string_list_value: [...string_list_value] };
+}
+
+/** Reads a resolved string setting value from a namespace payload. */
+export function readStringSetting(
+  namespace: SettingsSchemas['WebResolvedSettingsNamespace'],
+  key: string,
+): string | undefined {
+  const field = namespace.fields.find((item) => item.key === key);
+  return field?.value.kind === 'string' ? field.value.string_value : undefined;
+}
+
+/** Reads a resolved string-list setting value from a namespace payload. */
+export function readStringListSetting(
+  namespace: SettingsSchemas['WebResolvedSettingsNamespace'],
+  key: string,
+): string[] | undefined {
+  const field = namespace.fields.find((item) => item.key === key);
+  return field?.value.kind === 'string_list' && Array.isArray(field.value.string_list_value)
+    ? [...field.value.string_list_value]
+    : undefined;
+}
+
 /** Removes all explicit values in a namespace at the specified scope. */
 export function resetSettings(namespace: string, project?: string) {
   return requestJson<SettingsSchemas['WebResolvedSettingsNamespace']>(

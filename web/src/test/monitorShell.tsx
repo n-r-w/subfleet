@@ -72,6 +72,13 @@ export function renderSession(path = '/sessions/sf-cached-1') {
   globalThis.fetch = async (input, init) => {
     const url = String(input);
     if (url.endsWith('/outcomes')) return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+    if (url.includes('/web/quota'))
+      return Response.json({
+        display_mode: 'remaining',
+        refreshing: false,
+        disabled_subscriptions: [],
+        subscriptions: [],
+      });
     if (url.includes('/web/tasks/')) return Response.json({ ...detail, sessions: SAMPLE_SESSIONS });
     if (url.includes('/web/tasks?')) return Response.json(page);
     return fetch(input, init);

@@ -431,4 +431,70 @@ describe('TopBar reload config and status indicators', () => {
       fetchSpy.mockRestore();
     }
   });
+
+  // TopBar renders the quota indicator after status and surfaces Subscription quota switches in Settings > General.
+  it('renders TopBarQuota after TopBarStatus and wires Subscription quota switches in Settings General', async () => {
+    // Arrange a live TopBar with one enabled and one disabled subscription.
+    const setSubscriptionEnabled = vi.fn();
+    const subscriptions = [
+      {
+        id: 'antigravity:default',
+        name: 'Antigravity',
+        short_name: 'AGY',
+        enabled: true,
+        updated_at: '2026-12-30T09:58:12Z',
+        has_error: false,
+        summary_windows: [
+          {
+            key: '5h',
+            label: '5h',
+            duration_seconds: 18000,
+            remaining_percent: 87,
+          },
+        ],
+      },
+      {
+        id: 'codex:default',
+        name: 'Codex',
+        short_name: 'Codex',
+        enabled: false,
+        plan: 'Prolite',
+        has_error: false,
+        summary_windows: [],
+      },
+    ];
+    renderTopBar(vi.fn(), {
+      quota: {
+        live: true,
+        displayMode: 'remaining',
+        updatedAt: '2026-12-30T09:58:12Z',
+        refreshing: false,
+        subscriptions,
+        visibleSubscriptions: subscriptions.filter((sub) => sub.enabled),
+        popoverOpen: false,
+        setPopoverOpen: vi.fn(),
+        detailLoading: false,
+        detailError: null,
+        retryDetail: vi.fn(),
+        saveError: null,
+        refreshError: null,
+        setDisplayMode: vi.fn(),
+        setSubscriptionEnabled,
+        refresh: vi.fn(),
+      },
+    });
+
+    // Assert TopBarQuota trigger appears immediately after the divider following TopBarStatus.
+    const quotaTrigger = await screen.findByRole('button', { name: 'Subscription quota' });
+    expect(quotaTrigger.previousElementSibling).toHaveClass('sf-view-header-divider');
+
+    // Act by opening Settings > General and toggling Codex on.
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const codexSwitch = await screen.findByRole('switch', { name: 'Enable Codex quota' });
+    expect(codexSwitch).not.toBeChecked();
+    fireEvent.click(codexSwitch);
+
+    // Assert Settings delegates toggling back to the shared quota controller.
+    expect(setSubscriptionEnabled).toHaveBeenCalledWith('codex:default', true);
+  });
 });

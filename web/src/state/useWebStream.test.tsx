@@ -565,7 +565,7 @@ describe('useWebStream hook', () => {
       stream.emitError(FakeEventSource.CONNECTING);
       stream.emitOpen();
     });
-    expect(families()).toEqual(new Set([...fleet, ...workspace, 'sessionDetail']));
+    expect(families()).toEqual(new Set([...fleet, ...workspace, 'quota', 'sessionDetail']));
     expect(result.current.checkoutRevision).toBe(2);
   });
 
@@ -1158,5 +1158,98 @@ describe('useWebStream hook', () => {
     // Assert the selected owner reads exactly once and the inactive task is marked stale.
     expect(fetchTask).toHaveBeenCalledExactlyOnceWith(taskId, {}, expect.any(AbortSignal));
     expect(queryClient.getQueryState(inactiveKey)?.isInvalidated).toBe(true);
+  });
+
+  // Quota SSE events and stream sync reconcile active quota queries without double-fetching on reconnect.
+  it('reconciles quota on quota_changed, initial stream_synced, replacement, and reconnect without double-fetching', async () => {
+    vi.useRealTimers();
+    // Arrange an active quota observer whose initial read is still in flight when stream_synced arrives.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    let resolveFirst!: (value: { rev: number }) => void;
+    let quotaCalls = 0;
+    const fetchQuotaStub = vi.fn(() => {
+      quotaCalls += 1;
+      if (quotaCalls === 1) {
+        return new Promise<{ rev: number }>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve({ rev: quotaCalls });
+    });
+
+    const { rerender, unmount } = renderHook(
+      ({ taskId }: { taskId?: string }) => {
+        const stream = useWebStream({ taskId, fleetCut: 'boot:1:1', outcomesCut: 'boot:1' });
+        useQuery({
+          queryKey: ['quota', 'summary'],
+          queryFn: fetchQuotaStub,
+          enabled: stream.connectionState === 'live',
+        });
+        return stream;
+      },
+      {
+        initialProps: { taskId: undefined as string | undefined },
+        wrapper: ({ children }) => (
+          <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+        ),
+      },
+    );
+
+    const firstStream = FakeEventSource.instances[0];
+    if (!firstStream) throw new Error('Expected initial stream');
+
+    // Act by opening the stream so the initial quota read starts, then deliver stream_synced while it is in flight.
+    await act(async () => {
+      firstStream.emitOpen();
+    });
+    await waitFor(() => expect(fetchQuotaStub).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      firstStream.emitEvent('stream_synced', { boot_id: 'boot-1' });
+    });
+    expect(fetchQuotaStub).toHaveBeenCalledTimes(1);
+
+    // Act by resolving the pre-sync read and assert one trailing reconciliation read executes.
+    await act(async () => {
+      resolveFirst({ rev: 1 });
+    });
+    await waitFor(() => expect(fetchQuotaStub).toHaveBeenCalledTimes(2));
+
+    // Act by emitting quota_changed and assert it refreshes the quota query.
+    await act(async () => {
+      firstStream.emitEvent('quota_changed', { quota_rev: 2 });
+    });
+    await waitFor(() => expect(fetchQuotaStub).toHaveBeenCalledTimes(3));
+
+    // Act by replacing the stream via task switch and delivering stream_synced once.
+    rerender({ taskId: 'orch-2' });
+    const replacement = FakeEventSource.instances[1];
+    if (!replacement) throw new Error('Expected replacement stream');
+    await act(async () => {
+      replacement.emitOpen();
+      replacement.emitEvent('stream_synced', { boot_id: 'boot-1', task_synced: true });
+    });
+    await waitFor(() => expect(fetchQuotaStub).toHaveBeenCalledTimes(4));
+
+    // Act by disconnecting and reconnecting with both onopen and stream_synced.
+    await act(async () => {
+      replacement.emitError(FakeEventSource.CONNECTING);
+    });
+    await act(async () => {
+      replacement.emitOpen();
+      replacement.emitEvent('stream_synced', { boot_id: 'boot-1', task_synced: true });
+    });
+    // Assert reconnect fetches quota once rather than double-fetching across onopen and stream_synced.
+    await waitFor(() => expect(fetchQuotaStub).toHaveBeenCalledTimes(5));
+    await act(async () => {});
+    expect(fetchQuotaStub).toHaveBeenCalledTimes(5);
+
+    // Act by unmounting and emitting quota_changed on the closed stream; assert listener cleanup.
+    unmount();
+    await act(async () => {
+      replacement.emitEvent('quota_changed', { quota_rev: 3 });
+    });
+    expect(fetchQuotaStub).toHaveBeenCalledTimes(5);
   });
 });

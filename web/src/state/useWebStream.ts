@@ -290,6 +290,7 @@ export function useWebStream({
       let reconciledOpening = false;
       let registryChanged = false;
       let receivedSync = false;
+      let quotaReconciled = false;
       let reconnecting = false;
       let childRequested = false;
       const recoverSelectedChild = () => {
@@ -328,6 +329,7 @@ export function useWebStream({
           reconnecting = !detachedReconnect && !replacedCut;
           childRequested = false;
           // HTTP onopen only restores fleet/child demand; the opening protocol decides task recovery.
+          quotaReconciled = true;
           fleetRefreshRef.current?.request('reconnect', 'task');
           void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
           if (!onReconnect || !taskId || !reconnecting) recoverSelectedChild();
@@ -347,6 +349,7 @@ export function useWebStream({
         setConnectionState('disconnected');
         proof = undefined;
         registryChanged = false;
+        quotaReconciled = false;
         setSyncedSubscription(undefined);
         if (taskId) acceptTask(taskId);
         if (monitor?.disconnected()) {
@@ -379,6 +382,11 @@ export function useWebStream({
         fleetRefreshRef.current?.request('fleet');
       };
 
+      const onQuotaChanged = () => {
+        if (disposed) return;
+        fleetRefreshRef.current?.request('quota');
+      };
+
       const onWorkspaceChanged = () => {
         if (disposed) return;
         registryChanged = true;
@@ -409,6 +417,10 @@ export function useWebStream({
 
       const onStreamSynced = ({ boot_id: bootId, task_synced: taskSynced }: StreamSynced) => {
         if (!bootId || monitorOnly) return;
+        if (!quotaReconciled) {
+          quotaReconciled = true;
+          fleetRefreshRef.current?.request('quota');
+        }
         const previousBoot = lastBootIdRef.current;
         const taskBoot = openingBootIds[0];
         // A task snapshot can be from the old process even if both list reads reached the new one.
@@ -558,6 +570,7 @@ export function useWebStream({
       eventSource.addEventListener('task_activity', onTaskActivity);
       eventSource.addEventListener('fleet_changed', onFleetChanged);
       eventSource.addEventListener('workspace_changed', onWorkspaceChanged);
+      if (!monitorOnly) eventSource.addEventListener('quota_changed', onQuotaChanged);
 
       return () => {
         if (detachSynced) detachSynced();
@@ -570,6 +583,7 @@ export function useWebStream({
         eventSource.removeEventListener('task_activity', onTaskActivity);
         eventSource.removeEventListener('fleet_changed', onFleetChanged);
         eventSource.removeEventListener('workspace_changed', onWorkspaceChanged);
+        if (!monitorOnly) eventSource.removeEventListener('quota_changed', onQuotaChanged);
         eventSource.close();
       };
     }

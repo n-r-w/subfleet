@@ -69,6 +69,13 @@ export function peer(
     if (path.startsWith('directories')) return Response.json({ path: '/home', entries: [] });
     if (path === 'tasks/outcomes') return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
     if (path === 'memory/status?summary=1') return Response.json({ enabled: false });
+    if (path === 'quota' || path.startsWith('quota?'))
+      return Response.json({
+        display_mode: 'remaining',
+        refreshing: false,
+        disabled_subscriptions: [],
+        subscriptions: [],
+      });
     if (path.startsWith('tasks?')) return Response.json(page);
     if (path === 'tasks/orch-alpha') return Response.json(managed);
     throw new Error(`Unexpected ${path}`);

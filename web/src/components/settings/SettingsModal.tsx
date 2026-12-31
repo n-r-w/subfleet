@@ -1,12 +1,14 @@
 import { SettingOutlined } from '@ant-design/icons';
 import { Button, Modal } from 'antd';
 import { useState } from 'react';
+import type { QuotaController } from '../../state/useQuota';
 import type { Workbench } from '../../state/useWorkbench';
 import MemorySettingsSection from '../memory/MemorySettingsSection';
 import { ProjectTabs } from '../projects/ProjectTabs';
 import SendingPreferences from '../shell/SendingPreferences';
 import { ViewHeader } from '../ui/ViewHeader';
 import { GitWritingForm } from './GitWritingForm';
+import QuotaSettingsSection from './QuotaSettingsSection';
 import './git-settings.css';
 import './settings-modal.css';
 
@@ -25,12 +27,15 @@ export default function SettingsModal({
   activeTab,
   onSelectTab,
   sending,
+  quota,
   onClose,
   afterClose,
 }: {
   /** Active settings tab. */ activeTab: SettingsTab;
   /** Switches to another settings tab. */ onSelectTab: (tab: SettingsTab) => void;
   /** Current message-sending preference and setter. */ sending: Workbench['sending'];
+  /** Shared subscription quota controller when mounted from the live shell. */
+  quota?: QuotaController;
   /** Dismisses the modal. */ onClose: () => void;
   /** Restores trigger focus after AntD modal teardown releases its focus trap. */
   afterClose?: () => void;
@@ -73,6 +78,7 @@ export default function SettingsModal({
         >
           <div className="sf-settings-slot">
             <SendingPreferences sending={sending} />
+            {quota && <QuotaSettingsSection quota={quota} />}
           </div>
           <div className="sf-project-footer">
             <Button size="small" onClick={onClose}>

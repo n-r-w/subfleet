@@ -48,6 +48,7 @@ import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWork
 import { useOutcomes } from '../../state/useOutcomes';
 import { usePanels } from '../../state/usePanels';
 import { useProjectWorkspace } from '../../state/useProjectWorkspace';
+import { useQuota } from '../../state/useQuota';
 import {
   type ProjectInspectorTab,
   projectCheckout,
@@ -473,6 +474,7 @@ function WorkbenchShell({
   useLayoutEffect(() => {
     if (connectionState === 'disconnected') markActivityStale();
   }, [connectionState, markActivityStale]);
+  const quota = useQuota(connectionState);
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
   const work = useWorkbench(
     connectionState === 'live',
@@ -1212,6 +1214,7 @@ function WorkbenchShell({
       <TopBar
         connectionState={connectionState}
         activity={chatList.activity}
+        quota={quota}
         selectedTaskId={id}
         onSelectActivityTask={handleSelectActivityTask}
         themeMode={themeMode}

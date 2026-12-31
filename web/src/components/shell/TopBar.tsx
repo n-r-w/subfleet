@@ -6,6 +6,7 @@ import { ApiError } from '../../api/client';
 import type { FleetActivity, ReloadResult } from '../../api/types';
 import type { ThemeMode } from '../../state/theme';
 import type { usePanels } from '../../state/usePanels';
+import type { QuotaController } from '../../state/useQuota';
 import type { StreamConnectionState } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
 import type { SettingsTab } from '../settings/SettingsModal';
@@ -23,9 +24,14 @@ const searchLabel = 'Search';
 /** Shortcut hint for the global Search trigger. */
 const searchTitle = 'Search history (Ctrl+K)';
 const settingsLoadError = 'Settings could not be loaded.';
+const quotaLoadError = 'Subscription quota could not be loaded.';
 
 /** Settings modal stays out of the startup bundle until opened. */
 const SettingsModal = lazy(() => import('../settings/SettingsModal'));
+/** TopBar quota strip stays out of the startup bundle until live quota data arrives. */
+const TopBarQuota = lazy(() =>
+  import('./TopBarQuota').then((module) => ({ default: module.TopBarQuota })),
+);
 
 // Feedback for the last explicit configuration reload.
 interface ReloadBannerState {
@@ -132,8 +138,9 @@ const inspectorSurfaces = {
 // Opens the tabbed Settings modal and restores toolbar focus on dismissal.
 function SendingSettings({
   sending,
+  quota,
   settings: [activeTab, setActiveTab],
-}: Pick<TopBarProps, 'sending' | 'settings'>) {
+}: Pick<TopBarProps, 'sending' | 'quota' | 'settings'>) {
   const trigger = useRef<HTMLButtonElement>(null);
   const open = activeTab !== null;
   const restoreFocus = () => {
@@ -176,6 +183,7 @@ function SendingSettings({
               activeTab={activeTab}
               onSelectTab={setActiveTab}
               sending={sending}
+              quota={quota}
               onClose={dismiss}
               afterClose={restoreFocus}
             />
@@ -192,6 +200,8 @@ export interface TopBarProps {
   connectionState: StreamConnectionState;
   /** Unfiltered daemon-wide active agent summary when available. */
   activity?: FleetActivity;
+  /** Shared subscription quota controller when mounted from the live shell. */
+  quota?: QuotaController;
   /** Currently selected task ID for highlighting in the global activity popover. */
   selectedTaskId?: string;
   /** Navigates to an active task chosen from the global activity popover. */
@@ -241,6 +251,7 @@ export interface TopBarProps {
 export const TopBar = memo(function TopBar({
   connectionState,
   activity,
+  quota,
   selectedTaskId,
   onSelectActivityTask,
   navigation,
@@ -315,6 +326,13 @@ export const TopBar = memo(function TopBar({
             onReconnect={onReconnect}
             onSelectTask={onSelectActivityTask}
           />
+          {quota?.live && quota.visibleSubscriptions.length > 0 && (
+            <ChunkErrorBoundary errorTitle={quotaLoadError}>
+              <Suspense fallback={null}>
+                <TopBarQuota quota={quota} />
+              </Suspense>
+            </ChunkErrorBoundary>
+          )}
         </div>
 
         <div className="sf-topbar-right">
@@ -343,7 +361,7 @@ export const TopBar = memo(function TopBar({
             disabled={reloadMutation.isPending || connectionState !== 'live'}
             onClick={handleReloadClick}
           />
-          <SendingSettings sending={sending} settings={settings} />
+          <SendingSettings sending={sending} quota={quota} settings={settings} />
           <IconButton
             icon={themeMode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
             onClick={onToggleTheme}

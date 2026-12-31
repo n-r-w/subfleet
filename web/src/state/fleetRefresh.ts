@@ -33,6 +33,7 @@ const REFRESH_MATRIX = {
     'board',
     'workStages',
   ],
+  quota: ['quota'],
 } as const;
 
 /** A reconnect can miss either kind of fleet signal. */
@@ -42,7 +43,11 @@ type FleetQueryFamily = (typeof REFRESH_MATRIX)[keyof typeof REFRESH_MATRIX][num
 /** Families whose initial reads may predate the subscription without a continuity proof. */
 type CutFamily = 'tasks' | 'outcomes';
 /** Every family that participates in coalescing. */
-const trackedFamilies = new Set([...REFRESH_MATRIX.fleet, ...REFRESH_MATRIX.workspace]);
+const trackedFamilies = new Set([
+  ...REFRESH_MATRIX.fleet,
+  ...REFRESH_MATRIX.workspace,
+  ...REFRESH_MATRIX.quota,
+]);
 
 /** Refreshes active queries in a family without interrupting an ongoing read. */
 export function invalidateQueryFamily(queryClient: QueryClient, family: FleetQueryFamily) {
