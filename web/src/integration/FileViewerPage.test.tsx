@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"http://workbox.test:7777"}
+import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -60,7 +61,7 @@ describe('standalone viewer', () => {
     vi.restoreAllMocks();
     window.history.replaceState({}, '', '/');
   });
-  // A standalone locator opens at its verified line, and clearing removes the jump.
+  // External launches follow the live editor selection and caret.
   it('opens the standalone source file in the editor at the selected line', async () => {
     // Arrange a verified two-line source response and intercept external dispatch.
     const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -75,23 +76,21 @@ describe('standalone viewer', () => {
     );
     expect(location.pathname).toBe('/files/grant');
     // Act and assert: the selected-line menu uses the same standalone host and line.
-    const line2Gutter = Array.from(
-      document.querySelectorAll<HTMLElement>('.cm-lineNumbers .cm-gutterElement'),
-    ).find((el) => el.style.visibility !== 'hidden' && el.textContent?.trim() === '2');
-    if (!line2Gutter) throw new Error('Expected line 2 gutter element');
-    fireEvent.contextMenu(line2Gutter, { button: 2 });
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in VS Code' }));
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'ContextMenu' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Open in VS Code/ }));
     expect(clicked).toHaveBeenCalledTimes(2);
     expect(clicked.mock.contexts.at(-1)).toHaveAttribute(
       'href',
       'vscode://vscode-remote/ssh-remote+dev@workbox.test/tmp/test.md:2',
     );
-    // Act and assert: clearing the selected line resets a remote VS Code file launch to line 1.
-    fireEvent.click(screen.getByRole('button', { name: 'Clear line selection' }));
+    // Act and assert: a caret in the third line supersedes the locator.
+    const view = EditorView.findFromDOM(screen.getByRole('textbox'));
+    if (!view) throw Error('Expected editor');
+    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(3).from } }));
     fireEvent.click(launch);
     expect(clicked.mock.contexts.at(-1)).toHaveAttribute(
       'href',
-      'vscode://vscode-remote/ssh-remote+dev@workbox.test/tmp/test.md:1',
+      'vscode://vscode-remote/ssh-remote+dev@workbox.test/tmp/test.md:3',
     );
   });
 
@@ -163,57 +162,27 @@ describe('standalone viewer', () => {
     });
   });
 
-  // Standalone range actions leave selected characters native and recover denied excerpt copy.
-  it('copies standalone highlighted lines without overriding native substring Copy', async () => {
-    // Arrange a located source range containing a blank line and mixed line separators.
-    const writeText = vi
-      .fn()
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error('Denied'));
+  // A standalone locator enables line references and plain paths together.
+  it.each([
+    ['before\r\n  alpha\r\n\rbeta\nafter\n', '#L2-L4'],
+    ['a\n\nb', '#L2'],
+    ['a\n\nb', '#L1-L2'],
+  ])('copies a standalone line range from %j through the header at %s', async (text, locator) => {
+    // Arrange
+    const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    const text = 'before\r\n  alpha\r\n\rbeta\nafter\n';
-    open(Response.json({ ...file, preview_kind: 'text', text }), '#L2-L4');
-    const textbox = await screen.findByRole('textbox');
-    const source = textbox.querySelectorAll<HTMLElement>('.cm-line')[1];
-    if (!source) throw new Error('Expected second CM6 line');
-    const node = source.firstChild as Text;
-    const range = document.createRange();
-    range.setStart(node, 2);
-    range.setEnd(node, 5);
-    Object.assign(range, { getClientRects: () => [new DOMRect(10, 10, 30, 20)] });
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-
-    // Act on the selected substring.
-    fireEvent.mouseUp(source, { button: 2 });
-    // Assert the browser retains native Copy and the range stays selected.
-    expect(fireEvent.contextMenu(source, { button: 2, clientX: 15, clientY: 15 })).toBe(true);
-    expect(selection?.toString()).toBe('alp');
-    expect(screen.getByRole('button', { name: 'L2-4' })).toBeVisible();
-    expect(screen.queryByRole('menu')).toBeNull();
-
-    // Act elsewhere in the source line.
-    expect(fireEvent.contextMenu(source, { button: 2, clientX: 45, clientY: 15 })).toBe(false);
-    // Assert only the absolute reference is eligible.
+    open(Response.json({ ...file, preview_kind: 'text', text }), locator);
+    // Act
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy line reference' }));
+    // Assert
     const absolute = await screen.findByRole('menuitem', { name: 'Copy absolute line reference' });
-    expect(screen.queryByRole('menuitem', { name: 'Copy relative line reference' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Copy absolute path' })).toHaveTextContent(
+      file.path,
+    );
     // Act on that reference.
     fireEvent.click(absolute);
     // Assert it includes all located lines.
-    expect(writeText).toHaveBeenLastCalledWith(`${file.path}#L2-L4`);
-
-    // Act through the gutter with clipboard access denied.
-    const gutter = Array.from(
-      document.querySelectorAll<HTMLElement>('.cm-lineNumbers .cm-gutterElement'),
-    ).find((el) => el.style.visibility !== 'hidden' && el.textContent?.trim() === '2');
-    if (!gutter) throw new Error('Expected line 2 gutter element');
-    fireEvent.contextMenu(gutter, { button: 2 });
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy contents' }));
-    // Assert the fallback retains complete lines after menu dismissal.
-    expect(writeText).toHaveBeenLastCalledWith('  alpha\n\nbeta');
-    const field = await screen.findByRole('textbox', { name: 'Text to copy' });
-    expect(field).toHaveValue('  alpha\n\nbeta');
+    expect(writeText).toHaveBeenLastCalledWith(`${file.path}${locator}`);
   });
 
   it('follows nested Markdown links and preserves scroll position across browser Back', async () => {
@@ -252,37 +221,29 @@ describe('standalone viewer', () => {
     viewer().scrollTop = 210;
     fireEvent.click(screen.getByText('next'));
     expect(await screen.findByText('next.md')).toBeInTheDocument();
-    // Assert the nested document highlights its target line and Back restores the prior scroll offset.
+    // Assert the nested document selects its target and Back restores the prior scroll offset.
     expect(window.location.pathname + window.location.search + window.location.hash).toBe(
       '/files/next?base=%2Ftmp#L1-L2',
     );
-    expect(screen.getByRole('textbox').querySelectorAll('.cm-line')[1]).toHaveClass(
-      'sf-line-target',
-    );
+    expect(screen.getByRole('button', { name: 'Copy line reference' })).toBeVisible();
     window.history.back();
     expect(await screen.findByRole('link', { name: 'next' })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/files/grant');
     expect(viewer().scrollTop).toBe(210);
   });
 
-  it('opens line locators in raw mode and jumps back from preview on demand', async () => {
+  // Returning to Raw is not another navigation to the incoming locator.
+  it('opens line locators in raw mode only on arrival', async () => {
+    // Arrange
     open(Response.json(file), '#L2-L3');
-    const textbox = await screen.findByRole('textbox');
-    const lines = [...textbox.querySelectorAll('.cm-line')];
+    // Act and assert
+    expect(await screen.findByRole('button', { name: 'Copy line reference' })).toBeVisible();
     expect(screen.queryByRole('navigation')).toBeNull();
-    expect(lines.map((row) => row.classList.contains('sf-line-target'))).toEqual([
-      false,
-      true,
-      true,
-      false,
-    ]);
     expect(screen.queryByRole('link', { name: 'Open in new tab' })).toBeNull();
     fireEvent.click(screen.getByText('Preview'));
     expect(screen.getByRole('heading', { name: 'Title' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'L2-3' }));
-    const rawLines = [...screen.getByRole('textbox').querySelectorAll('.cm-line')];
-    expect(rawLines[1]).toHaveClass('sf-line-target');
-    expect(rawLines[2]).toHaveClass('sf-line-target');
+    fireEvent.click(screen.getByText('Raw'));
+    expect(screen.getByRole('button', { name: 'Copy file path' })).toBeVisible();
     window.history.pushState({}, '', '/files/grant');
     fireEvent(window, new PopStateEvent('popstate'));
     expect(await screen.findByRole('heading', { name: 'Title' })).toBeInTheDocument();
@@ -296,8 +257,11 @@ describe('standalone viewer', () => {
       '#L4201–L4202',
     );
 
-    // Assert the line chip reflects the deep locator with zero manual pagination buttons.
-    expect(await screen.findByRole('button', { name: 'L4201-4202' })).toBeVisible();
+    // Act and assert: the virtualized document selects the requested lines.
+    const state = EditorView.findFromDOM(await screen.findByRole('textbox'))?.state;
+    expect(state?.sliceDoc(state.selection.main.from, state.selection.main.to)).toBe(
+      'row-4201\nrow-4202',
+    );
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Previous' })).toBeNull();
 
@@ -518,8 +482,8 @@ describe('standalone viewer', () => {
     expect(copy).toBeDisabled();
   });
 
-  // Line-reference navigation uses current inspection data after refreshing the preview.
-  it('starts on referenced HTML lines and jumps to the refreshed source', async () => {
+  // Raw mode uses current inspection data after refreshing Preview.
+  it('starts on referenced HTML lines and returns to refreshed source', async () => {
     // Arrange an HTML line reference and pause the next inspection after an edit.
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
@@ -530,9 +494,9 @@ describe('standalone viewer', () => {
     const refresh = new Promise<Response>((resolve) => {
       settle = resolve;
     });
-    const textbox = await screen.findByRole('textbox');
+    await screen.findByRole('textbox');
     fetcher.mockReturnValueOnce(refresh);
-    expect(textbox.querySelectorAll('.cm-line')[1]).toHaveClass('sf-line-target');
+    expect(screen.getByRole('button', { name: 'Copy line reference' })).toBeVisible();
     expect(screen.queryByTitle(htmlFrame)).toBeNull();
 
     // Act by switching to Preview before the inspection completes.
@@ -546,17 +510,16 @@ describe('standalone viewer', () => {
     await waitFor(() => expect(busy()).toBeVisible());
     expect(screen.queryByTitle(htmlFrame)).toBeNull();
 
-    // Act by completing inspection, then jumping back to the referenced line.
+    // Act by completing inspection and returning to Raw.
     settle(Response.json(edited));
     await screen.findByTitle(htmlFrame);
     expect(busy()).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'L2' }));
+    fireEvent.click(screen.getByText('Raw'));
     fireEvent.click(screen.getByRole('button', { name: 'Copy file contents' }));
 
-    // Assert the latest size and source are shown and the jump makes no request.
+    // Assert the latest size and source are shown without another request.
     expect(screen.getByTitle(`${edited.size} bytes`)).toBeInTheDocument();
     const updated = screen.getByRole('textbox').querySelectorAll('.cm-line')[1];
-    expect(updated).toHaveClass('sf-line-target');
     expect(updated).toHaveTextContent('Updated line');
     expect(writeText).toHaveBeenCalledWith(edited.text);
     expect(fetcher).toHaveBeenCalledTimes(2);

@@ -20,10 +20,22 @@ import { connect, typeText } from '../test/workbench';
 
 // Scopes controls rendered inside the unified center stage.
 const stage = () => within(screen.getByRole('region', { name: 'Inspection' }));
+// Supply the gutter's actual line position when JSDOM cannot measure row geometry.
+async function clickLine(number: number, shiftKey = false) {
+  const el = await line(number);
+  const view = EditorView.findFromDOM(stage().getByRole('textbox'));
+  if (!view) throw Error('Expected editor');
+  const block = view.lineBlockAt(view.state.doc.line(number).from);
+  vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, view.documentTop + block.top, 12, block.height),
+  );
+  fireEvent.click(el, { shiftKey });
+  act(() => view.contentDOM.blur());
+}
 // Installs the clipboard used by the real copy hooks.
 function clipboard() {
   const writeText = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
   return writeText;
 }
 // Distinguishes the HTML frame from the filename tooltip.
@@ -67,10 +79,9 @@ describe('Workbench Files', () => {
     expect(write).toHaveBeenLastCalledWith('src/main.go');
     await copyHeaderReference('absolute');
     expect(write).toHaveBeenLastCalledWith(`${base}/src/main.go`);
-    // Act and assert: multi-line Shift+Click selection updates the header chip and copied paths.
-    fireEvent.click(await line(1));
-    fireEvent.click(await line(3), { shiftKey: true });
-    expect(stage().getByRole('button', { name: 'L1-3' })).toBeVisible();
+    // Act and assert: a Shift+click range updates copied references and navigation.
+    await clickLine(1);
+    await clickLine(3, true);
     await copyHeaderReference('relative', true);
     expect(write).toHaveBeenLastCalledWith('src/main.go#L1-L3');
     await copyHeaderReference('absolute', true);
@@ -85,36 +96,35 @@ describe('Workbench Files', () => {
       ),
     ).toHaveLength(0);
     // Act on the source line after selecting lines in reverse order.
-    fireEvent.click(await line(3));
-    fireEvent.click(await line(2), { shiftKey: true });
+    await clickLine(3);
+    await clickLine(2, true);
     const gutter = await line(2);
-    const source = within(stage().getByRole('textbox')).getByText('third');
-    expect(fireEvent.contextMenu(source, { button: 2 })).toBe(false);
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy relative line reference' }));
+    const view = EditorView.findFromDOM(stage().getByRole('textbox'));
+    if (!view) throw Error('Expected editor');
+    fireEvent.keyDown(view.contentDOM, { key: 'ContextMenu' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Copy relative line reference/ }));
     // Assert the relative reference uses ascending line numbers.
     expect(write).toHaveBeenLastCalledWith('src/main.go#L2-L3');
-    // Act through the highlighted gutter.
+    // Act through the gutter with layout coordinates supplied for JSDOM.
+    vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({
+      pos: view.state.doc.line(2).from,
+      assoc: 1,
+    });
     expect(fireEvent.contextMenu(gutter, { button: 2 })).toBe(false);
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy absolute line reference' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Copy absolute line reference/ }));
     // Assert the absolute reference covers the same lines.
     expect(write).toHaveBeenLastCalledWith(`${base}/src/main.go#L2-L3`);
     // Act by copying the selection from the gutter context menu.
     fireEvent.contextMenu(gutter, { button: 2 });
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy contents' }));
+    fireEvent.click(await screen.findByText('Copy'));
     // Assert only the selected lines are copied and remain selected.
     expect(write).toHaveBeenLastCalledWith('second\nthird');
-    const selectedLines = stage().getByRole('textbox').querySelectorAll('.cm-line');
-    expect(selectedLines[1]).toHaveClass('sf-line-target');
-    expect(selectedLines[2]).toHaveClass('sf-line-target');
-    expect(fireEvent.contextMenu(await line(1), { button: 2 })).toBe(true);
     // Act through the original toolbar.
     fireEvent.click(stage().getByRole('button', { name: 'Copy file contents' }));
     // Assert the toolbar still copies the whole file.
     expect(write).toHaveBeenLastCalledWith('first\nsecond\nthird');
-    // Act and assert: clearing selection removes the chip and restores whole-file copying.
-    fireEvent.click(stage().getByRole('button', { name: 'Clear line selection' }));
-    expect(stage().queryByRole('button', { name: 'L2-3' })).toBeNull();
-    expect(fireEvent.contextMenu(source, { button: 2 })).toBe(true);
+    // Act and assert: a collapsed selection restores whole-file copying.
+    act(() => view.dispatch({ selection: { anchor: 0 } }));
     await copyHeaderReference('relative');
     expect(write).toHaveBeenLastCalledWith('src/main.go');
   });
@@ -348,15 +358,14 @@ describe('Workbench Files', () => {
           : undefined,
     });
     await openFile('main.go');
-    fireEvent.click(await line(1));
-    fireEvent.click(await line(3), { shiftKey: true });
-    expect(stage().getByRole('button', { name: 'L1-3' })).toBeVisible();
+    await clickLine(1);
+    await clickLine(3, true);
+    expect(stage().getByRole('button', { name: 'Copy line reference' })).toBeVisible();
 
     // Act by selecting a different file while its daemon response is pending.
     await openFile('other.go');
 
     // Assert no stale selection or main.go copy buttons remain during the pending load.
-    expect(stage().queryByRole('button', { name: 'L1-3' })).toBeNull();
     expect(stage().queryByRole('button', { name: 'Copy file path' })).toBeNull();
     expect(stage().queryByRole('button', { name: 'Copy line reference' })).toBeNull();
 
@@ -367,7 +376,6 @@ describe('Workbench Files', () => {
       'src/other.go',
     );
     expect(await line(1)).toBeVisible();
-    expect(document.querySelectorAll('.cm-line.sf-line-target')).toHaveLength(0);
   });
 
   // Markdown switches between rendered and selectable source, and nested navigation stays in one stage.
@@ -398,7 +406,7 @@ describe('Workbench Files', () => {
 
       // Act and assert: raw source is selectable; returning to Preview clears it.
       fireEvent.click(stage().getByText('Raw', { exact: true }));
-      fireEvent.click(await line(1));
+      await clickLine(1);
       await copyHeaderReference('relative', true);
       expect(write).toHaveBeenLastCalledWith('src/guide.md#L1');
       fireEvent.click(stage().getByText('Preview', { exact: true }));
@@ -410,17 +418,11 @@ describe('Workbench Files', () => {
       fireEvent.click(await screen.findByRole('link', { name: 'Nested' }));
 
       // Assert the incoming locator is an actionable selection and can be cleared.
-      const chipText = locator.replace('-L', '-');
-      expect(await stage().findByRole('button', { name: chipText })).toBeVisible();
-      const lines = stage().getByRole('textbox').querySelectorAll('.cm-line');
-      if (end) expect(lines[2]).toHaveClass('sf-line-target');
-      else expect(lines[2]).not.toHaveClass('sf-line-target');
-      expect(lines[1]).toHaveClass('sf-line-target');
       await copyHeaderReference('relative', true);
       expect(write).toHaveBeenLastCalledWith(`src/main.go#${locator}`);
-      fireEvent.click(stage().getByRole('button', { name: 'Clear line selection' }));
-      expect(stage().queryByRole('button', { name: chipText })).toBeNull();
-      expect(lines[1]).not.toHaveClass('sf-line-target');
+      const view = EditorView.findFromDOM(stage().getByRole('textbox'));
+      if (!view) throw Error('Expected editor');
+      act(() => view.dispatch({ selection: { anchor: 0 } }));
       expect(stage().getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
         'href',
         `/files/nested-grant?base=${encodeURIComponent(base)}`,
@@ -453,16 +455,16 @@ describe('Workbench Files', () => {
     );
     // Act and assert: raw line selection copies path+line or raw document contents separately.
     fireEvent.click(stage().getByText('Raw', { exact: true }));
-    fireEvent.click(await line(1));
+    await clickLine(1);
     await copyHeaderReference('relative', true);
     expect(write).toHaveBeenLastCalledWith('src/page.html#L1');
     fireEvent.click(stage().getByRole('button', { name: 'Copy file contents' }));
     expect(write).toHaveBeenLastCalledWith('<p>Hello</p>');
     fireEvent.contextMenu(await line(1), { button: 2 });
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy relative line reference' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Copy relative line reference/ }));
     expect(write).toHaveBeenLastCalledWith('src/page.html#L1');
     fireEvent.contextMenu(await line(1), { button: 2 });
-    await screen.findByRole('menuitem', { name: 'Copy contents' });
+    await screen.findByRole('menuitem', { name: /Select all/ });
     // Act by switching back to Preview.
     fireEvent.click(stage().getByText('Preview', { exact: true }));
     // Assert the refreshed preview replaces the selection and menu.
@@ -472,7 +474,7 @@ describe('Workbench Files', () => {
         '/api/v1/web/files/html-2/preview',
       ),
     );
-    expect(screen.queryByRole('menu', { name: 'Highlighted line actions' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Select all/ })).toBeNull();
     await copyHeaderReference('relative');
     expect(write).toHaveBeenLastCalledWith('src/page.html');
     expect(stage().getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
@@ -543,7 +545,7 @@ describe('Workbench Files', () => {
       },
     });
     await openFile('main.go');
-    fireEvent.click(await line(3));
+    await clickLine(3);
     // Act and assert: failed reinspection labels the snapshot until Refresh succeeds.
     fireEvent.click(stage().getByRole('link', { name: 'Download' }));
     const failure = await screen.findByRole('alert');
@@ -553,7 +555,6 @@ describe('Workbench Files', () => {
     // Assert the replacement opens at whole-file scope, without a stale URL fragment.
     expect(await stage().findByRole('button', { name: 'Copy file path' })).toBeVisible();
     expect(await line(1)).toBeVisible();
-    expect(document.querySelectorAll('.cm-line.sf-line-target')).toHaveLength(0);
     expect(queryLine(3)).toBeNull();
     expect(stage().getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
       'href',

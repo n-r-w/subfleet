@@ -62,7 +62,7 @@ export function relativeFilePath(absPath: string, baseDir: string, isDir = false
 }
 
 /** Formats an inclusive 1-based line range in ascending order. */
-function formatLineLocator(range?: ReferenceOptions['lineRange']): string {
+export function formatLineLocator(range?: ReferenceOptions['lineRange']): string {
   if (!range) return '';
   const start = Math.min(range.start, range.end);
   const end = Math.max(range.start, range.end);

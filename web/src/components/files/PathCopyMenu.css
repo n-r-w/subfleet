@@ -29,8 +29,14 @@
 
 .sf-path-copy-item small {
   max-width: min(45ch, 70vw);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: flex;
   white-space: nowrap;
   opacity: 0.75;
+}
+
+/* Keep the filename and line suffix when the available width shrinks. */
+.sf-path-copy-item small > span {
+  overflow: hidden;
+  direction: rtl;
+  text-overflow: ellipsis;
 }

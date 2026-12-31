@@ -47,6 +47,7 @@ export function useCopyReferenceItems(
   options: ReferenceActionsProps,
   noticeKey?: string,
   renderLabel?: (label: string, referenceText: string) => ReactNode,
+  includePaths = false,
 ) {
   const { message } = App.useApp();
   const { copy, manualDialog } = useCopyText();
@@ -56,25 +57,31 @@ export function useCopyReferenceItems(
     if (await copy(text)) void message.success({ key: noticeKey, content: notice });
   }
 
-  const references = copyableReferences(options);
-  const labels = options.lineRange ? lineLabels : pathLabels;
   const items: NonNullable<MenuProps['items']> = [];
-  for (const mode of ['relative', 'absolute'] as const) {
-    const reference = references[mode];
-    if (!reference) continue;
-    const [label, notice] = labels[mode];
-    items.push({
-      key: `copy-${mode}`,
-      icon: mode === 'relative' ? <LinkOutlined aria-hidden /> : <CopyOutlined aria-hidden />,
-      label: renderLabel ? renderLabel(label, reference.text) : label,
-      onClick: ({ domEvent }) => {
-        domEvent.stopPropagation();
-        void copyValue(reference.text, notice);
-      },
-    });
+  function appendReferences(target: ReferenceActionsProps) {
+    const references = copyableReferences(target);
+    const labels = target.lineRange ? lineLabels : pathLabels;
+    for (const mode of ['relative', 'absolute'] as const) {
+      const reference = references[mode];
+      if (!reference) continue;
+      const [label, notice] = labels[mode];
+      items.push({
+        key: `copy-${mode}-${target.lineRange ? 'lines' : 'path'}`,
+        icon: mode === 'relative' ? <LinkOutlined aria-hidden /> : <CopyOutlined aria-hidden />,
+        label: renderLabel ? renderLabel(label, reference.text) : label,
+        onClick: ({ domEvent }) => {
+          domEvent.stopPropagation();
+          void copyValue(reference.text, notice);
+        },
+      });
+    }
   }
-
-  return { items, copyValue, manualDialog };
+  appendReferences(options);
+  if (includePaths && options.lineRange && items.length) {
+    items.push({ type: 'divider' });
+    appendReferences({ ...options, lineRange: undefined });
+  }
+  return { items, copy, manualDialog };
 }
 
 /** Adds an editor command to actionable rows without altering the copy-only path dropdown. */

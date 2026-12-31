@@ -31,7 +31,7 @@ import { useMonitorRead } from '../../state/useMonitorRead';
 import { useRetainedQueryError } from '../../state/useRetainedQueryError';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import type { CodeSourceHandle } from '../codeeditor/CodeSourceSurface';
-import { countSourceLines, type LineRange } from '../codeeditor/textFormat';
+import type { EditorTarget } from '../codeeditor/lineSelection';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { useFindSurface } from '../find/FindShortcutContext';
@@ -99,16 +99,6 @@ type ViewerProps = ViewerSource & {
   revokedToken?: string;
 };
 
-/** Selection and locator dismissal state bound to the currently inspected document. */
-interface SourceSelection {
-  /** The current successful inspection, if any. */
-  file?: WebFileResponse;
-  /** Range chosen for the current document. */
-  range?: LineRange;
-  /** True after the operator explicitly cleared the active range or incoming locator. */
-  dismissed?: boolean;
-}
-
 /** Deferred in-file find adapter loaded only when the operator opens find. */
 const LazyFileFindBar = lazy(() => import('./FileFindBar'));
 
@@ -117,21 +107,6 @@ const htmlPreviewFindReason = 'Switch to Raw to find in source';
 
 /** Message shown once a file grant is revoked. */
 const revokedLinkMessage = 'The file link is no longer available.';
-
-/** Converts an incoming locator to an initial range only for real source lines. */
-function initialSourceRange(
-  file: WebFileResponse,
-  mode: PreviewMode,
-  start?: number,
-  end?: number,
-  lineCount?: number,
-): LineRange | undefined {
-  if (!start || !Number.isInteger(start) || start < 1 || !showsSource(file.preview_kind, mode))
-    return undefined;
-  const count = lineCount ?? countSourceLines(file.text ?? '');
-  if (start > count) return undefined;
-  return { start, end: Math.min(end ?? start, count) };
-}
 
 // Coordinates inspection, in-place editing, live reconciliation, and download recovery for one file.
 export function FileViewer({
@@ -155,13 +130,13 @@ export function FileViewer({
   exposed = true,
   revokedToken,
 }: ViewerProps) {
-  const [selection, setSelection] = useState<SourceSelection>();
+  const [target, setTarget] = useState<EditorTarget>();
   const [deniedSnapshot, setDeniedSnapshot] = useState<WebFileResponse>();
   const [saveDenial, setSaveDenial] = useState<WebFileApiError>();
   const [admittedSourceFile, setAdmittedSourceFile] = useState<WebFileResponse>();
   const [mode, setMode] = useState<PreviewMode>(lineStart ? 'raw' : 'preview');
   const [refreshingPreview, setRefreshingPreview] = useState(false);
-  const [scrollNonce, setScrollNonce] = useState(0);
+  const [locator, setLocator] = useState({ lineStart, lineEnd });
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findExtensions, setFindExtensions] = useState<readonly Extension[]>();
@@ -318,7 +293,6 @@ export function FileViewer({
 
   // Manage logical LF document state, save snapshots, and live-refresh reconciliation.
   const sourceCapable = Boolean(inspected && showsSource(inspected.preview_kind, 'raw'));
-  const fileLineCount = sourceCapable ? countSourceLines(buffer.state.currentDoc) : undefined;
 
   useLayoutEffect(() => {
     if (isDefinitiveDenial) return;
@@ -395,16 +369,11 @@ export function FileViewer({
     prevLocatorRef.current = { lineStart, lineEnd };
     if (lineStart) {
       setMode('raw');
-      if (inspected) {
-        const nextRange = initialSourceRange(inspected, 'raw', lineStart, lineEnd, fileLineCount);
-        setSelection({ file: inspected, range: nextRange, dismissed: false });
-      }
-      setScrollNonce((value) => value + 1);
     } else if (!buffer.isDirty()) {
       setMode('preview');
-      setSelection({ file: inspected, range: undefined, dismissed: false });
     }
-  }, [lineStart, lineEnd, inspected, fileLineCount, buffer.isDirty]);
+    setLocator({ lineStart, lineEnd });
+  }, [lineStart, lineEnd, buffer.isDirty]);
 
   const saveBlocked = Boolean(
     buffer.state.conflict ||
@@ -588,35 +557,9 @@ export function FileViewer({
   );
   const location = useLocation();
   const key = scrollKey ?? location.key;
-  let selectedRange = selection?.range;
-  let locatorDismissed = selection?.dismissed ?? false;
-  if (inspected !== selection?.file || (error && !selection)) {
-    // Reconcile before rendering actions: token renewal alone does not change the document.
-    const previous = selection?.file;
-    if (!selection && inspected) {
-      selectedRange = initialSourceRange(inspected, mode, lineStart, lineEnd);
-      locatorDismissed = false;
-    } else if (
-      !inspected ||
-      previous?.path !== inspected.path ||
-      previous.preview_kind !== inspected.preview_kind
-    ) {
-      selectedRange = undefined;
-      if (!inspected || previous?.path !== inspected.path) locatorDismissed = false;
-    } else if (selectedRange) {
-      selectedRange = initialSourceRange(inspected, mode, selectedRange.start, selectedRange.end);
-      if (!selectedRange) locatorDismissed = true;
-    }
-    setSelection({ file: inspected, range: selectedRange, dismissed: locatorDismissed });
-  }
-  const setSelectedRange = (range?: LineRange) =>
-    setSelection({ file: inspected, range, dismissed: range === undefined });
-  const clearSelection = () => setSelection({ file: inspected, range: undefined, dismissed: true });
-
   const loaded = refreshingPreview ? undefined : inspected;
   const loadedPath = loaded?.path;
   const copyNotice = useId();
-  const lineRange = loaded && showsSource(loaded.preview_kind, mode) ? selectedRange : undefined;
   useLayoutEffect(() => {
     onLoadedPath?.(loadedPath);
   }, [loadedPath, onLoadedPath]);
@@ -760,8 +703,8 @@ export function FileViewer({
     ) {
       closeFind(false);
     }
-    // Clear interactive selection when switching to rendered Preview, while retaining an undismissed link jump locator.
-    setSelection((old) => ({ file: inspected, range: undefined, dismissed: old?.dismissed }));
+    // Returning to Raw is not another navigation to the incoming link.
+    setLocator({ lineStart: undefined, lineEnd: undefined });
     setMode(next);
     if (data?.preview_kind !== 'html') return;
     // Mount a fresh iframe only after inspection reconciles the file and its grant.
@@ -780,33 +723,6 @@ export function FileViewer({
       if (previewRefresh.current === refreshId) setRefreshingPreview(false);
     }
   }
-
-  const jump = () => {
-    showRaw();
-    if (!selectedRange && inspected && lineStart && !locatorDismissed) {
-      const restored = initialSourceRange(inspected, 'raw', lineStart, lineEnd);
-      if (restored) setSelection({ file: inspected, range: restored, dismissed: false });
-    }
-    setScrollNonce((value) => value + 1);
-  };
-
-  // Expose active selection when present, or the incoming link locator until dismissed.
-  const activeStart = selectedRange?.start ?? (!locatorDismissed ? lineStart : undefined);
-  const activeEnd = selectedRange
-    ? selectedRange.end !== selectedRange.start
-      ? selectedRange.end
-      : undefined
-    : !locatorDismissed
-      ? lineEnd
-      : undefined;
-  const targetStart = selectedRange?.start ?? (!locatorDismissed ? lineStart : undefined);
-  const targetEnd = selectedRange?.end ?? (!locatorDismissed ? lineEnd : undefined);
-
-  const editorLine =
-    selectedRange?.start ??
-    (loaded && !locatorDismissed && lineStart
-      ? initialSourceRange(loaded, 'raw', lineStart, lineEnd, fileLineCount)?.start
-      : undefined);
 
   const hasCopyContent = sourceCapable
     ? buffer.state.currentDoc.length > 0 || buffer.state.format.hasBom
@@ -845,17 +761,13 @@ export function FileViewer({
           frameMounted={showFrame}
           onDownloadFailure={recoverDownload}
           error={error instanceof WebFileApiError ? error : undefined}
-          lineStart={activeStart}
-          lineEnd={activeEnd}
-          selectedRange={lineRange}
-          editorLine={editorLine}
+          lineRange={target?.selected ? target : undefined}
+          editorLine={target?.start}
           presentation={presentation}
           registeredBase={registeredBase}
           mode={mode}
           onModeChange={changeMode}
           onRefresh={refresh}
-          onJump={jump}
-          onClearSelection={activeStart ? clearSelection : undefined}
           onClose={onClose}
           onBack={onBack}
           focusExpanded={focusExpanded}
@@ -926,15 +838,11 @@ export function FileViewer({
               isBrowserOpen={isBrowserOpen}
               retrying={retrying}
               onRetry={() => void handleRetry()}
-              selectedRange={lineRange}
               copyNotice={copyNotice}
-              highlightLocator={!locatorDismissed && !lineRange}
-              onSelectRange={setSelectedRange}
+              onTargetChange={setTarget}
               mode={mode}
               refreshingPreview={refreshingPreview}
-              lineStart={targetStart}
-              lineEnd={targetEnd}
-              scrollNonce={scrollNonce}
+              {...locator}
               onNavigateFile={onNavigateFile}
               findExtensions={findExtensions}
               sourceHandleRef={sourceHandleRef}

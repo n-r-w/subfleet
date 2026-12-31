@@ -54,7 +54,13 @@ import {
   resolveActiveChunkIndex,
   setJumpHighlight,
 } from './diffHighlights';
+import {
+  type EditorMenuOptions,
+  preserveMenuSelection,
+  useEditorContextMenu,
+} from './EditorContextMenu';
 import { loadLanguageSupport } from './languages';
+import { type EditorTarget, editorTarget } from './lineSelection';
 import './codeEditor.css';
 
 /** Bounded client-side diff limits preventing UI stalls on large heavily-rewritten files. */
@@ -196,6 +202,10 @@ export interface CodeDiffHandle {
 
 /** Props for the unified CodeMirror 6 diff surface supporting Split and Unified layouts. */
 export interface CodeDiffSurfaceProps {
+  /** File actions available for this comparison. */
+  menuOptions?: EditorMenuOptions;
+  /** Clears current-file targeting when a historical pane becomes active. */
+  onLineTarget?: (target: EditorTarget | undefined, passive?: boolean) => void;
   /** Comparison baseline logical LF Text (strictly read-only). */
   oldDoc: Text;
   /** Working-tree or after-side logical LF Text (editable iff editable is true). */
@@ -241,6 +251,8 @@ export interface CodeDiffSurfaceProps {
  * unifiedMergeView (Unified), preserving undo/redo and selection across layout switches.
  */
 export function CodeDiffSurface({
+  menuOptions,
+  onLineTarget,
   oldDoc,
   newDoc,
   externalSyncVersion = 0,
@@ -261,6 +273,7 @@ export function CodeDiffSurface({
   onExpandUnchanged,
   handleRef,
 }: CodeDiffSurfaceProps) {
+  const { openMenu, menu } = useEditorContextMenu(menuOptions);
   const containerRef = useRef<HTMLDivElement>(null);
   const originalRevealContainerRef = useRef<HTMLDivElement>(null);
   const mergeViewRef = useRef<MergeView | null>(null);
@@ -604,6 +617,34 @@ export function CodeDiffSurface({
     [clearJumpHighlight],
   );
 
+  function reportTarget(view: EditorView, baseline: boolean, passive = false) {
+    onLineTarget?.(baseline ? undefined : editorTarget(view), passive);
+  }
+  const reportTargetRef = useRef(reportTarget);
+  reportTargetRef.current = reportTarget;
+
+  // Capture outside CodeMirror: deletion widgets ignore editor DOM handlers.
+  function handlePaneEvent(event: MouseEvent | KeyboardEvent | FocusEvent) {
+    if (!(event.target instanceof Element)) return;
+    const pane = event.target.closest<HTMLElement>('.cm-editor');
+    if (!pane) return;
+    const view = EditorView.findFromDOM(pane);
+    if (!view) return;
+    const baseline =
+      !editable ||
+      deletedFile ||
+      view === mergeViewRef.current?.a ||
+      view === originalRevealViewRef.current ||
+      !!event.target.closest('.cm-deletedChunk');
+    if (
+      event instanceof KeyboardEvent ||
+      (event instanceof MouseEvent && event.type === 'contextmenu')
+    ) {
+      if (!openMenu(event, view, baseline)) return;
+    }
+    reportTarget(view, baseline);
+  }
+
   // Mount Split MergeView or Unified EditorView, transferring working-tree historyField across switches.
   useLayoutEffect(() => {
     const parent = containerRef.current;
@@ -632,6 +673,9 @@ export function CodeDiffSurface({
     });
 
     const workingUpdateListener = EditorView.updateListener.of((update) => {
+      if (editableRef.current && (update.selectionSet || update.docChanged)) {
+        reportTargetRef.current(update.view, false, !update.view.hasFocus);
+      }
       if (update.docChanged) {
         onDocChangeRef.current?.(update.state.doc);
       }
@@ -966,9 +1010,17 @@ export function CodeDiffSurface({
   return (
     <div
       className={surfaceClass}
+      onFocusCapture={(event) => handlePaneEvent(event.nativeEvent)}
+      onPointerDownCapture={(event) => {
+        preserveMenuSelection(event.nativeEvent);
+        handlePaneEvent(event.nativeEvent);
+      }}
+      onContextMenuCapture={(event) => handlePaneEvent(event.nativeEvent)}
+      onKeyDownCapture={(event) => handlePaneEvent(event.nativeEvent)}
       data-layout={layout}
       data-editable={editable && !deletedFile ? 'true' : 'false'}
     >
+      {menu}
       {showOriginalReveal && (
         <section className="sf-diff-original-reveal" aria-label={originalRevealLabels.region}>
           <div className="sf-diff-original-reveal-head">

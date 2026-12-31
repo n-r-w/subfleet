@@ -1,6 +1,6 @@
 import { RightOutlined, SettingOutlined } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useExternalEditor } from '../../state/useExternalEditor';
 import { type EditorLocation, isEditorPath } from '../../utils/externalEditor';
 import { menuItemWithReason } from '../ui/ViewHeader';
@@ -25,6 +25,8 @@ export function isEditorMenuKey(key: string) {
 interface EditorMenuItemOptions extends EditorLocation {
   /** Dismisses the surrounding dropdown after launching from the submenu title or opening settings. */
   onAction?: () => void;
+  /** Adds context such as a target line beside the default editor label. */
+  renderLabel?: (label: string) => ReactNode;
   /** Disables opening when the target path is known to be unavailable on disk. */
   disabled?: boolean;
   /** Inline explanation shown alongside the disabled editor menu entry. */
@@ -36,6 +38,7 @@ interface EditorMenuItemOptions extends EditorLocation {
 /** Builds a default launch action with a separate arrow for choosing a preset. */
 export function useOpenInEditorMenuItem({
   onAction,
+  renderLabel,
   disabled,
   disabledReason,
   onOpenConnection,
@@ -76,7 +79,7 @@ export function useOpenInEditorMenuItem({
   return {
     key: openKey,
     className: 'sf-editor-submenu',
-    label: openInEditorLabel(editor),
+    label: renderLabel ? renderLabel(openInEditorLabel(editor)) : openInEditorLabel(editor),
     icon: <EditorIcon editor={editor} />,
     expandIcon: (
       <span className="ant-dropdown-menu-submenu-expand-icon sf-editor-submenu-arrow" aria-hidden>

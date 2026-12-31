@@ -16,14 +16,17 @@ import {
   highlightActiveLineGutter,
   highlightSpecialChars,
   keymap,
-  lineNumbers,
 } from '@codemirror/view';
 import type { RefObject } from 'react';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
+import { lineSelectionGutter } from './lineSelection';
 import { subfleetCodeThemeExtensions } from './theme';
 
 /** Default CM6 commands without Escape: simplifySelection so popups and FindBar own Escape cleanly. */
 const editorDefaultKeymap = defaultKeymap.filter((binding) => binding.key !== 'Escape');
+
+/** Keep non-contenteditable panes reachable by keyboard for selection and context actions. */
+const keyboardPane = EditorView.contentAttributes.of({ tabindex: '0' });
 
 /** Configuration for shared CodeMirror 6 core extensions across source and diff surfaces. */
 export interface BaseEditorExtensionsOptions {
@@ -51,6 +54,7 @@ export function createBaseEditorExtensions({
 }: BaseEditorExtensionsOptions): Extension[] {
   return [
     subfleetCodeThemeExtensions,
+    keyboardPane,
     EditorState.tabSize.of(4),
     drawSelection(),
     highlightSpecialChars(),
@@ -59,7 +63,7 @@ export function createBaseEditorExtensions({
       ? []
       : [dropCursor(), highlightActiveLine(), highlightActiveLineGutter(), indentOnInput()]),
     ...(beforeLineNumbers ?? []),
-    lineNumbers(),
+    lineSelectionGutter,
     Prec.high(
       keymap.of([
         {

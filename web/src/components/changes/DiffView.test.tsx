@@ -318,6 +318,84 @@ describe('DiffView', () => {
     await waitFor(() =>
       expect(document.querySelector('.sf-diff-surface')).toHaveAttribute('data-editable', 'false'),
     );
+
+    // Act: open the keyboard menu on the after side of the snapshot.
+    const pane = document.querySelector<HTMLElement>('.cm-merge-b .cm-content');
+    if (!pane) throw Error('Missing historical pane');
+    expect(pane.tabIndex).toBe(0);
+    fireEvent.keyDown(pane, { key: 'ContextMenu' });
+
+    // Assert: historical line numbers cannot address the current file.
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: /Copy absolute path/ })).toBeVisible(),
+    );
+  });
+
+  // Header references follow the working selection until another pane becomes active.
+  it('scopes line references to the active working side across diff layouts', async () => {
+    // Arrange
+    openDiff({ combined: true });
+    await waitFor(() => expect(document.querySelectorAll('.sf-diff-surface')).toHaveLength(2));
+    const working = EditorView.findFromDOM(getEditableDiffTextbox());
+    if (!working) throw Error('Missing working editor');
+
+    // Act
+    act(() => {
+      working.focus();
+      working.dispatch({ selection: { anchor: 6, head: 12 } });
+    });
+
+    // Assert
+    expect(screen.getByRole('button', { name: 'Copy line reference' })).toBeVisible();
+    const staged = document.querySelector<HTMLElement>(
+      '[data-section="staged"] .cm-merge-b .cm-content',
+    );
+    if (!staged) throw Error('Missing staged editor');
+    act(() => staged.focus());
+    expect(screen.getByRole('button', { name: 'Copy file path' })).toBeVisible();
+    act(() => working.focus());
+    fireEvent.click(screen.getByRole('radio', { name: 'Unified' }));
+    expect(screen.getByRole('button', { name: 'Copy line reference' })).toBeVisible();
+    const deletedText = document.querySelector(
+      '[data-section="unstaged"] .cm-deletedChunk .cm-deletedLine',
+    );
+    if (!deletedText) throw Error('Missing deletion');
+    fireEvent.pointerDown(deletedText);
+    expect(screen.getByRole('button', { name: 'Copy file path' })).toBeVisible();
+    fireEvent.contextMenu(deletedText);
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: /Copy absolute path/ })).toBeVisible(),
+    );
+  });
+
+  // A working editor replaced by external staging has no selection to transfer.
+  it('resets header targeting when the working section disappears and returns', async () => {
+    // Arrange
+    const { state } = openDiff({ combined: true });
+    const combined = state.sections;
+    const file = state.files[0];
+    if (!file) throw Error('Missing changed file');
+    await waitFor(() => expect(document.querySelectorAll('.sf-diff-surface')).toHaveLength(2));
+    const working = EditorView.findFromDOM(getEditableDiffTextbox());
+    if (!working) throw Error('Missing working editor');
+    act(() => {
+      working.focus();
+      working.dispatch({ selection: { anchor: 6, head: 12 } });
+    });
+    expect(screen.getByRole('button', { name: 'Copy line reference' })).toBeVisible();
+
+    // Act: stage all changes, then modify the same file again.
+    file.worktree.status = '';
+    state.sections = combined.filter((section) => section.section === 'staged');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+    await waitFor(() => expect(document.querySelectorAll('.sf-diff-surface')).toHaveLength(1));
+    file.worktree.status = 'M';
+    state.sections = combined;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+
+    // Assert
+    await waitFor(() => expect(document.querySelectorAll('.sf-diff-surface')).toHaveLength(2));
+    expect(screen.getByRole('button', { name: 'Copy file path' })).toBeVisible();
   });
 
   // Combined local diff keeps Staged read-only while allowing editing, saving, and conflict overwrite on Unstaged.

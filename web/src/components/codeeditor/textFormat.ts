@@ -76,14 +76,3 @@ export function countSourceLines(docOrText: Text | string): number {
   const last = docOrText.line(docOrText.lines);
   return docOrText.lines > 1 && last.length === 0 ? docOrText.lines - 1 : docOrText.lines;
 }
-
-/**
- * Extracts inclusive 1-based source lines without the final line's terminator, excluding any phantom EOF line.
- */
-export function sourceExcerpt(doc: Text, range: LineRange, eol: '\n' | '\r\n' = '\n'): string {
-  const total = countSourceLines(doc);
-  if (total === 0) return '';
-  const start = Math.max(1, Math.min(range.start, total));
-  const end = Math.max(start, Math.min(range.end, total));
-  return doc.sliceString(doc.line(start).from, doc.line(end).to, eol);
-}

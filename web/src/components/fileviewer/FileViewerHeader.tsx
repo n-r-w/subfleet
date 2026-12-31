@@ -1,5 +1,4 @@
 import {
-  CloseOutlined,
   CompressOutlined,
   CopyOutlined,
   DownloadOutlined,
@@ -60,8 +59,6 @@ const openLabel = 'Open in new tab';
 const openRenderedLabel = 'Open rendered page in new tab';
 const previewLabel = 'Preview';
 const rawLabel = 'Raw';
-const jumpLabel = 'Jump to line';
-const clearLineLabel = 'Clear line selection';
 const findFileLabel = 'Find in file';
 const fileTitle = 'File viewer';
 /** Fixed layout metrics used to budget inline file tools and Tier 2 header badges. */
@@ -70,14 +67,12 @@ const FILE_HEADER_BACK_WIDTH = 32;
 const FILE_HEADER_ICON_WIDTH = 22;
 const FILE_HEADER_TITLE_MIN_WIDTH = 120;
 const FILE_HEADER_PATH_COPY_WIDTH = 42;
-const FILE_HEADER_LINE_CHIP_WIDTH = 64;
 const FILE_HEADER_SIZE_BADGE_WIDTH = 52;
 const FILE_HEADER_MODE_TOGGLE_WIDTH = 116;
 const FILE_HEADER_CLOSE_WIDTH = 44;
-/** Thresholds matching CSS hiding of the size badge (<= 480px), compact Save (< 520px), and inline line chip (< 420px). */
+/** Thresholds for the size badge and compact Save. */
 const FILE_HEADER_SIZE_BADGE_MIN_WIDTH = 481;
 const FILE_HEADER_SAVE_FULL_MIN_WIDTH = 520;
-const FILE_HEADER_LINE_CHIP_MIN_WIDTH = 420;
 
 /** Blame toggle labels and delayed loading affordance. */
 const blameLabels = { toggle: 'Git blame', show: 'Show Git blame', hide: 'Hide Git blame' };
@@ -104,13 +99,9 @@ interface HeaderProps {
   frameMounted?: boolean;
   // Failed inspection details used to retain the file's context.
   error?: WebFileApiError;
-  // Active line selection or incoming locator shown in the header chip.
-  lineStart?: number;
-  // Inclusive last line of the active range when distinct from lineStart.
-  lineEnd?: number;
-  // Selected source range appended to copied file paths.
-  selectedRange?: LineRange;
-  /** Verified source line for external launch, if selected. */
+  /** Non-empty source selection for references and new-tab navigation. */
+  lineRange?: LineRange;
+  /** Active caret or first selected line for external launch. */
   editorLine?: number;
   /** Shared toast identity for toolbar and selected-line copy actions. */
   copyNotice: string;
@@ -123,8 +114,6 @@ interface HeaderProps {
   onModeChange: (mode: PreviewMode) => void;
   /** Refreshes source while leaving the running preview in place. */
   onRefresh: () => void;
-  onJump: () => void;
-  onClearSelection?: () => void;
   onDownloadFailure: () => void;
   onBack?: () => void;
   onClose?: () => void;
@@ -211,7 +200,7 @@ export function Download({ token, compact = false, onFailure }: DownloadProps) {
   );
 }
 
-// Renders file actions, the reference menu, the line chip, and navigation.
+// Renders file actions, the reference menu, and navigation.
 export function FileViewerHeader({
   file,
   stale,
@@ -221,9 +210,7 @@ export function FileViewerHeader({
   onToggleBlame,
   frameMounted,
   error,
-  lineStart,
-  lineEnd,
-  selectedRange,
+  lineRange,
   editorLine,
   copyNotice,
   presentation,
@@ -231,8 +218,6 @@ export function FileViewerHeader({
   mode,
   onModeChange,
   onRefresh,
-  onJump,
-  onClearSelection,
   onDownloadFailure,
   onBack,
   onClose,
@@ -255,7 +240,6 @@ export function FileViewerHeader({
   const { message, modal } = AntApp.useApp();
   const closeOverflow = useRef<(() => void) | null>(null);
   const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
-  const hideLineChip = isBelowWidth(headerWidth, FILE_HEADER_LINE_CHIP_MIN_WIDTH);
   const blameSpinner = useDelayedValue(blameLoading ? true : undefined, {
     delayInitial: true,
     showDelayMs: blameSpinnerDelayMs,
@@ -274,9 +258,6 @@ export function FileViewerHeader({
   const hasModeToggle = Boolean(switchable || frameMounted);
   const copyable = file?.preview_kind === 'text' || switchable;
   const showOpenInNewTab = presentation !== 'standalone' || html || pdf;
-  const label = lineStart
-    ? `L${lineStart}${lineEnd && lineEnd !== lineStart ? `-${lineEnd}` : ''}`
-    : '';
   const name = file?.name ?? path?.split('/').pop() ?? fileTitle;
   let displayPath = name;
   if (path && registeredBase) {
@@ -284,7 +265,8 @@ export function FileViewerHeader({
       ? relativeFilePath(path, registeredBase)
       : path;
   }
-  const routeLineEnd = lineEnd && lineEnd !== lineStart ? lineEnd : undefined;
+  const { start: lineStart, end: lineEnd } = lineRange ?? {};
+  const routeLineEnd = lineEnd !== lineStart ? lineEnd : undefined;
   const newTabHref = file
     ? pdf
       ? buildFileContentUrl(file.token, false)
@@ -342,7 +324,6 @@ export function FileViewerHeader({
     (dirty ? DIRTY_ACTION_WIDTHS.dot : 0) +
     FILE_HEADER_TITLE_MIN_WIDTH +
     (path ? FILE_HEADER_PATH_COPY_WIDTH : 0) +
-    (label && copyable && !hideLineChip ? FILE_HEADER_LINE_CHIP_WIDTH : 0) +
     saveReserveWidth +
     (showDirtyDivider ? DIRTY_ACTION_WIDTHS.divider : 0) +
     (file && findButton !== 'hidden' ? ICON_ACTION_WIDTH : 0) +
@@ -399,14 +380,6 @@ export function FileViewerHeader({
               onClick: onToggleBlame,
             },
       );
-    }
-    if (hideLineChip && label && copyable && onClearSelection) {
-      overflowItems.push({
-        key: 'clear-line',
-        icon: <CloseOutlined aria-hidden />,
-        label: `${clearLineLabel} (${label})`,
-        onClick: onClearSelection,
-      });
     }
     if (overflowKeys.has('refresh') && frameMounted) {
       overflowItems.push({
@@ -488,33 +461,9 @@ export function FileViewerHeader({
               <PathCopyMenu
                 absPath={path}
                 baseDir={registeredBase}
-                lineRange={selectedRange}
+                lineRange={lineRange}
                 noticeKey={copyNotice}
               />
-            )}
-            {label && copyable && !hideLineChip && (
-              <span className="sf-line-chip-group">
-                <Button
-                  className="sf-line-chip"
-                  size="small"
-                  type="text"
-                  title={jumpLabel}
-                  onClick={onJump}
-                >
-                  {label}
-                </Button>
-                {onClearSelection && (
-                  <button
-                    type="button"
-                    className="sf-line-chip-clear"
-                    aria-label={clearLineLabel}
-                    title={clearLineLabel}
-                    onClick={onClearSelection}
-                  >
-                    <CloseOutlined />
-                  </button>
-                )}
-              </span>
             )}
             {file && !hideSizeBadge && (
               <span className="sf-viewer-size" title={`${file.size} bytes`}>

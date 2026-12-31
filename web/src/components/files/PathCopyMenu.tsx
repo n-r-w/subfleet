@@ -3,21 +3,27 @@ import { Dropdown, Tooltip } from 'antd';
 import { type ReferenceActionsProps, useCopyReferenceItems } from './ReferenceActions';
 import './PathCopyMenu.css';
 
-/** Maximum visible characters from the reference preview. */
-const previewLimit = 48;
-
 /** Keeps both the reference's opening and its filename or line suffix visible. */
 function renderLabel(label: string, text: string) {
-  const preview = text.length > previewLimit ? `${text.slice(0, 15)}…${text.slice(-32)}` : text;
+  const split = Math.min(12, Math.floor(text.length / 3));
   return (
     <span className="sf-path-copy-item">
       <span>{label}</span>
       <Tooltip title={text}>
-        <small aria-hidden="true">{preview}</small>
+        <small aria-hidden="true">
+          <bdi dir="ltr">{text.slice(0, split)}</bdi>
+          <span>
+            <bdi dir="ltr">{text.slice(split)}</bdi>
+          </span>
+        </small>
       </Tooltip>
     </span>
   );
 }
+
+/** Selection-aware copy trigger names. */
+const pathLabel = 'Copy file path';
+const lineLabel = 'Copy line reference';
 
 /** Copies either eligible path spelling or its selected line reference. */
 export function PathCopyMenu({
@@ -27,9 +33,9 @@ export function PathCopyMenu({
   /** Group clipboard feedback with other actions in this viewer. */
   noticeKey?: string;
 }) {
-  const { items, manualDialog } = useCopyReferenceItems(reference, noticeKey, renderLabel);
+  const { items, manualDialog } = useCopyReferenceItems(reference, noticeKey, renderLabel, true);
   if (!items.length) return null;
-  const label = reference.lineRange ? 'Copy line reference' : 'Copy file path';
+  const label = reference.lineRange ? lineLabel : pathLabel;
   return (
     <>
       <Dropdown menu={{ items }} trigger={['click']}>

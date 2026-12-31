@@ -282,8 +282,7 @@ describe('HTML in the inspection stage', () => {
 
     // Act by following the Markdown link onto the referenced raw lines.
     fireEvent.click(await screen.findByRole('link', { name: 'demo' }));
-    const textbox = await screen.findByRole('textbox');
-    expect(textbox.querySelectorAll('.cm-line')[1]).toHaveClass('sf-line-target');
+    expect(await screen.findByRole('button', { name: 'Copy line reference' })).toBeVisible();
 
     // Assert Raw mode with an active line range still uses ExportOutlined and opens the rendered HTML page.
     const rawTab = screen.getByRole('link', { name: 'Open in new tab' });
@@ -306,12 +305,9 @@ describe('HTML in the inspection stage', () => {
   });
 
   // Cancelling renewal or replacement inspection leaves recovery available on the next attempt.
-  it.each([
-    { action: 'Raw', phase: 'renewal' },
-    { action: 'L2', phase: 'replacement' },
-  ])(
-    'cancels $phase on $action without spending the recovery attempt',
-    async ({ action, phase }) => {
+  it.each(['renewal', 'replacement'])(
+    'cancels %s on Raw without spending the recovery attempt',
+    async (phase) => {
       // Arrange an expired HTML grant and hold the named stage of the recovery request.
       const { fetcher, open } = openStage();
       const held = holdResponse();
@@ -329,9 +325,7 @@ describe('HTML in the inspection stage', () => {
       fireEvent.click(screen.getByText('Preview'));
       await waitFor(() => expect(held.request).toHaveBeenCalledTimes(1));
       expect(screen.queryByTitle(htmlFrame)).toBeNull();
-      fireEvent.click(
-        action === 'Raw' ? screen.getByText(action) : screen.getByRole('button', { name: action }),
-      );
+      fireEvent.click(screen.getByText('Raw'));
 
       // Assert cancellation reached HTTP and the old source is still visible.
       expect(held.request.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
@@ -389,12 +383,9 @@ describe('HTML in the inspection stage', () => {
   });
 
   // Preview and Download share inspection in either order; Raw cannot revert the new grant.
-  it.each([
-    { action: 'Raw', first: 'Download' },
-    { action: 'L2', first: 'Preview' },
-  ])(
-    'keeps download recovery active through $action when $first starts first',
-    async ({ action, first }) => {
+  it.each(['Download', 'Preview'])(
+    'keeps download recovery active through Raw when %s starts first',
+    async (first) => {
       // Arrange a failed download probe and a paused replacement inspection.
       const { fetcher, open } = openStage();
       const held = holdResponse();
@@ -421,9 +412,7 @@ describe('HTML in the inspection stage', () => {
       await act(async () => {
         (first === 'Download' ? preview : download)();
       });
-      fireEvent.click(
-        action === 'Raw' ? screen.getByText(action) : screen.getByRole('button', { name: action }),
-      );
+      fireEvent.click(screen.getByText('Raw'));
 
       // Assert one replacement request survives and the expired token is never downloaded.
       expect(fetcher).toHaveBeenCalledTimes(6);
