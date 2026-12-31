@@ -33,6 +33,8 @@ const (
 
 // probeSlot retains ownership until the probe has returned, including cancellation cleanup.
 type probeSlot struct {
+	// subscriptionID identifies the probe in diagnostics without reading the mutable descriptor.
+	subscriptionID string
 	// generation is the entry generation at admission.
 	generation uint64
 	// cancel ends the provider request and releases the timeout timer.
@@ -121,6 +123,7 @@ func (s *Service) admitLocked(entry *subscriptionEntry, reason refreshReason) {
 	collector := s.collectors[backend.Driver]
 	slotCtx, cancel := context.WithCancel(s.lifetime)
 	slot := &probeSlot{
+		subscriptionID:    entry.descriptor.SubscriptionID,
 		generation:        entry.generation,
 		cancel:            cancel,
 		pushedWindows:     make(map[string][]domainquota.Window),
@@ -219,7 +222,7 @@ func (s *Service) runProbe(slotCtx context.Context, entry *subscriptionEntry, sl
 				return ProbeResult{}, backoff.Permanent(ctxErr)
 			}
 			permanent := isPermanentProbeError(probeErr)
-			logProbeFailure(slotCtx, entry.descriptor.SubscriptionID, attempt, permanent, probeErr)
+			logProbeFailure(slotCtx, slot.subscriptionID, attempt, permanent, probeErr)
 			if permanent {
 				return ProbeResult{}, backoff.Permanent(probeErr)
 			}
