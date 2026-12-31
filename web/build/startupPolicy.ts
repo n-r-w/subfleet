@@ -21,6 +21,7 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-html-preview-actions',
     '.sf-hosted-review',
     '.sf-git-settings',
+    '.sf-chat-title-settings',
     '.sf-settings-dialog',
     '.sf-terminal-pane',
     '.sf-project-workspace',
@@ -30,9 +31,9 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
   ],
   deferredModules: [
     {
-      label: 'Git changes, reviews and writing preferences',
+      label: 'Git changes, reviews, writing and chat title preferences',
       pattern:
-        /(^|\/)src\/components\/(changes\/(ChangesPanel|HostedReviewView|DiffView|DiffViewerPage)|settings\/(SettingsModal|ProjectGitSettingsTab))\.tsx(\?|$)/,
+        /(^|\/)src\/components\/(changes\/(ChangesPanel|HostedReviewView|DiffView|DiffViewerPage)|settings\/(SettingsModal|ProjectGitSettingsTab|ChatTitlesForm|ProjectChatTitleSettingsTab))\.tsx(\?|$)/,
     },
     {
       label: 'xterm.js and addons',

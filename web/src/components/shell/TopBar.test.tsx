@@ -448,6 +448,131 @@ describe('TopBar reload config and status indicators', () => {
     }
   });
 
+  // Switching outer Settings tabs preserves unsaved Chat titles edits and refetches status on return.
+  it('preserves unsaved Chat titles edits across Settings tab switches and refetches status', async () => {
+    // Arrange global chat.title settings and a status endpoint whose last_failure updates on refetch.
+    const stringValue = (string_value: string) => ({ kind: 'string' as const, string_value });
+    const boolValue = (bool_value: boolean) => ({ kind: 'bool' as const, bool_value });
+    let statusCalls = 0;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/chat-titles/status')) {
+        statusCalls += 1;
+        return Response.json({
+          backends: [{ name: 'pi', available: true }],
+          prompt_template: {
+            before_instructions: 'Before <project name>\n\n',
+            after_instructions: '\n\n---\nAfter',
+            empty_instructions_prompt: 'Before <project name>\n\nAfter',
+            project_placeholder: '<project name>',
+          },
+          last_failure:
+            statusCalls >= 2
+              ? {
+                  backend: 'pi',
+                  error: 'Chat title generation failed: rate limit exceeded',
+                  occurred_at_ms: Date.now() - 60_000,
+                }
+              : undefined,
+        });
+      }
+      return Response.json({
+        namespaces: [
+          {
+            namespace: 'chat.title',
+            scope: 'global',
+            fields: [
+              {
+                key: 'enabled',
+                kind: 'bool',
+                value: boolValue(false),
+                source: 'default',
+                explicit: false,
+                inherited_value: boolValue(false),
+                default_value: boolValue(false),
+                allow_project_override: false,
+                allow_empty: false,
+              },
+              {
+                key: 'backend',
+                kind: 'string',
+                value: stringValue(''),
+                source: 'default',
+                explicit: false,
+                inherited_value: stringValue(''),
+                default_value: stringValue(''),
+                allow_project_override: false,
+                allow_empty: true,
+              },
+              {
+                key: 'model',
+                kind: 'string',
+                value: stringValue(''),
+                source: 'default',
+                explicit: false,
+                inherited_value: stringValue(''),
+                default_value: stringValue(''),
+                allow_project_override: false,
+                allow_empty: true,
+              },
+              {
+                key: 'thinking',
+                kind: 'string',
+                value: stringValue(''),
+                source: 'default',
+                explicit: false,
+                inherited_value: stringValue(''),
+                default_value: stringValue(''),
+                allow_project_override: false,
+                allow_empty: true,
+              },
+              {
+                key: 'instructions',
+                kind: 'string',
+                value: stringValue('Write a concise title.'),
+                source: 'default',
+                explicit: false,
+                inherited_value: stringValue('Write a concise title.'),
+                default_value: stringValue('Write a concise title.'),
+                allow_project_override: true,
+                allow_empty: true,
+              },
+            ],
+          },
+        ],
+      });
+    });
+    try {
+      render(<style>{settingsModalStyles}</style>);
+      renderTopBar(vi.fn());
+
+      // Act by editing Model in Chat titles and switching away to General.
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      fireEvent.click(await screen.findByRole('tab', { name: 'Chat titles' }));
+      const model = await screen.findByRole('textbox', { name: 'Model' });
+      fireEvent.change(model, { target: { value: 'claude-haiku-draft' } });
+      fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+
+      // Assert the mounted Chat titles panel is hidden via settings-modal.css.
+      const titlesPanel = document.getElementById('sf-settings-titles-panel');
+      expect(titlesPanel).not.toBeNull();
+      expect(titlesPanel).toHaveAttribute('hidden');
+      expect(window.getComputedStyle(titlesPanel as HTMLElement).display).toBe('none');
+
+      // Act by returning to Chat titles.
+      fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
+
+      // Assert the panel is visible again with the unsaved Model edit intact and status refetched.
+      expect(window.getComputedStyle(titlesPanel as HTMLElement).display).toBe('flex');
+      expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('claude-haiku-draft');
+      expect(
+        await screen.findByText('Chat title generation failed: rate limit exceeded'),
+      ).toBeVisible();
+      expect(statusCalls).toBeGreaterThanOrEqual(2);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   // TopBar renders the quota indicator after status and surfaces Subscription quota switches in Settings > General.
   it('renders TopBarQuota after TopBarStatus and wires Subscription quota switches in Settings General', async () => {
     // Arrange a live TopBar with one enabled and one disabled subscription.

@@ -27,6 +27,7 @@ function mount(
   options?: {
     onClose?: () => void;
     onManageGroups?: () => void;
+    registered?: boolean;
     projectDetail?: { explicit: boolean; group_ids: string[] };
     groupsCatalog?: {
       groups: Array<{ id: string; name: string; project_count: number; project_names?: string[] }>;
@@ -83,6 +84,7 @@ function mount(
           name="My repo"
           path="/dev/demo"
           isGit={isGit}
+          registered={options?.registered ?? true}
           memoryExcluded={false}
           onClose={onClose}
           onManageGroups={options?.onManageGroups}
@@ -219,56 +221,102 @@ it('edits project groups atomically with display name and links to Settings > Pr
   }
 });
 
-// Observed (non-explicit) directories omit the editable group picker and explain how to enable group assignment.
+// Observed (non-explicit) directories omit the editable group picker and Chat titles tab.
 it('shows an inline note instead of the group picker for unregistered observed directories', async () => {
-  // Arrange an observed project detail where explicit is false.
+  // Arrange an observed project detail where explicit and registered are false.
   const view = mount(() => Response.json({}), 'def', false, {
+    registered: false,
     projectDetail: { explicit: false, group_ids: [] },
   });
   try {
-    // Assert the muted explanation renders and no group picker trigger is mounted.
+    // Assert the muted explanation renders, no group picker mounts, and Chat titles tab is omitted.
     await waitFor(() =>
       expect(
         screen.getByText('Register via Add project to assign it to project groups.'),
       ).toBeVisible(),
     );
     expect(screen.queryByRole('button', { name: 'Project groups' })).toBeNull();
-  } finally {
-    view.close();
-  }
-});
-
-// Plain directory projects support naming and memory settings.
-it('opens General first for a non-Git directory', () => {
-  // Arrange and act by opening settings for a directory.
-  const view = mount(() => Response.json({ enabled: false }), 'def', false);
-  try {
-    // Assert Git-only tabs remain absent.
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'Memory']);
-    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('General');
   } finally {
     view.close();
   }
 });
 
-// Git tab navigation reaches Git writing and its adjacent Memory panel by keyboard.
+// Registered plain directory projects expose General, Memory, and Chat titles without Git-only tabs.
+it('opens General first and exposes Chat titles for a registered non-Git directory', async () => {
+  // Arrange and act by opening settings for a registered non-Git directory.
+  const view = mount(
+    (url) =>
+      url.pathname.endsWith('/chat-titles/status')
+        ? Response.json({
+            backends: [],
+            prompt_template: {
+              before_instructions: 'Before <project name>\n\n',
+              after_instructions: '\n\n---\nAfter',
+              empty_instructions_prompt: 'Before <project name>\n\nAfter',
+              project_placeholder: '<project name>',
+            },
+          })
+        : url.pathname.endsWith('/settings')
+          ? Response.json({ namespaces: [] })
+          : Response.json({ enabled: false }),
+    'def',
+    false,
+    { registered: true },
+  );
+  try {
+    // Assert Git-only tabs remain absent while Chat titles is available and opens its lazy tab.
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'General',
+      'Memory',
+      'Chat titles',
+    ]);
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('General');
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Chat title preferences' })).toBeVisible(),
+    );
+  } finally {
+    view.close();
+  }
+});
+
+// Registered Git project navigation reaches Chat titles, Git writing, and Memory by keyboard.
 it('moves among project settings tabs with the keyboard', async () => {
-  // Arrange settings for a Git repository.
+  // Arrange settings for a registered Git repository.
   const view = mount((url) =>
     url.pathname.includes('/memory/status')
       ? Response.json({ enabled: false })
-      : url.pathname.endsWith('/settings')
-        ? Response.json({ namespaces: [] })
-        : url.pathname.endsWith('/writing-backends')
-          ? Response.json({ backends: [] })
-          : Response.json(worktrees()),
+      : url.pathname.endsWith('/chat-titles/status')
+        ? Response.json({
+            backends: [],
+            prompt_template: {
+              before_instructions: 'Before <project name>\n\n',
+              after_instructions: '\n\n---\nAfter',
+              empty_instructions_prompt: 'Before <project name>\n\nAfter',
+              project_placeholder: '<project name>',
+            },
+          })
+        : url.pathname.endsWith('/settings')
+          ? Response.json({ namespaces: [] })
+          : url.pathname.endsWith('/writing-backends')
+            ? Response.json({ backends: [] })
+            : Response.json(worktrees()),
   );
   try {
     const generalTab = screen.getByRole('tab', { name: 'General', selected: true });
-    // Act by wrapping left to the Git writing tab.
+    // Act by wrapping left to Chat titles.
     fireEvent.keyDown(generalTab, { key: 'ArrowLeft' });
+    const chatTitles = screen.getByRole('tab', { name: 'Chat titles', selected: true });
+    // Assert Chat titles is focused and mounts its deferred panel.
+    expect(chatTitles).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Chat title preferences' })).toBeVisible(),
+    );
+    // Act by moving left to Git writing.
+    fireEvent.keyDown(chatTitles, { key: 'ArrowLeft' });
     const gitWriting = screen.getByRole('tab', { name: 'Git writing', selected: true });
-    // Assert the newly added tab is a focus target and mounts its deferred panel.
+    // Assert Git writing is focused and mounts its deferred panel.
     expect(gitWriting).toHaveFocus();
     expect(await screen.findByRole('region', { name: 'Git writing preferences' })).toBeVisible();
     // Act by moving left again to Memory.

@@ -11,6 +11,7 @@ import {
   formatQuotaCountdownFull,
   formatQuotaCountdownShort,
   formatQuotaCredits,
+  formatRelativeAgo,
   formatTime,
 } from './time';
 
@@ -181,4 +182,18 @@ it('formats unlimited and numeric subscription credits cleanly', () => {
   expect(formatQuotaCredits({ unlimited: false, balance: '0' })).toBe('Credits: 0');
   expect(formatQuotaCredits({ unlimited: false })).toBe('');
   expect(formatQuotaCredits({ unlimited: false, balance: '   ' })).toBe('');
+});
+
+// Relative failure ages reuse canonical duration units and clamp future or invalid timestamps safely.
+it('formats past millisecond timestamps as compact relative ages', () => {
+  // Arrange a fixed reference instant and representative elapsed offsets.
+  const nowMs = Date.UTC(2026, 11, 31, 12, 0, 0);
+
+  // Act and assert seconds, minutes, hours, multi-day, future-clamped, and invalid inputs.
+  expect(formatRelativeAgo(nowMs + 5_000, nowMs)).toBe('0s ago');
+  expect(formatRelativeAgo(nowMs - 12_000, nowMs)).toBe('12s ago');
+  expect(formatRelativeAgo(nowMs - 2 * 60_000, nowMs)).toBe('2m ago');
+  expect(formatRelativeAgo(nowMs - (2 * 60 + 5) * 60_000, nowMs)).toBe('2h:05m ago');
+  expect(formatRelativeAgo(nowMs - 3 * 24 * 60 * 60_000, nowMs)).toBe('3d ago');
+  expect(formatRelativeAgo(Number.NaN, nowMs)).toBe('');
 });

@@ -1,0 +1,8 @@
+.sf-project-settings-dialog .sf-project-tabs {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.sf-project-settings-dialog .sf-project-tabs button {
+  flex: none;
+  white-space: nowrap;
+}

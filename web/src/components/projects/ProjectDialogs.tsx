@@ -94,6 +94,7 @@ export function ProjectDialogs({
         name={dialog.project.name}
         path={dialog.project.path}
         isGit={dialog.project.is_git}
+        registered={dialog.project.registered}
         memoryExcluded={dialog.project.memory_excluded}
         homePath={homePath}
         onManageGroups={onManageGroups}

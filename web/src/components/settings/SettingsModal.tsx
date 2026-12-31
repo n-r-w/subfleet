@@ -7,6 +7,7 @@ import MemorySettingsSection from '../memory/MemorySettingsSection';
 import { ProjectTabs } from '../projects/ProjectTabs';
 import SendingPreferences from '../shell/SendingPreferences';
 import { ViewHeader } from '../ui/ViewHeader';
+import { ChatTitlesForm } from './ChatTitlesForm';
 import { GitWritingForm } from './GitWritingForm';
 import ProjectGroupsSettings from './ProjectGroupsSettings';
 import QuotaSettingsSection from './QuotaSettingsSection';
@@ -14,7 +15,7 @@ import './git-settings.css';
 import './settings-modal.css';
 
 /** Top-level global Workbench settings tabs. */
-export type SettingsTab = 'general' | 'groups' | 'memory' | 'git';
+export type SettingsTab = 'general' | 'groups' | 'memory' | 'git' | 'titles';
 
 /** Fixed tab order matching global Workbench preference groups. */
 const tabs = [
@@ -22,6 +23,7 @@ const tabs = [
   { key: 'groups', label: 'Project groups' },
   { key: 'memory', label: 'Memory & Search' },
   { key: 'git', label: 'Git writing' },
+  { key: 'titles', label: 'Chat titles' },
 ] as const;
 
 /** Tabbed modal for global Workbench preferences and search diagnostics. */
@@ -42,9 +44,11 @@ export default function SettingsModal({
   /** Restores trigger focus after AntD modal teardown releases its focus trap. */
   afterClose?: () => void;
 }) {
-  // Keep Git writing mounted once opened so switching tabs preserves unsaved edits.
+  // Keep form tabs mounted once opened so switching tabs preserves unsaved edits.
   const [gitMounted, setGitMounted] = useState(activeTab === 'git');
   if (activeTab === 'git' && !gitMounted) setGitMounted(true);
+  const [titlesMounted, setTitlesMounted] = useState(activeTab === 'titles');
+  if (activeTab === 'titles' && !titlesMounted) setTitlesMounted(true);
   return (
     <Modal
       open
@@ -132,6 +136,17 @@ export default function SettingsModal({
           hidden={activeTab !== 'git'}
         >
           <GitWritingForm onClose={onClose} />
+        </div>
+      )}
+      {titlesMounted && (
+        <div
+          role="tabpanel"
+          id="sf-settings-titles-panel"
+          aria-labelledby="sf-settings-titles-tab"
+          className="sf-settings-panel"
+          hidden={activeTab !== 'titles'}
+        >
+          <ChatTitlesForm active={activeTab === 'titles'} onClose={onClose} />
         </div>
       )}
     </Modal>
