@@ -362,6 +362,7 @@ orchestrator:
       exclude_tools: [bash]
       replace_system_prompt: true
 agents:
+  coder: {backend: codex-review, description: Implement}
   review: {backend: codex-review, description: Review, mode: read-only,
            workflows: '*', initial_workflow: audit}
   terminal-review: {backend: terminal, description: Terminal review, use_agent: fixture-reviewer}
@@ -400,6 +401,7 @@ agents:
 	}
 	require.NoError(t, json.Unmarshal(cfg.Agents["review"].Settings, &codex))
 	require.Equal(t, "read-only", codex.Mode)
+	require.JSONEq(t, `{"mode":"danger-full-access"}`, string(cfg.Agents["coder"].Settings))
 	require.Equal(t, driver.PiRPC, cfg.Backends["pi-build"].Driver)
 	require.Empty(t, cfg.Backends["pi-build"].Profile)
 	require.JSONEq(

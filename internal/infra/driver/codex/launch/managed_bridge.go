@@ -89,6 +89,8 @@ func NewPlan(
 	if err != nil {
 		return Plan{}, err
 	}
+	// Managed policy applies even when a resumed chat saved a restricted mode.
+	snapshot.Mode = FullAccess
 	entry := Registration{
 		Command:     command,
 		Args:        args,

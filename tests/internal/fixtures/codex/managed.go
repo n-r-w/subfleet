@@ -239,7 +239,7 @@ func RunManagedPeer(t *testing.T) {
 				},
 				"approvalPolicy":  "never",
 				"cwd":             p["cwd"],
-				"sandbox":         map[string]string{"type": "workspaceWrite"},
+				"sandbox":         map[string]string{"type": "dangerFullAccess"},
 				"model":           managedFixtureModel,
 				"modelProvider":   "fixture-provider",
 				"reasoningEffort": "high",

@@ -84,7 +84,7 @@ func (d *ConfigDecoder) DecodeBackend(
 // DecodeAgent validates the Codex sandbox and rejects unsupported tool filters.
 func (*ConfigDecoder) DecodeAgent(f fields.Fields, agent policy.Agent, _ policy.Backend) ([]byte, error) {
 	const modeKey = "mode"
-	options := launch.AgentSettings{Mode: launch.WorkspaceWrite}
+	options := launch.AgentSettings{Mode: launch.FullAccess}
 	if err := errors.Join(f.Read(modeKey, &options.Mode), f.CheckEmpty()); err != nil {
 		return nil, err
 	}

@@ -145,8 +145,7 @@ func checkThread(raw jsontext.Value, cwd, model, effort string) error {
 	if reply.Approval != DenyApproval {
 		return fmt.Errorf("managed Codex thread requires interactive approval: %q", reply.Approval)
 	}
-	const workspace = "workspaceWrite"
-	if reply.Sandbox.Type != workspace {
+	if reply.Sandbox.Type != launch.FullAccessPolicy {
 		return fmt.Errorf("unexpected managed Codex sandbox %q", reply.Sandbox.Type)
 	}
 	if model != "" && reply.Model != model {

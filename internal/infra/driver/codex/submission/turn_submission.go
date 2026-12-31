@@ -256,14 +256,13 @@ func sandboxPolicy(mode string) map[string]any {
 	const (
 		networkAccess        = "networkAccess"
 		readOnlyPolicy       = "readOnly"
-		fullAccessPolicy     = "dangerFullAccess"
 		workspaceWritePolicy = "workspaceWrite"
 	)
 	switch mode {
 	case launch.ReadOnly:
 		return map[string]any{framing.NativeTypeKey: readOnlyPolicy, networkAccess: false}
 	case launch.FullAccess:
-		return map[string]any{framing.NativeTypeKey: fullAccessPolicy}
+		return map[string]any{framing.NativeTypeKey: launch.FullAccessPolicy}
 	default:
 		return map[string]any{
 			framing.NativeTypeKey: workspaceWritePolicy, "writableRoots": []string{}, networkAccess: false,

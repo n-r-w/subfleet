@@ -23,6 +23,8 @@ const (
 	ReadOnly = "read-only"
 	// FullAccess selects the configured unrestricted native mode.
 	FullAccess = "danger-full-access"
+	// FullAccessPolicy is the app-server policy type for unrestricted threads and turns.
+	FullAccessPolicy = "dangerFullAccess"
 )
 
 // shortConfig and longConfig match Codex's -c and --config override flags.
@@ -96,10 +98,10 @@ func Capture(settings executionuc.LaunchSettings) (Snapshot, error) {
 	return capture(settings.Backend, options.Mode, role.Model, role.Thinking, instructions)
 }
 
-// CaptureManaged selects the workspace policy independently of delegated roles.
+// CaptureManaged selects full access independently of delegated roles.
 func CaptureManaged(settings executionuc.ManagedSettings) (Snapshot, error) {
 	choice := settings.Choice
-	return capture(settings.Backend, WorkspaceWrite, choice.Model, choice.Thinking, choice.Instructions)
+	return capture(settings.Backend, FullAccess, choice.Model, choice.Thinking, choice.Instructions)
 }
 
 // capture resolves backend env and executable path and freezes a launch Snapshot.

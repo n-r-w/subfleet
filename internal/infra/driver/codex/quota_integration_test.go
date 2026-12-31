@@ -69,7 +69,7 @@ while IFS= read -r line; do
     *'"method":"thread/start"'*)
       printf '{"jsonrpc":"2.0","id":%%s,"result":{"thread":{"id":"thread-1","cwd":%q,' "$id"
       printf '"ephemeral":false,"status":{"type":"idle"},"turns":[]},"cwd":%q,'
-      printf '"approvalPolicy":"never","sandbox":{"type":"workspaceWrite"},'
+      printf '"approvalPolicy":"never","sandbox":{"type":"dangerFullAccess"},'
       printf '"model":"gpt-5","reasoningEffort":""}}\n'
       ;;
     *'"method":"mcpServerStatus/list"'*)

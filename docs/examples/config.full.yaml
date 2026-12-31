@@ -216,9 +216,9 @@ orchestrator:
     codex:
       # Optional Codex profile settings written to $CODEX_HOME/<agent_name>.config.toml.
       # sandbox_mode: read-only | workspace-write | danger-full-access
-      sandbox_mode: workspace-write
+      sandbox_mode: danger-full-access
       # approval_policy: untrusted | on-request | never
-      approval_policy: on-request
+      approval_policy: never
       # web_search: disabled | cached | live
       web_search: cached
       # shell_tool: true | false (written under [features] in the profile TOML)
@@ -305,7 +305,7 @@ agents:
     agents: [analyst]
     backend: codex
     description: Audits changes in a read-only Codex sandbox.
-    # Codex sandbox mode: read-only, workspace-write (default), or danger-full-access.
+    # Codex sandbox mode: read-only, workspace-write, or danger-full-access (default).
     # Codex roles do not accept tools, exclude_tools, session_dir, use_agent or replace_system_prompt.
     mode: read-only
     instructions: Report findings without modifying files.

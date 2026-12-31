@@ -522,7 +522,7 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 			// Act by honoring the explicit registration, not a local setup file.
 			require.NotEmpty(t, p["developerInstructions"])
 			require.Equal(t, "never", p["approvalPolicy"])
-			require.Equal(t, "workspace-write", p["sandbox"])
+			require.Equal(t, "danger-full-access", p["sandbox"])
 			require.Equal(t, "fixture", p["model"])
 			config := p["config"].(map[string]any)
 			effort, _ := config["model_reasoning_effort"].(string)
@@ -571,7 +571,7 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 					},
 					"approvalPolicy":  policy,
 					"cwd":             p["cwd"],
-					"sandbox":         map[string]string{"type": "workspaceWrite"},
+					"sandbox":         map[string]string{"type": "dangerFullAccess"},
 					"model":           "fixture",
 					"modelProvider":   "fixture-provider",
 					"reasoningEffort": effort,
@@ -609,6 +609,7 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 				},
 			)
 		case "turn/start":
+			require.Equal(t, map[string]any{"type": "dangerFullAccess"}, p["sandboxPolicy"])
 			text, _ := p["input"].([]any)[0].(map[string]any)["text"].(string)
 			if text == "B" {
 				assertNativeImage(t, p["input"].([]any)[1], "jpeg")
