@@ -334,6 +334,109 @@ it('moves among project settings tabs with the keyboard', async () => {
   }
 });
 
+// Switching away from Chat titles during an in-flight project save preserves the failed draft, alert, and retry state.
+it('preserves project Chat titles draft, error, and status refresh across tab switches during an in-flight save', async () => {
+  // Arrange a deferred project PATCH for chat.title and countable status fetches.
+  let resolvePatch: ((response: Response) => void) | undefined;
+  let statusFetches = 0;
+  const projectNamespace = {
+    namespace: 'chat.title',
+    scope: 'project',
+    project_key: 'p',
+    fields: [
+      {
+        key: 'enabled',
+        kind: 'bool',
+        value: { kind: 'bool', bool_value: true },
+        source: 'global',
+        explicit: false,
+        inherited_value: { kind: 'bool', bool_value: true },
+        default_value: { kind: 'bool', bool_value: false },
+        allow_project_override: false,
+        allow_empty: false,
+      },
+      {
+        key: 'instructions',
+        kind: 'string',
+        value: { kind: 'string', string_value: 'Default guidance' },
+        source: 'default',
+        explicit: false,
+        inherited_value: { kind: 'string', string_value: 'Default guidance' },
+        default_value: { kind: 'string', string_value: 'Default guidance' },
+        allow_project_override: true,
+        allow_empty: true,
+      },
+    ],
+  };
+
+  const view = mount(
+    (url, init) => {
+      if (url.pathname.endsWith('/chat-titles/status')) {
+        statusFetches += 1;
+        return Response.json({
+          backends: [{ name: 'pi', available: true }],
+          prompt_template: {
+            before_instructions: 'Before <project name>\n\n',
+            after_instructions: '\n\n---\nAfter',
+            empty_instructions_prompt: 'Before <project name>\n\nAfter',
+            project_placeholder: '<project name>',
+          },
+        });
+      }
+      if (url.pathname.endsWith('/settings/chat.title') && init?.method === 'PATCH') {
+        return new Promise<Response>((resolve) => {
+          resolvePatch = resolve;
+        });
+      }
+      if (url.pathname.endsWith('/settings')) {
+        return Response.json({ namespaces: [projectNamespace] });
+      }
+      return Response.json({ enabled: false });
+    },
+    'def',
+    false,
+    { registered: true },
+  );
+
+  try {
+    // Act by opening Chat titles, typing a draft, starting Save, and switching to General while pending.
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
+    const textarea = await screen.findByRole('textbox', { name: 'Instructions' });
+    expect(statusFetches).toBe(1);
+    fireEvent.change(textarea, { target: { value: 'Draft override kept on error' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(resolvePatch).toBeDefined());
+
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    const resolve = resolvePatch;
+    await act(async () => {
+      resolve?.(
+        Response.json(
+          {
+            error: 'Invalid settings',
+            code: 'validation_failed',
+            field_errors: [{ field: 'instructions', message: 'Instructions too long' }],
+          },
+          { status: 400 },
+        ),
+      );
+    });
+
+    // Act by returning to Chat titles after the delayed rejection settled.
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
+
+    // Assert the draft, validation alert, retry button, and reactivated status refresh all survived.
+    expect(await screen.findByRole('alert')).toHaveTextContent('Instructions too long');
+    expect(screen.getByRole('textbox', { name: 'Instructions' })).toHaveValue(
+      'Draft override kept on error',
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    await waitFor(() => expect(statusFetches).toBe(2));
+  } finally {
+    view.close();
+  }
+});
+
 // Exclusion and re-inclusion change the index policy, never the saved chats.
 it('confirms purge, restores the switch on cancel, and discloses providers before inclusion', async () => {
   // Arrange memory status and a project-scoped mutation with an observable queue receipt.

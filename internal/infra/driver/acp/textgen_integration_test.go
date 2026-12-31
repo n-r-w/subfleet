@@ -41,7 +41,7 @@ fi
 if [ -n "${PID_FILE:-}" ]; then
   printf '%s' "$$" > "$PID_FILE"
 fi
-if [ "${PEER_MODE:-}" = "rpc-error-stderr" ]; then
+if [ "${PEER_MODE:-}" = "rpc-error-stderr" ] || [ "${PEER_MODE:-}" = "max-tokens-stderr" ]; then
   printf 'Startup warning\n' >&2
 fi
 emit_chunk() {
@@ -143,7 +143,7 @@ while IFS= read -r line; do
             '"update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-3","status":"completed"}}}'
           printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
           ;;
-        max-tokens)
+        max-tokens|max-tokens-stderr)
           emit_chunk "truncated"
           printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"max_tokens"}}\n' "$id"
           ;;
@@ -330,19 +330,27 @@ func TestGenerateTextRefusesSideEffectsAndInvalidOutcomes(t *testing.T) {
 			wantStderr:     "",
 		},
 		{
-			name:           "max_tokens stopReason rejected",
+			name:           "max_tokens stopReason rejected with human-readable diagnostic",
 			mode:           "max-tokens",
 			wantReplySub:   "",
 			wantErrContain: "max_tokens",
-			wantDiagnostic: "",
+			wantDiagnostic: "model reached its output token limit before finishing",
 			wantStderr:     "",
 		},
 		{
-			name:           "canceled stopReason rejected",
+			name:           "max_tokens stopReason keeps human-readable diagnostic alongside startup stderr",
+			mode:           "max-tokens-stderr",
+			wantReplySub:   "",
+			wantErrContain: "max_tokens",
+			wantDiagnostic: "model reached its output token limit before finishing",
+			wantStderr:     "Startup warning",
+		},
+		{
+			name:           "canceled stopReason rejected with human-readable diagnostic",
 			mode:           "canceled-stop",
 			wantReplySub:   "",
 			wantErrContain: submission.StopReasonCancelled,
-			wantDiagnostic: "",
+			wantDiagnostic: "generation was canceled by the backend",
 			wantStderr:     "",
 		},
 		{
@@ -426,6 +434,7 @@ func TestGenerateTextRefusesSideEffectsAndInvalidOutcomes(t *testing.T) {
 			require.ErrorContains(t, err, tc.wantErrContain)
 			if tc.wantDiagnostic != "" {
 				assert.Equal(t, tc.wantDiagnostic, cmdErr.Diagnostic)
+				assert.NotContains(t, cmdErr.Diagnostic, "stopReason")
 			}
 			if tc.wantStderr != "" {
 				assert.Equal(t, tc.wantStderr, cmdErr.Stderr)

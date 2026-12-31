@@ -205,7 +205,7 @@ func (s *Service) run(taskCtx context.Context, cancel context.CancelFunc, taskID
 	}
 
 	sanitized := texthygiene.RedactLongBase64(
-		texthygiene.RedactEmbeddedStructuredBinary(texthygiene.Sanitize(record.Body)),
+		texthygiene.Sanitize(texthygiene.RedactEmbeddedStructuredBinary(record.Body)),
 	)
 	prepared, usable := domainchattitle.PreparePrompt(record.Body, sanitized, record.ImageCount)
 	if !usable {

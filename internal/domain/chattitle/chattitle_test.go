@@ -132,6 +132,27 @@ func TestPreparePrompt(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "{}", punctOnly)
 
+	// Act and assert Markdown emphasis or inline-code wrappers around redacted tokens skip,
+	// while wrapped tokens accompanying prose or unredacted Markdown punctuation remain usable.
+	_, ok = PreparePrompt("_sfo_0123456789abcdef_", "_[protocol field omitted]_", 0)
+	require.False(t, ok)
+	_, ok = PreparePrompt("`sfo_0123456789abcdef`", "`[protocol field omitted]`", 0)
+	require.False(t, ok)
+	_, ok = PreparePrompt("**sfo_0123456789abcdef**", "**[protocol field omitted]**", 0)
+	require.False(t, ok)
+
+	wrappedWithQuestion, ok := PreparePrompt(
+		"`sfo_0123456789abcdef` Why did auth fail?",
+		"`[protocol field omitted]` Why did auth fail?",
+		0,
+	)
+	require.True(t, ok)
+	require.Equal(t, "`[protocol field omitted]` Why did auth fail?", wrappedWithQuestion)
+
+	unredactedMarkdown, ok := PreparePrompt("**", "**", 0)
+	require.True(t, ok)
+	require.Equal(t, "**", unredactedMarkdown)
+
 	// Act and assert CRLF normalization and singular/plural image markers.
 	single, ok := PreparePrompt("line1\r\nline2", "line1\r\nline2\r\n", 1)
 	require.True(t, ok)
@@ -277,6 +298,21 @@ func TestNormalizeTitle(t *testing.T) {
 			name: "unclosed leading unicode think tag rejected",
 			raw:  "◁think▷private thoughts",
 			want: "",
+		},
+		{
+			name: "adjacent empty fenced block rejected",
+			raw:  "```\n```",
+			want: "",
+		},
+		{
+			name: "adjacent empty fenced block with language label rejected",
+			raw:  "```text\n```",
+			want: "",
+		},
+		{
+			name: "populated fenced title with language label preserved",
+			raw:  "```text\nFix cache race\n```",
+			want: "Fix cache race",
 		},
 	}
 

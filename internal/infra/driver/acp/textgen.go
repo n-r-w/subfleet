@@ -27,13 +27,18 @@ import (
 
 // Isolation prefixes, wire constants, and output bounds for stateless one-shot ACP text generation.
 const (
-	textGenTempPrefix      = "subfleet-acp-textgen-"
-	textGenSessionID       = "textgen"
-	textGenOutputLimit     = 64 << 10
-	textGenPromptSeparator = "\n\n"
-	textGenContentTypeText = "text"
-	textGenExitDrainLimit  = 2 * time.Second
-	textGenBriefDrainLimit = 200 * time.Millisecond
+	textGenTempPrefix          = "subfleet-acp-textgen-"
+	textGenSessionID           = "textgen"
+	textGenOutputLimit         = 64 << 10
+	textGenPromptSeparator     = "\n\n"
+	textGenContentTypeText     = "text"
+	textGenExitDrainLimit      = 2 * time.Second
+	textGenBriefDrainLimit     = 200 * time.Millisecond
+	textGenStopReasonMaxTokens = "max_tokens"
+	textGenDiagMaxTokens       = "model reached its output token limit before finishing"
+	textGenDiagCancelled       = "generation was canceled by the backend"
+	textGenDiagRefusal         = "backend refused the prompt"
+	textGenDiagStopped         = "backend stopped before finishing the response"
 )
 
 // textGenPromptParams is the wire payload for one-shot ACP session/prompt requests.
@@ -475,7 +480,10 @@ func (r *textGenRunner) finalizePrompt(frame framing.Envelope) (string, error) {
 		return "", r.commandErrorWithDiagnostic(outcome.Failure, turnFailureDiagnostic(outcome.Failure, rpcErr))
 	}
 	if stopReason != submission.StopReasonEndTurn || outcome.Stopped {
-		return "", r.commandError(fmt.Errorf("ACP one-shot prompt ended with stopReason %q", stopReason))
+		return "", r.commandErrorWithDiagnostic(
+			fmt.Errorf("ACP one-shot prompt ended with stopReason %q", stopReason),
+			stopReasonDiagnostic(stopReason, outcome.Stopped),
+		)
 	}
 	return strings.TrimSpace(outcome.Response), nil
 }
@@ -532,6 +540,23 @@ func (r *textGenRunner) commandErrorWithDiagnostic(cause error, diagnostic strin
 		Cause:      cause,
 		Diagnostic: strings.TrimSpace(diagnostic),
 		Stderr:     strings.TrimSpace(r.process.Stderr()),
+	}
+}
+
+// stopReasonDiagnostic translates an unexpected ACP turn termination into a plain human-readable reason.
+func stopReasonDiagnostic(stopReason string, stopped bool) string {
+	switch stopReason {
+	case textGenStopReasonMaxTokens:
+		return textGenDiagMaxTokens
+	case submission.StopReasonCancelled:
+		return textGenDiagCancelled
+	case submission.StopReasonRefusal:
+		return textGenDiagRefusal
+	default:
+		if stopped {
+			return textGenDiagCancelled
+		}
+		return textGenDiagStopped
 	}
 }
 

@@ -31,7 +31,7 @@ const (
 	pluralImageMarker     = "\n\n[%d images attached]"
 	binaryPlaceholder     = "[binary omitted]"
 	protocolPlaceholder   = "[protocol field omitted]"
-	redactedEnvelopePunct = `{}[],:"'`
+	redactedEnvelopePunct = "{}[],:\"'*_`"
 	boundarySnapWindow    = 100
 	halfDivisor           = 2
 )

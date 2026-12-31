@@ -97,8 +97,12 @@ func TestTriggerInitialTitleSuccessClearsDiagnosticsAndNotifiesLive(t *testing.T
 	projectKey := mo.Some("p_alpha")
 	rawBase64 := strings.Repeat("A", 520)
 	const inlineMediaPayload = "shortInlinePNG=="
+	const mixedInlineMediaPayload = "aGVsbG8="
+	const mixedInlineToken = "sfo_inlineSecret99"
 	rawBody := "Fix retry bug sfo_token123\n" +
-		`See {"type":"image","data":"` + inlineMediaPayload + `"} in trace` + "\n" + rawBase64
+		`See {"type":"image","data":"` + inlineMediaPayload + `"} in trace` + "\n" +
+		`Inspect {"type":"image","data":"` + mixedInlineMediaPayload + `","orchestrator_token":"` +
+		mixedInlineToken + `"} here` + "\n" + rawBase64
 
 	cfg.EXPECT().Resolve(gomock.Any(), domainchattitle.Namespace, mo.None[string]()).
 		Return(resolvedChatTitleSettings(true, "pi-fast", "haiku", "low", "Global guide", mo.None[string]()), nil)
@@ -112,20 +116,10 @@ func TestTriggerInitialTitleSuccessClearsDiagnosticsAndNotifiesLive(t *testing.T
 	}, true, nil)
 	cfg.EXPECT().Resolve(gomock.Any(), domainchattitle.Namespace, projectKey).
 		Return(resolvedChatTitleSettings(true, "pi-fast", "haiku", "low", "Project guide", projectKey), nil)
+	var gotPrompt domaintextgen.Prompt
 	runner.EXPECT().Generate(gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, p domaintextgen.Prompt) (domaintextgen.Completion, error) {
-			require.Equal(t, "pi-fast", p.Backend)
-			require.Equal(t, mo.Some("haiku"), p.Model)
-			require.Equal(t, mo.Some("low"), p.Thinking)
-			require.Contains(t, p.SystemPrompt, `"Alpha Studio"`)
-			require.Contains(t, p.SystemPrompt, "Project guide")
-			require.Contains(t, p.Input, "<first_user_prompt>")
-			require.Contains(t, p.Input, texthygiene.ProtocolOmitted)
-			require.Contains(t, p.Input, texthygiene.BinaryOmitted)
-			require.Contains(t, p.Input, "[image attached]")
-			require.NotContains(t, p.Input, "sfo_token123")
-			require.NotContains(t, p.Input, inlineMediaPayload)
-			require.NotContains(t, p.Input, rawBase64)
+			gotPrompt = p
 			return domaintextgen.Completion{
 				Text:    "Title: **Fix retry bug.**",
 				Backend: "pi-fast",
@@ -143,7 +137,23 @@ func TestTriggerInitialTitleSuccessClearsDiagnosticsAndNotifiesLive(t *testing.T
 	require.Equal(t, []string{"task-1"}, <-notified)
 	require.NoError(t, svc.Close())
 
-	// Assert prior failure diagnostic was cleared after the generated title committed.
+	// Assert prompt redaction, project framing, and diagnostic clearing after the generated title committed.
+	require.Equal(t, "pi-fast", gotPrompt.Backend)
+	require.Equal(t, mo.Some("haiku"), gotPrompt.Model)
+	require.Equal(t, mo.Some("low"), gotPrompt.Thinking)
+	require.Contains(t, gotPrompt.SystemPrompt, `"Alpha Studio"`)
+	require.Contains(t, gotPrompt.SystemPrompt, "Project guide")
+	require.Contains(t, gotPrompt.Input, "<first_user_prompt>")
+	require.Contains(t, gotPrompt.Input, texthygiene.ProtocolOmitted)
+	require.Contains(t, gotPrompt.Input, texthygiene.BinaryOmitted)
+	require.Contains(t, gotPrompt.Input, "Inspect ")
+	require.Contains(t, gotPrompt.Input, " here")
+	require.Contains(t, gotPrompt.Input, "[image attached]")
+	require.NotContains(t, gotPrompt.Input, "sfo_token123")
+	require.NotContains(t, gotPrompt.Input, inlineMediaPayload)
+	require.NotContains(t, gotPrompt.Input, mixedInlineMediaPayload)
+	require.NotContains(t, gotPrompt.Input, mixedInlineToken)
+	require.NotContains(t, gotPrompt.Input, rawBase64)
 	require.True(t, diag.Get().IsNone())
 }
 

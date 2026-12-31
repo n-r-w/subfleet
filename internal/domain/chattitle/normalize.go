@@ -21,6 +21,7 @@ const (
 	unicodeLineSep        = "\u2028"
 	unicodeParaSep        = "\u2029"
 	markdownHeadingChar   = '#'
+	markdownFenceDelim    = "```"
 	thinkOpenDelim        = "<think>"
 	unicodeThinkOpenDelim = "◁think▷"
 	boldAsteriskDelim     = "**"
@@ -39,7 +40,7 @@ const (
 // NormalizeTitle cleans raw model output into a single plain-text title of at most MaxTitleRunes.
 func NormalizeTitle(raw string) string {
 	text := domaintextgen.CleanOutput(raw)
-	if hasLeadingReasoningTag(text) {
+	if hasLeadingReasoningTag(text) || isEmptyFencedBlock(text) {
 		return ""
 	}
 	text = unwrapJSONTitle(text)
@@ -57,6 +58,16 @@ func NormalizeTitle(raw string) string {
 // hasLeadingReasoningTag reports whether an unclosed leading reasoning block survived output cleanup.
 func hasLeadingReasoningTag(text string) bool {
 	return strings.HasPrefix(text, thinkOpenDelim) || strings.HasPrefix(text, unicodeThinkOpenDelim)
+}
+
+// isEmptyFencedBlock reports whether text consists solely of adjacent opening and closing Markdown code fences.
+func isEmptyFencedBlock(text string) bool {
+	normalized := strings.TrimSpace(normalizeLineEndings(text))
+	opening, body, multiline := strings.Cut(normalized, "\n")
+	if !multiline || !strings.HasPrefix(strings.TrimSpace(opening), markdownFenceDelim) {
+		return false
+	}
+	return strings.TrimSpace(body) == markdownFenceDelim
 }
 
 // unwrapJSONTitle extracts a string "title" property when a model replies with a JSON object,

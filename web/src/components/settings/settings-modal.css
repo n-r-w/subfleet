@@ -23,3 +23,18 @@
   flex: none;
   white-space: nowrap;
 }
+.sf-settings-dialog .sf-project-tabs[data-overflow-left="true"] {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+.sf-settings-dialog .sf-project-tabs[data-overflow-right="true"] {
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+}
+.sf-settings-dialog .sf-project-tabs[data-overflow-left="true"][data-overflow-right="true"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}

@@ -23,10 +23,29 @@ const THINKING_PRESETS = ['minimal', 'low', 'medium', 'high'] as const;
 const EXEC_FIELD_KEYS = ['backend', 'model', 'thinking'] as const;
 /** Placeholder shown when a field delegates to the CLI's own default. */
 const CLI_DEFAULT_PLACEHOLDER = 'CLI default';
-/** Placeholder shown when title instructions are cleared. */
+/** Placeholder shown when title instructions are empty without an explicit clear override. */
 const INSTRUCTIONS_PLACEHOLDER = 'Optional title instructions';
+/** Placeholder shown when title instructions are explicitly cleared to use built-in framing only. */
+const CLEARED_INSTRUCTIONS_PLACEHOLDER = 'No extra instructions (built-in framing only)';
 /** Label for automatic backend selection in the Backend select. */
 const AUTO_BACKEND_LABEL = 'Auto';
+/** Bounded popup class allowing unavailable backend diagnostics to wrap clearly beyond the narrow trigger column. */
+const BACKEND_POPUP_CLASS = 'sf-chat-title-backend-popup';
+/** Prefix for concise missing-executable backend availability diagnostics. */
+const EXECUTABLE_NOT_FOUND_PREFIX = 'Executable not found: ';
+/** Prefix for concise permission-denied backend availability diagnostics. */
+const EXECUTABLE_PERMISSION_DENIED_PREFIX = 'Permission denied: ';
+/** Pattern matching Subfleet's proc.LookPath error wrapper around a quoted executable path. */
+const LOOK_PATH_ERROR_PATTERN =
+  /^find executable "((?:\\.|[^"\\])*)"(?: on configured PATH)?:\s*(.+)$/;
+/** Substrings indicating a missing executable inside a proc.LookPath error tail. */
+const MISSING_EXECUTABLE_MARKERS = [
+  'no such file or directory',
+  'executable file not found',
+  'file does not exist',
+] as const;
+/** Substring indicating an unexecutable or permission-denied binary inside a proc.LookPath error tail. */
+const PERMISSION_DENIED_MARKER = 'permission denied';
 /** Separator used between backend name and status/time metadata. */
 const META_SEPARATOR = ' · ';
 /** Accessible section label for the chat title preferences form. */
@@ -42,6 +61,7 @@ const COPY = {
   noBackendsNotice: 'No eligible text-generation backend is configured.',
   globalOffProjectNote:
     'Automatic chat titles are currently off in global Settings. Backend, model, and toggle are inherited globally.',
+  globalBackendErrorPrefix: 'Inherited backend in global Settings: ',
   viewFullPrompt: 'View full prompt',
   close: 'Close',
   save: 'Save',
@@ -72,6 +92,19 @@ type Field = SettingsSchemas['WebResolvedSettingField'];
 type EditValue = string | boolean | null;
 /** Map of unsaved sparse edits keyed by setting field key. */
 type Edits = Record<string, EditValue>;
+/** Option entry rendered inside the global Backend selector. */
+type BackendSelectOption = {
+  /** Backend name or empty string for automatic selection. */
+  value: string;
+  /** Concise label displayed in the closed trigger and option heading. */
+  label: string;
+  /** Raw tooltip text preserving full backend availability diagnostics. */
+  title?: string;
+  /** Disables unavailable backends while keeping diagnostics inspectable. */
+  disabled?: boolean;
+  /** Raw availability diagnostic for two-line option formatting. */
+  diagnostic?: string;
+};
 
 /** Editing UI shared by global and registered-project chat title preferences. */
 export function ChatTitlesForm({
@@ -187,7 +220,40 @@ function substituteProjectPlaceholder(
   if (!clean || !placeholder) return text;
   // Match Go's %q inner escaping for quotes and backslashes inside the template's outer quotes.
   const escaped = JSON.stringify(clean).slice(1, -1);
-  return text.replaceAll(placeholder, escaped);
+  return text.replaceAll(placeholder, () => escaped);
+}
+
+/** Translates Subfleet's proc.LookPath wrappers into concise status text while preserving other diagnostics verbatim. */
+function formatBackendDiagnostic(diagnostic: string): string {
+  const match = LOOK_PATH_ERROR_PATTERN.exec(diagnostic.trim());
+  if (!match) return diagnostic;
+  const [, rawBin, rawTail] = match;
+  if (!rawBin || !rawTail) return diagnostic;
+  let bin = rawBin;
+  try {
+    bin = JSON.parse(`"${rawBin}"`) as string;
+  } catch {
+    // Keep the raw captured token if unescaping fails.
+  }
+  const tail = rawTail.toLowerCase();
+  if (MISSING_EXECUTABLE_MARKERS.some((marker) => tail.includes(marker))) {
+    return `${EXECUTABLE_NOT_FOUND_PREFIX}${bin}`;
+  }
+  if (tail.includes(PERMISSION_DENIED_MARKER)) {
+    return `${EXECUTABLE_PERMISSION_DENIED_PREFIX}${bin}`;
+  }
+  return diagnostic;
+}
+
+/** Formats a validation failure targeting a field not rendered in the current form scope. */
+function formatUnrenderedFieldError(
+  item: SettingsSchemas['WebSettingFieldError'],
+  project?: string,
+): string {
+  if (project && item.field === 'backend') {
+    return `${COPY.globalBackendErrorPrefix}${item.message}`;
+  }
+  return item.message;
 }
 
 /** Renders the contextual last-failure warning banner in global Settings. */
@@ -247,7 +313,14 @@ function PromptPreview({
     projectName,
   );
   return (
-    <details className="sf-chat-title-prompt-preview">
+    <details
+      className="sf-chat-title-prompt-preview"
+      onToggle={(event) => {
+        if (event.currentTarget.open && typeof event.currentTarget.scrollIntoView === 'function') {
+          event.currentTarget.scrollIntoView({ block: 'nearest' });
+        }
+      }}
+    >
       <summary>
         <RightOutlined className="sf-chat-title-prompt-chevron" aria-hidden />
         <span>{COPY.viewFullPrompt}</span>
@@ -332,6 +405,24 @@ function ChatTitlesNamespaceForm({
     (item): item is Field => !!item,
   );
   const backends = statusData?.backends ?? [];
+  const renderedFieldKeys = new Set<string>([
+    ...(!project && enabledField ? [enabledField.key] : []),
+    ...(!project ? execFields.map((item) => item.key) : []),
+    ...(instructionsField ? [instructionsField.key] : []),
+  ]);
+  const unrenderedValidationErrors =
+    error instanceof SettingsValidationError
+      ? Array.from(
+          new Map(
+            error.field_errors
+              .filter((item) => !renderedFieldKeys.has(item.field))
+              .map((item) => [`${item.field}:${item.message}`, item]),
+          ).values(),
+        )
+      : [];
+  const showGenericError =
+    Boolean(error) &&
+    (!(error instanceof SettingsValidationError) || error.field_errors.length === 0);
 
   const boolFieldValue = (field: Field): boolean => {
     const edited = edits[field.key];
@@ -409,27 +500,43 @@ function ChatTitlesNamespaceForm({
           )}
         </div>
         {field.key === 'backend' ? (
-          <Select
+          <Select<string, BackendSelectOption>
             size="small"
             aria-label={label}
             value={value}
             onChange={(next) => (!project && next === '' ? resetField() : change(next))}
             disabled={disabled}
+            popupMatchSelectWidth={false}
+            classNames={{ popup: { root: BACKEND_POPUP_CLASS } }}
             options={[
-              { value: '', label: AUTO_BACKEND_LABEL },
+              { value: '', label: AUTO_BACKEND_LABEL, title: AUTO_BACKEND_LABEL },
               ...backends.map((backend) => ({
                 value: backend.name,
-                label: backend.diagnostic
-                  ? `${backend.name}${META_SEPARATOR}${backend.diagnostic}`
-                  : backend.name,
+                label: backend.name,
+                title: backend.diagnostic ?? backend.name,
                 disabled: !backend.available,
+                diagnostic: backend.diagnostic,
               })),
             ]}
+            optionRender={(option) => {
+              const rawDiagnostic = option.data.diagnostic;
+              if (!rawDiagnostic) return option.data.label;
+              return (
+                <div className="sf-chat-title-backend-option">
+                  <span className="sf-chat-title-backend-option-name">{option.data.label}</span>
+                  <span className="sf-chat-title-backend-option-diag">
+                    {formatBackendDiagnostic(rawDiagnostic)}
+                  </span>
+                </div>
+              );
+            }}
           />
         ) : field.key === 'instructions' ? (
           <Input.TextArea
             aria-label={label}
-            placeholder={INSTRUCTIONS_PLACEHOLDER}
+            placeholder={
+              explicit && value === '' ? CLEARED_INSTRUCTIONS_PLACEHOLDER : INSTRUCTIONS_PLACEHOLDER
+            }
             value={value}
             disabled={disabled}
             autoSize={{ minRows: 3, maxRows: 5 }}
@@ -545,9 +652,12 @@ function ChatTitlesNamespaceForm({
             projectName={project ? projectName : undefined}
           />
         )}
-        {error && !(error instanceof SettingsValidationError) && (
-          <div role="alert">{error.message}</div>
-        )}
+        {unrenderedValidationErrors.map((item) => (
+          <div role="alert" key={`${item.field}:${item.message}`}>
+            {formatUnrenderedFieldError(item, project)}
+          </div>
+        ))}
+        {showGenericError && error && <div role="alert">{error.message}</div>}
       </div>
       <div className={onClose ? 'sf-project-footer' : 'sf-chat-title-settings-actions'}>
         {onClose && (

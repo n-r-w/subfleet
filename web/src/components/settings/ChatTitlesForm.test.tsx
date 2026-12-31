@@ -152,7 +152,19 @@ it('renders global default-off state with editable fields, no failure banner, an
         return Response.json({
           backends: [
             { name: 'pi', available: true },
-            { name: 'broken-acp', available: false, diagnostic: 'executable not found' },
+            {
+              name: 'missing-codex',
+              available: false,
+              diagnostic:
+                'find executable "/opt/missing/codex": exec: "/opt/missing/codex": stat /opt/missing/codex: no such file or directory',
+            },
+            {
+              name: 'denied-codex',
+              available: false,
+              diagnostic:
+                'find executable "/opt/noexec/codex": exec: "/opt/noexec/codex": permission denied',
+            },
+            { name: 'broken-acp', available: false, diagnostic: 'unsupported CLI version 0.1.0' },
           ],
           prompt_template: samplePromptTemplate,
         });
@@ -162,11 +174,7 @@ it('renders global default-off state with editable fields, no failure banner, an
   );
 
   // Act by rendering the global chat title form.
-  render(
-    <QueryClientProvider client={testQueryClient()}>
-      <ChatTitlesForm />
-    </QueryClientProvider>,
-  );
+  renderForm(<ChatTitlesForm />);
 
   // Assert toggle is off without a redundant Custom badge, fields stay editable, and banners stay absent.
   const toggle = await screen.findByRole('switch', { name: 'Automatic chat titles' });
@@ -180,10 +188,35 @@ it('renders global default-off state with editable fields, no failure banner, an
   expect(screen.getByRole('textbox', { name: 'Instructions' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
-  // Act by opening Backend options to inspect unavailable backend diagnostics.
+  // Act by opening Backend options to inspect unavailable backend diagnostics and formatting.
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Backend' }));
-  const unavailable = await screen.findByTitle('broken-acp · executable not found');
-  expect(unavailable).toHaveAttribute('aria-disabled', 'true');
+  const missingOption = await screen.findByTitle(
+    'find executable "/opt/missing/codex": exec: "/opt/missing/codex": stat /opt/missing/codex: no such file or directory',
+  );
+  const popup = missingOption.closest('.sf-chat-title-backend-popup') as HTMLElement;
+  expect(popup).not.toBeNull();
+  const deniedOption = within(popup).getByTitle(
+    'find executable "/opt/noexec/codex": exec: "/opt/noexec/codex": permission denied',
+  );
+  const verbatimOption = within(popup).getByTitle('unsupported CLI version 0.1.0');
+  expect(missingOption).toHaveAttribute('aria-disabled', 'true');
+  expect(within(missingOption).getByText('missing-codex')).toBeInTheDocument();
+  expect(
+    within(missingOption).getByText('Executable not found: /opt/missing/codex'),
+  ).toBeInTheDocument();
+  expect(deniedOption).toHaveAttribute('aria-disabled', 'true');
+  expect(within(deniedOption).getByText('denied-codex')).toBeInTheDocument();
+  expect(
+    within(deniedOption).getByText('Permission denied: /opt/noexec/codex'),
+  ).toBeInTheDocument();
+  expect(verbatimOption).toHaveAttribute('aria-disabled', 'true');
+  expect(within(verbatimOption).getByText('broken-acp')).toBeInTheDocument();
+  expect(within(verbatimOption).getByText('unsupported CLI version 0.1.0')).toBeInTheDocument();
+  // Act by selecting an available backend and asserting the closed trigger displays only its concise name.
+  fireEvent.click(within(popup).getByTitle('pi'));
+  expect(
+    screen.getByRole('combobox', { name: 'Backend' }).closest('.ant-select'),
+  ).toHaveTextContent('pi');
 });
 
 // Global saves send sparse bool and string patches and refresh status to clear prior failure banners.
@@ -335,9 +368,10 @@ it('distinguishes Clear from Reset, retains edits on validation errors, and repo
   fireEvent.click(screen.getByRole('button', { name: 'Clear: Instructions' }));
   const textarea = screen.getByRole('textbox', { name: 'Instructions' });
   expect(textarea).toHaveValue('');
+  expect(textarea).toHaveAttribute('placeholder', 'No extra instructions (built-in framing only)');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-  // Assert explicit empty string is saved, not a reset.
+  // Assert explicit empty string is saved, not a reset, and the cleared placeholder persists.
   await waitFor(() =>
     expect(patch).toHaveBeenCalledWith('/api/v1/web/settings/chat.title', {
       values: { instructions: stringVal('') },
@@ -349,8 +383,10 @@ it('distinguishes Clear from Reset, retains edits on validation errors, and repo
   rejectNext = true;
   const resetBtn = await screen.findByRole('button', { name: 'Reset: Instructions' });
   await waitFor(() => expect(resetBtn).toBeEnabled());
+  expect(textarea).toHaveAttribute('placeholder', 'No extra instructions (built-in framing only)');
   fireEvent.click(resetBtn);
   expect(textarea).toHaveValue(defaultInstructions);
+  expect(textarea).toHaveAttribute('placeholder', 'Optional title instructions');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
   // Assert inline alert appears, edits remain dirty, and reset list carried instructions.
@@ -396,7 +432,12 @@ it('renders live single-source prompt previews in global and project modes', asy
 
   // Act by opening View full prompt and editing instructions in project mode.
   const summary = await screen.findByText('View full prompt');
-  fireEvent.click(summary);
+  const details = summary.closest('details') as HTMLDetailsElement;
+  const scrollIntoView = vi.fn();
+  details.scrollIntoView = scrollIntoView;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
   const textarea = screen.getByRole('textbox', { name: 'Instructions' });
   fireEvent.change(textarea, { target: { value: '  Prefix with ticket key.\n' } });
 
@@ -417,17 +458,24 @@ it('renders live single-source prompt previews in global and project modes', asy
   expect(pre.querySelectorAll('.sf-chat-title-prompt-fixed')).toHaveLength(1);
   unmount();
 
-  // Act by rendering a project name containing quotes, backslashes, and repeated whitespace.
+  // Act by rendering a project name containing quotes, backslashes, repeated whitespace, and literal dollar patterns.
   const { unmount: unmountEscaped } = render(
     <QueryClientProvider client={testQueryClient()}>
-      <ChatTitlesForm project="proj/demo" projectName={'Demo   "API" \\ core'} />
+      <ChatTitlesForm project="proj/demo" projectName={'Demo   "API" \\ $& $$ core'} />
     </QueryClientProvider>,
   );
   const escapedSummary = await screen.findByText('View full prompt');
   fireEvent.click(escapedSummary);
   const escapedPre = escapedSummary.closest('details')?.querySelector('pre') as HTMLElement;
   expect(escapedPre.textContent).toContain(
-    'Never include the project name ("Demo \\"API\\" \\\\ core").',
+    'Never include the project name ("Demo \\"API\\" \\\\ $& $$ core").',
+  );
+  // Assert empty instructions prompt also substitutes literal dollar sequences without replacement-pattern expansion.
+  fireEvent.change(screen.getByRole('textbox', { name: 'Instructions' }), {
+    target: { value: '' },
+  });
+  expect(escapedPre.textContent).toContain(
+    'Never include the project name ("Demo \\"API\\" \\\\ $& $$ core").',
   );
   unmountEscaped();
 
@@ -586,4 +634,61 @@ it('refetches chatTitleStatus when reactivated while preserving unsaved edits', 
   expect(await screen.findByText('Chat title generation timed out after 45s')).toBeVisible();
   expect(statusFetches).toBe(2);
   expect(within(document.body).getByRole('textbox', { name: 'Model' })).toHaveValue('haiku-draft');
+});
+
+// Project mode surfaces validation errors for unrendered global fields once at form level while keeping the draft editable.
+it('renders unrendered backend validation errors once at form level in project mode and preserves the draft', async () => {
+  // Arrange a project instructions PATCH that fails validation on the inherited global backend field.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/chat-titles/status')) {
+        return Response.json({
+          backends: [{ name: 'pi', available: true }],
+          prompt_template: samplePromptTemplate,
+        });
+      }
+      if (init?.method === 'PATCH') {
+        return Response.json(
+          {
+            error: 'Invalid settings',
+            code: 'validation_failed',
+            field_errors: [
+              { field: 'backend', message: 'Backend "removed-cli" is not configured' },
+            ],
+          },
+          { status: 400 },
+        );
+      }
+      return Response.json({
+        namespaces: [
+          makeNamespace({
+            project: 'proj/alpha',
+            enabled: true,
+            backend: 'removed-cli',
+            instructions: defaultInstructions,
+            instructionsSource: 'default',
+            instructionsExplicit: false,
+          }),
+        ],
+      });
+    }),
+  );
+
+  renderForm(<ChatTitlesForm project="proj/alpha" projectName="Alpha" />);
+
+  // Act by editing project instructions and clicking Save.
+  const textarea = await screen.findByRole('textbox', { name: 'Instructions' });
+  fireEvent.change(textarea, { target: { value: 'Prefer imperative verbs.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  // Assert the backend validation reason renders once at form level pointing to global Settings while keeping the draft editable.
+  const alerts = await screen.findAllByRole('alert');
+  expect(alerts).toHaveLength(1);
+  expect(alerts[0]).toHaveTextContent('global Settings');
+  expect(alerts[0]).toHaveTextContent('Backend "removed-cli" is not configured');
+  expect(textarea).toHaveValue('Prefer imperative verbs.');
+  expect(textarea).toBeEnabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
 });

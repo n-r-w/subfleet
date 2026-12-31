@@ -71,6 +71,11 @@ export default function ProjectSettingsModal({
 }) {
   const [view, setView] = useState<ProjectSettingsTab | 'import'>('general');
   const tab = view === 'import' ? 'worktrees' : view;
+  // Keep Chat titles mounted after first visit so in-flight saves, drafts, and errors survive tab switches.
+  const [titlesMounted, setTitlesMounted] = useState(false);
+  if (registered && tab === 'titles' && !titlesMounted) {
+    setTitlesMounted(true);
+  }
   const visibleTabs = [
     ...(isGit ? TABS : [GENERAL_TAB, MEMORY_TAB]),
     ...(registered ? [TITLES_TAB] : []),
@@ -127,16 +132,25 @@ export default function ProjectSettingsModal({
           </Suspense>
         </ChunkErrorBoundary>
       )}
-      {registered && tab === 'titles' && (
-        <ChunkErrorBoundary errorTitle={CHAT_TITLES_LOAD_ERROR}>
-          <Suspense fallback={<ChunkLoading />}>
-            <ProjectChatTitleSettingsTab
-              projectKey={projectKey}
-              projectName={name}
-              onClose={onClose}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
+      {registered && titlesMounted && (
+        <div
+          role="tabpanel"
+          id="sf-project-titles-panel"
+          aria-labelledby="sf-project-titles-tab"
+          className="sf-project-settings-panel"
+          hidden={tab !== 'titles'}
+        >
+          <ChunkErrorBoundary errorTitle={CHAT_TITLES_LOAD_ERROR}>
+            <Suspense fallback={<ChunkLoading />}>
+              <ProjectChatTitleSettingsTab
+                projectKey={projectKey}
+                projectName={name}
+                active={tab === 'titles'}
+                onClose={onClose}
+              />
+            </Suspense>
+          </ChunkErrorBoundary>
+        </div>
       )}
       {tab === 'memory' && (
         <ProjectMemoryTab
