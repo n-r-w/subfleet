@@ -7,6 +7,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	domainquota "github.com/n-r-w/subfleet/internal/domain/quota"
 )
 
 // refreshReason determines whether an admission bypasses freshness and coalesces with active work.
@@ -29,8 +30,8 @@ type probeSlot struct {
 	generation uint64
 	// cancel ends the provider request and releases the timeout timer.
 	cancel context.CancelFunc
-	// pushedGroups identifies groups updated after admission.
-	pushedGroups map[string]struct{}
+	// pushedWindows accumulates pushed window deltas per group ID after admission.
+	pushedWindows map[string][]domainquota.Window
 	// pushedPlan protects newer plan data from this pull result.
 	pushedPlan bool
 	// pushedCredits protects newer credits data from this pull result.
@@ -41,10 +42,14 @@ type probeSlot struct {
 	offlineSettlement bool
 }
 
-// recordPush protects only the fields that a session updated during a pull.
+// recordPush protects only the windows and metadata that a session updated during a pull.
 func (slot *probeSlot) recordPush(group mo.Option[string], obs PushObservation, complete bool) {
 	if id, ok := group.Get(); ok {
-		slot.pushedGroups[id] = struct{}{}
+		var windows []domainquota.Window
+		if pushedGroup, hasGroup := obs.Group.Get(); hasGroup {
+			windows = pushedGroup.Windows
+		}
+		slot.pushedWindows[id] = mergeWindows(slot.pushedWindows[id], windows)
 	}
 	slot.pushedPlan = slot.pushedPlan || obs.Plan.IsSome()
 	slot.pushedCredits = slot.pushedCredits || obs.Credits.IsSome()
@@ -53,10 +58,13 @@ func (slot *probeSlot) recordPush(group mo.Option[string], obs PushObservation, 
 
 // RefreshQuota requests a forced asynchronous refresh, coalescing over active probes.
 func (s *Service) RefreshQuota(ctx context.Context) error {
-	s.lockWithPreferences(ctx)
+	prefErr := s.lockWithPreferences(ctx)
 	defer s.mu.Unlock()
 	if s.closing {
 		return context.Canceled
+	}
+	if prefErr != nil {
+		return prefErr
 	}
 	s.refreshAllLocked(refreshManual)
 	return nil
@@ -97,7 +105,7 @@ func (s *Service) admitLocked(entry *subscriptionEntry, reason refreshReason) {
 	slot := &probeSlot{
 		generation:        entry.generation,
 		cancel:            cancel,
-		pushedGroups:      make(map[string]struct{}),
+		pushedWindows:     make(map[string][]domainquota.Window),
 		pushedPlan:        false,
 		pushedCredits:     false,
 		completePush:      false,
@@ -132,7 +140,7 @@ func (s *Service) runProbe(ctx context.Context, entry *subscriptionEntry, slot *
 
 // finishProbe drains even retired work and starts queued demand only after the old provider has exited.
 func (s *Service) finishProbe(entry *subscriptionEntry, slot *probeSlot, result ProbeResult, err error) {
-	s.lockWithPreferences(s.lifetime)
+	prefErr := s.lockWithPreferences(s.lifetime)
 	defer s.mu.Unlock()
 	if entry.activeProbe != slot {
 		return
@@ -148,7 +156,11 @@ func (s *Service) finishProbe(entry *subscriptionEntry, slot *probeSlot, result 
 	if slot.generation == entry.generation {
 		entry.applyProbeResult(slot, result, err)
 	}
-	s.admitPendingLocked(entry)
+	if prefErr == nil {
+		s.admitPendingLocked(entry)
+	} else {
+		entry.clearPending()
+	}
 	if s.prefs.enabled(entry.descriptor.SubscriptionID) {
 		s.notifier.NotifyQuotaChanged()
 	}

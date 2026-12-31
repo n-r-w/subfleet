@@ -127,3 +127,53 @@ func TestReloadReclassifiesAndRelabels(t *testing.T) {
 		require.Equal(t, errProbe.Error(), view.Subscriptions[1].Error.MustGet())
 	})
 }
+
+// TestPreferenceReadFailureFailsClosed checks that an unreadable newer preference revision blocks new admissions.
+func TestPreferenceReadFailureFailsClosed(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange an active probe with a queued turn refresh and a running preference watcher.
+		f := newFixture(t)
+		cfg := oneBackend()
+		svc := newTestService(t, f, cfg)
+		svc.Start()
+		release := svc.AttachClient()
+		defer release()
+		active := nextProbe(t, f)
+		svc.NotifyTurnSettled(testDriver, []byte("one"))
+		time.Sleep(6 * time.Second)
+		noProbe(t, f)
+
+		// Act: disable the subscription while settings reads fail, then exercise manual and queued admissions.
+		f.readErr = errProbe
+		setPreferences(f, domainquota.DisplayModeRemaining, "one")
+		synctest.Wait()
+
+		require.ErrorIs(t, svc.RefreshQuota(t.Context()), errProbe)
+		noProbe(t, f)
+
+		// Drain the active probe while preferences remain unreadable; the slot must release without launching queued work.
+		active.reply <- successfulProbe()
+		noProbe(t, f)
+		require.False(t, viewQuota(t, svc, false).Refreshing)
+
+		// Attach, config reload, debounce, and periodic ticks must also fail closed while the read fails.
+		second := svc.AttachClient()
+		defer second()
+		svc.ApplyConfig(cfg)
+		svc.NotifyTurnSettled(testDriver, []byte("one"))
+		time.Sleep(6 * time.Second)
+		time.Sleep(5 * time.Minute)
+		noProbe(t, f)
+
+		// Act: restore settings reads and verify the pending disable applies cleanly without probing.
+		f.readErr = nil
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		noProbe(t, f)
+
+		// Assert the disabled preference is now enforced in the view.
+		view := viewQuota(t, svc, false)
+		require.Len(t, view.Subscriptions, 1)
+		require.False(t, view.Subscriptions[0].Enabled)
+	})
+}

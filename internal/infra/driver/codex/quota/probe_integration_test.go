@@ -280,6 +280,69 @@ done
 	}, 5*time.Second, 10*time.Millisecond)
 }
 
+// TestProbeDeadlineAppendsStderrDiagnostic verifies timed-out probes preserve both deadline and stderr tail.
+func TestProbeDeadlineAppendsStderrDiagnostic(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a fake codex app-server that writes a stderr diagnostic sentinel, spawns a child, and hangs past deadline.
+	const sentinel = "diagnostic-before-hang: auth proxy stalled"
+	dir := t.TempDir()
+	childPIDFile := filepath.Join(dir, "child.pid")
+	writeFakeCodexCLI(t, dir, fmt.Sprintf(`
+printf '%%s\n' %q >&2
+/bin/sleep 60 &
+child=$!
+printf '%%s\n' "$child" > %q
+wait "$child"
+`, sentinel, childPIDFile))
+
+	backend := config.Backend{
+		Driver:    "",
+		Profile:   "",
+		Bin:       filepath.Join(dir, "codex"),
+		ExtraArgs: nil,
+		Env:       nil,
+		Settings:  []byte(fmt.Sprintf(`{"codex_home":%q}`, filepath.Join(dir, "home"))),
+	}
+
+	// Act by probing with a short deadline so initialize times out after stderr has been written.
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	_, probeErr := Probe(ctx, backend, "dev-test")
+
+	// Assert both context.DeadlineExceeded and the stderr sentinel appear, and teardown reaped the process group.
+	require.Error(t, probeErr)
+	require.ErrorIs(t, probeErr, context.DeadlineExceeded)
+	require.ErrorContains(t, probeErr, sentinel)
+
+	pidBytes, err := os.ReadFile(childPIDFile)
+	require.NoError(t, err)
+	childPID, err := strconv.Atoi(strings.TrimSpace(string(pidBytes)))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return syscall.Kill(childPID, 0) == syscall.ESRCH
+	}, 5*time.Second, 10*time.Millisecond)
+
+	// Arrange a fake codex app-server that prints a stderr diagnostic and exits immediately with status 1.
+	exitDir := t.TempDir()
+	const exitSentinel = "exit-diagnostic-once"
+	writeFakeCodexCLI(t, exitDir, fmt.Sprintf(`
+printf '%%s\n' %q >&2
+exit 1
+`, exitSentinel))
+	exitBackend := backend
+	exitBackend.Bin = filepath.Join(exitDir, "codex")
+
+	// Act by probing the exiting process.
+	exitCtx, exitCancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer exitCancel()
+	_, exitErr := Probe(exitCtx, exitBackend, "dev-test")
+
+	// Assert stderr appears once without duplicating ExitCause diagnostics.
+	require.Error(t, exitErr)
+	require.Equal(t, 1, strings.Count(exitErr.Error(), exitSentinel))
+}
+
 // writeFakeCodexCLI installs a fake codex executable in dir via a child shell to avoid ETXTBSY under parallel tests.
 func writeFakeCodexCLI(t *testing.T, dir, script string) {
 	t.Helper()

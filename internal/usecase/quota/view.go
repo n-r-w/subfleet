@@ -13,7 +13,7 @@ import (
 
 // GetQuota reads a cached quota summary or detail view with the current shared preferences.
 func (s *Service) GetQuota(ctx context.Context, detail bool) (webcontroller.QuotaView, error) {
-	s.lockWithPreferences(ctx)
+	_ = s.lockWithPreferences(ctx)
 	defer s.mu.Unlock()
 
 	view := webcontroller.QuotaView{

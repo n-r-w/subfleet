@@ -51,7 +51,7 @@ func TestACPServiceAntigravityQuotaResolution(t *testing.T) {
 	snapBytes, err := json.Marshal(acp.LaunchSnapshot{
 		Profile:         driver.Antigravity,
 		Executable:      customBackend.Bin,
-		ExtraArgs:       customBackend.ExtraArgs,
+		ExtraArgs:       []string{"--gemini_dir=/tmp/alt-agy/"},
 		Env:             customBackend.Env,
 		Model:           "",
 		Thinking:        "",

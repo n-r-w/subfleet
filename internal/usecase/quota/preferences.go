@@ -59,12 +59,13 @@ func readPreferences(ctx context.Context, reader SettingsReader) (preferences, e
 
 // lockWithPreferences returns holding mu after checking preferences against the current registry revision.
 // Settings I/O runs unlocked; a read superseded by another revision cannot overwrite fresher preferences.
-func (s *Service) lockWithPreferences(ctx context.Context) {
+// It returns a non-nil error when a newer revision cannot be read, preserving prior preferences for retry.
+func (s *Service) lockWithPreferences(ctx context.Context) error {
 	s.mu.Lock()
 	for !s.closing {
 		revision, _ := s.prefWake.RegistryState()
 		if revision <= s.appliedPrefRev {
-			return
+			return nil
 		}
 		s.mu.Unlock()
 		prefs, err := readPreferences(ctx, s.settingsReader)
@@ -72,8 +73,11 @@ func (s *Service) lockWithPreferences(ctx context.Context) {
 			slog.WarnContext(ctx, preferenceReadWarning, "error", err)
 		}
 		s.mu.Lock()
-		if err != nil || s.closing {
-			return
+		if s.closing {
+			return nil
+		}
+		if err != nil {
+			return err
 		}
 		latest, _ := s.prefWake.RegistryState()
 		if latest != revision {
@@ -83,15 +87,16 @@ func (s *Service) lockWithPreferences(ctx context.Context) {
 			s.appliedPrefRev = revision
 			s.applyPreferencesLocked(prefs)
 		}
-		return
+		return nil
 	}
+	return nil
 }
 
 // watchPreferences samples the wake channel before syncing so intervening writes cannot be lost.
 func (s *Service) watchPreferences() {
 	for s.lifetime.Err() == nil {
 		_, wake := s.prefWake.RegistryState()
-		s.lockWithPreferences(s.lifetime)
+		_ = s.lockWithPreferences(s.lifetime)
 		s.mu.Unlock()
 		select {
 		case <-s.lifetime.Done():

@@ -235,3 +235,64 @@ func TestShutdownFencesWork(t *testing.T) {
 		require.Empty(t, viewQuota(t, svc, true).Subscriptions)
 	})
 }
+
+// TestDetachWithPendingTurnInvalidatesFreshness checks that discarding pending turn work forces refresh on reconnect.
+func TestDetachWithPendingTurnInvalidatesFreshness(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a warm subscription with one connected client.
+		f := newFixture(t)
+		svc := newTestService(t, f, oneBackend())
+		c1 := svc.AttachClient()
+		nextProbe(t, f).reply <- successfulProbe()
+		noProbe(t, f)
+
+		// Act and assert: an ordinary warm disconnect without pending turn demand stays warm on reconnect.
+		c1()
+		time.Sleep(6 * time.Second)
+		noProbe(t, f)
+		c2 := svc.AttachClient()
+		noProbe(t, f)
+
+		// Act: settle a turn, detach the last client before debounce fires, and reconnect within 60s with no second turn.
+		svc.NotifyTurnSettled(testDriver, []byte("one"))
+		c2()
+		time.Sleep(6 * time.Second)
+		noProbe(t, f)
+
+		// Assert zero offline probes ran and reconnecting within the freshness window triggers one probe.
+		c3 := svc.AttachClient()
+		nextProbe(t, f).reply <- successfulProbe()
+		noProbe(t, f)
+
+		// Act: start a pre-turn pull, let a turn debounce queue pendingForce behind it, detach, then drain the pull.
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		preTurnQueued := nextProbe(t, f)
+		svc.NotifyTurnSettled(testDriver, []byte("one"))
+		time.Sleep(6 * time.Second)
+		noProbe(t, f)
+		c3()
+		preTurnQueued.reply <- successfulProbe()
+		noProbe(t, f)
+
+		// Assert the drained pre-turn pull did not re-warm the cache and reconnect refreshes once.
+		c4 := svc.AttachClient()
+		nextProbe(t, f).reply <- successfulProbe()
+		noProbe(t, f)
+
+		// Act: start a pre-turn pull, settle a turn, detach while debounce is still pending, then drain the pull.
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		preTurnDebouncing := nextProbe(t, f)
+		svc.NotifyTurnSettled(testDriver, []byte("one"))
+		c4()
+		preTurnDebouncing.reply <- successfulProbe()
+		time.Sleep(6 * time.Second)
+		noProbe(t, f)
+
+		// Assert reconnect within 60s triggers one post-turn probe.
+		c5 := svc.AttachClient()
+		defer c5()
+		nextProbe(t, f).reply <- successfulProbe()
+		noProbe(t, f)
+	})
+}

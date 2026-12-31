@@ -52,6 +52,16 @@ func ResolveEnv(overrides map[string]string) quotauc.SubscriptionDescriptor {
 	}
 }
 
+// ResolvePushSubscriptionID returns the subscription ID for passive push observations,
+// declining indeterminate relative CODEX_HOME paths.
+func ResolvePushSubscriptionID(overrides map[string]string) (string, bool) {
+	home := resolveHomeWith(overrides, os.LookupEnv, os.UserHomeDir)
+	if home.relative {
+		return "", false
+	}
+	return home.id, true
+}
+
 // effectiveEnv applies codex_home overrides on top of backend.Env without mutating backend.
 func effectiveEnv(backend config.Backend) (map[string]string, error) {
 	if len(backend.Settings) == 0 {

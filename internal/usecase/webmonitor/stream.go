@@ -96,12 +96,13 @@ func (s *Service) OpenStream(
 	}
 	deletionWake, takeDeleted, releaseDeleted := s.source.SubscribeDeletedTasks()
 	workspaceRev, workspaceWake := s.workspaceState(feed != nil)
-	// Sample quota state before attaching so probes started on attach cannot race past the wake.
-	quotaRev, quotaWake := s.source.QuotaState()
 	var releaseQuotaClient func()
 	if s.quotaClients != nil {
 		releaseQuotaClient = s.quotaClients.AttachClient()
 	}
+	// Sample quota state after attaching so opening sync stays free of synchronous attach wakes;
+	// the client reconciles initial quota once on stream_synced and receives all subsequent wakes.
+	quotaRev, quotaWake := s.source.QuotaState()
 	stream := &transcriptStream{
 		service:               s,
 		sessionID:             "",
@@ -338,8 +339,10 @@ func (s *transcriptStream) nextInterleaved(ctx context.Context) (webcontroller.S
 	if err := s.pollThrottle(ctx); err != nil {
 		return webcontroller.StreamEvent{}, false, err
 	}
-	if ev, ready := s.pollQuotaChange(); ready {
-		return ev, true, nil
+	if len(s.pending) == 0 {
+		if ev, ready := s.pollQuotaChange(); ready {
+			return ev, true, nil
+		}
 	}
 	if !s.feedLast && s.feed != nil {
 		if ev, ready := s.feed.TryNext(); ready {

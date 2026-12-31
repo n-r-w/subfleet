@@ -38,9 +38,11 @@ const (
 	xdgConfigHomeEnv = "XDG_CONFIG_HOME"
 	xdgDataHomeEnv   = "XDG_DATA_HOME"
 
-	geminiDirFlag   = "--gemini-dir"
-	usageSubcommand = "usage"
-	jsonFlag        = "--json"
+	geminiDirFlag           = "--gemini-dir"
+	geminiDirUnderscoreFlag = "--gemini_dir"
+	defaultGeminiDir        = ".gemini"
+	usageSubcommand         = "usage"
+	jsonFlag                = "--json"
 
 	canonicalKeyFormat = "gemini_cli_home=%s\x00gemini_dir=%s\x00xdg_config_home=%s\x00xdg_data_home=%s"
 
@@ -73,8 +75,20 @@ func Resolve(selectors Selectors) quotauc.SubscriptionDescriptor {
 
 // Probe invokes the Antigravity usage CLI command and decodes the resulting quota snapshot.
 func Probe(ctx context.Context, selectors Selectors) (quotauc.ProbeResult, error) {
+	if geminiDir := extractGeminiDir(selectors.ExtraArgs); geminiDir != "" {
+		return quotauc.ProbeResult{}, fmt.Errorf(
+			"antigravity usage --json does not support ACP %s/%s custom directory override (%q); "+
+				"configure %s, %s, or %s instead",
+			geminiDirFlag,
+			geminiDirUnderscoreFlag,
+			geminiDir,
+			geminiCLIHomeEnv,
+			xdgConfigHomeEnv,
+			xdgDataHomeEnv,
+		)
+	}
 	executable := cmp.Or(selectors.Executable, defaultExecutable)
-	args := usageArgs(selectors.ExtraArgs)
+	args := []string{usageSubcommand, jsonFlag}
 	var stdout bytes.Buffer
 	if err := proc.RunWithStdout(ctx, executable, args, "", selectors.Env, probeTimeout, &stdout); err != nil {
 		return quotauc.ProbeResult{}, fmt.Errorf("run Antigravity usage probe: %w", err)
@@ -211,19 +225,11 @@ func subscriptionID(selectors Selectors) string {
 	return subscriptionIDPrefix + hex.EncodeToString(sum[:hashPrefixBytes])
 }
 
-// usageArgs constructs the CLI argv for agy usage --json, forwarding an effective --gemini-dir when set.
-func usageArgs(extraArgs []string) []string {
-	if geminiDir := extractGeminiDir(extraArgs); geminiDir != "" {
-		return []string{geminiDirFlag, geminiDir, usageSubcommand, jsonFlag}
-	}
-	return []string{usageSubcommand, jsonFlag}
-}
-
-// extractGeminiDir returns the lexically cleaned last --gemini-dir value before any "--" delimiter.
+// extractGeminiDir returns the lexically cleaned last non-default --gemini-dir or --gemini_dir value before "--".
 func extractGeminiDir(extraArgs []string) string {
 	dir := ""
 	for _, op := range common.Operands(extraArgs, func(flag string) common.OperandMode {
-		if flag == geminiDirFlag {
+		if flag == geminiDirFlag || flag == geminiDirUnderscoreFlag {
 			return common.NonFlagOperand
 		}
 		return common.NoOperand
@@ -231,6 +237,9 @@ func extractGeminiDir(extraArgs []string) string {
 		if op.Attached || op.Value != "" {
 			dir = normalizeSelectorPath(op.Value)
 		}
+	}
+	if dir == defaultGeminiDir {
+		return ""
 	}
 	return dir
 }

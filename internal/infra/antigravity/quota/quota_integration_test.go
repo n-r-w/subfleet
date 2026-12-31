@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestProbeInvokesUsageJSONWithArgsAndEnv verifies CLI argv, --gemini-dir forwarding, env merging, and decoding.
+// TestProbeInvokesUsageJSONWithArgsAndEnv verifies plain usage --json argv, default .gemini, and custom-dir rejection.
 func TestProbeInvokesUsageJSONWithArgsAndEnv(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a fake agy executable that records its arguments and environment variables before emitting usage JSON.
+	// Arrange a fake agy executable that rejects --gemini-dir/--gemini_dir like agy 1.6.6 and records invocations.
 	dir := t.TempDir()
 	captureFile := filepath.Join(dir, "capture.txt")
 	const usageJSON = `{` +
@@ -34,6 +34,14 @@ func TestProbeInvokesUsageJSONWithArgsAndEnv(t *testing.T) {
   done
   printf '\nAUTO_UPDATE=%s\nCUSTOM_VAR=%s\n' "${AGY_CLI_DISABLE_AUTO_UPDATE:-}" "${CUSTOM_VAR:-}"
 } > "`+captureFile+`"
+for a in "$@"; do
+  case "$a" in
+    --gemini-dir|--gemini-dir=*|--gemini_dir|--gemini_dir=*)
+      printf 'flags provided but not defined: %s\n' "$a" >&2
+      exit 2
+      ;;
+  esac
+done
 printf '%s\n' '`+usageJSON+`'
 `)
 
@@ -47,7 +55,7 @@ printf '%s\n' '`+usageJSON+`'
 		ExtraArgs: []string{"--add-dir", "/tmp"},
 	})
 
-	// Assert default usage --json invocation, merged env, and normalized snapshot ordering (5h before Weekly).
+	// Assert plain usage --json invocation, merged env, and normalized snapshot ordering (5h before Weekly).
 	require.NoError(t, err)
 	require.False(t, res.Unavailable)
 	snap, ok := res.Snapshot.Get()
@@ -67,21 +75,63 @@ printf '%s\n' '`+usageJSON+`'
 	require.Contains(t, string(captured), "AUTO_UPDATE=true\n")
 	require.Contains(t, string(captured), "CUSTOM_VAR=alpha\n")
 
-	// Act by probing with repeated --gemini-dir flags including spaces.
+	// Act by probing explicit default .gemini values with both hyphen and underscore spellings.
+	for _, defaultArgs := range [][]string{
+		{"--gemini-dir", ".gemini"},
+		{"--gemini_dir=./.gemini/"},
+	} {
+		require.NoError(t, os.Remove(captureFile))
+		res, err = Probe(t.Context(), Selectors{
+			Executable: fakeBin,
+			Env: map[string]string{
+				"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+			},
+			ExtraArgs: defaultArgs,
+		})
+
+		// Assert explicit default .gemini runs plain usage --json without forwarding the ACP flag.
+		require.NoError(t, err)
+		require.True(t, res.Snapshot.IsSome())
+		captured, readErr = os.ReadFile(captureFile)
+		require.NoError(t, readErr)
+		require.Contains(t, string(captured), "ARGS:[usage][--json]\n")
+	}
+
+	// Act by probing non-default directory overrides for both spellings.
+	for _, customArgs := range [][]string{
+		{"--gemini-dir", "/tmp/first", "--gemini-dir=/tmp/second dir/"},
+		{"--gemini_dir", "/tmp/isolated"},
+	} {
+		require.NoError(t, os.RemoveAll(captureFile))
+		_, err = Probe(t.Context(), Selectors{
+			Executable: fakeBin,
+			Env: map[string]string{
+				"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+			},
+			ExtraArgs: customArgs,
+		})
+
+		// Assert an actionable error is returned without spawning agy against the wrong home.
+		require.Error(t, err)
+		require.ErrorContains(t, err, "GEMINI_CLI_HOME")
+		require.NoFileExists(t, captureFile)
+	}
+
+	// Act by probing an independent default sibling after custom-directory rejections.
 	res, err = Probe(t.Context(), Selectors{
 		Executable: fakeBin,
 		Env: map[string]string{
 			"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
 		},
-		ExtraArgs: []string{"--gemini-dir", "/tmp/first", "--gemini-dir=/tmp/second dir/"},
+		ExtraArgs: nil,
 	})
 
-	// Assert the last --gemini-dir value is forwarded before usage --json.
+	// Assert the default sibling continues probing normally.
 	require.NoError(t, err)
 	require.True(t, res.Snapshot.IsSome())
 	captured, readErr = os.ReadFile(captureFile)
 	require.NoError(t, readErr)
-	require.Contains(t, string(captured), "ARGS:[--gemini-dir][/tmp/second dir][usage][--json]\n")
+	require.Contains(t, string(captured), "ARGS:[usage][--json]\n")
 }
 
 // TestProbePreservesNonZeroExitErrorAndStderr verifies complete captured stderr diagnostics on CLI failure.

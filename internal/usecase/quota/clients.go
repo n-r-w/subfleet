@@ -4,14 +4,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samber/mo"
-
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
 // AttachClient admits automatic refreshes while the client is connected.
 func (s *Service) AttachClient() func() {
-	s.lockWithPreferences(s.lifetime)
+	prefErr := s.lockWithPreferences(s.lifetime)
 	defer s.mu.Unlock()
 	if s.closing {
 		return func() {}
@@ -23,7 +21,9 @@ func (s *Service) AttachClient() func() {
 		s.stopPolling = stop
 		s.workers.Go(func() { s.poll(ticker, stop) })
 	}
-	s.refreshAllLocked(refreshFreshness)
+	if prefErr == nil {
+		s.refreshAllLocked(refreshFreshness)
+	}
 	return sync.OnceFunc(s.detachClient)
 }
 
@@ -37,9 +37,13 @@ func (s *Service) detachClient() {
 	}
 	s.stopPollingLocked()
 	for _, entry := range s.entries {
+		discardedTurn := entry.debounceTimer != nil || (entry.pendingForce && !entry.pendingManual)
 		s.stopDebounceLocked(entry)
 		if !entry.pendingManual {
 			entry.clearPending()
+		}
+		if discardedTurn {
+			entry.invalidateFreshness()
 		}
 	}
 }
@@ -67,9 +71,9 @@ func (s *Service) poll(ticker *time.Ticker, stop <-chan struct{}) {
 
 // pollOnce ignores a queued tick after detach, including after a replacement loop is started.
 func (s *Service) pollOnce(stop <-chan struct{}) {
-	s.lockWithPreferences(s.lifetime)
+	prefErr := s.lockWithPreferences(s.lifetime)
 	defer s.mu.Unlock()
-	if s.stopPolling == stop && s.connectedClients > 0 {
+	if prefErr == nil && s.stopPolling == stop && s.connectedClients > 0 {
 		s.refreshAllLocked(refreshPeriodic)
 	}
 }
@@ -91,10 +95,7 @@ func (s *Service) NotifyTurnSettled(kind driver.Kind, launchSnapshot []byte) {
 		return
 	}
 	if s.connectedClients == 0 {
-		entry.lastCompleteAt = mo.None[time.Time]()
-		if entry.activeProbe != nil {
-			entry.activeProbe.offlineSettlement = true
-		}
+		entry.invalidateFreshness()
 		return
 	}
 	// A newer settlement supersedes work queued by an earlier trailing timer.
@@ -123,7 +124,7 @@ func (s *Service) stopDebounceLocked(entry *subscriptionEntry) {
 
 // refreshAfterTurn admits a forced pull only for the current trailing timer.
 func (s *Service) refreshAfterTurn(entry *subscriptionEntry, generation uint64, activeAtSettlement *probeSlot) {
-	s.lockWithPreferences(s.lifetime)
+	prefErr := s.lockWithPreferences(s.lifetime)
 	defer s.mu.Unlock()
 	if generation != entry.debounceGen {
 		return
@@ -131,6 +132,9 @@ func (s *Service) refreshAfterTurn(entry *subscriptionEntry, generation uint64, 
 	entry.debounceTimer = nil
 	// A pull that started after settlement already covers this turn.
 	if entry.activeProbe != nil && entry.activeProbe != activeAtSettlement {
+		return
+	}
+	if prefErr != nil {
 		return
 	}
 	s.admitLocked(entry, refreshTurn)

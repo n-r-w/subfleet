@@ -523,3 +523,48 @@ func TestFormatProbeErrorUnwrapsRPCClutter(t *testing.T) {
 	canceledErr := formatProbeError(ctx, pipeErr)
 	require.ErrorIs(t, canceledErr, context.Canceled)
 }
+
+// TestResolvePushSubscriptionIDDeclinesRelativeHome verifies passive push resolution rejects relative homes only.
+func TestResolvePushSubscriptionIDDeclinesRelativeHome(t *testing.T) {
+	// Arrange a clean host CODEX_HOME environment.
+	t.Setenv(launch.HomeEnv, "")
+
+	// Act by resolving default, absolute, relative override, and tilde paths.
+	defaultID, defaultOK := ResolvePushSubscriptionID(nil)
+	absID, absOK := ResolvePushSubscriptionID(map[string]string{launch.HomeEnv: "/srv/codex-abs"})
+	relID, relOK := ResolvePushSubscriptionID(map[string]string{launch.HomeEnv: "./relative-codex"})
+	tildeID, tildeOK := ResolvePushSubscriptionID(map[string]string{launch.HomeEnv: "~/.codex"})
+
+	// Assert default and absolute homes resolve while relative and raw-tilde homes decline passive pushes.
+	require.True(t, defaultOK)
+	require.Equal(t, "codex:default", defaultID)
+	require.True(t, absOK)
+	require.Equal(t, ResolveEnv(map[string]string{launch.HomeEnv: "/srv/codex-abs"}).SubscriptionID, absID)
+	require.False(t, relOK)
+	require.Empty(t, relID)
+	require.False(t, tildeOK)
+	require.Empty(t, tildeID)
+}
+
+// TestAttachStderrDiagnosticPreservesCauseWithoutDuplication verifies stderr attachment and deduplication rules.
+func TestAttachStderrDiagnosticPreservesCauseWithoutDuplication(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a deadline error and an exit error that already embeds stderr text.
+	deadlineErr := fmt.Errorf("await Codex initialize response: %w", context.DeadlineExceeded)
+	const tail = "auth proxy stalled"
+	exitWithStderr := fmt.Errorf("backend Codex app-server process exited: exit status 1\n%s\n", tail)
+
+	// Act by attaching stderr to deadline, empty, already-present, and nil errors.
+	enriched := attachStderrDiagnostic(deadlineErr, tail+"\n")
+	unchangedEmpty := attachStderrDiagnostic(deadlineErr, "   \n")
+	unchangedDuplicate := attachStderrDiagnostic(exitWithStderr, tail+"\n")
+	unchangedNil := attachStderrDiagnostic(nil, tail)
+
+	// Assert stderr is appended once with %w wrapping only when missing and err is non-nil.
+	require.ErrorIs(t, enriched, context.DeadlineExceeded)
+	require.Equal(t, "await Codex initialize response: context deadline exceeded\n"+tail, enriched.Error())
+	require.Equal(t, deadlineErr, unchangedEmpty)
+	require.Equal(t, exitWithStderr, unchangedDuplicate)
+	require.NoError(t, unchangedNil)
+}

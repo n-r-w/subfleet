@@ -299,4 +299,102 @@ done
 		require.Len(t, snap.Groups, 1)
 		require.Equal(t, 75, snap.Groups[0].Windows[0].RemainingPercent)
 	})
+
+	t.Run("relative home declines passive push", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a backend with a relative CODEX_HOME override and no codex_home setting.
+		svc := New("dev-test")
+		pushes := make(chan quotauc.PushObservation, 4)
+		svc.SubscribeQuotaPush(func(obs quotauc.PushObservation) { pushes <- obs })
+		relBackend := config.Backend{
+			Driver:    driver.CodexAppServer,
+			Profile:   "",
+			Bin:       bin,
+			ExtraArgs: nil,
+			Env:       map[string]string{launch.HomeEnv: "relative-codex"},
+			Settings:  []byte(`{"codex_home":""}`),
+		}
+		desc, ok := svc.ResolveSubscription(relBackend)
+		require.True(t, ok)
+		require.NotEmpty(t, desc.SubscriptionID)
+
+		prepared, prepErr := svc.PrepareLaunch(t.Context(), executionuc.LaunchSettings{
+			Initiator:      "",
+			Agent:          "worker",
+			Depth:          1,
+			IdleTTLSeconds: 0,
+			Backend:        relBackend,
+			ServerSettings: nil,
+			ManagedAgent:   "",
+			Role: config.Agent{
+				MemoryScope:      memory.ScopeNone,
+				Permissions:      config.Permissions{},
+				InitialWorkflow:  mo.None[string](),
+				Backend:          "",
+				Description:      "",
+				Model:            "",
+				Thinking:         "",
+				Instructions:     "",
+				InstructionsFile: "",
+				Tools:            nil,
+				ExcludeTools:     nil,
+				Tags:             nil,
+				IdleTTLSeconds:   0,
+				MaxWaitSeconds:   mo.None[int](),
+				Settings:         []byte(`{"mode":"workspace-write"}`),
+			},
+		}, dir)
+		require.NoError(t, prepErr)
+
+		// Act: run a full turn that emits a valid account/rateLimits/updated notification and also probe pull-side.
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		events := make(chan executionuc.DriverEvent)
+		turnDone := make(chan struct{})
+		go func() {
+			for {
+				select {
+				case ev := <-events:
+					if ev.Kind == executionuc.TurnSettled {
+						close(turnDone)
+					}
+					ev.Ack <- nil
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+
+		h, startErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
+			ID:          "session-relative-home",
+			Agent:       "worker",
+			PhysicalCWD: dir,
+			Depth:       1,
+			Epoch:       3,
+			AttemptID:   3,
+			BackendID:   "",
+			Observation: "",
+		}, events)
+		require.NoError(t, startErr)
+		require.NoError(t, h.Submit(ctx, executionuc.Input{
+			Trailing:  nil,
+			Images:    nil,
+			AttemptID: 3,
+			Text:      "hello",
+			Context:   "",
+		}, false))
+
+		select {
+		case <-turnDone:
+		case <-ctx.Done():
+			t.Fatal("turn did not settle")
+		}
+		require.NoError(t, h.Close())
+
+		// Assert zero passive push observations were emitted while pull still returns the configuration error.
+		require.Empty(t, pushes)
+		_, probeErr := svc.ProbeQuota(ctx, relBackend)
+		require.Error(t, probeErr)
+		require.ErrorContains(t, probeErr, "CODEX_HOME")
+	})
 }

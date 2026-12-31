@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"log/slog"
+	"time"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
@@ -48,4 +50,37 @@ func (s *Service) loadQuotaPush() func(quotauc.PushObservation) {
 	fn := s.quotaPush
 	s.quotaPushMu.RUnlock()
 	return fn
+}
+
+// rateLimitsPushHandler builds the passive rate-limit notification callback for a handle's frozen environment.
+// It returns nil when passive push is disabled or CODEX_HOME is an indeterminate relative path.
+func rateLimitsPushHandler(
+	env map[string]string,
+	loadQuotaPush func() func(quotauc.PushObservation),
+) func(context.Context, jsontext.Value) error {
+	if loadQuotaPush == nil {
+		return nil
+	}
+	subscriptionID, ok := codexquota.ResolvePushSubscriptionID(env)
+	if !ok {
+		return nil
+	}
+	return func(obsCtx context.Context, raw jsontext.Value) error {
+		sink := loadQuotaPush()
+		if sink == nil {
+			return nil
+		}
+		obs, err := codexquota.DecodeRateLimitsNotification(subscriptionID, raw, time.Now().UTC())
+		if err != nil {
+			const (
+				warnMsg           = "Ignoring malformed Codex rate limits notification"
+				logKeySubID       = "subscription_id"
+				logKeyPushFailure = "error"
+			)
+			slog.WarnContext(obsCtx, warnMsg, logKeySubID, subscriptionID, logKeyPushFailure, err)
+			return nil
+		}
+		sink(obs)
+		return nil
+	}
 }

@@ -2,16 +2,12 @@ package codex
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"log/slog"
-	"time"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
-	codexquota "github.com/n-r-w/subfleet/internal/infra/driver/codex/quota"
 	codexsession "github.com/n-r-w/subfleet/internal/infra/driver/codex/session"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/settlement"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/submission"
@@ -286,28 +282,7 @@ func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 		AnswerRequest: ops.answerRequest,
 		OnLoss:        func(err error) { s.loss = err },
 		OnUsage:       nil,
-		OnRateLimits:  nil,
-	}
-	if ops.loadQuotaPush != nil {
-		subscriptionID := codexquota.ResolveEnv(plan.Env).SubscriptionID
-		s.transport.OnRateLimits = func(obsCtx context.Context, raw jsontext.Value) error {
-			sink := ops.loadQuotaPush()
-			if sink == nil {
-				return nil
-			}
-			obs, err := codexquota.DecodeRateLimitsNotification(subscriptionID, raw, time.Now().UTC())
-			if err != nil {
-				const (
-					warnMsg           = "Ignoring malformed Codex rate limits notification"
-					logKeySubID       = "subscription_id"
-					logKeyPushFailure = "error"
-				)
-				slog.WarnContext(obsCtx, warnMsg, logKeySubID, subscriptionID, logKeyPushFailure, err)
-				return nil
-			}
-			sink(obs)
-			return nil
-		}
+		OnRateLimits:  rateLimitsPushHandler(plan.Env, ops.loadQuotaPush),
 	}
 	if plan.Bridge.IsSome() {
 		s.transport.OnUsage = s.emit

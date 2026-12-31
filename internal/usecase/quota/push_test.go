@@ -136,3 +136,67 @@ func TestCompletePushRecovers(t *testing.T) {
 		require.Equal(t, 20, view.SummaryWindows[0].RemainingPercent)
 	})
 }
+
+// TestSparsePushOverlayPreservesPulledSiblingsAndMetadata checks per-window overlay during an overlapping pull.
+func TestSparsePushOverlayPreservesPulledSiblingsAndMetadata(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a seeded unnamed group with 5h and weekly windows and start an overlapping pull.
+		f := newFixture(t)
+		svc := newTestService(t, f, oneBackend())
+		fiveHour := quotaWindow("5h", 5*time.Hour, 80)
+		weekly := quotaWindow("wk", 7*24*time.Hour, 80)
+		seeded := domainquota.Group{
+			ID:          "codex",
+			Name:        "",
+			Description: mo.None[string](),
+			Windows:     []domainquota.Window{fiveHour, weekly},
+		}
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		nextProbe(t, f).reply <- successfulProbe(seeded)
+		noProbe(t, f)
+
+		require.NoError(t, svc.RefreshQuota(t.Context()))
+		active := nextProbe(t, f)
+		require.NotNil(t, f.push)
+
+		// Act: send two successive sparse 5h pushes and an extra group while the pull reports an exhausted weekly window.
+		f.push(observation("one", domainquota.Group{
+			ID:          "codex",
+			Name:        "",
+			Description: mo.None[string](),
+			Windows:     []domainquota.Window{quotaWindow("5h", 5*time.Hour, 70)},
+		}))
+		pushed5h := quotaWindow("5h", 5*time.Hour, 60)
+		f.push(observation("one", domainquota.Group{
+			ID:          "codex",
+			Name:        "",
+			Description: mo.None[string](),
+			Windows:     []domainquota.Window{pushed5h},
+		}))
+		pushedBonus := quotaGroup("bonus", quotaWindow("wk", 7*24*time.Hour, 50))
+		f.push(observation("one", pushedBonus))
+
+		pulledWeekly := quotaWindow("wk", 7*24*time.Hour, 0)
+		pulledNamed := domainquota.Group{
+			ID:          "codex",
+			Name:        "Codex",
+			Description: mo.Some("GPT-5"),
+			Windows:     []domainquota.Window{quotaWindow("5h", 5*time.Hour, 90), pulledWeekly},
+		}
+		active.reply <- successfulProbe(pulledNamed)
+		noProbe(t, f)
+
+		// Assert detail and summary retain the latest pushed 5h window, pulled 0% weekly sibling,
+		// pulled group metadata, and the pushed group omitted by the pull.
+		detail := viewQuota(t, svc, true).Subscriptions[0]
+		require.Len(t, detail.Groups, 2)
+		require.Equal(t, "Codex", detail.Groups[0].Name)
+		require.Equal(t, mo.Some("GPT-5"), detail.Groups[0].Description)
+		require.Equal(t, []domainquota.Window{pushed5h, pulledWeekly}, detail.Groups[0].Windows)
+		require.Equal(t, pushedBonus, detail.Groups[1])
+
+		summary := viewQuota(t, svc, false).Subscriptions[0]
+		require.Equal(t, []domainquota.Window{pushed5h, pulledWeekly}, summary.SummaryWindows)
+	})
+}

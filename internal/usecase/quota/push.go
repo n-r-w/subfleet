@@ -42,16 +42,16 @@ func (s *Service) observePush(obs PushObservation) {
 	s.notifier.NotifyQuotaChanged()
 }
 
-// preservePushedData overlays fields observed during a pull while keeping fields only the pull discovered.
+// preservePushedData overlays windows and metadata observed during a pull while keeping pulled fields intact.
 func preservePushedData(pulled, cached domainquota.Snapshot, slot *probeSlot) domainquota.Snapshot {
 	groups := slices.Clone(pulled.Groups)
 	for _, group := range cached.Groups {
-		if _, touched := slot.pushedGroups[group.ID]; !touched {
+		pushed, touched := slot.pushedWindows[group.ID]
+		if !touched {
 			continue
 		}
 		if idx := matchingGroup(groups, group.ID); idx >= 0 {
-			group.Windows = mergeWindows(groups[idx].Windows, group.Windows)
-			groups[idx] = group
+			groups[idx].Windows = mergeWindows(groups[idx].Windows, pushed)
 		} else {
 			groups = append(groups, group)
 		}

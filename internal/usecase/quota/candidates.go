@@ -101,6 +101,14 @@ func (e *subscriptionEntry) clearCache() {
 	e.lastError = mo.None[string]()
 }
 
+// invalidateFreshness marks cached quota stale and fences an active pre-turn pull from re-warming it.
+func (e *subscriptionEntry) invalidateFreshness() {
+	e.lastCompleteAt = mo.None[time.Time]()
+	if e.activeProbe != nil {
+		e.activeProbe.offlineSettlement = true
+	}
+}
+
 // applyProbeResult classifies the candidate, preserving cached data on failures and newer pushes on success.
 func (e *subscriptionEntry) applyProbeResult(slot *probeSlot, result ProbeResult, err error) {
 	snapshot, ok := result.Snapshot.Get()
@@ -108,7 +116,7 @@ func (e *subscriptionEntry) applyProbeResult(slot *probeSlot, result ProbeResult
 	case err != nil:
 		e.recordProbeError(slot, err.Error())
 	case result.Unavailable:
-		if len(slot.pushedGroups) == 0 {
+		if len(slot.pushedWindows) == 0 {
 			e.clearCache()
 			e.state = candidateUnavailable
 		}
@@ -237,7 +245,7 @@ func equalBackend(a, b config.Backend) bool {
 
 // ApplyConfig reconciles quota candidates with the active configuration.
 func (s *Service) ApplyConfig(cfg config.Config) {
-	s.lockWithPreferences(s.lifetime)
+	prefErr := s.lockWithPreferences(s.lifetime)
 	defer s.mu.Unlock()
 	if s.closing {
 		return
@@ -245,7 +253,7 @@ func (s *Service) ApplyConfig(cfg config.Config) {
 	if s.reconcileLocked(discover(cfg, s.collectors)) {
 		s.notifier.NotifyQuotaChanged()
 	}
-	if s.connectedClients > 0 {
+	if prefErr == nil && s.connectedClients > 0 {
 		s.refreshAllLocked(refreshFreshness)
 	}
 }

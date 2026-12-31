@@ -294,3 +294,69 @@ func TestOpenStreamQuotaDeliveredInBusyInterleavedLane(t *testing.T) {
 	require.Equal(t, mo.Some(int64(5)), first.QuotaRev)
 	require.Equal(t, webcontroller.StreamEventMonitorUpdate, second.Kind)
 }
+
+// TestOpenStreamQuotaSamplesAfterAttachAndPreservesOpeningSync verifies quota sampling follows AttachClient
+// and queued opening-sync frames drain before any ready quota_changed wake is interleaved.
+func TestOpenStreamQuotaSamplesAfterAttachAndPreservesOpeningSync(t *testing.T) {
+	t.Parallel()
+	// Arrange an opening task stream where AttachClient runs before QuotaState and quotaWake is already closed.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+	tracker := NewMockQuotaClientTracker(ctrl)
+
+	wake0 := make(chan struct{})
+	wake1 := make(chan struct{})
+	close(wake0)
+	gomock.InOrder(
+		tracker.EXPECT().AttachClient().Return(func() {}).Times(1),
+		source.EXPECT().QuotaState().Return(int64(1), wake0),
+		source.EXPECT().QuotaState().Return(int64(2), wake1),
+	)
+	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
+	source.EXPECT().WorkspaceState().Return(int64(0), nil)
+	source.EXPECT().SubscribeChanges().Return(nil)
+	source.EXPECT().SubscribeOutcomes("task-1").Return(nil, nil)
+	source.EXPECT().SubscribeHistory("task-1").Return(nil, nil)
+	source.EXPECT().SubscribeTaskActivity("task-1").Return(nil, nil)
+	source.EXPECT().FleetCut().Return(FleetCut{
+		BootID:      continuityBoot,
+		FleetRev:    0,
+		RegistryRev: 0,
+	})
+	source.EXPECT().OutcomesCut().Return(OutcomesCut{
+		BootID:      continuityBoot,
+		OutcomesRev: 0,
+	})
+	repo.EXPECT().ReadTaskActivity(gomock.Any(), "task-1", int64(0), 0, maxLiveCatchUpRows).
+		Return(ActivityPage{}, TaskActivityMissing, nil)
+
+	svc := New(repo, source, nil, nil, "", mo.None[string](), nil, nil, nil, tracker)
+
+	// Act by opening a stream whose opening sync queues both stream_synced and task_changed.
+	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
+		TaskID:      mo.Some("task-1"),
+		SessionID:   mo.None[string](),
+		AfterSeq:    0,
+		TaskDigest:  mo.Some("digest-old"),
+		FleetCut:    mo.None[string](),
+		OutcomesCut: mo.None[string](),
+		Monitor:     false,
+		MonitorOnly: false,
+	})
+	require.NoError(t, err)
+	defer stream.Close()
+
+	first, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	second, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	third, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+
+	// Assert opening sync finishes (stream_synced then task_changed) before quota_changed is delivered.
+	require.Equal(t, webcontroller.StreamEventStreamSynced, first.Kind)
+	require.Equal(t, webcontroller.StreamEventTaskChanged, second.Kind)
+	require.Equal(t, webcontroller.StreamEventQuotaChanged, third.Kind)
+	require.Equal(t, mo.Some(int64(2)), third.QuotaRev)
+}

@@ -179,11 +179,21 @@ func TestResolveLexicalIdentity(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("XDG_DATA_HOME", "")
 
-	// Act by resolving default and unrelated-selector configurations.
+	// Act by resolving default, explicit default .gemini, and unrelated-selector configurations.
 	defaultDesc := Resolve(Selectors{
 		Executable: "agy",
 		Env:        nil,
 		ExtraArgs:  nil,
+	})
+	explicitDefaultHyphen := Resolve(Selectors{
+		Executable: "agy",
+		Env:        nil,
+		ExtraArgs:  []string{"--gemini-dir", ".gemini"},
+	})
+	explicitDefaultUnderscore := Resolve(Selectors{
+		Executable: "agy",
+		Env:        nil,
+		ExtraArgs:  []string{"--gemini_dir=./.gemini/"},
 	})
 	unrelatedDesc := Resolve(Selectors{
 		Executable: "/custom/agy",
@@ -191,16 +201,18 @@ func TestResolveLexicalIdentity(t *testing.T) {
 			"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
 			"OTHER_ENV":                   "value",
 		},
-		ExtraArgs: []string{"--add-dir", "/tmp", "--", "--gemini-dir", "/after-delimiter"},
+		ExtraArgs: []string{"--add-dir", "/tmp", "--", "--gemini-dir", "/after-delimiter", "--gemini_dir", "/after"},
 	})
 
-	// Assert both yield the canonical default subscription descriptor.
+	// Assert default, explicit default .gemini, and unrelated configs yield the canonical default descriptor.
 	require.Equal(t, "antigravity:default", defaultDesc.SubscriptionID)
 	require.Equal(t, "Antigravity", defaultDesc.ProviderLabel)
 	require.Equal(t, "AGY", defaultDesc.ShortProviderLabel)
+	require.Equal(t, defaultDesc, explicitDefaultHyphen)
+	require.Equal(t, defaultDesc, explicitDefaultUnderscore)
 	require.Equal(t, defaultDesc, unrelatedDesc)
 
-	// Act by resolving --gemini-dir in separate, equals, spaced, trailing-slash, and repeated forms.
+	// Act by resolving --gemini-dir and --gemini_dir in separate, equals, spaced, trailing-slash, and repeated forms.
 	dirSpace := Resolve(Selectors{
 		Executable: "agy",
 		Env:        nil,
@@ -211,18 +223,36 @@ func TestResolveLexicalIdentity(t *testing.T) {
 		Env:        nil,
 		ExtraArgs:  []string{"--gemini-dir=/tmp/my dir/"},
 	})
+	dirUnderscoreSpace := Resolve(Selectors{
+		Executable: "agy",
+		Env:        nil,
+		ExtraArgs:  []string{"--gemini_dir", "/tmp/my dir"},
+	})
+	dirUnderscoreEquals := Resolve(Selectors{
+		Executable: "agy",
+		Env:        nil,
+		ExtraArgs:  []string{"--gemini_dir=/tmp/my dir/"},
+	})
 	dirRepeated := Resolve(Selectors{
 		Executable: "agy",
 		Env:        nil,
-		ExtraArgs:  []string{"--gemini-dir", "/tmp/ignored", "--gemini-dir=/tmp/my dir"},
+		ExtraArgs:  []string{"--gemini_dir", "/tmp/ignored", "--gemini-dir=/tmp/my dir"},
+	})
+	dirResetToDefault := Resolve(Selectors{
+		Executable: "agy",
+		Env:        nil,
+		ExtraArgs:  []string{"--gemini-dir", "/tmp/my dir", "--gemini_dir", ".gemini"},
 	})
 
-	// Assert equivalent --gemini-dir selectors yield the exact same hashed ID with 12 hex characters.
+	// Assert equivalent directory selectors yield the exact same hashed ID with 12 hex characters.
 	require.True(t, strings.HasPrefix(dirSpace.SubscriptionID, "antigravity:"))
 	require.NotEqual(t, "antigravity:default", dirSpace.SubscriptionID)
 	require.Len(t, strings.TrimPrefix(dirSpace.SubscriptionID, "antigravity:"), 12)
 	require.Equal(t, dirSpace, dirEqualsClean)
+	require.Equal(t, dirSpace, dirUnderscoreSpace)
+	require.Equal(t, dirSpace, dirUnderscoreEquals)
 	require.Equal(t, dirSpace, dirRepeated)
+	require.Equal(t, defaultDesc, dirResetToDefault)
 
 	// Act by resolving distinct env overrides.
 	geminiHome := Resolve(Selectors{
@@ -302,20 +332,47 @@ func TestResolveMatchesDaemonEnvironment(t *testing.T) {
 	require.Equal(t, partialOverride, partialOverrideWithSameXDG)
 }
 
-// TestUsageArgsForwardsEffectiveGeminiDir verifies usage argv construction with and without --gemini-dir.
-func TestUsageArgsForwardsEffectiveGeminiDir(t *testing.T) {
+// TestExtractGeminiDirAndUnsupportedOverride verifies both flag spellings, default equivalence, and probe rejection.
+func TestExtractGeminiDirAndUnsupportedOverride(t *testing.T) {
 	t.Parallel()
 
-	// Act and assert default, repeated, reset, and delimiter-separated extra_args.
-	require.Equal(t, []string{"usage", "--json"}, usageArgs(nil))
-	require.Equal(t, []string{"usage", "--json"}, usageArgs([]string{"--add-dir", "/tmp"}))
-	require.Equal(t, []string{"usage", "--json"}, usageArgs([]string{"--", "--gemini-dir", "/ignored"}))
-	require.Equal(t, []string{"usage", "--json"}, usageArgs([]string{"--gemini-dir", "/first", "--gemini-dir="}))
-	require.Equal(t, []string{"--gemini-dir", "/tmp/dir b", "usage", "--json"}, usageArgs([]string{
+	// Act and assert default, repeated, mixed-spelling, explicit .gemini, reset, and delimiter-separated extra_args.
+	require.Empty(t, extractGeminiDir(nil))
+	require.Empty(t, extractGeminiDir([]string{"--add-dir", "/tmp"}))
+	require.Empty(t, extractGeminiDir([]string{"--", "--gemini-dir", "/ignored", "--gemini_dir", "/ignored-2"}))
+	require.Empty(t, extractGeminiDir([]string{"--gemini-dir", ".gemini"}))
+	require.Empty(t, extractGeminiDir([]string{"--gemini_dir=./.gemini/"}))
+	require.Empty(t, extractGeminiDir([]string{"--gemini-dir", "/first", "--gemini_dir="}))
+	require.Empty(t, extractGeminiDir([]string{"--gemini_dir", "/first", "--gemini-dir", "./.gemini"}))
+	require.Equal(t, "/tmp/dir b", extractGeminiDir([]string{
 		"--gemini-dir", "/tmp/dir a",
-		"--gemini-dir=/tmp/dir b/",
+		"--gemini_dir=/tmp/dir b/",
 		"--gemini-dir", "--other-flag",
 	}))
+	require.Equal(t, "/tmp/dir c", extractGeminiDir([]string{
+		"--gemini_dir", "/tmp/dir a",
+		"--gemini-dir", "/tmp/dir c",
+	}))
+
+	// Act by probing non-default directory overrides for both flag spellings without an executable present.
+	for _, args := range [][]string{
+		{"--gemini-dir", "/tmp/custom-a"},
+		{"--gemini_dir=/tmp/custom-b"},
+	} {
+		_, err := Probe(t.Context(), Selectors{
+			Executable: "/nonexistent/agy",
+			Env:        nil,
+			ExtraArgs:  args,
+		})
+
+		// Assert an actionable unsupported-override error is returned instead of launching the CLI.
+		require.Error(t, err)
+		require.ErrorContains(t, err, "--gemini-dir")
+		require.ErrorContains(t, err, "--gemini_dir")
+		require.ErrorContains(t, err, "GEMINI_CLI_HOME")
+		require.ErrorContains(t, err, "XDG_CONFIG_HOME")
+		require.ErrorContains(t, err, "XDG_DATA_HOME")
+	}
 }
 
 func uniqueStrings(values []string) map[string]struct{} {

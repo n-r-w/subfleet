@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -82,26 +83,46 @@ func Probe(ctx context.Context, backend config.Backend, clientVersion string) (q
 		})
 	}
 	stopCancel := context.AfterFunc(ctx, closeProcess)
-	defer func() {
+	teardown := func() {
 		stopCancel()
 		closeProcess()
 		<-scanDone
-	}()
+	}
+	defer teardown()
 
+	var result quotauc.ProbeResult
+	var probeErr error
 	if startErr != nil {
-		return quotauc.ProbeResult{}, formatProbeError(ctx, startErr)
+		probeErr = formatProbeError(ctx, startErr)
+	} else {
+		transport := codexsession.Transport{
+			Process:       process,
+			Frames:        frames,
+			ReadScanErr:   func() error { return scanErr },
+			AnswerRequest: requests.ServerReply,
+			OnLoss:        nil,
+			OnUsage:       nil,
+			OnRateLimits:  nil,
+		}
+		result, probeErr = runProbeRPCs(ctx, &transport, clientVersion)
 	}
+	teardown()
+	if probeErr != nil {
+		return quotauc.ProbeResult{}, attachStderrDiagnostic(probeErr, process.Stderr())
+	}
+	return result, nil
+}
 
-	transport := codexsession.Transport{
-		Process:       process,
-		Frames:        frames,
-		ReadScanErr:   func() error { return scanErr },
-		AnswerRequest: requests.ServerReply,
-		OnLoss:        nil,
-		OnUsage:       nil,
-		OnRateLimits:  nil,
+// attachStderrDiagnostic appends a drained process stderr tail to probe failures when not already present.
+func attachStderrDiagnostic(err error, stderr string) error {
+	if err == nil {
+		return nil
 	}
-	return runProbeRPCs(ctx, &transport, clientVersion)
+	trimmed := strings.TrimSpace(stderr)
+	if trimmed == "" || strings.Contains(err.Error(), trimmed) {
+		return err
+	}
+	return fmt.Errorf("%w\n%s", err, trimmed)
 }
 
 // scanProbeFrames reads LF-delimited JSON-RPC frames from stdout until EOF, error, or cancellation.
