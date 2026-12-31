@@ -539,32 +539,92 @@ describe('useQuota', () => {
     expect(result.current.updatedAt).toBe('2026-12-30T10:20:00Z');
   });
 
-  // Reconciles the authoritative disabled list before a queued toggle after an ambiguous PATCH failure, while definite 4xx rejections keep the base clean.
-  it('reconciles ambiguous PATCH failures before queued toggles without blocking definite 4xx rejections', async () => {
-    // Arrange initial state where the first PATCH commits on the server but returns a truncated body, followed by a definite 400 rejection.
+  // Reconciles the authoritative RM50 disabled list before a queued toggle after an ambiguous PATCH failure, without overwriting open detail or blocking definite 4xx rejections.
+  it('reconciles ambiguous PATCH failures via RM50 settings without clobbering open detail or blocking definite 4xx rejections', async () => {
+    // Arrange initial state where the first PATCH commits on the server but returns a truncated body,
+    // reconciliation runs against GET /api/v1/web/settings?namespace=quota, and a later definite 400 skips reconciliation.
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
     let serverDisabled: string[] = [];
-    let quotaGets = 0;
+    let settingsReconcileGets = 0;
+    let failNextSettingsRead = false;
+    let holdSettingsRead = false;
+    let releaseSettingsRead: (() => void) | null = null;
     const patchPayloads: string[][] = [];
     const patchHandlers: Array<() => void> = [];
+
+    const baseSubs = [
+      ...makeQuotaResponse().subscriptions,
+      {
+        id: 'codex:work',
+        name: 'codex_work',
+        short_name: 'codex_work',
+        enabled: true,
+        updated_at: '2026-12-30T09:58:12Z',
+        has_error: false,
+        summary_windows: [
+          { key: '5h', label: '5h', duration_seconds: 18000, remaining_percent: 90 },
+        ],
+      },
+    ];
+
+    const detailWithGroups = makeQuotaResponse({
+      updated_at: '2026-12-30T12:00:00Z',
+      subscriptions: baseSubs.map((sub) => ({
+        ...sub,
+        updated_at: '2026-12-30T12:00:00Z',
+        groups: [{ name: 'Gemini Models', windows: sub.summary_windows }],
+      })),
+    });
 
     vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
       const url = String(input);
       if (url === '/api/v1/web/quota') {
-        quotaGets += 1;
         return Promise.resolve(
           Response.json(
             makeQuotaResponse({
               disabled_subscriptions: [...serverDisabled],
-              subscriptions: makeQuotaResponse().subscriptions.map((sub) => ({
+              subscriptions: baseSubs.map((sub) => ({
                 ...sub,
                 enabled: !serverDisabled.includes(sub.id),
               })),
             }),
           ),
         );
+      }
+      if (url === '/api/v1/web/quota?detail=true') {
+        return Promise.resolve(
+          Response.json({
+            ...detailWithGroups,
+            disabled_subscriptions: [...serverDisabled],
+            subscriptions: detailWithGroups.subscriptions.map((sub) => ({
+              ...sub,
+              enabled: !serverDisabled.includes(sub.id),
+            })),
+          }),
+        );
+      }
+      if (url === '/api/v1/web/settings?namespace=quota') {
+        settingsReconcileGets += 1;
+        if (failNextSettingsRead) {
+          failNextSettingsRead = false;
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: 'database locked' }), {
+              status: 500,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        const reply = () =>
+          Response.json({ namespaces: [makeSettingsPatchResponse('remaining', serverDisabled)] });
+        if (holdSettingsRead) {
+          holdSettingsRead = false;
+          return new Promise<Response>((resolve) => {
+            releaseSettingsRead = () => resolve(reply());
+          });
+        }
+        return Promise.resolve(reply());
       }
       if (url === '/api/v1/web/settings/quota' && init?.method === 'PATCH') {
         const body = JSON.parse(String(init.body)) as {
@@ -609,10 +669,11 @@ describe('useQuota', () => {
         <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
       ),
     });
-    await waitFor(() => expect(result.current.subscriptions).toHaveLength(2));
-    const getsBeforeToggle = quotaGets;
+    await waitFor(() => expect(result.current.subscriptions).toHaveLength(3));
 
-    // Act by queueing disable A then disable B, then interrupting A's reply after server commit.
+    // Act by queueing disable A then disable B, failing the first RM50 reconciliation read,
+    // and asserting B does NOT send a stale replacement until RM50 confirms [A].
+    failNextSettingsRead = true;
     act(() => {
       result.current.setSubscriptionEnabled('antigravity:default', false);
       result.current.setSubscriptionEnabled('codex:default', false);
@@ -623,19 +684,47 @@ describe('useQuota', () => {
     await act(async () => {
       patchHandlers[0]?.();
     });
+    await waitFor(() => expect(settingsReconcileGets).toBe(1));
+    await waitFor(() => expect(result.current.saveError).toContain('database locked'));
+    expect(patchPayloads).toHaveLength(1);
 
-    // Assert B reconciles [A] via GET before sending [A, B].
+    // Act by holding the next RM50 reconciliation while opening detail, confirming open detail stays intact.
+    holdSettingsRead = true;
+    act(() => {
+      result.current.setSubscriptionEnabled('codex:default', false);
+    });
+    await waitFor(() => expect(releaseSettingsRead).not.toBeNull());
+    act(() => {
+      result.current.setPopoverOpen(true);
+    });
+    await waitFor(() => expect(result.current.updatedAt).toBe('2026-12-30T12:00:00Z'));
+    expect(result.current.subscriptions[0]?.groups).toHaveLength(1);
+
+    await act(async () => {
+      releaseSettingsRead?.();
+    });
+
+    // Assert B reconciles [A] via RM50 settings before sending [A, B] without clobbering open detail groups.
     await waitFor(() => expect(patchPayloads).toHaveLength(2));
-    expect(quotaGets).toBeGreaterThan(getsBeforeToggle);
+    expect(settingsReconcileGets).toBe(2);
     expect(patchPayloads[1]).toEqual(['antigravity:default', 'codex:default']);
+    expect(result.current.updatedAt).toBe('2026-12-30T12:00:00Z');
+    expect(result.current.subscriptions[0]?.groups).toHaveLength(1);
 
     await act(async () => {
       patchHandlers[1]?.();
     });
-    await waitFor(() => expect(result.current.subscriptions.every((s) => !s.enabled)).toBe(true));
+    await waitFor(() => {
+      expect(
+        result.current.subscriptions.find((s) => s.id === 'antigravity:default')?.enabled,
+      ).toBe(false);
+      expect(result.current.subscriptions.find((s) => s.id === 'codex:default')?.enabled).toBe(
+        false,
+      );
+    });
 
-    // Act by queueing re-enable A (definite 400) followed by re-enable B; assert B skips reconciliation and sends [A].
-    const getsBeforeClientReject = quotaGets;
+    // Act by queueing re-enable A (definite 400) followed by re-enable B; assert B skips RM50 reconciliation and sends [A].
+    const reconcilesBeforeClientReject = settingsReconcileGets;
     act(() => {
       result.current.setSubscriptionEnabled('antigravity:default', true);
       result.current.setSubscriptionEnabled('codex:default', true);
@@ -645,7 +734,7 @@ describe('useQuota', () => {
       patchHandlers[2]?.();
     });
     await waitFor(() => expect(patchPayloads).toHaveLength(4));
-    expect(quotaGets).toBe(getsBeforeClientReject);
+    expect(settingsReconcileGets).toBe(reconcilesBeforeClientReject);
     expect(patchPayloads[3]).toEqual(['antigravity:default']);
     await act(async () => {
       patchHandlers[3]?.();

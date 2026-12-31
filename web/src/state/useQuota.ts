@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchQuota, triggerQuotaRefresh } from '../api/quota';
 import {
+  fetchSettings,
   patchSettings,
   readStringListSetting,
   readStringSetting,
@@ -292,16 +293,21 @@ export function useQuota(connectionState: StreamConnectionState): QuotaControlle
         return { kind: 'mode' as const, intent, confirmedMode };
       }
 
-      // After an ambiguous PATCH failure, fetch the authoritative server list inside the serialized
-      // mutation queue before computing the next replacement so a committed write is never lost.
+      // After an ambiguous PATCH failure, reconcile directly from authoritative RM50 settings inside
+      // the serialized mutation queue so SQLite read failures propagate and open detail is never overwritten.
       if (disabledBaseUncertainRef.current) {
-        const reconciled = await fetchQuota(false);
-        lastConfirmedDisabledRef.current = Array.isArray(reconciled.disabled_subscriptions)
-          ? [...reconciled.disabled_subscriptions]
-          : [];
+        const list = await fetchSettings(undefined, undefined, QUOTA_SETTINGS_NAMESPACE);
+        const quotaNamespace = list.namespaces.find(
+          (ns) => ns.namespace === QUOTA_SETTINGS_NAMESPACE,
+        );
+        const reconciledDisabled = quotaNamespace
+          ? readStringListSetting(quotaNamespace, DISABLED_SUBSCRIPTIONS_KEY)
+          : undefined;
+        if (!reconciledDisabled) {
+          throw new Error('Could not verify saved subscription quota preferences.');
+        }
+        lastConfirmedDisabledRef.current = [...reconciledDisabled];
         disabledBaseUncertainRef.current = false;
-        summaryAcceptedSeqRef.current = ++acceptedSeqRef.current;
-        queryClient.setQueryData(QUOTA_SUMMARY_KEY, toSummarySnapshot(reconciled));
       }
 
       // Compute the replacement list at execution time from the latest confirmed state so rapid

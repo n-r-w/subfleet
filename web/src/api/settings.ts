@@ -44,9 +44,11 @@ function settingsUrl(project?: string, namespace?: string) {
 }
 
 /** Reads resolved settings including inheritance and explicitness. */
-export function fetchSettings(project?: string, signal?: AbortSignal) {
+export function fetchSettings(project?: string, signal?: AbortSignal, namespace?: string) {
+  const base = settingsUrl(project);
+  const url = namespace ? `${base}?namespace=${encodeURIComponent(namespace)}` : base;
   return requestJson<SettingsSchemas['WebSettingsListResponse']>(
-    settingsUrl(project),
+    url,
     { signal, cache: 'no-store' },
     settingsError,
   );
