@@ -6,7 +6,7 @@ Conventions for designing, implementing, testing, building, and mocking Subfleet
 
 Apply when designing or changing the corresponding UI surface:
 
-- Buttons, headers, Top Bar, navigation transitions, overflow and row context menus, stream scroll controls, queue editing, and file/change trees: `docs/guidelines/ui-controls-and-navigation.md`
+- Buttons, asynchronous loading and continuation controls, headers, Top Bar, navigation transitions, overflow and row context menus, stream scroll controls, queue editing, and file/change trees: `docs/guidelines/ui-controls-and-navigation.md`
 - Dates, times, durations, entity icons, lifecycle statuses, disclosure rows, entity cards, metadata strips, and horizontal truncation priority: `docs/guidelines/ui-time-and-metadata.md`
 
 ## Information Visibility and Error Messages

@@ -1,6 +1,6 @@
 # UI Buttons, Header Navigation, and Stream Scroll Controls Guidelines
 
-This guideline defines the single canonical convention for button visual hierarchy, panel header layout, Top Bar sidebar toggles, step-back and dismissal transitions, stream scroll navigation, and queue editing across Subfleet's Web Workbench.
+This guideline defines the single canonical convention for button visual hierarchy, asynchronous loading and continuation controls, panel header layout, Top Bar sidebar toggles, step-back and dismissal transitions, stream scroll navigation, and queue editing across Subfleet's Web Workbench.
 
 For dates, times, durations, entity icons, lifecycle status marks, event grammar, and horizontal text truncation priority, see [`ui-time-and-metadata.md`](ui-time-and-metadata.md).
 
@@ -35,6 +35,14 @@ Framed and filled text buttons (`Primary`, `Danger`, `Secondary`) are reserved e
 - **Secondary (framed neutral text):** secondary dialog/form actions (`Cancel`, `Try again`, `Retry`). Do not use framed `Secondary` buttons for header navigation, icon utilities, or manual stream pagination (`Load earlier entries`).
 - **Stable action targets:** asynchronous status changes must not move adjacent actions. Size a split action for its longest expected label and spinner, constrain it to the pane, and keep the menu trigger in place. For compact text buttons with a loading spinner, use `sf-stable-loading` to reserve the icon and gap while keeping the label visible. Anchor cancellation independently of changing progress text.
 - **Compact sizing and natural content width:** framed and filled action buttons (`Primary`, `Danger`, `Secondary`) in panels, drawers, modals, and forms use compact sizing (`size="small"`) and natural content width (`width: auto` / `justify-self: start` / `align-self: flex-start`). Never stretch an action button across the full width of a resizable pane, drawer, or form via `block`, `width: 100%`, `flex: 1`, or unguarded CSS Grid `stretch`. Full-width buttons are reserved strictly for narrow sidebar list/footer rows or popover menu items where the button itself represents a row control (such as `Load more` or `Archive` in the Chats sidebar).
+
+### Asynchronous Loading, Continuation, and Retry Controls
+
+Every control that triggers an asynchronous fetch, incremental page load (`Load more`, `+N more`, `More corrections`), or failed-read retry must protect the user from blind repeat clicks and make progress unambiguous:
+
+- **Immediate in-flight locking:** disable the control immediately while its request is in flight (both interactively and visually, including plain `<button>` link controls) and ignore repeat activations in the handler so rapid clicks never queue duplicate page loads or cancel and restart an active fetch. During an unrelated background refresh of the same list, keep continuation controls disabled without showing an active loading spinner on them.
+- **Unmistakable, spatially stable progress feedback:** show a loading spinner directly on the activated control while its user-triggered fetch or retry is in flight. Do not rely on subtle disabled dimming alone, and do not swap the button label to a generic `Loading…` without a spinner. Reserve the spinner slot (for example, with `sf-stable-loading` on compact text buttons) so text and neighboring controls stay stable.
+- **Observable outcome and inline error recovery:** show the remaining unloaded count on continuation controls whenever the total is known (for example, `Load more (N)`), and never let a manual continuation silently absorb fetched entries behind a collapsed group or display cap with no visible change on screen. Render continuation errors and their `Retry` trigger inline next to the continuation control rather than in a distant banner at the opposite end of a scrollable list.
 
 ### Keep Confirmations Close to the Trigger
 
