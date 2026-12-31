@@ -31,8 +31,8 @@ it('copies a relative reference and offers manual copy when the clipboard is den
   const item = await screen.findByRole('menuitem', { name: 'Copy relative line reference' });
   // Assert the preview retains the filename and range while copying the full value.
   expect(screen.queryByRole('menuitem', { name: /^Open in / })).toBeNull();
-  expect(item).toHaveTextContent('…');
   expect(item).toHaveTextContent('file.ts#L18-L26');
+  expect(screen.getByRole('menuitem', { name: 'Copy relative path' })).not.toHaveTextContent('#L');
   fireEvent.click(item);
   expect(writeText).toHaveBeenLastCalledWith(relative);
   // Act by requesting the absolute reference after clipboard access is lost.

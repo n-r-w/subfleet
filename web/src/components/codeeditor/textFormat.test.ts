@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countSourceLines, parseDiskText, serializeDiskText, sourceExcerpt } from './textFormat';
+import { countSourceLines, parseDiskText, serializeDiskText } from './textFormat';
 
 describe('textFormat', () => {
   // LF, CRLF, BOM, and exact trailing-newline presence/absence round-trip byte-for-byte.
@@ -69,22 +69,5 @@ describe('textFormat', () => {
     );
     expect(parsedCr.format).toEqual({ eol: '\n', hasBom: false, mixedEol: true });
     expect(serializeDiskText(parsedCr.doc, parsedCr.format)).toBe('one\ntwo\nthree');
-  });
-
-  // Excerpts exclude the phantom trailing EOF row and omit the last line's terminator.
-  it('extracts inclusive line ranges from Text without phantom EOF lines', () => {
-    // Arrange a three-line CRLF document with a trailing newline (4 CM6 lines, 3 real source lines).
-    const raw = 'one\r\ntwo\r\nthree\r\n';
-    const { doc, format } = parseDiskText(raw);
-
-    // Act by extracting single and multi-line ranges.
-    const singleFromDoc = sourceExcerpt(doc, { start: 2, end: 2 }, format.eol);
-    const multiFromDoc = sourceExcerpt(doc, { start: 2, end: 4 }, format.eol);
-
-    // Assert clamping to real source lines and separator preservation.
-    expect(doc.lines).toBe(4);
-    expect(countSourceLines(doc)).toBe(3);
-    expect(singleFromDoc).toBe('two');
-    expect(multiFromDoc).toBe('two\r\nthree');
   });
 });

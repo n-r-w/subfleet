@@ -48,7 +48,6 @@ function BlameHarness({ fallbackFocus }: { fallbackFocus: () => void }) {
           doc={Text.of(['line 1', 'line 2', 'line 3'])}
           externalSyncVersion={0}
           editable
-          scrollNonce={0}
           className="sf-cm-has-blame"
           extensions={extensions}
         />

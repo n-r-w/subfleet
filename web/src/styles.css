@@ -2872,7 +2872,6 @@ button.sf-parent-chip:hover {
     gap: 3px;
   }
 
-  .sf-viewer-header .sf-line-chip,
   .sf-viewer-header .ant-segmented-item-label {
     font-size: 11px;
     padding-inline: 4px;

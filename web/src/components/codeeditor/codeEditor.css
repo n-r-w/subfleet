@@ -49,15 +49,6 @@
   color: var(--sf-text);
 }
 
-/* Selected or located source lines. */
-.sf-code-surface .cm-line.sf-line-target {
-  background: color-mix(in srgb, var(--sf-accent) 16%, transparent);
-}
-
-.sf-code-surface .cm-line.sf-line-target-edge {
-  box-shadow: inset 2px 0 0 var(--sf-accent);
-}
-
 /* Unified and Split CodeMirror 6 diff surface. */
 .sf-diff-surface {
   --sf-diff-add-bg: color-mix(in srgb, var(--sf-hl-addition) 14%, transparent);

@@ -36,7 +36,7 @@ import { usePreference } from '../../state/usePreference';
 import { useRetainedQueryError } from '../../state/useRetainedQueryError';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { detachedCheckoutLabel } from '../../utils/format';
-import type { CodeDiffHandle } from '../codeeditor/CodeDiffSurface';
+import type { CodeDiffHandle, CodeDiffSurfaceProps } from '../codeeditor/CodeDiffSurface';
 import {
   createDiscardOverflowItem,
   DIRTY_ACTION_WIDTHS,
@@ -44,6 +44,7 @@ import {
   DirtyIndicatorDot,
 } from '../codeeditor/DirtyActions';
 import { EditorNotices } from '../codeeditor/EditorNotices';
+import type { EditorTarget } from '../codeeditor/lineSelection';
 import { parseDiskText } from '../codeeditor/textFormat';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
@@ -239,6 +240,8 @@ function isStale(error: unknown) {
 
 /** Renders a single read-only text diff section with memoized logical LF documents. */
 function ReadOnlyTextSection({
+  menuOptions,
+  onLineTarget,
   section,
   layout,
   lineWrap,
@@ -250,6 +253,10 @@ function ReadOnlyTextSection({
   onExpandUnchanged,
   onLayoutChange,
 }: {
+  /** Historical path actions and active pane reporting. */
+  menuOptions: CodeDiffSurfaceProps['menuOptions'];
+  /** Clears a previous working selection when this section becomes active. */
+  onLineTarget: CodeDiffSurfaceProps['onLineTarget'];
   /** Bounded non-editable text section from WebDiff. */
   section: WebDiffSection;
   /** Active Split or Unified presentation. */
@@ -276,6 +283,11 @@ function ReadOnlyTextSection({
   const newDoc = useMemo(() => parseDiskText(section.new_content ?? '').doc, [section.new_content]);
   return (
     <LazyCodeDiffSurface
+      menuOptions={{
+        ...menuOptions,
+        editorPath: deletedFile ? undefined : menuOptions?.editorPath,
+      }}
+      onLineTarget={onLineTarget}
       oldDoc={oldDoc}
       newDoc={newDoc}
       oldName={section.old_name}
@@ -924,7 +936,18 @@ function SelectedDiff({
     if (checkout.removed || refreshBusy) return;
     void refreshDiff();
   };
+  const [lineTarget, setLineTarget] = useState<EditorTarget>();
+  // Only layout switches transfer the working selection; staging away the pane ends it.
+  if (!activeEditableSection && lineTarget) setLineTarget(undefined);
+  // A reload can clamp the selection after header blur without activating an inactive pane.
+  function updateLineTarget(target: EditorTarget | undefined, passive = false) {
+    setLineTarget((current) => (passive && !current ? current : target));
+  }
+  const workingTarget = activeEditableSection && !deleted ? lineTarget : undefined;
+  const editorLine = workingTarget?.start;
+  const menuOptions = { ...reference, editorPath };
   const editorMenu = useHeaderEditorMenu({
+    line: editorLine,
     absPath: editorPath,
     isDir: false,
     onAction: () => closeOverflow.current?.(),
@@ -1228,7 +1251,12 @@ function SelectedDiff({
               overflowing={overflowKeys.size > 0}
             />
             {dirty && <DirtyIndicatorDot />}
-            {reference && <PathCopyMenu {...reference} />}
+            {reference && (
+              <PathCopyMenu
+                {...reference}
+                lineRange={workingTarget?.selected ? workingTarget : undefined}
+              />
+            )}
           </>
         }
         tools={
@@ -1254,7 +1282,7 @@ function SelectedDiff({
               />
             )}
             {!overflowKeys.has('editor') && (
-              <OpenInEditorButton absPath={editorPath} isDir={false} compact />
+              <OpenInEditorButton line={editorLine} absPath={editorPath} isDir={false} compact />
             )}
             {showInlineDisplayControls && (
               <>
@@ -1484,6 +1512,8 @@ function SelectedDiff({
                             {section.kind === 'text' ? (
                               isWorking ? (
                                 <LazyCodeDiffSurface
+                                  menuOptions={menuOptions}
+                                  onLineTarget={updateLineTarget}
                                   revealFirstChange={sectionIndex === 0}
                                   oldDoc={editableOldDoc}
                                   newDoc={buffer.state.currentDoc}
@@ -1504,6 +1534,8 @@ function SelectedDiff({
                                 />
                               ) : (
                                 <ReadOnlyTextSection
+                                  menuOptions={menuOptions}
+                                  onLineTarget={updateLineTarget}
                                   revealFirstChange={sectionIndex === 0}
                                   section={section}
                                   layout={activeLayout}

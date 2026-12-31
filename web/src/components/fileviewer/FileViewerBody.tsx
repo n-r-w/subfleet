@@ -9,7 +9,8 @@ import type { FileTarget } from '../../state/sourceFiles';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
 import { type CodeSourceHandle, CodeSourceSurface } from '../codeeditor/CodeSourceSurface';
 import { EditorNotices } from '../codeeditor/EditorNotices';
-import type { LineRange, TextFormat } from '../codeeditor/textFormat';
+import type { EditorTarget } from '../codeeditor/lineSelection';
+import type { TextFormat } from '../codeeditor/textFormat';
 import type { ExternalDiskNotice, SaveConflict } from '../codeeditor/useDocumentBuffer';
 import { ReadStatus } from '../ui/ReadIssue';
 import { useCopyText } from '../ui/useCopyText';
@@ -127,13 +128,10 @@ interface BodyProps {
   backgroundFailure?: boolean;
   /** Whether the document was opened directly from the Files browser rather than a transcript grant. */
   isBrowserOpen?: boolean;
-  /** Interactive selection, separate from a file locator. */
-  selectedRange?: LineRange;
   /** Shared key for replacing the viewer's copy feedback. */
   copyNotice?: string;
-  /** Whether the incoming locator highlights rows before the user selects or clears lines. */
-  highlightLocator?: boolean;
-  onSelectRange?: (range?: LineRange) => void;
+  /** Publishes the live source target for header actions. */
+  onTargetChange: (target?: EditorTarget) => void;
   /** Whether a user-triggered stale Refresh or browser Retry fetch is currently in flight. */
   retrying?: boolean;
   onRetry: () => void;
@@ -145,8 +143,6 @@ interface BodyProps {
   lineStart?: number;
   // Inclusive last line of the optional source range.
   lineEnd?: number;
-  // Changes when the user explicitly jumps to the referenced lines.
-  scrollNonce: number;
   onDownloadFailure: () => void;
   /** Display hint carried by native links to other granted documents. */
   registeredBase?: string;
@@ -346,19 +342,15 @@ function SourceEditorWithBlame(props: BodyProps & { file: WebFileResponse }) {
   const {
     file,
     sourceDoc,
-    sourceFormat,
     externalSyncVersion,
     stale,
     blame,
     blameDiagnostic,
     onRetryBlame,
-    selectedRange,
     copyNotice,
-    highlightLocator,
-    onSelectRange,
+    onTargetChange,
     lineStart,
     lineEnd,
-    scrollNonce,
     registeredBase,
     onDocChange,
     onSave,
@@ -439,22 +431,21 @@ function SourceEditorWithBlame(props: BodyProps & { file: WebFileResponse }) {
       <CodeSourceSurface
         doc={sourceDoc}
         externalSyncVersion={externalSyncVersion}
-        eol={sourceFormat.eol}
         language={file.preview_kind === 'markdown' ? 'markdown' : file.language}
         filename={file.name}
         editable={!stale}
-        selectedRange={selectedRange}
-        highlightLocator={highlightLocator}
         lineStart={lineStart}
         lineEnd={lineEnd}
-        scrollNonce={scrollNonce}
-        reference={{ absPath: file.path, baseDir: registeredBase }}
-        copyNotice={copyNotice}
+        reference={{
+          absPath: file.path,
+          baseDir: registeredBase,
+          editorPath: stale ? undefined : file.path,
+        }}
         extensions={editorExtensions}
         className={blameIndex ? 'sf-cm-has-blame' : undefined}
         onDocChange={onDocChange}
         onSave={() => onSave()}
-        onSelectRange={onSelectRange}
+        onTargetChange={onTargetChange}
         onActiveLineChange={setActiveLine}
         handleRef={sourceHandleRef}
       />

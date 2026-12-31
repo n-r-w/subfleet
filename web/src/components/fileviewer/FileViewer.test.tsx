@@ -283,8 +283,17 @@ it('retains stale source after blame reports a missing file', async () => {
   // Assert the stale source stays visible but the blame toggle explains why it cannot run.
   expect(disabled).toHaveAttribute('aria-disabled', 'true');
   expect(await screen.findByRole('tooltip')).toHaveTextContent('File is out of date');
-  expect(screen.getByRole('textbox')).toHaveTextContent('const x = 1;');
+  const source = screen.getByRole('textbox');
+  expect(source).toHaveTextContent('const x = 1;');
   expect(inspect).toHaveBeenCalledTimes(2);
+
+  // Act and assert: the stale source stays in the tab order for read-only commands.
+  expect(source.tabIndex).toBe(0);
+  act(() => source.focus());
+  expect(source).toHaveFocus();
+  fireEvent.keyDown(source, { key: 'ContextMenu' });
+  expect(await screen.findByRole('menuitem', { name: /Select all/ })).toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: /Cut|Paste/ })).toBeNull();
 });
 
 /** A temporarily missing file can return with the same snapshot and still needs an actionable error. */

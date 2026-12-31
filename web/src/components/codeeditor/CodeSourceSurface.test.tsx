@@ -2,28 +2,24 @@ import { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { App as AntApp, ConfigProvider } from 'antd';
-import { createRef, type RefObject, useState } from 'react';
+import { createRef, type RefObject } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { type CodeSourceHandle, CodeSourceSurface } from './CodeSourceSurface';
-import type { LineRange } from './textFormat';
 
 /** Controlled test harness for CodeSourceSurface. */
 function SourceHarness({
   doc,
   editable,
-  initialRange,
   onDocChange,
   onSave,
   handleRef,
 }: {
   doc: Text;
   editable: boolean;
-  initialRange?: LineRange;
   onDocChange: (doc: Text) => void;
   onSave: () => void;
   handleRef: RefObject<CodeSourceHandle | null>;
 }) {
-  const [range, setRange] = useState<LineRange | undefined>(initialRange);
   return (
     <ConfigProvider theme={{ token: { motion: false } }}>
       <AntApp>
@@ -33,34 +29,28 @@ function SourceHarness({
           filename="sample.ts"
           language="typescript"
           editable={editable}
-          scrollNonce={0}
-          selectedRange={range}
           reference={{ absPath: '/repo/sample.ts', baseDir: '/repo' }}
-          onSelectRange={setRange}
           onDocChange={onDocChange}
           onSave={onSave}
           handleRef={handleRef}
         />
-        <output data-testid="range">{range ? `${range.start}-${range.end}` : 'none'}</output>
       </AntApp>
     </ConfigProvider>
   );
 }
 
-/** Minimal wrapper providing AntD App feedback context and controlled line selection. */
+/** Provides AntD feedback and a live source handle. */
 function renderSource({
   text = 'alpha\nbeta\ngamma\n',
   editable = true,
   onDocChange = vi.fn(),
   onSave = vi.fn(),
-  initialRange,
   handleRef = createRef<CodeSourceHandle>(),
 }: {
   text?: string;
   editable?: boolean;
   onDocChange?: (doc: Text) => void;
   onSave?: () => void;
-  initialRange?: LineRange;
   handleRef?: RefObject<CodeSourceHandle | null>;
 } = {}) {
   const doc = Text.of(text.split('\n'));
@@ -68,7 +58,6 @@ function renderSource({
     <SourceHarness
       doc={doc}
       editable={editable}
-      initialRange={initialRange}
       onDocChange={onDocChange}
       onSave={onSave}
       handleRef={handleRef}
@@ -99,43 +88,33 @@ describe('CodeSourceSurface', () => {
     expect(onSave).toHaveBeenCalledOnce();
   });
 
-  // Gutter clicks toggle/extend line selection while excluding the phantom trailing EOF row.
-  it('selects and extends line ranges via line-number gutter clicks without selecting phantom EOF', async () => {
-    // Arrange a 3-line file with a trailing newline (4 CM6 lines, 3 real source lines).
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    const { container } = renderSource();
-    const lineNumbers = Array.from(
-      container.querySelectorAll<HTMLElement>('.cm-lineNumbers .cm-gutterElement'),
-    ).filter(
-      (el) => el.style.visibility !== 'hidden' && /^\d+$/.test(el.textContent?.trim() ?? ''),
-    );
-    const first = lineNumbers[0];
-    const second = lineNumbers[1];
-    const third = lineNumbers[2];
-    if (!first || !second || !third) throw new Error('Expected visible line number elements');
+  // Only custom pointer gestures may suppress the browser's focus change.
+  it('prevents native secondary presses from moving the selection before the menu opens', () => {
+    // Arrange
+    const { handleRef } = renderSource();
+    const view = handleRef.current?.getView();
+    if (!view) throw Error('Expected editor');
+    // Act
+    const press = (shiftKey: boolean) =>
+      fireEvent.pointerDown(view.contentDOM, { button: 2, pointerType: 'mouse', shiftKey });
+    // Assert
+    expect(press(false)).toBe(false);
+    expect(press(true)).toBe(true);
+  });
 
-    // Act: click line 1, Shift+click line 3, then attempt to click phantom line 4.
-    fireEvent.click(first);
-    expect(screen.getByTestId('range')).toHaveTextContent('1-1');
-
-    fireEvent.click(third, { shiftKey: true });
-    expect(screen.getByTestId('range')).toHaveTextContent('1-3');
-
-    // Clicking phantom line 4 (empty trailing EOF line) must not expand the selection.
-    if (lineNumbers[3]) {
-      fireEvent.click(lineNumbers[3], { shiftKey: true });
-    }
-    expect(screen.getByTestId('range')).toHaveTextContent('1-3');
-
-    // Act: right-click the selected gutter element and invoke Copy contents.
-    fireEvent.contextMenu(second, { button: 2 });
-    const copyContents = await screen.findByRole('menuitem', { name: 'Copy contents' });
-    fireEvent.click(copyContents);
-
-    // Assert excerpt excludes the final terminator.
-    expect(writeText).toHaveBeenCalledWith('alpha\nbeta\ngamma');
-    vi.unstubAllGlobals();
+  // A keyboard invocation uses the editor selection without requiring a gutter click.
+  it('opens the source context menu for a keyboard selection', async () => {
+    // Arrange
+    const { handleRef } = renderSource();
+    const view = handleRef.current?.getView();
+    if (!view) throw Error('Expected editor');
+    act(() => view.dispatch({ selection: { anchor: 0, head: 5 } }));
+    // Act
+    fireEvent.keyDown(view.contentDOM, { key: 'F10', shiftKey: true });
+    // Assert
+    expect(
+      await screen.findByRole('menuitem', { name: /Copy relative line reference/ }),
+    ).toHaveTextContent('#L1');
   });
 
   // Accepts composable CM6 extensions without changing editing or lifecycle contracts.
@@ -152,7 +131,6 @@ describe('CodeSourceSurface', () => {
             doc={doc}
             externalSyncVersion={0}
             editable={false}
-            scrollNonce={0}
             extensions={[customExt]}
           />
         </AntApp>
@@ -179,7 +157,7 @@ describe('CodeSourceSurface', () => {
             externalSyncVersion={0}
             editable
             lineStart={50}
-            scrollNonce={0}
+            lineEnd={52}
             handleRef={handleRef}
           />
         </AntApp>
@@ -196,7 +174,7 @@ describe('CodeSourceSurface', () => {
             externalSyncVersion={1}
             editable
             lineStart={50}
-            scrollNonce={0}
+            lineEnd={52}
             handleRef={handleRef}
           />
         </AntApp>
@@ -206,7 +184,13 @@ describe('CodeSourceSurface', () => {
     // Assert scrollIntoView fired once for line 50's start offset.
     expect(scrollSpy).toHaveBeenCalledOnce();
     expect(scrollSpy).toHaveBeenCalledWith(longDoc.line(50).from, { y: 'center' });
-
+    const view = handleRef.current?.getView();
+    if (!view) throw Error('Expected editor');
+    expect(view.state.selection.main.from).toBe(longDoc.line(50).from);
+    expect(view.state.selection.main.to).toBe(longDoc.line(52).to);
+    // Act and assert: interactive selection does not replay the jump.
+    act(() => view.dispatch({ selection: { anchor: 0, head: 4 } }));
+    expect(scrollSpy).toHaveBeenCalledOnce();
     // Act: deliver a subsequent clean refresh.
     rerender(
       <ConfigProvider theme={{ token: { motion: false } }}>
@@ -216,7 +200,7 @@ describe('CodeSourceSurface', () => {
             externalSyncVersion={2}
             editable
             lineStart={50}
-            scrollNonce={0}
+            lineEnd={52}
             handleRef={handleRef}
           />
         </AntApp>
@@ -228,7 +212,7 @@ describe('CodeSourceSurface', () => {
     scrollSpy.mockRestore();
   });
 
-  // Find reveal scrolls to a match without disturbing editor selection or L<n> line selection, and Escape yields while find is open.
+  // Find reveal preserves text selection and yields Escape to the find bar.
   it('reveals find matches without altering selection and yields Escape when inside an open find viewport', () => {
     // Arrange a CodeSourceSurface inside an open find viewport with an active line range and cursor selection.
     const scrollSpy = vi.spyOn(EditorView, 'scrollIntoView');
@@ -239,7 +223,6 @@ describe('CodeSourceSurface', () => {
         <SourceHarness
           doc={doc}
           editable
-          initialRange={{ start: 1, end: 1 }}
           onDocChange={vi.fn()}
           onSave={vi.fn()}
           handleRef={handleRef}
@@ -264,11 +247,10 @@ describe('CodeSourceSurface', () => {
     });
     fireEvent(view.contentDOM, escapeEvent);
 
-    // Assert scrollIntoView ran while both CM6 selection and L1 range stayed untouched, and Escape was not swallowed.
+    // Assert the selection survived and Escape was not swallowed.
     expect(scrollSpy).toHaveBeenCalled();
     expect(view.state.selection.main.from).toBe(0);
     expect(view.state.selection.main.to).toBe(5);
-    expect(screen.getByTestId('range')).toHaveTextContent('1-1');
     expect(escapeEvent.defaultPrevented).toBe(false);
 
     // Act by removing sf-has-find (find bar closed) and pressing Escape inside the focused editor.

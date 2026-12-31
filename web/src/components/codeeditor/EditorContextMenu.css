@@ -1,0 +1,22 @@
+.sf-editor-menu-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.sf-editor-menu-label kbd,
+.sf-editor-menu-label small {
+  color: var(--sf-text-muted);
+  font: 11px var(--sf-font-mono);
+  white-space: nowrap;
+}
+
+/* The native paste shortcut remains available even when the command is disabled. */
+.sf-editor-menu-label kbd {
+  color: var(--sf-text);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sf-text) 9%, transparent);
+  border: 1px solid var(--sf-border);
+}
