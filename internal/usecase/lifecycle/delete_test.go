@@ -14,6 +14,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/branch"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 )
 
 // TestDeleteTask publishes cleanup only once the store commits the exact deleted IDs.
@@ -34,6 +35,7 @@ func TestDeleteTask(t *testing.T) {
 		Members:             nil,
 		ProjectKey:          mo.None[string](),
 		DeleteProjectRecord: false,
+		Groups:              projectgroup.Filter{},
 	}
 	deleted := Deleted{
 		TaskIDs:             admitted.IDs,
@@ -43,9 +45,11 @@ func TestDeleteTask(t *testing.T) {
 		OrphanedDirectories: []string{"/orphan"},
 	}
 	selection := Selection{
-		Task:         "orch-1",
-		Project:      "",
-		RestoringIDs: mo.None[[]string](),
+		Task:             "orch-1",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}
 	gomock.InOrder(
 		store.EXPECT().AdmitDelete(t.Context(), selection, false, false, false).Return(admitted, nil),
@@ -103,9 +107,11 @@ func TestDeleteBatchScope(t *testing.T) {
 			files := NewMockFiles(ctrl)
 			svc := New(store, execution, live, files, NewMockWorkflows(ctrl), nil, terminals)
 			selection := Selection{
-				Task:         "",
-				Project:      tc.project,
-				RestoringIDs: mo.None[[]string](),
+				Task:             "",
+				Project:          tc.project,
+				RestoringIDs:     mo.None[[]string](),
+				Groups:           projectgroup.Filter{},
+				ScopeFingerprint: mo.None[string](),
 			}
 			deleted := Deleted{
 				TaskIDs:             nil,
@@ -143,7 +149,7 @@ func TestDeleteBatchScope(t *testing.T) {
 			var ids []string
 			var err error
 			if tc.project == "" {
-				ids, err = svc.EmptyArchive(ctx)
+				ids, err = svc.EmptyArchive(ctx, projectgroup.Filter{}, mo.None[string]())
 			} else {
 				result, deleteErr := svc.DeleteProject(ctx, tc.project, tc.archivedOnly, false, !tc.archivedOnly)
 				ids, err = result.TaskIDs, deleteErr
@@ -174,9 +180,11 @@ func TestDeleteActiveTaskDoesNotCommitWhenReleaseFails(t *testing.T) {
 		NewMockTerminals(ctrl),
 	)
 	selection := Selection{
-		Task:         "orch-1",
-		Project:      "",
-		RestoringIDs: mo.None[[]string](),
+		Task:             "orch-1",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}
 	conflict := ActiveWorkError{
 		RunningChats:           1,
@@ -188,6 +196,7 @@ func TestDeleteActiveTaskDoesNotCommitWhenReleaseFails(t *testing.T) {
 		Members:             []branch.Node{{}},
 		ProjectKey:          mo.None[string](),
 		DeleteProjectRecord: false,
+		Groups:              projectgroup.Filter{},
 	}
 	cause := errors.New("handle could not close")
 	gomock.InOrder(
@@ -205,4 +214,35 @@ func TestDeleteActiveTaskDoesNotCommitWhenReleaseFails(t *testing.T) {
 	require.ErrorIs(t, withoutConsent, web.ActiveWorkConflictError(conflict))
 	require.ErrorIs(t, err, cause)
 	require.Empty(t, ids)
+}
+
+// TestEmptyArchiveScopeDriftMapsToWebConflict forwards group/fingerprint filters
+// and classifies scope drift for HTTP 409.
+func TestEmptyArchiveScopeDriftMapsToWebConflict(t *testing.T) {
+	t.Parallel()
+	// Arrange a scoped EmptyArchive admission rejected because archive membership drifted.
+	ctx := t.Context()
+	ctrl := gomock.NewController(t)
+	store := NewMockStore(ctrl)
+	svc := New(store, NewMockExecution(ctrl), NewMockLive(ctrl), NewMockFiles(ctrl), NewMockWorkflows(ctrl), nil, nil)
+	groups := projectgroup.Filter{
+		GroupIDs:         []string{"grp_work"},
+		IncludeUngrouped: false,
+	}
+	fp := mo.Some("fp-stale")
+	store.EXPECT().AdmitDelete(ctx, Selection{
+		Task:             "",
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           groups,
+		ScopeFingerprint: fp,
+	}, true, false, false).Return(Admission{}, ErrArchiveScopeChanged)
+
+	// Act by calling EmptyArchive with the stale fingerprint.
+	ids, err := svc.EmptyArchive(ctx, groups, fp)
+
+	// Assert both the store cause and Web conflict classification are preserved.
+	require.Empty(t, ids)
+	require.ErrorIs(t, err, ErrArchiveScopeChanged)
+	require.ErrorIs(t, err, web.ErrArchiveScopeChanged)
 }

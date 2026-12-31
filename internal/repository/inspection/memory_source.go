@@ -12,9 +12,11 @@ import (
 	"github.com/samber/mo"
 
 	policy "github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
+	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 )
 
@@ -233,22 +235,11 @@ func (s *Service) ResolveEligibleConversations(
 		if err != nil {
 			return err
 		}
-		var members []memoryMember
-		for i := range roots {
-			root := roots[i]
-			if !memoryScopeMatches(root, filter) {
-				continue
-			}
-			if root.MemoryExcluded {
-				out.ExcludedProjectsOmitted = true
-				continue
-			}
-			out.Roots[root.RootID] = root
-			members = append(members, memoryMember{
-				conversation: rootMemoryConversation(root),
-				updated:      root.UpdatedAt,
-			})
+		memberships, err := snapshot.memoryGroupMemberships(ctx, filter)
+		if err != nil {
+			return err
 		}
+		members := collectEligibleMemoryRoots(roots, memberships, filter, &out)
 		if filter.IncludeDelegated && len(out.Roots) != 0 {
 			delegated, readErr := snapshot.eligibleMemoryChildren(ctx, rootID, out.Roots)
 			if readErr != nil {
@@ -266,6 +257,46 @@ func (s *Service) ResolveEligibleConversations(
 		return nil
 	})
 	return out, err
+}
+
+// memoryGroupMemberships loads project group memberships inside the snapshot only when group filtering is active.
+func (s *readSnapshot) memoryGroupMemberships(
+	ctx context.Context,
+	filter memory.HistoryFilter,
+) (map[string][]string, error) {
+	if !filter.GroupFilter.Active() {
+		return map[string][]string{}, nil
+	}
+	return workspacetx.LoadProjectGroupMembershipsTx(ctx, s.tx)
+}
+
+// collectEligibleMemoryRoots applies scope, group filter, and project memory exclusion to candidate roots.
+func collectEligibleMemoryRoots(
+	roots []memory.RootEligibility,
+	memberships map[string][]string,
+	filter memory.HistoryFilter,
+	out *memory.EligibleConversations,
+) []memoryMember {
+	var members []memoryMember
+	for i := range roots {
+		root := roots[i]
+		if !memoryScopeMatches(root, filter) {
+			continue
+		}
+		if filter.GroupFilter.Active() && !filter.GroupFilter.Matches(memberships[root.ProjectKey]) {
+			continue
+		}
+		if root.MemoryExcluded {
+			out.ExcludedProjectsOmitted = true
+			continue
+		}
+		out.Roots[root.RootID] = root
+		members = append(members, memoryMember{
+			conversation: rootMemoryConversation(root),
+			updated:      root.UpdatedAt,
+		})
+	}
+	return members
 }
 
 // eligibleMemoryChildren attaches the enclosing project's identity only to children of eligible roots.
@@ -383,6 +414,7 @@ func (s *Service) ListDirtyCandidates(ctx context.Context, ids []string, fullSca
 				Scope:            policy.ScopeAll,
 				RootID:           "",
 				ProjectKey:       "",
+				GroupFilter:      projectgroup.Filter{},
 				ConversationKey:  mo.None[string](),
 				IncludeArchived:  true,
 				IncludeDelegated: true,

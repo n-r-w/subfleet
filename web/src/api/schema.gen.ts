@@ -3582,7 +3582,7 @@ export interface components {
             hits: components["schemas"]["WebMemorySearchHit"][];
         };
         /** @enum {string} */
-        WebMemorySearchScope: "current" | "project" | "all";
+        WebMemorySearchScope: "current" | "project" | "groups" | "all";
         /** @description With summary=true, only enabled is returned. */
         WebMemoryStatusResponse: {
             enabled: boolean;
@@ -4572,6 +4572,8 @@ export interface components {
         /** @description Checkout freshness and unread attention on the task activity sequence. */
         WebTaskOutcome: {
             id: string;
+            project_key: string;
+            group_ids?: string[];
             /**
              * Format: int64
              * @description Latest subtree settlement or workflow exit; zero if none.
@@ -4646,6 +4648,11 @@ export interface components {
             has_after: boolean;
         };
         /**
+         * @description Active sidebar text search mode.
+         * @enum {string}
+         */
+        WebTaskSearchMode: "all" | "projects" | "chats";
+        /**
          * @description Within-project task order.
          * @enum {string}
          */
@@ -4695,6 +4702,8 @@ export interface components {
             archived_count: number;
             /** Format: int32 */
             archive_matches?: number;
+            /** @description Deterministic digest over archived task IDs matching the active group filter before search and pagination. */
+            archive_scope_fingerprint?: string;
             home_path?: string;
             /** @description OS username of the daemon, when known. */
             host_user?: string;
@@ -5445,7 +5454,12 @@ export interface operations {
     };
     EmptyArchive: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Scope archive deletion to projects matching any listed group ID or ungrouped. */
+                group?: string[];
+                /** @description Required scope fingerprint when deleting a group-scoped archive subset. */
+                scope_fingerprint?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5459,6 +5473,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebTaskDeleteResult"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
                 };
             };
             /** @description The request conflicts with the current state of the server. */
@@ -5486,6 +5509,8 @@ export interface operations {
             query?: {
                 q?: string;
                 project?: string;
+                /** @description Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+                group?: string[];
                 project_sort?: components["schemas"]["WebProjectSort"];
                 /** @description Include the unstaged cell and unstaged-only lanes. Defaults to true. */
                 include_unstaged?: boolean;
@@ -6545,6 +6570,8 @@ export interface operations {
                 task_id?: string;
                 session_id?: string;
                 project_key?: string;
+                /** @description Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+                group?: string[];
                 include_archived?: boolean;
                 include_subagents?: boolean;
                 block_kind?: components["schemas"]["WebMemoryBlockFilter"][];
@@ -10507,10 +10534,11 @@ export interface operations {
                 /** @description Order of project groups. Defaults to latest_chat. */
                 project_sort?: components["schemas"]["WebProjectSort"];
                 project?: string;
-                checkout?: string;
+                /** @description Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+                group?: string[];
                 q?: string;
-                hide_external?: boolean;
-                active_workflow?: boolean;
+                /** @description Select which project and chat fields active text search inspects. Defaults to all. */
+                search_mode?: components["schemas"]["WebTaskSearchMode"];
                 /** @description Within-project order in the active view. Defaults to created. */
                 task_sort?: components["schemas"]["WebTaskSort"];
                 /** @description Put parked work last when sorting active tasks by creation. Defaults to false. */

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/repository/execution"
 	lifecyclerepo "github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
@@ -43,9 +44,11 @@ func TestWorkbenchProjectDeleteGuardBlocksLaunchAndProvision(t *testing.T) {
 	key := added.JSON201.Key
 	store := lifecyclerepo.New(daemon.db, execution.New(daemon.db, runstore.New(daemon.db)))
 	admitted, err := store.AdmitDelete(ctx, lifecycleuc.Selection{
-		Task:         "",
-		Project:      key,
-		RestoringIDs: mo.None[[]string](),
+		Task:             "",
+		Project:          key,
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}, false, false, false)
 	require.NoError(t, err)
 	options, err := client.GetLaunchOptionsWithResponse(ctx)

@@ -14,6 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
+	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -84,6 +85,10 @@ func (s *Service) ListTaskRows(
 			return err
 		}
 		navigation.Registry, err = read.ReadCheckoutRegistry(ctx, "")
+		if err != nil {
+			return err
+		}
+		navigation.GroupMemberships, err = workspacetx.LoadProjectGroupMembershipsTx(ctx, read.tx)
 		return err
 	})
 	return navigation, err

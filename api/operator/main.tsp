@@ -1085,8 +1085,8 @@ model WebTaskProject {
   memory_excluded: boolean;
 }
 
-@extension("x-enum-varnames", #["WebMemoryScopeCurrent", "WebMemoryScopeProject", "WebMemoryScopeAll"])
-enum WebMemorySearchScope { current, project, all }
+@extension("x-enum-varnames", #["WebMemoryScopeCurrent", "WebMemoryScopeProject", "WebMemoryScopeGroups", "WebMemoryScopeAll"])
+enum WebMemorySearchScope { current, project, groups, all }
 @extension("x-enum-varnames", #["WebMemoryUser", "WebMemoryAssistant", "WebMemoryThinking", "WebMemoryToolCall", "WebMemoryToolOutput", "WebMemoryOutcome"])
 enum WebMemoryBlockKind { user, assistant, thinking, tool_call, tool_output, outcome }
 @extension("x-enum-varnames", #["WebMemoryFilterConversation", "WebMemoryFilterThinking", "WebMemoryFilterToolCall", "WebMemoryFilterToolOutput"])
@@ -1201,6 +1201,8 @@ op searchMemoryHistory(
   @query task_id?: string,
   @query session_id?: string,
   @query project_key?: string,
+  /** Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+  @query(#{explode: true}) group?: string[],
   @query include_archived?: boolean,
   @query include_subagents?: boolean,
   @query(#{explode: true}) block_kind?: WebMemoryBlockFilter[],
@@ -1395,6 +1397,8 @@ model WebTasksResponse {
   fleet_cut: string;
   archived_count: int32;
   archive_matches?: int32;
+  /** Deterministic digest over archived task IDs matching the active group filter before search and pagination. */
+  archive_scope_fingerprint?: string;
   home_path?: string;
   /** OS username of the daemon, when known. */
   host_user?: string;
@@ -1529,11 +1533,21 @@ op deleteProject(
 @route("/api/v1/web/archive")
 @operationId("EmptyArchive")
 @tag("web")
-op emptyArchive(): WebTaskDeleteResult | WebRestoreConflict | WebLifecycleFailure;
+op emptyArchive(
+  /** Scope archive deletion to projects matching any listed group ID or ungrouped. */
+  @query(#{explode: true}) group?: string[],
+  /** Required scope fingerprint when deleting a group-scoped archive subset. */
+  @query scope_fingerprint?: string,
+): WebTaskDeleteResult
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | WebRestoreConflict
+  | WebLifecycleFailure;
 
 /** Checkout freshness and unread attention on the task activity sequence. */
 model WebTaskOutcome {
   id: string;
+  project_key: string;
+  group_ids?: string[];
   @doc("Latest subtree settlement or workflow exit; zero if none.")
   cursor: int64;
   @doc("Latest event requiring operator attention; zero if none.")
@@ -2241,10 +2255,11 @@ op getTasks(
   /** Order of project groups. Defaults to latest_chat. */
   @query project_sort?: WebProjectSort,
   @query project?: string,
-  @query checkout?: string,
+  /** Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+  @query(#{explode: true}) group?: string[],
   @query q?: string,
-  @query hide_external?: boolean,
-  @query active_workflow?: boolean,
+  /** Select which project and chat fields active text search inspects. Defaults to all. */
+  @query search_mode?: WebTaskSearchMode,
   /** Within-project order in the active view. Defaults to created. */
   @query task_sort?: WebTaskSort,
   /** Put parked work last when sorting active tasks by creation. Defaults to false. */
@@ -2617,6 +2632,8 @@ op setTaskWorkStage(@path id: string, @body stage: WebSetTaskWorkStage): WebTask
 op getBoard(
   @query q?: string,
   @query project?: string,
+  /** Match projects in any listed group ID or include unassigned projects with the token ungrouped. */
+  @query(#{explode: true}) group?: string[],
   @query project_sort?: WebProjectSort,
   /** Include the unstaged cell and unstaged-only lanes. Defaults to true. */
   @query include_unstaged?: boolean,
@@ -4691,6 +4708,14 @@ model TerminalSocketTextError<Status extends int32> {
   @statusCode status: Status;
   @header contentType: "text/plain";
   @body detail: string;
+}
+
+/** Active sidebar text search mode. */
+@extension("x-enum-varnames", #["WebTaskSearchModeAll", "WebTaskSearchModeProjects", "WebTaskSearchModeChats"])
+enum WebTaskSearchMode {
+  all,
+  projects,
+  chats,
 }
 
 /** Project group catalog entry and its assigned projects. */

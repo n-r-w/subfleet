@@ -11,6 +11,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
@@ -130,6 +131,12 @@ func (s *Service) admit(
 		if err != nil {
 			return err
 		}
+		if filter == selectArchived && selection.Groups.Active() {
+			selected, err = filterArchivedRootsByGroups(ctx, tx, selected, selection.Groups, selection.ScopeFingerprint)
+			if err != nil {
+				return err
+			}
+		}
 		deletingProject := filter == selectAll && selection.Project != "" && selection.Task == ""
 		if deletingProject {
 			// Empty-only consent cannot authorize deleting any newly visible history.
@@ -141,12 +148,16 @@ func (s *Service) admit(
 			}
 		}
 		admission, admitErr := s.admitRoots(ctx, tx, selected, filter, stop)
+		if admitErr != nil {
+			return admitErr
+		}
+		admission.Groups = selection.Groups
 		if selection.Project != "" && filter != selectActive {
 			admission.ProjectKey = mo.Some(selection.Project)
 			admission.DeleteProjectRecord = deletingProject
 		}
 		admitted = admission
-		return admitErr
+		return nil
 	})
 	if txErr != nil {
 		return uc.Admission{}, txErr
@@ -162,6 +173,35 @@ func rootsForAdmission(ctx context.Context, tx *sql.Tx, selection uc.Selection, 
 		_, err = registeredProject(ctx, tx, selection.Project)
 	}
 	return selected, err
+}
+
+// filterArchivedRootsByGroups scopes archived candidates to the requested group filter
+// and verifies the confirmed fingerprint before admission guards are acquired.
+func filterArchivedRootsByGroups(
+	ctx context.Context,
+	tx *sql.Tx,
+	selected []root,
+	groups projectgroup.Filter,
+	expectedFingerprint mo.Option[string],
+) ([]root, error) {
+	memberships, err := workspacetx.LoadProjectGroupMembershipsTx(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	filtered := make([]root, 0, len(selected))
+	archivedIDs := make([]string, 0, len(selected))
+	for _, r := range selected {
+		if !r.archived || !groups.Matches(memberships[r.project.Key]) {
+			continue
+		}
+		filtered = append(filtered, r)
+		archivedIDs = append(archivedIDs, r.id)
+	}
+	expected, present := expectedFingerprint.Get()
+	if !present || projectgroup.ArchiveScopeFingerprint(archivedIDs) != expected {
+		return nil, uc.ErrArchiveScopeChanged
+	}
+	return filtered, nil
 }
 
 // admitRoots guards the chosen roots and admits all stops only after confirmation.
@@ -317,9 +357,11 @@ func (s *Service) ProjectSummary(ctx context.Context, project string) (result uc
 		return result, registryErr
 	}
 	selected, err := roots(ctx, tx, uc.Selection{
-		Task:         "",
-		Project:      project,
-		RestoringIDs: mo.None[[]string](),
+		Task:             "",
+		Project:          project,
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}, false)
 	if err != nil && (registryErr != nil || !errors.Is(err, uc.ErrUnknownProject)) {
 		return result, err

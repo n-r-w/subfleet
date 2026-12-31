@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"slices"
-	"strings"
 
 	"github.com/samber/lo"
 	"github.com/samber/mo"
@@ -15,9 +14,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
 
-// mainCheckoutFilter is the query value reserved for main checkouts.
-const mainCheckoutFilter = "main"
-
 // checkoutProjection joins durable registry facts with request-local observations.
 type checkoutProjection struct {
 	projects map[string]workspace.Project      // Registry metadata keyed by canonical project ID.
@@ -26,12 +22,13 @@ type checkoutProjection struct {
 	visible  map[string]bool                   // Persisted projects visible without task membership.
 }
 
-// navigationSnapshot bundles unfiltered task rows, cards, and checkout associations.
+// navigationSnapshot bundles unfiltered task rows, cards, checkout associations, and group memberships.
 type navigationSnapshot struct {
-	rows      []TaskRow          // Fault-adjusted task rows aligned with cards by index.
-	cards     []web.Task         // Unfiltered navigation cards in creation order.
-	keys      []checkoutKey      // Checkout identity aligned with cards by index.
-	checkouts checkoutProjection // Registry and observed checkout metadata.
+	rows        []TaskRow           // Fault-adjusted task rows aligned with cards by index.
+	cards       []web.Task          // Unfiltered navigation cards in creation order.
+	keys        []checkoutKey       // Checkout identity aligned with cards by index.
+	checkouts   checkoutProjection  // Registry and observed checkout metadata.
+	memberships map[string][]string // Sorted project group IDs keyed by canonical project key.
 }
 
 // loadNavigation shares the read snapshot, checkout inspection, and creation baseline for list and board.
@@ -54,10 +51,11 @@ func (s *Service) loadNavigation(ctx context.Context) (navigationSnapshot, error
 		overlayBackground(&cards[i], s.activeBackground(cards[i].ID, rows[i].Chat))
 	}
 	return navigationSnapshot{
-		rows:      rows,
-		cards:     cards,
-		keys:      keys,
-		checkouts: checkouts,
+		rows:        rows,
+		cards:       cards,
+		keys:        keys,
+		checkouts:   checkouts,
+		memberships: navigation.GroupMemberships,
 	}, nil
 }
 
@@ -246,27 +244,44 @@ func navigationCards(rows []TaskRow, faults map[string]chat.State, projection ch
 	return cards, keys
 }
 
-// emptyProjects adds visible registrations to the project choices independently of task filters.
+// emptyProjects adds group-eligible visible registrations to project choices and sidebar sections.
 func emptyProjects(
-	projection checkoutProjection, query web.TasksQuery, search string,
-	active map[string]bool, projects map[string]web.TaskProject,
+	projection checkoutProjection,
+	memberships map[string][]string,
+	query web.TasksQuery,
+	search string,
+	mode web.TaskSearchMode,
+	active map[string]bool,
+	projects map[string]web.TaskProject,
 ) map[string]bool {
 	empty := make(map[string]bool)
 	if query.Archived {
 		return empty
 	}
 	for key, visible := range projection.visible {
-		if !visible {
+		if !visible || !query.GroupFilter.Matches(memberships[key]) {
 			continue
 		}
-		p := projection.projects[key]
-		projects[key] = taskProject(p, true)
-		if active[key] || query.ActiveWorkflow || query.Checkout.IsSome() || query.Project.OrElse(key) != key ||
-			query.StageFilter.Active() {
+		tp := taskProject(projection.projects[key], true)
+		projects[key] = tp
+		if query.Project.OrElse(key) != key {
 			continue
 		}
-		empty[key] = search == "" || strings.Contains(strings.ToLower(p.Label()), search) ||
-			strings.Contains(strings.ToLower(p.RootPath), search)
+		if query.Project.IsNone() {
+			switch mode {
+			case web.TaskSearchChats:
+				continue
+			case web.TaskSearchProjects:
+				empty[key] = search == "" || projectMatchesSearch(tp, search)
+				continue
+			case web.TaskSearchAll:
+				// Zero-chat project inclusion in All mode follows standard stage-free rules below.
+			}
+		}
+		if active[key] || query.StageFilter.Active() {
+			continue
+		}
+		empty[key] = search == "" || projectMatchesSearch(tp, search)
 	}
 	return empty
 }

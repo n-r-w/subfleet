@@ -15,8 +15,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
 
 // TestBoardProjection checks active scope, category counts, continuations, search and lane pagination.
@@ -72,6 +74,7 @@ func TestBoardProjection(t *testing.T) {
 			},
 			Worktrees: nil,
 		},
+		GroupMemberships: nil,
 	}
 	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(navigation, nil).Times(6)
 	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).Times(6)
@@ -80,6 +83,7 @@ func TestBoardProjection(t *testing.T) {
 	query := web.BoardQuery{
 		Search:          mo.None[string](),
 		Project:         mo.None[string](),
+		GroupFilter:     projectgroup.Filter{},
 		ProjectSort:     web.ProjectSortLatestChat,
 		IncludeUnstaged: true,
 		CellLimit:       2,
@@ -170,13 +174,88 @@ func TestBoardProjectionErrors(t *testing.T) {
 	require.ErrorIs(t, err, failure)
 	rows := []TaskRow{stagedNavigationRow("a", "/alpha", 10, workstage.CategoryWaiting, 1)}
 	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{
-		Tasks:    rows,
-		Registry: CheckoutRegistry{},
+		Tasks:            rows,
+		Registry:         CheckoutRegistry{},
+		GroupMemberships: nil,
 	}, nil)
 	probes.EXPECT().InspectCheckouts(t.Context(), []string{"/alpha"}).Return(nil, failure)
 	// Act and assert checkout failures likewise propagate.
 	_, err = svc.GetBoard(t.Context(), web.BoardQuery{})
 	require.ErrorIs(t, err, failure)
+}
+
+// TestBoardGroupScopingAndFocusFallback verifies board group filtering,
+// out-of-scope focus clearing, and in-scope focus retention.
+func TestBoardGroupScopingAndFocusFallback(t *testing.T) {
+	t.Parallel()
+	// Arrange active tasks in Work and Personal projects.
+	ctrl := gomock.NewController(t)
+	repo, source, probes := NewMockSessionQueryRepository(
+		ctrl,
+	), NewMockSessionSource(
+		ctrl,
+	), NewMockCheckoutInspector(
+		ctrl,
+	)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
+	workKey := projectid.Key("", "/work")
+	personalKey := projectid.Key("", "/personal")
+	navigation := TaskNavigation{
+		Tasks: []TaskRow{
+			stagedNavigationRow("w1", "/work", 10, workstage.CategoryActive, 0),
+			stagedNavigationRow("p1", "/personal", 20, workstage.CategoryWaiting, 0),
+		},
+		Registry: CheckoutRegistry{},
+		GroupMemberships: map[string][]string{
+			workKey:     {"grp_work"},
+			personalKey: {"grp_personal"},
+		},
+	}
+	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(navigation, nil).Times(2)
+	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).Times(2)
+	source.EXPECT().InspectLiveFaults().Return(nil).Times(2)
+	source.EXPECT().ChatFaults().Return(nil).Times(2)
+
+	// Act with focus on Personal while GroupFilter restricts to Work.
+	fallback, err := svc.GetBoard(t.Context(), web.BoardQuery{
+		Search:  mo.None[string](),
+		Project: mo.Some(personalKey),
+		GroupFilter: projectgroup.Filter{
+			GroupIDs:         []string{"grp_work"},
+			IncludeUngrouped: false,
+		},
+		ProjectSort:     web.ProjectSortLatestChat,
+		IncludeUnstaged: true,
+		CellLimit:       20,
+		LaneLimit:       30,
+		LaneOffset:      0,
+	})
+	// Assert out-of-scope focus is ignored and omitted from projects so Work lanes render immediately.
+	require.NoError(t, err)
+	require.Equal(t, []string{"work"}, projectNames(fallback.Projects))
+	require.Equal(t, 1, fallback.TotalLanes)
+	require.Equal(t, 1, fallback.Counts.Staged[workstage.CategoryActive])
+	require.Zero(t, fallback.Counts.Staged[workstage.CategoryWaiting])
+
+	// Act with focus on Work and a non-matching search inside Work scope.
+	inScopeZero, err := svc.GetBoard(t.Context(), web.BoardQuery{
+		Search:  mo.Some("absent"),
+		Project: mo.Some(workKey),
+		GroupFilter: projectgroup.Filter{
+			GroupIDs:         []string{"grp_work"},
+			IncludeUngrouped: false,
+		},
+		ProjectSort:     web.ProjectSortLatestChat,
+		IncludeUnstaged: true,
+		CellLimit:       20,
+		LaneLimit:       30,
+		LaneOffset:      0,
+	})
+	// Assert in-scope focus stays in projects even when zero cards match search.
+	require.NoError(t, err)
+	require.Equal(t, []string{"work"}, projectNames(inScopeZero.Projects))
+	require.Empty(t, inScopeZero.Lanes)
+	require.Zero(t, inScopeZero.TotalLanes)
 }
 
 func stagedNavigationRow(id, path string, created int64, category workstage.Category, order int) TaskRow {

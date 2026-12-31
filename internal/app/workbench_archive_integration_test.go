@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	lifecyclerepo "github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
@@ -22,9 +23,11 @@ func admitCrashArchive(t *testing.T, ctx context.Context, daemon *Service, id st
 	t.Helper()
 	repo := lifecyclerepo.New(daemon.db, executionrepo.New(daemon.db, nil))
 	admitted, err := repo.AdmitArchive(ctx, lifecycle.Selection{
-		Task:         id,
-		Project:      "",
-		RestoringIDs: mo.None[[]string](),
+		Task:             id,
+		Project:          "",
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}, true)
 	require.NoError(t, err)
 	require.Equal(t, []string{id}, admitted.IDs)

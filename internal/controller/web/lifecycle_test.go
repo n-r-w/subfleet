@@ -9,10 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -55,7 +57,7 @@ func TestDeleteBatchRoutes(t *testing.T) {
 		TaskIDs: []string{"archived"},
 		Deleted: false,
 	}, nil)
-	lifecycle.EXPECT().EmptyArchive(gomock.Any()).Return(nil, nil)
+	lifecycle.EXPECT().EmptyArchive(gomock.Any(), projectgroup.Filter{}, mo.None[string]()).Return(nil, nil)
 
 	for _, tc := range []struct {
 		path    string
@@ -167,4 +169,54 @@ func TestArchiveTaskActiveConflict(t *testing.T) {
 	require.Equal(t, 1, conflict.RunningChats)
 	require.Equal(t, 2, conflict.ActiveSubagents)
 	require.Equal(t, 1, conflict.ExternalActiveSessions)
+}
+
+// TestEmptyArchiveGroupScoping validates group/fingerprint pairing and maps scope drift to HTTP 409.
+func TestEmptyArchiveGroupScoping(t *testing.T) {
+	t.Parallel()
+	// Arrange a lifecycle mock expecting one valid scoped delete and one conflicted scoped delete.
+	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	filter := projectgroup.Filter{
+		GroupIDs:         []string{"grp_a"},
+		IncludeUngrouped: true,
+	}
+	lifecycle.EXPECT().EmptyArchive(gomock.Any(), filter, mo.Some("fp-ok")).Return([]string{"task-1"}, nil)
+	lifecycle.EXPECT().EmptyArchive(gomock.Any(), filter, mo.Some("fp-stale")).Return(nil, ErrArchiveScopeChanged)
+
+	// Act through invalid query combinations, valid deletion, and stale fingerprint conflict.
+	for _, invalid := range []string{
+		"/api/v1/web/archive?group=%20",
+		"/api/v1/web/archive?group=grp_a",
+		"/api/v1/web/archive?group=grp_a&scope_fingerprint=%20",
+		"/api/v1/web/archive?scope_fingerprint=fp-only",
+		"/api/v1/web/archive?scope_fingerprint=",
+	} {
+		rec := workspaceHTTP(t, svc, http.MethodDelete, invalid, "")
+		require.Equal(t, http.StatusBadRequest, rec.Code, invalid)
+	}
+	okRec := workspaceHTTP(
+		t,
+		svc,
+		http.MethodDelete,
+		"/api/v1/web/archive?group=ungrouped&group=grp_a&scope_fingerprint=fp-ok",
+		"",
+	)
+	conflictRec := workspaceHTTP(
+		t,
+		svc,
+		http.MethodDelete,
+		"/api/v1/web/archive?group=ungrouped&group=grp_a&scope_fingerprint=fp-stale",
+		"",
+	)
+
+	// Assert valid scoped deletion returns committed IDs and scope drift returns 409 conflict.
+	require.Equal(t, http.StatusOK, okRec.Code)
+	var deleted webapi.WebTaskDeleteResult
+	require.NoError(t, json.Unmarshal(okRec.Body.Bytes(), &deleted))
+	require.Equal(t, []string{"task-1"}, deleted.DeletedIds)
+	require.Equal(t, http.StatusConflict, conflictRec.Code)
+	var conflict webapi.WebCommandError
+	require.NoError(t, json.Unmarshal(conflictRec.Body.Bytes(), &conflict))
+	require.NotEmpty(t, conflict.Error)
 }

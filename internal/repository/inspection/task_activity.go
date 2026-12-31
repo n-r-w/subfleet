@@ -18,9 +18,11 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/repository/workflow/eventrow"
+	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -41,7 +43,8 @@ const outcomeWhitespace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003
 	"\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 
 // taskOutcomeQuery includes unsettled managed roots and probes backwards for newer text attention.
-const taskOutcomeQuery = `WITH delegated AS (
+const taskOutcomeQuery = `WITH ` + taskroot.NavigationCTE + `,
+ delegated AS (
  SELECT a.task_id,a.cursor,` + settlementOutcome + ` AS outcome
  FROM session_events x JOIN session_activity a ON a.session_id=x.session_id AND a.seq=x.seq
  WHERE x.kind IN ` + settlementKinds + `
@@ -78,25 +81,45 @@ const taskOutcomeQuery = `WITH delegated AS (
    ORDER BY a.cursor DESC LIMIT 1
  ) END, attention) AS attention
  FROM settlements
- ) SELECT task_id,freshness,attention,failure FROM marks
- WHERE freshness>0 OR attention>0 ORDER BY max(freshness,attention) DESC`
+ ) SELECT m.task_id,m.freshness,m.attention,m.failure,
+          coalesce(n.origin_git_common_dir,''),coalesce(n.origin_physical_cwd,'')
+ FROM marks m
+ LEFT JOIN navigation_roots n ON n.id=m.task_id
+ WHERE m.freshness>0 OR m.attention>0 ORDER BY max(m.freshness,m.attention) DESC`
 
 // ListOutcomeRows projects checkout freshness and operator attention on the same committed activity sequence.
-func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRow, err error) {
-	rows, err := s.reader.QueryContext(ctx, taskOutcomeQuery, outcomeWhitespace)
-	if err != nil {
-		return nil, fmt.Errorf("query task outcomes: %w", err)
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
+func (s *Service) ListOutcomeRows(ctx context.Context) ([]webmonitor.OutcomeRow, error) {
 	var marks []webmonitor.OutcomeRow
-	for rows.Next() {
-		var mark webmonitor.OutcomeRow
-		if err = rows.Scan(&mark.ID, &mark.Cursor, &mark.AttentionCursor, &mark.FailureCursor); err != nil {
-			return nil, fmt.Errorf("scan task outcome: %w", err)
+	err := s.withReadSnapshot(ctx, func(read *readSnapshot) (readErr error) {
+		memberships, err := workspacetx.LoadProjectGroupMembershipsTx(ctx, read.tx)
+		if err != nil {
+			return err
 		}
-		marks = append(marks, mark)
-	}
-	return marks, rows.Err()
+		rows, err := read.tx.QueryContext(ctx, taskOutcomeQuery, outcomeWhitespace)
+		if err != nil {
+			return fmt.Errorf("query task outcomes: %w", err)
+		}
+		defer func() { readErr = errors.Join(readErr, rows.Close()) }()
+		for rows.Next() {
+			var mark webmonitor.OutcomeRow
+			var gitCommonDir, physicalCWD string
+			if scanErr := rows.Scan(
+				&mark.ID,
+				&mark.Cursor,
+				&mark.AttentionCursor,
+				&mark.FailureCursor,
+				&gitCommonDir,
+				&physicalCWD,
+			); scanErr != nil {
+				return fmt.Errorf("scan task outcome: %w", scanErr)
+			}
+			mark.ProjectKey = projectid.Key(gitCommonDir, physicalCWD)
+			mark.GroupIDs = slices.Clone(memberships[mark.ProjectKey])
+			marks = append(marks, mark)
+		}
+		return rows.Err()
+	})
+	return marks, err
 }
 
 // taskSessionsQuery walks only the requested task, retaining each direct session's project identity.

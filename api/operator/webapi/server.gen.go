@@ -1261,6 +1261,7 @@ func (e WebMemorySearchMode) Valid() bool {
 const (
 	WebMemoryScopeAll     WebMemorySearchScope = "all"
 	WebMemoryScopeCurrent WebMemorySearchScope = "current"
+	WebMemoryScopeGroups  WebMemorySearchScope = "groups"
 	WebMemoryScopeProject WebMemorySearchScope = "project"
 )
 
@@ -1270,6 +1271,8 @@ func (e WebMemorySearchScope) Valid() bool {
 	case WebMemoryScopeAll:
 		return true
 	case WebMemoryScopeCurrent:
+		return true
+	case WebMemoryScopeGroups:
 		return true
 	case WebMemoryScopeProject:
 		return true
@@ -1773,6 +1776,27 @@ func (e WebTaskKind) Valid() bool {
 	case WebTaskKindExternal:
 		return true
 	case WebTaskKindManaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTaskSearchMode.
+const (
+	WebTaskSearchModeAll      WebTaskSearchMode = "all"
+	WebTaskSearchModeChats    WebTaskSearchMode = "chats"
+	WebTaskSearchModeProjects WebTaskSearchMode = "projects"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskSearchMode enum.
+func (e WebTaskSearchMode) Valid() bool {
+	switch e {
+	case WebTaskSearchModeAll:
+		return true
+	case WebTaskSearchModeChats:
+		return true
+	case WebTaskSearchModeProjects:
 		return true
 	default:
 		return false
@@ -5001,8 +5025,10 @@ type WebTaskOutcome struct {
 	Cursor int64 `json:"cursor"`
 
 	// FailureCursor Latest failure requiring operator attention; omitted if none.
-	FailureCursor *int64 `json:"failure_cursor,omitempty"`
-	Id            string `json:"id"`
+	FailureCursor *int64    `json:"failure_cursor,omitempty"`
+	GroupIds      *[]string `json:"group_ids,omitempty"`
+	Id            string    `json:"id"`
+	ProjectKey    string    `json:"project_key"`
 }
 
 // WebTaskOutcomesResponse defines model for WebTaskOutcomesResponse.
@@ -5062,6 +5088,9 @@ type WebTaskResponse struct {
 	Workflows []WebTaskWorkflow `json:"workflows"`
 }
 
+// WebTaskSearchMode Active sidebar text search mode.
+type WebTaskSearchMode string
+
 // WebTaskSort Within-project task order.
 type WebTaskSort string
 
@@ -5120,7 +5149,10 @@ type WebTasksResponse struct {
 	// Activity Unfiltered daemon-wide active agent summary.
 	Activity       WebFleetActivity `json:"activity"`
 	ArchiveMatches *int32           `json:"archive_matches,omitempty"`
-	ArchivedCount  int32            `json:"archived_count"`
+
+	// ArchiveScopeFingerprint Deterministic digest over archived task IDs matching the active group filter before search and pagination.
+	ArchiveScopeFingerprint *string `json:"archive_scope_fingerprint,omitempty"`
+	ArchivedCount           int32   `json:"archived_count"`
 
 	// FleetCut Opaque continuity cut to pass when opening a live stream.
 	FleetCut string `json:"fleet_cut"`
@@ -5546,10 +5578,22 @@ type GetSessionEntryDetailParams struct {
 	Slot int `form:"slot" json:"slot"`
 }
 
+// EmptyArchiveParams defines parameters for EmptyArchive.
+type EmptyArchiveParams struct {
+	// Group Scope archive deletion to projects matching any listed group ID or ungrouped.
+	Group *[]string `form:"group,omitempty" json:"group,omitempty"`
+
+	// ScopeFingerprint Required scope fingerprint when deleting a group-scoped archive subset.
+	ScopeFingerprint *string `form:"scope_fingerprint,omitempty" json:"scope_fingerprint,omitempty"`
+}
+
 // GetBoardParams defines parameters for GetBoard.
 type GetBoardParams struct {
-	Q           *string         `form:"q,omitempty" json:"q,omitempty"`
-	Project     *string         `form:"project,omitempty" json:"project,omitempty"`
+	Q       *string `form:"q,omitempty" json:"q,omitempty"`
+	Project *string `form:"project,omitempty" json:"project,omitempty"`
+
+	// Group Match projects in any listed group ID or include unassigned projects with the token ungrouped.
+	Group       *[]string       `form:"group,omitempty" json:"group,omitempty"`
 	ProjectSort *WebProjectSort `form:"project_sort,omitempty" json:"project_sort,omitempty"`
 
 	// IncludeUnstaged Include the unstaged cell and unstaged-only lanes. Defaults to true.
@@ -5609,11 +5653,14 @@ type GetBlockReferencesParams struct {
 
 // SearchMemoryHistoryParams defines parameters for SearchMemoryHistory.
 type SearchMemoryHistoryParams struct {
-	Q                string                  `form:"q" json:"q"`
-	Scope            WebMemorySearchScope    `form:"scope" json:"scope"`
-	TaskId           *string                 `form:"task_id,omitempty" json:"task_id,omitempty"`
-	SessionId        *string                 `form:"session_id,omitempty" json:"session_id,omitempty"`
-	ProjectKey       *string                 `form:"project_key,omitempty" json:"project_key,omitempty"`
+	Q          string               `form:"q" json:"q"`
+	Scope      WebMemorySearchScope `form:"scope" json:"scope"`
+	TaskId     *string              `form:"task_id,omitempty" json:"task_id,omitempty"`
+	SessionId  *string              `form:"session_id,omitempty" json:"session_id,omitempty"`
+	ProjectKey *string              `form:"project_key,omitempty" json:"project_key,omitempty"`
+
+	// Group Match projects in any listed group ID or include unassigned projects with the token ungrouped.
+	Group            *[]string               `form:"group,omitempty" json:"group,omitempty"`
 	IncludeArchived  *bool                   `form:"include_archived,omitempty" json:"include_archived,omitempty"`
 	IncludeSubagents *bool                   `form:"include_subagents,omitempty" json:"include_subagents,omitempty"`
 	BlockKind        *[]WebMemoryBlockFilter `form:"block_kind,omitempty" json:"block_kind,omitempty"`
@@ -5768,12 +5815,15 @@ type GetTasksParams struct {
 	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
 
 	// ProjectSort Order of project groups. Defaults to latest_chat.
-	ProjectSort    *WebProjectSort `form:"project_sort,omitempty" json:"project_sort,omitempty"`
-	Project        *string         `form:"project,omitempty" json:"project,omitempty"`
-	Checkout       *string         `form:"checkout,omitempty" json:"checkout,omitempty"`
-	Q              *string         `form:"q,omitempty" json:"q,omitempty"`
-	HideExternal   *bool           `form:"hide_external,omitempty" json:"hide_external,omitempty"`
-	ActiveWorkflow *bool           `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
+	ProjectSort *WebProjectSort `form:"project_sort,omitempty" json:"project_sort,omitempty"`
+	Project     *string         `form:"project,omitempty" json:"project,omitempty"`
+
+	// Group Match projects in any listed group ID or include unassigned projects with the token ungrouped.
+	Group *[]string `form:"group,omitempty" json:"group,omitempty"`
+	Q     *string   `form:"q,omitempty" json:"q,omitempty"`
+
+	// SearchMode Select which project and chat fields active text search inspects. Defaults to all.
+	SearchMode *WebTaskSearchMode `form:"search_mode,omitempty" json:"search_mode,omitempty"`
 
 	// TaskSort Within-project order in the active view. Defaults to created.
 	TaskSort *WebTaskSort `form:"task_sort,omitempty" json:"task_sort,omitempty"`
@@ -6944,7 +6994,7 @@ type ServerInterface interface {
 	GetSessionEntryDetail(w http.ResponseWriter, r *http.Request, id string, cursor int64, params GetSessionEntryDetailParams)
 
 	// (DELETE /api/v1/web/archive)
-	EmptyArchive(w http.ResponseWriter, r *http.Request)
+	EmptyArchive(w http.ResponseWriter, r *http.Request, params EmptyArchiveParams)
 
 	// (GET /api/v1/web/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
@@ -7526,8 +7576,40 @@ func (siw *ServerInterfaceWrapper) GetSessionEntryDetail(w http.ResponseWriter, 
 // EmptyArchive operation middleware
 func (siw *ServerInterfaceWrapper) EmptyArchive(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EmptyArchiveParams
+
+	// ------------- Optional query parameter "group" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group", r.URL.Query(), &params.Group, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "scope_fingerprint" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "scope_fingerprint", r.URL.Query(), &params.ScopeFingerprint, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope_fingerprint"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope_fingerprint", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.EmptyArchive(w, r)
+		siw.Handler.EmptyArchive(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7568,6 +7650,19 @@ func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Reque
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group", r.URL.Query(), &params.Group, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group", Err: err})
 		}
 		return
 	}
@@ -8188,6 +8283,19 @@ func (siw *ServerInterfaceWrapper) SearchMemoryHistory(w http.ResponseWriter, r 
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project_key"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group", r.URL.Query(), &params.Group, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group", Err: err})
 		}
 		return
 	}
@@ -10435,15 +10543,15 @@ func (siw *ServerInterfaceWrapper) GetTasks(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// ------------- Optional query parameter "checkout" -------------
+	// ------------- Optional query parameter "group" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "checkout", r.URL.Query(), &params.Checkout, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group", r.URL.Query(), &params.Group, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "checkout"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "checkout", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group", Err: err})
 		}
 		return
 	}
@@ -10461,28 +10569,15 @@ func (siw *ServerInterfaceWrapper) GetTasks(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// ------------- Optional query parameter "hide_external" -------------
+	// ------------- Optional query parameter "search_mode" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "hide_external", r.URL.Query(), &params.HideExternal, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "search_mode", r.URL.Query(), &params.SearchMode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "hide_external"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "search_mode"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "hide_external", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "active_workflow" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "active_workflow", r.URL.Query(), &params.ActiveWorkflow, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "active_workflow"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "active_workflow", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "search_mode", Err: err})
 		}
 		return
 	}
@@ -13280,6 +13375,7 @@ func (response GetSessionEntryDetail500JSONResponse) VisitGetSessionEntryDetailR
 }
 
 type EmptyArchiveRequestObject struct {
+	Params EmptyArchiveParams
 }
 
 type EmptyArchiveResponseObject interface {
@@ -13296,6 +13392,20 @@ func (response EmptyArchive200JSONResponse) VisitEmptyArchiveResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyArchive400JSONResponse WebCommandError
+
+func (response EmptyArchive400JSONResponse) VisitEmptyArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -25433,8 +25543,10 @@ func (sh *strictHandler) GetSessionEntryDetail(w http.ResponseWriter, r *http.Re
 }
 
 // EmptyArchive operation middleware
-func (sh *strictHandler) EmptyArchive(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) EmptyArchive(w http.ResponseWriter, r *http.Request, params EmptyArchiveParams) {
 	var request EmptyArchiveRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.EmptyArchive(ctx, request.(EmptyArchiveRequestObject))

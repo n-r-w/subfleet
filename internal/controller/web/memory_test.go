@@ -12,6 +12,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -30,6 +31,7 @@ func TestMemoryHTTPFailures(t *testing.T) {
 		TaskID:           mo.None[string](),
 		SessionID:        mo.None[string](),
 		ProjectKey:       mo.None[string](),
+		GroupFilter:      projectgroup.Filter{},
 		IncludeArchived:  mo.Some(false),
 		IncludeSubagents: mo.None[bool](),
 		BlockKinds:       nil,
@@ -43,10 +45,33 @@ func TestMemoryHTTPFailures(t *testing.T) {
 		TaskID:           mo.None[string](),
 		SessionID:        mo.None[string](),
 		ProjectKey:       mo.None[string](),
+		GroupFilter:      projectgroup.Filter{},
 		IncludeArchived:  mo.None[bool](),
 		IncludeSubagents: mo.None[bool](),
 		BlockKinds:       []memory.BlockFilter{memory.BlockFilterConversation, memory.BlockFilterToolOutput},
 		Period:           "1d",
+		Exact:            false,
+		Limit:            0,
+	}).Return(SearchResponse{
+		Mode:                    memory.ModeHybrid,
+		DegradedReason:          mo.None[string](),
+		ExcludedProjectsOmitted: false,
+		Hits:                    nil,
+	}, nil)
+	mem.EXPECT().SearchHistory(ctx, SearchRequest{
+		Query:      "needle",
+		Scope:      memory.ScopeAll,
+		TaskID:     mo.None[string](),
+		SessionID:  mo.None[string](),
+		ProjectKey: mo.None[string](),
+		GroupFilter: projectgroup.Filter{
+			GroupIDs:         []string{"grp_a"},
+			IncludeUngrouped: true,
+		},
+		IncludeArchived:  mo.None[bool](),
+		IncludeSubagents: mo.None[bool](),
+		BlockKinds:       nil,
+		Period:           "",
 		Exact:            false,
 		Limit:            0,
 	}).Return(SearchResponse{
@@ -83,6 +108,10 @@ func TestMemoryHTTPFailures(t *testing.T) {
 		status             int
 	}{
 		{http.MethodGet, base + "search?q=needle&scope=unknown", "", 400},
+		{http.MethodGet, base + "search?q=needle&scope=groups", "", 400},
+		{http.MethodGet, base + "search?q=needle&scope=groups&group=%20", "", 400},
+		{http.MethodGet, base + "search?q=needle&scope=all&group=grp_a", "", 400},
+		{http.MethodGet, base + "search?q=needle&scope=project&project_key=p&group=grp_a", "", 400},
 		{http.MethodGet, base + "search?q=needle&scope=all&limit=0", "", 400},
 		{http.MethodGet, base + "search?q=needle&scope=all&include_archived=false", "", 409},
 		{
@@ -91,6 +120,7 @@ func TestMemoryHTTPFailures(t *testing.T) {
 			"",
 			200,
 		},
+		{http.MethodGet, base + "search?q=needle&scope=groups&group=ungrouped&group=grp_a", "", 200},
 		{http.MethodGet, base + "search?q=needle&scope=current&session_id=missing", "", 400},
 		{http.MethodGet, base + "search?q=needle&scope=project&project_key=broken", "", 500},
 		{http.MethodGet, base + "find?limit=201&q=x", "", 400},

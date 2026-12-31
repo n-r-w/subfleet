@@ -23,6 +23,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	policy "github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/infra/memoryhttp"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
@@ -310,6 +311,7 @@ func globalSearch(query string, exact bool) webctrl.SearchRequest {
 		TaskID:           mo.None[string](),
 		SessionID:        mo.None[string](),
 		ProjectKey:       mo.None[string](),
+		GroupFilter:      projectgroup.Filter{},
 		IncludeArchived:  mo.None[bool](),
 		IncludeSubagents: mo.None[bool](),
 		BlockKinds:       nil,

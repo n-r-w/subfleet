@@ -13,6 +13,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
@@ -43,6 +44,7 @@ func TestBoardRoute(t *testing.T) {
 		{"", BoardQuery{
 			Search:          mo.None[string](),
 			Project:         mo.None[string](),
+			GroupFilter:     projectgroup.Filter{},
 			ProjectSort:     ProjectSortLatestChat,
 			IncludeUnstaged: true,
 			CellLimit:       20,
@@ -52,21 +54,29 @@ func TestBoardRoute(t *testing.T) {
 		{"?project=demo&include_unstaged=false", BoardQuery{
 			Search:          mo.None[string](),
 			Project:         mo.Some("demo"),
+			GroupFilter:     projectgroup.Filter{},
 			ProjectSort:     ProjectSortLatestChat,
 			IncludeUnstaged: false,
 			CellLimit:       100,
 			LaneLimit:       30,
 			LaneOffset:      0,
 		}},
-		{"?q=bug&project_sort=name&cell_limit=9&lane_limit=2&lane_offset=1", BoardQuery{
-			Search:          mo.Some("bug"),
-			Project:         mo.None[string](),
-			ProjectSort:     ProjectSortName,
-			IncludeUnstaged: true,
-			CellLimit:       9,
-			LaneLimit:       2,
-			LaneOffset:      1,
-		}},
+		{
+			"?q=bug&project_sort=name&cell_limit=9&lane_limit=2&lane_offset=1&group=grp_b&group=ungrouped&group=grp_a",
+			BoardQuery{
+				Search:  mo.Some("bug"),
+				Project: mo.None[string](),
+				GroupFilter: projectgroup.Filter{
+					GroupIDs:         []string{"grp_a", "grp_b"},
+					IncludeUngrouped: true,
+				},
+				ProjectSort:     ProjectSortName,
+				IncludeUnstaged: true,
+				CellLimit:       9,
+				LaneLimit:       2,
+				LaneOffset:      1,
+			},
+		},
 	} {
 		view := base
 		view.Lanes = []BoardLane{{Project: TaskProject{}, Counts: counts, Staged: map[workstage.Category]BoardCell{
@@ -92,7 +102,9 @@ func TestBoardRoute(t *testing.T) {
 		require.True(t, result.Lanes[0].Waiting.HasMore)
 	}
 	// Act through the invalid parameter paths and assert no monitor call is made.
-	for _, query := range []string{"?cell_limit=201", "?lane_limit=0", "?lane_offset=-1", "?project_sort=invalid"} {
+	for _, query := range []string{
+		"?cell_limit=201", "?lane_limit=0", "?lane_offset=-1", "?project_sort=invalid", "?group=%20",
+	} {
 		require.Equal(t, http.StatusBadRequest, stageRequest(t, svc, http.MethodGet, path+query, "").Code)
 	}
 	// Arrange a failed projection, then act and assert the diagnosis reaches the caller.

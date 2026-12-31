@@ -3,6 +3,7 @@ package web
 import (
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
@@ -12,6 +13,8 @@ type BoardQuery struct {
 	Search mo.Option[string]
 	// Project restricts lanes and counts to the focused project when present.
 	Project mo.Option[string]
+	// GroupFilter restricts lanes, counts, and project choices by assigned project groups.
+	GroupFilter projectgroup.Filter
 	// ProjectSort selects the lane and project-choice ordering.
 	ProjectSort ProjectSort
 	// IncludeUnstaged includes the unstaged cell and unstaged-only lanes.

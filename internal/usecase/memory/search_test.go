@@ -20,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
 
@@ -38,6 +39,7 @@ func TestPunctuationSearchBypassesIndex(t *testing.T) {
 		Scope:            memory.ScopeCurrent,
 		RootID:           root.RootID,
 		ProjectKey:       "",
+		GroupFilter:      projectgroup.Filter{},
 		ConversationKey:  mo.Some(child.Key),
 		IncludeArchived:  true,
 		IncludeDelegated: true,
@@ -198,6 +200,7 @@ func TestExactProjectDates(t *testing.T) {
 		Scope:            memory.ScopeWorkspace,
 		RootID:           "",
 		ProjectKey:       root.ProjectKey,
+		GroupFilter:      projectgroup.Filter{},
 		ConversationKey:  mo.None[string](),
 		IncludeArchived:  false,
 		IncludeDelegated: false,
@@ -530,6 +533,7 @@ func TestRecallTargetAndExclusion(t *testing.T) {
 					Scope:            scope,
 					RootID:           id,
 					ProjectKey:       root.ProjectKey,
+					GroupFilter:      projectgroup.Filter{},
 					ConversationKey:  mo.None[string](),
 					IncludeArchived:  true,
 					IncludeDelegated: true,
@@ -1055,6 +1059,7 @@ func operatorSearch(query string, scope memory.Scope) web.SearchRequest {
 		TaskID:           mo.None[string](),
 		SessionID:        mo.None[string](),
 		ProjectKey:       mo.None[string](),
+		GroupFilter:      projectgroup.Filter{},
 		IncludeArchived:  mo.None[bool](),
 		IncludeSubagents: mo.None[bool](),
 		BlockKinds:       nil,
@@ -1062,4 +1067,28 @@ func operatorSearch(query string, scope memory.Scope) web.SearchRequest {
 		Exact:            false,
 		Limit:            0,
 	}
+}
+
+// TestWebFilterGroupScope forwards active GroupFilter under ScopeAll and rejects it on narrower scopes.
+func TestWebFilterGroupScope(t *testing.T) {
+	t.Parallel()
+	// Arrange valid group-scoped all search and invalid group filter paired with project scope.
+	groups := projectgroup.Filter{
+		GroupIDs:         []string{"grp_work"},
+		IncludeUngrouped: true,
+	}
+	validReq := operatorSearch("needle", memory.ScopeAll)
+	validReq.GroupFilter = groups
+	invalidReq := operatorSearch("needle", memory.ScopeWorkspace)
+	invalidReq.ProjectKey = mo.Some("proj-1")
+	invalidReq.GroupFilter = groups
+
+	// Act by translating both requests into durable eligibility filters.
+	validFilter, validErr := webFilter(validReq)
+	_, invalidErr := webFilter(invalidReq)
+
+	// Assert ScopeAll carries GroupFilter intact and non-ScopeAll requests are rejected.
+	require.NoError(t, validErr)
+	require.Equal(t, groups, validFilter.GroupFilter)
+	require.ErrorIs(t, invalidErr, memory.ErrInvalidQuery)
 }

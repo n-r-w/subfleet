@@ -20,9 +20,14 @@ func (s *Service) GetBoard(ctx context.Context, query web.BoardQuery) (web.Board
 	if err != nil {
 		return web.BoardView{}, err
 	}
-	cards, checkouts := nav.cards, nav.checkouts
+	cards, checkouts, memberships := nav.cards, nav.checkouts, nav.memberships
 	search := normalizeTaskSearch(query.Search)
 	focus := query.Project.OrEmpty()
+	if focus != "" && !query.GroupFilter.Matches(memberships[focus]) {
+		// Drop an out-of-scope focus immediately so filtered swimlanes and totals render without error.
+		focus = ""
+		query.Project = mo.None[string]()
+	}
 	projects := make(map[string]web.TaskProject)
 	byProject := make(map[string][]web.Task)
 	if project, registered := checkouts.projects[focus]; focus != "" && registered {
@@ -30,7 +35,7 @@ func (s *Service) GetBoard(ctx context.Context, query web.BoardQuery) (web.Board
 	}
 	for i := range cards {
 		card := &cards[i]
-		if card.ArchivedAt.IsSome() {
+		if card.ArchivedAt.IsSome() || !query.GroupFilter.Matches(memberships[card.Project.Key]) {
 			continue
 		}
 		key := card.Project.Key
@@ -42,7 +47,7 @@ func (s *Service) GetBoard(ctx context.Context, query web.BoardQuery) (web.Board
 		}
 	}
 	choices := lo.Values(projects)
-	sortTaskProjects(choices, byProject, query.ProjectSort)
+	sortTaskProjects(choices, byProject, query.ProjectSort, "", false)
 	lanes, counts, total := boardLanes(choices, byProject, query)
 	return web.BoardView{
 		HomePath:     mo.EmptyableToOption(s.homeDir),

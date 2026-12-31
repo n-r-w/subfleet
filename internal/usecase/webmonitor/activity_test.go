@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
@@ -202,8 +203,9 @@ func TestListTasksFleetActivity(t *testing.T) {
 	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ []FaultOverride) (TaskNavigation, error) {
 			return TaskNavigation{
-				Tasks:    slices.Clone(rows),
-				Registry: CheckoutRegistry{},
+				Tasks:            slices.Clone(rows),
+				Registry:         CheckoutRegistry{},
+				GroupMemberships: nil,
 			}, nil
 		},
 	).Times(2)
@@ -211,34 +213,32 @@ func TestListTasksFleetActivity(t *testing.T) {
 
 	// Act through both a zero-match filtered active query and an archived paginated query.
 	filteredPage, err := svc.ListTasks(t.Context(), web.TasksQuery{
-		Archived:       false,
-		ProjectSort:    web.ProjectSortLatestChat,
-		TaskSort:       web.TaskSortCreated,
-		ParkedLast:     false,
-		StageFilter:    web.StageFilter{},
-		Project:        mo.None[string](),
-		Checkout:       mo.None[string](),
-		Search:         mo.Some("no-match"),
-		HideExternal:   true,
-		ActiveWorkflow: true,
-		Limit:          1,
-		Offset:         0,
+		Archived:    false,
+		ProjectSort: web.ProjectSortLatestChat,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{},
+		Project:     mo.None[string](),
+		GroupFilter: projectgroup.Filter{},
+		Search:      mo.Some("no-match"),
+		SearchMode:  web.TaskSearchAll,
+		Limit:       1,
+		Offset:      0,
 	})
 	require.NoError(t, err)
 
 	archivedPage, err := svc.ListTasks(t.Context(), web.TasksQuery{
-		Archived:       true,
-		ProjectSort:    web.ProjectSortLatestChat,
-		TaskSort:       web.TaskSortCreated,
-		ParkedLast:     false,
-		StageFilter:    web.StageFilter{},
-		Project:        mo.None[string](),
-		Checkout:       mo.None[string](),
-		Search:         mo.None[string](),
-		HideExternal:   false,
-		ActiveWorkflow: false,
-		Limit:          1,
-		Offset:         0,
+		Archived:    true,
+		ProjectSort: web.ProjectSortLatestChat,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{},
+		Project:     mo.None[string](),
+		GroupFilter: projectgroup.Filter{},
+		Search:      mo.None[string](),
+		SearchMode:  web.TaskSearchAll,
+		Limit:       1,
+		Offset:      0,
 	})
 	require.NoError(t, err)
 

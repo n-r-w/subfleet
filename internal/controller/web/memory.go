@@ -17,7 +17,24 @@ func (s *Service) SearchMemoryHistory(
 	req webapi.SearchMemoryHistoryRequestObject,
 ) (webapi.SearchMemoryHistoryResponseObject, error) {
 	p := req.Params
-	scope := webSearchScope(p.Scope)
+	groups, groupErr := decodeGroupFilter(lo.FromPtr(p.Group))
+	if groupErr != nil {
+		//nolint:nilerr // Validation errors are returned in the generated HTTP response.
+		return webapi.SearchMemoryHistory400JSONResponse{Error: groupErr.Error()}, nil
+	}
+	var scope memory.Scope
+	if p.Scope == webapi.WebMemoryScopeGroups {
+		if !groups.Active() {
+			return webapi.SearchMemoryHistory400JSONResponse{Error: memory.ErrInvalidQuery.Error()}, nil
+		}
+		// Translate human-only groups scope to ScopeAll + GroupFilter without altering domain memory.Scope.
+		scope = memory.ScopeAll
+	} else {
+		if groups.Active() {
+			return webapi.SearchMemoryHistory400JSONResponse{Error: memory.ErrInvalidQuery.Error()}, nil
+		}
+		scope = webSearchScope(p.Scope)
+	}
 	if scope == memory.ScopeNone || p.Limit != nil && (*p.Limit < 1 || *p.Limit > 50) {
 		return webapi.SearchMemoryHistory400JSONResponse{Error: memory.ErrInvalidQuery.Error()}, nil
 	}
@@ -27,6 +44,7 @@ func (s *Service) SearchMemoryHistory(
 		TaskID:           mo.PointerToOption(p.TaskId),
 		SessionID:        mo.PointerToOption(p.SessionId),
 		ProjectKey:       mo.PointerToOption(p.ProjectKey),
+		GroupFilter:      groups,
 		IncludeArchived:  mo.PointerToOption(p.IncludeArchived),
 		IncludeSubagents: mo.PointerToOption(p.IncludeSubagents),
 		BlockKinds:       webBlockFilters(p.BlockKind),
@@ -58,7 +76,7 @@ func webSearchScope(scope webapi.WebMemorySearchScope) memory.Scope {
 		return memory.ScopeCurrent
 	case webapi.WebMemoryScopeProject:
 		return memory.ScopeWorkspace
-	case webapi.WebMemoryScopeAll:
+	case webapi.WebMemoryScopeGroups, webapi.WebMemoryScopeAll:
 		return memory.ScopeAll
 	default:
 		return memory.ScopeNone

@@ -8,6 +8,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
@@ -51,9 +52,11 @@ func revalidateProjectDeletion(ctx context.Context, tx *sql.Tx, admitted uc.Admi
 	}
 	key := admitted.ProjectKey.OrEmpty()
 	current, err := roots(ctx, tx, uc.Selection{
-		Task:         "",
-		Project:      key,
-		RestoringIDs: mo.None[[]string](),
+		Task:             "",
+		Project:          key,
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}, false)
 	if errors.Is(err, uc.ErrUnknownProject) {
 		return nil

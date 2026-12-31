@@ -143,7 +143,7 @@ type ClientInterface interface {
 	GetSessionEvents(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// EmptyArchive performs a DELETE /api/v1/web/archive (the `EmptyArchive` operationId) request.
-	EmptyArchive(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+	EmptyArchive(ctx context.Context, params *EmptyArchiveParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetBoard performs a GET /api/v1/web/board (the `GetBoard` operationId) request.
 	GetBoard(ctx context.Context, params *GetBoardParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1112,8 +1112,8 @@ func (c *Client) GetSessionEvents(ctx context.Context, id string, params *GetSes
 }
 
 // EmptyArchive performs a DELETE /api/v1/web/archive (the `EmptyArchive` operationId) request.
-func (c *Client) EmptyArchive(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewEmptyArchiveRequest(c.Server)
+func (c *Client) EmptyArchive(ctx context.Context, params *EmptyArchiveParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEmptyArchiveRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -4533,7 +4533,7 @@ func NewGetSessionEventsRequest(server string, id string, params *GetSessionEven
 }
 
 // NewEmptyArchiveRequest constructs an http.Request for the EmptyArchive method
-func NewEmptyArchiveRequest(server string) (*http.Request, error) {
+func NewEmptyArchiveRequest(server string, params *EmptyArchiveParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -4549,6 +4549,45 @@ func NewEmptyArchiveRequest(server string) (*http.Request, error) {
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Group != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group", *params.Group, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ScopeFingerprint != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "scope_fingerprint", *params.ScopeFingerprint, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
@@ -4602,6 +4641,18 @@ func NewGetBoardRequest(server string, params *GetBoardParams) (*http.Request, e
 		if params.Project != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "project", *params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Group != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group", *params.Group, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -5540,6 +5591,18 @@ func NewSearchMemoryHistoryRequest(server string, params *SearchMemoryHistoryPar
 		if params.ProjectKey != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "project_key", *params.ProjectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Group != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group", *params.Group, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -8972,9 +9035,9 @@ func NewGetTasksRequest(server string, params *GetTasksParams) (*http.Request, e
 
 		}
 
-		if params.Checkout != nil {
+		if params.Group != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "checkout", *params.Checkout, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group", *params.Group, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -8996,21 +9059,9 @@ func NewGetTasksRequest(server string, params *GetTasksParams) (*http.Request, e
 
 		}
 
-		if params.HideExternal != nil {
+		if params.SearchMode != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "hide_external", *params.HideExternal, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.ActiveWorkflow != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "active_workflow", *params.ActiveWorkflow, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "search_mode", *params.SearchMode, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -12796,7 +12847,7 @@ type ClientWithResponsesInterface interface {
 	// EmptyArchiveWithResponse performs a DELETE /api/v1/web/archive (the `EmptyArchive` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	EmptyArchiveWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*EmptyArchiveResponse, error)
+	EmptyArchiveWithResponse(ctx context.Context, params *EmptyArchiveParams, reqEditors ...RequestEditorFn) (*EmptyArchiveResponse, error)
 
 	// GetBoardWithResponse performs a GET /api/v1/web/board (the `GetBoard` operationId) request.
 	//
@@ -14378,6 +14429,8 @@ type EmptyArchiveResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *WebTaskDeleteResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *WebCommandError
 	// JSON500 the response for an HTTP 500 `application/json` response
@@ -14387,6 +14440,11 @@ type EmptyArchiveResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r EmptyArchiveResponse) GetJSON200() *WebTaskDeleteResult {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r EmptyArchiveResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
@@ -24813,8 +24871,8 @@ func (c *ClientWithResponses) GetSessionEventsWithResponse(ctx context.Context, 
 // EmptyArchiveWithResponse performs a DELETE /api/v1/web/archive (the `EmptyArchive` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) EmptyArchiveWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*EmptyArchiveResponse, error) {
-	rsp, err := c.EmptyArchive(ctx, reqEditors...)
+func (c *ClientWithResponses) EmptyArchiveWithResponse(ctx context.Context, params *EmptyArchiveParams, reqEditors ...RequestEditorFn) (*EmptyArchiveResponse, error) {
+	rsp, err := c.EmptyArchive(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -27555,6 +27613,13 @@ func ParseEmptyArchiveResponse(rsp *http.Response) (*EmptyArchiveResponse, error
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest WebCommandError

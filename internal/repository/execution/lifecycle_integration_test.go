@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
@@ -88,18 +89,17 @@ func TestProjectArchiveBatch(t *testing.T) {
 	repo := lifecycle.New(db, store.New(db, nil))
 	monitor := newCheckoutMonitor(inspection.New(db.Reader), live.New(), nil, nil, "")
 	query := web.TasksQuery{
-		Checkout:       mo.None[string](),
-		Archived:       false,
-		ProjectSort:    web.ProjectSortName,
-		TaskSort:       web.TaskSortCreated,
-		ParkedLast:     false,
-		StageFilter:    web.StageFilter{},
-		Project:        mo.None[string](),
-		Search:         mo.Some("main"),
-		HideExternal:   false,
-		ActiveWorkflow: false,
-		Limit:          1,
-		Offset:         0,
+		Archived:    false,
+		ProjectSort: web.ProjectSortName,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{},
+		Project:     mo.None[string](),
+		GroupFilter: projectgroup.Filter{},
+		Search:      mo.Some("main"),
+		SearchMode:  web.TaskSearchAll,
+		Limit:       1,
+		Offset:      0,
 	}
 	// Act by using the sidebar's key with the authoritative summary and admitting archive.
 	page, err := monitor.ListTasks(ctx, query)
@@ -108,9 +108,11 @@ func TestProjectArchiveBatch(t *testing.T) {
 	summary, err := repo.ProjectSummary(ctx, key)
 	require.NoError(t, err)
 	selected := uc.Selection{
-		Task:         "",
-		Project:      key,
-		RestoringIDs: mo.None[[]string](),
+		Task:             "",
+		Project:          key,
+		RestoringIDs:     mo.None[[]string](),
+		Groups:           projectgroup.Filter{},
+		ScopeFingerprint: mo.None[string](),
 	}
 	admitted, err := repo.AdmitArchive(ctx, selected, false)
 	require.NoError(t, err)
@@ -172,9 +174,11 @@ func BenchmarkFinalizeProjectArchive(b *testing.B) {
 			require.NoError(b, err)
 			repo := lifecycle.New(db, store.New(db, nil))
 			selection := uc.Selection{
-				Task:         "",
-				Project:      projectid.Key("", "/main"),
-				RestoringIDs: mo.None[[]string](),
+				Task:             "",
+				Project:          projectid.Key("", "/main"),
+				RestoringIDs:     mo.None[[]string](),
+				Groups:           projectgroup.Filter{},
+				ScopeFingerprint: mo.None[string](),
 			}
 			for b.Loop() {
 				b.StopTimer()

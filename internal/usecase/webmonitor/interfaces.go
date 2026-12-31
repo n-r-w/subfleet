@@ -163,6 +163,8 @@ type TaskRecord struct {
 // OutcomeRow separates checkout freshness from operator attention for a task.
 type OutcomeRow struct {
 	ID              string           // Task root identifier.
+	ProjectKey      string           // Canonical project key owning the task root.
+	GroupIDs        []string         // Sorted project group IDs assigned to the task's project.
 	Cursor          int64            // Latest subtree settlement or workflow exit; zero if none.
 	AttentionCursor int64            // Latest event requiring operator attention; zero if none.
 	FailureCursor   mo.Option[int64] // Latest failure requiring operator attention, if any.
@@ -254,8 +256,9 @@ type SessionWindow struct {
 
 // TaskNavigation groups the task and registry facts read in one SQLite snapshot.
 type TaskNavigation struct {
-	Tasks    []TaskRow        // Full navigation metadata before filtering and pagination.
-	Registry CheckoutRegistry // Project and checkout metadata.
+	Tasks            []TaskRow           // Full navigation metadata before filtering and pagination.
+	Registry         CheckoutRegistry    // Project and checkout metadata.
+	GroupMemberships map[string][]string // Sorted project group IDs keyed by canonical project key.
 }
 
 // CheckoutRegistry carries durable checkout facts without filesystem observations.

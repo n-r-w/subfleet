@@ -3,12 +3,43 @@ package web
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/samber/lo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 )
+
+// ungroupedFilterToken is the wire query token selecting projects with zero assigned groups.
+const ungroupedFilterToken = "ungrouped"
+
+// decodeGroupFilter parses repeated group query parameters into a canonical project group filter.
+func decodeGroupFilter(values []string) (projectgroup.Filter, error) {
+	var filter projectgroup.Filter
+	if len(values) == 0 {
+		return filter, nil
+	}
+	rawIDs := make([]string, 0, len(values))
+	for _, value := range values {
+		if strings.TrimSpace(value) == "" {
+			return projectgroup.Filter{}, projectgroup.ErrInvalidGroupID
+		}
+		if value == ungroupedFilterToken {
+			filter.IncludeUngrouped = true
+			continue
+		}
+		rawIDs = append(rawIDs, value)
+	}
+	if len(rawIDs) > 0 {
+		ids, err := projectgroup.NormalizeIDs(rawIDs)
+		if err != nil {
+			return projectgroup.Filter{}, err
+		}
+		filter.GroupIDs = ids
+	}
+	return filter, nil
+}
 
 // GetProjectGroups lists the durable project-group catalog and workspace ungrouped counts.
 func (s *Service) GetProjectGroups(

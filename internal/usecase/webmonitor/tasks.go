@@ -16,7 +16,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
-	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
@@ -32,6 +32,62 @@ const (
 	finishedStatus   = "finished"
 )
 
+// taskScopeScan holds group-filtered view candidates and archive totals collected in one pass.
+type taskScopeScan struct {
+	projects       map[string]web.TaskProject // Visible projects discovered in the current view.
+	active         map[string]bool            // Projects that own at least one non-archived task.
+	candidates     []web.Task                 // Cards in the requested active or archived view.
+	archivedIDs    []string                   // Archived card IDs matching the active group filter.
+	total          int                        // Total cards in the requested view before text/stage filters.
+	archivedCount  int32                      // Total archived cards in the active group scope.
+	archiveMatches int32                      // Archived cards matching plain Archive search text.
+}
+
+// collectTaskScope applies the global group filter and partitions active vs archived cards.
+func collectTaskScope(
+	cards []web.Task,
+	memberships map[string][]string,
+	query web.TasksQuery,
+	search string,
+) taskScopeScan {
+	scan := taskScopeScan{
+		projects:       make(map[string]web.TaskProject),
+		active:         make(map[string]bool),
+		candidates:     make([]web.Task, 0, len(cards)),
+		archivedIDs:    nil,
+		total:          0,
+		archivedCount:  0,
+		archiveMatches: 0,
+	}
+	for i := range cards {
+		card := &cards[i]
+		if !query.GroupFilter.Matches(memberships[card.Project.Key]) {
+			continue
+		}
+		isArchived := card.ArchivedAt.IsSome()
+		if !isArchived {
+			scan.active[card.Project.Key] = true
+		} else {
+			scan.archivedCount++
+			if query.GroupFilter.Active() {
+				scan.archivedIDs = append(scan.archivedIDs, card.ID)
+			}
+		}
+		if query.Archived != isArchived {
+			// The Archive hint uses the plain Archive text predicate across the active group scope,
+			// ignoring active-only search_mode and stages so the count matches Archive 1-for-1.
+			if !query.Archived && search != "" && matchesTask(card, search) {
+				scan.archiveMatches++
+			}
+			continue
+		}
+		scan.total++
+		scan.projects[card.Project.Key] = card.Project
+		scan.candidates = append(scan.candidates, *card)
+	}
+	return scan
+}
+
 // ListTasks filters the unified navigation projection before grouping and paging.
 func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.TasksPage, error) {
 	cut := s.source.FleetCut()
@@ -39,57 +95,134 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	if err != nil {
 		return web.TasksPage{}, err
 	}
-	cards, keys, checkouts := nav.cards, nav.keys, nav.checkouts
-	projects := make(map[string]web.TaskProject)
-	active := make(map[string]bool)
-	matches := make([]web.Task, 0, len(cards))
+	cards, checkouts, memberships := nav.cards, nav.checkouts, nav.memberships
+	// Daemon-wide activity stays unfiltered across all projects and views.
+	activity := fleetActivity(nav.rows, cards)
 	search := normalizeTaskSearch(query.Search)
-	var total int
-	var archivedCount, archiveMatches int32
-	for i := range cards {
-		card := &cards[i]
-		isArchived := card.ArchivedAt.IsSome()
-		if !isArchived {
-			active[card.Project.Key] = true
-		}
-		if isArchived {
-			archivedCount++
-		}
-		if query.Archived != isArchived {
-			// The Archive hint is text-only; list filters apply only to the current view.
-			if !query.Archived && search != "" && matchesTask(card, search) {
-				archiveMatches++
-			}
-			continue
-		}
-		total++
-		projects[card.Project.Key] = card.Project
-		if matchesTaskQuery(card, query, search, keys[i].main) {
-			matches = append(matches, *card)
-		}
-	}
-	empties := emptyProjects(checkouts, query, search, active, projects)
-	choices := lo.Values(projects)
-	ordered, groups := groupTasks(matches, query, choices, empties)
+	mode := effectiveSearchMode(query.SearchMode)
+	scan := collectTaskScope(cards, memberships, query, search)
+	matches := filterTaskCandidates(scan.candidates, query, search, mode)
+	empties := emptyProjects(checkouts, memberships, query, search, mode, scan.active, scan.projects)
+	choices := lo.Values(scan.projects)
+	rankProjectMatch := !query.Archived && query.Project.IsNone() && search != "" && mode == web.TaskSearchAll
+	ordered, groups := groupTasks(matches, query, choices, empties, search, rankProjectMatch)
 	start := min(query.Offset, len(ordered))
 	end := start + min(query.Limit, len(ordered)-start)
 	if !query.Archived {
 		addSplitGroupTail(groups, ordered, start, end)
 	}
+	var archiveFingerprint mo.Option[string]
+	if query.GroupFilter.Active() {
+		archiveFingerprint = mo.Some(projectgroup.ArchiveScopeFingerprint(scan.archivedIDs))
+	}
 	return web.TasksPage{
-		FleetCut:       cut.Format(),
-		HomePath:       mo.EmptyableToOption(s.homeDir),
-		HostUser:       s.hostUser,
-		Activity:       fleetActivity(nav.rows, cards),
-		Tasks:          ordered[start:end],
-		Groups:         groups,
-		Projects:       choices,
-		Total:          total,
-		ArchivedCount:  archivedCount,
-		ArchiveMatches: mo.TupleToOption(archiveMatches, !query.Archived && search != ""),
-		Matching:       len(ordered),
-		HasMore:        end < len(ordered),
+		FleetCut:                cut.Format(),
+		HomePath:                mo.EmptyableToOption(s.homeDir),
+		HostUser:                s.hostUser,
+		Activity:                activity,
+		Tasks:                   ordered[start:end],
+		Groups:                  groups,
+		Projects:                choices,
+		Total:                   scan.total,
+		ArchivedCount:           scan.archivedCount,
+		ArchiveMatches:          mo.TupleToOption(scan.archiveMatches, !query.Archived && search != ""),
+		ArchiveScopeFingerprint: archiveFingerprint,
+		Matching:                len(ordered),
+		HasMore:                 end < len(ordered),
 	}, nil
+}
+
+// effectiveSearchMode defaults unset search modes to All.
+func effectiveSearchMode(mode web.TaskSearchMode) web.TaskSearchMode {
+	if mode == "" {
+		return web.TaskSearchAll
+	}
+	return mode
+}
+
+// filterTaskCandidates applies Archive, focused Board continuation, or sidebar search-mode predicates.
+func filterTaskCandidates(
+	candidates []web.Task,
+	query web.TasksQuery,
+	search string,
+	mode web.TaskSearchMode,
+) []web.Task {
+	// Archive and Board focused continuation always use the exact per-card matchesTask predicate.
+	if query.Archived || query.Project.IsSome() {
+		return filterPerCardTasks(candidates, query, search)
+	}
+	stageEligible := filterStageEligibleTasks(candidates, query.StageFilter)
+	if search == "" {
+		return stageEligible
+	}
+	switch mode {
+	case web.TaskSearchChats:
+		return filterMatchingTasks(stageEligible, func(card *web.Task) bool { return chatMatchesSearch(card, search) })
+	case web.TaskSearchProjects:
+		return filterMatchingTasks(
+			stageEligible,
+			func(card *web.Task) bool { return projectMatchesSearch(card.Project, search) },
+		)
+	case web.TaskSearchAll:
+		return filterSearchAllTasks(stageEligible, search)
+	default:
+		return nil
+	}
+}
+
+// filterPerCardTasks applies exact project, stage, and per-card text matching for Archive and Board continuation.
+func filterPerCardTasks(candidates []web.Task, query web.TasksQuery, search string) []web.Task {
+	matches := make([]web.Task, 0, len(candidates))
+	for i := range candidates {
+		card := &candidates[i]
+		if query.Project.IsSome() && query.Project.OrEmpty() != card.Project.Key {
+			continue
+		}
+		if !matchesStageFilter(card.WorkStage, query.StageFilter) {
+			continue
+		}
+		if search != "" && !matchesTask(card, search) {
+			continue
+		}
+		matches = append(matches, *card)
+	}
+	return matches
+}
+
+// filterStageEligibleTasks retains cards matching the active work-stage filter.
+func filterStageEligibleTasks(candidates []web.Task, filter web.StageFilter) []web.Task {
+	stageEligible := make([]web.Task, 0, len(candidates))
+	for i := range candidates {
+		if matchesStageFilter(candidates[i].WorkStage, filter) {
+			stageEligible = append(stageEligible, candidates[i])
+		}
+	}
+	return stageEligible
+}
+
+// filterMatchingTasks returns cards satisfying a caller-provided predicate in original order.
+func filterMatchingTasks(cards []web.Task, keep func(*web.Task) bool) []web.Task {
+	matches := make([]web.Task, 0, len(cards))
+	for i := range cards {
+		if keep(&cards[i]) {
+			matches = append(matches, cards[i])
+		}
+	}
+	return matches
+}
+
+// filterSearchAllTasks prefers chat hits within matched projects and falls back to all stage-eligible cards.
+func filterSearchAllTasks(stageEligible []web.Task, search string) []web.Task {
+	hasChatMatch := make(map[string]bool)
+	for i := range stageEligible {
+		if chatMatchesSearch(&stageEligible[i], search) {
+			hasChatMatch[stageEligible[i].Project.Key] = true
+		}
+	}
+	return filterMatchingTasks(stageEligible, func(card *web.Task) bool {
+		return chatMatchesSearch(card, search) ||
+			(projectMatchesSearch(card.Project, search) && !hasChatMatch[card.Project.Key])
+	})
 }
 
 // groupTasks orders the project choices and flattens matching groups for pagination.
@@ -98,10 +231,12 @@ func groupTasks(
 	query web.TasksQuery,
 	projects []web.TaskProject,
 	empties map[string]bool,
+	search string,
+	rankProjectMatch bool,
 ) ([]web.Task, []web.TaskGroup) {
 	byProject := lo.GroupBy(matches, func(task web.Task) string { return task.Project.Key })
 	// Determine project recency before any within-project stage movement.
-	sortTaskProjects(projects, byProject, query.ProjectSort)
+	sortTaskProjects(projects, byProject, query.ProjectSort, search, rankProjectMatch)
 	groups := make([]web.TaskGroup, 0, len(projects))
 	ordered := make([]web.Task, 0, len(matches))
 	for _, project := range projects {
@@ -137,8 +272,19 @@ func addSplitGroupTail(groups []web.TaskGroup, ordered []web.Task, start, end in
 }
 
 // sortTaskProjects orders the choices using pre-reorder creation-sorted matches.
-func sortTaskProjects(projects []web.TaskProject, byProject map[string][]web.Task, projectSort web.ProjectSort) {
+func sortTaskProjects(
+	projects []web.TaskProject,
+	byProject map[string][]web.Task,
+	projectSort web.ProjectSort,
+	search string,
+	rankProjectMatch bool,
+) {
 	slices.SortFunc(projects, func(a, b web.TaskProject) int {
+		if rankProjectMatch {
+			if order := comparePresence(projectMatchesSearch(a, search), projectMatchesSearch(b, search)); order != 0 {
+				return order
+			}
+		}
 		if projectSort != web.ProjectSortName {
 			// Cards already descend by creation time, so each first match is the newest.
 			aa, bb := byProject[a.Key], byProject[b.Key]
@@ -245,25 +391,6 @@ func compareProjectNames(a, b web.TaskProject) int {
 	return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Key, b.Key))
 }
 
-// matchesTaskQuery applies the filters for the current navigation view.
-func matchesTaskQuery(card *web.Task, query web.TasksQuery, search string, main bool) bool {
-	if query.HideExternal && card.Kind == web.TaskExternal ||
-		query.Project.IsSome() && query.Project.OrEmpty() != card.Project.Key {
-		return false
-	}
-	if checkout, ok := query.Checkout.Get(); ok {
-		tree, present := card.Worktree.Get()
-		if !present || (checkout == mainCheckoutFilter && !main) ||
-			(checkout != mainCheckoutFilter && tree.ID.OrEmpty() != checkout) {
-			return false
-		}
-	}
-	if query.ActiveWorkflow && card.Workflow.OrEmpty().Status != workflow.Active {
-		return false
-	}
-	return matchesStageFilter(card.WorkStage, query.StageFilter) && (search == "" || matchesTask(card, search))
-}
-
 // matchesStageFilter applies an optional OR across stage IDs and the unstaged state.
 func matchesStageFilter(assignment mo.Option[workstage.Stage], filter web.StageFilter) bool {
 	if !filter.Active() {
@@ -280,14 +407,32 @@ func normalizeTaskSearch(search mo.Option[string]) string {
 	return strings.ToLower(strings.TrimSpace(search.OrEmpty()))
 }
 
-// matchesTask reports whether any searchable field on the task card contains the lowercased query.
-func matchesTask(card *web.Task, search string) bool {
+// projectMatchesSearch checks case-insensitive substring matches on project display name and path.
+func projectMatchesSearch(project web.TaskProject, search string) bool {
+	return strings.Contains(strings.ToLower(project.Name), search) ||
+		strings.Contains(strings.ToLower(project.Path.OrEmpty()), search)
+}
+
+// chatMatchesSearch checks chat-specific metadata without matching project names, paths, or CWDs.
+func chatMatchesSearch(card *web.Task, search string) bool {
 	run := card.Workflow.OrEmpty()
 	for _, value := range []string{
 		card.Title, card.Configuration.OrEmpty(), card.Initiator.OrEmpty(),
-		card.Project.Name, card.Project.Path.OrEmpty(), card.CWD.OrEmpty(), card.PhysicalCWD.OrEmpty(),
 		run.WorkflowID, run.StageID, run.Description.OrEmpty(), card.Worktree.OrEmpty().Branch.OrEmpty(),
 	} {
+		if strings.Contains(strings.ToLower(value), search) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchesTask reports whether any searchable field on the task card contains the lowercased query.
+func matchesTask(card *web.Task, search string) bool {
+	if chatMatchesSearch(card, search) || projectMatchesSearch(card.Project, search) {
+		return true
+	}
+	for _, value := range []string{card.CWD.OrEmpty(), card.PhysicalCWD.OrEmpty()} {
 		if strings.Contains(strings.ToLower(value), search) {
 			return true
 		}

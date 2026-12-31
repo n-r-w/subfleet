@@ -468,9 +468,19 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		}
 	}
 	require.ElementsMatch(t, []string{
-		"archived", "project_sort", "project", "checkout", "q", "hide_external", "active_workflow", "limit", "offset",
+		"archived", "project_sort", "project", "group", "q", "search_mode", "limit", "offset",
 		"task_sort", "parked_last", "stage",
 	}, queryNames)
+	require.Equal(t, "array", queries["group"].Type)
+	require.Equal(t, "string", queries["group"].Items.Type)
+	require.Equal(t, "#/components/schemas/WebTaskSearchMode", queries["search_mode"].Ref)
+	searchMode := contract.Components.Schemas["WebTaskSearchMode"]
+	require.Equal(t, []string{"all", "projects", "chats"}, searchMode.Enum)
+	require.Equal(
+		t,
+		[]string{"WebTaskSearchModeAll", "WebTaskSearchModeProjects", "WebTaskSearchModeChats"},
+		searchMode.EnumNames,
+	)
 	require.Equal(t, "array", queries["stage"].Type)
 	require.Equal(t, "string", queries["stage"].Items.Type)
 	require.Equal(t, "boolean", queries["parked_last"].Type)
@@ -890,6 +900,36 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		"UpdateProjectGeneral",
 		contract.Paths["/api/v1/web/projects/{projectKey}/general"].Patch.OperationID,
 	)
+	require.Contains(t, schemas["WebTasksResponse"].Properties, "archive_scope_fingerprint")
+	require.NotContains(t, schemas["WebTasksResponse"].Required, "archive_scope_fingerprint")
+	require.Contains(t, schemas["WebTaskOutcome"].Required, "project_key")
+	require.Equal(t, "string", schemas["WebTaskOutcome"].Properties["project_key"].Type)
+	require.NotContains(t, schemas["WebTaskOutcome"].Required, "group_ids")
+	require.Equal(t, "array", schemas["WebTaskOutcome"].Properties["group_ids"].Type)
+	memoryScope := schemas["WebMemorySearchScope"]
+	require.Equal(t, []string{"current", "project", "groups", "all"}, memoryScope.Enum)
+	require.Equal(
+		t,
+		[]string{"WebMemoryScopeCurrent", "WebMemoryScopeProject", "WebMemoryScopeGroups", "WebMemoryScopeAll"},
+		memoryScope.EnumNames,
+	)
+	emptyArchive := contract.Paths["/api/v1/web/archive"].Delete
+	require.ElementsMatch(t, []string{"200", "400", "409", "500"}, slices.Collect(maps.Keys(emptyArchive.Responses)))
+	var emptyArchiveParams []string
+	for _, param := range emptyArchive.Parameters {
+		emptyArchiveParams = append(emptyArchiveParams, param.Name)
+	}
+	require.ElementsMatch(t, []string{"group", "scope_fingerprint"}, emptyArchiveParams)
+	var boardParams []string
+	for _, param := range contract.Paths["/api/v1/web/board"].Get.Parameters {
+		boardParams = append(boardParams, param.Name)
+	}
+	require.Contains(t, boardParams, "group")
+	var historyParams []string
+	for _, param := range contract.Paths["/api/v1/web/memory/search"].Get.Parameters {
+		historyParams = append(historyParams, param.Name)
+	}
+	require.Contains(t, historyParams, "group")
 }
 
 // assertFileBrowserContract verifies browser routes, typed failures, and structured mention entries.

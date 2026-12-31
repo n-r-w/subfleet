@@ -19,6 +19,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
@@ -92,18 +94,17 @@ func TestTaskBrowsing(t *testing.T) {
 	observations := live.New()
 	monitor := newCheckoutMonitor(queries, observations, nil, nil, "")
 	query := web.TasksQuery{
-		Checkout:       mo.None[string](),
-		Archived:       false,
-		ProjectSort:    web.ProjectSortLatestChat,
-		TaskSort:       web.TaskSortCreated,
-		ParkedLast:     false,
-		StageFilter:    web.StageFilter{},
-		Project:        mo.None[string](),
-		Search:         mo.None[string](),
-		HideExternal:   false,
-		ActiveWorkflow: false,
-		Limit:          2,
-		Offset:         0,
+		Archived:    false,
+		ProjectSort: web.ProjectSortLatestChat,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{},
+		Project:     mo.None[string](),
+		GroupFilter: projectgroup.Filter{},
+		Search:      mo.None[string](),
+		SearchMode:  web.TaskSearchAll,
+		Limit:       2,
+		Offset:      0,
 	}
 	page, err := monitor.ListTasks(ctx, query)
 	// Assert the union precedes paging. Historical identity is by run, never by directory.
@@ -175,27 +176,42 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Equal(t, managed.Project.Key, filtered.Groups[0].Key)
 	require.Equal(t, filtered.Groups[0].Key, filtered.Tasks[0].Project.Key)
 
-	// Act by hiding the only match.
-	query.HideExternal = true
+	// Act with a non-matching search to assert empty match differs from empty installation.
+	query.Search = mo.Some("nonexistent-token")
 	hidden, err := monitor.ListTasks(ctx, query)
 	// Assert no matches differs from an empty installation.
 	require.NoError(t, err)
 	require.Empty(t, hidden.Tasks)
 	require.Equal(t, 4, hidden.Total)
 
-	// Act by clearing just the search, retaining project and visibility filters.
+	// Act by clearing just the search, retaining the project filter.
 	query.Search = mo.None[string]()
 	visible, err := monitor.ListTasks(ctx, query)
 	// Assert the managed chat is visible again.
 	require.NoError(t, err)
 	require.Equal(t, "managed", visible.Tasks[0].ID)
 
-	// Act by switching to active workflows across all projects.
-	query.HideExternal, query.ActiveWorkflow, query.Project = false, true, mo.None[string]()
-	active, err := monitor.ListTasks(ctx, query)
-	// Assert both workflow-only history and the registered run count.
+	// Act by verifying ListTaskRows populates GroupMemberships in the pinned snapshot.
+	mainKey := projectid.Key("/repo/.git", "/main")
+	_, err = db.ExecContext(
+		ctx,
+		`INSERT INTO projects(key,name,root_path,git_common_dir,explicit,created_at_ms,updated_at_ms)
+ VALUES(?1,'Repo','/main','/repo/.git',1,1,1);
+ INSERT INTO project_groups(id,name,created_at_ms,updated_at_ms) VALUES('grp_repo','RepoGroup',1,1);
+ INSERT INTO project_group_memberships(project_key,group_id,created_at_ms) VALUES(?1,'grp_repo',1);`,
+		mainKey,
+	)
 	require.NoError(t, err)
-	require.Equal(t, 2, active.Matching)
+	query.Project = mo.None[string]()
+	query.GroupFilter = projectgroup.Filter{
+		GroupIDs:         []string{"grp_repo"},
+		IncludeUngrouped: false,
+	}
+	groupedByCatalog, err := monitor.ListTasks(ctx, query)
+	// Assert only tasks in grp_repo are returned.
+	require.NoError(t, err)
+	require.Equal(t, 2, groupedByCatalog.Matching)
+	query.GroupFilter = projectgroup.Filter{}
 
 	// Act on direct links outside this page and fetch older entries using an exclusive cursor.
 	selected := web.TaskQuery{
@@ -370,7 +386,6 @@ func TestTaskBrowsing(t *testing.T) {
 	require.NoError(t, err)
 	// Act through the default Workbench task and outcome views.
 	query.Search, query.Project, query.Offset = mo.None[string](), mo.None[string](), 0
-	query.HideExternal, query.ActiveWorkflow = false, false
 	afterArchive, err := monitor.ListTasks(ctx, query)
 	require.NoError(t, err)
 	marks, err = monitor.ListTaskOutcomes(ctx)

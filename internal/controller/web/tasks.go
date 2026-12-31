@@ -18,6 +18,7 @@ const (
 	unstagedFilterToken = "none"
 	invalidProjectSort  = "invalid project_sort %q"
 	invalidTaskSort     = "invalid task_sort %q"
+	invalidSearchMode   = "invalid search_mode %q"
 )
 
 // GetTasks returns matching tasks, group counts and an independent project selector.
@@ -34,23 +35,31 @@ func (s *Service) GetTasks(
 	if !taskSort.Valid() {
 		return webapi.GetTasks400JSONResponse{Error: fmt.Sprintf(invalidTaskSort, taskSort)}, nil
 	}
+	searchMode := lo.FromPtrOr(p.SearchMode, webapi.WebTaskSearchModeAll)
+	if !searchMode.Valid() {
+		return webapi.GetTasks400JSONResponse{Error: fmt.Sprintf(invalidSearchMode, searchMode)}, nil
+	}
+	groupFilter, groupErr := decodeGroupFilter(lo.FromPtr(p.Group))
+	if groupErr != nil {
+		//nolint:nilerr // Validation errors are returned in the generated HTTP response.
+		return webapi.GetTasks400JSONResponse{Error: groupErr.Error()}, nil
+	}
 	limit, offset := lo.FromPtrOr(p.Limit, defaultSessionsLimit), lo.FromPtr(p.Offset)
 	if limit < minSessionsLimit || limit > maxSessionsLimit || offset < 0 {
 		return webapi.GetTasks400JSONResponse{Error: "expected limit between 1 and 200 and non-negative offset"}, nil
 	}
 	page, err := s.monitor.ListTasks(ctx, TasksQuery{
-		Checkout:       mo.EmptyableToOption(lo.FromPtr(p.Checkout)),
-		Archived:       lo.FromPtr(p.Archived),
-		ProjectSort:    ProjectSort(sort),
-		TaskSort:       TaskSort(taskSort),
-		ParkedLast:     lo.FromPtr(p.ParkedLast),
-		StageFilter:    decodeStageFilter(lo.FromPtr(p.Stage)),
-		Project:        mo.EmptyableToOption(lo.FromPtr(p.Project)),
-		Search:         mo.EmptyableToOption(lo.FromPtr(p.Q)),
-		HideExternal:   lo.FromPtr(p.HideExternal),
-		ActiveWorkflow: lo.FromPtr(p.ActiveWorkflow),
-		Limit:          limit,
-		Offset:         offset,
+		Archived:    lo.FromPtr(p.Archived),
+		ProjectSort: ProjectSort(sort),
+		TaskSort:    TaskSort(taskSort),
+		ParkedLast:  lo.FromPtr(p.ParkedLast),
+		StageFilter: decodeStageFilter(lo.FromPtr(p.Stage)),
+		Project:     mo.EmptyableToOption(lo.FromPtr(p.Project)),
+		GroupFilter: groupFilter,
+		Search:      mo.EmptyableToOption(lo.FromPtr(p.Q)),
+		SearchMode:  TaskSearchMode(searchMode),
+		Limit:       limit,
+		Offset:      offset,
 	})
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
@@ -58,12 +67,13 @@ func (s *Service) GetTasks(
 	}
 	memoryEnabled := s.memoryEnabled()
 	return webapi.GetTasks200JSONResponse{
-		FleetCut:       page.FleetCut,
-		ArchivedCount:  page.ArchivedCount,
-		ArchiveMatches: page.ArchiveMatches.ToPointer(),
-		HomePath:       page.HomePath.ToPointer(),
-		HostUser:       page.HostUser.ToPointer(),
-		Activity:       mapFleetActivity(&page.Activity),
+		FleetCut:                page.FleetCut,
+		ArchivedCount:           page.ArchivedCount,
+		ArchiveMatches:          page.ArchiveMatches.ToPointer(),
+		ArchiveScopeFingerprint: page.ArchiveScopeFingerprint.ToPointer(),
+		HomePath:                page.HomePath.ToPointer(),
+		HostUser:                page.HostUser.ToPointer(),
+		Activity:                mapFleetActivity(&page.Activity),
 		Tasks: lo.Map(page.Tasks, func(task Task, _ int) webapi.WebTaskCard {
 			return webapi.WebTaskCard{
 				GroupKey: task.Project.Key,
@@ -117,6 +127,8 @@ func (s *Service) GetTaskOutcomes(
 		Outcomes: lo.Map(marks.Outcomes, func(mark TaskOutcome, _ int) webapi.WebTaskOutcome {
 			return webapi.WebTaskOutcome{
 				Id:              mark.ID,
+				ProjectKey:      mark.ProjectKey,
+				GroupIds:        lo.EmptyableToPtr(mark.GroupIDs),
 				Cursor:          mark.Cursor,
 				AttentionCursor: mark.AttentionCursor,
 				FailureCursor:   mark.FailureCursor.ToPointer(),

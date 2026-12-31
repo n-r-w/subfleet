@@ -31,6 +31,11 @@ func (s *Service) GetBoard(
 	if !sort.Valid() {
 		return webapi.GetBoard400JSONResponse{Error: fmt.Sprintf(invalidProjectSort, sort)}, nil
 	}
+	groupFilter, groupErr := decodeGroupFilter(lo.FromPtr(p.Group))
+	if groupErr != nil {
+		//nolint:nilerr // Validation errors are returned in the generated HTTP response.
+		return webapi.GetBoard400JSONResponse{Error: groupErr.Error()}, nil
+	}
 	project := mo.EmptyableToOption(lo.FromPtr(p.Project))
 	defaultCells := defaultBoardCellLimit
 	if project.IsSome() {
@@ -47,6 +52,7 @@ func (s *Service) GetBoard(
 	view, err := s.monitor.GetBoard(ctx, BoardQuery{
 		Search:          mo.EmptyableToOption(lo.FromPtr(p.Q)),
 		Project:         project,
+		GroupFilter:     groupFilter,
 		ProjectSort:     ProjectSort(sort),
 		IncludeUnstaged: lo.FromPtrOr(p.IncludeUnstaged, true),
 		CellLimit:       cellLimit,

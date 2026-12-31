@@ -1252,6 +1252,7 @@ func (e WebMemorySearchMode) Valid() bool {
 const (
 	WebMemoryScopeAll     WebMemorySearchScope = "all"
 	WebMemoryScopeCurrent WebMemorySearchScope = "current"
+	WebMemoryScopeGroups  WebMemorySearchScope = "groups"
 	WebMemoryScopeProject WebMemorySearchScope = "project"
 )
 
@@ -1261,6 +1262,8 @@ func (e WebMemorySearchScope) Valid() bool {
 	case WebMemoryScopeAll:
 		return true
 	case WebMemoryScopeCurrent:
+		return true
+	case WebMemoryScopeGroups:
 		return true
 	case WebMemoryScopeProject:
 		return true
@@ -1764,6 +1767,27 @@ func (e WebTaskKind) Valid() bool {
 	case WebTaskKindExternal:
 		return true
 	case WebTaskKindManaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTaskSearchMode.
+const (
+	WebTaskSearchModeAll      WebTaskSearchMode = "all"
+	WebTaskSearchModeChats    WebTaskSearchMode = "chats"
+	WebTaskSearchModeProjects WebTaskSearchMode = "projects"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskSearchMode enum.
+func (e WebTaskSearchMode) Valid() bool {
+	switch e {
+	case WebTaskSearchModeAll:
+		return true
+	case WebTaskSearchModeChats:
+		return true
+	case WebTaskSearchModeProjects:
 		return true
 	default:
 		return false
@@ -4992,8 +5016,10 @@ type WebTaskOutcome struct {
 	Cursor int64 `json:"cursor"`
 
 	// FailureCursor Latest failure requiring operator attention; omitted if none.
-	FailureCursor *int64 `json:"failure_cursor,omitempty"`
-	Id            string `json:"id"`
+	FailureCursor *int64    `json:"failure_cursor,omitempty"`
+	GroupIds      *[]string `json:"group_ids,omitempty"`
+	Id            string    `json:"id"`
+	ProjectKey    string    `json:"project_key"`
 }
 
 // WebTaskOutcomesResponse defines model for WebTaskOutcomesResponse.
@@ -5053,6 +5079,9 @@ type WebTaskResponse struct {
 	Workflows []WebTaskWorkflow `json:"workflows"`
 }
 
+// WebTaskSearchMode Active sidebar text search mode.
+type WebTaskSearchMode string
+
 // WebTaskSort Within-project task order.
 type WebTaskSort string
 
@@ -5111,7 +5140,10 @@ type WebTasksResponse struct {
 	// Activity Unfiltered daemon-wide active agent summary.
 	Activity       WebFleetActivity `json:"activity"`
 	ArchiveMatches *int32           `json:"archive_matches,omitempty"`
-	ArchivedCount  int32            `json:"archived_count"`
+
+	// ArchiveScopeFingerprint Deterministic digest over archived task IDs matching the active group filter before search and pagination.
+	ArchiveScopeFingerprint *string `json:"archive_scope_fingerprint,omitempty"`
+	ArchivedCount           int32   `json:"archived_count"`
 
 	// FleetCut Opaque continuity cut to pass when opening a live stream.
 	FleetCut string `json:"fleet_cut"`
@@ -5559,10 +5591,22 @@ type GetSessionEventsParams struct {
 	LastEventID  *string `json:"Last-Event-ID,omitempty"`
 }
 
+// EmptyArchiveParams defines parameters for EmptyArchive.
+type EmptyArchiveParams struct {
+	// Group Scope archive deletion to projects matching any listed group ID or ungrouped.
+	Group *[]string `form:"group,omitempty" json:"group,omitempty"`
+
+	// ScopeFingerprint Required scope fingerprint when deleting a group-scoped archive subset.
+	ScopeFingerprint *string `form:"scope_fingerprint,omitempty" json:"scope_fingerprint,omitempty"`
+}
+
 // GetBoardParams defines parameters for GetBoard.
 type GetBoardParams struct {
-	Q           *string         `form:"q,omitempty" json:"q,omitempty"`
-	Project     *string         `form:"project,omitempty" json:"project,omitempty"`
+	Q       *string `form:"q,omitempty" json:"q,omitempty"`
+	Project *string `form:"project,omitempty" json:"project,omitempty"`
+
+	// Group Match projects in any listed group ID or include unassigned projects with the token ungrouped.
+	Group       *[]string       `form:"group,omitempty" json:"group,omitempty"`
 	ProjectSort *WebProjectSort `form:"project_sort,omitempty" json:"project_sort,omitempty"`
 
 	// IncludeUnstaged Include the unstaged cell and unstaged-only lanes. Defaults to true.
@@ -5627,11 +5671,14 @@ type GetBlockReferencesParams struct {
 
 // SearchMemoryHistoryParams defines parameters for SearchMemoryHistory.
 type SearchMemoryHistoryParams struct {
-	Q                string                  `form:"q" json:"q"`
-	Scope            WebMemorySearchScope    `form:"scope" json:"scope"`
-	TaskId           *string                 `form:"task_id,omitempty" json:"task_id,omitempty"`
-	SessionId        *string                 `form:"session_id,omitempty" json:"session_id,omitempty"`
-	ProjectKey       *string                 `form:"project_key,omitempty" json:"project_key,omitempty"`
+	Q          string               `form:"q" json:"q"`
+	Scope      WebMemorySearchScope `form:"scope" json:"scope"`
+	TaskId     *string              `form:"task_id,omitempty" json:"task_id,omitempty"`
+	SessionId  *string              `form:"session_id,omitempty" json:"session_id,omitempty"`
+	ProjectKey *string              `form:"project_key,omitempty" json:"project_key,omitempty"`
+
+	// Group Match projects in any listed group ID or include unassigned projects with the token ungrouped.
+	Group            *[]string               `form:"group,omitempty" json:"group,omitempty"`
 	IncludeArchived  *bool                   `form:"include_archived,omitempty" json:"include_archived,omitempty"`
 	IncludeSubagents *bool                   `form:"include_subagents,omitempty" json:"include_subagents,omitempty"`
 	BlockKind        *[]WebMemoryBlockFilter `form:"block_kind,omitempty" json:"block_kind,omitempty"`
@@ -5809,12 +5856,15 @@ type GetTasksParams struct {
 	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
 
 	// ProjectSort Order of project groups. Defaults to latest_chat.
-	ProjectSort    *WebProjectSort `form:"project_sort,omitempty" json:"project_sort,omitempty"`
-	Project        *string         `form:"project,omitempty" json:"project,omitempty"`
-	Checkout       *string         `form:"checkout,omitempty" json:"checkout,omitempty"`
-	Q              *string         `form:"q,omitempty" json:"q,omitempty"`
-	HideExternal   *bool           `form:"hide_external,omitempty" json:"hide_external,omitempty"`
-	ActiveWorkflow *bool           `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
+	ProjectSort *WebProjectSort `form:"project_sort,omitempty" json:"project_sort,omitempty"`
+	Project     *string         `form:"project,omitempty" json:"project,omitempty"`
+
+	// Group Match projects in any listed group ID or include unassigned projects with the token ungrouped.
+	Group *[]string `form:"group,omitempty" json:"group,omitempty"`
+	Q     *string   `form:"q,omitempty" json:"q,omitempty"`
+
+	// SearchMode Select which project and chat fields active text search inspects. Defaults to all.
+	SearchMode *WebTaskSearchMode `form:"search_mode,omitempty" json:"search_mode,omitempty"`
 
 	// TaskSort Within-project order in the active view. Defaults to created.
 	TaskSort *WebTaskSort `form:"task_sort,omitempty" json:"task_sort,omitempty"`

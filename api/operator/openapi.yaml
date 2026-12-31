@@ -395,7 +395,22 @@ paths:
   /api/v1/web/archive:
     delete:
       operationId: EmptyArchive
-      parameters: []
+      parameters:
+        - name: group
+          in: query
+          required: false
+          description: Scope archive deletion to projects matching any listed group ID or ungrouped.
+          schema:
+            type: array
+            items:
+              type: string
+        - name: scope_fingerprint
+          in: query
+          required: false
+          description: Required scope fingerprint when deleting a group-scoped archive subset.
+          schema:
+            type: string
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -403,6 +418,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebTaskDeleteResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
         '409':
           description: The request conflicts with the current state of the server.
           content:
@@ -433,6 +454,14 @@ paths:
           schema:
             type: string
           explode: false
+        - name: group
+          in: query
+          required: false
+          description: Match projects in any listed group ID or include unassigned projects with the token ungrouped.
+          schema:
+            type: array
+            items:
+              type: string
         - name: project_sort
           in: query
           required: false
@@ -1331,6 +1360,14 @@ paths:
           schema:
             type: string
           explode: false
+        - name: group
+          in: query
+          required: false
+          description: Match projects in any listed group ID or include unassigned projects with the token ungrouped.
+          schema:
+            type: array
+            items:
+              type: string
         - name: include_archived
           in: query
           required: false
@@ -4651,29 +4688,26 @@ paths:
           schema:
             type: string
           explode: false
-        - name: checkout
+        - name: group
           in: query
           required: false
+          description: Match projects in any listed group ID or include unassigned projects with the token ungrouped.
           schema:
-            type: string
-          explode: false
+            type: array
+            items:
+              type: string
         - name: q
           in: query
           required: false
           schema:
             type: string
           explode: false
-        - name: hide_external
+        - name: search_mode
           in: query
           required: false
+          description: Select which project and chat fields active text search inspects. Defaults to all.
           schema:
-            type: boolean
-          explode: false
-        - name: active_workflow
-          in: query
-          required: false
-          schema:
-            type: boolean
+            $ref: '#/components/schemas/WebTaskSearchMode'
           explode: false
         - name: task_sort
           in: query
@@ -11572,10 +11606,12 @@ components:
       enum:
         - current
         - project
+        - groups
         - all
       x-enum-varnames:
         - WebMemoryScopeCurrent
         - WebMemoryScopeProject
+        - WebMemoryScopeGroups
         - WebMemoryScopeAll
     WebMemoryStatusResponse:
       type: object
@@ -13730,11 +13766,18 @@ components:
       type: object
       required:
         - id
+        - project_key
         - cursor
         - attention_cursor
       properties:
         id:
           type: string
+        project_key:
+          type: string
+        group_ids:
+          type: array
+          items:
+            type: string
         cursor:
           type: integer
           format: int64
@@ -13855,6 +13898,17 @@ components:
           type: boolean
         has_after:
           type: boolean
+    WebTaskSearchMode:
+      type: string
+      enum:
+        - all
+        - projects
+        - chats
+      description: Active sidebar text search mode.
+      x-enum-varnames:
+        - WebTaskSearchModeAll
+        - WebTaskSearchModeProjects
+        - WebTaskSearchModeChats
     WebTaskSort:
       type: string
       enum:
@@ -13978,6 +14032,9 @@ components:
         archive_matches:
           type: integer
           format: int32
+        archive_scope_fingerprint:
+          type: string
+          description: Deterministic digest over archived task IDs matching the active group filter before search and pagination.
         home_path:
           type: string
         host_user:

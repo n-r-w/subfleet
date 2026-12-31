@@ -18,6 +18,7 @@ import (
 
 	branch "github.com/n-r-w/subfleet/internal/domain/branch"
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
+	projectgroup "github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	settings "github.com/n-r-w/subfleet/internal/domain/settings"
 	workspace "github.com/n-r-w/subfleet/internal/domain/workspace"
 	mo "github.com/samber/mo"
@@ -728,18 +729,18 @@ func (mr *MockLifecycleUsecaseMockRecorder) DeleteTask(arg0, arg1, arg2 any) *go
 }
 
 // EmptyArchive mocks base method.
-func (m *MockLifecycleUsecase) EmptyArchive(arg0 context.Context) ([]string, error) {
+func (m *MockLifecycleUsecase) EmptyArchive(arg0 context.Context, arg1 projectgroup.Filter, arg2 mo.Option[string]) ([]string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "EmptyArchive", arg0)
+	ret := m.ctrl.Call(m, "EmptyArchive", arg0, arg1, arg2)
 	ret0, _ := ret[0].([]string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // EmptyArchive indicates an expected call of EmptyArchive.
-func (mr *MockLifecycleUsecaseMockRecorder) EmptyArchive(arg0 any) *gomock.Call {
+func (mr *MockLifecycleUsecaseMockRecorder) EmptyArchive(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EmptyArchive", reflect.TypeOf((*MockLifecycleUsecase)(nil).EmptyArchive), arg0)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EmptyArchive", reflect.TypeOf((*MockLifecycleUsecase)(nil).EmptyArchive), arg0, arg1, arg2)
 }
 
 // ProjectSummary mocks base method.

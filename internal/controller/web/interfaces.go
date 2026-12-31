@@ -11,6 +11,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/quota"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
@@ -268,7 +269,7 @@ type LifecycleUsecase interface {
 		projectKey string,
 		archivedOnly, stopActive, requireEmpty bool,
 	) (ProjectDeletion, error)
-	EmptyArchive(context.Context) ([]string, error)
+	EmptyArchive(context.Context, projectgroup.Filter, mo.Option[string]) ([]string, error)
 }
 
 // ProjectDeletion distinguishes deleted tasks from the project registry record.
@@ -499,6 +500,8 @@ var (
 	ErrUnknownWorktree = errors.New("unknown worktree")
 	// ErrUnknownTask reports an absent or non-root task identity.
 	ErrUnknownTask = errors.New("unknown task")
+	// ErrArchiveScopeChanged reports that archived tasks in the requested group scope changed before admission.
+	ErrArchiveScopeChanged = errors.New("archive scope changed; refresh and confirm again")
 	// ErrUnknownSession reports that the requested session ID does not exist.
 	ErrUnknownSession = errors.New("unknown session")
 )
