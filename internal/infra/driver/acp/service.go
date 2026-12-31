@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
+	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 )
 
 // managedDefinitionPrefix isolates ACP managed agent definition files from tmux files.
@@ -39,6 +40,8 @@ var (
 	_ executionuc.WaitLimitedDriver      = (*Service)(nil)
 	_ daemon.ManagedAgentManager         = (*Service)(nil)
 	_ quotauc.Collector                  = (*Service)(nil)
+	_ textgenuc.Generator                = (*Service)(nil)
+	_ textgenuc.EligibilityChecker       = (*Service)(nil)
 )
 
 // ProtectedPaths collects protected roots from the active, validated installations.

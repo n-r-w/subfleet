@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/review"
+	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 )
 
 // TestGitCommitHTTP preserves stale-index codes, exact diagnostics, and partial success over HTTP.
@@ -158,6 +159,22 @@ func TestGitCommandFailures(t *testing.T) {
 			}, result.body)
 		})
 	}
+	t.Run("upstream textgen command", func(t *testing.T) {
+		t.Parallel()
+		// Arrange an upstream one-shot text generation failure carrying CLI stderr.
+		err := &domaintextgen.CommandError{
+			Cause:  errors.New("exit status 7"),
+			Stderr: "provider rejected request",
+		}
+		// Act on the text generation command error.
+		result := gitFailure(err, true)
+		// Assert upstream textgen CommandError maps identically to 502 command_failed.
+		require.Equal(t, http.StatusBadGateway, result.status)
+		require.Equal(t, webapi.WebGitError{
+			Code:  webapi.WebGitErrorCodeCommandFailed,
+			Error: err.Error(),
+		}, result.body)
+	})
 }
 
 // TestGitOperationHTTP passes explicit selections to path and branch mutations and maps their results.

@@ -4,6 +4,7 @@ package pi
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
+	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
+	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 )
 
 // TestGenerateText verifies the isolated pi invocation and its I/O contract.
@@ -64,7 +66,10 @@ func TestGenerateTextFailures(t *testing.T) {
 	// Act by invoking the broken backend.
 	_, err := svc.GenerateText(t.Context(), req)
 
-	// Assert the native diagnostic survives.
+	// Assert the native diagnostic survives inside a textgen.CommandError.
+	cmdErr, isCmdErr := errors.AsType[*domaintextgen.CommandError](err)
+	require.True(t, isCmdErr)
+	require.Contains(t, cmdErr.Stderr, "bad configuration")
 	require.ErrorContains(t, err, "bad configuration")
 
 	// Arrange a live process that cannot finish before the request deadline.
@@ -81,8 +86,8 @@ func TestGenerateTextFailures(t *testing.T) {
 }
 
 // draftTestRequest creates a backend without relying on the daemon environment.
-func draftTestRequest(dir string) gitopsuc.GenerateTextRequest {
-	return gitopsuc.GenerateTextRequest{
+func draftTestRequest(dir string) textgenuc.Request {
+	return textgenuc.Request{
 		Backend: config.Backend{
 			Driver:    "",
 			Profile:   "",

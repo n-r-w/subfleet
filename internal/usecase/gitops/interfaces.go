@@ -6,10 +6,9 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
+	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=gitops -build_constraint=!integration
@@ -120,25 +119,12 @@ type HostedReviewer interface {
 	CreateReview(ctx context.Context, req ReviewCreateRequest) (gitops.CreateReviewResult, error)
 }
 
-// GenerateTextRequest supplies an isolated one-shot generation prompt and backend preferences.
-type GenerateTextRequest struct {
-	Backend      config.Backend    // Configured backend to invoke.
-	Model        mo.Option[string] // Explicit model override.
-	Thinking     mo.Option[string] // Explicit effort override.
-	SystemPrompt string            // System instructions governing the response.
-	Prompt       string            // Bounded input to the generator.
-}
-
-// TextGenerator produces text without a persistent coding session.
-type TextGenerator interface {
-	// GenerateText runs one isolated generation and honors cancellation.
-	GenerateText(ctx context.Context, req GenerateTextRequest) (string, error)
-}
-
-// TextGeneratorRegistration pairs a driver kind with its isolated text generator in priority order.
-type TextGeneratorRegistration struct {
-	Driver    driver.Kind   // Configured driver kind handled by Generator.
-	Generator TextGenerator // Isolated one-shot text generator for Driver.
+// TextRunner lists eligible writing backends and runs isolated one-shot text generations.
+type TextRunner interface {
+	// Backends lists eligible configured writing backends with current availability status.
+	Backends(ctx context.Context) []domaintextgen.Backend
+	// Generate runs one isolated text generation using an explicit or automatically chosen backend.
+	Generate(ctx context.Context, prompt domaintextgen.Prompt) (domaintextgen.Completion, error)
 }
 
 // SettingsReader supplies effective drafting preferences.
@@ -149,20 +135,6 @@ type SettingsReader interface {
 		ns settings.Namespace,
 		projectKey mo.Option[string],
 	) (settings.ResolvedNamespace, error)
-}
-
-// CatalogBackend combines a configured backend with its live availability.
-type CatalogBackend struct {
-	Name       string            // Name used in writing preferences.
-	Config     config.Backend    // Configuration used to invoke the backend.
-	Available  bool              // The configured backend is currently available.
-	Diagnostic mo.Option[string] // Reason the backend is unavailable, when known.
-}
-
-// CatalogReader supplies configured backend candidates and availability.
-type CatalogReader interface {
-	// Backends lists configured backends with current availability checks.
-	Backends(ctx context.Context) []CatalogBackend
 }
 
 // LiveNotifier tells the Workbench that checkout state should be refreshed.

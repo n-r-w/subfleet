@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
+	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 )
 
 func reviewQuery() web.GitReviewQuery {
@@ -176,8 +177,10 @@ func TestReviewTargetRoundTrip(t *testing.T) {
 	f.git.EXPECT().ReviewDiffForDraft(ctx, canonicalRoot, sourceRef, targetRef, draftBudget).
 		Return("committed changes", false, nil)
 	f.settings.EXPECT().Resolve(ctx, gitops.NamespaceReview, key).Return(resolved, nil)
-	f.catalog.EXPECT().Backends(ctx).Return([]CatalogBackend{backend("task-writer", writerKind, true)})
-	f.gen.EXPECT().GenerateText(gomock.Any(), gomock.Any()).Return("TITLE: Review\n\nBody", nil)
+	f.textGen.EXPECT().Generate(gomock.Any(), gomock.Any()).Return(domaintextgen.Completion{
+		Text:    "TITLE: Review\n\nBody",
+		Backend: "task-writer",
+	}, nil)
 
 	// Act by round-tripping the selected names into DraftReview.
 	draft, err := f.s.DraftReview(ctx, web.GitDraftReviewCommand{

@@ -69,6 +69,7 @@ import (
 	settingsuc "github.com/n-r-w/subfleet/internal/usecase/settings"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	terminaluc "github.com/n-r-w/subfleet/internal/usecase/terminal"
+	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
@@ -197,11 +198,11 @@ func New(
 		Activation: mcpcontroller.FormatActivation,
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
-	writers := []gitopsuc.TextGeneratorRegistration{
+	gitTextGen := textgenuc.New(agents, []textgenuc.Registration{
 		{Driver: driver.PiRPC, Generator: piAdapter},
 		{Driver: driver.CodexAppServer, Generator: codexAdapter},
-	}
-	validateWriting := gitopsuc.ValidateWritingSettings(agents, writers)
+	})
+	validateWriting := gitTextGen.ValidateBackend(gitops.FieldBackend)
 	settings := settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{
 		{Spec: gitops.CommitNamespaceSpec(), Validate: validateWriting},
 		{Spec: gitops.ReviewNamespaceSpec(), Validate: validateWriting},
@@ -287,7 +288,7 @@ func New(
 		webFiles,
 		hostUser,
 	)
-	gitOps := gitopsuc.New(reviewer, gitOpsAdapter, hostreview.New(), writers, settings, agents, observations)
+	gitOps := gitopsuc.New(reviewer, gitOpsAdapter, hostreview.New(), gitTextGen, settings, observations)
 	registrations := registration.New(db)
 	if resetErr := registrations.ResetManaged(ctx); resetErr != nil {
 		return nil, errors.Join(fmt.Errorf("reset managed bindings: %w", resetErr), closeStartup())

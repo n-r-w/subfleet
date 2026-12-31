@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/n-r-w/subfleet/internal/domain/gitops"
+	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
+	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 )
 
 // Pi's one-shot flags prevent local context, tools, extensions, and sessions from being loaded.
@@ -31,7 +31,7 @@ const (
 )
 
 // GenerateText runs a one-shot draft without opening a coding session.
-func (*Service) GenerateText(ctx context.Context, req gitopsuc.GenerateTextRequest) (string, error) {
+func (*Service) GenerateText(ctx context.Context, req textgenuc.Request) (string, error) {
 	binary, err := proc.LookPath(req.Backend.Bin, req.Backend.Env)
 	if err != nil {
 		return "", err
@@ -61,7 +61,7 @@ func (*Service) GenerateText(ctx context.Context, req gitopsuc.GenerateTextReque
 		ctx, draftName, binary, dir, args, env, req.Prompt, draftStdoutLimit,
 	)
 	if err != nil {
-		return "", &gitops.CommandError{
+		return "", &domaintextgen.CommandError{
 			Cause:  err,
 			Stderr: stderr,
 		}

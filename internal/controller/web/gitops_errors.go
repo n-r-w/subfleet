@@ -7,6 +7,7 @@ import (
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
+	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -108,6 +109,9 @@ func gitErrorCode(err error, upstream bool) (code webapi.WebGitErrorCode, status
 	}
 	if upstream {
 		if _, command := errors.AsType[*gitops.CommandError](err); command {
+			return webapi.WebGitErrorCodeCommandFailed, http.StatusBadGateway
+		}
+		if _, command := errors.AsType[*domaintextgen.CommandError](err); command {
 			return webapi.WebGitErrorCodeCommandFailed, http.StatusBadGateway
 		}
 	}

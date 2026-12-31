@@ -16,7 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
 	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
-	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
+	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 )
 
 // operations groups the independent Pi CLI lifecycle operations for one version route.
@@ -64,7 +64,7 @@ var (
 	_ executionuc.ManagedDriver           = (*Service)(nil)
 	_ executionuc.WaitLimitedDriver       = (*Service)(nil)
 	_ executionuc.AutomaticDeliveryDriver = (*Service)(nil)
-	_ gitopsuc.TextGenerator              = (*Service)(nil)
+	_ textgenuc.Generator                 = (*Service)(nil)
 )
 
 // ManagedWaitLimit leaves one minute for overhead before the managed bridge deadline.

@@ -19,7 +19,7 @@ import (
 	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session,StartupCleaner,ProtectedPathsProfile,ModelThinkingProfile,QuotaProfile
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session,StartupCleaner,ProtectedPathsProfile,ModelThinkingProfile,QuotaProfile,TextGenProfile
 
 // ProtectedPathsProfile is a registered profile that reports protected installation roots.
 type ProtectedPathsProfile interface {
@@ -315,4 +315,13 @@ type QuotaProfile interface {
 	ResolveQuota(selectors QuotaSelectors) (quotauc.SubscriptionDescriptor, bool)
 	// ProbeQuota reads subscription quota for the effective CLI selectors.
 	ProbeQuota(ctx context.Context, selectors QuotaSelectors) (quotauc.ProbeResult, error)
+}
+
+// TextGenProfile is an optional capability for ACP profiles that enforce launch eligibility
+// or supply custom isolated launch sessions for stateless one-shot text generation.
+type TextGenProfile interface {
+	// ValidateTextGen validates whether backend is eligible for isolated one-shot text generation.
+	ValidateTextGen(backend policy.Backend) error
+	// PrepareTextGen allocates an isolated per-run session for one-shot text generation.
+	PrepareTextGen(ctx LaunchContext) (Session, error)
 }
