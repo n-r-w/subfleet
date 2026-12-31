@@ -47,7 +47,10 @@ func TestShadowConversation(t *testing.T) {
  [ "$input" = seed ] || exit 7
  printf '%s' "$*" > args
  fi
- printf '%s' "$input"`)
+ printf '%s\n' '{"type":"message_end","message":{"role":"user","content":"request"}}'
+ printf '{"type":"message_end","message":{"role":"assistant","content":[`+
+		`{"type":"text","text":"draft","textSignature":"{\\"phase\\":\\"commentary\\"}"},`+
+		`{"type":"text","text":"%s","textSignature":"{\\"phase\\":\\"final_answer\\"}"}]}}\n' "$input"`)
 	// Act on two successive turns of one epoch.
 	epoch, err := New().OpenShadow(t.Context(), req)
 	require.NoError(t, err)
@@ -64,6 +67,26 @@ func TestShadowConversation(t *testing.T) {
 	require.NoDirExists(t, string(cwd))
 }
 
+// TestDraftWithoutAnswer rejects partial commentary and failed turns even on a successful CLI exit.
+func TestDraftWithoutAnswer(t *testing.T) {
+	t.Parallel()
+	// Arrange a CLI emitting a single terminal event.
+	dir := t.TempDir()
+	req := draftTestRequest(dir)
+	for _, message := range []string{
+		`{"role":"assistant","content":[{"type":"text","text":"draft","textSignature":"{\"phase\":\"commentary\"}"}]}`,
+		`{"role":"assistant","stopReason":"error","errorMessage":"provider failure","content":[` +
+			`{"type":"text","text":"partial"}]}`,
+	} {
+		writeDraftCLI(t, dir, `printf '%s\n' '{"type":"message_end","message":`+message+`}'`)
+		// Act
+		got, err := New().GenerateText(t.Context(), req)
+		// Assert
+		require.Error(t, err)
+		require.Empty(t, got)
+	}
+}
+
 // TestGenerateText verifies the isolated pi invocation and its I/O contract.
 func TestGenerateText(t *testing.T) {
 	t.Parallel()
@@ -76,21 +99,22 @@ func TestGenerateText(t *testing.T) {
 	writeDraftCLI(t, dir, `[ -z "$(/bin/ls -A)" ] || exit 4
 printf '%s\n' "$PWD" "$@" > "$CAPTURE"
 [ "$(/bin/cat)" = 'input prompt' ] || exit 5
-printf '  draft answer  \n'`)
+printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[`+
+		`{"type":"text","text":"  draft\nanswer  ","textSignature":"opaque"}]}}'`)
 
 	// Act by drafting with explicit model and thinking preferences.
 	got, err := New().GenerateText(t.Context(), req)
 
 	// Assert output and argv reflect only the isolated one-shot invocation.
 	require.NoError(t, err)
-	require.Equal(t, "draft answer", got)
+	require.Equal(t, "draft\nanswer", got)
 	data, err := os.ReadFile(capture)
 	require.NoError(t, err)
 	workdir, args, ok := strings.Cut(string(data), "\n")
 	require.True(t, ok)
 	require.NotEqual(t, dir, workdir)
 	require.Equal(t, []string{
-		"--print", "--no-session", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills",
+		"--print", "--no-session", "--mode", "json", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills",
 		"--no-prompt-templates", "--no-context-files", "--no-approve", "--system-prompt", "system rules",
 		"--model", "test-model", "--thinking", "low",
 	}, strings.Split(strings.TrimSuffix(args, "\n"), "\n"))

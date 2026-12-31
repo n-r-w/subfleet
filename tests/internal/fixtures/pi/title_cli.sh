@@ -6,6 +6,13 @@ if [ "$1" = --version ]; then
   exit 0
 fi
 [ "$1" = --print ] || exit 2
+shift
+if [ "$1" = --no-session ]; then shift; fi
+[ "$1" = --mode ] && [ "$2" = json ] || exit 2
+# Fixture replies are JSON-escaped text blocks in Pi's terminal assistant event.
+reply() {
+  printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"draft","textSignature":"{\\"phase\\":\\"commentary\\"}"},{"type":"text","text":"%s","textSignature":"{\\"phase\\":\\"final_answer\\"}"}]}}\n' "$1"
+}
 dir="${TITLE_FIXTURE_DIR:?}"
 system=""
 while [ "$#" -gt 0 ]; do
@@ -25,23 +32,23 @@ emit_ok() {
     *'Suggest a database follow-up'*)
       # Require both the user's second line and the managed peer's reply.
       case "$prompt" in
-        *'Trace WAL checkpoints'*'done'*) printf 'Check the checkpoint duration.\n' ;;
+        *'Trace WAL checkpoints'*'done'*) reply 'Check the checkpoint duration.' ;;
         *) exit 4 ;;
       esac
       ;;
     *'Project alpha instructions'*)
-      printf 'Title: "Alpha project fix"\n'
+      reply 'Title: \"Alpha project fix\"'
       ;;
     *'Global custom instructions'*)
-      printf 'Global custom title\n'
+      reply 'Global custom title'
       ;;
     *)
       case "$prompt" in
         *'SQLite lock timeout'*)
-          printf '```\nTitle: **Fix SQLite lock timeout**\n```\n'
+          reply '```\nTitle: **Fix SQLite lock timeout**\n```'
           ;;
         *)
-          printf 'Generated summary title\n'
+          reply 'Generated summary title'
           ;;
       esac
       ;;
@@ -67,7 +74,7 @@ case "$mode" in
     ;;
   gate:*)
     wait_gate "${mode#gate:}"
-    printf 'Late raced title\n'
+    reply 'Late raced title'
     ;;
   ok)
     emit_ok

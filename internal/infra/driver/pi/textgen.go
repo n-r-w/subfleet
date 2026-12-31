@@ -2,6 +2,9 @@ package pi
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -12,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
@@ -19,10 +23,16 @@ import (
 
 // Pi text generation excludes local context, tools and extensions; only shadows keep sessions.
 const (
-	shadowSessionDir  = "--session-dir"
-	draftName         = "Pi draft"
-	draftTempPrefix   = "subfleet-pi-draft-"
-	draftStdoutLimit  = 64 << 10
+	shadowSessionDir = "--session-dir"
+	draftName        = "Pi draft"
+	draftTempPrefix  = "subfleet-pi-draft-"
+	// JSON events include the input, deltas and repeated snapshots of the answer.
+	draftStdoutLimit  = 16 << 20
+	draftMode         = "--mode"
+	draftJSON         = "json"
+	draftText         = "text"
+	draftFinal        = "final_answer"
+	draftCommentary   = "commentary"
 	draftPrint        = "--print"
 	draftNoSession    = "--no-session"
 	draftNoTools      = "--no-tools"
@@ -71,7 +81,7 @@ func openTextSession(req textgenuc.Request, persistent bool) (textgenuc.Shadow, 
 		}
 	}
 	args := []string{
-		draftPrint, draftNoTools, draftNoMCP, draftNoExtensions, draftNoSkills,
+		draftPrint, draftMode, draftJSON, draftNoTools, draftNoMCP, draftNoExtensions, draftNoSkills,
 		draftNoTemplates, draftNoContext, draftNoApprove, draftSystemPrompt, req.SystemPrompt,
 	}
 	if model := req.Model.OrEmpty(); model != "" {
@@ -95,8 +105,12 @@ func openTextSession(req textgenuc.Request, persistent bool) (textgenuc.Shadow, 
 	}
 	appendTurn := func(ctx context.Context, delta string) (string, error) {
 		stdout, stderr, runErr := proc.RunWithStdinStdout(
-			ctx, draftName, binary, dir, args, env, delta, draftStdoutLimit,
+			ctx, draftName, binary, dir, args, env, delta, draftStdoutLimit+1,
 		)
+		var answer string
+		if runErr == nil {
+			answer, runErr = draftAnswer(stdout)
+		}
 		if runErr != nil {
 			return "", &domaintextgen.CommandError{
 				Cause:      runErr,
@@ -104,11 +118,86 @@ func openTextSession(req textgenuc.Request, persistent bool) (textgenuc.Shadow, 
 				Stderr:     stderr,
 			}
 		}
-		return strings.TrimSpace(stdout), nil
+		return answer, nil
 	}
 
 	return textgenuc.Shadow{
 		Append: appendTurn,
 		Close:  cleanup,
 	}, nil
+}
+
+// draftAnswer uses the last completed assistant message, not deltas or earlier attempts.
+func draftAnswer(stdout string) (string, error) {
+	if len(stdout) > draftStdoutLimit {
+		return "", errors.New("output exceeded Pi draft event stream capture limit")
+	}
+	var last jsontext.Value
+	for line := range strings.Lines(stdout) {
+		event, ok := framing.DecodeEnvelope([]byte(line))
+		if !ok || event.Type != framing.EventMessageEnd {
+			continue
+		}
+		var header struct {
+			Role string `json:"role"` // Native message author.
+		}
+		if err := json.Unmarshal(event.Message, &header); err != nil {
+			return "", fmt.Errorf("decode Pi draft message: %w", err)
+		}
+		if header.Role == framing.RoleAssistant {
+			last = event.Message
+		}
+	}
+	if last == nil {
+		return "", errors.New("missing Pi draft assistant message")
+	}
+	return draftMessageText(last)
+}
+
+// draftMessageText prefers explicit final blocks and preserves unphased providers' multiline output.
+func draftMessageText(last jsontext.Value) (string, error) {
+	var message struct {
+		StopReason   string `json:"stopReason"`   // Native completion status.
+		ErrorMessage string `json:"errorMessage"` // Provider diagnostic.
+		// Content preserves the order of the model's output blocks.
+		Content []struct {
+			Type      string `json:"type"`          // Native block kind.
+			Text      string `json:"text"`          // Visible prose.
+			Signature string `json:"textSignature"` // Optional provider metadata.
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(last, &message); err != nil {
+		return "", fmt.Errorf("decode Pi draft assistant: %w", err)
+	}
+	if framing.FailedAssistant(message.StopReason) {
+		return "", fmt.Errorf("failed Pi draft (%s): %s", message.StopReason, message.ErrorMessage)
+	}
+	var final, plain []string
+	for _, block := range message.Content {
+		if block.Type != draftText {
+			continue
+		}
+		// Only some providers encode a phase in the otherwise opaque signature.
+		var signature struct {
+			Phase string `json:"phase"` // Distinguishes interim prose from the final reply.
+		}
+		if err := json.Unmarshal([]byte(block.Signature), &signature); err == nil {
+			switch signature.Phase {
+			case draftCommentary:
+				continue
+			case draftFinal:
+				final = append(final, block.Text)
+				continue
+			}
+		}
+		plain = append(plain, block.Text)
+	}
+	if len(final) == 0 {
+		final = plain
+	}
+	answer := strings.TrimSpace(strings.Join(final, "\n"))
+	if answer == "" {
+		return "", errors.New("missing Pi draft answer")
+	}
+	return answer, nil
 }
