@@ -109,56 +109,58 @@ func TestWrapFirstPrompt(t *testing.T) {
 func TestPreparePrompt(t *testing.T) {
 	t.Parallel()
 	// Act and assert image-only and blank prompts skip generation.
-	_, ok := PreparePrompt("   \n\t ", "   \n\t ", 2)
+	_, ok := PreparePrompt("   \n\t ", "   \n\t ", false, 2)
 	require.False(t, ok)
 
-	// Act and assert prompts that collapse to redaction placeholders skip generation.
-	_, ok = PreparePrompt("sfo_secret", "[protocol field omitted]  \n [binary omitted]", 0)
+	// Act and assert prompts that collapse to empty after placeholder stripping skip generation.
+	_, ok = PreparePrompt("[redacted]  \n [redacted]", "  \n ", true, 0)
 	require.False(t, ok)
 
 	// Act and assert redacted token-only JSON envelopes skip generation while real text or raw punctuation runs.
-	_, ok = PreparePrompt(`{"orchestrator_token": "sfo_0123456789abcdef"}`, `{[protocol field omitted]}`, 0)
+	_, ok = PreparePrompt(`{[redacted]}`, `{}`, true, 0)
 	require.False(t, ok)
 
 	withQuestion, ok := PreparePrompt(
-		`{"orchestrator_token": "sfo_0123456789abcdef"}`+"\nWhy did auth fail?",
-		"{[protocol field omitted]}\nWhy did auth fail?",
+		"{[redacted]}\nWhy did auth fail?",
+		"{}\nWhy did auth fail?",
+		true,
 		0,
 	)
 	require.True(t, ok)
 	require.Contains(t, withQuestion, "Why did auth fail?")
 
-	punctOnly, ok := PreparePrompt("{}", "{}", 0)
+	punctOnly, ok := PreparePrompt("{}", "{}", false, 0)
 	require.True(t, ok)
 	require.Equal(t, "{}", punctOnly)
 
 	// Act and assert Markdown emphasis or inline-code wrappers around redacted tokens skip,
 	// while wrapped tokens accompanying prose or unredacted Markdown punctuation remain usable.
-	_, ok = PreparePrompt("_sfo_0123456789abcdef_", "_[protocol field omitted]_", 0)
+	_, ok = PreparePrompt("_[redacted]_", "__", true, 0)
 	require.False(t, ok)
-	_, ok = PreparePrompt("`sfo_0123456789abcdef`", "`[protocol field omitted]`", 0)
+	_, ok = PreparePrompt("`[redacted]`", "``", true, 0)
 	require.False(t, ok)
-	_, ok = PreparePrompt("**sfo_0123456789abcdef**", "**[protocol field omitted]**", 0)
+	_, ok = PreparePrompt("**[redacted]**", "****", true, 0)
 	require.False(t, ok)
 
 	wrappedWithQuestion, ok := PreparePrompt(
-		"`sfo_0123456789abcdef` Why did auth fail?",
-		"`[protocol field omitted]` Why did auth fail?",
+		"`[redacted]` Why did auth fail?",
+		"`` Why did auth fail?",
+		true,
 		0,
 	)
 	require.True(t, ok)
-	require.Equal(t, "`[protocol field omitted]` Why did auth fail?", wrappedWithQuestion)
+	require.Equal(t, "`[redacted]` Why did auth fail?", wrappedWithQuestion)
 
-	unredactedMarkdown, ok := PreparePrompt("**", "**", 0)
+	unredactedMarkdown, ok := PreparePrompt("**", "**", false, 0)
 	require.True(t, ok)
 	require.Equal(t, "**", unredactedMarkdown)
 
 	// Act and assert CRLF normalization and singular/plural image markers.
-	single, ok := PreparePrompt("line1\r\nline2", "line1\r\nline2\r\n", 1)
+	single, ok := PreparePrompt("line1\r\nline2\r\n", "line1\r\nline2\r\n", false, 1)
 	require.True(t, ok)
 	require.Equal(t, "line1\nline2\n\n[image attached]", single)
 
-	plural, ok := PreparePrompt("check chart", "check chart", 3)
+	plural, ok := PreparePrompt("check chart", "check chart", false, 3)
 	require.True(t, ok)
 	require.Equal(t, "check chart\n\n[3 images attached]", plural)
 
@@ -169,9 +171,9 @@ func TestPreparePrompt(t *testing.T) {
 	oversized := headWords + middleWords + tailWords
 
 	// Act by preparing oversized prompts both without and with images.
-	boundedPlain, ok := PreparePrompt(oversized, oversized, 0)
+	boundedPlain, ok := PreparePrompt(oversized, oversized, false, 0)
 	require.True(t, ok)
-	boundedWithImages, ok := PreparePrompt(oversized, oversized, 12)
+	boundedWithImages, ok := PreparePrompt(oversized, oversized, false, 12)
 	require.True(t, ok)
 
 	// Assert both outputs stay within MaxInputRunes, include the truncation marker, and retain head and tail context.
@@ -230,7 +232,7 @@ func TestNormalizeTitle(t *testing.T) {
 			want: "",
 		},
 		{
-			name: "thread title placeholder rejected",
+			name: "chat title placeholder rejected",
 			raw:  "**Chat Title**",
 			want: "",
 		},
@@ -313,6 +315,11 @@ func TestNormalizeTitle(t *testing.T) {
 			name: "populated fenced title with language label preserved",
 			raw:  "```text\nFix cache race\n```",
 			want: "Fix cache race",
+		},
+		{
+			name: "nested reasoning and double fence unwrapped inside NormalizeTitle",
+			raw:  "<think>plan</think>\n```markdown\n<think>refine</think>\n```text\nFix nested fence\n```\n```",
+			want: "Fix nested fence",
 		},
 	}
 

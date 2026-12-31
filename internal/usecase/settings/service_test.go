@@ -259,7 +259,8 @@ func TestGlobalSettingsUpdateAndReset(t *testing.T) {
 // TestSettingsOnChangedHook checks post-commit firing for patch, reset, and re-read failure, and silence on errors.
 func TestSettingsOnChangedHook(t *testing.T) {
 	t.Parallel()
-	// Arrange two namespaces where only "draft" registers an OnChanged hook.
+	// Arrange two namespaces both registering OnChanged hooks: "switches" guards against cross-namespace broadcast,
+	// while "draft" records scopes for committed mutations.
 	ctrl := gomock.NewController(t)
 	store, live := NewMockStore(ctrl), NewMockLiveNotifier(ctrl)
 	flagSpec, textSpec := settingSpecs()
@@ -295,7 +296,7 @@ func TestSettingsOnChangedHook(t *testing.T) {
 	require.Error(t, err)
 	require.Empty(t, events)
 
-	// Act by committing a global PATCH, a project DELETE with re-read failure, and an unrelated namespace commit.
+	// Act by committing a global PATCH and a project DELETE with re-read failure on "draft".
 	gomock.InOrder(
 		store.EXPECT().ApplyPatch(t.Context(), gomock.Any()).Return(nil),
 		store.EXPECT().

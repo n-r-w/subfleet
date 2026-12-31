@@ -552,17 +552,18 @@ describe('TopBar reload config and status indicators', () => {
       fireEvent.change(model, { target: { value: 'claude-haiku-draft' } });
       fireEvent.click(screen.getByRole('tab', { name: 'General' }));
 
-      // Assert the mounted Chat titles panel is hidden via settings-modal.css.
+      // Assert the mounted Chat titles panel is hidden while General is active.
       const titlesPanel = document.getElementById('sf-settings-titles-panel');
       expect(titlesPanel).not.toBeNull();
       expect(titlesPanel).toHaveAttribute('hidden');
-      expect(window.getComputedStyle(titlesPanel as HTMLElement).display).toBe('none');
+      expect(titlesPanel).not.toBeVisible();
 
       // Act by returning to Chat titles.
       fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
 
       // Assert the panel is visible again with the unsaved Model edit intact and status refetched.
-      expect(window.getComputedStyle(titlesPanel as HTMLElement).display).toBe('flex');
+      expect(titlesPanel).toBeVisible();
+      expect(screen.getByRole('textbox', { name: 'Model' })).toBeVisible();
       expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('claude-haiku-draft');
       expect(
         await screen.findByText('Chat title generation failed: rate limit exceeded'),

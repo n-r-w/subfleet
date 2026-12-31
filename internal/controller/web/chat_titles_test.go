@@ -21,14 +21,14 @@ import (
 // chatTitleStatusURL locates the Web Workbench chat title status endpoint.
 const chatTitleStatusURL = "/api/v1/web/chat-titles/status"
 
-// TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting checks status mapping and user-facing failure text.
-func TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting(t *testing.T) {
+// TestGetChatTitleStatusMapsBackendsTemplateAndFailure checks HTTP projection of backends, template, and last failure.
+func TestGetChatTitleStatusMapsBackendsTemplateAndFailure(t *testing.T) {
 	t.Parallel()
-	// Arrange a status response with eligible backends, template segments, and no failure.
+	// Arrange a status response with display diagnostics, raw fallback, template segments, and absent failure.
 	ctrl := gomock.NewController(t)
 	uc := NewMockChatTitleUsecase(ctrl)
 	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
-	tpl := ChatTitlePromptTemplate{
+	tpl := domainchattitle.Template{
 		BeforeInstructions:      "before <project name>\n\n",
 		AfterInstructions:       "\n\n---\nafter",
 		EmptyInstructionsPrompt: "before <project name>\n\nempty",
@@ -36,42 +36,94 @@ func TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting(t *testing.T
 	}
 	uc.EXPECT().ChatTitleStatus(gomock.Any()).Return(ChatTitleStatus{
 		Backends: []domaintextgen.Backend{
-			{Name: "pi-fast", Available: true, Diagnostic: mo.None[string]()},
-			{Name: "agy", Available: false, Diagnostic: mo.Some("binary missing")},
+			{
+				Name:              "pi-fast",
+				Available:         true,
+				Diagnostic:        mo.None[string](),
+				DisplayDiagnostic: mo.None[string](),
+			},
+			{
+				Name:              "missing-codex",
+				Available:         false,
+				Diagnostic:        mo.Some(`find executable "/opt/codex": no such file or directory`),
+				DisplayDiagnostic: mo.Some("Executable not found: /opt/codex"),
+			},
+			{
+				Name:              "agy",
+				Available:         false,
+				Diagnostic:        mo.Some("unsupported CLI version 0.1.0"),
+				DisplayDiagnostic: mo.None[string](),
+			},
 		},
 		PromptTemplate: tpl,
 		LastFailure:    mo.None[domainchattitle.Failure](),
 	})
 
-	// Act by requesting GET /api/v1/web/chat-titles/status.
+	// Act by requesting GET /api/v1/web/chat-titles/status without a failure.
 	rec := httptest.NewRecorder()
 	svc.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, chatTitleStatusURL, http.NoBody))
 
-	// Assert 200 JSON maps backends, prompt template, and omits last_failure when absent.
+	// Assert 200 JSON projects display diagnostics with raw fallback, template segments, and absent last_failure.
 	require.Equal(t, http.StatusOK, rec.Code)
 	var body webapi.WebChatTitleStatusResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Len(t, body.Backends, 2)
+	require.Len(t, body.Backends, 3)
 	require.Equal(t, "pi-fast", body.Backends[0].Name)
 	require.True(t, body.Backends[0].Available)
 	require.Nil(t, body.Backends[0].Diagnostic)
-	require.Equal(t, "agy", body.Backends[1].Name)
+	require.Equal(t, "missing-codex", body.Backends[1].Name)
 	require.False(t, body.Backends[1].Available)
-	require.NotNil(t, body.Backends[1].Diagnostic)
-	require.Equal(t, "binary missing", *body.Backends[1].Diagnostic)
+	require.Equal(t, new("Executable not found: /opt/codex"), body.Backends[1].Diagnostic)
+	require.Equal(t, "agy", body.Backends[2].Name)
+	require.False(t, body.Backends[2].Available)
+	require.Equal(t, new("unsupported CLI version 0.1.0"), body.Backends[2].Diagnostic)
 	require.Equal(t, tpl.BeforeInstructions, body.PromptTemplate.BeforeInstructions)
 	require.Equal(t, tpl.AfterInstructions, body.PromptTemplate.AfterInstructions)
 	require.Equal(t, tpl.EmptyInstructionsPrompt, body.PromptTemplate.EmptyInstructionsPrompt)
 	require.Equal(t, tpl.ProjectPlaceholder, body.PromptTemplate.ProjectPlaceholder)
 	require.Nil(t, body.LastFailure)
 
-	// Arrange each failure classification and verify plain-language + verbatim diagnostic formatting.
+	// Arrange a present failure with backend attribution and timestamp.
+	at := time.Date(2026, 9, 1, 12, 30, 0, 0, time.UTC)
+	uc.EXPECT().ChatTitleStatus(gomock.Any()).Return(ChatTitleStatus{
+		Backends:       nil,
+		PromptTemplate: tpl,
+		LastFailure: mo.Some(domainchattitle.Failure{
+			Kind:       domainchattitle.FailureCommand,
+			Backend:    mo.Some("codex"),
+			Detail:     "HTTP 401 unauthorized: invalid API key",
+			Timeout:    0,
+			OccurredAt: at,
+		}),
+	})
+
+	// Act by requesting GET /api/v1/web/chat-titles/status with an active failure.
+	rec = httptest.NewRecorder()
+	svc.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, chatTitleStatusURL, http.NoBody))
+
+	// Assert formatted failure message, backend attribution, and millisecond timestamp map cleanly.
+	require.Equal(t, http.StatusOK, rec.Code)
+	var withFailure webapi.WebChatTitleStatusResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &withFailure))
+	require.NotNil(t, withFailure.LastFailure)
+	require.Equal(t, new("codex"), withFailure.LastFailure.Backend)
+	require.Equal(
+		t,
+		"Chat title generation failed: HTTP 401 unauthorized: invalid API key",
+		withFailure.LastFailure.Error,
+	)
+	require.Equal(t, at.UnixMilli(), withFailure.LastFailure.OccurredAtMs)
+}
+
+// TestFormatChatTitleFailure checks plain-language translation and verbatim detail preservation for every failure kind.
+func TestFormatChatTitleFailure(t *testing.T) {
+	t.Parallel()
+	// Arrange failure classifications spanning no-backend, timeouts, empty output, command, and unknown kinds.
 	at := time.Date(2026, 9, 1, 12, 30, 0, 0, time.UTC)
 	cases := []struct {
-		name        string
-		failure     domainchattitle.Failure
-		wantBackend *string
-		wantError   string
+		name    string
+		failure domainchattitle.Failure
+		want    string
 	}{
 		{
 			name: "no backend without detail",
@@ -82,8 +134,7 @@ func TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting(t *testing.T
 				Timeout:    0,
 				OccurredAt: at,
 			},
-			wantBackend: nil,
-			wantError:   "No eligible text-generation backend is available.",
+			want: "No eligible text-generation backend is available.",
 		},
 		{
 			name: "no backend with detail",
@@ -94,8 +145,7 @@ func TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting(t *testing.T
 				Timeout:    0,
 				OccurredAt: at,
 			},
-			wantBackend: new("codex"),
-			wantError:   `No eligible text-generation backend is available: text generation backend "codex" is unavailable`,
+			want: `No eligible text-generation backend is available: text generation backend "codex" is unavailable`,
 		},
 		{
 			name: "timed out without stderr",
@@ -106,8 +156,7 @@ func TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting(t *testing.T
 				Timeout:    45 * time.Second,
 				OccurredAt: at,
 			},
-			wantBackend: new("pi-fast"),
-			wantError:   "Chat title generation timed out after 45s",
+			want: "Chat title generation timed out after 45s",
 		},
 		{
 			name: "timed out with verbatim stderr",
@@ -118,8 +167,7 @@ func TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting(t *testing.T
 				Timeout:    45 * time.Second,
 				OccurredAt: at,
 			},
-			wantBackend: new("agy"),
-			wantError:   "Chat title generation timed out after 45s: upstream rate limit: retry later",
+			want: "Chat title generation timed out after 45s: upstream rate limit: retry later",
 		},
 		{
 			name: "inner timeout omits guessed duration",
@@ -130,8 +178,7 @@ func TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting(t *testing.T
 				Timeout:    0,
 				OccurredAt: at,
 			},
-			wantBackend: new("agy"),
-			wantError:   "Chat title generation timed out",
+			want: "Chat title generation timed out",
 		},
 		{
 			name: "inner timeout appends distinct detail without guessed duration",
@@ -142,8 +189,7 @@ func TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting(t *testing.T
 				Timeout:    0,
 				OccurredAt: at,
 			},
-			wantBackend: new("agy"),
-			wantError:   "Chat title generation timed out: waiting for auth",
+			want: "Chat title generation timed out: waiting for auth",
 		},
 		{
 			name: "empty output",
@@ -154,8 +200,18 @@ func TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting(t *testing.T
 				Timeout:    0,
 				OccurredAt: at,
 			},
-			wantBackend: new("pi-fast"),
-			wantError:   "Title generator returned an empty title.",
+			want: "Title generator returned an empty title.",
+		},
+		{
+			name: "command failure without detail",
+			failure: domainchattitle.Failure{
+				Kind:       domainchattitle.FailureCommand,
+				Backend:    mo.Some("codex"),
+				Detail:     "",
+				Timeout:    0,
+				OccurredAt: at,
+			},
+			want: "Chat title generation failed.",
 		},
 		{
 			name: "command failure preserves verbatim stderr",
@@ -166,28 +222,12 @@ func TestGetChatTitleStatusMapsBackendsTemplateAndFailureFormatting(t *testing.T
 				Timeout:    0,
 				OccurredAt: at,
 			},
-			wantBackend: new("codex"),
-			wantError:   "Chat title generation failed: HTTP 401 unauthorized: invalid API key",
+			want: "Chat title generation failed: HTTP 401 unauthorized: invalid API key",
 		},
 	}
 
 	for _, tc := range cases {
-		// Act by reading status for each failure kind.
-		uc.EXPECT().ChatTitleStatus(gomock.Any()).Return(ChatTitleStatus{
-			Backends:       nil,
-			PromptTemplate: tpl,
-			LastFailure:    mo.Some(tc.failure),
-		})
-		rec = httptest.NewRecorder()
-		svc.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, chatTitleStatusURL, http.NoBody))
-
-		// Assert formatted failure message, backend attribution, and millisecond timestamp.
-		require.Equal(t, http.StatusOK, rec.Code, tc.name)
-		var resp webapi.WebChatTitleStatusResponse
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp), tc.name)
-		require.NotNil(t, resp.LastFailure, tc.name)
-		require.Equal(t, tc.wantBackend, resp.LastFailure.Backend, tc.name)
-		require.Equal(t, tc.wantError, resp.LastFailure.Error, tc.name)
-		require.Equal(t, at.UnixMilli(), resp.LastFailure.OccurredAtMs, tc.name)
+		// Act and assert formatted message for each classification.
+		require.Equal(t, tc.want, formatChatTitleFailure(tc.failure), tc.name)
 	}
 }

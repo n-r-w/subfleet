@@ -64,12 +64,16 @@ func TestPublishCommitTriggersInitialTitle(t *testing.T) {
 		})
 
 	// Act by applying one commit with InitialTitleAttempt=2 and one with InitialTitleAttempt=0.
-	require.NoError(t, actor.apply(t.Context(), func(r ManagedRecord) (ManagedChange, error) {
+	firstErr := actor.apply(t.Context(), func(r ManagedRecord) (ManagedChange, error) {
 		return change(r), nil
-	}))
-	require.NoError(t, actor.apply(t.Context(), func(r ManagedRecord) (ManagedChange, error) {
+	})
+	secondErr := actor.apply(t.Context(), func(r ManagedRecord) (ManagedChange, error) {
 		return change(r), nil
-	}))
+	})
+
+	// Assert both commits succeed and TriggerInitialTitle fired only for the winning attempt.
+	require.NoError(t, firstErr)
+	require.NoError(t, secondErr)
 }
 
 // TestActorlessStopTriggersInitialTitle verifies actorless stop commits notify TitleNotifier when fallback wins.
@@ -128,19 +132,6 @@ func TestCommandChatRenameCancelsTitleOnlyOnNewCommit(t *testing.T) {
 	renameReceipt.OperationID = "op-rename"
 	renameReceipt.TaskID = "chat-rename"
 
-	// Expect CancelTask only for the single newly committed Rename.
-	notifier.EXPECT().CancelTask("chat-rename").Times(1)
-
-	store.EXPECT().
-		ChangeChat(t.Context(), "chat-rename", mo.Some(renameIntent), mo.None[string](), gomock.Any()).
-		Return(renameReceipt, false, nil)
-	store.EXPECT().
-		ChangeChat(t.Context(), "chat-rename", mo.Some(renameIntent), mo.None[string](), gomock.Any()).
-		Return(renameReceipt, true, nil)
-	store.EXPECT().
-		ChangeChat(t.Context(), "chat-rename", mo.Some(renameIntent), mo.None[string](), gomock.Any()).
-		Return(chat.Receipt{}, false, errors.New("db failure"))
-
 	sendIntent := chat.Intent{
 		ID:     "op-send",
 		Kind:   chat.Send,
@@ -151,9 +142,23 @@ func TestCommandChatRenameCancelsTitleOnlyOnNewCommit(t *testing.T) {
 	sendReceipt.OperationID = "op-send"
 	sendReceipt.TaskID = "chat-rename"
 	sendReceipt.Delivery = execution.Dispatching
-	store.EXPECT().
-		ChangeChat(t.Context(), "chat-rename", mo.Some(sendIntent), mo.None[string](), gomock.Any()).
-		Return(sendReceipt, false, nil)
+
+	// Order CancelTask strictly between the newly committed Rename and the subsequent replay/error/send calls.
+	gomock.InOrder(
+		store.EXPECT().
+			ChangeChat(t.Context(), "chat-rename", mo.Some(renameIntent), mo.None[string](), gomock.Any()).
+			Return(renameReceipt, false, nil),
+		notifier.EXPECT().CancelTask("chat-rename").Times(1),
+		store.EXPECT().
+			ChangeChat(t.Context(), "chat-rename", mo.Some(renameIntent), mo.None[string](), gomock.Any()).
+			Return(renameReceipt, true, nil),
+		store.EXPECT().
+			ChangeChat(t.Context(), "chat-rename", mo.Some(renameIntent), mo.None[string](), gomock.Any()).
+			Return(chat.Receipt{}, false, errors.New("db failure")),
+		store.EXPECT().
+			ChangeChat(t.Context(), "chat-rename", mo.Some(sendIntent), mo.None[string](), gomock.Any()).
+			Return(sendReceipt, false, nil),
+	)
 
 	// Act with a new Rename, a replayed Rename, a failing Rename, and a Send command.
 	var renameReq chat.Request
@@ -161,12 +166,14 @@ func TestCommandChatRenameCancelsTitleOnlyOnNewCommit(t *testing.T) {
 	var sendReq chat.Request
 	sendReq.Text = "Hello"
 
-	_, err := svc.CommandChat(t.Context(), renameIntent, renameReq)
-	require.NoError(t, err)
-	_, err = svc.CommandChat(t.Context(), renameIntent, renameReq)
-	require.NoError(t, err)
-	_, err = svc.CommandChat(t.Context(), renameIntent, renameReq)
-	require.Error(t, err)
-	_, err = svc.CommandChat(t.Context(), sendIntent, sendReq)
-	require.NoError(t, err)
+	_, firstRenameErr := svc.CommandChat(t.Context(), renameIntent, renameReq)
+	_, replayRenameErr := svc.CommandChat(t.Context(), renameIntent, renameReq)
+	_, failedRenameErr := svc.CommandChat(t.Context(), renameIntent, renameReq)
+	_, sendErr := svc.CommandChat(t.Context(), sendIntent, sendReq)
+
+	// Assert command outcomes match and CancelTask fired exclusively for the initial Rename commit.
+	require.NoError(t, firstRenameErr)
+	require.NoError(t, replayRenameErr)
+	require.Error(t, failedRenameErr)
+	require.NoError(t, sendErr)
 }

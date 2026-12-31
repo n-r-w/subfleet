@@ -29,10 +29,14 @@ func (s *Service) GetChatTitleStatus(
 	status := s.chatTitles.ChatTitleStatus(ctx)
 	backends := make([]webapi.WebWritingBackend, 0, len(status.Backends))
 	for _, backend := range status.Backends {
+		diag := backend.DisplayDiagnostic
+		if diag.IsAbsent() {
+			diag = backend.Diagnostic
+		}
 		backends = append(backends, webapi.WebWritingBackend{
 			Name:       backend.Name,
 			Available:  backend.Available,
-			Diagnostic: backend.Diagnostic.ToPointer(),
+			Diagnostic: diag.ToPointer(),
 		})
 	}
 	var lastFailure *webapi.WebChatTitleFailure
@@ -79,14 +83,9 @@ func formatChatTitleFailure(failure domainchattitle.Failure) string {
 	case domainchattitle.FailureEmptyOutput:
 		return chatTitleEmptyOutputMessage
 	case domainchattitle.FailureCommand:
-		if detail != "" {
-			return chatTitleCommandFailedPrefix + chatTitleDiagnosticSeparator + detail
-		}
-		return chatTitleCommandFailedMessage
-	default:
-		if detail != "" {
-			return chatTitleCommandFailedPrefix + chatTitleDiagnosticSeparator + detail
-		}
-		return chatTitleCommandFailedMessage
 	}
+	if detail != "" {
+		return chatTitleCommandFailedPrefix + chatTitleDiagnosticSeparator + detail
+	}
+	return chatTitleCommandFailedMessage
 }

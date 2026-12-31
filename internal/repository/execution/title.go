@@ -67,7 +67,6 @@ func (s *Service) LoadFirstPrompt(
 	}
 
 	return chattitleuc.PromptRecord{
-		TaskID:      taskID,
 		TitleSource: titleSource,
 		Body:        body,
 		ImageCount:  imageCount,

@@ -10,6 +10,7 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	infraag "github.com/n-r-w/subfleet/internal/infra/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 )
@@ -23,7 +24,7 @@ const (
 
 // textGenSession owns one-shot Antigravity diagnostic log and ephemeral tools:[] agent definition cleanup.
 type textGenSession struct {
-	// base reuses Antigravity turn filtering, stream prefix holding, and outcome classification.
+	// base reuses Antigravity turn filtering, stream prefix holding, session readiness, and outcome classification.
 	base *launchSession
 	// agentName is the ephemeral agent identifier passed via --agent.
 	agentName string
@@ -31,15 +32,26 @@ type textGenSession struct {
 	agentPath string
 }
 
-// One-shot Antigravity sessions implement base ACP session hooks and warning-prefix stream filtering.
+// One-shot Antigravity sessions implement base ACP hooks, readiness checks, and warning-prefix stream filtering.
 var (
-	_ acp.Session      = (*textGenSession)(nil)
-	_ acp.StreamFilter = (*textGenSession)(nil)
+	_ acp.Session          = (*textGenSession)(nil)
+	_ acp.SessionValidator = (*textGenSession)(nil)
+	_ acp.StreamFilter     = (*textGenSession)(nil)
 )
 
 // LaunchArgs builds agy acp CLI arguments without --dangerously-skip-permissions.
 func (s *textGenSession) LaunchArgs() ([]string, error) {
 	return buildTextGenLaunchArgs(s.base.ctx, s.agentName, s.base.logPath)
+}
+
+// BeforeOpenSession snapshots the diagnostic log offset immediately before session/new.
+func (s *textGenSession) BeforeOpenSession() {
+	s.base.BeforeOpenSession()
+}
+
+// ValidateOpenedSession rejects sessions whose session/new response advertised no selectable models.
+func (s *textGenSession) ValidateOpenedSession(res handshake.SessionResult) error {
+	return s.base.ValidateOpenedSession(res)
 }
 
 // BeforeTurn snapshots the private diagnostic log byte offset before dispatching the one-shot prompt.
@@ -86,9 +98,6 @@ func (p *profile) ValidateTextGen(backend policy.Backend) error {
 
 // PrepareTextGen allocates a private diagnostic log and a disjoint ephemeral tools:[] agent definition file.
 func (p *profile) PrepareTextGen(ctx acp.LaunchContext) (acp.Session, error) {
-	if err := validateTextGenExtraArgs(ctx.Snapshot.ExtraArgs); err != nil {
-		return nil, err
-	}
 	agentsDir, err := p.AgentsDir(ctx.Snapshot.BackendSettings)
 	if err != nil {
 		return nil, err
@@ -99,8 +108,11 @@ func (p *profile) PrepareTextGen(ctx acp.LaunchContext) (acp.Session, error) {
 	}
 	logPath, logCleanup, err := prepareLogFile(p.logsDir, textGenLogStem)
 	if err != nil {
-		_ = os.Remove(agentPath)
-		return nil, err
+		var removeErr error
+		if rmErr := os.Remove(agentPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			removeErr = fmt.Errorf("remove Antigravity one-shot agent file %q: %w", agentPath, rmErr)
+		}
+		return nil, errors.Join(err, removeErr)
 	}
 	return &textGenSession{
 		base: &launchSession{
@@ -147,9 +159,13 @@ func createEphemeralNoToolsAgent(agentsDir string) (agentName, agentPath string,
 		return "", "", fmt.Errorf("create Antigravity one-shot agent file in %q: %w", agentsDir, err)
 	}
 	agentPath = filepath.Clean(file.Name())
-	cleanup := func() {
-		_ = file.Close()
-		_ = os.Remove(agentPath)
+	cleanup := func(primary error) error {
+		closeErr := file.Close()
+		var removeErr error
+		if rmErr := os.Remove(agentPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			removeErr = fmt.Errorf("remove Antigravity one-shot agent file %q: %w", agentPath, rmErr)
+		}
+		return errors.Join(primary, closeErr, removeErr)
 	}
 	agentName = strings.TrimSuffix(filepath.Base(agentPath), infraag.DefinitionExtension)
 	emptyTools := []string{}
@@ -161,20 +177,23 @@ func createEphemeralNoToolsAgent(agentsDir string) (agentName, agentPath string,
 		Body:          "",
 	})
 	if err != nil {
-		cleanup()
-		return "", "", err
+		return "", "", cleanup(err)
 	}
 	if chmodErr := file.Chmod(logFilePerm); chmodErr != nil {
-		cleanup()
-		return "", "", fmt.Errorf("set Antigravity one-shot agent file mode %q: %w", agentPath, chmodErr)
+		return "", "", cleanup(fmt.Errorf("set Antigravity one-shot agent file mode %q: %w", agentPath, chmodErr))
 	}
 	if _, writeErr := file.WriteString(content); writeErr != nil {
-		cleanup()
-		return "", "", fmt.Errorf("write Antigravity one-shot agent file %q: %w", agentPath, writeErr)
+		return "", "", cleanup(fmt.Errorf("write Antigravity one-shot agent file %q: %w", agentPath, writeErr))
 	}
 	if closeErr := file.Close(); closeErr != nil {
-		_ = os.Remove(agentPath)
-		return "", "", fmt.Errorf("close Antigravity one-shot agent file %q: %w", agentPath, closeErr)
+		var removeErr error
+		if rmErr := os.Remove(agentPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			removeErr = fmt.Errorf("remove Antigravity one-shot agent file %q: %w", agentPath, rmErr)
+		}
+		return "", "", errors.Join(
+			fmt.Errorf("close Antigravity one-shot agent file %q: %w", agentPath, closeErr),
+			removeErr,
+		)
 	}
 	return agentName, agentPath, nil
 }

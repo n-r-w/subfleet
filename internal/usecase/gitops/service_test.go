@@ -229,8 +229,8 @@ func TestWritingBackendsMapsTextRunnerBackends(t *testing.T) {
 	f := setup(t)
 	diag := mo.Some("binary missing")
 	f.textGen.EXPECT().Backends(t.Context()).Return([]domaintextgen.Backend{
-		{Name: "m-writer", Available: true, Diagnostic: mo.None[string]()},
-		{Name: "z-writer", Available: false, Diagnostic: diag},
+		{Name: "m-writer", Available: true, Diagnostic: mo.None[string](), DisplayDiagnostic: mo.None[string]()},
+		{Name: "z-writer", Available: false, Diagnostic: diag, DisplayDiagnostic: diag},
 	})
 
 	// Act by listing the writing backends.

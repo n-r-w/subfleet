@@ -3,9 +3,11 @@
 package acp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,12 +18,16 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 )
@@ -518,4 +524,91 @@ func TestGenerateTextContextCancellationSendsCancelAndTearsDown(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return syscall.Kill(pid, 0) != nil
 	}, 2*time.Second, 10*time.Millisecond)
+}
+
+// TestGenerateTextLogsTeardownErrorWithoutAlteringOutcome verifies non-nil session teardown errors are logged
+// with run context without turning a successful generation into an error or altering primary failure classification.
+//
+//nolint:paralleltest // Capture the process-wide logger.
+func TestGenerateTextLogsTeardownErrorWithoutAlteringOutcome(t *testing.T) {
+	// Arrange a captured slog warning buffer and a profile whose Session.Close returns a sentinel error.
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	dir := t.TempDir()
+	bin := fakeTextGenACPPeer(t, dir)
+	closeErr := errors.New("remove agent definition failed: permission denied")
+
+	ctrl := gomock.NewController(t)
+	profile := NewMockProfile(ctrl)
+	profile.EXPECT().PrepareSession(gomock.Any()).DoAndReturn(func(LaunchContext) (Session, error) {
+		sess := NewMockSession(ctrl)
+		sess.EXPECT().LaunchArgs().Return(nil, nil)
+		sess.EXPECT().BeforeTurn()
+		sess.EXPECT().NewBlockFilter().Return(func(_ execution.OutputKind, text string) (string, bool) {
+			return text, true
+		}).AnyTimes()
+		sess.EXPECT().ClassifyTurn(gomock.Any()).DoAndReturn(
+			func(in submission.TurnInput) submission.TurnOutcome {
+				return submission.StandardClassify(in)
+			},
+		)
+		sess.EXPECT().Close().Return(closeErr)
+		return sess, nil
+	}).Times(2)
+	profile.EXPECT().ClientCapabilities().Return(handshake.HeadlessCapabilities()).AnyTimes()
+	profile.EXPECT().SupportsNativeInstructions(gomock.Any(), gomock.Any()).Return(false).AnyTimes()
+	profile.EXPECT().SessionMeta(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	profile.EXPECT().NormalizeToolCall(gomock.Any()).DoAndReturn(
+		func(in updates.ToolCallPayload) updates.ToolCallPayload { return in },
+	).AnyTimes()
+	profile.EXPECT().NormalizeToolResult(gomock.Any()).Return(updates.NormalizedToolResult{}).AnyTimes()
+
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
+		driver.Generic: {Label: "test-generic", DefaultEnv: nil, Profile: profile},
+	}, "test-version")
+
+	// Act on both a succeeding run and a primary RPC failure run.
+	got, err := svc.GenerateText(t.Context(), textgenuc.Request{
+		Backend: policy.Backend{
+			Driver:    driver.ACP,
+			Profile:   driver.Generic,
+			Bin:       bin,
+			ExtraArgs: nil,
+			Env:       map[string]string{"PEER_MODE": "ok"},
+			Settings:  nil,
+		},
+		Model:        mo.None[string](),
+		Thinking:     mo.None[string](),
+		SystemPrompt: "sys",
+		Prompt:       "prompt",
+	})
+	_, rpcErr := svc.GenerateText(t.Context(), textgenuc.Request{
+		Backend: policy.Backend{
+			Driver:    driver.ACP,
+			Profile:   driver.Generic,
+			Bin:       bin,
+			ExtraArgs: nil,
+			Env:       map[string]string{"PEER_MODE": "rpc-error"},
+			Settings:  nil,
+		},
+		Model:        mo.None[string](),
+		Thinking:     mo.None[string](),
+		SystemPrompt: "sys",
+		Prompt:       "prompt",
+	})
+
+	// Assert both outcomes remain intact while teardown diagnostics are logged at warning level.
+	require.NoError(t, err)
+	assert.Equal(t, "Hello title", got)
+	require.Error(t, rpcErr)
+	cmdErr, ok := errors.AsType[*domaintextgen.CommandError](rpcErr)
+	require.True(t, ok)
+	assert.Equal(t, "upstream model failed", cmdErr.Diagnostic)
+	logOutput := logs.String()
+	assert.Contains(t, logOutput, logTextGenCloseSessFailed)
+	assert.Contains(t, logOutput, closeErr.Error())
+	assert.Equal(t, 2, strings.Count(logOutput, logTextGenCloseSessFailed))
 }

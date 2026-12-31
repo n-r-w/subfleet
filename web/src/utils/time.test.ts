@@ -194,6 +194,6 @@ it('formats past millisecond timestamps as compact relative ages', () => {
   expect(formatRelativeAgo(nowMs - 12_000, nowMs)).toBe('12s ago');
   expect(formatRelativeAgo(nowMs - 2 * 60_000, nowMs)).toBe('2m ago');
   expect(formatRelativeAgo(nowMs - (2 * 60 + 5) * 60_000, nowMs)).toBe('2h:05m ago');
-  expect(formatRelativeAgo(nowMs - 3 * 24 * 60 * 60_000, nowMs)).toBe('3d ago');
+  expect(formatRelativeAgo(nowMs - 3 * 24 * 60 * 60_000, nowMs)).toBe('72h:00m ago');
   expect(formatRelativeAgo(Number.NaN, nowMs)).toBe('');
 });

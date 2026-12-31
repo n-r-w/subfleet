@@ -212,12 +212,6 @@
 .sf-chat-title-prompt-fixed {
   color: var(--sf-text-muted);
 }
-.sf-chat-title-settings-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-}
 .sf-chat-title-settings [role="alert"] {
   color: var(--sf-hl-keyword);
   white-space: pre-wrap;

@@ -22,9 +22,10 @@ var ErrNoBackend = errors.New("no text generation backend is available")
 
 // Backend describes an eligible configured backend and its current availability status.
 type Backend struct {
-	Name       string            // Configured backend name.
-	Available  bool              // The configured installation passed live availability checks.
-	Diagnostic mo.Option[string] // Availability failure diagnostic when unavailable.
+	Name              string            // Configured backend name.
+	Available         bool              // The configured installation passed live availability checks.
+	Diagnostic        mo.Option[string] // Raw availability failure diagnostic when unavailable.
+	DisplayDiagnostic mo.Option[string] // Concise user-facing availability diagnostic when unavailable.
 }
 
 // Prompt supplies the selection, instructions, and bounded input for one isolated text generation call.

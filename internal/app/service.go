@@ -436,17 +436,15 @@ func closeStartupResources(
 	if quotaSvc != nil {
 		quotaSvc.BeginShutdown()
 	}
-	var chatTitleErr error
 	if chatTitles != nil {
-		chatTitles.BeginShutdown()
-		chatTitleErr = chatTitles.Close()
+		chatTitles.Close()
 	}
 	memoryHTTP.CloseIdleConnections()
 	var closeErr error
 	if webListener != nil {
 		closeErr = errors.Join(closeErr, webListener.Close())
 	}
-	return errors.Join(chatTitleErr, closeErr, listener.Close(), memoryDB.Close(), db.Close())
+	return errors.Join(closeErr, listener.Close(), memoryDB.Close(), db.Close())
 }
 
 // bindWebListener binds a dedicated TCP socket when required, or reuses the primary loopback listener.
@@ -572,7 +570,7 @@ func (s *Service) Serve(ctx context.Context) error {
 	quotaDrainCtx, cancelQuotaDrain := context.WithTimeout(shutdownCtx, shutdownTimeout)
 	defer cancelQuotaDrain()
 	quotaErr := s.quota.Close(quotaDrainCtx)
-	chatTitleErr := s.chatTitles.Close()
+	s.chatTitles.Close()
 	memoryErr := s.memory.Close(shutdownCtx)
 	s.memoryHTTP.CloseIdleConnections()
 	finalErr := errors.Join(
@@ -584,7 +582,6 @@ func (s *Service) Serve(ctx context.Context) error {
 		liveWorkspaceErr,
 		daemonErr,
 		quotaErr,
-		chatTitleErr,
 		memoryErr,
 		s.memoryDB.Close(),
 		s.db.Close(),

@@ -22,17 +22,30 @@
     {"id":"c1-sql","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT title || ':' || title_source FROM managed_chats WHERE orchestrator_id='{{steps.c1-create.response.body.task_id}}'","format":"column"},"expect":{"values":["Hello team:fallback"]}},
     {"id":"c1-cli","kind":"verify","handler":"ObserveChatTitleCLI","request":{},"expect":{"calls":0,"started":false}},
 
-    // Act (Scenario 2: enabled generation + live SSE update) by enabling chat.title and starting a new chat.
+    // Act (Scenario 2: enabled generation + live fleet and watched-task SSE wakeup) by gating generation after fallback ack.
     {"id":"enable-titles","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/settings/chat.title","headers":{"Content-Type":"application/json"},"body":{"values":{"enabled":{"kind":"bool","bool_value":true},"backend":{"kind":"string","string_value":"titler"}}}},"expect_mode":"partial","expect":{"status":200,"body":{"namespace":"chat.title","fields":{"$contains_items":[{"key":"enabled","value":{"kind":"bool","bool_value":true},"source":"global","explicit":true},{"key":"backend","value":{"kind":"string","string_value":"titler"},"source":"global","explicit":true}]}}}},
+    {"id":"mode-gate-c2","kind":"publish","handler":"WriteReloadFile","request":{"path":"title-cli-mode","content":"gate-ok:c2"}},
     {"id":"c2-create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"c2-create","configuration":"coding","cwd":"{{steps.fixture.response.c2}}","physical_cwd":"{{steps.fixture.response.c2}}","revision":"{{steps.options.response.body.revision}}"}},"expect_mode":"partial","expect":{"status":202}},
     {"id":"c2-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.c2-create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready"}}},"timeout_ms":20000}},
     {"id":"c2-send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","path_params":{"task":"{{steps.c2-create.response.body.task_id}}"},"body":{"operation_id":"c2-send","text":"Hello team\nFix SQLite lock timeout in WAL mode"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
-    // Assert the normalized generated title replaces the fallback via SSE and persists title_source='generated'.
-    {"id":"c2-generated","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.c2-create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"task":{"title":"Fix SQLite lock timeout"}}},"timeout_ms":20000}},
+    {"id":"c2-ack","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.c2-create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"task":{"title":"Hello team"},"chat":{"status":"working","delivery":"acknowledged"}}},"timeout_ms":20000}},
+    {"id":"c2-cli-started","kind":"await","handler":"ObserveChatTitleCLI","request":{"gate":"c2"},"expect":{"calls":1,"started":true}},
+    // Arrange fresh fleet and watched-task SSE subscriptions and consume their baselines while generation is gated.
+    {"id":"open-c2-fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"c2-fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"c2-fleet-baseline","kind":"verify","handler":"ReadSSE","request":{"name":"c2-fleet","event":"stream_synced","count":1,"timeout_ms":20000},"expect_mode":"partial","expect":[{"event":"stream_synced","data":{"boot_id":{"$not_empty":true}}}]},
+    {"id":"open-c2-watch","kind":"prepare","handler":"OpenSSE","request":{"name":"c2-watch","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"},"query":{"task":["{{steps.c2-create.response.body.task_id}}"]}}}},
+    {"id":"c2-watch-baseline","kind":"verify","handler":"ReadSSE","request":{"name":"c2-watch","event":"task_changed","count":1,"timeout_ms":20000},"expect_mode":"partial","expect":[{"event":"task_changed","data":{}}]},
+    // Act by releasing the c2 gate so title generation commits and wakes both subscriptions.
+    {"id":"c2-release","kind":"publish","handler":"WriteReloadFile","request":{"path":"title-cli-release-c2","content":"go"}},
+    // Assert both fleet and watched-task SSE wakeups arrive before verifying the updated title and SQL provenance.
+    {"id":"c2-fleet-wakeup","kind":"verify","handler":"ReadSSE","request":{"name":"c2-fleet","event":"fleet_changed","count":1,"timeout_ms":20000},"expect_mode":"partial","expect":[{"event":"fleet_changed","data":{}}]},
+    {"id":"c2-watch-wakeup","kind":"verify","handler":"ReadSSE","request":{"name":"c2-watch","event":"task_changed","count":1,"timeout_ms":20000},"expect_mode":"partial","expect":[{"event":"task_changed","data":{}}]},
+    {"id":"c2-generated","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.c2-create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"task":{"title":"Fix SQLite lock timeout"}}}},
     {"id":"c2-sql","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT title || ':' || title_source FROM managed_chats WHERE orchestrator_id='{{steps.c2-create.response.body.task_id}}'","format":"column"},"expect":{"values":["Fix SQLite lock timeout:generated"]}},
-    {"id":"c2-cli","kind":"verify","handler":"ObserveChatTitleCLI","request":{},"expect":{"calls":1,"started":false}},
+    {"id":"c2-cli","kind":"verify","handler":"ObserveChatTitleCLI","request":{"gate":"c2"},"expect":{"calls":1,"started":true}},
 
     // Act (Scenario 3A: manual rename before first ack) by renaming before sending the first prompt.
+    {"id":"mode-ok-c3","kind":"publish","handler":"WriteReloadFile","request":{"path":"title-cli-mode","content":"ok"}},
     {"id":"c3-create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"c3-create","configuration":"coding","cwd":"{{steps.fixture.response.c3}}","physical_cwd":"{{steps.fixture.response.c3}}","revision":"{{steps.options.response.body.revision}}"}},"expect_mode":"partial","expect":{"status":202}},
     {"id":"c3-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.c3-create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready"}}},"timeout_ms":20000}},
     {"id":"c3-rename","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.c3-create.response.body.task_id}}"},"headers":{"Content-Type":"application/json"},"body":{"operation_id":"c3-rename","title":"Pre-ack manual title"}},"expect_mode":"partial","expect":{"status":202}},
@@ -42,14 +55,14 @@
     {"id":"c3-sql","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT title || ':' || title_source FROM managed_chats WHERE orchestrator_id='{{steps.c3-create.response.body.task_id}}'","format":"column"},"expect":{"values":["Pre-ack manual title:manual"]}},
     {"id":"c3-cli","kind":"verify","handler":"ObserveChatTitleCLI","request":{},"expect":{"calls":1,"started":false}},
 
-    // Act (Scenario 3B: manual rename while delayed fake CLI is in flight) using a deterministic gate file.
-    {"id":"mode-gate","kind":"publish","handler":"WriteReloadFile","request":{"path":"title-cli-mode","content":"gate"}},
+    // Act (Scenario 3B: manual rename while delayed fake CLI is in flight) using an isolated c4 gate file.
+    {"id":"mode-gate-c4","kind":"publish","handler":"WriteReloadFile","request":{"path":"title-cli-mode","content":"gate:c4"}},
     {"id":"c4-create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"c4-create","configuration":"coding","cwd":"{{steps.fixture.response.c4}}","physical_cwd":"{{steps.fixture.response.c4}}","revision":"{{steps.options.response.body.revision}}"}},"expect_mode":"partial","expect":{"status":202}},
     {"id":"c4-ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.c4-create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready"}}},"timeout_ms":20000}},
     {"id":"c4-send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","path_params":{"task":"{{steps.c4-create.response.body.task_id}}"},"body":{"operation_id":"c4-send","text":"First line while gated\nMore details"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
-    {"id":"c4-cli-started","kind":"await","handler":"ObserveChatTitleCLI","request":{},"expect":{"calls":2,"started":true}},
+    {"id":"c4-cli-started","kind":"await","handler":"ObserveChatTitleCLI","request":{"gate":"c4"},"expect":{"calls":2,"started":true}},
     {"id":"c4-rename","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.c4-create.response.body.task_id}}"},"headers":{"Content-Type":"application/json"},"body":{"operation_id":"c4-rename","title":"Manual beats in-flight"}},"expect_mode":"partial","expect":{"status":202}},
-    {"id":"c4-release","kind":"publish","handler":"WriteReloadFile","request":{"path":"title-cli-release","content":"go"}},
+    {"id":"c4-release","kind":"publish","handler":"WriteReloadFile","request":{"path":"title-cli-release-c4","content":"go"}},
     // Assert manual rename wins permanently with title_source='manual' and records no failure diagnostic.
     {"id":"c4-check","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.c4-create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"task":{"title":"Manual beats in-flight"}}}},
     {"id":"c4-sql","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT title || ':' || title_source FROM managed_chats WHERE orchestrator_id='{{steps.c4-create.response.body.task_id}}'","format":"column"},"expect":{"values":["Manual beats in-flight:manual"]}},
@@ -63,7 +76,7 @@
     {"id":"c5-ack","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.c5-create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"task":{"title":"Image"},"chat":{"status":"working","delivery":"acknowledged"}}},"timeout_ms":20000}},
     // Assert image-only prompt kept "Image" with fallback provenance and did not invoke the title CLI.
     {"id":"c5-sql","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT title || ':' || title_source FROM managed_chats WHERE orchestrator_id='{{steps.c5-create.response.body.task_id}}'","format":"column"},"expect":{"values":["Image:fallback"]}},
-    {"id":"c5-cli","kind":"verify","handler":"ObserveChatTitleCLI","request":{},"expect":{"calls":2,"started":true}},
+    {"id":"c5-cli","kind":"verify","handler":"ObserveChatTitleCLI","request":{},"expect":{"calls":2,"started":false}},
 
     // Act (Scenario 5: CLI failure surfaces in status without faulting chat, then clears on settings PATCH).
     {"id":"mode-fail","kind":"publish","handler":"WriteReloadFile","request":{"path":"title-cli-mode","content":"fail"}},

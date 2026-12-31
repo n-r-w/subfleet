@@ -23,6 +23,7 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-git-settings',
     '.sf-chat-title-settings',
     '.sf-settings-dialog',
+    '.sf-project-settings-dialog',
     '.sf-terminal-pane',
     '.sf-project-workspace',
     '.xterm',

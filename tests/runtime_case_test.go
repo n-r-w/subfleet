@@ -217,9 +217,15 @@ func prepareChatTitleFixture(
 	}
 }
 
+// observeChatTitleCLIRequest selects an optional isolated gate name when inspecting the title CLI fixture.
+type observeChatTitleCLIRequest struct {
+	// Gate identifies the per-scenario started marker file to inspect, or empty to check call count only.
+	Gate string `json:"gate"`
+}
+
 // observeChatTitleCLI reads recorded invocation counts and gate markers written by the title CLI fixture.
-func observeChatTitleCLI(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
-	return pi.ObserveChatTitleCLI(h.dir)
+func observeChatTitleCLI(_ context.Context, h *runtimeCase, req observeChatTitleCLIRequest) (any, error) {
+	return pi.ObserveChatTitleCLI(h.dir, req.Gate)
 }
 
 // prepareManagedACPBridge supplies the suite's shared CLI bridge to the managed ACP peer.

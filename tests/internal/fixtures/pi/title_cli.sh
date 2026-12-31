@@ -20,37 +20,50 @@ mode="ok"
 if [ -f "$dir/title-cli-mode" ]; then
   mode="$(/bin/cat "$dir/title-cli-mode")"
 fi
+emit_ok() {
+  case "$system" in
+    *'Project alpha instructions'*)
+      printf 'Title: "Alpha project fix"\n'
+      ;;
+    *'Global custom instructions'*)
+      printf 'Global custom title\n'
+      ;;
+    *)
+      case "$prompt" in
+        *'SQLite lock timeout'*)
+          printf '```\nTitle: **Fix SQLite lock timeout**\n```\n'
+          ;;
+        *)
+          printf 'Generated summary title\n'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+wait_gate() {
+  gate_name="$1"
+  printf 'started\n' > "$dir/title-cli-started-$gate_name"
+  while [ ! -f "$dir/title-cli-release-$gate_name" ]; do
+    sleep 0.02
+  done
+}
+
 case "$mode" in
   fail)
     printf 'upstream 503 overloaded\n' >&2
     exit 1
     ;;
-  gate)
-    printf 'started\n' > "$dir/title-cli-started"
-    while [ ! -f "$dir/title-cli-release" ]; do
-      sleep 0.02
-    done
+  gate-ok:*)
+    wait_gate "${mode#gate-ok:}"
+    emit_ok
+    ;;
+  gate:*)
+    wait_gate "${mode#gate:}"
     printf 'Late raced title\n'
     ;;
   ok)
-    case "$system" in
-      *'Project alpha instructions'*)
-        printf 'Title: "Alpha project fix"\n'
-        ;;
-      *'Global custom instructions'*)
-        printf 'Global custom title\n'
-        ;;
-      *)
-        case "$prompt" in
-          *'SQLite lock timeout'*)
-            printf '```\nTitle: **Fix SQLite lock timeout**\n```\n'
-            ;;
-          *)
-            printf 'Generated summary title\n'
-            ;;
-        esac
-        ;;
-    esac
+    emit_ok
     ;;
   *)
     exit 3

@@ -55,8 +55,8 @@ orchestrator:
 	return paths, harness.WriteConfig(dir, cfg)
 }
 
-// ObserveChatTitleCLI returns the recorded invocation count and gate-started status for the title CLI fixture.
-func ObserveChatTitleCLI(dir string) (any, error) {
+// ObserveChatTitleCLI returns the recorded invocation count and isolated gate-started status for the title CLI fixture.
+func ObserveChatTitleCLI(dir, gate string) (any, error) {
 	calls := 0
 	if raw, err := os.ReadFile(filepath.Join(dir, "title-cli-calls.log")); err == nil {
 		for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
@@ -67,10 +67,13 @@ func ObserveChatTitleCLI(dir string) (any, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
-	_, startErr := os.Stat(filepath.Join(dir, "title-cli-started"))
-	started := startErr == nil
-	if startErr != nil && !os.IsNotExist(startErr) {
-		return nil, startErr
+	started := false
+	if gate != "" {
+		_, startErr := os.Stat(filepath.Join(dir, "title-cli-started-"+gate))
+		started = startErr == nil
+		if startErr != nil && !os.IsNotExist(startErr) {
+			return nil, startErr
+		}
 	}
 	return map[string]any{
 		"calls":   calls,

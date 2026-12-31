@@ -29,8 +29,6 @@ const (
 	firstPromptCloseTag   = "\n</first_user_prompt>"
 	singleImageMarker     = "\n\n[image attached]"
 	pluralImageMarker     = "\n\n[%d images attached]"
-	binaryPlaceholder     = "[binary omitted]"
-	protocolPlaceholder   = "[protocol field omitted]"
 	redactedEnvelopePunct = "{}[],:\"'*_`"
 	boundarySnapWindow    = 100
 	halfDivisor           = 2
@@ -83,14 +81,15 @@ func WrapFirstPrompt(prepared string) string {
 	return firstPromptOpenTag + prepared + firstPromptCloseTag
 }
 
-// PreparePrompt validates, bounds, and annotates a chat's first prompt for title generation.
-func PreparePrompt(rawText, sanitizedText string, imageCount int) (string, bool) {
-	if strings.TrimSpace(rawText) == "" {
+// PreparePrompt validates, bounds, and annotates a sanitized first prompt for title generation.
+// Callers supply usabilityText with producer-owned redaction placeholders stripped and redacted=true
+// when sanitization modified the original body.
+func PreparePrompt(sanitizedText, usabilityText string, redacted bool, imageCount int) (string, bool) {
+	if !hasUsableText(usabilityText, redacted) {
 		return "", false
 	}
-	normalized := normalizeLineEndings(sanitizedText)
-	normalized = strings.TrimSpace(normalized)
-	if !hasUsableText(normalized, sanitizedText != rawText) {
+	normalized := strings.TrimSpace(normalizeLineEndings(sanitizedText))
+	if normalized == "" {
 		return "", false
 	}
 	suffix := imageMarker(imageCount)
@@ -105,20 +104,18 @@ func normalizeLineEndings(text string) string {
 	return strings.ReplaceAll(text, "\r", "\n")
 }
 
-// hasUsableText reports whether text retains meaningful content beyond redaction placeholders
+// hasUsableText reports whether placeholder-stripped text retains meaningful content beyond whitespace
 // and, when redaction occurred, empty JSON/wrapper envelope punctuation.
-func hasUsableText(text string, redacted bool) bool {
-	remainder := strings.ReplaceAll(text, binaryPlaceholder, "")
-	remainder = strings.ReplaceAll(remainder, protocolPlaceholder, "")
+func hasUsableText(usabilityText string, redacted bool) bool {
 	if !redacted {
-		return strings.TrimSpace(remainder) != ""
+		return strings.TrimSpace(usabilityText) != ""
 	}
-	remainder = strings.Map(func(r rune) rune {
+	remainder := strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || strings.ContainsRune(redactedEnvelopePunct, r) {
 			return -1
 		}
 		return r
-	}, remainder)
+	}, usabilityText)
 	return remainder != ""
 }
 
@@ -140,14 +137,7 @@ func boundRunesHeadTail(text string, budget int) string {
 	if len(runes) <= budget {
 		return text
 	}
-	markerRunes := utf8.RuneCountInString(TruncationMarker)
-	available := budget - markerRunes
-	if available <= 0 {
-		if budget <= 0 {
-			return ""
-		}
-		return string(runes[:budget])
-	}
+	available := budget - utf8.RuneCountInString(TruncationMarker)
 	headTarget := available / halfDivisor
 	tailTarget := available - headTarget
 	headEnd := snapHeadEnd(runes, headTarget)
@@ -159,7 +149,7 @@ func boundRunesHeadTail(text string, budget int) string {
 
 // snapHeadEnd backs up slightly from target to a nearby whitespace boundary when possible.
 func snapHeadEnd(runes []rune, target int) int {
-	if target <= 0 || target >= len(runes) || unicode.IsSpace(runes[target]) {
+	if unicode.IsSpace(runes[target]) {
 		return target
 	}
 	floor := max(target-boundarySnapWindow, 1)
@@ -173,7 +163,7 @@ func snapHeadEnd(runes []rune, target int) int {
 
 // snapTailStart advances slightly from target to a nearby whitespace boundary when possible.
 func snapTailStart(runes []rune, target int) int {
-	if target <= 0 || target >= len(runes) || unicode.IsSpace(runes[target-1]) {
+	if unicode.IsSpace(runes[target-1]) {
 		return target
 	}
 	ceiling := min(target+boundarySnapWindow, len(runes)-1)

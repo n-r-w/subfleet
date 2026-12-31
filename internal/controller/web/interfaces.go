@@ -584,24 +584,12 @@ type TerminalAttachment interface {
 	Detach()
 }
 
-// ChatTitlePromptTemplate projects single-source prompt framing segments for chat title previews.
-type ChatTitlePromptTemplate struct {
-	// BeforeInstructions precedes trimmed user instructions.
-	BeforeInstructions string
-	// AfterInstructions follows trimmed user instructions.
-	AfterInstructions string
-	// EmptyInstructionsPrompt is used when trimmed user instructions are empty.
-	EmptyInstructionsPrompt string
-	// ProjectPlaceholder is replaced with the visible project name in previews.
-	ProjectPlaceholder string
-}
-
 // ChatTitleStatus reports eligible chat title backends, prompt framing, and any recent failure.
 type ChatTitleStatus struct {
 	// Backends lists eligible configured backends and their live availability.
 	Backends []domaintextgen.Backend
 	// PromptTemplate supplies the single-source prompt framing segments.
-	PromptTemplate ChatTitlePromptTemplate
+	PromptTemplate domainchattitle.Template
 	// LastFailure holds the most recent failed background generation attempt when present.
 	LastFailure mo.Option[domainchattitle.Failure]
 }

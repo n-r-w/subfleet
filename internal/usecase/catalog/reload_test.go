@@ -313,15 +313,22 @@ func TestBackendsProjectsLiveAvailability(t *testing.T) {
 	})
 	svc := New(cfg, map[driver.Kind]AvailabilityChecker{ready.Driver: pi, unavailable.Driver: codex})
 
-	// Act by listing the current installation catalog.
+	// Act by looking up configured backends without probing and then listing the live catalog.
+	lookedUp, ok := svc.LookupBackend("absent")
+	_, missing := svc.LookupBackend("unknown")
 	backends := svc.Backends(t.Context())
 
-	// Assert the result includes the available and unavailable installations and the original diagnostic.
+	// Assert snapshot lookup matches config directly and live listing preserves raw diagnostic and typed Failure.
+	require.True(t, ok)
+	require.Equal(t, unavailable, lookedUp)
+	require.False(t, missing)
 	require.Len(t, backends, 2)
 	require.Equal(t, "absent", backends[0].Name)
 	require.False(t, backends[0].Available)
 	require.Equal(t, mo.Some(failure.Error()), backends[0].Diagnostic)
+	require.ErrorIs(t, backends[0].Failure, failure)
 	require.Equal(t, "fixture", backends[1].Name)
 	require.True(t, backends[1].Available)
 	require.True(t, backends[1].Diagnostic.IsNone())
+	require.NoError(t, backends[1].Failure)
 }

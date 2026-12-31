@@ -15,26 +15,3 @@
   overflow-y: auto;
   padding: 6px 2px 10px 0;
 }
-.sf-settings-dialog .sf-project-tabs {
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.sf-settings-dialog .sf-project-tabs button {
-  flex: none;
-  white-space: nowrap;
-}
-.sf-settings-dialog .sf-project-tabs[data-overflow-left="true"] {
-  mask-image: linear-gradient(to right, transparent, #000 24px);
-}
-.sf-settings-dialog .sf-project-tabs[data-overflow-right="true"] {
-  mask-image: linear-gradient(to left, transparent, #000 24px);
-}
-.sf-settings-dialog .sf-project-tabs[data-overflow-left="true"][data-overflow-right="true"] {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    #000 24px,
-    #000 calc(100% - 24px),
-    transparent
-  );
-}

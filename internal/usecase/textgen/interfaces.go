@@ -44,11 +44,14 @@ type CatalogBackend struct {
 	Name       string            // Configured backend name.
 	Config     config.Backend    // Backend configuration used for eligibility checks and dispatch.
 	Available  bool              // The configured backend passed live availability checks.
-	Diagnostic mo.Option[string] // Reason the backend is unavailable, when known.
+	Diagnostic mo.Option[string] // Raw availability failure string, when known.
+	Failure    error             // Underlying availability probe error for typed display classification.
 }
 
 // CatalogReader supplies configured backend candidates and live availability.
 type CatalogReader interface {
 	// Backends lists configured backends with current availability checks.
 	Backends(ctx context.Context) []CatalogBackend
+	// LookupBackend returns one configured backend from the active snapshot without probing CLI availability.
+	LookupBackend(name string) (config.Backend, bool)
 }

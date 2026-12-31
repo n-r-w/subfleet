@@ -74,9 +74,6 @@ const RELATIVE_AGO_SUFFIX = ' ago';
 export function formatRelativeAgo(occurredAtMs: number, nowMs = Date.now()): string {
   if (!Number.isFinite(occurredAtMs) || !Number.isFinite(nowMs)) return '';
   const elapsedMs = Math.max(0, nowMs - occurredAtMs);
-  if (elapsedMs >= DAY_MS) {
-    return `${Math.floor(elapsedMs / DAY_MS)}d${RELATIVE_AGO_SUFFIX}`;
-  }
   return `${formatDuration(elapsedMs)}${RELATIVE_AGO_SUFFIX}`;
 }
 

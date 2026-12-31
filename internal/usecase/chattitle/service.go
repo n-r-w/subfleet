@@ -21,18 +21,17 @@ import (
 
 // Concurrency, timeout, and structured log constants for background chat title generation.
 const (
-	maxConcurrent               = 2
-	generationTimeout           = 45 * time.Second
-	logResolveSettingsFailed    = "resolve chat title settings failed"
-	logLoadFirstPromptFailed    = "load first prompt for chat title failed"
-	logSkipUnusablePrompt       = "skipping chat title generation for unusable first prompt"
-	logGenerationFailed         = "chat title generation failed"
-	logEmptyGeneratedTitle      = "chat title generator returned empty normalized title"
-	logApplyTitleFailed         = "apply generated chat title failed"
-	logAppliedGeneratedTitle    = "applied generated chat title"
-	logSkippedStaleTitleUpdate  = "skipped generated chat title because provenance changed"
-	errNoBackendSuffixSeparator = ": "
-	diagnosticJoinSeparator     = "\n"
+	maxConcurrent              = 2
+	generationTimeout          = 45 * time.Second
+	logResolveSettingsFailed   = "resolve chat title settings failed"
+	logLoadFirstPromptFailed   = "load first prompt for chat title failed"
+	logSkipUnusablePrompt      = "skipping chat title generation for unusable first prompt"
+	logGenerationFailed        = "chat title generation failed"
+	logEmptyGeneratedTitle     = "chat title generator returned empty normalized title"
+	logApplyTitleFailed        = "apply generated chat title failed"
+	logAppliedGeneratedTitle   = "applied generated chat title"
+	logSkippedStaleTitleUpdate = "skipped generated chat title because provenance changed"
+	diagnosticJoinSeparator    = "\n"
 )
 
 // Service executes bounded background chat title generation and exposes status diagnostics.
@@ -135,24 +134,17 @@ func (s *Service) BeginShutdown() {
 }
 
 // Close cancels active generations and waits until all background workers exit.
-func (s *Service) Close() error {
+func (s *Service) Close() {
 	s.BeginShutdown()
 	s.wg.Wait()
-	return nil
 }
 
 // ChatTitleStatus returns eligible backends, single-source prompt framing, and any recent failure.
 func (s *Service) ChatTitleStatus(ctx context.Context) web.ChatTitleStatus {
-	tpl := domainchattitle.PromptTemplate()
 	return web.ChatTitleStatus{
-		Backends: s.textGen.Backends(ctx),
-		PromptTemplate: web.ChatTitlePromptTemplate{
-			BeforeInstructions:      tpl.BeforeInstructions,
-			AfterInstructions:       tpl.AfterInstructions,
-			EmptyInstructionsPrompt: tpl.EmptyInstructionsPrompt,
-			ProjectPlaceholder:      tpl.ProjectPlaceholder,
-		},
-		LastFailure: s.diag.Get(),
+		Backends:       s.textGen.Backends(ctx),
+		PromptTemplate: domainchattitle.PromptTemplate(),
+		LastFailure:    s.diag.Get(),
 	}
 }
 
@@ -204,10 +196,14 @@ func (s *Service) run(taskCtx context.Context, cancel context.CancelFunc, taskID
 		return
 	}
 
-	sanitized := texthygiene.RedactLongBase64(
-		texthygiene.Sanitize(texthygiene.RedactEmbeddedStructuredBinary(record.Body)),
+	sanitized := texthygiene.SanitizeEmbedded(record.Body)
+	usabilityText := texthygiene.StripPlaceholders(sanitized)
+	prepared, usable := domainchattitle.PreparePrompt(
+		sanitized,
+		usabilityText,
+		sanitized != record.Body,
+		record.ImageCount,
 	)
-	prepared, usable := domainchattitle.PreparePrompt(record.Body, sanitized, record.ImageCount)
 	if !usable {
 		slog.DebugContext(taskCtx, logSkipUnusablePrompt, "task_id", taskID, "attempt_id", attemptID)
 		return
@@ -290,7 +286,7 @@ func (s *Service) generateNormalizedTitle(
 		return "", false
 	}
 
-	title := domainchattitle.NormalizeTitle(domaintextgen.CleanOutput(res.Text))
+	title := domainchattitle.NormalizeTitle(res.Text)
 	if title == "" {
 		slog.WarnContext(taskCtx, logEmptyGeneratedTitle, "task_id", taskID, "backend", res.Backend)
 		s.diag.Record(domainchattitle.Failure{
@@ -322,14 +318,10 @@ func classifyFailure(
 	selected := mo.EmptyableToOption(backend)
 	switch {
 	case errors.Is(err, domaintextgen.ErrNoBackend):
-		detail := ""
-		if msg := err.Error(); msg != domaintextgen.ErrNoBackend.Error() {
-			detail = strings.TrimSuffix(msg, errNoBackendSuffixSeparator+domaintextgen.ErrNoBackend.Error())
-		}
 		return domainchattitle.Failure{
 			Kind:       domainchattitle.FailureNoBackend,
 			Backend:    selected,
-			Detail:     detail,
+			Detail:     diagnostic,
 			Timeout:    0,
 			OccurredAt: occurredAt,
 		}

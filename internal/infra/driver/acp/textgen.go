@@ -31,37 +31,16 @@ const (
 	textGenSessionID           = "textgen"
 	textGenOutputLimit         = 64 << 10
 	textGenPromptSeparator     = "\n\n"
-	textGenContentTypeText     = "text"
 	textGenExitDrainLimit      = 2 * time.Second
 	textGenBriefDrainLimit     = 200 * time.Millisecond
 	textGenStopReasonMaxTokens = "max_tokens"
 	textGenDiagMaxTokens       = "model reached its output token limit before finishing"
 	textGenDiagCancelled       = "generation was canceled by the backend"
-	textGenDiagRefusal         = "backend refused the prompt"
 	textGenDiagStopped         = "backend stopped before finishing the response"
+	logTextGenRemoveDirFailed  = "remove ACP one-shot temp directory failed"
+	logTextGenCloseSessFailed  = "close ACP one-shot session failed"
+	logTextGenCloseProcFailed  = "close ACP one-shot process failed"
 )
-
-// textGenPromptParams is the wire payload for one-shot ACP session/prompt requests.
-type textGenPromptParams struct {
-	// SessionID identifies the opened one-shot ACP session.
-	SessionID string `json:"sessionId"`
-	// Prompt holds the ordered text blocks sent in the single prompt turn.
-	Prompt []textGenPromptBlock `json:"prompt"`
-}
-
-// textGenPromptBlock represents a plain text block in a one-shot ACP prompt.
-type textGenPromptBlock struct {
-	// Type is the ACP content block discriminator ("text").
-	Type string `json:"type"`
-	// Text carries the prompt content.
-	Text string `json:"text"`
-}
-
-// textGenPromptResult decodes the stopReason from an ACP session/prompt response object.
-type textGenPromptResult struct {
-	// StopReason reports why the peer ended the prompt turn.
-	StopReason string `json:"stopReason"`
-}
 
 // textGenUpdateEnvelope decodes the sessionUpdate discriminator from an ACP session/update payload.
 type textGenUpdateEnvelope struct {
@@ -104,7 +83,19 @@ func (s *Service) GenerateText(ctx context.Context, req textgenuc.Request) (stri
 	if err != nil {
 		return "", fmt.Errorf("prepare ACP one-shot directory: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	teardownCtx := context.WithoutCancel(ctx)
+	profileName := string(req.Backend.Profile)
+	defer func() {
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			slog.WarnContext(
+				teardownCtx,
+				logTextGenRemoveDirFailed,
+				slog.String("profile", profileName),
+				slog.String("dir", dir),
+				slog.Any("error", rmErr),
+			)
+		}
+	}()
 
 	snapshot := LaunchSnapshot{
 		Profile:         req.Backend.Profile,
@@ -127,7 +118,17 @@ func (s *Service) GenerateText(ctx context.Context, req textgenuc.Request) (stri
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = closeSession(sess) }()
+	defer func() {
+		if closeErr := closeSession(sess); closeErr != nil {
+			slog.WarnContext(
+				teardownCtx,
+				logTextGenCloseSessFailed,
+				slog.String("profile", profileName),
+				slog.String("executable", req.Backend.Bin),
+				slog.Any("error", closeErr),
+			)
+		}
+	}()
 
 	args, err := sess.LaunchArgs()
 	if err != nil {
@@ -135,7 +136,7 @@ func (s *Service) GenerateText(ctx context.Context, req textgenuc.Request) (stri
 	}
 	label := reg.Label
 	if label == "" {
-		label = string(snapshot.Profile)
+		label = profileName
 	}
 	process, spawnErr := proc.StartProcess(
 		ctx,
@@ -153,7 +154,7 @@ func (s *Service) GenerateText(ctx context.Context, req textgenuc.Request) (stri
 	}
 
 	runner := newTextGenRunner(process, reg.Profile, sess, snapshot, s.timeouts, s.clientVersion)
-	defer runner.close()
+	defer runner.close(teardownCtx)
 	if spawnErr != nil {
 		return "", runner.commandError(spawnErr)
 	}
@@ -183,11 +184,14 @@ func prepareTextGenSession(profile Profile, launchCtx LaunchContext) (Session, e
 
 // textGenRunner owns the single-turn stdio JSON-RPC exchange for one isolated ACP subprocess.
 type textGenRunner struct {
-	process       *proc.Process
-	profile       Profile
-	session       Session
-	snapshot      LaunchSnapshot
-	timeouts      timeouts
+	process *proc.Process
+	profile Profile
+	session Session
+	// snapshot holds the immutable launch configuration for profile metadata and instruction delivery checks.
+	snapshot LaunchSnapshot
+	// timeouts bounds handshake, session open/option RPCs, and cancellation writes.
+	timeouts timeouts
+	// clientVersion is reported to the ACP peer during initialize.
 	clientVersion string
 	// nextID allocates monotonic JSON-RPC request IDs.
 	nextID int64
@@ -242,10 +246,18 @@ func newTextGenRunner(
 	return r
 }
 
-// close terminates and reaps the subprocess group and waits for stdout scanning to finish.
-func (r *textGenRunner) close() {
+// close terminates and reaps the subprocess group, logs any close failure, and waits for stdout scanning to finish.
+func (r *textGenRunner) close(ctx context.Context) {
 	r.stopScan()
-	_ = r.process.Close()
+	if err := r.process.Close(); err != nil {
+		slog.WarnContext(
+			ctx,
+			logTextGenCloseProcFailed,
+			slog.String("profile", string(r.snapshot.Profile)),
+			slog.String("executable", r.snapshot.Executable),
+			slog.Any("error", err),
+		)
+	}
 	<-r.scanDone
 }
 
@@ -275,7 +287,7 @@ func (r *textGenRunner) scan(ctx context.Context) {
 	}
 }
 
-// execute runs initialize, session/new, option selection, and one guarded session/prompt turn.
+// execute runs initialize, session/new, optional readiness validation, option selection, and one guarded prompt turn.
 func (r *textGenRunner) execute(ctx context.Context, dir string, req textgenuc.Request) (string, error) {
 	initCtx, cancelInit := context.WithTimeout(ctx, r.timeouts.Handshake)
 	defer cancelInit()
@@ -285,11 +297,20 @@ func (r *textGenRunner) execute(ctx context.Context, dir string, req textgenuc.R
 	}
 
 	sysPrompt, meta, nativePrompt := r.resolveSystemPrompt(caps, req.SystemPrompt)
+	validator, hasValidator := r.session.(SessionValidator)
+	if hasValidator {
+		validator.BeforeOpenSession()
+	}
 	openCtx, cancelOpen := context.WithTimeout(ctx, r.timeouts.Session)
 	defer cancelOpen()
 	opened, err := handshake.OpenSession(openCtx, r.call, dir, sysPrompt, meta)
 	if err != nil {
 		return "", r.commandError(err)
+	}
+	if hasValidator {
+		if valErr := validator.ValidateOpenedSession(opened); valErr != nil {
+			return "", r.commandErrorWithDiagnostic(valErr, turnFailureDiagnostic(valErr, nil))
+		}
 	}
 
 	optCtx, cancelOpt := context.WithTimeout(ctx, r.timeouts.Session)
@@ -352,64 +373,63 @@ func (r *textGenRunner) call(ctx context.Context, method string, params any) (js
 	if err := framing.WriteRequest(ctx, r.process.Input, id, method, params); err != nil {
 		return nil, err
 	}
-	for {
-		select {
-		case <-ctx.Done():
+	frame, err := r.waitResponse(ctx, id, false)
+	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return nil, fmt.Errorf("ACP %s timed out: %w", method, ctx.Err())
-		case frame, open := <-r.frames:
-			if !open {
-				return nil, r.exitCause()
-			}
-			if frame.IsResponse() && framing.IDMatches(frame.ID, id) {
-				return frame.Response(method)
-			}
-			if frame.IsRequest() {
-				return nil, r.rejectRequest(ctx, frame)
-			}
-			if frame.IsNotification() {
-				if err := r.handleNotification(frame, false); err != nil {
-					return nil, err
-				}
-			}
 		}
+		return nil, err
 	}
+	return frame.Response(method)
 }
 
 // runPrompt dispatches one session/prompt, enforces side-effect refusal and output bounds, and classifies output.
 func (r *textGenRunner) runPrompt(ctx context.Context, sessionID, promptText string) (string, error) {
 	promptID := r.allocID()
 	writeCtx, cancelWrite := context.WithTimeout(ctx, r.timeouts.Session)
-	err := framing.WriteRequest(writeCtx, r.process.Input, promptID, framing.MethodSessionPrompt, textGenPromptParams{
-		SessionID: sessionID,
-		Prompt: []textGenPromptBlock{{
-			Type: textGenContentTypeText,
-			Text: promptText,
-		}},
-	})
+	err := framing.WriteRequest(
+		writeCtx,
+		r.process.Input,
+		promptID,
+		framing.MethodSessionPrompt,
+		submission.NewTextPromptParams(sessionID, promptText),
+	)
 	cancelWrite()
 	if err != nil {
 		return "", r.commandError(err)
 	}
+	frame, err := r.waitResponse(ctx, promptID, true)
+	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			r.sendBestEffortCancel(sessionID)
+			return "", r.commandError(fmt.Errorf("ACP one-shot prompt canceled: %w", ctx.Err()))
+		}
+		return "", r.commandError(err)
+	}
+	return r.finalizePrompt(frame)
+}
+
+// waitResponse reads frames until id responds while rejecting reverse requests and filtering notifications.
+func (r *textGenRunner) waitResponse(ctx context.Context, id int64, collect bool) (framing.Envelope, error) {
 	for {
 		select {
 		case <-ctx.Done():
-			r.sendBestEffortCancel(sessionID)
-			return "", r.commandError(fmt.Errorf("ACP one-shot prompt canceled: %w", ctx.Err()))
+			return framing.Envelope{}, ctx.Err()
 		case frame, open := <-r.frames:
 			if !open {
-				return "", r.commandError(r.exitCause())
+				return framing.Envelope{}, r.exitCause()
 			}
 			if frame.IsRequest() {
-				return "", r.commandError(r.rejectRequest(ctx, frame))
+				return framing.Envelope{}, r.rejectRequest(ctx, frame)
 			}
 			if frame.IsNotification() {
-				if notifErr := r.handleNotification(frame, true); notifErr != nil {
-					return "", r.commandError(notifErr)
+				if err := r.handleNotification(frame, collect); err != nil {
+					return framing.Envelope{}, err
 				}
 				continue
 			}
-			if frame.IsResponse() && framing.IDMatches(frame.ID, promptID) {
-				return r.finalizePrompt(frame)
+			if frame.IsResponse() && framing.IDMatches(frame.ID, id) {
+				return frame, nil
 			}
 		}
 	}
@@ -468,7 +488,7 @@ func (r *textGenRunner) finalizePrompt(frame framing.Envelope) (string, error) {
 	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
 	stopReason := ""
 	if rpcErr == nil {
-		stopReason = decodeTextGenStopReason(raw)
+		stopReason = submission.DecodeStopReason(raw)
 	}
 	outcome := r.session.ClassifyTurn(submission.TurnInput{
 		StopReason:      stopReason,
@@ -482,7 +502,7 @@ func (r *textGenRunner) finalizePrompt(frame framing.Envelope) (string, error) {
 	if stopReason != submission.StopReasonEndTurn || outcome.Stopped {
 		return "", r.commandErrorWithDiagnostic(
 			fmt.Errorf("ACP one-shot prompt ended with stopReason %q", stopReason),
-			stopReasonDiagnostic(stopReason, outcome.Stopped),
+			stopReasonDiagnostic(stopReason),
 		)
 	}
 	return strings.TrimSpace(outcome.Response), nil
@@ -544,18 +564,13 @@ func (r *textGenRunner) commandErrorWithDiagnostic(cause error, diagnostic strin
 }
 
 // stopReasonDiagnostic translates an unexpected ACP turn termination into a plain human-readable reason.
-func stopReasonDiagnostic(stopReason string, stopped bool) string {
+func stopReasonDiagnostic(stopReason string) string {
 	switch stopReason {
 	case textGenStopReasonMaxTokens:
 		return textGenDiagMaxTokens
 	case submission.StopReasonCancelled:
 		return textGenDiagCancelled
-	case submission.StopReasonRefusal:
-		return textGenDiagRefusal
 	default:
-		if stopped {
-			return textGenDiagCancelled
-		}
 		return textGenDiagStopped
 	}
 }
@@ -601,16 +616,4 @@ func sessionUpdateKind(raw jsontext.Value) string {
 		return ""
 	}
 	return env.Update.SessionUpdate
-}
-
-// decodeTextGenStopReason extracts stopReason from an ACP session/prompt response payload.
-func decodeTextGenStopReason(raw jsontext.Value) string {
-	if len(raw) == 0 || raw.Kind() != jsontext.KindBeginObject {
-		return ""
-	}
-	var res textGenPromptResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return ""
-	}
-	return res.StopReason
 }

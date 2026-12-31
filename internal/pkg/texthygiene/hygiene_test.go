@@ -41,7 +41,7 @@ func TestRedactLongBase64(t *testing.T) {
 	input := "before " + shortChunk + " middle " + longChunk + " after"
 
 	// Act by redacting long raw base64 chunks.
-	got := RedactLongBase64(input)
+	got := redactLongBase64(input)
 
 	// Assert the 511-char chunk is preserved and the 512-char chunk is replaced with BinaryOmitted.
 	require.Equal(t, "before "+shortChunk+" middle "+BinaryOmitted+" after", got)
@@ -81,7 +81,6 @@ func TestSanitizeRedactsMarkdownWrappedProtocolTokens(t *testing.T) {
 	require.NotContains(t, got, bearer)
 	require.NotContains(t, got, "0123456789abcdef")
 	require.Contains(t, got, "Bare "+ProtocolOmitted+" token")
-	require.Contains(t, got, ProtocolOmitted)
 	require.Contains(t, got, "Emphasized _"+ProtocolOmitted+"_ and __"+ProtocolOmitted+"__ in prose")
 }
 
@@ -100,33 +99,63 @@ func TestSanitizeRedactsOmittedTypeDataURI(t *testing.T) {
 	require.Equal(t, "Attach "+BinaryOmitted+" for repro.", got)
 }
 
-// TestRedactEmbeddedStructuredBinary checks inline prose JSON and fenced multiline JSON media redaction.
-func TestRedactEmbeddedStructuredBinary(t *testing.T) {
+// TestSanitizeEmbeddedRedactsStructuredMediaURIsTokensAndLongBase64 checks one-pass embedded redaction.
+func TestSanitizeEmbeddedRedactsStructuredMediaURIsTokensAndLongBase64(t *testing.T) {
 	t.Parallel()
-	// Arrange short (<512 char) media objects inside inline prose and a multiline Markdown code fence.
+	// Arrange inline prose JSON, nested array JSON, fenced multiline JSON, data URI, token, and long base64.
 	const (
 		inlinePayload = "iVBORw0KGgoInlinePNG=="
+		nestedPayload = "iVBORw0KGgoNestedPNG=="
 		fencedPayload = "iVBORw0KGgoFencedPNG=="
+		uriPayload    = "iVBORw0KGgoDataURI=="
+		bearer        = "sfo_0123456789abcdef"
 	)
+	rawBase64 := strings.Repeat("C", 520)
 	input := strings.Join([]string{
 		`See {"type":"image","data":"` + inlinePayload + `","note":"keep"} in this trace.`,
+		`[{"type":"audio","data":"` + nestedPayload + `"}]`,
 		"Payload snippet:",
 		"```json",
 		"{",
 		`  "type": "image",`,
-		`  "data": "` + fencedPayload + `"`,
+		`  "data": "` + fencedPayload + `",`,
+		`  "orchestrator_token": "` + bearer + `"`,
 		"}",
 		"```",
+		"Preview data:image/png;base64," + uriPayload + " and " + rawBase64,
 		"Please inspect.",
 	}, "\n")
 
-	// Act by redacting embedded structured binary payloads.
-	got := RedactEmbeddedStructuredBinary(input)
+	// Act by sanitizing embedded media, URIs, tokens, and long base64 in one pass.
+	got := SanitizeEmbedded(input)
 
-	// Assert payloads are removed while surrounding prose and code fences remain verbatim.
+	// Assert payloads and tokens are redacted while surrounding prose and code fences stay intact.
 	require.NotContains(t, got, inlinePayload)
+	require.NotContains(t, got, nestedPayload)
 	require.NotContains(t, got, fencedPayload)
+	require.NotContains(t, got, uriPayload)
+	require.NotContains(t, got, bearer)
+	require.NotContains(t, got, rawBase64)
 	require.Contains(t, got, `See {"type":"image","data":"`+BinaryOmitted+`","note":"keep"} in this trace.`)
-	require.Contains(t, got, "```json\n{\n  \"type\": \"image\",\n  \"data\": \""+BinaryOmitted+"\"\n}\n```")
+	require.Contains(t, got, `[{"type":"audio","data":"`+BinaryOmitted+`"}]`)
+	require.Contains(
+		t,
+		got,
+		"```json\n{\n  \"type\": \"image\",\n  \"data\": \""+BinaryOmitted+"\",\n  "+ProtocolOmitted+"\n}\n```",
+	)
+	require.Contains(t, got, "Preview "+BinaryOmitted+" and "+BinaryOmitted)
 	require.Contains(t, got, "Please inspect.")
+}
+
+// TestStripPlaceholdersRemovesProducerOwnedMarkers verifies both redaction markers are stripped cleanly.
+func TestStripPlaceholdersRemovesProducerOwnedMarkers(t *testing.T) {
+	t.Parallel()
+	// Arrange text combining both producer-owned redaction placeholders and real prose.
+	input := "before " + BinaryOmitted + " middle " + ProtocolOmitted + " after"
+
+	// Act by stripping redaction placeholders.
+	got := StripPlaceholders(input)
+
+	// Assert placeholders are removed while surrounding text remains intact.
+	require.Equal(t, "before  middle  after", got)
 }

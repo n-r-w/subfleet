@@ -13,6 +13,7 @@ import ProjectGroupsSettings from './ProjectGroupsSettings';
 import QuotaSettingsSection from './QuotaSettingsSection';
 import './git-settings.css';
 import './settings-modal.css';
+import './settings-tabs-overflow.css';
 
 /** Top-level global Workbench settings tabs. */
 export type SettingsTab = 'general' | 'groups' | 'memory' | 'git' | 'titles';

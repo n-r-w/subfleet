@@ -334,8 +334,8 @@ it('moves among project settings tabs with the keyboard', async () => {
   }
 });
 
-// Switching away from Chat titles during an in-flight project save preserves the failed draft, alert, and retry state.
-it('preserves project Chat titles draft, error, and status refresh across tab switches during an in-flight save', async () => {
+// Switching away from Chat titles during an in-flight project save preserves the failed draft and reuses cached status.
+it('preserves project Chat titles draft and error across tab switches without refetching global status', async () => {
   // Arrange a deferred project PATCH for chat.title and countable status fetches.
   let resolvePatch: ((response: Response) => void) | undefined;
   let statusFetches = 0;
@@ -425,13 +425,13 @@ it('preserves project Chat titles draft, error, and status refresh across tab sw
     // Act by returning to Chat titles after the delayed rejection settled.
     fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
 
-    // Assert the draft, validation alert, retry button, and reactivated status refresh all survived.
+    // Assert the draft, validation alert, and retry button survived while reusing the initial status read.
     expect(await screen.findByRole('alert')).toHaveTextContent('Instructions too long');
     expect(screen.getByRole('textbox', { name: 'Instructions' })).toHaveValue(
       'Draft override kept on error',
     );
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
-    await waitFor(() => expect(statusFetches).toBe(2));
+    expect(statusFetches).toBe(1);
   } finally {
     view.close();
   }

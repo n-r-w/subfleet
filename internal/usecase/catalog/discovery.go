@@ -326,7 +326,14 @@ func (s *Service) Backends(ctx context.Context) []textgenuc.CatalogBackend {
 			Config:     configured[name],
 			Available:  availability.Failure == nil,
 			Diagnostic: diagnostic,
+			Failure:    availability.Failure,
 		})
 	}
 	return result
+}
+
+// LookupBackend returns one configured backend from the active snapshot without probing CLI availability.
+func (s *Service) LookupBackend(name string) (config.Backend, bool) {
+	backend, ok := s.active.Load().cfg.Backends[name]
+	return backend, ok
 }

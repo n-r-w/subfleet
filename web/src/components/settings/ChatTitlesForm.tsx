@@ -17,10 +17,18 @@ import './chat-title-settings.css';
 
 /** Shared settings namespace for automatic chat title generation. */
 const CHAT_TITLE_NAMESPACE = 'chat.title';
+/** Stable setting field keys inside the chat.title namespace. */
+const FIELD_KEYS = {
+  enabled: 'enabled',
+  backend: 'backend',
+  model: 'model',
+  thinking: 'thinking',
+  instructions: 'instructions',
+} as const;
 /** Common effort levels offered as one-click chips beneath the Thinking field. */
 const THINKING_PRESETS = ['minimal', 'low', 'medium', 'high'] as const;
 /** Ordered execution fields rendered across the global 3-column grid. */
-const EXEC_FIELD_KEYS = ['backend', 'model', 'thinking'] as const;
+const EXEC_FIELD_KEYS = [FIELD_KEYS.backend, FIELD_KEYS.model, FIELD_KEYS.thinking] as const;
 /** Placeholder shown when a field delegates to the CLI's own default. */
 const CLI_DEFAULT_PLACEHOLDER = 'CLI default';
 /** Placeholder shown when title instructions are empty without an explicit clear override. */
@@ -31,21 +39,6 @@ const CLEARED_INSTRUCTIONS_PLACEHOLDER = 'No extra instructions (built-in framin
 const AUTO_BACKEND_LABEL = 'Auto';
 /** Bounded popup class allowing unavailable backend diagnostics to wrap clearly beyond the narrow trigger column. */
 const BACKEND_POPUP_CLASS = 'sf-chat-title-backend-popup';
-/** Prefix for concise missing-executable backend availability diagnostics. */
-const EXECUTABLE_NOT_FOUND_PREFIX = 'Executable not found: ';
-/** Prefix for concise permission-denied backend availability diagnostics. */
-const EXECUTABLE_PERMISSION_DENIED_PREFIX = 'Permission denied: ';
-/** Pattern matching Subfleet's proc.LookPath error wrapper around a quoted executable path. */
-const LOOK_PATH_ERROR_PATTERN =
-  /^find executable "((?:\\.|[^"\\])*)"(?: on configured PATH)?:\s*(.+)$/;
-/** Substrings indicating a missing executable inside a proc.LookPath error tail. */
-const MISSING_EXECUTABLE_MARKERS = [
-  'no such file or directory',
-  'executable file not found',
-  'file does not exist',
-] as const;
-/** Substring indicating an unexecutable or permission-denied binary inside a proc.LookPath error tail. */
-const PERMISSION_DENIED_MARKER = 'permission denied';
 /** Separator used between backend name and status/time metadata. */
 const META_SEPARATOR = ' · ';
 /** Accessible section label for the chat title preferences form. */
@@ -66,14 +59,15 @@ const COPY = {
   close: 'Close',
   save: 'Save',
   reset: 'Reset',
+  resetToInherited: 'Reset to inherited',
   clear: 'Clear',
 } as const;
 /** Labels for editable string chat-title preferences. */
 const FIELD_LABELS: Record<string, string> = {
-  backend: 'Backend',
-  model: 'Model',
-  thinking: 'Thinking',
-  instructions: 'Instructions',
+  [FIELD_KEYS.backend]: 'Backend',
+  [FIELD_KEYS.model]: 'Model',
+  [FIELD_KEYS.thinking]: 'Thinking',
+  [FIELD_KEYS.instructions]: 'Instructions',
 };
 /** Provenance badge labels derived from resolved shared-settings metadata. */
 const BADGE_LABELS = {
@@ -117,10 +111,10 @@ export function ChatTitlesForm({
   project?: string;
   /** Visible project display name substituted into the prompt preview. */
   projectName?: string;
-  /** Refetches status diagnostics when a kept-mounted tab becomes active again. */
+  /** Refetches global status diagnostics when a kept-mounted global tab becomes active again. */
   active?: boolean;
   /** Dismisses the containing settings dialog. */
-  onClose?: () => void;
+  onClose: () => void;
 }) {
   const settings = useQuery({
     queryKey: ['settings', project],
@@ -135,11 +129,11 @@ export function ChatTitlesForm({
 
   // Refresh status diagnostics whenever a kept-mounted global tab is reactivated without clearing unsaved edits.
   useEffect(() => {
-    if (active && !wasActiveRef.current) {
+    if (!project && active && !wasActiveRef.current) {
       void refetchStatus();
     }
     wasActiveRef.current = active;
-  }, [active, refetchStatus]);
+  }, [project, active, refetchStatus]);
 
   const namespace = settings.data?.namespaces.find(
     (item) => item.namespace === CHAT_TITLE_NAMESPACE,
@@ -164,26 +158,18 @@ export function ChatTitlesForm({
         />
       ) : (
         <>
-          <div
-            className={
-              onClose
-                ? 'sf-settings-slot sf-chat-title-settings-slot'
-                : 'sf-chat-title-settings-slot'
-            }
-          >
+          <div className="sf-settings-slot sf-chat-title-settings-slot">
             {issues}
             {settings.isPending && <Spin />}
           </div>
-          {onClose && (
-            <div className="sf-project-footer">
-              <Button size="small" onClick={onClose}>
-                {COPY.close}
-              </Button>
-              <Button size="small" type="primary" disabled>
-                {COPY.save}
-              </Button>
-            </div>
-          )}
+          <div className="sf-project-footer">
+            <Button size="small" onClick={onClose}>
+              {COPY.close}
+            </Button>
+            <Button size="small" type="primary" disabled>
+              {COPY.save}
+            </Button>
+          </div>
         </>
       )}
     </section>
@@ -206,7 +192,7 @@ function fieldBadge(
     };
   }
   if (explicit) return { text: BADGE_LABELS.custom, override: true };
-  if (field.key === 'instructions') return { text: BADGE_LABELS.default, override: false };
+  if (field.key === FIELD_KEYS.instructions) return { text: BADGE_LABELS.default, override: false };
   return undefined;
 }
 
@@ -223,34 +209,12 @@ function substituteProjectPlaceholder(
   return text.replaceAll(placeholder, () => escaped);
 }
 
-/** Translates Subfleet's proc.LookPath wrappers into concise status text while preserving other diagnostics verbatim. */
-function formatBackendDiagnostic(diagnostic: string): string {
-  const match = LOOK_PATH_ERROR_PATTERN.exec(diagnostic.trim());
-  if (!match) return diagnostic;
-  const [, rawBin, rawTail] = match;
-  if (!rawBin || !rawTail) return diagnostic;
-  let bin = rawBin;
-  try {
-    bin = JSON.parse(`"${rawBin}"`) as string;
-  } catch {
-    // Keep the raw captured token if unescaping fails.
-  }
-  const tail = rawTail.toLowerCase();
-  if (MISSING_EXECUTABLE_MARKERS.some((marker) => tail.includes(marker))) {
-    return `${EXECUTABLE_NOT_FOUND_PREFIX}${bin}`;
-  }
-  if (tail.includes(PERMISSION_DENIED_MARKER)) {
-    return `${EXECUTABLE_PERMISSION_DENIED_PREFIX}${bin}`;
-  }
-  return diagnostic;
-}
-
 /** Formats a validation failure targeting a field not rendered in the current form scope. */
 function formatUnrenderedFieldError(
   item: SettingsSchemas['WebSettingFieldError'],
   project?: string,
 ): string {
-  if (project && item.field === 'backend') {
+  if (project && item.field === FIELD_KEYS.backend) {
     return `${COPY.globalBackendErrorPrefix}${item.message}`;
   }
   return item.message;
@@ -360,7 +324,7 @@ function ChatTitlesNamespaceForm({
   /** Visible project display name for prompt preview substitution. */
   projectName?: string;
   /** Dismisses the containing settings dialog. */
-  onClose?: () => void;
+  onClose: () => void;
 }) {
   const [edits, setEdits] = useState<Edits>({});
   const [busy, setBusy] = useState(false);
@@ -399,8 +363,8 @@ function ChatTitlesNamespaceForm({
   };
 
   const fieldByKey = new Map(namespace.fields.map((item) => [item.key, item]));
-  const enabledField = fieldByKey.get('enabled');
-  const instructionsField = fieldByKey.get('instructions');
+  const enabledField = fieldByKey.get(FIELD_KEYS.enabled);
+  const instructionsField = fieldByKey.get(FIELD_KEYS.instructions);
   const execFields = EXEC_FIELD_KEYS.map((key) => fieldByKey.get(key)).filter(
     (item): item is Field => !!item,
   );
@@ -464,7 +428,7 @@ function ChatTitlesNamespaceForm({
       : null;
 
   const renderStringField = (field: Field) => {
-    const { edited, value, explicit, disabled, label, badge } = stringFieldState(field);
+    const { value, explicit, disabled, label, badge } = stringFieldState(field);
     const change = (next: string) => setEdits((previous) => ({ ...previous, [field.key]: next }));
     const resetField = () => setEdits((previous) => ({ ...previous, [field.key]: null }));
     return (
@@ -477,14 +441,14 @@ function ChatTitlesNamespaceForm({
               className="sf-inline-action"
               size="small"
               type="text"
-              disabled={disabled || edited === null}
-              aria-label={`${project ? 'Reset to inherited' : COPY.reset}: ${label}`}
+              disabled={disabled}
+              aria-label={`${project ? COPY.resetToInherited : COPY.reset}: ${label}`}
               onClick={resetField}
             >
               {COPY.reset}
             </Button>
           ) : (
-            field.key === 'instructions' &&
+            field.key === FIELD_KEYS.instructions &&
             value.trim() && (
               <Button
                 className="sf-inline-action"
@@ -499,12 +463,12 @@ function ChatTitlesNamespaceForm({
             )
           )}
         </div>
-        {field.key === 'backend' ? (
+        {field.key === FIELD_KEYS.backend ? (
           <Select<string, BackendSelectOption>
             size="small"
             aria-label={label}
             value={value}
-            onChange={(next) => (!project && next === '' ? resetField() : change(next))}
+            onChange={(next) => (next === '' ? resetField() : change(next))}
             disabled={disabled}
             popupMatchSelectWidth={false}
             classNames={{ popup: { root: BACKEND_POPUP_CLASS } }}
@@ -519,19 +483,17 @@ function ChatTitlesNamespaceForm({
               })),
             ]}
             optionRender={(option) => {
-              const rawDiagnostic = option.data.diagnostic;
-              if (!rawDiagnostic) return option.data.label;
+              const diagnostic = option.data.diagnostic;
+              if (!diagnostic) return option.data.label;
               return (
                 <div className="sf-chat-title-backend-option">
                   <span className="sf-chat-title-backend-option-name">{option.data.label}</span>
-                  <span className="sf-chat-title-backend-option-diag">
-                    {formatBackendDiagnostic(rawDiagnostic)}
-                  </span>
+                  <span className="sf-chat-title-backend-option-diag">{diagnostic}</span>
                 </div>
               );
             }}
           />
-        ) : field.key === 'instructions' ? (
+        ) : field.key === FIELD_KEYS.instructions ? (
           <Input.TextArea
             aria-label={label}
             placeholder={
@@ -552,11 +514,11 @@ function ChatTitlesNamespaceForm({
               disabled={disabled}
               onChange={(event) => {
                 const next = event.target.value;
-                if (!project && next === '') resetField();
+                if (next === '') resetField();
                 else change(next);
               }}
             />
-            {field.key === 'thinking' && (
+            {field.key === FIELD_KEYS.thinking && (
               <fieldset
                 className="sf-chat-title-thinking-chips"
                 aria-label={THINKING_PRESETS_ARIA_LABEL}
@@ -571,12 +533,8 @@ function ChatTitlesNamespaceForm({
                       aria-pressed={active}
                       disabled={disabled}
                       onClick={() => {
-                        if (active) {
-                          if (!project) resetField();
-                          else change('');
-                        } else {
-                          change(preset);
-                        }
+                        if (active) resetField();
+                        else change(preset);
                       }}
                     >
                       {preset}
@@ -605,11 +563,7 @@ function ChatTitlesNamespaceForm({
         void persist();
       }}
     >
-      <div
-        className={
-          onClose ? 'sf-settings-slot sf-chat-title-settings-slot' : 'sf-chat-title-settings-slot'
-        }
-      >
+      <div className="sf-settings-slot sf-chat-title-settings-slot">
         {issues}
         {!project && enabledField && (
           <div className="sf-chat-title-field">
@@ -659,12 +613,10 @@ function ChatTitlesNamespaceForm({
         ))}
         {showGenericError && error && <div role="alert">{error.message}</div>}
       </div>
-      <div className={onClose ? 'sf-project-footer' : 'sf-chat-title-settings-actions'}>
-        {onClose && (
-          <Button size="small" onClick={onClose}>
-            {COPY.close}
-          </Button>
-        )}
+      <div className="sf-project-footer">
+        <Button size="small" onClick={onClose}>
+          {COPY.close}
+        </Button>
         <Button
           type="primary"
           htmlType="submit"

@@ -133,3 +133,18 @@ func (mr *MockCatalogReaderMockRecorder) Backends(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Backends", reflect.TypeOf((*MockCatalogReader)(nil).Backends), ctx)
 }
+
+// LookupBackend mocks base method.
+func (m *MockCatalogReader) LookupBackend(name string) (config.Backend, bool) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LookupBackend", name)
+	ret0, _ := ret[0].(config.Backend)
+	ret1, _ := ret[1].(bool)
+	return ret0, ret1
+}
+
+// LookupBackend indicates an expected call of LookupBackend.
+func (mr *MockCatalogReaderMockRecorder) LookupBackend(name any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LookupBackend", reflect.TypeOf((*MockCatalogReader)(nil).LookupBackend), name)
+}

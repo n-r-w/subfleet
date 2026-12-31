@@ -37,9 +37,23 @@ const (
 	placeholderUntitled   = "untitled"
 )
 
+// titleLabels returns recognized model-generated label prefixes in longest-first order.
+func titleLabels() [4]string {
+	return [4]string{
+		labelChatTitle,
+		labelThreadTitle,
+		labelTitle,
+		labelSubject,
+	}
+}
+
 // NormalizeTitle cleans raw model output into a single plain-text title of at most MaxTitleRunes.
 func NormalizeTitle(raw string) string {
 	text := domaintextgen.CleanOutput(raw)
+	if text != raw {
+		// Repeat output cleanup at most once when the first pass removed an outer wrapper.
+		text = domaintextgen.CleanOutput(text)
+	}
 	if hasLeadingReasoningTag(text) || isEmptyFencedBlock(text) {
 		return ""
 	}
@@ -187,14 +201,10 @@ func stripLabelPrefix(text string) string {
 // cutPlainLabel strips a bare leading label prefix such as "Title:" or "Chat title:".
 func cutPlainLabel(text string) (string, bool) {
 	lower := strings.ToLower(text)
-	for _, label := range [4]string{
-		labelChatTitle + ":",
-		labelThreadTitle + ":",
-		labelTitle + ":",
-		labelSubject + ":",
-	} {
-		if strings.HasPrefix(lower, label) {
-			return strings.TrimSpace(text[len(label):]), true
+	for _, label := range titleLabels() {
+		prefix := label + ":"
+		if strings.HasPrefix(lower, prefix) {
+			return strings.TrimSpace(text[len(prefix):]), true
 		}
 	}
 	return "", false
@@ -202,12 +212,13 @@ func cutPlainLabel(text string) (string, bool) {
 
 // isLabelName reports whether label matches one of the recognized title-label nouns without a trailing colon.
 func isLabelName(label string) bool {
-	switch strings.ToLower(strings.TrimSpace(label)) {
-	case labelChatTitle, labelThreadTitle, labelTitle, labelSubject:
-		return true
-	default:
-		return false
+	lower := strings.ToLower(strings.TrimSpace(label))
+	for _, candidate := range titleLabels() {
+		if lower == candidate {
+			return true
+		}
 	}
+	return false
 }
 
 // unwrapOuterDelimiters removes matching outer quotes or Markdown emphasis without splitting internal delimiters.

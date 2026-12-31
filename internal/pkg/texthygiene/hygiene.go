@@ -41,19 +41,36 @@ var (
 
 // Sanitize removes structured binary payloads, inline data URIs, and explicit Subfleet protocol tokens.
 func Sanitize(text string) string {
-	text = redactStructuredBinary(text)
+	return redactURIsAndTokens(redactStructuredBinary(text))
+}
+
+// SanitizeEmbedded runs one embedded structured-media scan followed by URI/token and long-base64 redaction.
+func SanitizeEmbedded(text string) string {
+	text = redactEmbeddedStructuredBinary(text)
+	text = redactURIsAndTokens(text)
+	return redactLongBase64(text)
+}
+
+// StripPlaceholders removes Subfleet redaction markers produced by this package for usability checks.
+func StripPlaceholders(text string) string {
+	text = strings.ReplaceAll(text, BinaryOmitted, "")
+	return strings.ReplaceAll(text, ProtocolOmitted, "")
+}
+
+// redactURIsAndTokens replaces inline base64 data URIs and explicit Subfleet protocol tokens.
+func redactURIsAndTokens(text string) string {
 	text = dataURI.ReplaceAllString(text, BinaryOmitted)
 	text = tokenField.ReplaceAllString(text, ProtocolOmitted)
 	return protocolToken.ReplaceAllString(text, protocolTokenReplacement)
 }
 
-// RedactLongBase64 replaces contiguous raw base64 chunks of at least 512 characters with BinaryOmitted.
-func RedactLongBase64(text string) string {
+// redactLongBase64 replaces contiguous raw base64 chunks of at least 512 characters with BinaryOmitted.
+func redactLongBase64(text string) string {
 	return longBase64.ReplaceAllString(text, BinaryOmitted)
 }
 
-// RedactEmbeddedStructuredBinary scrubs structured JSON media data fields embedded inside prose or Markdown fences.
-func RedactEmbeddedStructuredBinary(text string) string {
+// redactEmbeddedStructuredBinary scrubs structured JSON media data fields embedded inside prose or Markdown fences.
+func redactEmbeddedStructuredBinary(text string) string {
 	if !mayContainStructuredMedia(text) {
 		return text
 	}

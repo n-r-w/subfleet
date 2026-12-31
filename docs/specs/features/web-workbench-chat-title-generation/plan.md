@@ -82,7 +82,7 @@ Deliver all functional and non-functional requirements in [prd.md](prd.md) follo
   - Disabled by default (`enabled = false`); no manual regenerate button in v1.
   - Shared stateless `usecase/textgen` with separate driver registrations per consumer (`gitops`: `[pi, codex]`; `chattitle`: `[pi, codex, acp]`) and launch-level `CheckTextGen` eligibility.
   - Antigravity one-shot uses disjoint unique `subfleet-titlegen-*.md` (`tools: []`) removed on close with NO wildcard sweep of `agents_dir`, omits `--dangerously-skip-permissions`, runs `ClassifyTurn`/`StreamFilter` before log cleanup, and never accesses Antigravity auth tokens outside standard `agy acp`.
-  - Sole title writer in `repository/execution`; standalone `chattitle.Diagnostics` constructed before `settings.New`; coherent full project-scoped settings resolve after semaphore wait.
+  - Sole title writer in `repository/execution`; standalone `chattitle.Diagnostics` constructed before `settings.New`; re-resolved project-scoped settings after semaphore wait (discarding preflight global values).
   - Strict merge isolation: zero edits to `Composer` or chat-start/launch logic; strictly additive `api/operator/main.tsp`; local CSS files; `startupPolicy.ts` compliance.
 - **Accepted limitations:** crash between fallback commit and completion leaves fallback (no restart scan); chat delete after dispatch may finish one bounded call while CAS prevents resurrection; abrupt kill may leave one unique temp agent file; startup recovery stays fallback-only.
 
@@ -95,7 +95,7 @@ Deliver all functional and non-functional requirements in [prd.md](prd.md) follo
 
 - Unit tests (`//go:build !integration`, `npm --prefix web test`): textgen selection/eligibility, texthygiene, prompt preparation/truncation, title normalization, worker concurrency/cancel/settings-coherence/diagnostics, controller error translation, and React Settings/ProjectSettings forms.
 - Integration tests (`//go:build integration`): fake-CLI `pi`/`codex`/`acp`/`antigravity` isolation/classification, SQLite v038 -> v039 migration preserving existing sessions/titles, execution repository title CAS/refused-attempt/project-label, and in-process app wiring.
-- Public-API E2E (`tests/cases/workbench/chat_title_generation.jsonc` via `itestkit`): disabled default, enabled generation + SSE refresh, manual rename precedence/race, image-only skip, failure diagnostics + clear, project prompt override.
+- Public-API E2E (`tests/cases/workbench/chat_title_generation.jsonc` via `itestkit`): disabled default, gated enabled generation with explicit fresh fleet and watched-task SSE wakeup assertions, manual rename precedence/race, image-only skip, failure diagnostics + clear, project prompt override.
 - Production build & UI verification: `task build-web` (startup Brotli budget + deferred module/CSS enforcement), `task lint`, Playwright visual inspection in dark/light themes across desktop/narrow/mobile, `task check`, and `task check-race`.
 
 #### Exit criteria

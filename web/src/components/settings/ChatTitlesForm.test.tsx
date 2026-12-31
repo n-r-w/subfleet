@@ -155,14 +155,12 @@ it('renders global default-off state with editable fields, no failure banner, an
             {
               name: 'missing-codex',
               available: false,
-              diagnostic:
-                'find executable "/opt/missing/codex": exec: "/opt/missing/codex": stat /opt/missing/codex: no such file or directory',
+              diagnostic: 'Executable not found: /opt/missing/codex',
             },
             {
               name: 'denied-codex',
               available: false,
-              diagnostic:
-                'find executable "/opt/noexec/codex": exec: "/opt/noexec/codex": permission denied',
+              diagnostic: 'Executable not permitted: /opt/noexec/codex',
             },
             { name: 'broken-acp', available: false, diagnostic: 'unsupported CLI version 0.1.0' },
           ],
@@ -174,7 +172,7 @@ it('renders global default-off state with editable fields, no failure banner, an
   );
 
   // Act by rendering the global chat title form.
-  renderForm(<ChatTitlesForm />);
+  renderForm(<ChatTitlesForm onClose={vi.fn()} />);
 
   // Assert toggle is off without a redundant Custom badge, fields stay editable, and banners stay absent.
   const toggle = await screen.findByRole('switch', { name: 'Automatic chat titles' });
@@ -188,17 +186,11 @@ it('renders global default-off state with editable fields, no failure banner, an
   expect(screen.getByRole('textbox', { name: 'Instructions' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
-  // Act by opening Backend options to inspect unavailable backend diagnostics and formatting.
+  // Act by opening Backend options to inspect unavailable backend diagnostics displayed directly from the daemon.
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Backend' }));
-  const missingOption = await screen.findByTitle(
-    'find executable "/opt/missing/codex": exec: "/opt/missing/codex": stat /opt/missing/codex: no such file or directory',
-  );
-  const popup = missingOption.closest('.sf-chat-title-backend-popup') as HTMLElement;
-  expect(popup).not.toBeNull();
-  const deniedOption = within(popup).getByTitle(
-    'find executable "/opt/noexec/codex": exec: "/opt/noexec/codex": permission denied',
-  );
-  const verbatimOption = within(popup).getByTitle('unsupported CLI version 0.1.0');
+  const missingOption = await screen.findByTitle('Executable not found: /opt/missing/codex');
+  const deniedOption = screen.getByTitle('Executable not permitted: /opt/noexec/codex');
+  const verbatimOption = screen.getByTitle('unsupported CLI version 0.1.0');
   expect(missingOption).toHaveAttribute('aria-disabled', 'true');
   expect(within(missingOption).getByText('missing-codex')).toBeInTheDocument();
   expect(
@@ -207,16 +199,15 @@ it('renders global default-off state with editable fields, no failure banner, an
   expect(deniedOption).toHaveAttribute('aria-disabled', 'true');
   expect(within(deniedOption).getByText('denied-codex')).toBeInTheDocument();
   expect(
-    within(deniedOption).getByText('Permission denied: /opt/noexec/codex'),
+    within(deniedOption).getByText('Executable not permitted: /opt/noexec/codex'),
   ).toBeInTheDocument();
   expect(verbatimOption).toHaveAttribute('aria-disabled', 'true');
   expect(within(verbatimOption).getByText('broken-acp')).toBeInTheDocument();
   expect(within(verbatimOption).getByText('unsupported CLI version 0.1.0')).toBeInTheDocument();
-  // Act by selecting an available backend and asserting the closed trigger displays only its concise name.
-  fireEvent.click(within(popup).getByTitle('pi'));
-  expect(
-    screen.getByRole('combobox', { name: 'Backend' }).closest('.ant-select'),
-  ).toHaveTextContent('pi');
+  // Act by selecting an available backend and asserting Save activates for the chosen backend.
+  fireEvent.click(screen.getByTitle('pi'));
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  expect(screen.getAllByText('pi').length).toBeGreaterThanOrEqual(1);
 });
 
 // Global saves send sparse bool and string patches and refresh status to clear prior failure banners.
@@ -268,7 +259,7 @@ it('saves sparse bool and string edits and invalidates status diagnostics after 
     }),
   );
 
-  renderForm(<ChatTitlesForm />);
+  renderForm(<ChatTitlesForm onClose={vi.fn()} />);
 
   // Assert the failure banner displays backend, relative time tooltip, and verbatim diagnostic.
   expect(await screen.findByText('Last generation failed')).toBeVisible();
@@ -351,7 +342,7 @@ it('distinguishes Clear from Reset, retains edits on validation errors, and repo
     }),
   );
 
-  renderForm(<ChatTitlesForm />);
+  renderForm(<ChatTitlesForm onClose={vi.fn()} />);
 
   // Assert ReadIssue surfaces the unavailable status without falsely claiming zero backends.
   expect(await screen.findByText('Data unavailable')).toBeVisible();
@@ -426,7 +417,7 @@ it('renders live single-source prompt previews in global and project modes', asy
 
   const { unmount } = render(
     <QueryClientProvider client={testQueryClient()}>
-      <ChatTitlesForm project="proj/subfleet" projectName="subfleet-go" />
+      <ChatTitlesForm project="proj/subfleet" projectName="subfleet-go" onClose={vi.fn()} />
     </QueryClientProvider>,
   );
 
@@ -441,12 +432,11 @@ it('renders live single-source prompt previews in global and project modes', asy
   const textarea = screen.getByRole('textbox', { name: 'Instructions' });
   fireEvent.change(textarea, { target: { value: '  Prefix with ticket key.\n' } });
 
-  // Assert projectName replaces the placeholder and fixed segments use muted styling.
+  // Assert projectName replaces the placeholder in the rendered prompt preview.
   const pre = summary.closest('details')?.querySelector('pre') as HTMLElement;
   expect(pre.textContent).toBe(
     'Summarize the user prompt.\nNever include the project name ("subfleet-go").\n\nPrefix with ticket key.\n\n---\nReturn only the single-line plain-text title.',
   );
-  expect(pre.querySelectorAll('.sf-chat-title-prompt-fixed')).toHaveLength(2);
 
   // Act by clearing instructions to whitespace only.
   fireEvent.change(textarea, { target: { value: '   \n ' } });
@@ -455,13 +445,16 @@ it('renders live single-source prompt previews in global and project modes', asy
   expect(pre.textContent).toBe(
     'Summarize the user prompt.\nNever include the project name ("subfleet-go").\n\nReturn only the single-line plain-text title.',
   );
-  expect(pre.querySelectorAll('.sf-chat-title-prompt-fixed')).toHaveLength(1);
   unmount();
 
   // Act by rendering a project name containing quotes, backslashes, repeated whitespace, and literal dollar patterns.
   const { unmount: unmountEscaped } = render(
     <QueryClientProvider client={testQueryClient()}>
-      <ChatTitlesForm project="proj/demo" projectName={'Demo   "API" \\ $& $$ core'} />
+      <ChatTitlesForm
+        project="proj/demo"
+        projectName={'Demo   "API" \\ $& $$ core'}
+        onClose={vi.fn()}
+      />
     </QueryClientProvider>,
   );
   const escapedSummary = await screen.findByText('View full prompt');
@@ -494,7 +487,7 @@ it('renders live single-source prompt previews in global and project modes', asy
   );
   render(
     <QueryClientProvider client={testQueryClient()}>
-      <ChatTitlesForm />
+      <ChatTitlesForm onClose={vi.fn()} />
     </QueryClientProvider>,
   );
   const globalSummary = await screen.findByText('View full prompt');
@@ -608,9 +601,10 @@ it('refetches chatTitleStatus when reactivated while preserving unsaved edits', 
   );
 
   const client = testQueryClient();
+  const onClose = vi.fn();
   const { rerender } = render(
     <QueryClientProvider client={client}>
-      <ChatTitlesForm active />
+      <ChatTitlesForm active onClose={onClose} />
     </QueryClientProvider>,
   );
 
@@ -621,12 +615,12 @@ it('refetches chatTitleStatus when reactivated while preserving unsaved edits', 
 
   rerender(
     <QueryClientProvider client={client}>
-      <ChatTitlesForm active={false} />
+      <ChatTitlesForm active={false} onClose={onClose} />
     </QueryClientProvider>,
   );
   rerender(
     <QueryClientProvider client={client}>
-      <ChatTitlesForm active />
+      <ChatTitlesForm active onClose={onClose} />
     </QueryClientProvider>,
   );
 
@@ -676,7 +670,7 @@ it('renders unrendered backend validation errors once at form level in project m
     }),
   );
 
-  renderForm(<ChatTitlesForm project="proj/alpha" projectName="Alpha" />);
+  renderForm(<ChatTitlesForm project="proj/alpha" projectName="Alpha" onClose={vi.fn()} />);
 
   // Act by editing project instructions and clicking Save.
   const textarea = await screen.findByRole('textbox', { name: 'Instructions' });

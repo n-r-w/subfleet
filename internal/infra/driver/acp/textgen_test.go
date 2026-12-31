@@ -125,48 +125,32 @@ func TestTextGenHandleNotificationDiscardsThoughtChunks(t *testing.T) {
 func TestStopReasonDiagnosticTranslatesTerminationReasons(t *testing.T) {
 	t.Parallel()
 
-	// Arrange representative unexpected ACP stopReason values and stopped flags.
+	// Arrange representative unexpected ACP stopReason values.
 	cases := []struct {
 		name       string
 		stopReason string
-		stopped    bool
 		want       string
 	}{
 		{
 			name:       "max_tokens explains output limit",
 			stopReason: "max_tokens",
-			stopped:    false,
 			want:       "model reached its output token limit before finishing",
 		},
 		{
 			name:       "canceled stopReason reports backend cancellation",
 			stopReason: submission.StopReasonCancelled,
-			stopped:    true,
-			want:       "generation was canceled by the backend",
-		},
-		{
-			name:       "refusal reports backend refusal",
-			stopReason: submission.StopReasonRefusal,
-			stopped:    false,
-			want:       "backend refused the prompt",
-		},
-		{
-			name:       "stopped flag falls back to cancellation",
-			stopReason: "",
-			stopped:    true,
 			want:       "generation was canceled by the backend",
 		},
 		{
 			name:       "unknown stopReason falls back to generic stop",
 			stopReason: "other_stop",
-			stopped:    false,
 			want:       "backend stopped before finishing the response",
 		},
 	}
 
 	for _, tc := range cases {
 		// Act by formatting the stop diagnostic.
-		got := stopReasonDiagnostic(tc.stopReason, tc.stopped)
+		got := stopReasonDiagnostic(tc.stopReason)
 
 		// Assert a plain-language reason without stopReason protocol framing.
 		require.Equal(t, tc.want, got, tc.name)

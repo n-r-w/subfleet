@@ -30,14 +30,25 @@ function setScrollMetrics(
   });
 }
 
+/** Original HTMLElement.prototype.scrollIntoView descriptor saved for test isolation. */
+const ORIGINAL_SCROLL_INTO_VIEW = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  'scrollIntoView',
+);
+
 afterEach(() => {
+  if (ORIGINAL_SCROLL_INTO_VIEW) {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', ORIGINAL_SCROLL_INTO_VIEW);
+  } else {
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  }
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 // Active tab scrolls into view on mount, selection change, tab-list change, and ResizeObserver or window resize.
 it('scrolls the active tab into view on mount, tab change, tab-list change, and resize', () => {
-  // Arrange a controllable ResizeObserver stub and scrollIntoView spy.
+  // Arrange a controllable ResizeObserver stub and a scrollIntoView spy capturing both receiver and arguments.
   let resizeCallback: ResizeObserverCallback | undefined;
   const disconnect = vi.fn();
   class MockResizeObserver {
@@ -50,7 +61,10 @@ it('scrolls the active tab into view on mount, tab change, tab-list change, and 
   }
   vi.stubGlobal('ResizeObserver', MockResizeObserver);
 
-  const scrollSpy = vi.fn();
+  const scrolledTargets: HTMLElement[] = [];
+  const scrollSpy = vi.fn(function (this: HTMLElement, _options?: ScrollIntoViewOptions) {
+    scrolledTargets.push(this);
+  });
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
     configurable: true,
     writable: true,
@@ -62,15 +76,17 @@ it('scrolls the active tab into view on mount, tab change, tab-list change, and 
     <ProjectTabs label="Settings sections" tabs={BASE_TABS} active="titles" onSelect={vi.fn()} />,
   );
 
-  // Assert mount scrolls the selected tab with nearest alignment.
+  // Assert mount scrolls the selected Chat titles tab with nearest alignment.
   expect(scrollSpy).toHaveBeenCalledTimes(1);
   expect(scrollSpy).toHaveBeenLastCalledWith({ inline: 'nearest', block: 'nearest' });
+  expect(scrolledTargets.at(-1)).toBe(screen.getByRole('tab', { name: 'Chat titles' }));
 
-  // Act by changing active tab.
+  // Act by changing active tab to General.
   rerender(
     <ProjectTabs label="Settings sections" tabs={BASE_TABS} active="general" onSelect={vi.fn()} />,
   );
   expect(scrollSpy).toHaveBeenCalledTimes(2);
+  expect(scrolledTargets.at(-1)).toBe(screen.getByRole('tab', { name: 'General' }));
 
   // Act by changing the tab list while keeping active unchanged.
   rerender(
@@ -82,28 +98,33 @@ it('scrolls the active tab into view on mount, tab change, tab-list change, and 
     />,
   );
   expect(scrollSpy).toHaveBeenCalledTimes(3);
+  expect(scrolledTargets.at(-1)).toBe(screen.getByRole('tab', { name: 'General' }));
 
   // Act by firing ResizeObserver callback.
   act(() => {
     resizeCallback?.([], {} as ResizeObserver);
   });
   expect(scrollSpy).toHaveBeenCalledTimes(4);
+  expect(scrolledTargets.at(-1)).toBe(screen.getByRole('tab', { name: 'General' }));
   unmount();
   expect(disconnect).toHaveBeenCalledOnce();
 
   // Arrange fallback environment without ResizeObserver.
   vi.stubGlobal('ResizeObserver', undefined);
   scrollSpy.mockClear();
+  scrolledTargets.length = 0;
   render(
     <ProjectTabs label="Settings sections" tabs={BASE_TABS} active="titles" onSelect={vi.fn()} />,
   );
   expect(scrollSpy).toHaveBeenCalledTimes(1);
+  expect(scrolledTargets.at(-1)).toBe(screen.getByRole('tab', { name: 'Chat titles' }));
 
   // Act by triggering window resize fallback.
   act(() => {
     window.dispatchEvent(new Event('resize'));
   });
   expect(scrollSpy).toHaveBeenCalledTimes(2);
+  expect(scrolledTargets.at(-1)).toBe(screen.getByRole('tab', { name: 'Chat titles' }));
 });
 
 // Horizontal overflow attributes update on mount, scroll, and resize to drive edge fade styling.

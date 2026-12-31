@@ -68,6 +68,9 @@ emit_usage() {
     '"update":{"sessionUpdate":"usage_update","used":64,"size":4096}}}'
 }
 opts_open='[{"id":"model","category":"model","currentValue":"m1"},{"id":"thinking_level","currentValue":"medium"}]'
+if [ "${PEER_MODE:-}" = "empty-catalog" ]; then
+  opts_open='[]'
+fi
 opts_set='[{"id":"model","category":"model","currentValue":"m1"},{"id":"thinking_level","currentValue":"low"}]'
 while IFS= read -r line; do
   if [ -n "${TRANSCRIPT_FILE:-}" ]; then
@@ -346,4 +349,77 @@ func TestAntigravityServiceCheckTextGenRejectsConflictingExtraArgs(t *testing.T)
 	// Assert both reject the conflicting flag before attempting process launch.
 	require.ErrorContains(t, checkErr, "--dangerously-skip-permissions")
 	require.ErrorContains(t, genErr, "--dangerously-skip-permissions")
+}
+
+// TestAntigravityGenerateTextEmptyModelCatalogFailsBeforePrompt verifies one-shot Antigravity honors
+// SessionValidator readiness checks before applying options or sending session/prompt and cleans up artifacts.
+func TestAntigravityGenerateTextEmptyModelCatalogFailsBeforePrompt(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a fake Antigravity peer returning empty configOptions on session/new.
+	dir := t.TempDir()
+	agentsDir := filepath.Join(dir, "agents")
+	logsDir := filepath.Join(dir, "acp-logs")
+	bin := fakeAntigravityTextGenPeer(t, dir)
+	argsFile := filepath.Join(dir, "args.txt")
+	logPathFile := filepath.Join(dir, "log-path.txt")
+	transcriptFile := filepath.Join(dir, "transcript.jsonl")
+
+	rawSettings, err := json.Marshal(backendSettings{
+		AgentsDir:         agentsDir,
+		StartupRetry:      defaultStartupRetry(),
+		VerificationRetry: defaultVerificationRetry(),
+	})
+	require.NoError(t, err)
+
+	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
+		driver.Antigravity: Registration(logsDir),
+	}, "test")
+
+	// Act by invoking one-shot generation with default model/thinking against the not-ready peer.
+	got, err := svc.GenerateText(t.Context(), textgenuc.Request{
+		Backend: policy.Backend{
+			Driver:    driver.ACP,
+			Profile:   driver.Antigravity,
+			Bin:       bin,
+			ExtraArgs: nil,
+			Env: map[string]string{
+				"PEER_MODE":       "empty-catalog",
+				"AGENTS_DIR":      agentsDir,
+				"ARGS_FILE":       argsFile,
+				"LOG_PATH_FILE":   logPathFile,
+				"TRANSCRIPT_FILE": transcriptFile,
+			},
+			Settings: rawSettings,
+		},
+		Model:        mo.None[string](),
+		Thinking:     mo.None[string](),
+		SystemPrompt: "Write a concise title.",
+		Prompt:       "User prompt text.",
+	})
+
+	// Assert startup readiness rejects the session before option/prompt RPCs and removes temporary artifacts.
+	assert.Empty(t, got)
+	require.Error(t, err)
+	cmdErr, ok := errors.AsType[*domaintextgen.CommandError](err)
+	require.True(t, ok, "expected *domaintextgen.CommandError, got %T: %v", err, err)
+	require.ErrorContains(t, err, errEmptyModelCatalog.Error())
+	assert.Contains(t, cmdErr.Diagnostic, errEmptyModelCatalog.Error())
+
+	rawTranscript, readErr := os.ReadFile(transcriptFile)
+	require.NoError(t, readErr)
+	transcript := string(rawTranscript)
+	assert.Contains(t, transcript, `"method":"session/new"`)
+	assert.NotContains(t, transcript, `"method":"session/set_config_option"`)
+	assert.NotContains(t, transcript, `"method":"session/prompt"`)
+
+	rawArgs, readErr := os.ReadFile(argsFile)
+	require.NoError(t, readErr)
+	args := strings.Split(strings.TrimSuffix(string(rawArgs), "\n"), "\n")
+	require.GreaterOrEqual(t, len(args), 6)
+	assert.NoFileExists(t, filepath.Join(agentsDir, args[5]+".md"))
+
+	rawLogPath, readErr := os.ReadFile(logPathFile)
+	require.NoError(t, readErr)
+	assert.NoFileExists(t, string(rawLogPath))
 }

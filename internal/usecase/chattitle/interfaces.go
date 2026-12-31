@@ -14,7 +14,6 @@ import (
 
 // PromptRecord holds the persisted first user prompt and resolved project metadata for title generation.
 type PromptRecord struct {
-	TaskID      string            // Managed chat orchestrator ID.
 	TitleSource string            // Current durable title provenance of the managed chat.
 	Body        string            // Raw text body of message position 0 for the committed attempt.
 	ImageCount  int               // Number of image attachments recorded in the message manifest.

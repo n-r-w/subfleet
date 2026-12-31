@@ -7,6 +7,7 @@ import { ProjectSetupScript } from './ProjectSetupScript';
 import { ProjectTabs } from './ProjectTabs';
 import { ProjectWorktreesPanel } from './ProjectWorktreesPanel';
 import './project-settings-modal.css';
+import '../settings/settings-tabs-overflow.css';
 
 /** Top-level views in project settings. */
 type ProjectSettingsTab = 'general' | 'worktrees' | 'setup' | 'memory' | 'git' | 'titles';
@@ -145,7 +146,6 @@ export default function ProjectSettingsModal({
               <ProjectChatTitleSettingsTab
                 projectKey={projectKey}
                 projectName={name}
-                active={tab === 'titles'}
                 onClose={onClose}
               />
             </Suspense>
