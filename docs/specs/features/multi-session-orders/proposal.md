@@ -1,0 +1,138 @@
+# RM68: Multi-session Orders, clean-context phase orchestration, and configurable checkpoints
+
+## Overview
+
+Subfleet currently binds its top-level unit of work to one conversation: one managed chat equals one context window, one checkout/worktree, and one intra-session workflow run. Complex engineering tasks routinely span multiple phases (such as problem analysis, technical design, implementation across one or more branches, safe integration, and independent verification) where keeping everything in a single chat causes context poisoning and behavioral drift. Today, the operator must manually open fresh chats at phase boundaries, relay approved specifications and constraints between sessions, manage parallel worktrees, and trigger branch integration by hand.
+
+This feature introduces **Orders** as a durable, daemon-owned orchestration layer above individual managed chats and existing intra-session workflows. An Order composes clean-context managed orchestrator sessions across configurable macro-phases, passes curated structured handoffs instead of raw chat history, enforces operator-configured checkpoints and protective escalations, and provides glass-box observability into commits, diffs, artifacts, and independent assessment reports from Web Workbench.
+
+[Exploratory UI prototype](mockup.html) (for concept and behavior alignment only; not a visual specification for implementation).
+
+## Target Architecture
+
+The target model separates deterministic process durability from LLM engineering judgment across three layers:
+
+```mermaid
+---
+config:
+  layout: elk
+  flowchart:
+      wrappingWidth: 700
+      htmlLabels: true
+---
+flowchart TD
+    Operator["`Operator (Customer)
+    goals, checkpoints, acceptance`"] <--> L0["`Level 0: Order Control Plane
+    SQLite state, artifacts, Decision Log,
+    worktrees, gates, Waiting inbox`"]
+
+    L0 <-->|Order Protocol & context| L1Design["`Level 1: Intake / Design Lead
+    fresh managed orchestrator`"]
+    L0 <-->|Order Protocol & context| L1Build["`Level 1: Delivery Lead (1..3)
+    fresh orchestrators in worktrees`"]
+    L0 <-->|Order Protocol & context| L1Merge["`Level 1: Integration / Audit Lead
+    fresh orchestrator for merge & review`"]
+
+    L1Design --> L2A["`Level 2: Specialists
+    research & analysis subagents`"]
+    L1Build --> L2B["`Level 2: Builders & Assessors
+    coders + independent evaluators`"]
+    L1Merge --> L2C["`Level 2: Merge Checks
+    verification & review subagents`"]
+```
+
+### Level 0: Order Control Plane (Deterministic Daemon Layer)
+
+A durable `Order` entity in `subfleet.db` owns all cross-session state outside any model context window:
+
+- **Mutable Order Graph (Acyclic DAG):** stores every Order from day one as an acyclic directed graph of phase nodes, revisions (`rev`), directed edges (`depends_on` join barriers and deterministic `outcome`-based conditional `XOR` routes), and status (`pending`, `active`, `waiting`, `blocked`, `completed`, `skipped`, `superseded`). Keeping the graph acyclic without arbitrary `goto` loops or an expression scripting DSL preserves determinism: in-phase corrections use `Request rework`, and backward revisions use `Reopen phase` (`rev N+1`). The same DAG model supports entry at any ready phase, early exit, conditional routing (for example, bypassing full design for a localized fix), static/multi-wave/nested `AND` fork-join topologies (including read-only parallel research/audit branches as well as code-writing tracks), and bounded runtime track expansion via `order_propose_graph`.
+- **Artifact Registry, Immutable Snapshots, and Decision Log:** separates deterministic artifact tracking from prose authoring across three layers. Writable roles produce drafts in permitted scratch paths (such as the OS temporary directory or workspace), while read-only roles return report text to their owning Phase Lead; on registration and seal, the daemon imports immutable snapshot copies into daemon-owned `state_dir/orders/<id>/revisions/<rev>/...` (or pins the Git commit/blob for tracked repository paths such as `docs/specs/...`), keeping mixed-driver sandboxes compatible and preventing later revisions or tracks from overwriting sealed history. Declarative YAML Order templates optionally declare phase `inputs` and expected `outputs` slots; internal document sections and writing style remain governed by the phase's prompt/template conventions and review rather than rigid Markdown parsing in Go. Alongside artifacts, a compact structured `Decision Log` records `topic`, `decision`, `rationale`, `rejected_alternatives`, `confirmed_by`, and `status: proposed | approved | superseded`, where Phase Leads record proposals and only explicit operator approval (or an explicitly delegated policy) ratifies them to `approved`.
+- **Assessment Ledger:** stores structured summaries and immutable imported report links for verification runs and independent evaluations (behavior, UI/UX, architecture, code quality, simplification, plus out-of-scope findings and accepted limitations). Each record is linked to its originating child session/turn and reviewed candidate (commit and artifact snapshots), keeping original evaluator output distinct from the Phase Lead's summary and preventing a positive completion signal from clearing an unresolved blocker.
+- **Git, Worktree Topology, and Write Boundaries:** runs Orders in a dedicated clean Git checkout/worktree and pins the Order `baseline` commit at start (before any Order commit) so diffs and audits always measure from the true starting point; manages the Order integration branch, optional isolated worktrees for parallel tracks (bounded, such as up to 3 concurrent tracks using sibling Git branch names), commit slices (`base..head`) per phase, and candidate reconciliation for direct local operator edits. Enforces write boundaries (`protected_files` and optional per-phase `writes` allowlists) at handoff/seal boundaries against net Git changes (commits, index, working tree, and untracked paths): violations are never rolled back automatically; instead, suspect changes are preserved intact and routed to a protective `Waiting` escalation with the exact diff for operator disposition.
+- **Checkpoints, Gates, Escalations, and Watchdogs:** enforces operator checkpoint policies and live-toggleable pause pins that no agent can bypass, records deterministic gate checks as structured evidence rows (`item`, `ok`, `note`) rather than opaque pass/fail flags, distinguishes ordinary interactive waits (`awaiting_input`, when a Phase Lead finishes a turn asking the operator a question) from runtime anomalies (backend crash, timeout, unexplained exit, dirty working tree at handoff, write-boundary breach), and routes actionable stops to a single `Waiting` queue.
+
+### Level 1: Clean-Context Phase Leads (Rotatable Managed Orchestrators)
+
+Instead of one long-lived chat accumulating history across an entire feature, the Control Plane spawns a fresh managed orchestrator session per macro-phase (for example, intake, interactive design, implementation per track, branch integration, or independent audit). Each Phase Lead retains full orchestrator reasoning, existing intra-session `workflows`, and subagent delegation without inheriting prior drafts or dead-ends.
+
+- **Role-scoped context projection:** when launching a Phase Lead, the Control Plane assembles only the minimal structured inputs required by that phase (relevant approved artifacts matching declared `inputs`, active non-superseded `Decision Log` entries, expected `outputs` slots, explicit in-scope/out-of-scope boundaries, and Git `baseline`/commit facts) and persists the exact compiled startup prompt (`system` and projected `user` input) for inspection in Web Workbench.
+- **Session memory separation:** existing pull-only `memory_*` tools remain available according to role permissions for auxiliary historical lookup, rather than serving as the primary inter-phase handoff channel.
+
+### Level 2: Specialists and Independent Evaluators
+
+Existing subagent roles (fact extractors, investigators, analysts, tiered developers, and orthogonal independent evaluators) continue operating under their owning Phase Lead. Their structured outcomes are recorded into the Order's `Assessment Ledger` rather than remaining buried inside chat transcripts.
+
+## Key Behavioral Invariants
+
+- **Caller-scoped Order Protocol (MCP):** only Level 1 Phase Lead sessions receive a compact MCP toolset (`order_register_artifact`, `order_record_decision`, `order_record_assessment`, `order_propose_graph`, and `order_signal` for structured phase completion intent or immediate escalation). Standalone chats, external CLI sessions, and Level 2 subagents do not see these tools. All actual phase transitions, checkpoints, and downstream launches remain strictly owned by the daemon. Tool handlers enforce immediate in-turn schema and domain validation:
+  - *Completion intent, declared outcomes, and quiescence:* `order_signal(phase_ready, outcome)` records completion intent and validates `outcome` against the phase's declared allowed outcomes when conditional outgoing edges exist (marking unselected `XOR` branches `skipped`); the daemon waits for the current Lead turn and active child subagents to settle before running final handoff checks, sealing the candidate, or launching the next phase.
+  - *Expected output slots, explicit skips, and downstream inputs:* when a phase template declares expected `outputs`, `order_signal(phase_ready)` requires every slot to either be registered as an existing non-empty artifact or appear in `skipped_outputs` with an explicit rationale (which surfaces visibly on the checkpoint card); agents may also register additional ad-hoc artifacts (such as mockups or reports) at any time. Before any automatic transition into a downstream phase, the daemon also verifies that all mandatory `inputs` declared by that consumer phase are present; if a skipped output leaves a required downstream input unsatisfied, automatic progression pauses in `Waiting` for operator resolution.
+  - *Logical verdict consistency and provenance:* `order_record_assessment` and `order_signal` reject self-contradictory payloads in-turn (for example, `approved: true` with non-empty blocking findings or unmet requirements, `approved: false` with no blocking reasons, or missing/empty report files), bind assessments to their originating child session and candidate, and prevent a positive phase signal from overriding an unresolved blocker.
+  - *Decision ratification and artifact snapshotting:* `order_record_decision` creates `proposed` entries (ratified to `approved` only on explicit operator approval or explicitly delegated policy). `order_register_artifact` verifies path safety and non-empty presence; sealing imports immutable snapshots (or pins Git blobs/commits for tracked files) so later edits cannot alter sealed history.
+- **Rule of Active Ownership (transparency without split-brain):**
+  - *Universal read access:* the operator can inspect any past or active phase, Level 2 subagent transcript, worktree, diff, commit history, or assessment report at any time.
+  - *Sealed past phases and `Reopen phase`:* completed phases become read-only. Revising an earlier phase requires an explicit `Reopen phase` action, which first stops active downstream work safely without deleting worktrees or commits, marks the reopened revision and affected downstream phases, artifacts, decisions, and assessments as `superseded` (retained as read-only history), preserves the previous branch tip under a retained ref, and launches `rev N+1` on a fresh branch from the predecessor phase's sealed commit without destructive `git reset`.
+  - *Single chain of command on Level 2:* delegated subagents remain read-only in the UI (with `Stop` and local worktree/editor access). Live dialogue and `Steer` route strictly through active Level 1 Leads so a Lead never loses authority over its plan and evaluations.
+  - *Authoritative local edits and reviewed candidates:* checkpoints evaluate a concrete **candidate** (checkout/branch, expected `HEAD`, clean working tree, and immutable artifact snapshots). Operators can edit artifacts and code directly in Web Workbench's built-in file/diff editor (`RM64`) or in an external editor/terminal; resuming verifies a clean tree against the reviewed candidate, records an explicit operator-confirmed override delta, and marks prior assessments on the old commit stale so they are re-verified or explicitly waived by the operator before sealing.
+  - *Deterministic Order controls:* Order-level structural actions (toggling checkpoint pins, approving, requesting rework, pausing, reopening) execute through direct UI controls without an extra conversational middleman layer above Phase Leads.
+
+## Planned Scope
+
+### Backend and MCP (`internal/`, `api/operator/`)
+
+- Additive domain, use-case, and SQLite repository packages (`internal/domain/order`, `internal/usecase/order`, `internal/repository/order`, Goose migrations) wired cleanly above existing `usecase/workbench`, `usecase/execution`, `usecase/workspace`, `usecase/gitops`, `usecase/fleet`, and `usecase/live`.
+- Declarative YAML Order templates (`orders_dir` in daemon configuration) binding macro-phases to existing managed orchestrator profiles, optional intra-session `workflows`, default checkpoint pins, and authority defaults, while preserving existing standalone `workflows` and external CLI sessions untouched.
+- Caller-scoped MCP `Order Protocol` tools in `controller/mcp` and `usecase/mcp` with immediate in-turn schema validation.
+- Operator/Web REST routes in `api/operator/main.tsp` and live `Order`/`Waiting` updates over the existing `/api/v1/web/stream` SSE channel.
+- Existing session actors, CLI drivers, managed orchestrator tool filtering (`RM66`), worktree provisioning, Git operations, verbatim session memory (`RM49`, `RM57`), and session usage telemetry (`RM47`) are reused without replacing their core invariants.
+
+### Web Workbench (`web/`)
+
+- **Left `TopBar` attention signal:** add a compact `Waiting` status button with a corner count badge in the left status zone of `TopBar` (beside `Connection` and `Global activity`, per [UI controls guidelines](../../../guidelines/ui-controls-and-navigation.md)), opening a unified popover of pending checkpoints and escalations across projects.
+- **Project sidebar integration:** display Orders alongside standalone chats inside project groups with a distinct entity icon, current-phase indicator, and waiting/escalation cue.
+- **Order screen and Checkpoint Dossier:** render an interactive phase strip (with live-toggleable checkpoint pins and active/skipped conditional paths, expanding to compact wave/DAG rendering for multi-stage fork-join Orders in Phase 2), a concise Checkpoint / Acceptance Dossier (commit range `base..head` against pinned `baseline` linked to existing split/unified Diff, in-browser file/diff editing (`RM64`), Blame, Files, Terminal, and Open in Editor; active `Decision Log`; `Artifact Registry` with primary-artifact buttons and any explicitly skipped expected slots; evidence-first gate checks; `Assessment Ledger` with out-of-scope findings; compiled phase startup prompt inspection; and four actions: `Approve`, `Request rework`, `Edit locally`, `Reopen phase`, guarded by Web Workbench's unsaved-buffer dirty checks), and direct phase chat for active Leads (or sealed read-only view with `Reopen phase` for completed phases).
+- **Responsive and theme coverage:** design and verify across desktop (`>= 920px`), narrow (`< 920px`), and mobile (`390px`/`320px`) viewports in both dark and light themes.
+
+## Delivery Phases
+
+### Phase 1 (MVP): Single-Active-Phase Orders (Linear and Conditional DAG Paths in One Worktree)
+
+Delivers clean-context handoffs (including conditional `XOR` paths such as `Intake -> Direct Fix -> Accept` vs. `Intake -> Design -> Delivery -> Accept`) and checkpoint governance over the durable DAG schema without parallel merge orchestration:
+
+- `Order` persistence over the acyclic DAG schema (`nodes`, `edges`, `depends_on`, `outcome`-based `XOR` routing, and `rev` revisions) on a dedicated clean Git checkout/worktree, pinned `baseline` commit, daemon-imported immutable artifact snapshots (`state_dir/orders/<id>/revisions/<rev>/...`), linear/conditional `Reopen phase`, Context Projector with saved compiled startup prompts, non-destructive Git write-boundary checks (`protected_files` and per-phase `writes`), evidence-first gate checks, and runtime watchdogs distinguishing `awaiting_input` from anomalies.
+- Core MCP `Order Protocol` (`order_register_artifact`, `order_record_decision`, `order_record_assessment`, `order_signal`) with in-turn schema validation, `outcome` validation, `proposed -> approved` decision ratification, expected-slot/`skipped_outputs` + downstream `inputs` checks, verdict-consistency and provenance validation, and quiescence before sealing.
+- Configurable checkpoint profiles and live pins, Checkpoint Dossier, left-`TopBar` `Waiting` inbox, and all four operator actions including `Edit locally` candidate reconciliation and stale-assessment handling.
+- Declarative YAML Order templates (`orders_dir`) supporting linear and conditional `XOR` DAG paths.
+
+### Phase 2: Parallel Fork-Join Execution and Automated Integration
+
+Builds directly on Phase 1's Order DAG schema without rewriting persistence:
+
+- Concurrent `AND` fork-join execution over the Order DAG: supports static YAML fan-outs, multi-wave and nested `fork -> fork -> join` topologies, and runtime track expansion via `order_propose_graph`.
+- Distinguishes read-only parallel branches (for example, concurrent research or audits that share one pinned commit and join their artifact/assessment snapshots without extra worktrees or Git merge) from bounded code-writing parallel branches (up to 3 concurrent `Delivery` Leads in isolated worktrees branched from one frozen common fork commit using sibling branch names, with shared-resource declarations).
+- Automated spawn of a fresh `Integration` Phase Lead at code-branch join barriers once all required parallel tracks settle, running dual-side baseline verification, branch convergence onto the Order's local integration branch (never implying remote `push`, PR creation, or merge to `main`), conflict/semantic analysis, and escalation on unresolved logic mismatches.
+- Pre-merge and post-merge checkpoints over the integrated commit slice, plus multi-track `Reopen phase` invalidation and compact wave/DAG rendering in Web Workbench.
+
+### Phase 3: Fine-Grained Checkpoints, Usage Rollups, and Template Overrides
+
+- Surfacing intermediate step-by-step commit checkpoints inside a `Delivery` phase onto the Order timeline and `Waiting` inbox.
+- Order-level token/cost rollups built on `RM47` session usage tracking (reporting partial/unknown pricing accurately without synthetic estimates) plus optional soft thresholds before launching a new phase.
+- Optional repository-local Order template overrides alongside global configuration.
+
+## Sequencing and Coordination Notes
+
+- **Frontend (`RM17`):** [RM17](../web-frontend-refactoring/proposal.md) decomposes `MonitorShell.tsx` and `state/useWorkbench.ts`. Introducing the Order screen and `Waiting` inbox after or in clean isolation from `MonitorShell.tsx` avoids adding complexity to the current shell monolith.
+- **Backend execution (`RM26`):** [RM26](../post-rm12-execution-refactoring/proposal.md) consolidates managed execution lifecycle and Stop policy. `usecase/order` depends on programmatic managed-session launch and branch Stop, so keeping narrow consumer-owned interfaces avoids coupling to pre-`RM26` internals.
+- **ACP background work (`RM38`):** [RM38](../acp-v2-agent-initiated-work/proposal.md) adds ACP v2 foreground/background work tracking. Until `RM38` lands, ACP v1 profiles retain their documented background-command visibility limits; once `RM38` exists, Order quiescence checks before sealing gain exact ACP background visibility.
+- **Daemon configuration UI (`RM33`):** [RM33](../web-workbench-configuration/problem.md) edits `config.yaml` and `workflows_dir` from Web Workbench via live reload. Keeping `orders_dir` on the same file-backed YAML and `POST /api/v1/reload` model allows `RM33` to cover Order templates cleanly.
+- **Notifications (`RM45`):** [RM45](../web-workbench-browser-notifications/proposal.md) terminal-alert tab/sound signals should naturally include pending Order checkpoints and escalations once both features exist.
+- **Checkout switcher (`RM67`):** [RM67](../web-workbench-changes-checkout-switcher/proposal.md) introduces a header checkout switcher in `Changes` for subagent worktrees; Phase 2 parallel track inspection should reuse that switcher pattern rather than introducing a separate checkout control.
+
+## Open Questions
+
+Full specifications (`problem.md`, `terms.md`, `prd.md`, `architecture.md`, `delivery-plan.md`, `phases/<phase>/{ticket,solution}.md`, and a target UI mockup, following [documentation guidelines](../../../guidelines/documentation.md)) have not yet been authored. Key questions to resolve during formal specification:
+
+- **QST.02 (MEDIUM):** What is the exact minimal YAML schema for `orders_dir` templates (generic phase types, declared `outcomes` and conditional `when` edges, static `depends_on` join barriers, `inputs` and expected `outputs` slots, `writes`/`protected_files` boundaries, default pins, and role/workflow bindings), and how should live `config reload` handle in-flight Orders when a template changes (pinning the immutable expanded template snapshot per Order while resolving live profile permissions/grants)?
+- **QST.03 (MEDIUM):** Should `Order Protocol` expose five focused MCP tools or consolidate recording operations (`order_record` + `order_propose_graph` + `order_signal`) to minimize tool-schema overhead for Phase Leads?
+- **QST.04 (MEDIUM):** What retention and cleanup policy applies to superseded worktrees and retained refs after `Reopen phase`, during live `Waiting` states (preventing accidental deletion or auto-archive), and upon Order archival?
+- **QST.05 (LOW):** How should Order-level usage rollups and optional pre-phase soft thresholds interact with `RM47` telemetry when a configured backend does not report exact token costs?
