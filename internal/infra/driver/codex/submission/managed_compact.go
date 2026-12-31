@@ -42,7 +42,13 @@ func (s *State) compactThread(ctx context.Context) (mo.Option[execution.ContextU
 	emit := s.Transport.OnUsage
 	defer func() { s.Transport.OnUsage = emit }()
 	var usage mo.Option[execution.ContextUsage]
-	s.Transport.OnUsage = func(_ context.Context, event uc.DriverEvent) error {
+	s.Transport.OnUsage = func(usageCtx context.Context, event uc.DriverEvent) error {
+		if event.Kind == uc.SessionUsageUpdated {
+			if emit != nil {
+				return emit(usageCtx, event)
+			}
+			return nil
+		}
 		if snapshot, ok := event.ContextUsage.Get(); ok && snapshot.Valid() {
 			usage = event.ContextUsage
 		}

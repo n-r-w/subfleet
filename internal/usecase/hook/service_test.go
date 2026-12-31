@@ -551,6 +551,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Response:     mo.None[string](),
 			Failure:      mo.None[execution.FailureError](),
 			ContextUsage: mo.None[execution.ContextUsage](),
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}
 		suspendedState := execution.State{
 			StoppedBy:     mo.None[string](),
@@ -568,6 +569,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Response:     mo.None[string](),
 			Failure:      mo.None[execution.FailureError](),
 			ContextUsage: mo.None[execution.ContextUsage](),
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}
 		failedState := execution.State{
 			StoppedBy:     mo.None[string](),
@@ -585,6 +587,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Response:     mo.None[string](),
 			Failure:      mo.None[execution.FailureError](),
 			ContextUsage: mo.None[execution.ContextUsage](),
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}
 		statusSvc.EXPECT().Status(gomock.Any(), "orch-1", "").Return([]delegation.View{
 			{
@@ -793,6 +796,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 				Response:     mo.None[string](),
 				Failure:      mo.None[execution.FailureError](),
 				ContextUsage: mo.None[execution.ContextUsage](),
+				SessionUsage: mo.None[execution.SessionUsage](),
 			}
 			statusSvc.EXPECT().Status(gomock.Any(), "orch-del", "").Return([]delegation.View{
 				{

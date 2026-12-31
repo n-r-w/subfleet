@@ -1836,8 +1836,25 @@ model WebContextUsage {
   limit_tokens: int64;
 }
 
+/** Cumulative backend-reported session spend and its currency or unit. */
+model WebSessionCost {
+  amount: float64;
+  currency: string;
+}
+
+/** Cumulative backend-reported token usage and cost. Absent fields are unreported rather than zero. */
+model WebSessionUsage {
+  total_tokens?: int64;
+  input_tokens?: int64;
+  output_tokens?: int64;
+  cached_input_tokens?: int64;
+  cost?: WebSessionCost;
+}
+
 model WebChat {
   context_usage?: WebContextUsage;
+  /** Cumulative backend-reported token usage and cost when available. */
+  usage?: WebSessionUsage;
   /** Ephemeral startup progress detail while status is starting. */
   startup_status?: string;
   stopped_by?: string;
@@ -3547,6 +3564,8 @@ model WebSessionSummary {
   failure?: Failure;
   /** Latest known context window footprint when reported by the backend. */
   context_usage?: WebContextUsage;
+  /** Cumulative backend-reported token usage and cost when available. */
+  usage?: WebSessionUsage;
   created_at: utcDateTime;
   updated_at: utcDateTime;
   last_turn_at?: utcDateTime;

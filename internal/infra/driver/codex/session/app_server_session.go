@@ -36,10 +36,11 @@ type Transport struct {
 	OnLoss  func(error)
 	OnUsage func(context.Context, executionuc.DriverEvent) error // Context usage observation sink including stop drain.
 	// OnRateLimits observes account/rateLimits/updated notifications when configured without interrupting turns.
-	OnRateLimits func(context.Context, jsontext.Value)
-	usageThread  string                            // Bound native thread ID for context usage observation.
-	usageEpoch   uint64                            // Handle generation epoch attached to emitted usage events.
-	pendingUsage map[string]execution.ContextUsage // Latest pre-bind snapshot per candidate thread.
+	OnRateLimits        func(context.Context, jsontext.Value)
+	usageThread         string                            // Bound native thread ID for usage observation.
+	usageEpoch          uint64                            // Handle generation epoch attached to emitted usage events.
+	pendingUsage        map[string]execution.ContextUsage // Latest pre-bind context snapshot per candidate thread.
+	pendingSessionUsage map[string]execution.SessionUsage // Latest pre-bind cumulative snapshot per candidate thread.
 	// nextID allocates monotonically increasing JSON-RPC request identifiers.
 	nextID uint64
 	// controls stores the thread-scoped capabilities and readback state.

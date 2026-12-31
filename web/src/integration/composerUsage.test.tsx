@@ -1,6 +1,6 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { Chat } from '../api/types';
+import type { Chat, WebContextUsage, WebSessionUsage } from '../api/types';
 import { changed, controls, working } from '../test/composer';
 import { browse } from '../test/shell';
 import { connect, managed, peer, ready, typeText } from '../test/workbench';
@@ -357,5 +357,115 @@ it.each(['idle', 'busy'])(
       expect(reopened).not.toBeVisible();
     });
     expect(mutations).toEqual(['tasks/orch-alpha/compact']);
+  },
+);
+
+// Main chats display cumulative session usage alongside or independently of context_usage and update live.
+it('renders and live-updates main chat cumulative usage with and without context_usage', async () => {
+  // Arrange a managed task starting with both context_usage and full cumulative usage.
+  let contextUsage: WebContextUsage | undefined = { used_tokens: 156400, limit_tokens: 200000 };
+  let sessionUsage: WebSessionUsage | undefined = {
+    total_tokens: 184200,
+    input_tokens: 150000,
+    output_tokens: 34200,
+    cached_input_tokens: 120000,
+    cost: { amount: 0.42, currency: 'USD' },
+  };
+  peer((path) =>
+    path === 'tasks/orch-alpha'
+      ? Response.json({
+          ...managed,
+          chat: { ...ready, controls, context_usage: contextUsage, usage: sessionUsage },
+        })
+      : undefined,
+  );
+  browse('/tasks/orch-alpha');
+  await connect();
+
+  // Assert cumulative usage renders immediately before the context ring and opens a breakdown popover.
+  const summary = await screen.findByLabelText('Session usage: 184K tok, $0.42');
+  const ring = screen.getByRole('meter', { name: 'Context window' });
+  expect(summary).toHaveTextContent('184K tok, $0.42');
+  expect(summary.compareDocumentPosition(ring) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(summary).not.toHaveAttribute('tabindex');
+  expect(summary.closest('button')).toBeNull();
+
+  fireEvent.mouseEnter(summary);
+  await waitFor(() => expect(screen.getByText('Session usage')).toBeVisible());
+  expect(screen.getByText('184,200')).toBeVisible();
+  expect(screen.getByText('120,000 (80%)')).toBeVisible();
+  expect(screen.getByText('$0.42')).toBeVisible();
+  fireEvent.mouseLeave(summary);
+
+  // Act: remove context_usage and switch to cost-only cumulative usage via metadata-only task_changed.
+  contextUsage = undefined;
+  sessionUsage = { cost: { amount: 0.14, currency: 'USD' } };
+  changed();
+  await waitFor(() => {
+    expect(screen.queryByRole('meter', { name: 'Context window' })).toBeNull();
+    expect(screen.getByLabelText('Session usage: $0.14')).toHaveTextContent('$0.14');
+  });
+
+  // Act: switch to tokens-only usage, then omit usage completely.
+  sessionUsage = { total_tokens: 52000, input_tokens: 40000, output_tokens: 12000 };
+  changed();
+  await waitFor(() =>
+    expect(screen.getByLabelText('Session usage: 52K tok')).toHaveTextContent('52K tok'),
+  );
+
+  sessionUsage = undefined;
+  changed();
+  await waitFor(() => expect(screen.queryByLabelText(/Session usage:/)).toBeNull());
+});
+
+// Archived and removed-worktree read-only bars retain session metrics when present.
+it.each(['archived', 'removed'] as const)(
+  'shows read-only session metrics in the %s chat bar when available',
+  async (mode) => {
+    // Arrange an archived or removed-worktree managed chat carrying both metrics.
+    const taskOverride =
+      mode === 'archived'
+        ? { ...managed.task, archived: true }
+        : {
+            ...managed.task,
+            worktree: {
+              id: 'wt-1',
+              name: 'feature',
+              branch: 'feat/metrics',
+              path: '/tmp/wt',
+              is_linked: true,
+              removed: true,
+              branch_exists: true,
+            },
+          };
+    peer((path) =>
+      path === 'tasks/orch-alpha'
+        ? Response.json({
+            ...managed,
+            task: taskOverride,
+            chat: {
+              ...ready,
+              controls,
+              context_usage: { used_tokens: 122400, limit_tokens: 200000 },
+              usage: { total_tokens: 184200, cost: { amount: 0.42, currency: 'USD' } },
+            },
+          })
+        : undefined,
+    );
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert the read-only footer displays both cumulative usage and context metrics.
+    const bar = await waitFor(() => {
+      const el = document.querySelector('.sf-archived-bar');
+      if (!el) throw new Error('Waiting for read-only footer bar');
+      return el as HTMLElement;
+    });
+    const metrics = bar.querySelector('.sf-archived-metrics') as HTMLElement;
+    expect(metrics).not.toBeNull();
+    expect(within(metrics).getByLabelText('Session usage: 184K tok, $0.42')).toHaveTextContent(
+      '184K tok, $0.42',
+    );
+    expect(within(metrics).getByRole('meter', { name: 'Context window' })).toHaveTextContent('61%');
   },
 );

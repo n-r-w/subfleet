@@ -399,11 +399,12 @@ export function Timeline({
         </div>
       )}
       {task.archived
-        ? mounted && <ArchivedBar task={task} />
+        ? mounted && <ArchivedBar task={task} chat={chat} />
         : removed
           ? mounted && (
               <RemovedWorktreeBar
                 task={observedTask}
+                chat={chat}
                 onLaunch={work.live ? work.setLaunchPreset : undefined}
               />
             )

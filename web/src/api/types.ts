@@ -336,6 +336,10 @@ export type WebFileErrorDetail = components['schemas']['WebFileErrorDetail'];
 export type WebFileErrorCode = components['schemas']['WebFileErrorCode'];
 /** Latest reported context window footprint for a chat or subagent session. */
 export type WebContextUsage = components['schemas']['WebContextUsage'];
+/** Cumulative backend-reported session spend and currency. */
+export type WebSessionCost = components['schemas']['WebSessionCost'];
+/** Cumulative backend-reported token usage and cost for a chat or subagent session. */
+export type WebSessionUsage = components['schemas']['WebSessionUsage'];
 export type WebSessionDetail = components['schemas']['WebSessionDetail'];
 export type WebSessionOutcome = components['schemas']['WebSessionOutcome'];
 export type WebSessionStatus = components['schemas']['WebSessionStatus'];

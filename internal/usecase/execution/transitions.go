@@ -50,7 +50,8 @@ func (a *actor) acceptStopObservation(ev DriverEvent) bool {
 // isStopObservation accepts final observations, including delivery of an acknowledged queue entry.
 func (a *actor) isStopObservation(ev DriverEvent) bool {
 	return ev.Kind == Output || ev.Kind == CheckpointSaved || ev.Kind == ContextUsageUpdated ||
-		ev.Kind == TurnSettled || ev.Kind == ProcessExit || ev.Kind == ObservationLost || a.queuedDisposition(ev)
+		ev.Kind == SessionUsageUpdated || ev.Kind == TurnSettled || ev.Kind == ProcessExit ||
+		ev.Kind == ObservationLost || a.queuedDisposition(ev)
 }
 
 // applyCurrent maps protocol events to domain transitions in stream order.
@@ -58,8 +59,8 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 	switch ev.Kind {
 	case BackgroundProgressChanged, StartupStatusChanged:
 		return nil
-	case ContextUsageUpdated:
-		return a.recordContextUsage(ctx, ev)
+	case ContextUsageUpdated, SessionUsageUpdated:
+		return a.recordUsage(ctx, ev)
 	case CapabilitiesChanged, SteeringUncertain, SteeringRefused, TargetClosed, BlockClosed:
 		return ErrStaleHandle
 	case CheckpointSaved:
@@ -87,6 +88,14 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 	return ErrStaleHandle
 }
 
+// recordUsage dispatches delegated context or cumulative usage telemetry updates.
+func (a *actor) recordUsage(ctx context.Context, ev DriverEvent) error {
+	if ev.Kind == SessionUsageUpdated {
+		return a.recordSessionUsage(ctx, ev)
+	}
+	return a.recordContextUsage(ctx, ev)
+}
+
 // recordContextUsage persists valid delegated usage snapshots without failing turns on storage errors.
 func (a *actor) recordContextUsage(ctx context.Context, ev DriverEvent) error {
 	next := mo.None[execution.ContextUsage]()
@@ -102,11 +111,26 @@ func (a *actor) recordContextUsage(ctx context.Context, ev DriverEvent) error {
 	if a.view.ContextUsage == next {
 		return nil
 	}
-	if err := a.manager.repo.UpdateSessionContextUsage(ctx, a.view.ID, next); err != nil {
+	if err := a.manager.repo.UpdateSessionMetrics(ctx, a.view.ID, next, a.view.SessionUsage); err != nil {
 		slog.WarnContext(ctx, "failed to persist session context usage", "session_id", a.view.ID, "error", err)
 		return nil
 	}
 	a.view.ContextUsage = next
+	a.manager.live.ExecutionCommitted(a.view.ID)
+	return nil
+}
+
+// recordSessionUsage persists valid cumulative delegated usage snapshots without failing turns on storage errors.
+func (a *actor) recordSessionUsage(ctx context.Context, ev DriverEvent) error {
+	usage, known := ev.SessionUsage.Get()
+	if !known || !usage.Valid() || a.view.SessionUsage == ev.SessionUsage {
+		return nil
+	}
+	if err := a.manager.repo.UpdateSessionMetrics(ctx, a.view.ID, a.view.ContextUsage, ev.SessionUsage); err != nil {
+		slog.WarnContext(ctx, "failed to persist session usage", "session_id", a.view.ID, "error", err)
+		return nil
+	}
+	a.view.SessionUsage = ev.SessionUsage
 	a.manager.live.ExecutionCommitted(a.view.ID)
 	return nil
 }

@@ -9513,6 +9513,10 @@ components:
       properties:
         context_usage:
           $ref: '#/components/schemas/WebContextUsage'
+        usage:
+          allOf:
+            - $ref: '#/components/schemas/WebSessionUsage'
+          description: Cumulative backend-reported token usage and cost when available.
         startup_status:
           type: string
           description: Ephemeral startup progress detail while status is starting.
@@ -12586,6 +12590,18 @@ components:
         stopped_by:
           type: string
       description: Ordered event, action or settlement. Several entries may share a cursor.
+    WebSessionCost:
+      type: object
+      required:
+        - amount
+        - currency
+      properties:
+        amount:
+          type: number
+          format: double
+        currency:
+          type: string
+      description: Cumulative backend-reported session spend and its currency or unit.
     WebSessionDetail:
       type: object
       required:
@@ -12655,6 +12671,10 @@ components:
           allOf:
             - $ref: '#/components/schemas/WebContextUsage'
           description: Latest known context window footprint when reported by the backend.
+        usage:
+          allOf:
+            - $ref: '#/components/schemas/WebSessionUsage'
+          description: Cumulative backend-reported token usage and cost when available.
         created_at:
           type: string
           format: date-time
@@ -12806,6 +12826,10 @@ components:
           allOf:
             - $ref: '#/components/schemas/WebContextUsage'
           description: Latest known context window footprint when reported by the backend.
+        usage:
+          allOf:
+            - $ref: '#/components/schemas/WebSessionUsage'
+          description: Cumulative backend-reported token usage and cost when available.
         created_at:
           type: string
           format: date-time
@@ -12822,6 +12846,24 @@ components:
           type: string
           format: date-time
       description: Session summary row displayed in the selected project's session list.
+    WebSessionUsage:
+      type: object
+      properties:
+        total_tokens:
+          type: integer
+          format: int64
+        input_tokens:
+          type: integer
+          format: int64
+        output_tokens:
+          type: integer
+          format: int64
+        cached_input_tokens:
+          type: integer
+          format: int64
+        cost:
+          $ref: '#/components/schemas/WebSessionCost'
+      description: Cumulative backend-reported token usage and cost. Absent fields are unreported rather than zero.
     WebSetTaskWorkStage:
       type: object
       properties:

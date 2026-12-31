@@ -15,13 +15,21 @@ import (
 // Controls reads pending work on the same snapshot as the conversation.
 func Controls(ctx context.Context, tx *sql.Tx, state *chat.State) (err error) {
 	const query = `SELECT controls,c.context_used_tokens,c.context_limit_tokens,
+ c.usage_total_tokens,c.usage_input_tokens,c.usage_output_tokens,c.usage_cached_input_tokens,
+ c.usage_cost_amount,c.usage_cost_currency,
  EXISTS(SELECT 1 FROM stop_exclusions WHERE id=orchestrator_id),coalesce(a.closed_to_corrections,0)
  FROM managed_chats JOIN managed_conversations c ON c.owner=orchestrator_id
  LEFT JOIN managed_attempts a ON a.owner=c.owner AND a.id=c.attempt_id WHERE orchestrator_id=?`
 	var raw []byte
 	var used, limit mo.Option[int64]
+	var usageCols sessionUsageColumns
 	if readErr := tx.QueryRowContext(ctx, query, state.ID).
-		Scan(&raw, &used, &limit, &state.Stopping, &state.ClosedToCorrections); readErr != nil {
+		Scan(
+			&raw, &used, &limit,
+			&usageCols.totalTokens, &usageCols.inputTokens, &usageCols.outputTokens,
+			&usageCols.cachedInputTokens, &usageCols.costAmount, &usageCols.costCurrency,
+			&state.Stopping, &state.ClosedToCorrections,
+		); readErr != nil {
 		return readErr
 	}
 	u := execution.ContextUsage{
@@ -29,6 +37,7 @@ func Controls(ctx context.Context, tx *sql.Tx, state *chat.State) (err error) {
 		LimitTokens: limit.OrEmpty(),
 	}
 	state.ContextUsage = mo.TupleToOption(u, limit.IsSome() && u.Valid())
+	state.SessionUsage = usageCols.sessionUsage()
 	if readErr := json.Unmarshal(raw, &state.Controls); readErr != nil {
 		return readErr
 	}

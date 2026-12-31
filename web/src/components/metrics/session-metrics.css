@@ -1,17 +1,16 @@
-/* Feature-local styles for subagent context window indicators and popovers. */
+/* Feature-local styles for session context window and cumulative usage indicators. */
 
-/* Center timing text, separator, and inline context indicator cleanly on one row. */
+/* Center timing text, separators, and inline metric indicators cleanly on one row. */
 .sf-detail-timing {
   align-items: center;
 }
 
 .sf-metrics-sep {
   flex: none;
-  color: var(--sf-text-muted);
-  line-height: 1;
+  white-space: pre;
 }
 
-/* Subagent card timing row: timestamp on the left, optional context indicator on the right. */
+/* Subagent card timing row: timestamp on the left, optional metric indicator on the right. */
 .sf-session-card-time {
   display: flex;
   align-items: center;
@@ -27,67 +26,110 @@
   white-space: nowrap;
 }
 
-/* Compact read-only mini-ring and percentage shared by header and card surfaces. */
-.sf-subagent-ctx {
+/* Allow the Composer Thinking selector to shrink alongside cumulative usage at narrow widths. */
+.sf-toolbar:has(.sf-session-usage) .sf-thinking-select {
+  flex: 0 1 auto;
+  max-width: min(45%, 20ch);
+}
+
+/* Shared inline layout for archived bar metric groups and read-only metric triggers. */
+.sf-archived-metrics,
+[data-metrics-trigger] {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   flex: none;
   white-space: nowrap;
+}
+
+.sf-archived-metrics {
+  margin-left: auto;
+}
+
+[data-metrics-trigger] {
   font-variant-numeric: tabular-nums;
   line-height: 1;
   cursor: default;
 }
 
-.sf-subagent-ctx[data-surface="header"] {
+[data-surface="header"] {
   color: var(--sf-text-secondary);
-  font-weight: 400;
 }
 
-.sf-subagent-ctx[data-surface="card"] {
+.sf-metrics-sep,
+[data-surface="composer"],
+[data-surface="bar"],
+[data-surface="card"],
+.sf-metrics-body dt {
   color: var(--sf-text-muted);
+}
+
+[data-surface="composer"],
+[data-surface="bar"] {
+  font-size: 11.5px;
+}
+
+[data-surface="card"] {
   font-weight: 500;
+}
+
+.sf-subagent-ctx {
+  gap: 4px;
 }
 
 .sf-subagent-ctx[data-tone="warning"] {
   color: var(--sf-hl-warning);
-  font-weight: 600;
 }
 
 .sf-subagent-ctx[data-tone="danger"] {
   color: var(--sf-err-border);
+}
+
+.sf-subagent-ctx[data-tone="warning"],
+.sf-subagent-ctx[data-tone="danger"],
+.sf-metrics-body strong {
   font-weight: 600;
 }
 
-.sf-subagent-ctx-ring {
+.sf-subagent-ctx svg {
   width: 12px;
   height: 12px;
   flex: none;
   display: block;
 }
 
-.sf-subagent-ctx-pct {
-  line-height: 1;
-}
-
-/* Read-only popover body displaying exact counts and tone-colored progress bar. */
-.sf-subagent-ctx-popover-body {
+/* Read-only popover body displaying exact counts, progress bar, and tabular breakdown rows. */
+.sf-metrics-body {
   min-width: 168px;
-}
-
-.sf-subagent-ctx-value {
+  font-size: 12px;
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.sf-subagent-ctx-track {
-  margin-top: 6px;
-  background: var(--sf-border);
-  border-radius: 3px;
-  overflow: hidden;
+.sf-metrics-body section {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--sf-border);
 }
 
-.sf-subagent-ctx-fill {
-  height: 5px;
-  border-radius: 3px;
+.sf-metrics-body strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.sf-metrics-body dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.sf-metrics-body dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.sf-metrics-body dd {
+  margin: 0;
+  text-align: right;
 }

@@ -112,7 +112,12 @@ type SessionRepository interface {
 	CreateSession(ctx context.Context, data NewSession) (delegation.View, error)
 	AdmitAttempt(ctx context.Context, state execution.State, promptNumber int64, callID mo.Option[string]) error
 	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) (lastSeq int64, err error)
-	UpdateSessionContextUsage(ctx context.Context, sessionID string, usage mo.Option[execution.ContextUsage]) error
+	UpdateSessionMetrics(
+		ctx context.Context,
+		sessionID string,
+		contextUsage mo.Option[execution.ContextUsage],
+		sessionUsage mo.Option[execution.SessionUsage],
+	) error
 	ConsumeDelivery(ctx context.Context, sessionID string, attemptID int64, at time.Time) error
 	ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error)
 	ReadRecovery(ctx context.Context) ([]RecoveryRecord, error)

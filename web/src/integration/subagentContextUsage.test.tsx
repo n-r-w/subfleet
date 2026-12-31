@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WebContextUsage } from '../api/types';
+import type { WebContextUsage, WebSessionUsage } from '../api/types';
 import {
   registerMonitorShellHooks,
   SAMPLE_SESSIONS,
@@ -178,5 +178,76 @@ describe('Subagent context window usage integration', () => {
     tap(document.body);
     await waitFor(() => expect(detailText).not.toBeVisible());
     expect(detailFetchCount).toBe(0);
+  });
+
+  // A metadata-only task_changed updates and clears cumulative usage across card and open header.
+  it('updates and clears subagent cumulative usage on metadata-only task_changed without refetching detail', async () => {
+    // Arrange an open delegated subagent starting without cumulative or context metrics.
+    let currentSessionUsage: WebSessionUsage | undefined;
+    let detailFetchCount = 0;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (url.includes('/web/quota')) {
+        return Response.json({
+          display_mode: 'remaining',
+          refreshing: false,
+          disabled_subscriptions: [],
+          subscriptions: [],
+        });
+      }
+      if (url.includes('/sessions/sf-cached-1')) {
+        detailFetchCount += 1;
+        return Response.json({
+          ...snapshot,
+          session: { ...snapshot.session, usage: currentSessionUsage },
+        });
+      }
+      if (url.includes('/web/tasks/orch-alpha')) {
+        return Response.json({
+          ...detail,
+          sessions: [{ ...SAMPLE_SESSIONS[0], usage: currentSessionUsage }],
+        });
+      }
+      return Response.json(page);
+    });
+
+    browse('/tasks/orch-alpha/sessions/sf-cached-1');
+    const sessionRegion = within(await screen.findByRole('region', { name: 'Session detail' }));
+    const inspector = within(await screen.findByRole('complementary', { name: 'Inspector' }));
+    await inspector.findByRole('list');
+    await taskStream();
+    expect(detailFetchCount).toBe(1);
+    expect(sessionRegion.queryByLabelText(/Session usage:/)).toBeNull();
+    expect(inspector.queryByLabelText(/Session usage:/)).toBeNull();
+
+    const emitTaskChanged = () =>
+      act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+
+    // Act on a metadata-only task_changed supplying cumulative tokens and cost.
+    currentSessionUsage = {
+      total_tokens: 184200,
+      input_tokens: 150000,
+      output_tokens: 34200,
+      cost: { amount: 0.42, currency: 'USD' },
+    };
+    emitTaskChanged();
+
+    // Assert header and usage-only card both update without refetching session detail.
+    const headerUsage = await sessionRegion.findByLabelText('Session usage: 184K tok, $0.42');
+    const cardUsage = await inspector.findByLabelText('Session usage: 184K tok, $0.42');
+    expect(headerUsage).toHaveTextContent('184K tok, $0.42');
+    expect(cardUsage).toHaveTextContent('184K, $0.42');
+    expect(detailFetchCount).toBe(1);
+
+    // Act by clearing cumulative usage via metadata-only task_changed.
+    currentSessionUsage = undefined;
+    emitTaskChanged();
+
+    await waitFor(() => {
+      expect(sessionRegion.queryByLabelText(/Session usage:/)).toBeNull();
+      expect(inspector.queryByLabelText(/Session usage:/)).toBeNull();
+    });
+    expect(detailFetchCount).toBe(1);
   });
 });

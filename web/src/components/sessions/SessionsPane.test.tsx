@@ -451,4 +451,98 @@ describe('SessionsPane', () => {
       vi.restoreAllMocks();
     }
   });
+
+  // Subagent cards show cumulative usage inside the context popover or standalone when context is absent.
+  it('displays cumulative usage in card context popovers and standalone usage-only cards without selecting', async () => {
+    // Arrange a hover-capable viewport and sessions covering combined, usage-only, and omitted metrics.
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const result = matchMedia(query);
+      if (query === '(hover: hover)') {
+        Object.defineProperty(result, 'matches', { value: true });
+      }
+      return result;
+    });
+    const select = vi.fn();
+    try {
+      render(
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <SessionsPane
+            sessions={[
+              makeSession({
+                id: 'sf-both',
+                description: 'Combined metrics subagent',
+                context_usage: { used_tokens: 156400, limit_tokens: 200000 },
+                usage: {
+                  total_tokens: 184200,
+                  input_tokens: 150000,
+                  output_tokens: 34200,
+                  cost: { amount: 0.42, currency: 'USD' },
+                },
+              }),
+              makeSession({
+                id: 'sf-usage-only',
+                description: 'Cumulative only subagent',
+                context_usage: { limit_tokens: 200000 },
+                usage: {
+                  total_tokens: 92400,
+                  cost: { amount: 0.14, currency: 'USD' },
+                },
+              }),
+              makeSession({
+                id: 'sf-cost-only',
+                description: 'Cost only subagent',
+                usage: { cost: { amount: 12.5, currency: 'credits' } },
+              }),
+              makeSession({
+                id: 'sf-none',
+                description: 'Unreported subagent',
+              }),
+            ]}
+            onSelectSession={select}
+          />
+        </ConfigProvider>,
+      );
+
+      const bothCard = screen
+        .getByText('Combined metrics subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const usageOnlyCard = screen
+        .getByText('Cumulative only subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const costOnlyCard = screen
+        .getByText('Cost only subagent')
+        .closest('.sf-session-card') as HTMLElement;
+      const noneCard = screen
+        .getByText('Unreported subagent')
+        .closest('.sf-session-card') as HTMLElement;
+
+      // Assert the combined card renders only the ring inline while exposing both sections in its popover.
+      const bothMeter = within(bothCard).getByRole('meter', { name: 'Context window' });
+      expect(within(bothCard).queryByLabelText(/Session usage:/)).toBeNull();
+      fireEvent.click(bothMeter);
+      await waitFor(() => expect(screen.getByText('156,400/200,000 (78%)')).toBeVisible());
+      expect(screen.getByText('Session usage')).toBeVisible();
+      expect(screen.getByText('184,200')).toBeVisible();
+      expect(screen.getByText('$0.42')).toBeVisible();
+      expect(select).not.toHaveBeenCalled();
+
+      // Assert usage-only cards render compact cumulative labels right-aligned and isolate clicks.
+      const usageSummary = within(usageOnlyCard).getByLabelText('Session usage: 92K tok, $0.14');
+      expect(usageSummary.closest('.sf-session-card-time')).not.toBeNull();
+      expect(usageSummary).toHaveTextContent('92K, $0.14');
+      fireEvent.click(usageSummary);
+      await waitFor(() => expect(screen.getByText('92,400')).toBeVisible());
+      fireEvent.click(screen.getByText('92,400'));
+      expect(select).not.toHaveBeenCalled();
+
+      expect(within(costOnlyCard).getByLabelText('Session usage: 12.5 credits')).toHaveTextContent(
+        '12.5 credits',
+      );
+      expect(within(noneCard).queryByRole('meter', { name: 'Context window' })).toBeNull();
+      expect(within(noneCard).queryByLabelText(/Session usage:/)).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });

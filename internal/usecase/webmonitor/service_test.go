@@ -55,6 +55,7 @@ func makeSessionView(
 		Response:     response,
 		Failure:      failure,
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	return delegation.View{
 		ResultAttempt:      mo.None[int64](),

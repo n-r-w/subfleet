@@ -320,14 +320,14 @@ func (w *agyWorkbench) compactionPrompt(
 		require.Equal(t, 1, blockCount)
 		w.compactions++
 		recordLine(metaFile, "bare-compact")
-		agyCompactionUsage(send, agyCompactStale)
+		agyCompactionUsage(send, agyCompactStale, 0.18)
 		if w.compactions == 2 {
 			const rejection = "Conversation is too short to compact."
 			sendAgyChunk(send, agySessionID, agyAssistantChunk, rejection)
 		}
 	case agyCompactSetup:
 		w.workflowRun = activateCompactionWorkflow(t, w.bridge)
-		agyCompactionUsage(send, agyCompactPrior)
+		agyCompactionUsage(send, agyCompactPrior, 0.14)
 		sendAgyChunk(send, agySessionID, agyAssistantChunk, "workflow started")
 	case agyCompactFollow, agyCompactQueued:
 		require.NotEmpty(t, w.workflowRun)
@@ -338,7 +338,7 @@ func (w *agyWorkbench) compactionPrompt(
 			require.Equal(t, 3, w.compactions, "queue reached the peer before busy compaction")
 		}
 		recordLine(metaFile, "guidance-continued")
-		agyCompactionUsage(send, agyCompactFresh)
+		agyCompactionUsage(send, agyCompactFresh, 0.25)
 		sendAgyChunk(send, agySessionID, agyAssistantChunk, "continued: "+text)
 	case agyCompactBusy:
 		w.active = id.Clone()
@@ -351,10 +351,13 @@ func (w *agyWorkbench) compactionPrompt(
 	return true
 }
 
-// agyCompactionUsage publishes a scripted footprint for native compaction verification.
-func agyCompactionUsage(send func(any), used int) {
+// agyCompactionUsage publishes a scripted footprint and cumulative cost for native compaction verification.
+func agyCompactionUsage(send func(any), used int, costUSD float64) {
 	agyManagedToolUpdate(send, map[string]any{
-		"sessionUpdate": "usage_update", "used": used, "size": agyCompactLimit,
+		"sessionUpdate": "usage_update",
+		"used":          used,
+		"size":          agyCompactLimit,
+		"cost":          map[string]any{"amount": costUSD, "currency": "USD"},
 	})
 }
 

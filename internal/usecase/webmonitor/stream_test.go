@@ -698,6 +698,7 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 
 	chatState := chat.State{
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 		Stopping:     false,
 		ID:           "orch-1",
 		Epoch:        1,
@@ -1274,4 +1275,132 @@ func TestDelegatedContextUsageChangesDigestAndSessionSummary(t *testing.T) {
 	require.NotEqual(t, nKnown, nZero)
 	require.NotEqual(t, nZero, nCleared)
 	require.Equal(t, nNone, nCleared)
+}
+
+// TestSessionUsageChangesDigestSummaryAndChatFaultOverlay checks digest invalidation and fault overlays.
+func TestSessionUsageChangesDigestSummaryAndChatFaultOverlay(t *testing.T) {
+	t.Parallel()
+	// Arrange a task record with a managed chat and one delegated session.
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	cut := FleetCut{
+		BootID:      "boot-1",
+		RegistryRev: 1,
+		FleetRev:    0,
+	}
+	var baseChat chat.State
+	baseChat.ID = "orch-1"
+	baseChat.Status = chat.Ready
+	baseChat.Version = execution.Version{
+		Revision:  3,
+		AttemptID: 1,
+	}
+	task := TaskRecord{
+		Task: TaskRow{
+			WorktreeID:       mo.None[string](),
+			ArchivedAt:       mo.None[time.Time](),
+			Waiting:          false,
+			Chat:             mo.Some(baseChat),
+			ID:               "orch-1",
+			Configuration:    mo.None[string](),
+			Title:            mo.None[string](),
+			Registered:       true,
+			CWD:              "/repos/demo",
+			PhysicalCWD:      "/repos/demo",
+			GitCommonDir:     "",
+			Initiator:        "",
+			Description:      "",
+			ActiveCount:      1,
+			CreatedAt:        now,
+			LatestActivityAt: now,
+			Cursor:           5,
+			Workflow:         mo.None[RunRow](),
+			WorkStage:        mo.None[workstage.Stage](),
+		},
+		Sessions:  nil,
+		Workflows: nil,
+	}
+	record := newTestSessionRecord("sf-child", "loc-1", 4, now)
+	project := func(
+		chatUsage, sessionUsage mo.Option[execution.SessionUsage],
+	) ([32]byte, normalizedSessionSummary) {
+		t.Helper()
+		tr := task
+		st := baseChat
+		st.SessionUsage = chatUsage
+		tr.Task.Chat = mo.Some(st)
+		rec := record
+		rec.View.SessionUsage = sessionUsage
+		summary := buildSessionSummary(&rec, nil)
+		digest, err := computeTaskMetadataDigest(
+			cut,
+			tr,
+			mo.None[chat.BackgroundProgress](),
+			mo.None[string](),
+			nil,
+			[]webcontroller.SessionSummary{summary},
+			false,
+		)
+		require.NoError(t, err)
+		detail := webcontroller.SessionDetail{
+			Summary:       summary,
+			Backend:       rec.Backend,
+			Driver:        rec.Driver,
+			Model:         mo.None[string](),
+			Thinking:      mo.None[string](),
+			LastEventSeq:  rec.View.LastSeq,
+			HasRuntime:    rec.View.HasRuntime,
+			Response:      mo.None[string](),
+			TurnStartedAt: rec.TurnStartedAt,
+		}
+		return digest, normalizeSessionSummary(&detail)
+	}
+
+	// Act across absent, managed usage, and delegated usage changes.
+	u1 := mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(1200)),
+		InputTokens:       mo.Some(int64(900)),
+		OutputTokens:      mo.Some(int64(300)),
+		CachedInputTokens: mo.Some(int64(400)),
+		Cost: mo.Some(execution.SessionCost{
+			Amount:   0.05,
+			Currency: "USD",
+		}),
+	})
+	u2 := mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(2400)),
+		InputTokens:       mo.Some(int64(1800)),
+		OutputTokens:      mo.Some(int64(600)),
+		CachedInputTokens: mo.Some(int64(800)),
+		Cost: mo.Some(execution.SessionCost{
+			Amount:   0.10,
+			Currency: "USD",
+		}),
+	})
+	dNone, nNone := project(mo.None[execution.SessionUsage](), mo.None[execution.SessionUsage]())
+	dChat, nChat := project(u1, mo.None[execution.SessionUsage]())
+	dSess1, nSess1 := project(u1, u1)
+	dSess2, nSess2 := project(u1, u2)
+
+	// Assert task digest changes for chat and delegated usage, and summary detects delegated usage changes.
+	require.NotEqual(t, dNone, dChat)
+	require.Equal(t, nNone, nChat)
+	require.NotEqual(t, dChat, dSess1)
+	require.NotEqual(t, dSess1, dSess2)
+	require.NotEqual(t, nNone, nSess1)
+	require.NotEqual(t, nSess1, nSess2)
+
+	// Act by applying a chat fault without SessionUsage over a persisted row carrying SessionUsage.
+	row := task.Task
+	persisted := baseChat
+	persisted.SessionUsage = u1
+	row.Chat = mo.Some(persisted)
+	fault := baseChat
+	fault.Status = chat.Failed
+	fault.Blocked = true
+	fault.Diagnostic = "storage failed"
+	applyChatFault(&row, map[string]chat.State{"orch-1": fault})
+
+	// Assert the fault overlay preserves the persisted cumulative SessionUsage.
+	require.Equal(t, chat.Failed, row.Chat.MustGet().Status)
+	require.Equal(t, u1, row.Chat.MustGet().SessionUsage)
 }

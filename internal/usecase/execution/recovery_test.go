@@ -45,6 +45,7 @@ func TestCleanupKeepsUnacceptedStartPending(t *testing.T) {
 				Response:     mo.None[string](),
 				Failure:      mo.None[execution.FailureError](),
 				ContextUsage: mo.None[execution.ContextUsage](),
+				SessionUsage: mo.None[execution.SessionUsage](),
 			},
 			LocalID:     "sf-1",
 			Agent:       "worker",
@@ -94,6 +95,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	view := delegation.View{
 		Delivered:          false,
@@ -199,6 +201,7 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 			Response:     mo.None[string](),
 			Failure:      mo.None[execution.FailureError](),
 			ContextUsage: mo.None[execution.ContextUsage](),
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}
 		a := newActor(service, delegation.View{
 			Delivered:          false,
@@ -257,6 +260,7 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 			Response:     mo.None[string](),
 			Failure:      mo.None[execution.FailureError](),
 			ContextUsage: mo.None[execution.ContextUsage](),
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}
 		a := newActor(service, delegation.View{
 			Delivered:          false,

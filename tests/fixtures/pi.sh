@@ -74,7 +74,11 @@ read_prompt() {
     *'"type":"get_session_stats"'*)
       id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
       if [ "$action" = control-context ]; then
-        printf '{"type":"response","command":"get_session_stats","id":"%s","success":true,"data":{"contextUsage":{"tokens":null,"contextWindow":100000}}}\n' "$id"
+        if [ -f "$session_dir/$native_id.jsonl" ]; then
+          printf '{"type":"response","command":"get_session_stats","id":"%s","success":true,"data":{"assistantMessages":1,"tokens":{"input":20000,"output":12000,"cacheRead":8000,"cacheWrite":2000,"total":42000},"cost":0.125,"contextUsage":{"tokens":null,"contextWindow":100000}}}\n' "$id"
+        else
+          printf '{"type":"response","command":"get_session_stats","id":"%s","success":true,"data":{"assistantMessages":0,"tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},"cost":0,"contextUsage":{"tokens":null,"contextWindow":100000}}}\n' "$id"
+        fi
       else
         printf '{"type":"response","command":"get_session_stats","id":"%s","success":true,"data":{}}\n' "$id"
       fi
@@ -269,7 +273,7 @@ if [ -n "$action" ]; then
                   if [ "$action" = control-context ]; then
                     case "$message" in
                       report)
-                        printf '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"totalTokens":42000},"content":[{"type":"text","text":"%s"}]}}\n' "$answer" ;;
+                        printf '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"input":20000,"output":12000,"cacheRead":8000,"cacheWrite":2000,"totalTokens":42000,"cost":{"total":0.125}},"content":[{"type":"text","text":"%s"}]}}\n' "$answer" ;;
                       compact)
                         printf '%s\n' '{"type":"compaction_end","aborted":false,"result":{"summary":"compacted"}}'
                         printf '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"%s"}]}}\n' "$answer" ;;

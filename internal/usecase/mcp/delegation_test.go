@@ -95,6 +95,7 @@ func TestServiceDelegation(t *testing.T) {
 			Response:     mo.None[string](),
 			Failure:      mo.None[execution.FailureError](),
 			ContextUsage: mo.None[execution.ContextUsage](),
+			SessionUsage: mo.None[execution.SessionUsage](),
 		}
 		views := []delegation.View{{
 			Delivered:          false,
@@ -327,6 +328,7 @@ func TestServiceDelegation(t *testing.T) {
 					Response:     mo.None[string](),
 					Failure:      mo.None[execution.FailureError](),
 					ContextUsage: mo.None[execution.ContextUsage](),
+					SessionUsage: mo.None[execution.SessionUsage](),
 				}
 				return WaitResult{
 					InactiveLocalIDs: nil,

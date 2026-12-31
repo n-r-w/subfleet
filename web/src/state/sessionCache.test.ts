@@ -117,3 +117,59 @@ it('updates and clears context_usage at equal transcript_cursor while ignoring s
   expect(cleared.session.context_usage).toBeUndefined();
   expect(cleared.session).toMatchObject({ backend: 'codex', model: 'gpt-5' });
 });
+
+// Metadata-only task refreshes propagate and clear cumulative usage without refetching detail.
+it('updates and clears cumulative usage at equal transcript_cursor while ignoring stale reads', () => {
+  // Arrange a cached session detail with detail-only metadata and no cumulative usage.
+  const baseSession = {
+    id: 's',
+    transcript_cursor: 6,
+    status: 'running',
+    backend: 'pi',
+    model: 'claude-sonnet-4',
+  } as WebSessionDetail;
+  const current = createSessionDetailCache({
+    session: baseSession,
+    cursor: 9,
+    history: [],
+    has_after: false,
+    has_before: false,
+    count_before: 0,
+    count_within: 0,
+    count_after: 0,
+    history_indices: [],
+    last_event_seq: 6,
+    project_key: 'p',
+    subagent_roles: {},
+  });
+
+  // Act: apply a fresher usage sample, reject a stale sample, then clear usage via omission.
+  const withUsage = overlaySession(
+    current,
+    {
+      ...baseSession,
+      usage: {
+        total_tokens: 184200,
+        input_tokens: 150000,
+        output_tokens: 34200,
+        cost: { amount: 0.42, currency: 'USD' },
+      },
+    },
+    9,
+    2,
+  );
+  const stale = overlaySession(withUsage, { ...baseSession, usage: { total_tokens: 1000 } }, 9, 1);
+  const cleared = overlaySession(withUsage, { ...baseSession, usage: undefined }, 9, 3);
+
+  // Assert live updates and clears propagate while preserving detail-only fields.
+  expect(withUsage.session.usage).toEqual({
+    total_tokens: 184200,
+    input_tokens: 150000,
+    output_tokens: 34200,
+    cost: { amount: 0.42, currency: 'USD' },
+  });
+  expect(withUsage.session).toMatchObject({ backend: 'pi', model: 'claude-sonnet-4' });
+  expect(stale).toBe(withUsage);
+  expect(cleared.session.usage).toBeUndefined();
+  expect(cleared.session).toMatchObject({ backend: 'pi', model: 'claude-sonnet-4' });
+});

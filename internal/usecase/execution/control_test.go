@@ -82,6 +82,7 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 		Response:     mo.Some("first"),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	view := delegation.View{
 		Delivered:          false,
@@ -183,6 +184,7 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
 		Delivered:          false,
@@ -281,6 +283,7 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
 		Delivered:          false,
@@ -368,6 +371,7 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
 		Delivered:          false,
@@ -443,6 +447,7 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
 		Delivered:          false,
@@ -570,6 +575,7 @@ func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 		Response:     mo.Some("first"),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, reply := newFaultActor(t, delegation.View{
 		Delivered:          false,

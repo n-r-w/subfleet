@@ -96,8 +96,8 @@ func TestDelegatedStreamMessageEndAndCompactionUsage(t *testing.T) {
 	// Act by observing a delegated assistant message_end record.
 	require.NoError(t, stream.ObserveRecord(t.Context(), transport, msgRecord))
 
-	// Assert both the progress output and the derived context usage snapshot are emitted in order.
-	require.Len(t, events, 2)
+	// Assert progress output, context usage, and cumulative session usage are emitted in order.
+	require.Len(t, events, 3)
 	outEv := <-events
 	require.Equal(t, uc.Output, outEv.Kind)
 	usageEv := <-events
@@ -106,6 +106,15 @@ func TestDelegatedStreamMessageEndAndCompactionUsage(t *testing.T) {
 		UsedTokens:  mo.Some(int64(14500)),
 		LimitTokens: 32000,
 	}), usageEv.ContextUsage)
+	sessionEv := <-events
+	require.Equal(t, uc.SessionUsageUpdated, sessionEv.Kind)
+	require.Equal(t, mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(14500)),
+		InputTokens:       mo.None[int64](),
+		OutputTokens:      mo.None[int64](),
+		CachedInputTokens: mo.None[int64](),
+		Cost:              mo.None[execution.SessionCost](),
+	}), sessionEv.SessionUsage)
 
 	// Act on an aborted compaction_end, then a committed compaction_end outside any turn.
 	stream.active = false
@@ -120,4 +129,99 @@ func TestDelegatedStreamMessageEndAndCompactionUsage(t *testing.T) {
 	clearEv := <-events
 	require.Equal(t, uc.ContextUsageUpdated, clearEv.Kind)
 	require.True(t, clearEv.ContextUsage.IsNone())
+}
+
+// TestPiSessionUsageNormalizationAccumulationAndManagedStream checks Pi normalization, cost gating, and live deltas.
+func TestPiSessionUsageNormalizationAccumulationAndManagedStream(t *testing.T) {
+	t.Parallel()
+	// Arrange a managed stream and transport with a cached model window.
+	events := make(chan uc.DriverEvent, 16)
+	transport := NewTransport(nil, nil, 8, events)
+	transport.window.Store(64000)
+	transport.managed = &managedSession{}
+	stream := NewStream(SettlementCallbacks{
+		Reset:       func() {},
+		AdvanceTurn: func() {},
+		Observe:     func(framing.Envelope, bool) ([]execution.Progress, int64) { return nil, 0 },
+		Settle:      nil,
+	})
+	stream.active = true
+
+	// Act with a priced assistant message where totalTokens is 0 and input excludes cacheRead/cacheWrite.
+	priced := steerRecord(
+		t,
+		`{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{`+
+			`"input":100,"output":20,"cacheRead":40,"cacheWrite":10,"totalTokens":0,"cost":{"total":0.035}}}}`,
+	)
+	require.NoError(t, stream.ObserveRecord(t.Context(), transport, priced))
+
+	// Assert InputTokens includes input+cacheRead+cacheWrite, TotalTokens uses component sum, and positive USD cost emits.
+	require.Len(t, events, 2)
+	ctx1 := <-events
+	require.Equal(t, uc.ContextUsageUpdated, ctx1.Kind)
+	require.Equal(t, mo.Some(int64(170)), ctx1.ContextUsage.MustGet().UsedTokens)
+	sum1 := <-events
+	require.Equal(t, uc.SessionUsageUpdated, sum1.Kind)
+	require.Equal(t, mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(170)),
+		InputTokens:       mo.Some(int64(150)),
+		OutputTokens:      mo.Some(int64(20)),
+		CachedInputTokens: mo.Some(int64(40)),
+		Cost: mo.Some(execution.SessionCost{
+			Amount:   0.035,
+			Currency: "USD",
+		}),
+	}), sum1.SessionUsage)
+
+	// Act with an unpriced assistant message (cost == 0), a zero-usage message, and a toolResult.
+	unpriced := steerRecord(
+		t,
+		`{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{`+
+			`"input":200,"output":50,"cacheRead":100,"cacheWrite":0,"totalTokens":350,"cost":{"total":0}}}}`,
+	)
+	allZero := steerRecord(
+		t,
+		`{"type":"message_end","message":{"role":"assistant","stopReason":"aborted","usage":{`+
+			`"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"total":0}}}}`,
+	)
+	toolRes := steerRecord(
+		t,
+		`{"type":"message_end","message":{"role":"toolResult","usage":{"totalTokens":999,"cost":{"total":1}}}}`,
+	)
+	require.NoError(t, stream.ObserveRecord(t.Context(), transport, unpriced))
+	require.NoError(t, stream.ObserveRecord(t.Context(), transport, allZero))
+	require.NoError(t, stream.ObserveRecord(t.Context(), transport, toolRes))
+
+	// Assert deltas accumulate while keeping prior positive cost, and zero/toolResult messages emit nothing.
+	require.Len(t, events, 2)
+	<-events // ContextUsageUpdated for second message
+	sum2 := <-events
+	require.Equal(t, uc.SessionUsageUpdated, sum2.Kind)
+	require.Equal(t, mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(520)),
+		InputTokens:       mo.Some(int64(450)),
+		OutputTokens:      mo.Some(int64(70)),
+		CachedInputTokens: mo.Some(int64(140)),
+		Cost: mo.Some(execution.SessionCost{
+			Amount:   0.035,
+			Currency: "USD",
+		}),
+	}), sum2.SessionUsage)
+
+	// Assert unpriced-only normalization omits Cost when cost == 0 and rejects negative token counts.
+	onlyUnpriced, ok := normalizePiSessionUsage(
+		mo.Some(int64(50)),
+		mo.Some(int64(10)),
+		mo.Some(int64(20)),
+		mo.Some(int64(5)),
+		mo.Some(int64(85)),
+		mo.Some(0.0),
+	)
+	require.True(t, ok)
+	require.True(t, onlyUnpriced.Cost.IsNone())
+	require.Equal(t, mo.Some(int64(75)), onlyUnpriced.InputTokens)
+	_, ok = normalizePiSessionUsage(
+		mo.Some(int64(-1)), mo.None[int64](), mo.None[int64](), mo.None[int64](), mo.None[int64](), mo.None[float64](),
+	)
+	require.False(t, ok)
 }

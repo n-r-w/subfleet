@@ -87,6 +87,7 @@ export function overlaySession(
     write_fault: summary.write_fault,
     failure: summary.failure,
     context_usage: summary.context_usage,
+    usage: summary.usage,
   };
   return {
     ...cache,

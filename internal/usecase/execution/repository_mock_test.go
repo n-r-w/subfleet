@@ -158,18 +158,18 @@ func (mr *MockSessionRepositoryMockRecorder) ReadSavedAgentReferences(ctx, kind 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadSavedAgentReferences", reflect.TypeOf((*MockSessionRepository)(nil).ReadSavedAgentReferences), ctx, kind)
 }
 
-// UpdateSessionContextUsage mocks base method.
-func (m *MockSessionRepository) UpdateSessionContextUsage(ctx context.Context, sessionID string, usage mo.Option[execution.ContextUsage]) error {
+// UpdateSessionMetrics mocks base method.
+func (m *MockSessionRepository) UpdateSessionMetrics(ctx context.Context, sessionID string, contextUsage mo.Option[execution.ContextUsage], sessionUsage mo.Option[execution.SessionUsage]) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateSessionContextUsage", ctx, sessionID, usage)
+	ret := m.ctrl.Call(m, "UpdateSessionMetrics", ctx, sessionID, contextUsage, sessionUsage)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// UpdateSessionContextUsage indicates an expected call of UpdateSessionContextUsage.
-func (mr *MockSessionRepositoryMockRecorder) UpdateSessionContextUsage(ctx, sessionID, usage any) *gomock.Call {
+// UpdateSessionMetrics indicates an expected call of UpdateSessionMetrics.
+func (mr *MockSessionRepositoryMockRecorder) UpdateSessionMetrics(ctx, sessionID, contextUsage, sessionUsage any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateSessionContextUsage", reflect.TypeOf((*MockSessionRepository)(nil).UpdateSessionContextUsage), ctx, sessionID, usage)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateSessionMetrics", reflect.TypeOf((*MockSessionRepository)(nil).UpdateSessionMetrics), ctx, sessionID, contextUsage, sessionUsage)
 }
 
 // MockViewReader is a mock of ViewReader interface.

@@ -28,6 +28,7 @@ func TestRemovedCheckoutCommands(t *testing.T) {
 	svc := New(nil, nil, nil, wb, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	ready := chat.State{
 		ContextUsage:        mo.None[execution.ContextUsage](),
+		SessionUsage:        mo.None[execution.SessionUsage](),
 		Stopping:            false,
 		ID:                  "history",
 		Epoch:               1,
@@ -226,6 +227,99 @@ func TestMapSessionContextUsageSerialization(t *testing.T) {
 	}
 	for _, raw := range []string{string(knownSummaryJSON), string(knownDetailJSON)} {
 		require.Contains(t, raw, `"context_usage":{"limit_tokens":100000,"used_tokens":42000}`)
+	}
+}
+
+// TestSessionUsageSerialization checks absent, zero, partial, and non-USD cost JSON mapping.
+func TestSessionUsageSerialization(t *testing.T) {
+	t.Parallel()
+	// Arrange chat and session projections for absent, zero-valued, partial tokens, and credits-only cost usage.
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	var absentChat, zeroChat, partialChat, creditsChat chat.State
+	zeroUsage := mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(0)),
+		InputTokens:       mo.Some(int64(0)),
+		OutputTokens:      mo.Some(int64(0)),
+		CachedInputTokens: mo.Some(int64(0)),
+		Cost: mo.Some(execution.SessionCost{
+			Amount:   0,
+			Currency: "USD",
+		}),
+	})
+	partialUsage := mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(999)),
+		InputTokens:       mo.Some(int64(800)),
+		OutputTokens:      mo.Some(int64(199)),
+		CachedInputTokens: mo.Some(int64(400)),
+		Cost:              mo.None[execution.SessionCost](),
+	})
+	creditsUsage := mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.None[int64](),
+		InputTokens:       mo.None[int64](),
+		OutputTokens:      mo.None[int64](),
+		CachedInputTokens: mo.None[int64](),
+		Cost: mo.Some(execution.SessionCost{
+			Amount:   1.5,
+			Currency: "credits",
+		}),
+	})
+	zeroChat.SessionUsage = zeroUsage
+	partialChat.SessionUsage = partialUsage
+	creditsChat.SessionUsage = creditsUsage
+
+	makeDetail := func(id string, usage mo.Option[execution.SessionUsage]) (*SessionSummary, *SessionDetail) {
+		s := makeSessionSummary(id, now)
+		s.SessionUsage = usage
+		d := &SessionDetail{
+			Summary:       s,
+			Backend:       "codex",
+			Driver:        "codex_app_server",
+			Model:         mo.None[string](),
+			Thinking:      mo.None[string](),
+			LastEventSeq:  1,
+			HasRuntime:    false,
+			Response:      mo.None[string](),
+			TurnStartedAt: mo.None[time.Time](),
+		}
+		return &s, d
+	}
+
+	// Act by marshaling chat, session summary, and session detail payloads.
+	marshalAll := func(c chat.State, id string) []string {
+		t.Helper()
+		chatBytes, err := json.Marshal(mapChat(mo.Some(c), false))
+		require.NoError(t, err)
+		sum, det := makeDetail(id, c.SessionUsage)
+		sumBytes, err := json.Marshal(mapWebSessionSummary(sum, false))
+		require.NoError(t, err)
+		detBytes, err := json.Marshal(mapWebSessionDetail(det, false))
+		require.NoError(t, err)
+		return []string{string(chatBytes), string(sumBytes), string(detBytes)}
+	}
+
+	// Assert absent omits usage, zero preserves explicit zeros, partial omits cost, and credits omits token keys.
+	for _, raw := range marshalAll(absentChat, "sf-absent") {
+		require.NotContains(t, raw, `"usage"`)
+	}
+	for _, raw := range marshalAll(zeroChat, "sf-zero") {
+		require.Contains(
+			t,
+			raw,
+			`"usage":{"cached_input_tokens":0,"cost":{"amount":0,"currency":"USD"},`+
+				`"input_tokens":0,"output_tokens":0,"total_tokens":0}`,
+		)
+	}
+	for _, raw := range marshalAll(partialChat, "sf-partial") {
+		require.Contains(
+			t,
+			raw,
+			`"usage":{"cached_input_tokens":400,"input_tokens":800,"output_tokens":199,"total_tokens":999}`,
+		)
+		require.NotContains(t, raw, `"cost"`)
+	}
+	for _, raw := range marshalAll(creditsChat, "sf-credits") {
+		require.Contains(t, raw, `"usage":{"cost":{"amount":1.5,"currency":"credits"}}`)
+		require.NotContains(t, raw, `"total_tokens"`)
 	}
 }
 

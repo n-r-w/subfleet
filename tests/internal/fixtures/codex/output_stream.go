@@ -52,6 +52,23 @@ func managedOutputPhases(t *testing.T, gate *os.File, thread, turn string) {
 	}
 	awaitOutputPhase(t, gate, 'u')
 	compactionTokenUsage(t, thread, turn, 123)
+	awaitOutputPhase(t, gate, 't')
+	codexFrame(t, map[string]any{
+		"method": "thread/tokenUsage/updated",
+		"params": map[string]any{
+			framing.NativeThreadKey: thread,
+			"turnId":                turn,
+			"tokenUsage": map[string]any{
+				"total": map[string]int{
+					"totalTokens":       999,
+					"inputTokens":       800,
+					"outputTokens":      199,
+					"cachedInputTokens": 400,
+				},
+				"modelContextWindow": nil,
+			},
+		},
+	})
 	awaitOutputPhase(t, gate, 's')
 	codexTerminal(t, thread, turn, framing.TurnStatusCompleted, "")
 }

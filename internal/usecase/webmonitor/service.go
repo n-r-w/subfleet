@@ -208,6 +208,7 @@ func buildSessionSummary(record *SessionRecord, faults map[string]delegation.Vie
 		WriteFault:         writeFault,
 		Failure:            view.Failure,
 		ContextUsage:       view.ContextUsage,
+		SessionUsage:       view.SessionUsage,
 		CreatedAt:          record.CreatedAt,
 		UpdatedAt:          record.UpdatedAt,
 		LastTurnAt:         record.LastTurnAt,

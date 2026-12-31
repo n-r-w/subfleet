@@ -54,6 +54,7 @@ func HasCompactPrefix(text string) bool {
 // State separates handle readiness from the outcome of an instruction.
 type State struct {
 	ContextUsage mo.Option[execution.ContextUsage] // Last reported footprint across handle releases.
+	SessionUsage mo.Option[execution.SessionUsage] // Cumulative backend-reported usage across handle releases.
 	// Stopping reports whether a stop fence currently blocks new operations.
 	Stopping bool
 	// ID is the managed conversation's global identifier.

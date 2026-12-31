@@ -11,8 +11,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	codexsession "github.com/n-r-w/subfleet/internal/infra/driver/codex/session"
@@ -172,4 +174,98 @@ func checkCompactExchange(t *testing.T, scenario string) {
 	}
 	require.False(t, scanner.Scan())
 	require.NoError(t, scanner.Err())
+}
+
+// TestCompactForwardsSessionUsageWhileIsolatingContext checks cumulative usage passes through compaction.
+func TestCompactForwardsSessionUsageWhileIsolatingContext(t *testing.T) {
+	t.Parallel()
+	// Arrange a bound Codex transport whose compaction turn emits a tokenUsage notification carrying both last and total.
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	frames := make(chan framing.Envelope, 8)
+	events := make(chan uc.DriverEvent, 8)
+	var loss, uncertain error
+	thread := "active-thread"
+	transport := &codexsession.Transport{
+		Process: &proc.Process{
+			Input:      w,
+			Output:     nil,
+			LaunchedAt: time.Time{},
+		},
+		Frames:        frames,
+		ReadScanErr:   nil,
+		OnLoss:        func(e error) { loss = e },
+		AnswerRequest: func(string) map[string]any { return map[string]any{"result": struct{}{}} },
+		OnUsage:       func(ctx context.Context, event uc.DriverEvent) error { return event.Publish(ctx, events) },
+		OnRateLimits:  nil,
+	}
+	require.NoError(t, transport.BindUsage(t.Context(), thread, 9))
+	state := State{
+		Guidance:  Guidance{},
+		Transport: transport,
+		Plan:      launch.Snapshot{},
+		Request: uc.LaunchRequest{
+			ID:          "chat-1",
+			Agent:       "coding",
+			Depth:       0,
+			Epoch:       9,
+			AttemptID:   0,
+			BackendID:   thread,
+			PhysicalCWD: "",
+			Observation: "",
+		},
+		Events:    events,
+		Thread:    &thread,
+		Seen:      map[string]struct{}{},
+		Loss:      &loss,
+		Uncertain: &uncertain,
+		Drained:   nil,
+		Acquire:   nil,
+		Callbacks: TurnCallbacks{
+			ActiveTurnID:     func() string { return "" },
+			StartTurn:        nil,
+			StartManagedTurn: nil,
+			MarkPartitioned:  nil,
+			MarkTerminalOnly: nil,
+			AdvanceSegment:   nil,
+			ClearTurn:        nil,
+			Observe:          nil,
+		},
+	}
+	feed := func(raw string) {
+		t.Helper()
+		var f framing.Envelope
+		require.NoError(t, json.Unmarshal([]byte(raw), &f))
+		frames <- f
+	}
+	feed(`{"id":1,"result":{}}`)
+	feed(`{"method":"turn/started","params":{"threadId":"active-thread","turn":{"id":"compact-1"}}}`)
+	feed(`{"method":"thread/tokenUsage/updated","params":{"threadId":"active-thread","turnId":"compact-1",` +
+		`"tokenUsage":{"last":{"totalTokens":4500},"total":{"totalTokens":9000,"inputTokens":7000,` +
+		`"outputTokens":2000,"cachedInputTokens":3000},"modelContextWindow":100000}}}`)
+	feed(
+		`{"method":"turn/completed","params":{"threadId":"active-thread","turn":{"id":"compact-1","status":"completed"}}}`,
+	)
+
+	// Act by running managed compaction.
+	require.NoError(t, state.Compact(t.Context(), t.Context()))
+
+	// Assert SessionUsageUpdated passed through during compaction and ContextUsageUpdated emitted at completion.
+	require.Len(t, events, 2)
+	sessionEv := <-events
+	require.Equal(t, uc.SessionUsageUpdated, sessionEv.Kind)
+	require.Equal(t, mo.Some(execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(9000)),
+		InputTokens:       mo.Some(int64(7000)),
+		OutputTokens:      mo.Some(int64(2000)),
+		CachedInputTokens: mo.Some(int64(3000)),
+		Cost:              mo.None[execution.SessionCost](),
+	}), sessionEv.SessionUsage)
+	ctxEv := <-events
+	require.Equal(t, uc.ContextUsageUpdated, ctxEv.Kind)
+	require.Equal(t, mo.Some(execution.ContextUsage{
+		UsedTokens:  mo.Some(int64(4500)),
+		LimitTokens: 100000,
+	}), ctxEv.ContextUsage)
 }

@@ -5,6 +5,7 @@ import type { TaskSnapshot, WebSessionSummary } from '../../api/types';
 import { isActiveStatus, type SessionSort, sessionRows } from '../../state/sessionTree';
 import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
 import { abbreviateHomePath } from '../../utils/format';
+import { metricPopoverRootClass } from '../metrics/MetricPopover';
 import { SubagentContextUsage } from '../metrics/SubagentContextUsage';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, EntityIcon, sessionCallState } from '../ui/EntityIcon';
@@ -14,8 +15,7 @@ import { WorkflowBadge } from '../ui/WorkflowBadge';
 
 // Entity noun for the accessible stopped icon label and selectors ignored by card clicks.
 const subagentIconLabel = 'Subagent';
-const ignoredCardClickSelector =
-  'button, a, [data-metrics-trigger], [data-metrics-popover], .sf-subagent-ctx-popover';
+const ignoredCardClickSelector = `button, a, [data-metrics-trigger], .${metricPopoverRootClass}`;
 
 interface SubtreeStats {
   descendantCount: number;
@@ -303,7 +303,11 @@ export function SessionsPane({
                       live={visible}
                     />
                   </span>
-                  <SubagentContextUsage usage={session.context_usage} surface="card" />
+                  <SubagentContextUsage
+                    usage={session.context_usage}
+                    sessionUsage={session.usage}
+                    surface="card"
+                  />
                 </span>
               </div>
             </li>

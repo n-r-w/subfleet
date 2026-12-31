@@ -272,4 +272,76 @@ describe('SessionHeader compact layout', () => {
       vi.restoreAllMocks();
     }
   });
+
+  // Cumulative session usage renders inline beside or without context usage and opens a read-only breakdown.
+  it('shows cumulative session usage alongside context usage and standalone with breakdown popover', async () => {
+    // Arrange a hover-capable viewport and a session reporting both context and cumulative usage.
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const result = matchMedia(query);
+      if (query === '(hover: hover)') {
+        Object.defineProperty(result, 'matches', { value: true });
+      }
+      return result;
+    });
+    const wrap = (session: WebSessionDetail) => (
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <SessionHeader session={session} />
+      </ConfigProvider>
+    );
+    try {
+      const { rerender } = render(
+        wrap(
+          makeDetail({
+            context_usage: { used_tokens: 156400, limit_tokens: 200000 },
+            usage: {
+              total_tokens: 184200,
+              input_tokens: 150000,
+              output_tokens: 34200,
+              cached_input_tokens: 120000,
+              cost: { amount: 0.42, currency: 'USD' },
+            },
+          }),
+        ),
+      );
+
+      // Assert non-focusable cumulative summary sits after context usage inside .sf-detail-timing.
+      const timing = document.querySelector('.sf-detail-timing') as HTMLElement;
+      const summary = screen.getByLabelText('Session usage: 184K tok, $0.42');
+      expect(timing).toContainElement(summary);
+      expect(summary).toHaveTextContent('184K tok, $0.42');
+      expect(summary).not.toHaveAttribute('tabindex');
+      expect(summary.closest('button')).toBeNull();
+      expect(timing.querySelectorAll('.sf-metrics-sep')).toHaveLength(2);
+
+      // Act by hovering the usage summary to inspect the read-only breakdown.
+      fireEvent.mouseEnter(summary);
+      await waitFor(() => expect(screen.getByText('Session usage')).toBeVisible());
+      expect(screen.getByText('184,200')).toBeVisible();
+      expect(screen.getByText('150,000')).toBeVisible();
+      expect(screen.getByText('120,000 (80%)')).toBeVisible();
+      expect(screen.getByText('34,200')).toBeVisible();
+      expect(screen.getByText('$0.42')).toBeVisible();
+
+      // Act by removing context_usage while keeping cost-only cumulative usage.
+      rerender(
+        wrap(
+          makeDetail({
+            context_usage: undefined,
+            usage: { cost: { amount: 0.14, currency: 'USD' } },
+          }),
+        ),
+      );
+      expect(screen.queryByRole('meter', { name: 'Context window' })).toBeNull();
+      expect(timing.querySelectorAll('.sf-metrics-sep')).toHaveLength(1);
+      expect(screen.getByLabelText('Session usage: $0.14')).toHaveTextContent('$0.14');
+
+      // Act by clearing cumulative usage as well.
+      rerender(wrap(makeDetail({ context_usage: undefined, usage: undefined })));
+      expect(screen.queryByLabelText(/Session usage:/)).toBeNull();
+      expect(timing.querySelectorAll('.sf-metrics-sep')).toHaveLength(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });

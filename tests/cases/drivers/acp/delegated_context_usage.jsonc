@@ -19,33 +19,33 @@
     {"id":"wait-plain","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-plain.response.structured.session_id}}"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"agy: hello"}]}}},
 
-    // Assert session detail exposes context_usage without synthetic transcript entries and omits it when unreported.
+    // Assert session detail exposes context_usage and cost-only usage without synthetic transcript entries and omits both when unreported.
     {"id":"detail-ctx","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
-      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000}}}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000},"usage":{"cost":{"amount":0.14,"currency":"USD"},"total_tokens":{"$absent":true},"input_tokens":{"$absent":true},"output_tokens":{"$absent":true},"cached_input_tokens":{"$absent":true}}}}}},
     {"id":"detail-plain","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2"},
-      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-2","context_usage":{"$absent":true}}}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-2","context_usage":{"$absent":true},"usage":{"$absent":true}}}}},
     {"id":"events-ctx","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT kind FROM session_events WHERE session_id='sf-1' ORDER BY seq","format":"column"},
       "expect":{"values":["session_created","backend_session_bound","input_sent","turn_accepted","output","turn_finished"]}},
 
-    // Assert task view exposes context_usage on the reporting card and omits it on the unreported card.
+    // Assert task view exposes context_usage and cost-only usage on the reporting card and omits both on the unreported card.
     {"id":"task-before","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.detail-ctx.response.body.session.root_orchestrator_id}}"}},
-      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000}},{"id":"sf-2","context_usage":{"$absent":true}}]}}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000},"usage":{"cost":{"amount":0.14,"currency":"USD"},"total_tokens":{"$absent":true}}},{"id":"sf-2","context_usage":{"$absent":true},"usage":{"$absent":true}}]}}}},
 
     // Act by restarting the daemon and reading both projections again.
     {"id":"stop-1","kind":"action","handler":"Stop","request":{}},
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"detail-after-restart","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
-      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000}}}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000},"usage":{"cost":{"amount":0.14,"currency":"USD"},"total_tokens":{"$absent":true}}}}}},
     {"id":"task-after-restart","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.detail-ctx.response.body.session.root_orchestrator_id}}"}},
-      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000}},{"id":"sf-2","context_usage":{"$absent":true}}]}}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":{"$contains_items":[{"id":"sf-1","context_usage":{"used_tokens":18000,"limit_tokens":50000},"usage":{"cost":{"amount":0.14,"currency":"USD"},"total_tokens":{"$absent":true}}},{"id":"sf-2","context_usage":{"$absent":true},"usage":{"$absent":true}}]}}}},
 
-    // Act by continuing the reporting session with a zero-token snapshot after restart.
+    // Act by continuing the reporting session with a zero-token context snapshot and non-USD credits cost after restart.
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"send-zero","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"zero"}}},
     {"id":"wait-zero","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: zero"}]}}},
     {"id":"detail-zero","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
-      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":0,"limit_tokens":50000}}}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"id":"sf-1","context_usage":{"used_tokens":0,"limit_tokens":50000},"usage":{"cost":{"amount":0.25,"currency":"credits"},"total_tokens":{"$absent":true}}}}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}}
   ]
 }

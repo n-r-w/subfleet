@@ -320,6 +320,76 @@ func TestUsageObservations(t *testing.T) {
 	require.Empty(t, duplicateClear.Record.State.ID)
 }
 
+// TestManagedSessionUsageObservations checks cumulative acceptance, dedup, retirement, and compaction.
+func TestManagedSessionUsageObservations(t *testing.T) {
+	t.Parallel()
+	// Arrange an active managed record with known context usage.
+	var r ManagedRecord
+	r.State.ID, r.State.Status = "chat", chat.Ready
+	r.State.ContextUsage = mo.Some(execution.ContextUsage{
+		UsedTokens:  mo.Some(int64(40000)),
+		LimitTokens: 100000,
+	})
+	snapshot := execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(8000)),
+		InputTokens:       mo.Some(int64(6000)),
+		OutputTokens:      mo.Some(int64(2000)),
+		CachedInputTokens: mo.Some(int64(3000)),
+		Cost: mo.Some(execution.SessionCost{
+			Amount:   0.12,
+			Currency: "USD",
+		}),
+	}
+
+	// Act on a valid cumulative usage event.
+	ev := NewSessionUsageEvent(1, snapshot)
+	changed, err := handleEvent(r, ev)
+
+	// Assert cumulative usage commits as metadata without timeline entries and is drainable.
+	require.NoError(t, err)
+	require.True(t, ev.handleEvent())
+	require.True(t, ev.drainable())
+	require.Nil(t, ev.Ack)
+	require.False(t, changed.OutputOnly)
+	require.Empty(t, changed.Event)
+	require.Equal(t, mo.Some(snapshot), changed.Record.State.SessionUsage)
+
+	// Act with duplicate, absent, and invalid snapshots; assert no redundant commit occurs.
+	for _, ignored := range []DriverEvent{
+		NewSessionUsageEvent(1, snapshot),
+		newObservation(SessionUsageUpdated, 1),
+		NewSessionUsageEvent(1, execution.SessionUsage{
+			TotalTokens:       mo.Some(int64(-5)),
+			InputTokens:       mo.None[int64](),
+			OutputTokens:      mo.None[int64](),
+			CachedInputTokens: mo.None[int64](),
+			Cost:              mo.None[execution.SessionCost](),
+		}),
+	} {
+		noop, noopErr := handleEvent(changed.Record, ignored)
+		require.NoError(t, noopErr)
+		require.Empty(t, noop.Record.State.ID)
+	}
+
+	// Act with a post-compaction context clear; assert cumulative SessionUsage remains intact.
+	cleared, err := handleEvent(changed.Record, NewContextUsageEvent(1, mo.None[execution.ContextUsage]()))
+	require.NoError(t, err)
+	require.Equal(t, mo.Some(snapshot), cleared.Record.State.SessionUsage)
+	require.True(t, cleared.Record.State.ContextUsage.MustGet().UsedTokens.IsNone())
+
+	// Act on a retired handle status; assert ErrStaleHandle is returned.
+	retired := changed.Record
+	retired.State.Status = chat.Released
+	_, err = handleEvent(retired, NewSessionUsageEvent(1, execution.SessionUsage{
+		TotalTokens:       mo.Some(int64(9000)),
+		InputTokens:       mo.None[int64](),
+		OutputTokens:      mo.None[int64](),
+		CachedInputTokens: mo.None[int64](),
+		Cost:              mo.None[execution.SessionCost](),
+	}))
+	require.ErrorIs(t, err, ErrStaleHandle)
+}
+
 // TestReopenedCapabilities publishes only the latest supported capabilities from the new handle.
 func TestReopenedCapabilities(t *testing.T) {
 	t.Parallel()

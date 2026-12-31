@@ -210,6 +210,7 @@ type normalizedSessionBase struct {
 	WriteFault         mo.Option[normalizedFailure]      // Normalized live or stored write fault.
 	Failure            mo.Option[normalizedFailure]      // Normalized execution failure diagnostic.
 	ContextUsage       mo.Option[execution.ContextUsage] // Latest reported context window footprint.
+	SessionUsage       mo.Option[execution.SessionUsage] // Cumulative backend-reported token usage and cost.
 	CreatedAt          string                            // RFC3339Nano UTC creation timestamp.
 	UpdatedAt          string                            // RFC3339Nano UTC last update timestamp.
 	LastTurnAt         mo.Option[string]                 // Optional RFC3339Nano UTC last turn timestamp.
@@ -253,6 +254,7 @@ func normalizeSessionBase(s *webcontroller.SessionSummary) normalizedSessionBase
 		WriteFault:         normalizeFailure(s.WriteFault),
 		Failure:            normalizeFailure(s.Failure),
 		ContextUsage:       s.ContextUsage,
+		SessionUsage:       s.SessionUsage,
 		CreatedAt:          s.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:          s.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		LastTurnAt:         formatOptionalTime(s.LastTurnAt),

@@ -1,18 +1,19 @@
 import { CompressOutlined } from '@ant-design/icons';
 import { Popconfirm, Popover, type TooltipRef } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Chat } from '../../api/types';
+import { usePinnedPopover } from '../metrics/MetricPopover';
+import {
+  contextWindowTitle,
+  formatContextUsage,
+  formatExactTokens,
+} from '../metrics/metricsFormat';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 
-// Shared labels and grouping keep counts stable across browser locales.
-const title = 'Context window';
+// Shared labels keep context window details consistent across managed chats.
 const unknownMark = '–';
 const unknownNote = 'Updates after next reply';
-const counts = new Intl.NumberFormat('en-US');
-
-// Hover triggering is useful only when the primary input supports it.
-const hoverQuery = '(hover: hover)';
 
 // The pointer trigger and confirmation use the same copy in every chat state.
 const compactLabel = 'Compact context';
@@ -35,16 +36,20 @@ interface Props {
 
 // Shows the last reported footprint without taking focus away from the editor on hover.
 export function ContextUsageRing({ usage, compactSupported, canCompact, onCompact }: Props) {
-  const [popoverOpen, setPopoverOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [hoverCapable, setHoverCapable] = useState(true);
   const ringRef = useRef<HTMLSpanElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLSpanElement>(null);
-  const keepOpenOnLeave = useRef(false);
   const confirmation = useRef<TooltipRef>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const cancelProps = { autoFocus: true, ref: cancel };
+  const [popoverProps, triggerHandlers, setPopoverOpen, keepOpenOnLeave] = usePinnedPopover(
+    ringRef,
+    headerRef,
+    confirmRef,
+    confirmOpen,
+    setConfirmOpen,
+  );
   // Dismissing the portaled Popconfirm under the pointer leaves the outer Popover
   // unhovered and fires its mouse-leave close; pin it until re-entry or click-away.
   function pinUntilReentry() {
@@ -53,10 +58,6 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
       keepOpenOnLeave.current = true;
     }
   }
-  // Non-touch re-entry restores normal hover-leave dismissal.
-  const releasePin = useCallback(({ pointerType }: Pick<PointerEvent, 'pointerType'>) => {
-    if (pointerType !== 'touch') keepOpenOnLeave.current = false;
-  }, []);
   // A confirmation cannot outlive the availability it was opened against.
   if (!canCompact && confirmOpen) setConfirmOpen(false);
   usePopconfirmEscape(confirmOpen, () => {
@@ -64,72 +65,23 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
     setConfirmOpen(false);
     confirmation.current?.nativeElement?.focus();
   });
-  useEffect(() => {
-    const media = window.matchMedia?.(hoverQuery);
-    if (!media) return;
-    function updateHover({ matches }: MediaQueryList | MediaQueryListEvent) {
-      setHoverCapable(matches);
-    }
-    updateHover(media);
-    media.addEventListener('change', updateHover);
-    return () => media.removeEventListener('change', updateHover);
-  }, []);
-  useEffect(() => {
-    if (!popoverOpen && !confirmOpen) return;
-    const popup = headerRef.current?.closest<HTMLElement>('.ant-popover');
-    // AntD reports a visibility change without its cause. Only a pointer outside both
-    // portaled surfaces and the ring should dismiss the usage detail as well.
-    function dismissOutside({ target, pointerType }: PointerEvent) {
-      if (!(target instanceof Node)) return;
-      if (confirmRef.current?.closest('.ant-popconfirm')?.contains(target)) return;
-      if (
-        headerRef.current?.closest('.ant-popover')?.contains(target) ||
-        ringRef.current?.contains(target)
-      ) {
-        if (popoverOpen && (pointerType !== 'touch' || ringRef.current?.contains(target))) {
-          keepOpenOnLeave.current = false;
-        }
-        return;
-      }
-      keepOpenOnLeave.current = false;
-      setConfirmOpen(false);
-      setPopoverOpen(false);
-    }
-    document.addEventListener('pointerdown', dismissOutside, true);
-    popup?.addEventListener('pointerenter', releasePin);
-    return () => {
-      document.removeEventListener('pointerdown', dismissOutside, true);
-      popup?.removeEventListener('pointerenter', releasePin);
-    };
-  }, [popoverOpen, confirmOpen, releasePin]);
-  const used = usage.used_tokens;
-  const known = used !== undefined;
-  const actual = known ? Math.round((100 * used) / usage.limit_tokens) : 0;
-  const percent = known ? Math.min(100, actual) : 0;
-  const tone =
-    percent >= 90
-      ? 'var(--sf-err-border)'
-      : percent >= 70
-        ? 'var(--sf-hl-warning)'
-        : 'var(--sf-accent)';
+  const formatted = formatContextUsage(usage);
+  const known = formatted !== undefined;
+  const percent = formatted?.clampedPct ?? 0;
+  const tone = formatted?.toneColor ?? 'var(--sf-accent)';
   const label = known ? `${percent}%` : unknownMark;
-  const limit = counts.format(usage.limit_tokens);
-  const detail = known ? `${counts.format(used)}/${limit} (${actual}%)` : `${unknownMark}/${limit}`;
+  const detail = formatted
+    ? formatted.detail
+    : `${unknownMark}/${formatExactTokens(usage.limit_tokens)}`;
   const valueText = known ? detail : `${detail} · ${unknownNote}`;
   // Keep the nested portal in sync when both popovers close in the same render.
   return (
     <Popover
       fresh
-      trigger={hoverCapable ? ['hover', 'click'] : 'click'}
-      open={popoverOpen || confirmOpen}
-      onOpenChange={(open) => {
-        // Ignore hover dismissal during confirmation or while pinned after touch or Cancel.
-        if (!open && (confirmOpen || keepOpenOnLeave.current)) return;
-        setPopoverOpen(open);
-      }}
+      {...popoverProps}
       title={
         <div className="sf-context-header" ref={headerRef}>
-          <span>{title}</span>
+          <span>{contextWindowTitle}</span>
           {compactSupported && (
             <Popconfirm
               ref={confirmation}
@@ -174,18 +126,14 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
         </>
       }
     >
-      <span
-        className="sf-context-ring"
-        ref={ringRef}
-        onPointerDown={(event) => {
-          // A compatibility mouse leave must not immediately undo a touch open.
-          if (event.pointerType === 'touch' && !popoverOpen && !confirmOpen) {
-            keepOpenOnLeave.current = true;
-          }
-        }}
-        onPointerEnter={releasePin}
-      >
-        <meter aria-label={title} value={percent} min={0} max={100} aria-valuetext={valueText} />
+      <span className="sf-context-ring" ref={ringRef} {...triggerHandlers}>
+        <meter
+          aria-label={contextWindowTitle}
+          value={percent}
+          min={0}
+          max={100}
+          aria-valuetext={valueText}
+        />
         <svg viewBox="0 0 26 26" aria-hidden="true" fill="none" strokeWidth="2">
           <circle cx="13" cy="13" r="12" stroke="var(--sf-border)" />
           {known && (

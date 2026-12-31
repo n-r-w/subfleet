@@ -5,6 +5,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Chat, Intent, SteeringItem } from '../../api/types';
 import type { Draft, Workbench } from '../../state/useWorkbench';
 import { useDraft } from '../../state/workbenchJournalStore';
+import { SessionUsageSummary } from '../metrics/SessionUsageSummary';
 import { duplicateWorkWarning } from '../transcript/OutgoingException';
 import { IntentButton } from '../ui/IntentButton';
 import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
@@ -374,6 +375,7 @@ export function Composer({
             />
           )}
           <div className="sf-submit">
+            <SessionUsageSummary usage={chat?.usage} surface="composer" compact={compactSubmit} />
             {chat?.context_usage && (
               <ContextUsageRing
                 usage={chat.context_usage}

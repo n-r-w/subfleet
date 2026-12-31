@@ -45,6 +45,7 @@ func mapWebSessionSummary(s *SessionSummary, memoryEnabled bool) webapi.WebSessi
 		WriteFault:         mapFailure(s.WriteFault),
 		Failure:            mapFailure(s.Failure),
 		ContextUsage:       mapContextUsage(s.ContextUsage),
+		Usage:              mapSessionUsage(s.SessionUsage),
 		CreatedAt:          s.CreatedAt,
 		UpdatedAt:          s.UpdatedAt,
 		LastTurnAt:         s.LastTurnAt.ToPointer(),
@@ -77,6 +78,7 @@ func mapWebSessionDetail(d *SessionDetail, memoryEnabled bool) webapi.WebSession
 		WriteFault:         mapFailure(s.WriteFault),
 		Failure:            mapFailure(s.Failure),
 		ContextUsage:       mapContextUsage(s.ContextUsage),
+		Usage:              mapSessionUsage(s.SessionUsage),
 		CreatedAt:          s.CreatedAt,
 		UpdatedAt:          s.UpdatedAt,
 		LastTurnAt:         s.LastTurnAt.ToPointer(),
@@ -102,6 +104,28 @@ func mapContextUsage(usage mo.Option[execution.ContextUsage]) *webapi.WebContext
 	return &webapi.WebContextUsage{
 		UsedTokens:  u.UsedTokens.ToPointer(),
 		LimitTokens: u.LimitTokens,
+	}
+}
+
+// mapSessionUsage converts an optional cumulative session usage snapshot into its Web API pointer.
+func mapSessionUsage(usage mo.Option[execution.SessionUsage]) *webapi.WebSessionUsage {
+	u, known := usage.Get()
+	if !known || !u.Valid() {
+		return nil
+	}
+	var cost *webapi.WebSessionCost
+	if c, ok := u.Cost.Get(); ok && c.Valid() {
+		cost = &webapi.WebSessionCost{
+			Amount:   c.Amount,
+			Currency: c.Currency,
+		}
+	}
+	return &webapi.WebSessionUsage{
+		TotalTokens:       u.TotalTokens.ToPointer(),
+		InputTokens:       u.InputTokens.ToPointer(),
+		OutputTokens:      u.OutputTokens.ToPointer(),
+		CachedInputTokens: u.CachedInputTokens.ToPointer(),
+		Cost:              cost,
 	}
 }
 

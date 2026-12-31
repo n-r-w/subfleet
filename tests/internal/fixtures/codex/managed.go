@@ -553,7 +553,12 @@ func managedAnswer(t *testing.T, thread, turn, prompt string) {
 				"last": map[string]int{
 					"totalTokens": 123,
 				},
-				"total":              map[string]int{"totalTokens": 999},
+				"total": map[string]int{
+					"totalTokens":       999,
+					"inputTokens":       800,
+					"outputTokens":      199,
+					"cachedInputTokens": 400,
+				},
 				"modelContextWindow": 1000,
 			},
 		}})

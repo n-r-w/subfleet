@@ -43,7 +43,9 @@ const (
 	insertResult = `INSERT INTO turn_results(
  session_id,prompt_number,outcome,response,failure_json,completed_at_ms,duration_ms,stopped_by)
  VALUES(?,?,?,?,?,?,?,?)`
-	updateSessionContextUsage = `UPDATE sessions SET context_used_tokens=?,context_limit_tokens=? WHERE id=?`
+	updateSessionMetrics = `UPDATE sessions SET context_used_tokens=?,context_limit_tokens=?,
+ usage_total_tokens=?,usage_input_tokens=?,usage_output_tokens=?,usage_cached_input_tokens=?,
+ usage_cost_amount=?,usage_cost_currency=? WHERE id=?`
 )
 
 // launchRecord is the common immutable portion of a saved launch.
@@ -289,27 +291,63 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update execution
 	return seq, consumeTurnDelivery(ctx, tx, update, ms)
 }
 
-// UpdateSessionContextUsage persists the latest delegated context usage without advancing turn state or history.
-func (s *Service) UpdateSessionContextUsage(
+// sessionUsageBindings holds nullable SQLite parameter values for cumulative session usage columns.
+type sessionUsageBindings struct {
+	// total, input, output, and cachedInput bind cumulative token counts or NULL when unreported.
+	total, input, output, cachedInput mo.Option[int64]
+	// costAmount binds the cumulative cost amount or NULL when unreported.
+	costAmount mo.Option[float64]
+	// costCurrency binds the cumulative cost currency/unit or NULL when unreported.
+	costCurrency mo.Option[string]
+}
+
+// newSessionUsageBindings unpacks an optional cumulative SessionUsage into SQLite nullable bindings.
+func newSessionUsageBindings(usage mo.Option[execution.SessionUsage]) sessionUsageBindings {
+	var b sessionUsageBindings
+	u, known := usage.Get()
+	if !known {
+		return b
+	}
+	b.total = u.TotalTokens
+	b.input = u.InputTokens
+	b.output = u.OutputTokens
+	b.cachedInput = u.CachedInputTokens
+	if cost, hasCost := u.Cost.Get(); hasCost {
+		b.costAmount = mo.Some(cost.Amount)
+		b.costCurrency = mo.Some(cost.Currency)
+	}
+	return b
+}
+
+// UpdateSessionMetrics persists context window and cumulative session usage without advancing turn state or history.
+func (s *Service) UpdateSessionMetrics(
 	ctx context.Context,
 	sessionID string,
-	usage mo.Option[execution.ContextUsage],
+	contextUsage mo.Option[execution.ContextUsage],
+	sessionUsage mo.Option[execution.SessionUsage],
 ) error {
-	snapshot, known := usage.Get()
+	snapshot, known := contextUsage.Get()
 	var used mo.Option[int64]
 	if known {
 		used = snapshot.UsedTokens
 	}
+	su := newSessionUsageBindings(sessionUsage)
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(
 			ctx,
-			updateSessionContextUsage,
+			updateSessionMetrics,
 			used,
 			mo.TupleToOption(snapshot.LimitTokens, known),
+			su.total,
+			su.input,
+			su.output,
+			su.cachedInput,
+			su.costAmount,
+			su.costCurrency,
 			sessionID,
 		)
 		if err != nil {
-			return fmt.Errorf("update session %s context usage: %w", sessionID, err)
+			return fmt.Errorf("update session %s metrics: %w", sessionID, err)
 		}
 		return nil
 	})

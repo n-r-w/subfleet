@@ -455,6 +455,7 @@ func navigationRow(
 	managed := status != "external"
 	state := chat.State{
 		ContextUsage:        mo.None[execution.ContextUsage](),
+		SessionUsage:        mo.None[execution.SessionUsage](),
 		Stopping:            false,
 		ID:                  id,
 		Epoch:               0,

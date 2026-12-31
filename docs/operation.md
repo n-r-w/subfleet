@@ -534,6 +534,14 @@ When your configuration includes Antigravity (`agy >= 1.6.6`) or Codex (`codex >
 - **Refresh cadence:** Automatic CLI quota probes run only while at least one Workbench tab is connected, poll every 5 minutes while idle, refresh after completed turns (with a 5-second trailing debounce), retry transient probe failures up to twice with short backoff before showing an error, and enforce a 60-second minimum cooldown per subscription between separate automatic CLI probes (manual refresh `↻` runs immediately). Active Codex sessions also stream live rate-limit updates without spawning an extra CLI process.
 - **Display mode and visibility:** Switch between **Remaining** (default) and **Used** inside the quota popover header, trigger a manual refresh (`↻`), or disable individual subscriptions in **Settings → General → Subscription quota** (persisted daemon-wide without editing `config.yaml`).
 
+#### Session context, token usage, and cost
+
+For structured CLI backends (ACP, Codex, and Pi), Web Workbench displays live and persisted session metrics without synthetic estimates:
+
+- **Context window usage:** Managed main chats show the context window ring in the composer (with manual compaction when supported). Delegated subagents show a compact read-only mini-ring and percentage in the Subagent Detail header and on the bottom timing row of each card in the **Activity** panel; hovering or tapping opens a read-only `Context window` popover (`<used>/<limit> (<pct>%)` and progress bar).
+- **Cumulative token usage, cache hits, and cost:** Whenever a backend reports cumulative metrics, Web Workbench displays a compact summary alongside the context indicator in the main chat composer (and read-only archived or removed-worktree bars), in the Subagent Detail header, and inside **Activity** card popovers (or on the card row when context window usage is unavailable). Hovering or tapping opens a `Session usage` breakdown of the metrics supplied by that backend: total, input, output, cached input tokens (with their share of input tokens), and session cost with currency.
+- **Backend coverage and omission:** Metrics appear strictly when reported by the backend (for example, Codex reports cumulative tokens and cached input without cost; Pi reports cumulative tokens, cached input, and USD cost when priced; ACP reports session cost when emitted). Unreported metrics and `tmux` sessions are omitted cleanly rather than shown as zero, and last known metrics persist across reloads and daemon restarts.
+
 #### Archive or delete work
 
 - Use **⋯ → Archive** on a managed chat or external session to remove it from the active list without losing its history. For idle items, **Undo** restores the item you just archived. New activity from an external client automatically returns its session to the active list.

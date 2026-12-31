@@ -61,6 +61,7 @@ func (s *Service) ReserveChat(
 		binding, bindErr := registration.BindManaged(ctx, tx, id, verifier)
 		return chat.State{
 			ContextUsage: mo.None[execution.ContextUsage](),
+			SessionUsage: mo.None[execution.SessionUsage](),
 			ID:           id,
 			Stopping:     false,
 			Epoch:        binding.Epoch,
@@ -522,7 +523,10 @@ func updateConversation(
 		prepared = string(b)
 	}
 	usage, known := v.ContextUsage.Get()
+	su := newSessionUsageBindings(v.SessionUsage)
 	const update = `UPDATE managed_conversations SET context_used_tokens=?,context_limit_tokens=?,
+ usage_total_tokens=?,usage_input_tokens=?,usage_output_tokens=?,usage_cached_input_tokens=?,
+ usage_cost_amount=?,usage_cost_currency=?,
  revision=revision+1,attempt_id=?,status=?,diagnostic=nullif(?,''),
  native_id=nullif(?,''),provisional_id=?,prepared=coalesce(nullif(?,''),prepared)
  WHERE owner=? AND revision=? AND attempt_id=?`
@@ -531,6 +535,12 @@ func updateConversation(
 		update,
 		usage.UsedTokens,
 		mo.TupleToOption(usage.LimitTokens, known),
+		su.total,
+		su.input,
+		su.output,
+		su.cachedInput,
+		su.costAmount,
+		su.costCurrency,
 		v.Version.AttemptID,
 		v.Status,
 		v.Diagnostic,

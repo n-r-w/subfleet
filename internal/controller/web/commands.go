@@ -28,6 +28,7 @@ func mapChat(c mo.Option[chat.State], removed bool) *webapi.WebChat {
 	}
 	return &webapi.WebChat{
 		ContextUsage:  mapContextUsage(state.ContextUsage),
+		Usage:         mapSessionUsage(state.SessionUsage),
 		StartupStatus: nil,
 		StoppedBy:     by,
 		Stopping:      new(state.Stopping),

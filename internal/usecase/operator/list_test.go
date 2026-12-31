@@ -241,6 +241,7 @@ func operatorTestView(id string, seq int64, status execution.Status) delegation.
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	return delegation.View{
 		Delivered:          false,

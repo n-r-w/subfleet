@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -59,6 +60,8 @@ type Transport struct {
 	rpc        sync.Mutex              // Serializes command ownership across managed and delegated RPC calls.
 	pending    atomic.Pointer[rpcCall] // Currently outstanding RPC command, if any.
 	window     atomic.Int64            // Active model capacity shared between RPC queries and the event reader.
+	totalsMu   sync.Mutex              // Serializes cumulative session usage updates between RPC stats and stream events.
+	totals     execution.SessionUsage  // Cumulative session token and cost totals synchronized with Pi.
 	epoch      uint64                  // Handle epoch attached to emitted driver events.
 	events     chan<- executionuc.DriverEvent
 	managed    *managedSession // Managed session state when opened via OpenManaged.
@@ -85,6 +88,8 @@ func NewTransport(
 		rpc:        sync.Mutex{},
 		pending:    atomic.Pointer[rpcCall]{},
 		window:     atomic.Int64{},
+		totalsMu:   sync.Mutex{},
+		totals:     execution.SessionUsage{},
 		epoch:      epoch,
 		events:     events,
 		managed:    nil,
@@ -147,7 +152,7 @@ func SubmitPrompt(ctx context.Context, t *Transport, input executionuc.Input, fo
 	if barrierErr := intent.Publish(ctx, t.events); barrierErr != nil {
 		return barrierErr
 	}
-	if !followUp && t.window.Load() == 0 {
+	if !followUp {
 		t.refreshUsage(ctx)
 	}
 	return t.request(ctx, call)

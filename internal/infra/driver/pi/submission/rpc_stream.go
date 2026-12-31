@@ -175,12 +175,23 @@ func (s *Stream) ObserveRecord(ctx context.Context, t *Transport, record framing
 			}
 		}
 		if record.Type == framing.EventMessageEnd {
-			if usage := assistantUsage(record.Message, t.window.Load()); usage.IsSome() {
-				return s.emit(ctx, t, executionuc.NewContextUsageEvent(t.epoch, usage))
-			}
+			return s.emitMessageUsage(ctx, t, record.Message)
 		}
 	case framing.EventSettled:
 		return s.settle(ctx, t, record)
+	}
+	return nil
+}
+
+// emitMessageUsage publishes derived context and cumulative session usage from an assistant message_end record.
+func (s *Stream) emitMessageUsage(ctx context.Context, t *Transport, raw jsontext.Value) error {
+	if usage := assistantUsage(raw, t.window.Load()); usage.IsSome() {
+		if err := s.emit(ctx, t, executionuc.NewContextUsageEvent(t.epoch, usage)); err != nil {
+			return err
+		}
+	}
+	if cumulative, ok := t.addMessageUsage(raw).Get(); ok {
+		return s.emit(ctx, t, executionuc.NewSessionUsageEvent(t.epoch, cumulative))
 	}
 	return nil
 }

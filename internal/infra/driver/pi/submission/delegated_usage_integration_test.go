@@ -153,6 +153,99 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 			LimitTokens: 128000,
 		}), ev.ContextUsage)
 	})
+
+	t.Run(
+		"refresh suppresses all-zero fresh session stats and replaces drifted totals authoritatively",
+		func(t *testing.T) {
+			t.Parallel()
+			// Arrange a peer returning all-zero stats first, then authoritative non-zero stats on follow-up refresh.
+			callCount := 0
+			transport, events, _ := newPipeTransport(t, func(cmd framing.Command) string {
+				callCount++
+				if callCount == 1 {
+					return fmt.Sprintf(
+						`{"type":"response","command":"get_session_stats","id":%q,"success":true,`+
+							`"data":{"assistantMessages":0,"tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},`+
+							`"cost":0,"contextUsage":{"tokens":0,"contextWindow":64000}}}`,
+						cmd.ID,
+					)
+				}
+				return fmt.Sprintf(
+					`{"type":"response","command":"get_session_stats","id":%q,"success":true,`+
+						`"data":{"assistantMessages":2,"tokens":{"input":300,"output":80,"cacheRead":120,"cacheWrite":20,"total":520},`+
+						`"cost":0.145,"contextUsage":{"tokens":24000,"contextWindow":64000}}}`,
+					cmd.ID,
+				)
+			})
+
+			// Act on a brand-new empty session; assert only ContextUsageUpdated emits (no all-zero SessionUsageUpdated).
+			transport.refreshUsage(t.Context())
+			require.Len(t, events, 1)
+			first := <-events
+			require.Equal(t, uc.ContextUsageUpdated, first.Kind)
+
+			// Act by simulating a live delta, then refreshing from authoritative backend stats.
+			live := transport.addMessageUsage(
+				[]byte(
+					`{"role":"assistant","usage":{"input":10,"output":5,` +
+						`"cacheRead":0,"cacheWrite":0,"totalTokens":15,"cost":{"total":0.01}}}`,
+				),
+			)
+			require.True(t, live.IsSome())
+			transport.refreshUsage(t.Context())
+
+			// Assert refreshUsage authoritatively replaces totals (520 total, 440 input=300+120+20, 120 cached, 0.145 USD).
+			require.Len(t, events, 2)
+			ctxEv := <-events
+			require.Equal(t, uc.ContextUsageUpdated, ctxEv.Kind)
+			sumEv := <-events
+			require.Equal(t, uc.SessionUsageUpdated, sumEv.Kind)
+			require.Equal(t, mo.Some(execution.SessionUsage{
+				TotalTokens:       mo.Some(int64(520)),
+				InputTokens:       mo.Some(int64(440)),
+				OutputTokens:      mo.Some(int64(80)),
+				CachedInputTokens: mo.Some(int64(120)),
+				Cost: mo.Some(execution.SessionCost{
+					Amount:   0.145,
+					Currency: "USD",
+				}),
+			}), sumEv.SessionUsage)
+		},
+	)
+
+	t.Run("submit refreshes stats on follow-up idle turn even when window is already cached", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a peer replying to get_session_stats and prompt while transport already knows window capacity.
+		transport, events, cmds := newPipeTransport(t, func(cmd framing.Command) string {
+			if cmd.Type == "get_session_stats" {
+				return fmt.Sprintf(
+					`{"type":"response","command":"get_session_stats","id":%q,"success":true,`+
+						`"data":{"assistantMessages":1,"tokens":{"input":100,"output":25,`+
+						`"cacheRead":50,"cacheWrite":0,"total":175},"cost":0.02}}`,
+					cmd.ID,
+				)
+			}
+			return fmt.Sprintf(
+				`{"type":"response","command":"prompt","id":%q,"success":true,"data":{"disposition":"started"}}`,
+				cmd.ID,
+			)
+		})
+		transport.window.Store(64000)
+		go autoAckBarriers(t, events, nil)
+
+		// Act by submitting a non-steering idle prompt.
+		err := SubmitPrompt(t.Context(), transport, uc.Input{
+			Trailing:  nil,
+			Images:    nil,
+			AttemptID: 2,
+			Text:      "next turn",
+			Context:   "",
+		}, false)
+
+		// Assert get_session_stats still ran after the intent barrier and before prompt.
+		require.NoError(t, err)
+		require.Equal(t, []string{"get_session_stats", framing.CommandPrompt}, cmds())
+	})
 }
 
 // newPipeTransport wires a real os.Pipe peer goroutine to Transport and Stream.Consume for RPC tests.

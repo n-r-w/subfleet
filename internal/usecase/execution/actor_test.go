@@ -160,6 +160,7 @@ func TestRefusalWriteFaultKeepsCertainty(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, reply := newFaultActor(
 		t,
@@ -212,6 +213,7 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 		Response:     mo.Some("settled answer"),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, _ := newFaultActor(
 		t,
@@ -267,6 +269,7 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, reply := newFaultActor(
 		t,
@@ -334,6 +337,7 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	view := delegation.View{
 		Delivered:          false,
@@ -415,6 +419,7 @@ func TestOverlapWriteFaultPreservesOriginalDiagnostics(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, reply := newFaultActor(t, delegation.View{
 		Delivered:          false,
@@ -516,6 +521,7 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 				Response:     mo.None[string](),
 				Failure:      mo.None[execution.FailureError](),
 				ContextUsage: mo.None[execution.ContextUsage](),
+				SessionUsage: mo.None[execution.SessionUsage](),
 			}
 			if tc.settled {
 				turnState.Status = execution.Idle
@@ -597,6 +603,7 @@ func TestLossSeparatesActiveTurnAndPendingCandidate(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, reply := newFaultActor(t, delegation.View{
 		Delivered:          false,
@@ -648,6 +655,7 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
 		Delivered:          false,
@@ -728,6 +736,7 @@ func TestSettledTurnFailureLogsStructuredCause(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
 		Delivered:          false,
@@ -794,6 +803,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
 		Delivered:          false,
@@ -843,6 +853,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		BackgroundProgress: chat.BackgroundProgress{},
 		StartupStatus:      "",
 		ContextUsage:       mo.None[execution.ContextUsage](),
+		SessionUsage:       mo.None[execution.SessionUsage](),
 
 		Capabilities:        chat.Capabilities{},
 		InterruptedAnswerID: mo.None[string](),

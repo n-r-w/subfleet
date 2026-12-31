@@ -116,19 +116,31 @@ func (t *Transport) discover(
 	return t.controls.publish(ctx)
 }
 
-// BindUsage associates context usage observation with a native thread and flushes any buffered snapshot.
+// BindUsage associates usage observation with a native thread and flushes any buffered snapshots.
 func (t *Transport) BindUsage(ctx context.Context, threadID string, epoch uint64) error {
 	t.usageThread = threadID
 	t.usageEpoch = epoch
-	usage, ok := t.pendingUsage[threadID]
+	contextUsage, hasContext := t.pendingUsage[threadID]
+	sessionUsage, hasSession := t.pendingSessionUsage[threadID]
 	t.pendingUsage = nil
-	if ok && t.OnUsage != nil {
-		return t.OnUsage(ctx, uc.NewContextUsageEvent(epoch, mo.Some(usage)))
+	t.pendingSessionUsage = nil
+	if t.OnUsage == nil {
+		return nil
+	}
+	if hasContext {
+		if err := t.OnUsage(ctx, uc.NewContextUsageEvent(epoch, mo.Some(contextUsage))); err != nil {
+			return err
+		}
+	}
+	if hasSession {
+		if err := t.OnUsage(ctx, uc.NewSessionUsageEvent(epoch, sessionUsage)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// observeUsage ignores cumulative totals and unrelated threads on the shared stream.
+// observeUsage decodes context window and cumulative thread totals independently for the bound thread.
 func (t *Transport) observeUsage(ctx context.Context, raw jsontext.Value) error {
 	var params struct {
 		Thread string `json:"threadId"`
@@ -136,20 +148,44 @@ func (t *Transport) observeUsage(ctx context.Context, raw jsontext.Value) error 
 			Last struct {
 				Total mo.Option[int64] `json:"totalTokens"`
 			} `json:"last"`
-			Window int64 `json:"modelContextWindow"`
+			Total struct {
+				TotalTokens       mo.Option[int64] `json:"totalTokens"`
+				InputTokens       mo.Option[int64] `json:"inputTokens"`
+				OutputTokens      mo.Option[int64] `json:"outputTokens"`
+				CachedInputTokens mo.Option[int64] `json:"cachedInputTokens"`
+			} `json:"total"`
+			Window mo.Option[int64] `json:"modelContextWindow"`
 		} `json:"tokenUsage"`
 	}
 	if err := json.Unmarshal(raw, &params); err != nil {
 		slog.DebugContext(ctx, "Ignoring malformed Codex token usage", "error", err)
 		return nil
 	}
-	if params.Thread == "" || params.Usage.Last.Total.IsNone() {
+	if params.Thread == "" || (t.usageThread != "" && params.Thread != t.usageThread) {
 		return nil
 	}
-	usage := execution.ContextUsage{
-		UsedTokens:  params.Usage.Last.Total,
-		LimitTokens: params.Usage.Window,
+	if params.Usage.Last.Total.IsSome() {
+		contextUsage := execution.ContextUsage{
+			UsedTokens:  params.Usage.Last.Total,
+			LimitTokens: params.Usage.Window.OrEmpty(),
+		}
+		if err := t.recordContextUsage(ctx, params.Thread, contextUsage); err != nil {
+			return err
+		}
 	}
+	// In Codex TokenUsageBreakdown, inputTokens already includes cachedInputTokens.
+	sessionUsage := execution.SessionUsage{
+		TotalTokens:       params.Usage.Total.TotalTokens,
+		InputTokens:       params.Usage.Total.InputTokens,
+		OutputTokens:      params.Usage.Total.OutputTokens,
+		CachedInputTokens: params.Usage.Total.CachedInputTokens,
+		Cost:              mo.None[execution.SessionCost](),
+	}
+	return t.recordSessionUsage(ctx, params.Thread, sessionUsage)
+}
+
+// recordContextUsage buffers or emits a validated Codex context footprint snapshot.
+func (t *Transport) recordContextUsage(ctx context.Context, threadID string, usage execution.ContextUsage) error {
 	if !usage.Valid() {
 		return nil
 	}
@@ -157,13 +193,25 @@ func (t *Transport) observeUsage(ctx context.Context, raw jsontext.Value) error 
 		if t.pendingUsage == nil {
 			t.pendingUsage = make(map[string]execution.ContextUsage)
 		}
-		t.pendingUsage[params.Thread] = usage
-		return nil
-	}
-	if params.Thread != t.usageThread {
+		t.pendingUsage[threadID] = usage
 		return nil
 	}
 	return t.OnUsage(ctx, uc.NewContextUsageEvent(t.usageEpoch, mo.Some(usage)))
+}
+
+// recordSessionUsage buffers or emits a validated Codex cumulative thread usage snapshot.
+func (t *Transport) recordSessionUsage(ctx context.Context, threadID string, usage execution.SessionUsage) error {
+	if !usage.Valid() {
+		return nil
+	}
+	if t.usageThread == "" {
+		if t.pendingSessionUsage == nil {
+			t.pendingSessionUsage = make(map[string]execution.SessionUsage)
+		}
+		t.pendingSessionUsage[threadID] = usage
+		return nil
+	}
+	return t.OnUsage(ctx, uc.NewSessionUsageEvent(t.usageEpoch, usage))
 }
 
 // Catalog failures can echo credentials in the gateway message or JSON error data.

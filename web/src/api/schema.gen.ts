@@ -2795,6 +2795,8 @@ export interface components {
         };
         WebChat: {
             context_usage?: components["schemas"]["WebContextUsage"];
+            /** @description Cumulative backend-reported token usage and cost when available. */
+            usage?: components["schemas"]["WebSessionUsage"];
             /** @description Ephemeral startup progress detail while status is starting. */
             startup_status?: string;
             stopped_by?: string;
@@ -4079,6 +4081,12 @@ export interface components {
             outcome?: components["schemas"]["WebSessionOutcome"];
             stopped_by?: string;
         };
+        /** @description Cumulative backend-reported session spend and its currency or unit. */
+        WebSessionCost: {
+            /** Format: double */
+            amount: number;
+            currency: string;
+        };
         /** @description Full metadata for a selected session, including live storage fault overlay. */
         WebSessionDetail: {
             /** @description Conversation reference when the subagent is included in session memory. */
@@ -4107,6 +4115,8 @@ export interface components {
             failure?: components["schemas"]["Failure"];
             /** @description Latest known context window footprint when reported by the backend. */
             context_usage?: components["schemas"]["WebContextUsage"];
+            /** @description Cumulative backend-reported token usage and cost when available. */
+            usage?: components["schemas"]["WebSessionUsage"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -4179,6 +4189,8 @@ export interface components {
             failure?: components["schemas"]["Failure"];
             /** @description Latest known context window footprint when reported by the backend. */
             context_usage?: components["schemas"]["WebContextUsage"];
+            /** @description Cumulative backend-reported token usage and cost when available. */
+            usage?: components["schemas"]["WebSessionUsage"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -4189,6 +4201,18 @@ export interface components {
             last_activity_at?: string;
             /** Format: date-time */
             latest_activity_at: string;
+        };
+        /** @description Cumulative backend-reported token usage and cost. Absent fields are unreported rather than zero. */
+        WebSessionUsage: {
+            /** Format: int64 */
+            total_tokens?: number;
+            /** Format: int64 */
+            input_tokens?: number;
+            /** Format: int64 */
+            output_tokens?: number;
+            /** Format: int64 */
+            cached_input_tokens?: number;
+            cost?: components["schemas"]["WebSessionCost"];
         };
         /** @description Assignment of a stage; omit stage_id or send an empty string to clear it. */
         WebSetTaskWorkStage: {

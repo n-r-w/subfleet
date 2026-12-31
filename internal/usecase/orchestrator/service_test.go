@@ -51,6 +51,7 @@ func TestIdentifyReservation(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.Some(failure),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	fault := delegation.View{
 		Delivered:          false,
@@ -123,6 +124,7 @@ func TestIdentifyForDiscoveryReservation(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.Some(failure),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	fault := delegation.View{
 		Delivered:          false,

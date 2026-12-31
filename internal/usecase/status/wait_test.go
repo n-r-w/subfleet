@@ -166,6 +166,7 @@ func TestWaitProgress(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	running := delegation.View{
 		Delivered:          false,
@@ -270,6 +271,7 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.Some(turnFailure),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	view := delegation.View{
 		Delivered:          false,
@@ -340,6 +342,7 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	running := delegation.View{
 		Delivered:          false,
@@ -455,6 +458,7 @@ func TestWaitStopsOnShutdown(t *testing.T) {
 		Response:     mo.None[string](),
 		Failure:      mo.None[execution.FailureError](),
 		ContextUsage: mo.None[execution.ContextUsage](),
+		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	running := delegation.View{
 		Delivered:          false,

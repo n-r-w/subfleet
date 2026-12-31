@@ -76,6 +76,8 @@ type State struct {
 	Failure mo.Option[FailureError]
 	// ContextUsage holds the latest reported context window footprint when available.
 	ContextUsage mo.Option[ContextUsage]
+	// SessionUsage holds cumulative backend-reported token usage and cost when available.
+	SessionUsage mo.Option[SessionUsage]
 }
 
 // Reserve initializes a conversation before the first prompt is acknowledged.
@@ -96,6 +98,7 @@ func Reserve(id string) State {
 		Response:     mo.None[string](),
 		Failure:      mo.None[FailureError](),
 		ContextUsage: mo.None[ContextUsage](),
+		SessionUsage: mo.None[SessionUsage](),
 	}
 }
 

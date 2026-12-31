@@ -51,6 +51,7 @@ func makeSessionSummary(id string, now time.Time) SessionSummary {
 		WriteFault:         mo.None[execution.FailureError](),
 		Failure:            mo.None[execution.FailureError](),
 		ContextUsage:       mo.None[execution.ContextUsage](),
+		SessionUsage:       mo.None[execution.SessionUsage](),
 		CreatedAt:          now,
 		UpdatedAt:          now,
 		LastTurnAt:         mo.Some(now),

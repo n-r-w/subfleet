@@ -1,6 +1,7 @@
 import { Button } from 'antd';
-import type { TaskCard } from '../../api/types';
+import type { Chat, TaskCard } from '../../api/types';
 import type { LaunchPreset } from '../../state/useWorkbench';
+import { ArchivedBarMetrics } from '../metrics/SubagentContextUsage';
 
 // Read-only context distinguishes a linked checkout from an ordinary working directory.
 const worktreeRemoved = 'Worktree removed from disk';
@@ -16,10 +17,13 @@ export function removedCheckoutContext(task: TaskCard) {
 /** Replaces the composer for a removed checkout without losing the chat history. */
 export function RemovedWorktreeBar({
   task,
+  chat,
   onLaunch,
 }: {
   /** Historical chat whose checkout is gone. */
   task: TaskCard;
+  /** Historical managed chat snapshot carrying optional metrics. */
+  chat?: Chat;
   /** Opens a fresh launch rather than recreating the historical directory. */
   onLaunch?: (preset: LaunchPreset) => void;
 }) {
@@ -48,6 +52,7 @@ export function RemovedWorktreeBar({
           <span className="sf-removed-checkout-label">{newChatOn(branch)}</span>
         </Button>
       )}
+      <ArchivedBarMetrics chat={chat} />
     </div>
   );
 }

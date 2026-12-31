@@ -2872,6 +2872,9 @@ type WebChat struct {
 	Status        string  `json:"status"`
 	StoppedBy     *string `json:"stopped_by,omitempty"`
 	Stopping      *bool   `json:"stopping,omitempty"`
+
+	// Usage Cumulative backend-reported token usage and cost when available.
+	Usage *WebSessionUsage `json:"usage,omitempty"`
 }
 
 // WebChatItem Stable item coordinates within a managed attempt. A full update replaces prior deltas.
@@ -4484,6 +4487,12 @@ type WebSessionActivity struct {
 	StoppedBy *string `json:"stopped_by,omitempty"`
 }
 
+// WebSessionCost Cumulative backend-reported session spend and its currency or unit.
+type WebSessionCost struct {
+	Amount   float64 `json:"amount"`
+	Currency string  `json:"currency"`
+}
+
 // WebSessionDetail Full metadata for a selected session, including live storage fault overlay.
 type WebSessionDetail struct {
 	Agent   string `json:"agent"`
@@ -4529,7 +4538,10 @@ type WebSessionDetail struct {
 	TranscriptCursor int64      `json:"transcript_cursor"`
 	TurnStartedAt    *time.Time `json:"turn_started_at,omitempty"`
 	UpdatedAt        time.Time  `json:"updated_at"`
-	Waiting          bool       `json:"waiting"`
+
+	// Usage Cumulative backend-reported token usage and cost when available.
+	Usage   *WebSessionUsage `json:"usage,omitempty"`
+	Waiting bool             `json:"waiting"`
 
 	// WriteFault The original failure and its delivery classification.
 	WriteFault *Failure `json:"write_fault,omitempty"`
@@ -4594,10 +4606,24 @@ type WebSessionSummary struct {
 	// TranscriptCursor Highest cursor affecting this session's transcript.
 	TranscriptCursor int64     `json:"transcript_cursor"`
 	UpdatedAt        time.Time `json:"updated_at"`
-	Waiting          bool      `json:"waiting"`
+
+	// Usage Cumulative backend-reported token usage and cost when available.
+	Usage   *WebSessionUsage `json:"usage,omitempty"`
+	Waiting bool             `json:"waiting"`
 
 	// WriteFault The original failure and its delivery classification.
 	WriteFault *Failure `json:"write_fault,omitempty"`
+}
+
+// WebSessionUsage Cumulative backend-reported token usage and cost. Absent fields are unreported rather than zero.
+type WebSessionUsage struct {
+	CachedInputTokens *int64 `json:"cached_input_tokens,omitempty"`
+
+	// Cost Cumulative backend-reported session spend and its currency or unit.
+	Cost         *WebSessionCost `json:"cost,omitempty"`
+	InputTokens  *int64          `json:"input_tokens,omitempty"`
+	OutputTokens *int64          `json:"output_tokens,omitempty"`
+	TotalTokens  *int64          `json:"total_tokens,omitempty"`
 }
 
 // WebSetTaskWorkStage Assignment of a stage; omit stage_id or send an empty string to clear it.
