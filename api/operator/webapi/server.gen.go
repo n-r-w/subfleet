@@ -2953,6 +2953,32 @@ type WebChatItem struct {
 	ToolSubject *string `json:"tool_subject,omitempty"`
 }
 
+// WebChatTitleFailure Most recent failed automatic chat title generation attempt.
+type WebChatTitleFailure struct {
+	Backend      *string `json:"backend,omitempty"`
+	Error        string  `json:"error"`
+	OccurredAtMs int64   `json:"occurred_at_ms"`
+}
+
+// WebChatTitlePromptTemplate Single-source prompt template framing used to preview chat title instructions.
+type WebChatTitlePromptTemplate struct {
+	AfterInstructions       string `json:"after_instructions"`
+	BeforeInstructions      string `json:"before_instructions"`
+	EmptyInstructionsPrompt string `json:"empty_instructions_prompt"`
+	ProjectPlaceholder      string `json:"project_placeholder"`
+}
+
+// WebChatTitleStatusResponse Eligible chat title backends, prompt framing, and most recent generation failure.
+type WebChatTitleStatusResponse struct {
+	Backends []WebWritingBackend `json:"backends"`
+
+	// LastFailure Most recent failed automatic chat title generation attempt.
+	LastFailure *WebChatTitleFailure `json:"last_failure,omitempty"`
+
+	// PromptTemplate Single-source prompt template framing used to preview chat title instructions.
+	PromptTemplate WebChatTitlePromptTemplate `json:"prompt_template"`
+}
+
 // WebChildSettlement Terminal execution facts for an immediate child of the timeline owner.
 type WebChildSettlement struct {
 	Agent       string `json:"agent"`
@@ -7821,6 +7847,9 @@ type ServerInterface interface {
 	// (GET /api/v1/web/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
 
+	// (GET /api/v1/web/chat-titles/status)
+	GetChatTitleStatus(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/v1/web/directories)
 	ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams)
 
@@ -8556,6 +8585,20 @@ func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetBoard(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetChatTitleStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetChatTitleStatus(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetChatTitleStatus(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13639,6 +13682,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions/{id}/entries/{cursor}", wrapper.GetSessionEntryDetail)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/archive", wrapper.EmptyArchive)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/board", wrapper.GetBoard)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/chat-titles/status", wrapper.GetChatTitleStatus)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/directories", wrapper.ListDirectories)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/file-availability", wrapper.GetWebFileAvailability)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/files/open", wrapper.OpenWebFile)
@@ -14068,6 +14112,27 @@ func (response GetBoard500JSONResponse) VisitGetBoardResponse(w http.ResponseWri
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChatTitleStatusRequestObject struct {
+}
+
+type GetChatTitleStatusResponseObject interface {
+	VisitGetChatTitleStatusResponse(w http.ResponseWriter) error
+}
+
+type GetChatTitleStatus200JSONResponse WebChatTitleStatusResponse
+
+func (response GetChatTitleStatus200JSONResponse) VisitGetChatTitleStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -25627,6 +25692,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
 
+	// (GET /api/v1/web/chat-titles/status)
+	GetChatTitleStatus(ctx context.Context, request GetChatTitleStatusRequestObject) (GetChatTitleStatusResponseObject, error)
+
 	// (GET /api/v1/web/directories)
 	ListDirectories(ctx context.Context, request ListDirectoriesRequestObject) (ListDirectoriesResponseObject, error)
 
@@ -26199,6 +26267,30 @@ func (sh *strictHandler) GetBoard(w http.ResponseWriter, r *http.Request, params
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetBoardResponseObject); ok {
 		if err := validResponse.VisitGetBoardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetChatTitleStatus operation middleware
+func (sh *strictHandler) GetChatTitleStatus(w http.ResponseWriter, r *http.Request) {
+	var request GetChatTitleStatusRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetChatTitleStatus(ctx, request.(GetChatTitleStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetChatTitleStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetChatTitleStatusResponseObject); ok {
+		if err := validResponse.VisitGetChatTitleStatusResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

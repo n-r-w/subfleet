@@ -22,7 +22,7 @@ func TestBrowserHTTP(t *testing.T) {
 	t.Parallel()
 	// Arrange one stale project and one empty-prefix host completion.
 	browser := NewMockFileBrowserUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, browser, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, browser, nil, nil, nil, nil, nil, nil, nil, nil)
 	browser.EXPECT().
 		FileTree(gomock.Any(), taskFileBrowserTarget("task"), "dir", false, false).
 		Return(ProjectTreeResult{}, workspace.ErrStaleCheckout)
@@ -67,7 +67,7 @@ func TestOpenWebFileHTTP(t *testing.T) {
 	t.Parallel()
 	// Arrange one denied open and a malformed scope.
 	files := NewMockFileUsecase(gomock.NewController(t))
-	svc := New(nil, files, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, files, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	files.EXPECT().OpenBrowserFile(gomock.Any(), OpenBrowserFileRequest{
 		Target: taskFileBrowserTarget("task"),
 		Scope:  OpenFileHost,

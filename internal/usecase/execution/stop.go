@@ -139,7 +139,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 		}
 	}
 	r.Disposition = branch.Stopped
-	_, _, err := m.services.Store.ChangeChat(
+	receipt, _, err := m.services.Store.ChangeChat(
 		ctx,
 		n.ID,
 		mo.None[chat.Intent](),
@@ -150,6 +150,8 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 	)
 	if err != nil {
 		r.Retained = true
+	} else {
+		s.notifyInitialTitle(n.ID, receipt)
 	}
 	if stopErr := joinDistinct(err, cause); stopErr != nil {
 		return stopErr

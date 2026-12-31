@@ -23,7 +23,8 @@ func TestListProjectNamespaces(t *testing.T) {
 	store := NewMockStore(ctrl)
 	flagSpec, textSpec := settingSpecs()
 	service := New(store, NewMockLiveNotifier(ctrl), []NamespaceRegistration{
-		{Spec: textSpec, Validate: nil}, {Spec: flagSpec, Validate: nil},
+		{Spec: textSpec, Validate: nil, OnChanged: nil},
+		{Spec: flagSpec, Validate: nil, OnChanged: nil},
 	})
 	store.EXPECT().ProjectExists(t.Context(), "a").Return(true, nil)
 	store.EXPECT().
@@ -92,7 +93,7 @@ func TestSettingsPatchAndReset(t *testing.T) {
 		require.Equal(t, settings.BoolValue(false), effective["enabled"])
 		require.Equal(t, settings.BoolValue(false), explicit["enabled"])
 		return nil
-	}}})
+	}, OnChanged: nil}})
 	readGlobal := func() *gomock.Call {
 		return store.EXPECT().
 			Get(t.Context(), settings.ScopeGlobal, "", settings.Namespace("switches"), switchKinds()).
@@ -178,7 +179,11 @@ func TestSettingsRejectsInvalidWrites(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := NewMockStore(ctrl)
 	spec, _ := settingSpecs()
-	service := New(store, NewMockLiveNotifier(ctrl), []NamespaceRegistration{{Spec: spec, Validate: nil}})
+	service := New(
+		store,
+		NewMockLiveNotifier(ctrl),
+		[]NamespaceRegistration{{Spec: spec, Validate: nil, OnChanged: nil}},
+	)
 	// Act with unknown namespaces and a disallowed project field.
 	_, unknown := service.UpdateGlobal(t.Context(), "unknown", settings.Patch{})
 	_, invalid := service.UpdateProject(t.Context(), "a", "switches", settings.Patch{
@@ -213,7 +218,7 @@ func TestGlobalSettingsUpdateAndReset(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store, live := NewMockStore(ctrl), NewMockLiveNotifier(ctrl)
 	_, spec := settingSpecs()
-	service := New(store, live, []NamespaceRegistration{{Spec: spec, Validate: nil}})
+	service := New(store, live, []NamespaceRegistration{{Spec: spec, Validate: nil, OnChanged: nil}})
 	overrides := map[string]settings.Value{"text": settings.StringValue("team")}
 	gomock.InOrder(
 		store.EXPECT().ApplyPatch(t.Context(), gomock.Any()).Return(nil),
@@ -249,6 +254,74 @@ func TestGlobalSettingsUpdateAndReset(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, settings.SourceDefault, field.Source)
 	require.Equal(t, settings.StringValue("base"), field.Value)
+}
+
+// TestSettingsOnChangedHook checks post-commit firing for patch, reset, and re-read failure, and silence on errors.
+func TestSettingsOnChangedHook(t *testing.T) {
+	t.Parallel()
+	// Arrange two namespaces where only "draft" registers an OnChanged hook.
+	ctrl := gomock.NewController(t)
+	store, live := NewMockStore(ctrl), NewMockLiveNotifier(ctrl)
+	flagSpec, textSpec := settingSpecs()
+	var events []settings.Scope
+	service := New(store, live, []NamespaceRegistration{
+		{
+			Spec:     flagSpec,
+			Validate: nil,
+			OnChanged: func(_ context.Context, _ settings.Scope) {
+				t.Fatal("unrelated namespace hook must not fire")
+			},
+		},
+		{
+			Spec:     textSpec,
+			Validate: nil,
+			OnChanged: func(_ context.Context, scope settings.Scope) {
+				events = append(events, scope)
+			},
+		},
+	})
+
+	// Act by rejecting a schema-invalid patch and a failed store write on "draft".
+	_, err := service.UpdateGlobal(t.Context(), "draft", settings.Patch{
+		Values: map[string]settings.Value{"unknown": settings.StringValue("x")},
+		Reset:  nil,
+	})
+	require.Error(t, err)
+	store.EXPECT().ApplyPatch(t.Context(), gomock.Any()).Return(errors.New("disk full"))
+	_, err = service.UpdateGlobal(t.Context(), "draft", settings.Patch{
+		Values: map[string]settings.Value{"text": settings.StringValue("v1")},
+		Reset:  nil,
+	})
+	require.Error(t, err)
+	require.Empty(t, events)
+
+	// Act by committing a global PATCH, a project DELETE with re-read failure, and an unrelated namespace commit.
+	gomock.InOrder(
+		store.EXPECT().ApplyPatch(t.Context(), gomock.Any()).Return(nil),
+		store.EXPECT().
+			Get(t.Context(), settings.ScopeGlobal, "", settings.Namespace("draft"), draftKinds()).
+			Return(map[string]settings.Value{"text": settings.StringValue("v2")}, nil),
+		live.EXPECT().NotifyWorkspaceChanged(),
+	)
+	_, err = service.UpdateGlobal(t.Context(), "draft", settings.Patch{
+		Values: map[string]settings.Value{"text": settings.StringValue("v2")},
+		Reset:  nil,
+	})
+	require.NoError(t, err)
+
+	readErr := errors.New("read failed after commit")
+	gomock.InOrder(
+		store.EXPECT().ApplyPatch(t.Context(), gomock.Any()).Return(nil),
+		store.EXPECT().
+			Get(t.Context(), settings.ScopeGlobal, "", settings.Namespace("draft"), draftKinds()).
+			Return(nil, readErr),
+		live.EXPECT().NotifyWorkspaceChanged(),
+	)
+	_, err = service.ResetProject(t.Context(), "proj-1", "draft")
+	require.ErrorIs(t, err, readErr)
+
+	// Assert OnChanged fired for both committed mutations on "draft" with the mutated scope.
+	require.Equal(t, []settings.Scope{settings.ScopeGlobal, settings.ScopeProject}, events)
 }
 
 // settingSpecs describes two unrelated test namespaces with no feature dependencies.

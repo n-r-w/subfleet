@@ -2944,6 +2944,32 @@ type WebChatItem struct {
 	ToolSubject *string `json:"tool_subject,omitempty"`
 }
 
+// WebChatTitleFailure Most recent failed automatic chat title generation attempt.
+type WebChatTitleFailure struct {
+	Backend      *string `json:"backend,omitempty"`
+	Error        string  `json:"error"`
+	OccurredAtMs int64   `json:"occurred_at_ms"`
+}
+
+// WebChatTitlePromptTemplate Single-source prompt template framing used to preview chat title instructions.
+type WebChatTitlePromptTemplate struct {
+	AfterInstructions       string `json:"after_instructions"`
+	BeforeInstructions      string `json:"before_instructions"`
+	EmptyInstructionsPrompt string `json:"empty_instructions_prompt"`
+	ProjectPlaceholder      string `json:"project_placeholder"`
+}
+
+// WebChatTitleStatusResponse Eligible chat title backends, prompt framing, and most recent generation failure.
+type WebChatTitleStatusResponse struct {
+	Backends []WebWritingBackend `json:"backends"`
+
+	// LastFailure Most recent failed automatic chat title generation attempt.
+	LastFailure *WebChatTitleFailure `json:"last_failure,omitempty"`
+
+	// PromptTemplate Single-source prompt template framing used to preview chat title instructions.
+	PromptTemplate WebChatTitlePromptTemplate `json:"prompt_template"`
+}
+
 // WebChildSettlement Terminal execution facts for an immediate child of the timeline owner.
 type WebChildSettlement struct {
 	Agent       string `json:"agent"`

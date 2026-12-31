@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/fleet"
@@ -23,6 +24,7 @@ type Service struct {
 	dirs              ProjectDirResolver
 	checkouts         CheckoutInspector
 	quotaNotifier     QuotaTurnNotifier
+	titleNotifier     TitleNotifier
 	catalog           CatalogPolicy
 	drivers           map[driver.Kind]Driver
 	inFlight          map[*pendingStart]struct{} // Selected delegated launches not yet handed to resident actors.
@@ -59,6 +61,25 @@ func (s *Service) ConfigureQuotaNotifier(notifier QuotaTurnNotifier) {
 	s.quotaNotifier = notifier
 }
 
+// ConfigureTitleNotifier supplies the background chat title service notified on initial fallback and rename commits.
+func (s *Service) ConfigureTitleNotifier(notifier TitleNotifier) {
+	s.titleNotifier = notifier
+}
+
+// notifyInitialTitle forwards a committed initial fallback attempt to the background title service.
+func (s *Service) notifyInitialTitle(taskID string, receipt chat.Receipt) {
+	if s.titleNotifier != nil && receipt.InitialTitleAttempt > 0 {
+		s.titleNotifier.TriggerInitialTitle(taskID, receipt.InitialTitleAttempt)
+	}
+}
+
+// cancelInitialTitle stops any in-flight title generation after a committed manual rename.
+func (s *Service) cancelInitialTitle(intent chat.Intent) {
+	if intent.Kind == chat.Rename && s.titleNotifier != nil {
+		s.titleNotifier.CancelTask(intent.Target)
+	}
+}
+
 // notifyQuotaTurnSettled forwards a durably settled turn's frozen launch identity when configured.
 func (s *Service) notifyQuotaTurnSettled(prepared PreparedLaunch) {
 	if s.quotaNotifier != nil {
@@ -84,6 +105,7 @@ func New(
 		dirs:              dirs,
 		checkouts:         nil,
 		quotaNotifier:     nil,
+		titleNotifier:     nil,
 		catalog:           catalog,
 		drivers:           drivers,
 		inFlight:          make(map[*pendingStart]struct{}),

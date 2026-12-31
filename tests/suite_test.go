@@ -271,6 +271,8 @@ func TestRuntimeCases(t *testing.T) {
 		"ObserveManagedCodexWire":    itestkit.BindComponent(codexFixture, (*codex.Fixture).ObserveManagedWire),
 		"ObserveQueueWriter":         itestkit.JSONHandler(observeQueueWriter),
 		"PrepareQueuePeer":           itestkit.JSONHandler(prepareQueuePeer(binary)),
+		"PrepareChatTitleFixture":    itestkit.JSONHandler(prepareChatTitleFixture(binary)),
+		"ObserveChatTitleCLI":        itestkit.JSONHandler(observeChatTitleCLI),
 		"PrepareManagedACPBridge":    itestkit.JSONHandler(prepareManagedACPBridge(binary)),
 		"QueueExtensions":            itestkit.JSONHandler(queueExtensions),
 		"QueueTools":                 itestkit.JSONHandler(queueTools),

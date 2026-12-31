@@ -39,11 +39,12 @@ agents: {worker: {backend: fixture, description: Test worker}}
 	settings, err := client.GetWebSettingsWithResponse(ctx, &operator.GetWebSettingsParams{Namespace: nil})
 	require.NoError(t, err)
 	require.NotNil(t, settings.JSON200, string(settings.Body))
-	// Assert both writing namespaces and quota preferences are registered independently and share the live catalog.
-	require.Len(t, settings.JSON200.Namespaces, 3)
-	require.Equal(t, "git.commit", settings.JSON200.Namespaces[0].Namespace)
-	require.Equal(t, "git.review", settings.JSON200.Namespaces[1].Namespace)
-	require.Equal(t, "quota", settings.JSON200.Namespaces[2].Namespace)
+	// Assert chat.title, writing namespaces, and quota are registered independently and share the live catalog.
+	require.Len(t, settings.JSON200.Namespaces, 4)
+	require.Equal(t, "chat.title", settings.JSON200.Namespaces[0].Namespace)
+	require.Equal(t, "git.commit", settings.JSON200.Namespaces[1].Namespace)
+	require.Equal(t, "git.review", settings.JSON200.Namespaces[2].Namespace)
+	require.Equal(t, "quota", settings.JSON200.Namespaces[3].Namespace)
 	writers, err := client.GitWritingBackendsWithResponse(ctx)
 	require.NoError(t, err)
 	require.NotNil(t, writers.JSON200, string(writers.Body))

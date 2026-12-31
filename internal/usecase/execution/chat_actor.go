@@ -148,6 +148,7 @@ func (a *chatActor) publishCommit(c ManagedChange, receipt chat.Receipt, priorSt
 	if steeringChanged {
 		a.record.State.Controls.SteeringRevision = receipt.CommittedSteeringRevision
 	}
+	a.manager.notifyInitialTitle(a.id, receipt)
 	if !c.OutputOnly || c.Title != "" || c.Following.IsSome() || steeringChanged {
 		a.manager.live.ExecutionCommitted(a.id)
 	} else if c.Event != "" {

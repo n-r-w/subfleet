@@ -40,6 +40,7 @@ func TestRemovedCheckoutReceiptReplay(t *testing.T) {
 		PlacementCursor:           0,
 		QueueRevision:             0,
 		CommittedSteeringRevision: 0,
+		InitialTitleAttempt:       0,
 		Hydrated:                  false,
 		Images:                    nil,
 		Delivery:                  "",

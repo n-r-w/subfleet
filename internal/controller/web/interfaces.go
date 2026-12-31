@@ -11,9 +11,11 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	domainchattitle "github.com/n-r-w/subfleet/internal/domain/chattitle"
 	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/quota"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
+	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -580,4 +582,32 @@ type TerminalAttachment interface {
 	Done() <-chan struct{}
 	// Detach releases the attachment without stopping the terminal.
 	Detach()
+}
+
+// ChatTitlePromptTemplate projects single-source prompt framing segments for chat title previews.
+type ChatTitlePromptTemplate struct {
+	// BeforeInstructions precedes trimmed user instructions.
+	BeforeInstructions string
+	// AfterInstructions follows trimmed user instructions.
+	AfterInstructions string
+	// EmptyInstructionsPrompt is used when trimmed user instructions are empty.
+	EmptyInstructionsPrompt string
+	// ProjectPlaceholder is replaced with the visible project name in previews.
+	ProjectPlaceholder string
+}
+
+// ChatTitleStatus reports eligible chat title backends, prompt framing, and any recent failure.
+type ChatTitleStatus struct {
+	// Backends lists eligible configured backends and their live availability.
+	Backends []domaintextgen.Backend
+	// PromptTemplate supplies the single-source prompt framing segments.
+	PromptTemplate ChatTitlePromptTemplate
+	// LastFailure holds the most recent failed background generation attempt when present.
+	LastFailure mo.Option[domainchattitle.Failure]
+}
+
+// ChatTitleUsecase reads status diagnostics and eligible backends for automatic chat title generation.
+type ChatTitleUsecase interface {
+	// ChatTitleStatus returns eligible backends, prompt template segments, and any recent failure.
+	ChatTitleStatus(ctx context.Context) ChatTitleStatus
 }

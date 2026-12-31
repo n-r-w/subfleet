@@ -4879,3 +4879,31 @@ op updateProjectGeneral(@path projectKey: string, @body input: WebUpdateProjectG
   | WebWorkspaceConflict
   | WebWorkspaceUnprocessable
   | WebWorkspaceInternal;
+
+/** Most recent failed automatic chat title generation attempt. */
+model WebChatTitleFailure {
+  backend?: string;
+  error: string;
+  occurred_at_ms: int64;
+}
+
+/** Single-source prompt template framing used to preview chat title instructions. */
+model WebChatTitlePromptTemplate {
+  before_instructions: string;
+  after_instructions: string;
+  empty_instructions_prompt: string;
+  project_placeholder: string;
+}
+
+/** Eligible chat title backends, prompt framing, and most recent generation failure. */
+model WebChatTitleStatusResponse {
+  backends: WebWritingBackend[];
+  prompt_template: WebChatTitlePromptTemplate;
+  last_failure?: WebChatTitleFailure;
+}
+
+@get
+@route("/api/v1/web/chat-titles/status")
+@operationId("GetChatTitleStatus")
+@tag("web")
+op getChatTitleStatus(): WebChatTitleStatusResponse;

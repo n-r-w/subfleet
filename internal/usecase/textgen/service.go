@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 	domaintextgen "github.com/n-r-w/subfleet/internal/domain/textgen"
+	chattitleuc "github.com/n-r-w/subfleet/internal/usecase/chattitle"
 	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 )
 
@@ -18,8 +19,11 @@ type Service struct {
 	registrations []Registration
 }
 
-// Assert that Service satisfies the Git drafting text runner contract.
-var _ gitopsuc.TextRunner = (*Service)(nil)
+// Assert that Service satisfies the Git drafting and chat title text runner contracts.
+var (
+	_ gitopsuc.TextRunner    = (*Service)(nil)
+	_ chattitleuc.TextRunner = (*Service)(nil)
+)
 
 // candidate pairs one eligible catalog entry with its resolved generator and priority rank.
 type candidate struct {

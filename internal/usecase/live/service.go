@@ -16,6 +16,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	chattitleuc "github.com/n-r-w/subfleet/internal/usecase/chattitle"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
@@ -107,6 +108,7 @@ var (
 	_ webmonitor.SessionSource           = (*Service)(nil)
 	_ workstageuc.Live                   = (*Service)(nil)
 	_ projectgroupuc.Live                = (*Service)(nil)
+	_ chattitleuc.LiveNotifier           = (*Service)(nil)
 )
 
 // New creates a shared observation source for the daemon.

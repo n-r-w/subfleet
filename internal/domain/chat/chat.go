@@ -30,6 +30,14 @@ const (
 	Done     = "completed"
 )
 
+// Durable title provenance values classify how a managed chat received its current title.
+const (
+	TitleSourceNone      = ""
+	TitleSourceFallback  = "fallback"
+	TitleSourceGenerated = "generated"
+	TitleSourceManual    = "manual"
+)
+
 // Admission failures preserve the distinction between conflicts and unavailable work.
 var (
 	// ErrArchived blocks managed commands while the conversation is in Archive.
@@ -197,6 +205,9 @@ type Receipt struct {
 	QueueRevision int64
 	// CommittedSteeringRevision identifies writer-side changes for execution publication.
 	CommittedSteeringRevision int64
+	// InitialTitleAttempt records the attempt ID that first persisted a fallback title in this commit.
+	// This internal commit fact is never persisted in managed_operations or exposed to clients.
+	InitialTitleAttempt int64
 	// Hydrated marks a pending Steer receipt with its saved body, including explicitly empty fields.
 	Hydrated bool
 	// Images holds metadata for accepted image attachments.

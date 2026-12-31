@@ -1664,3 +1664,41 @@ func (mr *MockTerminalAttachmentMockRecorder) Write(arg0, arg1 any) *gomock.Call
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Write", reflect.TypeOf((*MockTerminalAttachment)(nil).Write), arg0, arg1)
 }
+
+// MockChatTitleUsecase is a mock of ChatTitleUsecase interface.
+type MockChatTitleUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockChatTitleUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockChatTitleUsecaseMockRecorder is the mock recorder for MockChatTitleUsecase.
+type MockChatTitleUsecaseMockRecorder struct {
+	mock *MockChatTitleUsecase
+}
+
+// NewMockChatTitleUsecase creates a new mock instance.
+func NewMockChatTitleUsecase(ctrl *gomock.Controller) *MockChatTitleUsecase {
+	mock := &MockChatTitleUsecase{ctrl: ctrl}
+	mock.recorder = &MockChatTitleUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockChatTitleUsecase) EXPECT() *MockChatTitleUsecaseMockRecorder {
+	return m.recorder
+}
+
+// ChatTitleStatus mocks base method.
+func (m *MockChatTitleUsecase) ChatTitleStatus(ctx context.Context) ChatTitleStatus {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ChatTitleStatus", ctx)
+	ret0, _ := ret[0].(ChatTitleStatus)
+	return ret0
+}
+
+// ChatTitleStatus indicates an expected call of ChatTitleStatus.
+func (mr *MockChatTitleUsecaseMockRecorder) ChatTitleStatus(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ChatTitleStatus", reflect.TypeOf((*MockChatTitleUsecase)(nil).ChatTitleStatus), ctx)
+}
